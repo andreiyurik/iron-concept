@@ -1,14 +1,10 @@
-//! Edit operations: the only way a program changes configuration (ADR 0014).
-
 use crate::diag::{self, Diagnostic, Location, Report};
 use crate::validate::{validate, Files};
 use crate::yaml::{self, Entry, Kind, Node, Span};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Value {
-    /// Written verbatim: a number, a bool, or any plain scalar the caller vouches for.
     Raw(String),
-    /// Written plain when it reads back as the same text, quoted otherwise.
     Text(String),
     Seq(Vec<Value>),
     Map(Vec<(String, Value)>),
@@ -34,9 +30,6 @@ pub fn path(dotted: &str) -> Vec<String> {
     dotted.split('.').filter(|s| !s.is_empty()).map(str::to_string).collect()
 }
 
-/// Applies `edits` in order and returns every file they changed, or the
-/// diagnostics that stopped them. Nothing is returned for writing unless the
-/// whole resulting project validates (REQ-CFG-008).
 pub fn apply(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
     let mut out = files.clone();
     let mut changed = Files::new();
@@ -115,7 +108,6 @@ fn entry<'n>(map: &'n Node, key: &str) -> Option<&'n Entry> {
     map.entries()?.iter().find(|e| e.key == key)
 }
 
-/// The mapping at `path`; `None` for the root of an empty file.
 fn find<'n>(root: Option<&'n Node>, path: &[String]) -> Result<Option<&'n Node>, Refusal> {
     let Some(mut node) = root else {
         return if path.is_empty() { Ok(None) } else { Err((Span::default(), path.join("."), format!("'{}' not found", path.join(".")))) };
@@ -201,13 +193,11 @@ fn column(src: &str, offset: usize) -> usize {
     offset - src[..offset].rfind('\n').map_or(0, |i| i + 1)
 }
 
-/// The offset just past the line on which `span`'s content ends.
 fn line_end(src: &str, span: Span) -> usize {
     let last = src[..span.end].trim_end().len().max(span.start);
     src[last..].find('\n').map_or(src.len(), |i| last + i + 1)
 }
 
-/// The indentation step the file already uses, two spaces if it shows none.
 fn step(src: &str, root: &Node) -> usize {
     let nested = root.entries().unwrap_or_default().iter().map(|e| &e.value).find(|v| !flow(src, v));
     nested.and_then(Node::entries).and_then(<[Entry]>::first).map_or(2, |e| column(src, e.key_span.start)).max(1)
