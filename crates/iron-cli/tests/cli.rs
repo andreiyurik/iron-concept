@@ -87,9 +87,8 @@ fn iron_in(dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
     (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
 }
 
-// REQ-TYP-002, REQ-TYP-003, REQ-TYP-005: an .xlsx sheet through the binary.
 #[test]
-fn imports_an_io_list() {
+fn req_typ_002_003_005_imports_an_io_list() {
     let dir = scratch_project("import");
     let xlsx = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/io-list.xlsx");
     let xlsx = xlsx.to_str().unwrap();

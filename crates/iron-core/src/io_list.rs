@@ -1,5 +1,3 @@
-//! `iron generate from-io-list`: an instrument list becomes tags (`docs/specs/device-types.md`).
-
 use crate::diag::Report;
 use crate::edit::{self, Edit, Value};
 use crate::validate::{check, Files};
@@ -38,11 +36,9 @@ impl Cell {
 pub struct Sheet {
     pub name: String,
     pub headers: Vec<String>,
-    /// Sheet row number (1-based, as a spreadsheet shows it) and cells.
     pub rows: Vec<(usize, Vec<Cell>)>,
 }
 
-/// The first non-empty row is the header; empty rows are dropped.
 #[must_use]
 pub fn sheet(name: &str, start_row: usize, rows: Vec<Vec<Cell>>) -> Sheet {
     let mut rows = rows.into_iter().enumerate().map(|(i, r)| (start_row + i, r)).filter(|(_, r)| r.iter().any(|c| c.text().is_some()));
@@ -119,7 +115,6 @@ impl Field {
     }
 }
 
-/// Column index → field.
 pub type Mapping = BTreeMap<usize, Field>;
 
 fn squash(header: &str) -> String {
@@ -132,14 +127,12 @@ pub fn guess(header: &str) -> Option<Field> {
     FIELDS.iter().find(|(_, name, known)| known.contains(&h.as_str()) || squash(name) == h).map(|(f, ..)| *f)
 }
 
-/// Every column whose header is recognized; a field is taken by its first column only.
 #[must_use]
 pub fn guess_all(headers: &[String]) -> Mapping {
     let mut taken = BTreeSet::new();
     headers.iter().enumerate().filter_map(|(i, h)| guess(h).filter(|f| taken.insert(*f)).map(|f| (i, f))).collect()
 }
 
-/// `"Tag No=name, Range Min=range.0"`; headers compare without case or spacing.
 pub fn parse_map(spec: &str, headers: &[String]) -> Result<Mapping, String> {
     let mut mapping = Mapping::new();
     for pair in spec.split(',').map(str::trim).filter(|p| !p.is_empty()) {
@@ -170,9 +163,7 @@ pub struct Options {
 pub struct Import {
     pub changed: Files,
     pub tags: Vec<String>,
-    /// Row, datasheet address, source URI.
     pub conversions: Vec<(usize, String, String)>,
-    /// Row, tag, what was assumed.
     pub assumptions: Vec<(usize, String, String)>,
     pub skipped: Vec<(usize, String)>,
 }
@@ -208,8 +199,6 @@ pub fn key(name: &str) -> String {
     }
 }
 
-/// Imports the rows into `files` through the edit operations. Fails only
-/// when the project is invalid to begin with (REQ-TYP-004).
 pub fn import(files: &Files, sheet: &Sheet, mapping: &Mapping, options: &Options) -> Result<Import, Report> {
     let before = check(files);
     if !before.report.is_valid() {
@@ -329,7 +318,6 @@ fn candidate<'c>(row: usize, get: &dyn Fn(Field) -> &'c Cell, options: &Options,
     Ok(Candidate { row, area, key: tag, value: Value::Map(fields) })
 }
 
-/// Area → the tag file that holds it.
 fn areas(files: &Files) -> BTreeMap<String, String> {
     let mut homes = BTreeMap::new();
     for (file, src) in files.iter().filter(|(f, _)| f.starts_with("config/tags/")) {
@@ -365,7 +353,6 @@ fn edits(candidates: &[Candidate], homes: &BTreeMap<String, String>) -> Vec<Edit
 }
 
 impl Import {
-    /// `import-report.md`: every row not imported, every conversion, every assumption (REQ-TYP-002, REQ-TYP-005).
     #[must_use]
     pub fn report(&self, source: &str, sheet: &str) -> String {
         let mut md = format!(

@@ -84,8 +84,6 @@ fn parse_address(table: Table, text: &str) -> Result<u16, SourceError> {
     u16::try_from(n).map_err(|_| bad())
 }
 
-/// Modicon datasheet notation — `40001`, `400001`, `4x0001` — as a table
-/// and a zero-based address (REQ-DRV-009, REQ-TYP-002).
 #[must_use]
 pub fn from_datasheet(text: &str) -> Option<(Table, u16)> {
     let (digit, number) = match text.split_once(['x', 'X']) {

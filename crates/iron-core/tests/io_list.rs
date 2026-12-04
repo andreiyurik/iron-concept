@@ -1,5 +1,3 @@
-//! Runs `conformance/io-list.yaml` through the importer (REQ-TYP-002 … REQ-TYP-005).
-
 use iron_core::io_list::{import, parse_map, sheet, Cell, Options};
 use iron_core::yaml::{Kind, Node};
 use iron_core::{Files, Severity};
@@ -24,7 +22,7 @@ fn rows(n: Option<&Node>) -> Vec<usize> {
 }
 
 #[test]
-fn io_list_vectors() {
+fn req_typ_002_to_005_io_list_vectors() {
     let src = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/io-list.yaml")).unwrap();
     let (root, problems) = iron_core::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
