@@ -1,5 +1,3 @@
-//! `iron validate`: every spec file checked against its invariants.
-
 use crate::diag::{self, Diagnostic, Location, Report, Rule};
 use crate::model::{Project, Tag};
 use crate::yaml::{self, Entry, Node, Span};
@@ -10,7 +8,6 @@ use iron_domain::source::{parse_modbus, SourceError, Table};
 use iron_domain::TagType;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Project files: path relative to the project root → content.
 pub type Files = BTreeMap<String, String>;
 
 const SCHEMES: [&str; 10] = ["modbus", "modbus+rtu", "opcua", "s7", "mqtt", "i2c", "gpio", "1wire", "spi", "sim"];
@@ -47,14 +44,18 @@ const CONNECTION_FIELDS: [&str; 10] =
     ["host", "port", "unit", "order", "timeout", "retries", "max_block", "max_gap", "concurrency", "serial"];
 const ROLES: [&str; 4] = ["viewer", "operator", "engineer", "admin"];
 
+#[derive(Clone, Copy)]
+enum Visit {
+    OnStack,
+    Done,
+}
+
 struct Pending {
     file: String,
-    /// Where a problem is reported: `<tag>.derived` or `<tag>.alarms.<a>.suppressed_when`.
     path: String,
     span: Span,
     expr: Expr,
     want: Type,
-    /// The tag this expression defines; absent for a suppression condition.
     tag: Option<String>,
 }
 
@@ -69,7 +70,6 @@ struct Validator<'a> {
 
 pub struct Checked {
     pub report: Report,
-    /// Meaningful only when the report has no errors.
     pub project: Project,
 }
 
@@ -128,8 +128,6 @@ impl Validator<'_> {
         });
     }
 
-    /// A file with a syntax error or a construct outside the subset is
-    /// reported and not interpreted further.
     fn read(&mut self, file: &str, src: &str) -> Option<Node> {
         let (root, problems) = yaml::parse(src);
         let clean = problems.is_empty();
@@ -157,8 +155,6 @@ impl Validator<'_> {
         })
     }
 
-    /// Reports fields outside `known`. `forbidden` names one field that gets
-    /// its own rule instead of the generic "unknown field".
     fn fields(&mut self, file: &str, path: &str, fields: &[Entry], known: &[&str], forbidden: Option<(&str, Rule, &str, &str)>) {
         for f in fields {
             let at = format!("{path}.{}", f.key);
@@ -569,30 +565,28 @@ impl Validator<'_> {
         }
     }
 
-    /// One depth-first pass gives both the evaluation order of derived tags
-    /// and every dependency cycle among them (REQ-EXP-003).
     fn order_derived(&mut self) {
         let graph: BTreeMap<&str, (Vec<&str>, &Pending)> =
             self.pending.iter().filter_map(|p| Some((p.tag.as_deref()?, (p.expr.refs(), p)))).collect();
-        let mut finished: BTreeMap<&str, bool> = BTreeMap::new(); // false while on the stack
+        let mut visits: BTreeMap<&str, Visit> = BTreeMap::new();
         let mut order = Vec::new();
         let mut cycles: BTreeMap<Vec<&str>, (&Pending, String)> = BTreeMap::new();
         for start in graph.keys().copied() {
-            if finished.contains_key(start) {
+            if visits.contains_key(start) {
                 continue;
             }
-            finished.insert(start, false);
+            visits.insert(start, Visit::OnStack);
             let mut stack = vec![(start, 0)];
             while let Some((node, next)) = stack.pop() {
                 let Some(dep) = graph[node].0.get(next).copied() else {
-                    finished.insert(node, true);
+                    visits.insert(node, Visit::Done);
                     order.push(node.to_string());
                     continue;
                 };
                 stack.push((node, next + 1));
-                match finished.get(dep) {
-                    Some(true) => {}
-                    Some(false) => {
+                match visits.get(dep) {
+                    Some(Visit::Done) => {}
+                    Some(Visit::OnStack) => {
                         let at = stack.iter().position(|(n, _)| *n == dep).unwrap_or(0);
                         let mut members: Vec<&str> = stack[at..].iter().map(|(n, _)| *n).collect();
                         let first = members.iter().enumerate().min_by_key(|(_, n)| **n).map_or(0, |(i, _)| i);
@@ -603,7 +597,7 @@ impl Validator<'_> {
                         cycles.entry(key).or_insert((graph[members[0]].1, chain));
                     }
                     None if graph.contains_key(dep) => {
-                        finished.insert(dep, false);
+                        visits.insert(dep, Visit::OnStack);
                         stack.push((dep, 0));
                     }
                     None => {}

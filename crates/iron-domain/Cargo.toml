@@ -10,8 +10,6 @@ repository.workspace = true
 [lints]
 workspace = true
 
-# Deliberately no runtime dependencies: this crate is pure logic and must
-# compile for native and wasm32 alike (docs/decisions/0009).
 [dependencies]
 
 [dev-dependencies]

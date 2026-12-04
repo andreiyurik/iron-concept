@@ -1,5 +1,3 @@
-//! Runs the language-neutral vectors in `conformance/` against `iron-domain`.
-
 use iron_domain::decode::{decode, ByteOrder};
 use iron_domain::expr::{expand, parse, Param, Type};
 use iron_domain::publish::{PublishFilter, Published};
@@ -88,7 +86,7 @@ fn expressions_suppression() {
 }
 
 #[test]
-fn expressions_expansion() {
+fn req_exp_004_expressions_expansion() {
     let doc = load("expressions.yaml");
     for case in doc["expansion"].as_array().unwrap() {
         let name = label(case);
@@ -99,7 +97,6 @@ fn expressions_expansion() {
         };
         let got = expand(case["template"].as_str().unwrap(), &params);
         if case["expect_error"].as_bool() == Some(true) {
-            // REQ-EXP-004: a non-integer where an address is required.
             let rejected = match &got {
                 Err(_) => true,
                 Ok(Param::Text(uri)) => parse_modbus(uri).is_err(),
@@ -172,8 +169,7 @@ fn publish_filter() {
 }
 
 #[test]
-fn datasheet_address_notation_is_rejected() {
-    // REQ-DRV-009, the source-URI half of the validate.yaml case.
+fn req_drv_009_datasheet_address_notation_is_rejected() {
     use iron_domain::source::SourceError;
     assert_eq!(parse_modbus("modbus://10.0.0.5/holding/40001"), Err(SourceError::DatasheetNotation { suggested: 0 }));
     assert_eq!(parse_modbus("modbus://plc/holding/0x9C41").unwrap().address, 0x9C41);
@@ -186,21 +182,19 @@ fn datasheet_address_notation_is_rejected() {
 }
 
 #[test]
-fn size_is_bounded() {
+fn size_is_bounded_for_nesting_and_flat_chains() {
     use iron_domain::expr::{ErrorKind, MAX_DEPTH, MAX_TOKENS};
     let nested = |n: usize| format!("{}1{}", "(".repeat(n), ")".repeat(n));
     assert!(parse(&nested(MAX_DEPTH)).is_ok(), "exactly {MAX_DEPTH} levels are allowed");
     assert_eq!(parse(&nested(MAX_DEPTH + 1)).unwrap_err().kind, ErrorKind::TooDeep);
-    // A flat chain is as deep a tree as nesting; it must be bounded too.
     let chain = |terms: usize| vec!["1"; terms].join("+");
     let longest = parse(&chain(MAX_TOKENS / 2)).unwrap();
     assert_eq!(longest.check(&|_| None), Ok(Type::Number));
     assert_eq!(parse(&chain(5000)).unwrap_err().kind, ErrorKind::TooLong);
 }
 
-// REQ-EXP-006
 #[test]
-fn a_non_finite_operand_is_no_value() {
+fn req_exp_006_a_non_finite_operand_is_no_value() {
     let nan = |_: &str| Some(Sample { value: Value::Number(f64::NAN), quality: Quality::Good });
     for src in ["a.x", "max(a.x, 1)", "a.x + 1"] {
         let got = parse(src).unwrap().evaluate(&nan);
@@ -208,17 +202,15 @@ fn a_non_finite_operand_is_no_value() {
     }
 }
 
-// REQ-EDG-001..004
 #[test]
-fn the_first_sample_always_publishes() {
+fn req_edg_001_to_004_the_first_sample_always_publishes() {
     let mut f = PublishFilter { deadband: 5.0, max_interval_ms: 60_000, alarm_limits: vec![], last: None };
     assert!(f.offer(0, 1.0, Quality::Good));
     assert!(!f.offer(1, 1.0, Quality::Good));
 }
 
-// REQ-EXP-006, REQ-EXP-007 as properties; a stand-in for a fuzzer.
 #[test]
-fn evaluation_is_total() {
+fn req_exp_006_007_evaluation_is_total_for_generated_expressions() {
     const PIECES: [&str; 40] = [
         "a.x", "a.y", "a.b", "0", "1", "2.5", "0x10", "1000", "true", "false", "+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=",
         "&&", "||", "!", "(", ")", ",", "abs(", "min(", "max(", "clamp(", "sqrt(", "pow(", "exp(", "ln(", "log10(", "if(", "round(",
@@ -262,9 +254,8 @@ fn evaluation_is_total() {
     assert!(parsed > 1_000 && evaluated > 500, "generator too weak: {parsed}/{evaluated}");
 }
 
-/// REQ-ALM-005..008.
 #[test]
-fn alarm_detection() {
+fn req_alm_005_to_008_alarm_detection() {
     use iron_domain::alarm::{AlarmDef, Condition, Detector};
     let doc = load("alarms.yaml");
     let cases = doc["cases"].as_array().unwrap();

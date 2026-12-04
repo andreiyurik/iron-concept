@@ -1,5 +1,3 @@
-//! Raw → engineering conversion (`docs/specs/tag-model.md`, "Scaling").
-
 use crate::Quality;
 
 #[derive(Debug, Clone, Copy, PartialEq)]

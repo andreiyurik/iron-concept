@@ -1,5 +1,3 @@
-//! The scenario runner: derived tags, delays, and honest failures.
-
 use iron_core::{check, sim, Files};
 
 const TAGS: &str = "\
@@ -46,9 +44,8 @@ assertions:
     assert_eq!(o.name, "ramp");
 }
 
-/// A derived tag with a missing input is BAD, and BAD holds alarm state (REQ-ALM-008).
 #[test]
-fn a_derived_tag_without_inputs_raises_nothing() {
+fn req_alm_008_a_derived_tag_without_inputs_is_bad_and_holds_alarm_state() {
     let o = run("\
 timeline:
   - { t: 0s, set: { r.temp: 250 } }
@@ -80,9 +77,8 @@ assertions:
     }
 }
 
-// A scenario that checks nothing must not pass.
 #[test]
-fn malformed_scenarios_fail() {
+fn malformed_scenarios_and_scenarios_that_check_nothing_fail() {
     for (scenario, needle) in [
         ("", "empty"),
         ("name: nothing\n", "no assertions"),
@@ -98,9 +94,8 @@ fn malformed_scenarios_fail() {
     }
 }
 
-// REQ-ALM-007: no assertion falls between the samples, so nothing polls.
 #[test]
-fn an_elapsed_delay_is_honoured_without_a_poll() {
+fn req_alm_007_an_elapsed_delay_is_honoured_without_a_poll() {
     let o = run("\
 timeline:
   - { t: 0s, set: { r.temp: 185 } }

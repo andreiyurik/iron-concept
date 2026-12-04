@@ -1,8 +1,5 @@
-//! Alarm detection (`docs/specs/alarm-engine.md`, "Detection semantics").
-
 use crate::{Quality, Value};
 
-/// Numeric alarm names, in the order their limits must increase.
 pub const LEVELS: [&str; 4] = ["low_low", "low", "high", "high_high"];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -21,7 +18,6 @@ pub struct AlarmDef {
 }
 
 impl AlarmDef {
-    // REQ-ALM-004
     #[must_use]
     pub fn level(name: &str, limit: f64) -> Option<Condition> {
         match LEVELS.iter().position(|l| *l == name)? {
@@ -44,11 +40,8 @@ pub struct Detector {
 }
 
 impl Detector {
-    /// Up to two transitions: a delay that ran out before this sample is
-    /// honoured first (REQ-ALM-007), then the sample itself is judged.
     pub fn update(&mut self, def: &AlarmDef, t_ms: i64, value: Value, quality: Quality) -> [Option<Transition>; 2] {
         let done = self.poll(def, t_ms);
-        // REQ-ALM-008: an unreadable sample changes nothing and cancels a delay.
         let unreadable = quality == Quality::Bad || matches!(value, Value::Number(n) if !n.is_finite());
         match self.wanted(def, value).filter(|_| !unreadable) {
             Some(wanted) if wanted != self.active => {
@@ -62,7 +55,6 @@ impl Detector {
         }
     }
 
-    // REQ-ALM-007
     pub fn poll(&mut self, def: &AlarmDef, t_ms: i64) -> Option<Transition> {
         let since = self.pending_since?;
         let delay = if self.active { def.off_delay_ms } else { def.on_delay_ms };
@@ -74,8 +66,6 @@ impl Detector {
         Some(Transition { active: self.active, t_ms: since + delay })
     }
 
-    // REQ-ALM-005, REQ-ALM-006. With no deadband the clear threshold is the
-    // raise threshold: a value exactly on the limit stays in alarm.
     fn wanted(&self, def: &AlarmDef, value: Value) -> Option<bool> {
         let band = def.deadband;
         Some(match (def.condition, value) {

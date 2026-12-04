@@ -1,5 +1,3 @@
-//! `iron test --sim`: deterministic scenarios (`docs/specs/testing.md`, Level 3).
-
 use crate::diag::Report;
 use crate::model::Project;
 use crate::validate::{check, Files};
@@ -52,7 +50,6 @@ pub fn run(file: &str, src: &str, project: &Project) -> Outcome {
         name = n.to_string();
     }
 
-    // (time, sets before assertions, body)
     let mut steps: Vec<(i64, bool, &Node)> = Vec::new();
     for (key, time_key, body_key) in [("timeline", "t", "set"), ("assertions", "at", "expect")] {
         let Some(items) = root.get(key).map(Node::items) else { continue };
@@ -118,7 +115,6 @@ impl Engine {
                 None => drop(self.samples.remove(path)),
             }
         }
-        // A tag with no sample is unreadable: BAD, which holds alarm state.
         let bad = Sample { value: Value::Number(0.0), quality: Quality::Bad };
         for ((path, _), (def, detector)) in &mut self.alarms {
             let sample = self.samples.get(path).copied().unwrap_or(bad);

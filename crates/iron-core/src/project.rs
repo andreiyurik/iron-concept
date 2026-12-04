@@ -1,5 +1,3 @@
-//! Reading a project from disk: `config/` and `test/sim/scenarios/`.
-
 use crate::validate::Files;
 use std::io;
 use std::path::Path;
@@ -27,7 +25,6 @@ fn walk(root: &Path, dir: &Path, files: &mut Files) -> io::Result<()> {
         } else if path.extension().is_some_and(|e| e == "yaml" || e == "yml") {
             let rel: Vec<String> =
                 path.strip_prefix(root).unwrap_or(&path).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
-            // Name the file: the bare io error ("stream did not contain valid UTF-8") does not.
             let text = std::fs::read_to_string(&path).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
             files.insert(rel.join("/"), text);
         }

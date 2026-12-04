@@ -1,5 +1,3 @@
-//! Source URI parsing (`docs/specs/protocol-drivers.md`).
-
 use crate::decode::ByteOrder;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
