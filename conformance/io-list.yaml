@@ -1,0 +1,154 @@
+# An IO-list sheet in, tag files and an import report out.
+# Spec: docs/specs/device-types.md, "Importing the real world: IO lists".
+# `sheet` lists the rows as a spreadsheet shows them, the header first;
+# row numbers start at 1. A plain number is a numeric cell, quoted text a
+# text cell, `~` an empty cell. `files` are the project before the import.
+# `expect.files` lists every changed file with its exact text; `skipped`,
+# `conversions`, and `assumptions` list sheet row numbers.
+cases:
+  - name: rows become tags with converted addresses
+    requirement: REQ-TYP-002
+    files:
+      config/tags/site.yaml: |
+        site:
+          power: { source: "modbus://plc-01/holding/0x0100", type: float32, unit: kW, range: [0, 100] }
+    sheet:
+      - ["Tag No", "Description", "Address", "Range Min", "Range Max", "Unit"]
+      - ["TT-101", "Boiler outlet temperature", 40001, 0, 150, "°C"]
+      - ["PT-102", "Boiler pressure", "4x0003", 0, 16, "bar"]
+      - ["XS-103", "Burner running", "00017", ~, ~, ~]
+      - ["LT-104", "Tank level", "modbus://plc-02/input/0x0010", 0, 5, "m"]
+      - ["LT 104", "Tank level, again", 40099, 0, 5, "m"]
+    map: "Tag No=name, Description=description, Address=source, Range Min=range.0, Range Max=range.1, Unit=unit"
+    options: { area: boiler, connection: plc-01 }
+    expect:
+      files:
+        config/tags/boiler.yaml: |
+          boiler:
+            tt_101:
+              source: modbus://plc-01/holding/0
+              type: float32
+              description: Boiler outlet temperature
+              unit: °C
+              range: [0, 150]
+            pt_102:
+              source: modbus://plc-01/holding/2
+              type: float32
+              description: Boiler pressure
+              unit: bar
+              range: [0, 16]
+            xs_103:
+              source: modbus://plc-01/coil/16
+              type: bool
+              description: Burner running
+            lt_104:
+              source: modbus://plc-02/input/0x0010
+              type: float32
+              description: Tank level
+              unit: m
+              range: [0, 5]
+      tags: 4
+      skipped: [6]
+      conversions: [2, 3, 4]
+      assumptions: [2, 3, 4, 5]
+
+  - name: rows that cannot become valid tags are skipped and the rest imported
+    requirement: REQ-TYP-005
+    files:
+      config/tags/boiler.yaml: |
+        # Boiler house. Hand-written; the import adds below.
+        boiler:
+          tt_101: { source: "modbus://plc-01/holding/0", type: float32, unit: "°C", range: [0, 150] }   # checked 2026-02
+    sheet:
+      - ["Tag No", "Address", "Type", "Min", "Max", "Unit"]
+      - ["TT-101", 40001, "float32", 0, 150, "°C"]
+      - [~, 40011, "float32", 0, 1, "m"]
+      - ["FT-105", ~, "float32", 0, 10, "m3/h"]
+      - ["FT-106", "%MW100", "float32", 0, 10, "m3/h"]
+      - ["FT-107", 40021, "float32", ~, ~, "m3/h"]
+      - ["FT-108", 40023, "float32", "low", 10, "m3/h"]
+      - ["FT-109", 40025, "Float32", 0, 10, "m3/h"]
+      - ["FT 109", 40027, "float32", 0, 10, "m3/h"]
+      - ["FT-110", 40029, "float32", 20, 10, "m3/h"]
+    map: "Tag No=name, Address=source, Type=type, Min=range.0, Max=range.1, Unit=unit"
+    options: { area: boiler, connection: plc-01 }
+    expect:
+      files:
+        config/tags/boiler.yaml: |
+          # Boiler house. Hand-written; the import adds below.
+          boiler:
+            tt_101: { source: "modbus://plc-01/holding/0", type: float32, unit: "°C", range: [0, 150] }   # checked 2026-02
+            ft_109:
+              source: modbus://plc-01/holding/24
+              type: float32
+              unit: m3/h
+              range: [0, 10]
+      tags: 1
+      skipped: [2, 3, 4, 5, 6, 7, 9, 10]
+      conversions: [8]
+      assumptions: []
+
+  - name: names, areas, and connections from columns
+    files:
+      config/tags/a.yaml: |
+        a:
+          x: { source: "modbus://h/coil/0", type: bool }
+    sheet:
+      - ["Area", "PLC", "Tag", "Signal", "Register", "Data Type"]
+      - ["Line 1", "plc-01", "101-PT", "dry-contact", 10001, "bool"]
+      - ["Line 2", "plc-02", "Motor.Run", "dry-contact", 10002, "bool"]
+    map: "Area=area, PLC=connection, Tag=name, Signal=signal, Register=source, Data Type=type"
+    options: {}
+    expect:
+      files:
+        config/tags/line_1.yaml: |
+          line_1:
+            t_101_pt:
+              source: modbus://plc-01/discrete/0
+              type: bool
+              signal: dry-contact
+        config/tags/line_2.yaml: |
+          line_2:
+            motor_run:
+              source: modbus://plc-02/discrete/1
+              type: bool
+              signal: dry-contact
+      tags: 2
+      skipped: []
+      conversions: [2, 3]
+      assumptions: []
+
+  - name: an invalid project is not imported into
+    requirement: REQ-TYP-004
+    files:
+      config/tags/a.yaml: |
+        a:
+          x: { type: bool }
+    sheet:
+      - ["Tag", "Address"]
+      - ["XS-1", "00001"]
+    map: "Tag=name, Address=source"
+    options: { area: a, connection: plc-01 }
+    expect:
+      diagnostics:
+        - { severity: error, path: a.x, requirement: REQ-TAG-002 }
+
+  - name: running the import twice adds nothing the second time
+    requirement: REQ-TYP-003
+    files:
+      config/tags/boiler.yaml: |
+        boiler:
+          xs_1:
+            source: modbus://plc-01/coil/0
+            type: bool
+    sheet:
+      - ["Tag", "Address"]
+      - ["XS-1", "00001"]
+    map: "Tag=name, Address=source"
+    options: { area: boiler, connection: plc-01 }
+    expect:
+      files: {}
+      tags: 0
+      skipped: [2]
+      conversions: []
+      assumptions: []

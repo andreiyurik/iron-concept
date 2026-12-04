@@ -2,6 +2,7 @@
 
 pub mod diag;
 pub mod edit;
+pub mod io_list;
 pub mod model;
 pub mod project;
 pub mod sim;

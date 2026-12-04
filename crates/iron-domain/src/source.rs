@@ -74,27 +74,35 @@ fn parse_address(table: Table, text: &str) -> Result<u16, SourceError> {
         let valid = hex.bytes().all(|b| b.is_ascii_hexdigit());
         return u16::from_str_radix(hex, 16).ok().filter(|_| valid).ok_or_else(bad);
     }
-    // Modicon notation written with an x: 4x0001 (REQ-DRV-009).
-    if let Some((_, n)) = text.split_once('x').filter(|(p, n)| matches!(*p, "3" | "4") && digits(n)) {
-        let suggested = n.parse::<u32>().ok().and_then(|n| u16::try_from(n.checked_sub(1)?).ok());
-        return suggested.map_or_else(|| Err(bad()), |suggested| Err(SourceError::DatasheetNotation { suggested }));
+    if let Some((_, suggested)) = from_datasheet(text).filter(|(t, _)| *t == table && matches!(t, Table::Holding | Table::Input)) {
+        return Err(SourceError::DatasheetNotation { suggested });
     }
     if !digits(text) {
         return Err(bad());
     }
     let n: u32 = text.parse().map_err(|_| bad())?;
-    let prefix = match table {
-        Table::Holding => Some(4),
-        Table::Input => Some(3),
-        _ => None,
-    };
-    // Modicon datasheet notation: 4xxxx/4xxxxx holding, 3xxxx/3xxxxx input (REQ-DRV-009).
-    if let Some(p) = prefix {
-        for base in [p * 10_000, p * 100_000] {
-            if n > base && n <= base + 65_536 && text.starts_with(char::from(b'0' + p as u8)) {
-                return Err(SourceError::DatasheetNotation { suggested: (n - base - 1) as u16 });
-            }
-        }
-    }
     u16::try_from(n).map_err(|_| bad())
+}
+
+/// Modicon datasheet notation — `40001`, `400001`, `4x0001` — as a table
+/// and a zero-based address (REQ-DRV-009, REQ-TYP-002).
+#[must_use]
+pub fn from_datasheet(text: &str) -> Option<(Table, u16)> {
+    let (digit, number) = match text.split_once(['x', 'X']) {
+        Some(split) => split,
+        None if matches!(text.len(), 5 | 6) => text.split_at(1),
+        None => return None,
+    };
+    let table = match digit {
+        "0" => Table::Coil,
+        "1" => Table::Discrete,
+        "3" => Table::Input,
+        "4" => Table::Holding,
+        _ => return None,
+    };
+    if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let address = number.parse::<u32>().ok()?.checked_sub(1)?;
+    Some((table, u16::try_from(address).ok()?))
 }

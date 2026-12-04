@@ -1,7 +1,8 @@
 //! The `iron` command: a thin wrapper over iron-core. Exit codes 0 / 1 / 2.
 
-use iron_core::{Report, Severity};
-use std::path::PathBuf;
+use iron_core::{io_list, Report, Severity};
+use std::io::{IsTerminal, Write};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "\
@@ -10,6 +11,10 @@ iron — industrial automation as text in Git
 Usage:
   iron validate [DIR] [--json]   check every spec against its invariants
   iron test --sim [DIR] [--json] run every simulation scenario
+  iron generate from-io-list FILE [--map MAP] [--area AREA] [--connection HOST] [--sheet NAME]
+                                 import an IO list (.xlsx, .xls, .ods) into config/tags/
+                                 in the current project; columns are confirmed
+                                 interactively unless --map is given
   iron version                   print the version
   iron help                      print this text
 
@@ -18,7 +23,9 @@ are not implemented yet.";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let run = |command: fn(&Args) -> Result<bool, String>, flags: &[&str]| match Args::parse(&args[1..], flags).and_then(|a| command(&a)) {
+    let run = |command: fn(&Args) -> Result<bool, String>, flags: &[&str], valued: &[&str]| match Args::parse(&args[1..], flags, valued)
+        .and_then(|a| command(&a))
+    {
         Ok(passed) => ExitCode::from(u8::from(!passed)),
         Err(message) => {
             eprintln!("iron: {message}");
@@ -26,8 +33,9 @@ fn main() -> ExitCode {
         }
     };
     match args.first().map(String::as_str) {
-        Some("validate") => run(validate, &["--json"]),
-        Some("test") => run(test, &["--json", "--sim"]),
+        Some("validate") => run(validate, &["--json"], &[]),
+        Some("test") => run(test, &["--json", "--sim"], &[]),
+        Some("generate") => run(generate, &[], &["--map", "--area", "--connection", "--sheet"]),
         Some("version" | "--version" | "-V") => {
             println!("iron {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
@@ -45,28 +53,47 @@ fn main() -> ExitCode {
 
 struct Args {
     flags: Vec<String>,
-    dir: PathBuf,
+    options: Vec<(String, String)>,
+    positional: Vec<String>,
 }
 
 impl Args {
-    fn parse(args: &[String], known: &[&str]) -> Result<Args, String> {
-        let (flags, dirs): (Vec<String>, Vec<String>) = args.iter().cloned().partition(|a| a.starts_with('-'));
-        if let Some(unknown) = flags.iter().find(|f| !known.contains(&f.as_str())) {
-            return Err(format!("unknown option '{unknown}'"));
+    fn parse(args: &[String], known: &[&str], valued: &[&str]) -> Result<Args, String> {
+        let mut parsed = Args { flags: Vec::new(), options: Vec::new(), positional: Vec::new() };
+        let mut args = args.iter();
+        while let Some(arg) = args.next() {
+            if valued.contains(&arg.as_str()) {
+                let value = args.next().ok_or_else(|| format!("{arg} needs a value"))?;
+                parsed.options.push((arg.clone(), value.clone()));
+            } else if known.contains(&arg.as_str()) {
+                parsed.flags.push(arg.clone());
+            } else if arg.starts_with('-') {
+                return Err(format!("unknown option '{arg}'"));
+            } else {
+                parsed.positional.push(arg.clone());
+            }
         }
-        match dirs.as_slice() {
-            [] => Ok(Args { flags, dir: ".".into() }),
-            [dir] => Ok(Args { flags, dir: dir.into() }),
-            _ => Err("expected at most one directory".into()),
-        }
+        Ok(parsed)
     }
 
     fn has(&self, flag: &str) -> bool {
         self.flags.iter().any(|f| f == flag)
     }
 
+    fn option(&self, name: &str) -> Option<String> {
+        self.options.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.clone())
+    }
+
+    fn dir(&self) -> Result<PathBuf, String> {
+        match self.positional.as_slice() {
+            [] => Ok(".".into()),
+            [dir] => Ok(dir.into()),
+            _ => Err("expected at most one directory".into()),
+        }
+    }
+
     fn files(&self) -> Result<iron_core::Files, String> {
-        iron_core::project::load(&self.dir).map_err(|e| e.to_string())
+        iron_core::project::load(&self.dir()?).map_err(|e| e.to_string())
     }
 }
 
@@ -109,6 +136,96 @@ fn test(args: &Args) -> Result<bool, String> {
     Ok(failed == 0)
 }
 
+fn generate(args: &Args) -> Result<bool, String> {
+    let [what, file] = args.positional.as_slice() else {
+        return Err("usage: iron generate from-io-list FILE [--map MAP] [--area AREA] [--connection HOST] [--sheet NAME]".to_string());
+    };
+    if what != "from-io-list" {
+        return Err(format!("only `iron generate from-io-list` is implemented, not '{what}'"));
+    }
+    let root = PathBuf::from(".");
+    let files = iron_core::project::load(&root).map_err(|e| e.to_string())?;
+    let sheet = io_list::read(Path::new(file), args.option("--sheet").as_deref())?;
+    let mapping = match args.option("--map") {
+        Some(map) => io_list::parse_map(&map, &sheet.headers)?,
+        None if std::io::stdin().is_terminal() => confirm(&sheet.headers)?,
+        None => {
+            let guess = io_list::map_arg(&io_list::guess_all(&sheet.headers), &sheet.headers);
+            return Err(format!("no terminal to confirm the columns; pass them explicitly:\n  --map \"{guess}\""));
+        }
+    };
+    let options = io_list::Options { area: args.option("--area"), connection: args.option("--connection") };
+    let done = match io_list::import(&files, &sheet, &mapping, &options) {
+        Ok(done) => done,
+        Err(report) => {
+            print_report(&report, false);
+            println!("nothing imported: the project is invalid");
+            return Ok(false);
+        }
+    };
+    let write = |path: &Path, text: &str| -> Result<(), String> {
+        path.parent()
+            .map(std::fs::create_dir_all)
+            .transpose()
+            .and_then(|_| std::fs::write(path, text))
+            .map_err(|e| format!("{}: {e}", path.display()))
+    };
+    for (path, text) in &done.changed {
+        write(&root.join(path), text)?;
+    }
+    write(&root.join("import-report.md"), &done.report(file, &sheet.name))?;
+    println!("✅ {} generated", plural(done.tags.len(), "tag"));
+    if !done.skipped.is_empty() {
+        println!("⚠️  {} skipped (listed in import-report.md)", plural(done.skipped.len(), "row"));
+    }
+    if !done.assumptions.is_empty() {
+        println!("⚠️  {} assumed — check them (listed in import-report.md)", plural(done.assumptions.len(), "type"));
+    }
+    Ok(true)
+}
+
+fn confirm(headers: &[String]) -> Result<io_list::Mapping, String> {
+    let mut mapping = io_list::Mapping::new();
+    let ask = |question: &str| -> Result<String, String> {
+        print!("{question}");
+        std::io::stdout().flush().map_err(|e| e.to_string())?;
+        let mut answer = String::new();
+        std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
+        Ok(answer.trim().to_string())
+    };
+    println!("Targets: {}", io_list::Field::targets());
+    for (i, header) in headers.iter().enumerate().filter(|(_, h)| !h.is_empty()) {
+        let guess = io_list::guess(header).filter(|f| !mapping.values().any(|m| m == f));
+        loop {
+            let answer = match guess {
+                Some(f) => ask(&format!("column '{header}' → {}? [Y/n/other target] ", f.name()))?,
+                None => ask(&format!("column '{header}' → [Enter to ignore, or a target] "))?,
+            };
+            let field = match (answer.as_str(), guess) {
+                ("" | "y" | "Y", Some(f)) => Some(f),
+                ("" | "n" | "N", _) => None,
+                (other, _) => match io_list::Field::parse(other) {
+                    Some(f) if !mapping.values().any(|m| *m == f) => Some(f),
+                    Some(_) => {
+                        println!("  already mapped");
+                        continue;
+                    }
+                    None => {
+                        println!("  unknown target; targets: {}", io_list::Field::targets());
+                        continue;
+                    }
+                },
+            };
+            if let Some(f) = field {
+                mapping.insert(i, f);
+            }
+            break;
+        }
+    }
+    println!("as a flag: --map \"{}\"", io_list::map_arg(&mapping, headers));
+    Ok(mapping)
+}
+
 fn print_report(report: &Report, json: bool) {
     if json {
         let mut doc = serde_json::to_value(report).unwrap_or_default();
@@ -126,11 +243,14 @@ fn print_report(report: &Report, json: bool) {
     }
     let errors = report.errors();
     let warnings = report.diagnostics.len() - errors;
-    let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
     let counts = format!("{}, {}", plural(report.tags, "tag"), plural(report.commands, "command"));
     match (errors, warnings) {
         (0, 0) => println!("✅ {counts} — valid"),
         (0, w) => println!("✅ {counts} — valid, {}", plural(w, "warning")),
         (e, w) => println!("{counts} — {}, {}", plural(e, "error"), plural(w, "warning")),
     }
+}
+
+fn plural(n: usize, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }

@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-121 requirements. Test levels are defined in
+125 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -128,6 +128,10 @@ is not automatically testable.
 | `REQ-TRN-006` | integration | [transport](specs/transport.md) | A protocol version the server does not support MUST fail the session with a diagnostic, not degrade silently. |
 | `REQ-TRN-007` | integration | [transport](specs/transport.md) | The protocol version is a single integer in the hello. A server MUST support the current version and the previous one, so edges and servers can be… |
 | `REQ-TYP-001` | unit | [device-types](specs/device-types.md) | A type MUST keep tags and commands in separate sections; expansion writes them to separate config trees, preserving READ/WRITE separation. |
+| `REQ-TYP-002` | unit | [device-types](specs/device-types.md) | An address that is already a source URI is used as written. An address in Modicon datasheet notation becomes a Modbus source on the row's connectio… |
+| `REQ-TYP-003` | integration | [device-types](specs/device-types.md) | The importer MUST write only through the edit operations (config-lifecycle.md), and MUST NOT change or replace a tag that already exists: a row nam… |
+| `REQ-TYP-004` | integration | [device-types](specs/device-types.md) | A row whose tag would not validate MUST be skipped with the validator's diagnostic; the valid rows are still imported. A project that was invalid b… |
+| `REQ-TYP-005` | integration | [device-types](specs/device-types.md) | Every row that was not imported MUST appear in the report (`import-report.md` in the project root) with its sheet row number and the reason. |
 | `REQ-VIS-001` | unit | [visual-system](specs/visual-system.md) | The auto-dashboard MUST require zero configuration and MUST render every tag of the area — nothing silently hidden. |
 | `REQ-VIS-002` | unit | [visual-system](specs/visual-system.md) | Display widgets MUST render quality: a `BAD` value is visually distinct, never displayed as a plausible number. |
 | `REQ-VIS-003` | unit | [visual-system](specs/visual-system.md) | Control widgets MUST reference a command definition; binding a control widget to a tag is a validation error. |

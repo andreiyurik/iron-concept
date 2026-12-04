@@ -108,10 +108,56 @@ iron generate from-io-list ./P-2024-117_IO_List.xlsx \
 # ⚠️  17 rows skipped: no address column value (listed in import-report.md)
 ```
 
-The importer converts datasheet address notation (`40001`) to the zero-based
-protocol addresses that source URIs require
-([protocol-drivers.md](protocol-drivers.md)) and lists every conversion in
-the report.
+### What a row becomes
+
+Each row becomes one tag. The `--map` targets, and the column headers the
+interactive mapping recognizes without asking twice, are:
+
+| Target | Becomes | Recognized headers (case and spacing ignored) |
+|---|---|---|
+| `name` | the tag's key | Tag, Tag No, Tag Name, Tag Number, Name |
+| `area` | the first segment of the tag name | Area |
+| `connection` | the host of the source URI | PLC, Controller, Connection |
+| `source` | the address | Address, Modbus Address, Register |
+| `type` | `type` | Type, Data Type |
+| `description`, `unit`, `signal`, `scan_rate`, `deadband` | the field of that name | Description, Service · Unit, Units, Eng Unit · Signal, Signal Type |
+| `range.0`, `range.1` | `range` | Range Min, Min, LRV · Range Max, Max, URV |
+
+- The key is the name lowercased, with every run of characters other than
+  ASCII letters and digits replaced by `_` (`TT-101` → `tt_101`), and `t_`
+  in front of a leading digit (`101-PT` → `t_101_pt`), so it is usable in an
+  expression. The area is made a key the same way.
+- The area comes from the mapped column, else from `--area`. The connection
+  comes from the mapped column, else from `--connection`.
+- An address that is already a source URI is used as written. An address in
+  Modicon datasheet notation becomes a Modbus source on the row's
+  connection: `0xxxx` → `coil`, `1xxxx` → `discrete`, `3xxxx` → `input`,
+  `4xxxx` → `holding`, with five or six digits or the `4x0001` form, and
+  the address one less than the number after the table digit
+  (`40001` → `holding/0`). The importer MUST perform this conversion
+  ([protocol-drivers.md](protocol-drivers.md)) and MUST list every
+  conversion in the report. `REQ-TYP-002 unit`
+- Without a `type` column, a coil or discrete input is `bool` and a
+  register is `float32`; every such assumption is listed in the report,
+  since a wrong type is a plausible-looking wrong number.
+- New tags of an area go into the file that already holds the area, else
+  into `config/tags/<area>.yaml`.
+
+### Rules
+
+- The importer MUST write only through the edit operations
+  ([config-lifecycle.md](config-lifecycle.md)), and MUST NOT change or
+  replace a tag that already exists: a row naming one is skipped. Running
+  the import twice adds nothing the second time. `REQ-TYP-003 integration`
+- A row whose tag would not validate MUST be skipped with the validator's
+  diagnostic; the valid rows are still imported. A project that was
+  invalid before the import is not imported into. `REQ-TYP-004 integration`
+- Every row that was not imported MUST appear in the report
+  (`import-report.md` in the project root) with its sheet row number and
+  the reason. `REQ-TYP-005 integration`
+- Without a terminal and without `--map`, the command refuses and prints
+  the mapping it would have proposed as a ready `--map` argument: a script
+  never runs on a guess.
 
 Combined with device types (`--type-by "Equipment Type"` maps rows to
 instances), an integrator turns the project IO list into validated
