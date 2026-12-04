@@ -1,26 +1,9 @@
 #!/usr/bin/env python3
-"""Requirement identifiers for the normative specs.
-
-A requirement is a block (list item, paragraph, or table row) in
-docs/specs/*.md that contains the word MUST. Each one carries a marker:
-
-    `REQ-CMD-003 integration`
-
-The identifier is permanent; the word after it is the test level that
-proves the requirement (unit | integration | sim | field | ci | review).
-The marker is the single source of truth — edit the level there.
-
-    python3 scripts/requirements.py          assign missing ids, rewrite the index
-    python3 scripts/requirements.py --check  fail if anything is missing or stale
-
-The index (docs/requirements.md) is generated. Never edit it by hand.
-"""
 import glob
 import os
 import re
 import sys
 
-# spec file -> (prefix, default test level)
 SPECS = {
     "agent-interface": ("AGT", "integration"),
     "alarm-engine": ("ALM", "unit"),
@@ -44,13 +27,12 @@ SPECS = {
     "transport": ("TRN", "integration"),
     "visual-system": ("VIS", "unit"),
 }
-SKIP = {"plc-runtime"}  # exploration, not normative
+SKIP = {"plc-runtime"}
 LEVELS = {"unit", "integration", "sim", "field", "ci", "review"}
 INDEX = "docs/requirements.md"
 MARK = re.compile(r"`(REQ-([A-Z]{3})-(\d{3})) ([a-z]+)`")
 MUST = re.compile(r"\bMUST\b")
 ITEM = re.compile(r"^\s*([-*]|\d+\.)\s")
-
 
 def blocks(lines):
     """Yield (first, last) line indexes of each prose block outside code."""
@@ -78,7 +60,6 @@ def blocks(lines):
             start = None
         if not boundary and start is None:
             start = i
-
 
 def process(name, write):
     prefix, default = SPECS[name]
@@ -116,7 +97,6 @@ def process(name, write):
         open(path, "w", encoding="utf-8").write("\n".join(lines))
     return rows, missing
 
-
 def render(rows):
     out = [
         "# Requirements Index",
@@ -136,7 +116,6 @@ def render(rows):
     for rid, level, name, text in sorted(rows):
         out.append(f"| `{rid}` | {level} | [{name}](specs/{name}.md) | {text} |")
     return "\n".join(out) + "\n"
-
 
 def main():
     check = "--check" in sys.argv
@@ -167,7 +146,6 @@ def main():
             errors.append(f"{INDEX} is stale — run scripts/requirements.py")
     else:
         open(INDEX, "w", encoding="utf-8").write(index)
-    # conformance vectors may only cite identifiers that exist
     known = set(ids)
     for f in glob.glob("conformance/**/*.yaml", recursive=True):
         for i, line in enumerate(open(f, encoding="utf-8"), 1):
@@ -180,7 +158,6 @@ def main():
             print("  " + e)
         sys.exit(1)
     print(f"✅ {len(rows)} requirements, all identified" + ("" if check else f"; wrote {INDEX}"))
-
 
 if __name__ == "__main__":
     main()

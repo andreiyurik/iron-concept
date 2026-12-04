@@ -1,5 +1,3 @@
-//! Register decoding (`docs/specs/protocol-drivers.md`).
-
 use crate::{TagType, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]

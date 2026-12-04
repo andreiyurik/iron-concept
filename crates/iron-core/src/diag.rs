@@ -1,5 +1,3 @@
-//! Diagnostics: the one format IRON reports problems in.
-
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -39,7 +37,6 @@ pub struct Rule {
 }
 
 impl Rule {
-    /// The code carries the severity: `IRON-W…` is a warning.
     #[must_use]
     pub fn severity(&self) -> Severity {
         if self.code.starts_with("IRON-W") {

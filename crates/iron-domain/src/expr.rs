@@ -1,10 +1,7 @@
-//! The one expression language (`docs/specs/expressions.md`).
-
 use crate::{Quality, Sample, Value};
 use std::fmt;
 
 pub const MAX_DEPTH: usize = 64;
-/// Bounds the height of an operator chain, which nesting depth does not.
 pub const MAX_TOKENS: usize = 512;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -435,7 +432,6 @@ impl Expr {
         }
     }
 
-    // REQ-EXP-006: None instead of a panic or a non-finite number.
     #[must_use]
     pub fn value(&self, get: &dyn Fn(&str) -> Option<Value>) -> Option<Value> {
         use BinaryOp::*;
@@ -516,7 +512,6 @@ impl Expr {
         }
     }
 
-    // REQ-EXP-008: fails toward annunciation.
     #[must_use]
     pub fn suppresses(&self, inputs: &dyn Fn(&str) -> Option<Sample>) -> bool {
         let e = self.evaluate(inputs);
@@ -549,16 +544,10 @@ pub struct Evaluated {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Param {
-    /// `int`: written without a fraction, so it prints as `272`, not `272.0`.
-    Number {
-        value: f64,
-        int: bool,
-    },
+    Number { value: f64, int: bool },
     Text(String),
 }
 
-/// Expands `{…}` groups. A field that is one group producing a number stays
-/// a number; anything else becomes text.
 pub fn expand(template: &str, params: &dyn Fn(&str) -> Option<Param>) -> Result<Param, ExprError> {
     let number = |name: &str| match params(name) {
         Some(Param::Number { value, int }) => Some((value, int)),
@@ -598,8 +587,6 @@ pub fn expand(template: &str, params: &dyn Fn(&str) -> Option<Param>) -> Result<
             return Err(fail(ErrorKind::NoValue, "the expansion has no finite numeric value".into()));
         };
         let int = expr.is_int(&|name| number(name).is_some_and(|(_, i)| i)) && value.fract() == 0.0;
-        // Display, not Debug: the lexer has no exponent syntax. Parentheses
-        // keep `-{k}` valid when k is negative.
         let mut text = format!("{value}");
         if !int && !text.contains('.') {
             text.push_str(".0");

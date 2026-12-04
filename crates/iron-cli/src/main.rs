@@ -1,5 +1,3 @@
-//! The `iron` command: a thin wrapper over iron-core. Exit codes 0 / 1 / 2.
-
 use iron_core::{io_list, Report, Severity};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};

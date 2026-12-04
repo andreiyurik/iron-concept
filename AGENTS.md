@@ -89,15 +89,18 @@ these are the rules everything else follows.
   assigned once and never reused or renumbered. Crates are added when a
   feature needs them, not ahead of it.
 - `unsafe` is forbidden workspace-wide. Warnings are errors in CI.
-- **Almost no comments.** Code is compact and reads without commentary. No
-  doc comment per item, nothing that restates the code. A comment stays
-  only for a non-obvious reason, a trap, or a requirement identifier — one
-  short line. One `//!` line at the top of a file says what it is for.
+- **No comments in code.** Code is written to be read by a language model;
+  names, types, and structure carry the meaning. No `//`, `///`, `//!`,
+  `/* */`, or `#` comments and no docstrings — in `crates/`, `Cargo.toml`
+  files, and `scripts/`. A reason worth keeping becomes a name, a test, or a
+  sentence in a spec or ADR. `scripts/lint-docs.py` enforces this in CI.
+  Configuration files and conformance vectors are data, not code: comments
+  in them are kept, and edit operations preserve them.
 - Tests read the vectors in `conformance/` directly. If a vector and the
   code disagree, decide which is wrong against the spec — never edit a
   vector just to make a test pass.
-- A test names the requirement it proves (`REQ-…`) in a comment or its
-  name.
+- A test names the requirement it proves in its name: `req_cfg_007_…`,
+  `req_alm_005_to_008_…`.
 - Before using a third-party crate's API, read the pinned version's own
   documentation or source; do not rely on memory of it.
 
@@ -105,7 +108,7 @@ these are the rules everything else follows.
 
 ```bash
 python3 scripts/requirements.py   # assign ids to new MUSTs, regenerate the index
-python3 scripts/lint-docs.py      # links · English-only · frontmatter · honesty · requirements
+python3 scripts/lint-docs.py      # links · English-only · frontmatter · honesty · requirements · no comments in code
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 

@@ -96,7 +96,7 @@ who does not know Rust and the developer who does not know Modbus.
 ## Language
 
 Documentation is English; issues and discussions in English or Russian are
-welcome. When IRON has code, it will use English identifiers and comments.
+welcome. Code uses English identifiers and carries no comments ([AGENTS.md](AGENTS.md)).
 
 ---
 

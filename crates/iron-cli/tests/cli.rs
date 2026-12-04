@@ -1,5 +1,3 @@
-//! The `iron` binary end to end: output and exit codes (`docs/specs/cli.md`).
-
 use std::path::PathBuf;
 use std::process::Command;
 

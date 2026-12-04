@@ -1,5 +1,3 @@
-//! Spec files → a small tree with source positions; enforces the YAML subset.
-
 use yaml_edit::{TextPosition, YamlFile, YamlKind, YamlNode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -33,7 +31,6 @@ pub struct Problem {
     pub span: Span,
     pub path: String,
     pub message: String,
-    /// A syntax error, as opposed to a construct outside the subset.
     pub syntax: bool,
 }
 
@@ -74,7 +71,6 @@ impl Node {
         }
     }
 
-    /// Decimal or `0x` hexadecimal; a quoted `"1"` is text, not a number.
     #[must_use]
     pub fn as_f64(&self) -> Option<f64> {
         let text = self.plain()?;
@@ -130,7 +126,6 @@ impl Node {
     }
 }
 
-/// The root is absent for an empty file and for one with a syntax error.
 #[must_use]
 pub fn parse(src: &str) -> (Option<Node>, Vec<Problem>) {
     let problem = |span, message: &str, syntax| Problem { span, path: String::new(), message: message.into(), syntax };
@@ -154,8 +149,6 @@ pub fn parse(src: &str) -> (Option<Node>, Vec<Problem>) {
         return (None, problems);
     };
     let node = map(src, &root, span_of(&root.byte_range()), "", &mut problems);
-    // The scanner reads lines, not YAML: an indicator strictly inside a scalar
-    // (after a comma in plain text, on the next line of a long string) is text.
     let mut scalars = Vec::new();
     node.scalars(&mut scalars);
     problems.retain(|p| !scalars.iter().any(|s| s.start < p.span.start && p.span.start < s.end));
@@ -165,8 +158,6 @@ pub fn parse(src: &str) -> (Option<Node>, Vec<Problem>) {
     (Some(node), problems)
 }
 
-/// What the tree walk cannot see: indicators that only matter where a node
-/// starts, so a `&` or `*` inside a URL or a quoted string is never flagged.
 fn lexical(src: &str) -> Vec<Problem> {
     let mut out = Vec::new();
     let mut offset = 0;
@@ -271,14 +262,11 @@ fn node(src: &str, n: &YamlNode, path: &str, problems: &mut Vec<Problem>) -> Nod
             Kind::Seq(seq.values().enumerate().map(item).collect())
         }
         (YamlKind::Scalar, .., Some(s)) => Kind::Scalar { text: s.as_string(), quoted: s.is_quoted() },
-        // Aliases and tags are reported by `lexical`; quoted so the
-        // placeholder never reads as a number or a bool.
         _ => Kind::Scalar { text: String::new(), quoted: true },
     };
     Node { span, kind }
 }
 
-/// 1-based line and column, the column counted in characters.
 #[must_use]
 pub fn line_col(src: &str, offset: usize) -> (usize, usize) {
     let mut end = offset.min(src.len());
@@ -331,9 +319,8 @@ mod tests {
         assert!(tabs.iter().any(|p| p.syntax && p.message.contains("tabs")), "{tabs:?}");
     }
 
-    // REQ-CFG-005
     #[test]
-    fn rejects_constructs_outside_the_subset() {
+    fn req_cfg_005_rejects_constructs_outside_the_subset() {
         let cases = [
             ("a:\n  x: &b { t: 1 }\n  y: 2\n", "anchors", "a.x"),
             ("a:\n  r: [&b 1, 2]\n", "anchors", "a.r"),

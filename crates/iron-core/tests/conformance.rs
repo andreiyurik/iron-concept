@@ -1,5 +1,3 @@
-//! Runs `conformance/validate.yaml` and the greenhouse example through the validator.
-
 use iron_core::{validate, Files, Severity};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -8,7 +6,6 @@ fn repo() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
-// The vector file embeds project files as block scalars, which config files may not use.
 #[test]
 fn validate_vectors() {
     let src = std::fs::read_to_string(repo().join("conformance/validate.yaml")).unwrap();
@@ -53,9 +50,8 @@ fn greenhouse_example_is_valid() {
     assert!(report.diagnostics.is_empty(), "no warnings expected: {:#?}", report.diagnostics);
 }
 
-/// REQ-ALM-001: there is no way to make an alarm act.
 #[test]
-fn an_alarm_cannot_carry_an_action() {
+fn req_alm_001_an_alarm_cannot_carry_an_action() {
     let mut files = Files::new();
     files.insert(
         "config/tags/a.yaml".into(),
@@ -70,9 +66,8 @@ fn tags(body: &str) -> iron_core::Report {
     validate(&Files::from([("config/tags/a.yaml".to_string(), body.to_string())]))
 }
 
-// REQ-EXP-003: linear in the number of tags, and the chain is in dependency order.
 #[test]
-fn cycles_are_found_fast_and_named_in_order() {
+fn req_exp_003_cycles_are_found_in_linear_time_and_named_in_order() {
     let leaf = |n: &str| format!("  {n}: {{ source: \"sim://{n}\", type: float32, unit: u, range: [0, 9] }}\n");
     let derived = |n: &str, e: &str| format!("  {n}: {{ derived: \"{e}\", type: float32, unit: u, range: [0, 9] }}\n");
     let mut dag = format!("z:\n{}{}", leaf("x0"), leaf("y0"));
