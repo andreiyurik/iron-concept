@@ -36,6 +36,10 @@ pub fn apply(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
     for edit in edits {
         let file = edit.file();
         let src = out.get(file).map_or("", String::as_str);
+        if !editable(file) {
+            let message = "only spec files under config/tags/, config/commands/, or config/connections.yaml can be edited";
+            return Err(refused(file, src, Span::default(), "", message));
+        }
         let text = one(src, edit).map_err(|(span, path, message)| refused(file, src, span, &path, &message))?;
         changed.insert(file.to_string(), text.clone());
         out.insert(file.to_string(), text);
@@ -66,7 +70,21 @@ fn refused(file: &str, src: &str, span: Span, path: &str, message: &str) -> Repo
     Report { tags: 0, commands: 0, diagnostics: vec![diagnostic] }
 }
 
+fn editable(file: &str) -> bool {
+    let spec = file.ends_with(".yaml") || file.ends_with(".yml");
+    let inside = !file.split('/').any(|part| part.is_empty() || part == "." || part == "..");
+    let tree = file.starts_with("config/tags/") || file.starts_with("config/commands/") || file == "config/connections.yaml";
+    spec && inside && tree
+}
+
 fn one(src: &str, edit: &Edit) -> Result<String, Refusal> {
+    let value = match edit {
+        Edit::Set { value, .. } | Edit::Add { value, .. } => Some(value),
+        Edit::Remove { .. } => None,
+    };
+    if let Some(message) = value.and_then(refuse_value) {
+        return Err((Span::default(), String::new(), message));
+    }
     let (root, problems) = yaml::parse(src);
     if let Some(p) = problems.first() {
         return Err((p.span, p.path.clone(), format!("the file cannot be edited: {}", p.message)));
@@ -130,17 +148,22 @@ fn set(src: &str, e: &Entry, value: &Value, path: &str) -> Result<String, Refusa
     if !matches!(e.value.kind, Kind::Scalar { .. }) && !flow(src, &e.value) {
         return Err((e.key_span, path.into(), format!("'{path}' holds a block; remove it and add the new value")));
     }
+    if e.value.kind == (Kind::Scalar { text: String::new(), quoted: false }) && e.value.span.start == e.value.span.end {
+        let colon = e.key_span.end + src[e.key_span.end..].find(':').unwrap_or(0) + 1;
+        return Ok(splice(src, Span { start: colon, end: colon }, &format!(" {}", inline(value))));
+    }
     Ok(splice(src, e.value.span, &inline(value)))
 }
 
 fn insert(src: &str, root: Option<&Node>, map: Option<&Node>, key: &str, value: &Value, parent: &str) -> Result<String, Refusal> {
     let at = format!("{parent}.{key}").trim_start_matches('.').to_string();
-    if let Some(bad) = bad_key(key, value) {
-        return Err((map.map_or(Span::default(), |m| m.span), at, format!("'{bad}' cannot be a key")));
+    if let Some(message) = refuse_key(key) {
+        return Err((map.map_or(Span::default(), |m| m.span), at, message));
     }
+    let nl = if src.contains("\r\n") { "\r\n" } else { "\n" };
     let Some(map) = map else {
-        let sep = if src.is_empty() || src.ends_with('\n') { "" } else { "\n" };
-        return Ok(format!("{src}{sep}{}", block(key, value, 0, 2)));
+        let sep = if src.is_empty() || src.ends_with('\n') { "" } else { nl };
+        return Ok(format!("{src}{sep}{}", block(key, value, 0, 2, nl)));
     };
     let entries = map.entries().unwrap_or_default();
     if flow(src, map) {
@@ -156,8 +179,8 @@ fn insert(src: &str, root: Option<&Node>, map: Option<&Node>, key: &str, value: 
     let indent = column(src, first.key_span.start);
     let last = entries.last().unwrap_or(first);
     let end = line_end(src, last.value.span);
-    let sep = if end == src.len() && !src.ends_with('\n') { "\n" } else { "" };
-    Ok(splice(src, Span { start: end, end }, &format!("{sep}{}", block(key, value, indent, step(src, root)))))
+    let sep = if end == src.len() && !src.ends_with('\n') { nl } else { "" };
+    Ok(splice(src, Span { start: end, end }, &format!("{sep}{}", block(key, value, indent, step(src, root), nl))))
 }
 
 fn remove(src: &str, map: &Node, owner: Option<Span>, i: usize, path: &str) -> Result<String, Refusal> {
@@ -199,17 +222,18 @@ fn line_end(src: &str, span: Span) -> usize {
 }
 
 fn step(src: &str, root: &Node) -> usize {
-    let nested = root.entries().unwrap_or_default().iter().map(|e| &e.value).find(|v| !flow(src, v));
+    let nested =
+        root.entries().unwrap_or_default().iter().map(|e| &e.value).find(|v| v.entries().is_some_and(|es| !es.is_empty()) && !flow(src, v));
     nested.and_then(Node::entries).and_then(<[Entry]>::first).map_or(2, |e| column(src, e.key_span.start)).max(1)
 }
 
-fn block(key: &str, value: &Value, indent: usize, step: usize) -> String {
+fn block(key: &str, value: &Value, indent: usize, step: usize, nl: &str) -> String {
     match value {
         Value::Map(entries) if !entries.is_empty() => {
-            let body: String = entries.iter().map(|(k, v)| block(k, v, indent + step, step)).collect();
-            format!("{:indent$}{key}:\n{body}", "")
+            let body: String = entries.iter().map(|(k, v)| block(k, v, indent + step, step, nl)).collect();
+            format!("{:indent$}{key}:{nl}{body}", "")
         }
-        _ => format!("{:indent$}{key}: {}\n", "", inline(value)),
+        _ => format!("{:indent$}{key}: {}{nl}", "", inline(value)),
     }
 }
 
@@ -226,15 +250,29 @@ fn inline(value: &Value) -> String {
     }
 }
 
-fn bad_key<'v>(key: &'v str, value: &'v Value) -> Option<&'v str> {
+fn refuse_key(key: &str) -> Option<String> {
     let word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
-    if key.is_empty() || key.starts_with('-') || !key.chars().all(word) {
-        return Some(key);
-    }
+    (key.is_empty() || key.starts_with('-') || !key.chars().all(word)).then(|| format!("'{key}' cannot be a key"))
+}
+
+fn refuse_value(value: &Value) -> Option<String> {
     match value {
-        Value::Map(entries) => entries.iter().find_map(|(k, v)| bad_key(k, v)),
-        Value::Seq(items) => items.iter().find_map(|v| bad_key("x", v)),
-        _ => None,
+        Value::Raw(text) => {
+            let (root, problems) = yaml::parse(&format!("k: {text}\n"));
+            let plain =
+                root.as_ref().and_then(|r| r.get("k")).is_some_and(|n| n.kind == Kind::Scalar { text: text.clone(), quoted: false });
+            let structural = text.contains([',', '[', ']', '{', '}', '\n', '\r'])
+                || text.contains(": ")
+                || text.contains(" #")
+                || text.ends_with(':')
+                || text.starts_with(['?', ':', '#', '&', '*', '!', '|', '>', '\'', '"', '%', '@', '`'])
+                || text == "-"
+                || text.starts_with("- ");
+            (text.is_empty() || structural || !problems.is_empty() || !plain).then(|| format!("'{text}' is not a single plain scalar"))
+        }
+        Value::Text(_) => None,
+        Value::Seq(items) => items.iter().find_map(refuse_value),
+        Value::Map(entries) => entries.iter().find_map(|(k, v)| refuse_key(k).or_else(|| refuse_value(v))),
     }
 }
 
@@ -283,6 +321,33 @@ mod tests {
         assert!(one(src, &edit).unwrap_err().2.contains("cannot be a key"));
         let edit = Edit::Set { file: String::new(), path: path("a.x"), value: Value::Raw("3".into()) };
         assert!(one("a:\n  x: &n 1\n", &edit).unwrap_err().2.contains("cannot be edited"));
+    }
+
+    #[test]
+    fn review_findings_stay_fixed() {
+        let set = |at: &str, value: Value| Edit::Set { file: String::new(), path: path(at), value };
+        let add = |at: &str, key: &str, value: Value| Edit::Add { file: String::new(), path: path(at), key: key.into(), value };
+        let raw = |t: &str| Value::Raw(t.into());
+        assert_eq!(one("a:\n  x:\n  y: 1\n", &set("a.x", raw("5"))).unwrap(), "a:\n  x: 5\n  y: 1\n");
+        assert_eq!(one("a:\n  x: # c\n", &set("a.x", raw("5"))).unwrap(), "a:\n  x: 5 # c\n");
+        for injected in ["1\n  evil: 2", "1 # x", "a: b", "", "[1"] {
+            assert!(one("a:\n  x: 1\n", &set("a.x", raw(injected))).unwrap_err().2.contains("plain scalar"), "{injected:?}");
+        }
+        let nested = Value::Map(vec![("p, q".into(), raw("1"))]);
+        assert!(one("a:\n  x: 1\n", &set("a.x", nested)).unwrap_err().2.contains("cannot be a key"));
+        assert_eq!(
+            one("a:\r\n  x: 1\r\n", &add("a", "y", Value::Map(vec![("k".into(), raw("1"))]))).unwrap(),
+            "a:\r\n  x: 1\r\n  y:\r\n    k: 1\r\n"
+        );
+        assert_eq!(
+            one("version: 1\na:\n    x: 1\n", &add("a", "y", Value::Map(vec![("k".into(), raw("1"))]))).unwrap(),
+            "version: 1\na:\n    x: 1\n    y:\n        k: 1\n"
+        );
+        let files = Files::new();
+        for file in ["notes.txt", "config/tags/a.yml.bak", "../etc/x.yaml", "config/tags/../../x.yaml", "/config/tags/a.yaml"] {
+            let edit = Edit::Add { file: file.into(), path: vec![], key: "k".into(), value: raw("1") };
+            assert_eq!(apply(&files, &[edit]).unwrap_err().diagnostics[0].code, "IRON-E070", "{file}");
+        }
     }
 
     #[test]
