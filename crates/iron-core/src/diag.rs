@@ -81,6 +81,7 @@ rules! {
     ALARM_NAME       = "IRON-E044", Some("REQ-ALM-004"), "specs/alarm-engine.md";
     COMMAND          = "IRON-E050", None, "specs/command-path.md";
     CONNECTION       = "IRON-E060", None, "specs/protocol-drivers.md";
+    EDIT             = "IRON-E070", None, "specs/config-lifecycle.md";
     NOT_IMPLEMENTED  = "IRON-E900", None, "business/roadmap.md";
     MISSING_UNIT     = "IRON-W001", None, "specs/tag-model.md";
     NOT_VALIDATED    = "IRON-W900", None, "business/roadmap.md";
