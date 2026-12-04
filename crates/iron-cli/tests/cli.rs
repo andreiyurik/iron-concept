@@ -69,3 +69,45 @@ fn simulation_scenarios_run_and_report() {
     assert_eq!(doc["scenarios"][0]["name"], "frost_night");
     assert_eq!(iron(&["test", &greenhouse()]).0, 2);
 }
+
+fn scratch_project(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("iron-cli-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("config/tags")).unwrap();
+    std::fs::write(
+        dir.join("config/tags/site.yaml"),
+        "site:\n  power: { source: \"modbus://plc-01/holding/0x0100\", type: float32, unit: kW, range: [0, 100] }\n",
+    )
+    .unwrap();
+    dir
+}
+
+fn iron_in(dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_iron")).args(args).current_dir(dir).stdin(std::process::Stdio::null()).output().unwrap();
+    (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+}
+
+// REQ-TYP-002, REQ-TYP-003, REQ-TYP-005: an .xlsx sheet through the binary.
+#[test]
+fn imports_an_io_list() {
+    let dir = scratch_project("import");
+    let xlsx = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/io-list.xlsx");
+    let xlsx = xlsx.to_str().unwrap();
+    let map = "Tag No=name, Description=description, Address=source, Range Min=range.0, Range Max=range.1, Unit=unit";
+    let (code, _, err) = iron_in(&dir, &["generate", "from-io-list", xlsx, "--area", "boiler", "--connection", "plc-01"]);
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains(&format!("--map \"{map}\"")), "{err}");
+    let args = ["generate", "from-io-list", xlsx, "--area", "boiler", "--connection", "plc-01", "--map", map];
+    let (code, out, err) = iron_in(&dir, &args);
+    assert_eq!(code, 0, "{out}{err}");
+    assert!(out.contains("2 tags generated") && out.contains("1 row skipped"), "{out}");
+    let tags = std::fs::read_to_string(dir.join("config/tags/boiler.yaml")).unwrap();
+    assert!(tags.contains("source: modbus://plc-01/holding/0\n") && tags.contains("source: modbus://plc-01/coil/16\n"), "{tags}");
+    let report = std::fs::read_to_string(dir.join("import-report.md")).unwrap();
+    assert!(report.contains("| 5 | no address |") && report.contains("| 3 | `40001` | `modbus://plc-01/holding/0` |"), "{report}");
+    assert_eq!(iron_in(&dir, &["validate"]).0, 0);
+    let (code, out, _) = iron_in(&dir, &args);
+    assert!(code == 0 && out.contains("0 tags generated"), "{out}");
+    assert_eq!(std::fs::read_to_string(dir.join("config/tags/boiler.yaml")).unwrap(), tags);
+    std::fs::remove_dir_all(dir).unwrap();
+}
