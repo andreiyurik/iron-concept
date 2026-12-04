@@ -1,0 +1,220 @@
+# Project files and edit operations in, changed files or diagnostics out.
+# Spec: docs/specs/config-lifecycle.md, "Editing configuration".
+# `path` is dotted; for `add` it names the mapping the new `key` goes into,
+# and an empty path is the top level of the file. A quoted `value` is text,
+# a plain one is written as it stands.
+# `expect.files` lists every changed file with its exact resulting text;
+# `expect.diagnostics` means nothing may be written.
+cases:
+  - name: no edit changes no byte
+    requirement: REQ-CFG-006
+    files:
+      config/tags/a.yaml: |
+        # Header comment.
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: "°C", range: [0, 200] }   # inline
+    edits: []
+    expect:
+      files: {}
+
+  - name: setting one limit changes one line
+    requirement: REQ-CFG-007
+    files:
+      config/tags/a.yaml: |
+        # Zone A — tomatoes.
+        a:
+          temp:
+            source: modbus://h/holding/0x0000
+            type: float32
+            unit: "°C"
+            range: [-10, 60]   # sensor span
+            alarms:
+              low:
+                limit: 8      # raised after the 2025 frost
+                priority: 2
+                message: "Air temperature low"
+
+          # Humidity, from the same node.
+          humidity: { source: modbus://h/holding/0x0002, type: float32, unit: "%RH", range: [0, 100] }
+    edits:
+      - { op: set, file: config/tags/a.yaml, path: a.temp.alarms.low.limit, value: 7 }
+    expect:
+      files:
+        config/tags/a.yaml: |
+          # Zone A — tomatoes.
+          a:
+            temp:
+              source: modbus://h/holding/0x0000
+              type: float32
+              unit: "°C"
+              range: [-10, 60]   # sensor span
+              alarms:
+                low:
+                  limit: 7      # raised after the 2025 frost
+                  priority: 2
+                  message: "Air temperature low"
+
+            # Humidity, from the same node.
+            humidity: { source: modbus://h/holding/0x0002, type: float32, unit: "%RH", range: [0, 100] }
+
+  - name: set inside a flow mapping, and a new field on an existing entry
+    requirement: REQ-CFG-007
+    files:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: "°C", range: [0, 200] }
+          level:
+            source: "modbus://h/holding/2"
+            type: float32
+            range: [0, 5]  # metres
+    edits:
+      - { op: set, file: config/tags/a.yaml, path: a.temp.range, value: [0, 250] }
+      - { op: set, file: config/tags/a.yaml, path: a.level.unit, value: "m" }
+      - { op: set, file: config/tags/a.yaml, path: a.temp.deadband, value: 0.5 }
+    expect:
+      files:
+        config/tags/a.yaml: |
+          a:
+            temp: { source: "modbus://h/holding/0", type: float32, unit: "°C", range: [0, 250], deadband: 0.5 }
+            level:
+              source: "modbus://h/holding/2"
+              type: float32
+              range: [0, 5]  # metres
+              unit: m
+
+  - name: add an alarm, a tag, and an area in a new file
+    requirement: REQ-CFG-007
+    files:
+      config/tags/a.yaml: |
+        a:
+            temp:
+                source: modbus://h/holding/0
+                type: float32
+                unit: "°C"
+                range: [0, 200]
+                alarms:
+                    high: { limit: 180, priority: 2, message: "High" }
+        # end of file
+    edits:
+      - { op: add, file: config/tags/a.yaml, path: a.temp.alarms, key: high_high, value: { limit: 195, priority: 1, message: "Critical high" } }
+      - op: add
+        file: config/tags/a.yaml
+        path: a
+        key: flow
+        value: { source: "modbus://h/holding/4", type: float32, unit: "m3/h", range: [0, 50] }
+      - op: add
+        file: config/tags/b.yaml
+        path: ""
+        key: b
+        value: { pump_running: { source: "modbus://h/coil/1", type: bool } }
+    expect:
+      files:
+        config/tags/a.yaml: |
+          a:
+              temp:
+                  source: modbus://h/holding/0
+                  type: float32
+                  unit: "°C"
+                  range: [0, 200]
+                  alarms:
+                      high: { limit: 180, priority: 2, message: "High" }
+                      high_high:
+                          limit: 195
+                          priority: 1
+                          message: Critical high
+              flow:
+                  source: modbus://h/holding/4
+                  type: float32
+                  unit: m3/h
+                  range: [0, 50]
+          # end of file
+        config/tags/b.yaml: |
+          b:
+            pump_running:
+              source: modbus://h/coil/1
+              type: bool
+
+  - name: add into flow mappings
+    files:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: "°C", range: [0, 200], alarms: {} }
+    edits:
+      - { op: add, file: config/tags/a.yaml, path: a.temp.alarms, key: high, value: { limit: 180, priority: 2, message: "High" } }
+    expect:
+      files:
+        config/tags/a.yaml: |
+          a:
+            temp: { source: "modbus://h/holding/0", type: float32, unit: "°C", range: [0, 200], alarms: { high: { limit: 180, priority: 2, message: High } } }
+
+  - name: remove entries, block and flow
+    requirement: REQ-CFG-007
+    files:
+      config/tags/a.yaml: |
+        a:
+          temp:
+            source: modbus://h/holding/0
+            type: float32
+            unit: "°C"
+            range: [0, 200]
+            alarms:   # reviewed 2026-03
+              high:
+                limit: 180
+                priority: 2
+                message: "High"
+          level: { source: "modbus://h/holding/2", type: float32, unit: m, range: [0, 5], deadband: 0.1 }
+          spare: { source: "modbus://h/holding/4", type: float32, unit: m, range: [0, 5] }
+    edits:
+      - { op: remove, file: config/tags/a.yaml, path: a.temp.alarms.high }
+      - { op: remove, file: config/tags/a.yaml, path: a.level.deadband }
+      - { op: remove, file: config/tags/a.yaml, path: a.level.unit }
+      - { op: remove, file: config/tags/a.yaml, path: a.spare }
+    expect:
+      files:
+        config/tags/a.yaml: |
+          a:
+            temp:
+              source: modbus://h/holding/0
+              type: float32
+              unit: "°C"
+              range: [0, 200]
+              alarms: {}   # reviewed 2026-03
+            level: { source: "modbus://h/holding/2", type: float32, range: [0, 5] }
+
+  - name: a result that fails validation is not written
+    requirement: REQ-CFG-008
+    files:
+      config/tags/a.yaml: |
+        a:
+          temp:
+            source: modbus://h/holding/0
+            type: float32
+            range: [0, 200]
+            alarms: { high: { limit: 180, priority: 2, message: m } }
+    edits:
+      - { op: set, file: config/tags/a.yaml, path: a.temp.alarms.high.limit, value: 220 }
+    expect:
+      diagnostics:
+        - { severity: error, path: a.temp.alarms.high.limit, requirement: REQ-TAG-003 }
+
+  - name: an edit to a path that does not exist is refused
+    files:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: "°C", range: [0, 200] }
+    edits:
+      - { op: set, file: config/tags/a.yaml, path: a.pressure.unit, value: "bar" }
+    expect:
+      diagnostics:
+        - { severity: error, path: a.pressure }
+
+  - name: adding a key that exists is refused
+    files:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: "°C", range: [0, 200] }
+    edits:
+      - { op: add, file: config/tags/a.yaml, path: a, key: temp, value: { source: "modbus://h/holding/2", type: bool } }
+    expect:
+      diagnostics:
+        - { severity: error, path: a.temp }
