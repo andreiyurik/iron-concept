@@ -132,7 +132,8 @@ interactive mapping recognizes without asking twice, are:
 - An address that is already a source URI is used as written. An address in
   Modicon datasheet notation becomes a Modbus source on the row's
   connection: `0xxxx` → `coil`, `1xxxx` → `discrete`, `3xxxx` → `input`,
-  `4xxxx` → `holding`, with five or six digits or the `4x0001` form, and
+  `4xxxx` → `holding`, with five or six digits or the `4x0001` form
+  (`0x…` is hexadecimal, never coil notation, and is not converted), and
   the address one less than the number after the table digit
   (`40001` → `holding/0`). The importer MUST perform this conversion
   ([protocol-drivers.md](protocol-drivers.md)) and MUST list every

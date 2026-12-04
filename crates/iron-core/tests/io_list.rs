@@ -1,4 +1,4 @@
-use iron_core::io_list::{import, parse_map, sheet, Cell, Options};
+use iron_core::io_list::{guess_all, import, map_arg, parse_map, sheet, Cell, Options};
 use iron_core::yaml::{Kind, Node};
 use iron_core::{Files, Severity};
 use std::collections::BTreeSet;
@@ -88,4 +88,16 @@ fn req_typ_002_to_005_io_list_vectors() {
             (Err(report), None) => panic!("case '{name}': refused:\n{:#?}", report.diagnostics),
         }
     }
+}
+
+#[test]
+fn a_printed_map_reads_back() {
+    let headers: Vec<String> = ["Tag No", "Range, Min", "A=B"].map(String::from).to_vec();
+    let mapping = guess_all(&headers);
+    let mut wanted = mapping.clone();
+    wanted.insert(2, iron_core::io_list::Field::Unit);
+    let arg = map_arg(&wanted, &headers);
+    assert_eq!(arg, "Tag No=name, \"Range, Min\"=range.0, \"A=B\"=unit");
+    assert_eq!(parse_map(&arg, &headers).unwrap(), wanted);
+    assert!(parse_map("Tag No=name, Tag No=description", &headers).unwrap_err().contains("both"));
 }

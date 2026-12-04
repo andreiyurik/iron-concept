@@ -159,7 +159,7 @@ fn generate(args: &Args) -> Result<bool, String> {
         Ok(done) => done,
         Err(report) => {
             print_report(&report, false);
-            println!("nothing imported: the project is invalid");
+            println!("nothing imported");
             return Ok(false);
         }
     };
