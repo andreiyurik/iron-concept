@@ -1,5 +1,3 @@
-//! Runs `conformance/edits.yaml` through the edit operations (REQ-CFG-006, REQ-CFG-007, REQ-CFG-008).
-
 use iron_core::edit::{apply, path, Edit, Value};
 use iron_core::yaml::{Kind, Node};
 use iron_core::{Files, Severity};
@@ -31,7 +29,7 @@ fn edit(n: &Node) -> Edit {
 }
 
 #[test]
-fn edit_vectors() {
+fn req_cfg_006_007_008_edit_vectors() {
     let src = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/edits.yaml")).unwrap();
     let (root, problems) = iron_core::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
