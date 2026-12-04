@@ -86,7 +86,11 @@ fn parse_address(table: Table, text: &str) -> Result<u16, SourceError> {
 
 #[must_use]
 pub fn from_datasheet(text: &str) -> Option<(Table, u16)> {
+    if !text.is_ascii() {
+        return None;
+    }
     let (digit, number) = match text.split_once(['x', 'X']) {
+        Some(("0", _)) => return None,
         Some(split) => split,
         None if matches!(text.len(), 5 | 6) => text.split_at(1),
         None => return None,
@@ -103,4 +107,20 @@ pub fn from_datasheet(text: &str) -> Option<(Table, u16)> {
     }
     let address = number.parse::<u32>().ok()?.checked_sub(1)?;
     Some((table, u16::try_from(address).ok()?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn req_drv_009_datasheet_notation() {
+        assert_eq!(from_datasheet("40001"), Some((Table::Holding, 0)));
+        assert_eq!(from_datasheet("465536"), Some((Table::Holding, 65535)));
+        assert_eq!(from_datasheet("4x0003"), Some((Table::Holding, 2)));
+        assert_eq!(from_datasheet("00017"), Some((Table::Coil, 16)));
+        for text in ["40000", "0x0010", "é1234", "°0001", "4x", "1234", "50001"] {
+            assert_eq!(from_datasheet(text), None, "{text}");
+        }
+    }
 }

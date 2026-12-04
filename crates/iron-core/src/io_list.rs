@@ -4,7 +4,8 @@ use crate::validate::{check, Files};
 use crate::yaml;
 use calamine::{Data, Reader};
 use iron_domain::source::{from_datasheet, parse_modbus, Table};
-use std::collections::{BTreeMap, BTreeSet};
+use iron_domain::TagType;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -135,22 +136,46 @@ pub fn guess_all(headers: &[String]) -> Mapping {
 
 pub fn parse_map(spec: &str, headers: &[String]) -> Result<Mapping, String> {
     let mut mapping = Mapping::new();
-    for pair in spec.split(',').map(str::trim).filter(|p| !p.is_empty()) {
-        let (column, target) = pair.split_once('=').ok_or_else(|| format!("'{pair}' is not COLUMN=TARGET"))?;
+    for pair in split_pairs(spec)? {
+        let (column, target) = pair.rsplit_once('=').ok_or_else(|| format!("'{pair}' is not COLUMN=TARGET"))?;
+        let column = column.trim();
+        let column = column.strip_prefix('"').and_then(|c| c.strip_suffix('"')).unwrap_or(column);
         let field = Field::parse(target).ok_or_else(|| format!("unknown target '{}'; targets: {}", target.trim(), Field::targets()))?;
         let i = headers.iter().position(|h| squash(h) == squash(column));
-        let i = i.ok_or_else(|| format!("no column '{}'; columns: {}", column.trim(), headers.join(", ")))?;
+        let i = i.ok_or_else(|| format!("no column '{column}'; columns: {}", headers.join(", ")))?;
         if mapping.values().any(|f| *f == field) {
             return Err(format!("'{}' is mapped twice", field.name()));
         }
-        mapping.insert(i, field);
+        if let Some(earlier) = mapping.insert(i, field) {
+            return Err(format!("column '{column}' is mapped to both {} and {}", earlier.name(), field.name()));
+        }
     }
     Ok(mapping)
 }
 
+fn split_pairs(spec: &str) -> Result<Vec<String>, String> {
+    let (mut pairs, mut current, mut quoted) = (Vec::new(), String::new(), false);
+    for c in spec.chars() {
+        match c {
+            '"' => {
+                quoted = !quoted;
+                current.push(c);
+            }
+            ',' if !quoted => pairs.push(std::mem::take(&mut current)),
+            c => current.push(c),
+        }
+    }
+    if quoted {
+        return Err("unclosed quote in --map".into());
+    }
+    pairs.push(current);
+    Ok(pairs.into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect())
+}
+
 #[must_use]
 pub fn map_arg(mapping: &Mapping, headers: &[String]) -> String {
-    mapping.iter().map(|(i, f)| format!("{}={}", headers[*i], f.name())).collect::<Vec<_>>().join(", ")
+    let column = |h: &str| if h.contains([',', '=']) { format!("\"{h}\"") } else { h.to_string() };
+    mapping.iter().map(|(i, f)| format!("{}={}", column(&headers[*i]), f.name())).collect::<Vec<_>>().join(", ")
 }
 
 #[derive(Debug, Clone, Default)]
@@ -206,8 +231,8 @@ pub fn import(files: &Files, sheet: &Sheet, mapping: &Mapping, options: &Options
     }
     let homes = areas(files);
     let mut out = Import::default();
-    let mut seen: BTreeMap<String, usize> = BTreeMap::new();
-    let mut candidates = Vec::new();
+    let mut waiting: BTreeMap<String, VecDeque<Candidate>> = BTreeMap::new();
+    let mut candidates: Vec<Candidate> = Vec::new();
     for (row, cells) in &sheet.rows {
         let get = |field: Field| mapping.iter().find(|(_, f)| **f == field).and_then(|(i, _)| cells.get(*i)).unwrap_or(&Cell::Empty);
         match candidate(*row, &get, options, &mut out) {
@@ -215,13 +240,8 @@ pub fn import(files: &Files, sheet: &Sheet, mapping: &Mapping, options: &Options
             Ok(c) if before.project.tags.contains_key(&c.name()) => {
                 out.skipped.push((*row, format!("{} already exists; existing tags are never changed", c.name())));
             }
-            Ok(c) => match seen.get(&c.name()) {
-                Some(first) => out.skipped.push((*row, format!("{} repeats row {first}", c.name()))),
-                None => {
-                    seen.insert(c.name(), *row);
-                    candidates.push(c);
-                }
-            },
+            Ok(c) if candidates.iter().any(|k| k.name() == c.name()) => waiting.entry(c.name()).or_default().push_back(c),
+            Ok(c) => candidates.push(c),
         }
     }
     loop {
@@ -244,10 +264,18 @@ pub fn import(files: &Files, sheet: &Sheet, mapping: &Mapping, options: &Options
                     return Err(report);
                 }
                 for (i, reason) in rejected.into_iter().rev() {
-                    out.skipped.push((candidates.remove(i).row, reason));
+                    let dropped = candidates.remove(i);
+                    if let Some(next) = waiting.get_mut(&dropped.name()).and_then(VecDeque::pop_front) {
+                        candidates.push(next);
+                    }
+                    out.skipped.push((dropped.row, reason));
                 }
             }
         }
+    }
+    for (name, rest) in waiting {
+        let first = candidates.iter().find(|c| c.name() == name).map_or(0, |c| c.row);
+        out.skipped.extend(rest.into_iter().map(|c| (c.row, format!("{name} repeats row {first}"))));
     }
     out.skipped.sort_by_key(|(row, _)| *row);
     let kept: BTreeSet<usize> = candidates.iter().map(|c| c.row).collect();
@@ -285,7 +313,11 @@ fn candidate<'c>(row: usize, get: &dyn Fn(Field) -> &'c Cell, options: &Options,
     };
     let full = format!("{area}.{tag}");
     let ty = match get(Field::Type).text() {
-        Some(t) => t.to_lowercase(),
+        Some(t) => {
+            let ty = t.to_lowercase();
+            TagType::parse(&ty).ok_or_else(|| format!("type '{t}' is not one of {}", TagType::NAMES))?;
+            ty
+        }
         None => {
             let digital = parse_modbus(&source).map_err(|_| "no type: map a column to type")?.table;
             let ty = if matches!(digital, Table::Coil | Table::Discrete) { "bool" } else { "float32" };
@@ -360,18 +392,18 @@ impl Import {
             self.tags.len(),
             self.skipped.len()
         );
-        let cell = |s: &str| s.replace('|', "\\|");
+        let cell = |s: &str| s.replace('|', "\\|").replace("\r\n", " ").replace(['\n', '\r'], " ").replace('`', "'");
         if !self.skipped.is_empty() {
             md.push_str("\n## Skipped rows\n\n| Row | Reason |\n|---|---|\n");
             self.skipped.iter().for_each(|(r, why)| _ = writeln!(md, "| {r} | {} |", cell(why)));
         }
         if !self.conversions.is_empty() {
             md.push_str("\n## Address conversions\n\n| Row | Datasheet address | Source |\n|---|---|---|\n");
-            self.conversions.iter().for_each(|(r, a, s)| _ = writeln!(md, "| {r} | `{a}` | `{s}` |"));
+            self.conversions.iter().for_each(|(r, a, s)| _ = writeln!(md, "| {r} | `{}` | `{}` |", cell(a), cell(s)));
         }
         if !self.assumptions.is_empty() {
             md.push_str("\n## Assumptions\n\n| Row | Tag | Assumed |\n|---|---|---|\n");
-            self.assumptions.iter().for_each(|(r, t, a)| _ = writeln!(md, "| {r} | `{t}` | {} |", cell(a)));
+            self.assumptions.iter().for_each(|(r, t, a)| _ = writeln!(md, "| {r} | `{}` | {} |", cell(t), cell(a)));
         }
         md
     }
