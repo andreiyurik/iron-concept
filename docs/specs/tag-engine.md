@@ -97,7 +97,11 @@ them are durable, so the server composes them in one place.
 - Subscribers and notification hooks MUST be told about a batch only after
   it is committed: nothing is pushed or notified that a crash could still
   lose. A direct read of a tag's current state may already see a batch
-  whose commit is in progress. `REQ-ENG-009 integration`
+  whose commit is in progress. A new subscription's snapshot is taken
+  between commits, never during one, and the subscription is registered
+  before the next batch is told: subscribing may wait for a write in
+  progress, and no change falls between the snapshot and the first
+  update. `REQ-ENG-009 integration`
 - The durable writes MUST NOT run on an asynchronous task and MUST NOT hold
   the lock that guards the current state: reads of the current state,
   subscriptions, and the rest of the runtime keep running while a store
