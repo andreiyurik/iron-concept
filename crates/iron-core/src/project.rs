@@ -87,22 +87,32 @@ fn at(path: &Path, e: io::Error) -> io::Error {
     io::Error::new(e.kind(), format!("{}: {e}", path.display()))
 }
 
-pub fn write(root: &Path, files: &Files) -> io::Result<()> {
-    for rel in files.keys() {
-        let inside = !rel.is_empty()
-            && !rel.starts_with('/')
-            && !rel.contains('\\')
-            && rel.split('/').all(|p| !p.is_empty() && p != "." && p != "..");
-        if !inside {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{rel}: outside the project; nothing written")));
+pub fn inside(root: &Path, rel: &str) -> io::Result<PathBuf> {
+    let refused = |why: &str| io::Error::new(io::ErrorKind::InvalidInput, format!("{rel}: {why}; nothing read or written"));
+    let plain = !rel.is_empty() && !rel.starts_with('/') && !rel.contains('\\') && !rel.contains(':');
+    if !plain || rel.split('/').any(|p| p.is_empty() || p == "." || p == "..") {
+        return Err(refused("not a path inside the project"));
+    }
+    let mut path = root.to_path_buf();
+    for part in rel.split('/') {
+        path.push(part);
+        match std::fs::symlink_metadata(&path) {
+            Ok(meta) if meta.file_type().is_symlink() => return Err(refused("passes through a symbolic link")),
+            Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+            Err(e) => return Err(at(&path, e)),
         }
     }
-    for (rel, text) in files {
-        let path = root.join(rel);
+    Ok(root.join(rel))
+}
+
+pub fn write(root: &Path, files: &Files) -> io::Result<()> {
+    let targets = files.keys().map(|rel| inside(root, rel)).collect::<io::Result<Vec<_>>>()?;
+    for (path, text) in targets.iter().zip(files.values()) {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| at(dir, e))?;
         }
-        std::fs::write(&path, text).map_err(|e| at(&path, e))?;
+        std::fs::write(path, text).map_err(|e| at(path, e))?;
     }
     Ok(())
 }
