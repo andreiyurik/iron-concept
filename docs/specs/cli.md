@@ -75,7 +75,22 @@ The five-minute path, stated falsifiably:
 
 Templates (`--template greenhouse | pump_station | workshop | blank`) are the
 scaffold-level equivalent of device types: a complete, validated, simulated
-starting point for a kind of site, not an empty directory.
+starting point for a kind of site, not an empty directory. `blank` is the
+default: one simulated tag in `config/tags/` and `AGENTS.md`. `greenhouse`
+is [examples/greenhouse](../../examples/greenhouse/README.md), its
+configuration and scenarios. `pump_station` and `workshop` do not exist yet;
+`iron new` refuses them by name.
+
+- Every template, scaffolded, MUST pass `iron validate` with no errors and
+  `iron test --sim` with every scenario passing. `REQ-CLI-002 integration`
+- `iron new` MUST NOT write into a directory that exists and is not empty;
+  it refuses and writes nothing. `REQ-CLI-003 integration`
+- The `blank` template MUST contain only files under `config/tags/` and
+  `AGENTS.md` — the complexity budget below, applied to the scaffold. `REQ-CLI-004 integration`
+- Configuration written by `iron new` passes through the edit operations
+  ([config-lifecycle.md](config-lifecycle.md), REQ-CFG-010): `blank` creates
+  its tag with `add`; a template's own files are copied byte-for-byte — the
+  identity edit — and the result is validated before anything is written.
 
 `iron new plugin <name> --lang python|rust` scaffolds an out-of-process
 extension — declaration, credentialed client, publish loop, test, README —

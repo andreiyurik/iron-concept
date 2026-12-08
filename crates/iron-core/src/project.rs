@@ -31,3 +31,17 @@ fn walk(root: &Path, dir: &Path, files: &mut Files) -> io::Result<()> {
     }
     Ok(())
 }
+
+pub fn create(root: &Path, files: &Files) -> io::Result<()> {
+    if root.exists() && (!root.is_dir() || std::fs::read_dir(root)?.next().is_some()) {
+        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} exists and is not empty; nothing written", root.display())));
+    }
+    for (rel, text) in files {
+        let path = root.join(rel);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, text).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+    }
+    Ok(())
+}

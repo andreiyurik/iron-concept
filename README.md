@@ -52,8 +52,9 @@ runtimes, or a vendor between you and your own plant.
 > decision records, honest competitive analysis), published openly *before*
 > the code, the way serious infrastructure gets built. The prototype
 > (`iron new` → Modbus TCP → live dashboard) is the current milestone.
-> Two commands exist: `iron validate` checks a project against the specs,
-> and `iron test --sim` runs its simulation scenarios. They are tested
+> A few commands exist: `iron new` scaffolds a project, `iron validate`
+> checks it against the specs, `iron test --sim` runs its simulation
+> scenarios, and `iron generate from-io-list` imports an IO list. They are tested
 > against the [conformance vectors](conformance/README.md) that have an
 > implementation behind them. Nothing else runs yet — no server, no
 > dashboard, no device I/O.

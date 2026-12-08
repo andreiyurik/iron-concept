@@ -1,7 +1,7 @@
 # Example: Greenhouse
 
 A complete, realistic IRON project for a two-zone greenhouse — the kind of
-site the `greenhouse` template of `iron new` will scaffold. **Status:
+site the `greenhouse` template of `iron new` scaffolds (configuration and scenario, byte for byte). **Status:
 `iron validate` accepts this project and `iron test --sim` runs its scenario;
 nothing can run it against real devices yet.** The files exist so that:
 
