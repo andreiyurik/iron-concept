@@ -452,3 +452,59 @@ async fn req_edg_025_samples_stay_suspect_until_the_clock_passes_its_high_water_
     let later = site.server.sample_messages().into_iter().rfind(|s| s.tag == "a.blink").unwrap();
     assert_eq!((later.value, later.ts, later.clock_suspect), (Some(Value::Bool(false)), T0 + 5_000, false));
 }
+
+const TWO_AREAS: &str = r#"
+zone:
+  level:
+    source: sim://walk:0:1
+    type: float64
+    unit: "m"
+    range: [-1000, 1000]
+other:
+  level:
+    source: sim://walk:0:1
+    type: float64
+    unit: "m"
+    range: [-1000, 1000]
+"#;
+
+#[tokio::test(start_paused = true)]
+async fn req_edg_023_028_a_loss_in_an_owned_area_is_reported_even_when_another_area_is_misconfigured() {
+    let mut options = Options::new(&["zone"]);
+    options.config = Box::new(|c| {
+        fast_reconnect(c);
+        c.areas = vec!["zone".to_string(), "other".to_string()];
+        c.buffer_capacity = 4;
+    });
+    let site = site(&project(&[("config/tags/t.yaml", TWO_AREAS)]), options);
+    run_for(2_500).await;
+    site.switch.cut();
+    run_for(10_000).await;
+    site.switch.restore();
+    run_for(3_000).await;
+    let gaps = site.server.gaps();
+    assert!(!gaps.is_empty(), "the loss in zone is reported");
+    assert!(gaps.iter().all(|(_, g)| g.areas == ["zone".to_string()]), "{gaps:?}");
+    assert!(site.server.sample_messages().iter().all(|s| !s.tag.starts_with("other.")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_edg_018_025_an_hour_long_step_back_keeps_stamps_increasing_and_never_ahead_of_the_clock() {
+    let files = [(
+        "config/tags/a.yaml",
+        "a:\n  level:\n    source: sim://walk:0:1\n    type: float64\n    unit: \"m\"\n    range: [-100000, 100000]\n",
+    )];
+    let site = site(&project(&files), Options::new(&["a"]));
+    run_for(1_500).await;
+    site.clock.step(-3_600_000);
+    run_for(3_610_000).await;
+    let stamps: Vec<(i64, bool)> =
+        site.server.sample_messages().into_iter().filter(|s| s.tag == "a.level").map(|s| (s.ts, s.clock_suspect)).collect();
+    assert!(stamps.len() > 3_600, "the walk publishes every scan: {}", stamps.len());
+    assert!(stamps.windows(2).all(|w| w[0].0 < w[1].0), "stamps strictly increase");
+    let now = iron_transport::Clock::now_ms(&*site.clock);
+    assert!(stamps.iter().all(|(ts, _)| *ts <= now), "no stamp is ahead of the clock");
+    let restamped = stamps.iter().filter(|(ts, suspect)| *suspect && *ts <= T0 + 1_000 + 3_600).count();
+    assert!(restamped >= 3_590, "every change during the step is published, restamped: {restamped}");
+    assert!(!stamps.last().unwrap().1, "the mark clears once the clock is past its high-water mark");
+}

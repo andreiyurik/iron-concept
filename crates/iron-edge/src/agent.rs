@@ -256,6 +256,7 @@ impl Agent {
                 let EdgeSession { data, heartbeat, commands, .. } = session;
                 let assigned: BTreeSet<&String> = data.areas().iter().collect();
                 self.areas_match = Some(assigned == self.config.areas.iter().collect());
+                self.buffer.set_owned(data.areas().to_vec());
                 if let Some(sink) = &self.commands {
                     let _ = sink.send(commands);
                 }

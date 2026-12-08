@@ -13,8 +13,8 @@
 # steps, and what it then holds. `push` adds a message; `hand_over: n` hands
 # the next n waiting messages to session `session` (default 1), numbering
 # them 1, 2, … within the case; `ack` acknowledges one of them; `end_session`
-# ends a session; `refuse: n` drops the next n waiting messages as refused
-# by the transport. `waiting` lists the waiting messages, oldest first.
+# ends a session; `refuse: n` reports the next n waiting messages as refused
+# by the transport; `owned` gives the areas the transport assigns the edge. `waiting` lists the waiting messages, oldest first.
 
 pipeline:
   - name: scaling clamps, a missed scan keeps the last value, the third is BAD
@@ -390,6 +390,35 @@ buffer:
     expect:
       waiting: [{ kind: sample, tag: zone_9.t, ts: 3 }]
       dropped: 1
+
+  - name: a gap marker names only the areas the transport assigns the edge
+    requirement: REQ-EDG-028
+    capacity: 1
+    steps:
+      - push: { kind: sample, tag: zone_1.t, ts: 1 }
+      - push: { kind: sample, tag: zone_2.t, ts: 2 }
+      - push: { kind: sample, tag: zone_1.t, ts: 3 }
+      - owned: [zone_1]
+      - push: { kind: sample, tag: zone_2.t, ts: 4 }
+      - push: { kind: sample, tag: zone_2.t, ts: 5 }
+    expect:
+      waiting: [{ kind: sample, tag: zone_2.t, ts: 5 }]
+      gap: { areas: [zone_1], from: 1, to: 3, alarm_events_lost: false }
+      dropped: 4
+
+  - name: a refused gap marker keeps its owned areas and is dropped only with none left
+    requirement: REQ-EDG-028
+    capacity: 1
+    steps:
+      - push: { kind: sample, tag: zone_1.t, ts: 1 }
+      - push: { kind: sample, tag: zone_2.t, ts: 2 }
+      - push: { kind: sample, tag: zone_3.t, ts: 3 }
+      - owned: [zone_2]
+      - refuse: 1
+    expect:
+      waiting: [{ kind: sample, tag: zone_3.t, ts: 3 }]
+      gap: { areas: [zone_2], from: 1, to: 2, alarm_events_lost: false }
+      dropped: 2
 
   - name: an acknowledged message leaves the buffer and frees its room
     requirement: REQ-EDG-010
