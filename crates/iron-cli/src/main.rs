@@ -1,4 +1,4 @@
-use iron_core::{io_list, Report, Severity};
+use iron_core::{io_list, scaffold, Report, Severity};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -7,12 +7,15 @@ const USAGE: &str = "\
 iron — industrial automation as text in Git
 
 Usage:
+  iron new NAME [--template blank|greenhouse]
+                                 scaffold a project in a new directory NAME
   iron validate [DIR] [--json]   check every spec against its invariants
   iron test --sim [DIR] [--json] run every simulation scenario
   iron generate from-io-list FILE [--map MAP] [--area AREA] [--connection HOST] [--sheet NAME]
                                  import an IO list (.xlsx, .xls, .ods) into config/tags/
                                  in the current project; columns are confirmed
                                  interactively unless --map is given
+  iron agent skill               print the conventions the scaffold ships as AGENTS.md
   iron version                   print the version
   iron help                      print this text
 
@@ -31,6 +34,8 @@ fn main() -> ExitCode {
         }
     };
     match args.first().map(String::as_str) {
+        Some("new") => run(new, &[], &["--template"]),
+        Some("agent") => run(agent, &[], &[]),
         Some("validate") => run(validate, &["--json"], &[]),
         Some("test") => run(test, &["--json", "--sim"], &[]),
         Some("generate") => run(generate, &[], &["--map", "--area", "--connection", "--sheet"]),
@@ -92,6 +97,37 @@ impl Args {
 
     fn files(&self) -> Result<iron_core::Files, String> {
         iron_core::project::load(&self.dir()?).map_err(|e| e.to_string())
+    }
+}
+
+fn new(args: &Args) -> Result<bool, String> {
+    let [name] = args.positional.as_slice() else {
+        return Err("usage: iron new NAME [--template blank|greenhouse]".into());
+    };
+    if name == "plugin" {
+        return Err("`iron new plugin` is not implemented yet".into());
+    }
+    let template = scaffold::Template::parse(&args.option("--template").unwrap_or_else(|| "blank".into()))?;
+    let files = match scaffold::scaffold(template) {
+        Ok(files) => files,
+        Err(report) => {
+            print_report(&report, false);
+            return Err(format!("the '{}' template does not validate; nothing written", template.name()));
+        }
+    };
+    iron_core::project::create(Path::new(name), &files).map_err(|e| e.to_string())?;
+    println!("✅ {name}: {} from the '{}' template", plural(files.len(), "file"), template.name());
+    println!("next: cd {name} && iron validate");
+    Ok(true)
+}
+
+fn agent(args: &Args) -> Result<bool, String> {
+    match args.positional.as_slice() {
+        [what] if what == "skill" => {
+            print!("{}", scaffold::AGENTS_MD);
+            Ok(true)
+        }
+        _ => Err("usage: iron agent skill".into()),
     }
 }
 

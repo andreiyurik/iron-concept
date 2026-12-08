@@ -108,3 +108,60 @@ fn req_typ_002_003_005_imports_an_io_list() {
     assert_eq!(std::fs::read_to_string(dir.join("config/tags/boiler.yaml")).unwrap(), tags);
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("iron-cli-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    dir
+}
+
+#[test]
+fn req_cli_002_a_scaffolded_project_validates_and_runs_its_scenarios() {
+    for template in ["blank", "greenhouse"] {
+        let dir = scratch(&format!("scaffold-{template}"));
+        let path = dir.to_str().unwrap();
+        let (code, out, err) = iron(&["new", path, "--template", template]);
+        assert_eq!(code, 0, "{out}{err}");
+        let (vcode, vout, _) = iron(&["validate", path]);
+        let (scode, sout, _) = iron(&["test", "--sim", path]);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((vcode, scode), (0, 0), "{template}: {vout}{sout}");
+    }
+}
+
+#[test]
+fn req_cli_003_new_refuses_a_non_empty_directory_and_writes_nothing() {
+    let dir = scratch("new-taken");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("notes.txt"), "mine").unwrap();
+    let (code, _, err) = iron(&["new", dir.to_str().unwrap()]);
+    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(code, 2, "{err}");
+    assert!(err.contains("not empty"), "{err}");
+    assert_eq!(left, vec!["notes.txt"]);
+}
+
+#[test]
+fn req_cli_004_new_defaults_to_blank_with_tags_and_agents_md_only() {
+    let dir = scratch("new-blank");
+    let (code, _, err) = iron(&["new", dir.to_str().unwrap()]);
+    let mut top: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    let config: Vec<_> = std::fs::read_dir(dir.join("config")).unwrap().map(|e| e.unwrap().file_name()).collect();
+    let agents = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(code, 0, "{err}");
+    top.sort();
+    assert_eq!(top, ["AGENTS.md", "config"]);
+    assert_eq!(config, vec!["tags"]);
+    assert_eq!(agents, iron(&["agent", "skill"]).1);
+}
+
+#[test]
+fn new_refuses_templates_that_do_not_exist_yet() {
+    let dir = scratch("new-planned");
+    let (code, _, err) = iron(&["new", dir.to_str().unwrap(), "--template", "pump_station"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("does not exist yet"), "{err}");
+    assert!(!dir.exists());
+}

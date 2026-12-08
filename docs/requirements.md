@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-125 requirements. Test levels are defined in
+128 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -33,6 +33,9 @@ is not automatically testable.
 | `REQ-CFG-009` | integration | [config-lifecycle](specs/config-lifecycle.md) | Edit operations write to a project working tree. They never commit, and they MUST NOT run against the configuration of a deployed target: a running… |
 | `REQ-CFG-010` | integration | [config-lifecycle](specs/config-lifecycle.md) | Every program that changes configuration — `iron diff --pull`, `iron generate`, `iron upgrade`, and any future form, binding tool, or agent tool —… |
 | `REQ-CLI-001` | integration | [cli](specs/cli.md) | `iron diff` MUST detect any divergence between the committed spec and the effective running config on every target, and MUST distinguish the two ki… |
+| `REQ-CLI-002` | integration | [cli](specs/cli.md) | Every template, scaffolded, MUST pass `iron validate` with no errors and `iron test --sim` with every scenario passing. |
+| `REQ-CLI-003` | integration | [cli](specs/cli.md) | `iron new` MUST NOT write into a directory that exists and is not empty; it refuses and writes nothing. |
+| `REQ-CLI-004` | integration | [cli](specs/cli.md) | The `blank` template MUST contain only files under `config/tags/` and `AGENTS.md` — the complexity budget below, applied to the scaffold. |
 | `REQ-CMD-001` | integration | [command-path](specs/command-path.md) | **The edge enforces the TTL itself.** It executes a command only if `issued_at + ttl` has not passed, measured in server time using the session's c… |
 | `REQ-CMD-002` | integration | [command-path](specs/command-path.md) | Every command MUST be journaled before it is sent. But "journaled" means a **local append-only journal on the iron-server host** (fsync'd file or l… |
 | `REQ-CMD-003` | integration | [command-path](specs/command-path.md) | **Two-factor prompts MUST NOT be configurable on emergency or protective commands.** Forcing an operator to find a phone and type a code while a re… |
