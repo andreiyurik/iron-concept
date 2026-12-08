@@ -23,12 +23,22 @@ impl Template {
     pub const NAMES: [&str; 2] = ["blank", "greenhouse"];
     const PLANNED: [&str; 2] = ["pump_station", "workshop"];
 
+    pub const DEFAULT: Template = Template::Blank;
+
     pub fn parse(name: &str) -> Result<Template, String> {
         match name {
             "blank" => Ok(Template::Blank),
             "greenhouse" => Ok(Template::Greenhouse),
             planned if Self::PLANNED.contains(&planned) => Err(format!("the '{planned}' template does not exist yet")),
             other => Err(format!("unknown template '{other}'; templates: {}", Self::NAMES.join(", "))),
+        }
+    }
+
+    #[must_use]
+    pub fn edits(self) -> Vec<Edit> {
+        match self {
+            Template::Blank => vec![blank_tag()],
+            Template::Greenhouse => Vec::new(),
         }
     }
 
@@ -43,7 +53,7 @@ impl Template {
 
 pub fn scaffold(template: Template) -> Result<Files, Report> {
     let mut files = match template {
-        Template::Blank => edit::apply(&Files::new(), &[blank_tag()])?,
+        Template::Blank => edit::apply(&Files::new(), &template.edits())?,
         Template::Greenhouse => {
             let copied: Files = GREENHOUSE.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())).collect();
             edit::apply(&copied, &[])?;

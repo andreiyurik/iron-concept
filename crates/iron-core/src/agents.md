@@ -10,8 +10,8 @@ Run `iron validate` after every change and fix what it reports before you
 stop. A diagnostic carries a stable `code`, the file, the YAML path, a
 line/column range, a `message` (what is wrong), and a `hint` (what to do) —
 read it as the next instruction. `iron validate --json` gives the same report
-as JSON. Nothing reaches a plant without passing the validator; there is no
-mode that relaxes a check.
+as JSON. By design nothing is meant to reach a plant without passing the
+validator, and no mode relaxes a check.
 
 ## Where things live
 
@@ -60,14 +60,15 @@ zone_1:
 - Alarm limits lie inside `range` and keep their order
   (`low_low` < `low` < `high` < `high_high`). Every alarm has a `priority`
   (1–4) and a `message`. Alarms never act — they only inform.
-- `sim://sine:min:max:period` (and `walk`, `cycle`, `step`) is a simulated
-  source for development; it never reaches a PLC.
+- `sim://sine:min:max:period` is a simulated source for development; it
+  never reaches a PLC. The current validator checks only its scheme, not
+  the generator.
 
 ## Commands (`config/commands/*.yaml`)
 
-The only path that writes to equipment. A command names its `target`,
-`type`, `limits`, the `requires_role`, and the `feedback_tag` that reads back
-what happened. A tag never has a `target`; a command is never a tag. An
+The only path that writes to equipment. A command needs a `target` and a
+`type`; it may add `limits`, `max_step`, `requires_role`, and a
+`feedback_tag` that reads back what happened. A tag never has a `target`; a command is never a tag. An
 agent never issues commands — it may only propose command specs for a human
 to review.
 
