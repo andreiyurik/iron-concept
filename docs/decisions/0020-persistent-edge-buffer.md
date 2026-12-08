@@ -37,7 +37,9 @@ synchronous `Buffer`, and must stay one implementation.
    of messages keyed by the buffer's own id (which is the production
    order), one state row with the covered time, the clean-stop flag, and
    the pending gap. Numbers are stored as their IEEE-754 bits, so a value
-   comes back bit for bit. Schema version in `PRAGMA user_version`.
+   comes back bit for bit; a gap marker's areas are stored length-prefixed,
+   so no area name can collide with a separator. Opening the store clears
+   the clean-stop flag in the transaction that reads it. Schema version in `PRAGMA user_version`.
 3. **Durability:** WAL with `synchronous=FULL`, both checked when the store
    opens, as for the historian. `PRAGMA locking_mode=EXCLUSIVE` is set
    before the first access: one agent owns the file, a second gets "busy"
@@ -65,7 +67,9 @@ synchronous `Buffer`, and must stay one implementation.
    row that does not decode, or one with a newer schema is renamed to
    `<path>.quarantined-<UTC ms>` (with its WAL) and replaced by an empty
    store; any other open failure leaves the file alone and runs
-   memory-only. Acquisition starts either way (`REQ-EDG-033`).
+   memory-only, reported as `buffer.unavailable` and through
+   `Running::buffer_store` with the error. Acquisition starts either way
+   (`REQ-EDG-033`).
 7. **A clean stop** (`Running::shutdown`) waits for the commit in progress
    and commits once more with the clean-stop flag. `Running::kill` aborts
    without that commit, which is how the tests simulate a power cut.
