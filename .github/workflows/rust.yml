@@ -12,3 +12,26 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+  diagslave:
+    # The Modbus driver against an independent implementation: FieldTalk diagslave
+    # (modbusdriver.com, free licence). The archive's checksum is pinned so a changed
+    # download fails this job instead of passing silently; see ADR 0016.
+    runs-on: ubuntu-latest
+    env:
+      DIAGSLAVE_URL: https://www.modbusdriver.com/downloads/diagslave.tgz
+      DIAGSLAVE_SHA256: 01c87fe49d86848d61ddfdd703c0f9f76f5e80e46f233d5ee16998811f2fe97e
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - name: Fetch diagslave
+        run: |
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/diagslave.tgz" "$DIAGSLAVE_URL"
+          echo "$DIAGSLAVE_SHA256  $RUNNER_TEMP/diagslave.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/diagslave.tgz" -C "$RUNNER_TEMP"
+          test -x "$RUNNER_TEMP/diagslave/x86_64-linux-gnu/diagslave"
+          echo "IRON_DIAGSLAVE=$RUNNER_TEMP/diagslave/x86_64-linux-gnu/diagslave" >> "$GITHUB_ENV"
+      - name: Driver against diagslave
+        run: |
+          cargo test --locked -p iron-drivers --test diagslave -- --nocapture 2>&1 | tee "$RUNNER_TEMP/diagslave.log"
+          ! grep -q "skipped:" "$RUNNER_TEMP/diagslave.log"
+          grep -q "req_drv_003_010_011_interoperate_with_diagslave ... ok" "$RUNNER_TEMP/diagslave.log"

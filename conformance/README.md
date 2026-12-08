@@ -4,7 +4,7 @@ The executable form of the specs: inputs and the exact outputs an
 implementation must produce. Language-neutral YAML, so the same vectors test
 the Rust core, a future second implementation, or a plugin author's
 assumptions. **Status:** `validate`, `edits`, `io-list`, `explain`, `mcp`, `expressions`, `decode`, `sim`, `publish`,
-`alarms`, and `transport` are run by the test suites of `iron-domain` and `iron-core`;
+`polling`, `alarms`, and `transport` are run by the test suites of `iron-domain` and `iron-core`;
 `commands` has no implementation behind it yet.
 
 | File | What it pins down | Spec |
@@ -17,6 +17,7 @@ assumptions. **Status:** `validate`, `edits`, `io-list`, `explain`, `mcp`, `expr
 | `expressions.yaml` | Expression + inputs → value and quality | [expressions](../docs/specs/expressions.md) |
 | `decode.yaml` | Registers → values; raw → engineering units | [protocol-drivers](../docs/specs/protocol-drivers.md), [tag-model](../docs/specs/tag-model.md) |
 | `sim.yaml` | `sim://` source → accepted or rejected; generator + tag + time → value; value → what the tag type holds; duration text → milliseconds | [protocol-drivers](../docs/specs/protocol-drivers.md#simulator-addressing), [tag-model](../docs/specs/tag-model.md#durations) |
+| `polling.yaml` | Points + connection limits → read requests; scan timing → next due time and overruns; driver outcomes → acquisition quality | [protocol-drivers](../docs/specs/protocol-drivers.md#polling), [edge-agent](../docs/specs/edge-agent.md#data-quality) |
 | `publish.yaml` | Sample sequence → publish or not | [edge-agent](../docs/specs/edge-agent.md) |
 | `alarms.yaml` | Sample sequence → alarm active or not: limits, hysteresis, delays, quality | [alarm-engine](../docs/specs/alarm-engine.md) |
 | `commands.yaml` | Command + edge state → accepted or rejected | [command-path](../docs/specs/command-path.md) |

@@ -1,6 +1,7 @@
 pub mod alarm;
 pub mod decode;
 pub mod expr;
+pub mod poll;
 pub mod publish;
 pub mod scaling;
 pub mod sim;

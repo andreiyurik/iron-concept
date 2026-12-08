@@ -1,11 +1,13 @@
 use iron_domain::decode::{decode, ByteOrder};
 use iron_domain::expr::{expand, parse, Param, Type};
+use iron_domain::poll::{next_due, plan, Limits, Outcome, PlanError, Point, QualityTracker};
 use iron_domain::publish::{PublishFilter, Published};
 use iron_domain::scaling::{convert, Scaling};
 use iron_domain::sim::{parse_sim, seed as sim_seed, Generator};
-use iron_domain::source::{parse_modbus, SourceError};
+use iron_domain::source::{parse_modbus, SourceError, Table};
 use iron_domain::{Quality, Sample, TagType, Value};
 use serde_json::Value as J;
+use std::time::Duration;
 
 fn load(name: &str) -> J {
     let path = format!("{}/../../conformance/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -357,5 +359,112 @@ fn req_tag_014_durations_are_exact_and_have_one_syntax() {
     for case in cases {
         let text = case["text"].as_str().unwrap();
         assert_eq!(iron_domain::duration_ms(text), case["ms"].as_i64(), "{text}");
+    }
+}
+
+fn table(j: &J) -> Table {
+    match j.as_str() {
+        Some("coil") => Table::Coil,
+        Some("discrete") => Table::Discrete,
+        Some("holding") => Table::Holding,
+        Some("input") => Table::Input,
+        other => panic!("unknown table {other:?}"),
+    }
+}
+
+fn plan_points(case: &J) -> Vec<Point> {
+    let mut points = Vec::new();
+    for p in case["points"].as_array().unwrap() {
+        let table = table(&p["table"]);
+        let ty = TagType::parse(p["type"].as_str().unwrap()).unwrap();
+        let width = if matches!(table, Table::Coil | Table::Discrete) { 1 } else { u16::try_from(ty.register_count()).unwrap() };
+        let mut address = u16::try_from(p["address"].as_u64().unwrap()).unwrap();
+        for _ in 0..p["count"].as_u64().unwrap_or(1) {
+            points.push(Point { table, address, width, alone: p["alone"].as_bool().unwrap_or(false) });
+            address = address.wrapping_add(width);
+        }
+    }
+    points
+}
+
+#[test]
+fn req_drv_002_003_004_polling_plan() {
+    let doc = load("polling.yaml");
+    let cases = doc["plan"].as_array().unwrap();
+    assert!(cases.len() >= 15);
+    for case in cases {
+        let name = label(case);
+        let limits = Limits {
+            max_block: u16::try_from(case["limits"]["max_block"].as_u64().unwrap()).unwrap(),
+            max_gap: u16::try_from(case["limits"]["max_gap"].as_u64().unwrap()).unwrap(),
+        };
+        let got = plan(&plan_points(case), limits);
+        if let Some(errors) = case["errors"].as_array() {
+            let got = got.expect_err(&name);
+            let got: Vec<(usize, &str)> = got
+                .iter()
+                .map(|e| match e {
+                    PlanError::WiderThanBlock { point, .. } => (*point, "wider-than-block"),
+                    PlanError::PastAddressSpace { point } => (*point, "past-address-space"),
+                })
+                .collect();
+            let want: Vec<(usize, &str)> =
+                errors.iter().map(|e| (usize::try_from(e["point"].as_u64().unwrap()).unwrap(), e["kind"].as_str().unwrap())).collect();
+            assert_eq!(got, want, "{name}");
+            continue;
+        }
+        let got = got.unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let want = case["expect"].as_array().unwrap();
+        assert_eq!(got.len(), want.len(), "{name}: {got:?}");
+        for (block, w) in got.iter().zip(want) {
+            assert_eq!(block.table, table(&w["table"]), "{name}");
+            assert_eq!(u64::from(block.start), w["start"].as_u64().unwrap(), "{name}");
+            assert_eq!(u64::from(block.count), w["count"].as_u64().unwrap(), "{name}");
+            if let Some(points) = w["points"].as_array() {
+                let points: Vec<usize> = points.iter().map(|p| usize::try_from(p.as_u64().unwrap()).unwrap()).collect();
+                assert_eq!(block.points, points, "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn req_drv_005_polling_schedule() {
+    let doc = load("polling.yaml");
+    let cases = doc["schedule"].as_array().unwrap();
+    assert!(cases.len() >= 6);
+    for case in cases {
+        let ms = |j: &J| Duration::from_millis(j.as_u64().unwrap());
+        let got = next_due(ms(&case["due"]), ms(&case["period"]), ms(&case["finished"]));
+        assert_eq!(got.due, ms(&case["expect"]["due"]), "{case}");
+        assert_eq!(u64::from(got.skipped), case["expect"]["skipped"].as_u64().unwrap(), "{case}");
+    }
+}
+
+#[test]
+fn req_edg_013_acquisition_quality() {
+    let doc = load("polling.yaml");
+    let cases = doc["quality"].as_array().unwrap();
+    assert!(cases.len() >= 5);
+    for case in cases {
+        let name = label(case);
+        let mut tracker = QualityTracker::default();
+        let got: Vec<Quality> = case["outcomes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| {
+                let outcome = match o.as_str().unwrap() {
+                    "value" => Outcome::Value(Value::Number(1.0)),
+                    "exception" => Outcome::Exception(2),
+                    "timeout" => Outcome::Timeout,
+                    "unreachable" => Outcome::Unreachable,
+                    other => panic!("{name}: unknown outcome {other}"),
+                };
+                tracker.observe(&outcome)
+            })
+            .collect();
+        let want: Vec<Quality> = case["expect"].as_array().unwrap().iter().map(quality).collect();
+        assert_eq!(got, want, "{name}");
     }
 }

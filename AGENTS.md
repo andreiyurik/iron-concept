@@ -87,6 +87,8 @@ these are the rules everything else follows.
   contains no logic of its own. `crates/iron-transport` is the transport
   contract's handles and its in-process binding; message types themselves
   are pure and live in `iron-domain`.
+  `crates/iron-drivers` holds the protocol drivers (Modbus TCP polling,
+  supervision, connection health) and has no write path yet.
 - Diagnostic codes live in `crates/iron-core/src/diag.rs`. A code is
   assigned once and never reused or renumbered. Crates are added when a
   feature needs them, not ahead of it.
