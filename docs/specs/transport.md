@@ -165,7 +165,9 @@ and its `id` exists so the edge can reject a repeat
   MUST fail at once with a reason, never wait and never be queued. The
   reasons, and the final state the Command Service records for each: no
   edge owns the area (`REJECTED`, `no_owner`); the owning edge has no live
-  session (`EXPIRED`, `edge_offline`); the session cannot take another
+  session (`EXPIRED`, `edge_offline`); the edge's session is live but its
+  command side has closed — its executor stopped while data continues
+  (`EXPIRED`, `executor_offline`); the session cannot take another
   command right now (`EXPIRED`, `edge_busy`); `issued_at + ttl` has already
   passed (`EXPIRED`, `ttl`); the command's `config_hash` differs from the
   one the edge announced in its hello (`REJECTED`, `config_mismatch`). `REQ-TRN-013 integration`
@@ -176,14 +178,24 @@ and its `id` exists so the edge can reject a repeat
 - Nothing handed over disappears silently. When a session ends holding
   commands its edge has not yet received, the binding MUST produce, for
   each of them, exactly one command result `EXPIRED` with reason
-  `edge_offline` on the result path. The binding produces it when it
-  learns the session has ended: at once for a closed session or a new
-  hello, and for a lapsed heartbeat no later than the next command sent or
-  result read. The Command Service still enforces the TTL on its own. `REQ-TRN-016 integration`
+  `edge_offline` on the result path; when only the session's command side
+  closes, the reason is `executor_offline` and later commands to that
+  session fail at once with it. The binding produces the result when it
+  learns the session has ended: at once for a closed session, a closed
+  command side, or a new hello; for a lapsed heartbeat, on the first
+  command sent or result read that *starts* after the lapse. A read
+  already waiting is not woken by the lapse — the binding keeps no timer
+  — which is why the Command Service finalizes by its own TTL
+  ([command-path.md](command-path.md)). An edge cannot report a result
+  for a command it has not received. `REQ-TRN-016 integration`
 - A command result is accepted only from the edge the command was handed
   to, and only while the command is **outstanding** — from hand-over until
-  a final state (`CONFIRMED`, `REJECTED`, `FAILED`, `EXPIRED`) is accepted,
-  or until a retention time after `issued_at` (default 10 minutes) passes.
+  its final state is accepted (which states are final, including when
+  `EXECUTED` is, follows the envelope's `awaits_feedback` —
+  [command-path.md](command-path.md)), or until a retention time after
+  `issued_at` passes. The retention (default 10 minutes) is never shorter
+  than the longest TTL plus the longest `feedback_timeout` of any declared
+  command; a binding refuses to start with a shorter one.
   A binding MUST refuse any other result back to its sender, and MUST
   acknowledge and drop a result whose identity it has already accepted.
   The number of outstanding commands per edge is bounded (default 1024);

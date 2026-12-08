@@ -60,6 +60,7 @@ pub struct Command {
     pub ttl: i64,
     pub config_hash: String,
     pub issuer: Issuer,
+    pub awaits_feedback: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -145,8 +146,12 @@ impl DataMessage {
 
 impl CommandState {
     #[must_use]
-    pub fn is_final(self) -> bool {
-        !matches!(self, CommandState::Delivered | CommandState::Executed)
+    pub fn is_final(self, awaits_feedback: bool) -> bool {
+        match self {
+            CommandState::Delivered => false,
+            CommandState::Executed => !awaits_feedback,
+            CommandState::Confirmed | CommandState::Rejected | CommandState::Failed | CommandState::Expired => true,
+        }
     }
 }
 

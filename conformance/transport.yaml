@@ -131,3 +131,18 @@ clock_offset:
   - { name: server 300 ms behind, requirement: REQ-TRN-015, t0: 5000, t1: 4705, t2: 4706, t3: 5011, offset: -300 }
   - { name: rounded down to a whole millisecond, requirement: REQ-TRN-015, t0: 0, t1: 1, t2: 1, t3: 1, offset: 0 }
   - { name: rounded down below zero, requirement: REQ-TRN-015, t0: 0, t1: 0, t2: 0, t3: 1, offset: -1 }
+
+# Whether a command result's state ends the command's lifecycle, given the
+# envelope's `awaits_feedback`.
+final_states:
+  - { requirement: REQ-CMD-008, state: DELIVERED, awaits_feedback: false, final: false }
+  - { requirement: REQ-CMD-008, state: DELIVERED, awaits_feedback: true, final: false }
+  - { requirement: REQ-CMD-008, state: EXECUTED, awaits_feedback: false, final: true }
+  - { requirement: REQ-CMD-008, state: EXECUTED, awaits_feedback: true, final: false }
+  - { requirement: REQ-CMD-008, state: CONFIRMED, awaits_feedback: true, final: true }
+  - { requirement: REQ-CMD-008, state: REJECTED, awaits_feedback: false, final: true }
+  - { requirement: REQ-CMD-008, state: REJECTED, awaits_feedback: true, final: true }
+  - { requirement: REQ-CMD-008, state: FAILED, awaits_feedback: false, final: true }
+  - { requirement: REQ-CMD-008, state: FAILED, awaits_feedback: true, final: true }
+  - { requirement: REQ-CMD-008, state: EXPIRED, awaits_feedback: false, final: true }
+  - { requirement: REQ-CMD-008, state: EXPIRED, awaits_feedback: true, final: true }
