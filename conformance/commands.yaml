@@ -47,3 +47,21 @@ lifecycle:
     requirement: REQ-CMD-007
     events: [issue, { write: 40 }, { read_back: 40 }, { wait_feedback_timeout: true }]
     expect: { state: FAILED }
+  - name: without a feedback tag, a write read back as written ends in EXECUTED
+    requirement: REQ-CMD-008
+    command: { awaits_feedback: false }
+    events: [issue, { write: 40 }, { read_back: 40 }]
+    expect: { state: EXECUTED }
+  - name: with a feedback tag, EXECUTED is not final until the tag confirms
+    requirement: REQ-CMD-008
+    command: { awaits_feedback: true }
+    events: [issue, { write: 40 }, { read_back: 40 }, { feedback: reached }]
+    expect: { state: CONFIRMED }
+  - name: a result arriving after the Command Service expired the command is ignored
+    requirement: REQ-CMD-009
+    events: [issue, { wait: 15 }, { result: EXECUTED }]
+    expect: { state: EXPIRED, ignored: [EXECUTED] }
+  - name: the first final state wins
+    requirement: REQ-CMD-009
+    events: [issue, { result: DELIVERED }, { result: FAILED }, { result: EXPIRED }]
+    expect: { state: FAILED, ignored: [EXPIRED] }

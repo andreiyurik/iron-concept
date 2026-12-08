@@ -23,6 +23,7 @@ pub struct Config {
     pub command_capacity: usize,
     pub outstanding_capacity: usize,
     pub result_retention_ms: i64,
+    pub longest_command_window_ms: i64,
 }
 
 impl Config {
@@ -39,6 +40,7 @@ impl Config {
             command_capacity: 16,
             outstanding_capacity: 1024,
             result_retention_ms: 600_000,
+            longest_command_window_ms: 10_000,
         }
     }
 }
@@ -49,6 +51,7 @@ pub enum ConfigError {
     AreaOwnedTwice { area: String, first: String, second: String },
     ReservedAreaOwned { edge: String },
     NonPositiveHeartbeatInterval { interval_ms: i64 },
+    RetentionTooShort { retention_ms: i64, window_ms: i64 },
     ZeroCapacity,
 }
 
@@ -65,6 +68,10 @@ impl fmt::Display for ConfigError {
             ConfigError::NonPositiveHeartbeatInterval { interval_ms } => {
                 write!(f, "heartbeat interval {interval_ms} ms is not a positive number of milliseconds")
             }
+            ConfigError::RetentionTooShort { retention_ms, window_ms } => write!(
+                f,
+                "result retention {retention_ms} ms is shorter than the longest TTL plus feedback_timeout of any command ({window_ms} ms)"
+            ),
             ConfigError::ZeroCapacity => write!(f, "channel capacities and the outstanding-command bound must be at least 1"),
         }
     }
@@ -143,6 +150,7 @@ impl std::error::Error for SessionError {}
 pub enum UndeliveredReason {
     NoOwner,
     EdgeOffline,
+    ExecutorOffline,
     EdgeBusy,
     Ttl,
     ConfigMismatch,
@@ -154,6 +162,7 @@ impl UndeliveredReason {
         match self {
             UndeliveredReason::NoOwner => "no_owner",
             UndeliveredReason::EdgeOffline => "edge_offline",
+            UndeliveredReason::ExecutorOffline => "executor_offline",
             UndeliveredReason::EdgeBusy => "edge_busy",
             UndeliveredReason::Ttl => "ttl",
             UndeliveredReason::ConfigMismatch => "config_mismatch",
@@ -164,7 +173,9 @@ impl UndeliveredReason {
     pub fn state(self) -> CommandState {
         match self {
             UndeliveredReason::NoOwner | UndeliveredReason::ConfigMismatch => CommandState::Rejected,
-            UndeliveredReason::EdgeOffline | UndeliveredReason::EdgeBusy | UndeliveredReason::Ttl => CommandState::Expired,
+            UndeliveredReason::EdgeOffline | UndeliveredReason::ExecutorOffline | UndeliveredReason::EdgeBusy | UndeliveredReason::Ttl => {
+                CommandState::Expired
+            }
         }
     }
 }
@@ -191,14 +202,14 @@ impl Undelivered {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionStatus {
     Unknown,
-    Live { protocol_version: u32, config_matches: bool },
+    Live { protocol_version: u32, config_matches: bool, accepts_commands: bool },
     Offline,
     Refused(String),
 }
 
 #[derive(Default)]
 struct HandedOver {
-    closed: bool,
+    closed: Option<UndeliveredReason>,
     unreceived: Vec<String>,
 }
 
@@ -223,6 +234,7 @@ enum Slot {
 
 struct Outstanding {
     issued_at: i64,
+    awaits_feedback: bool,
     accepted: HashSet<CommandState>,
 }
 
@@ -262,11 +274,15 @@ impl Hub {
 
     fn close(&self, core: &SessionCore) {
         core.alive.store(false, Ordering::SeqCst);
+        self.close_commands(core, UndeliveredReason::EdgeOffline);
+    }
+
+    fn close_commands(&self, core: &SessionCore, reason: UndeliveredReason) {
         let mut handed = locked(&core.handed);
-        if handed.closed {
+        if handed.closed.is_some() {
             return;
         }
-        handed.closed = true;
+        handed.closed = Some(reason);
         let expired = std::mem::take(&mut handed.unreceived);
         if expired.is_empty() {
             return;
@@ -280,7 +296,7 @@ impl Hub {
                 id,
                 state: CommandState::Expired,
                 observed: None,
-                reason: Some(UndeliveredReason::EdgeOffline.code().to_string()),
+                reason: Some(reason.code().to_string()),
                 ts,
             });
         }
@@ -358,6 +374,12 @@ fn check(config: &Config) -> Result<(), ConfigError> {
     }
     if config.heartbeat_interval_ms <= 0 {
         return Err(ConfigError::NonPositiveHeartbeatInterval { interval_ms: config.heartbeat_interval_ms });
+    }
+    if config.result_retention_ms < config.longest_command_window_ms {
+        return Err(ConfigError::RetentionTooShort {
+            retention_ms: config.result_retention_ms,
+            window_ms: config.longest_command_window_ms,
+        });
     }
     let mut edges = HashSet::new();
     let mut owners: HashMap<&str, &str> = HashMap::new();
@@ -452,8 +474,8 @@ impl CommandSender {
             return fail(command, UndeliveredReason::ConfigMismatch);
         }
         let mut handed = locked(&core.handed);
-        if handed.closed {
-            return fail(command, UndeliveredReason::EdgeOffline);
+        if let Some(reason) = handed.closed {
+            return fail(command, reason);
         }
         let mut outstanding = locked(&hub.outstanding);
         let entries = outstanding.entry(owner.to_string()).or_default();
@@ -464,10 +486,11 @@ impl CommandSender {
         }
         let id = command.id.clone();
         let issued_at = command.issued_at;
+        let awaits_feedback = command.awaits_feedback;
         match inbox.try_send(command) {
             Ok(()) => {
                 handed.unreceived.push(id.clone());
-                entries.insert(id, Outstanding { issued_at, accepted: HashSet::new() });
+                entries.insert(id, Outstanding { issued_at, awaits_feedback, accepted: HashSet::new() });
                 Ok(())
             }
             Err(mpsc::error::TrySendError::Full(command)) => fail(command, UndeliveredReason::EdgeBusy),
@@ -494,8 +517,8 @@ pub struct EdgeConnector {
 pub struct EdgeSession {
     pub welcome: Welcome,
     pub data: EdgeData,
-    pub commands: EdgeCommands,
     pub heartbeat: Heartbeat,
+    pub commands: EdgeCommands,
 }
 
 impl EdgeConnector {
@@ -540,8 +563,8 @@ impl EdgeConnector {
         Ok(EdgeSession {
             welcome: Welcome { site: hub.config.site.clone(), protocol_version, config_hash: hub.config.config_hash.clone() },
             data: EdgeData { guard: guard.clone(), acks: acks_rx, acks_tx },
-            commands: EdgeCommands { guard: guard.clone(), inbox: inbox_rx },
-            heartbeat: Heartbeat { guard },
+            heartbeat: Heartbeat { guard: guard.clone() },
+            commands: EdgeCommands { guard, inbox: inbox_rx },
         })
     }
 }
@@ -620,7 +643,7 @@ impl EdgeCommands {
     fn admit(&mut self, command: Command) -> Option<Command> {
         if self.guard.live() {
             let mut handed = locked(&self.guard.core.handed);
-            if !handed.closed {
+            if handed.closed.is_none() {
                 handed.unreceived.retain(|id| *id != command.id);
                 return Some(command);
             }
@@ -646,6 +669,10 @@ impl EdgeCommands {
         }
         let hub = &self.guard.hub;
         let now = hub.now();
+        let handed = locked(&self.guard.core.handed);
+        if handed.unreceived.contains(&result.id) {
+            return Err(ResultError::NotOutstanding(result));
+        }
         let mut outstanding = locked(&hub.outstanding);
         let Some(entries) = outstanding.get_mut(&self.guard.core.edge) else {
             return Err(ResultError::NotOutstanding(result));
@@ -660,15 +687,26 @@ impl EdgeCommands {
         if !entry.accepted.insert(result.state) {
             return Ok(());
         }
-        if result.state.is_final() {
+        if result.state.is_final(entry.awaits_feedback) {
             entries.remove(&result.id);
         }
+        drop(handed);
         hub.results.send(result).map_err(|e| ResultError::Closed(e.0))
     }
 
     #[must_use]
     pub fn clock_offset_ms(&self) -> Option<i64> {
         *locked(&self.guard.core.offset)
+    }
+}
+
+impl Drop for EdgeCommands {
+    fn drop(&mut self) {
+        if Arc::strong_count(&self.guard) == 1 {
+            self.guard.hub.end(&self.guard.core);
+        } else {
+            self.guard.hub.close_commands(&self.guard.core, UndeliveredReason::ExecutorOffline);
+        }
     }
 }
 
@@ -705,6 +743,7 @@ impl Sessions {
             Some(Slot::Live { core, .. }) => SessionStatus::Live {
                 protocol_version: core.protocol_version,
                 config_matches: core.config_hash == self.hub.config.config_hash,
+                accepts_commands: locked(&core.handed).closed.is_none(),
             },
             Some(Slot::Ended) => SessionStatus::Offline,
             Some(Slot::Refused(diagnostic)) => SessionStatus::Refused(diagnostic.clone()),

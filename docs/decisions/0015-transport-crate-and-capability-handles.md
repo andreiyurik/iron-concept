@@ -58,14 +58,23 @@ application code must not be written against either one (`REQ-TRN-001`).
    result from the binding when the session ends, and only the edge it
    was handed to may report on it (`REQ-TRN-016`, `REQ-TRN-017`).
 6. **The result channel is unbounded, and bounded by what feeds it.** A
-   result reaches it only for an outstanding command, once per
-   `(id, state)`; outstanding commands per edge are capped and new
-   commands fail as `edge_busy` at the cap. So queued results never exceed
-   edges × cap × six states, and a final result is never refused for lack
-   of room. A bounded channel would force a choice between blocking the
-   edge or dropping a final result; the second breaks "nothing is dropped
-   silently", the first lets a slow Command Service stall command
-   execution.
+   result reaches it only for a command the Command Service itself sent,
+   once per `(id, state)` while the command is outstanding, plus at most
+   one `EXPIRED` the binding produces for a command its edge never
+   received. So the queue holds at most, per command sent and not yet read
+   back, its accepted states plus one: an edge cannot add results without
+   new commands, and a Command Service that stops reading also stops
+   sending. The cap on outstanding commands bounds how many are in flight
+   at once, not the queue. A bounded channel would force a choice between
+   blocking the edge or dropping a final result; the second breaks
+   "nothing is dropped silently", the first lets a slow Command Service
+   stall command execution.
+7. **The command side can close on its own.** Dropping `EdgeCommands`
+   while data and heartbeats continue (an executor task that died) expires
+   what its inbox still held as `executor_offline` and refuses later
+   commands with the same reason; `Sessions` reports the session live but
+   not accepting commands. Dropping the whole `EdgeSession` reports
+   `edge_offline`.
 
 ## Alternatives
 

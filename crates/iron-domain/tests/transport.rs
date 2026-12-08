@@ -133,3 +133,14 @@ fn req_trn_015_clock_offset_vectors() {
         assert_eq!(exchange.clock_offset_ms(), t("offset"), "{}", case["name"]);
     }
 }
+
+#[test]
+fn req_cmd_008_final_state_vectors() {
+    let doc = load();
+    let cases = doc["final_states"].as_array().unwrap();
+    assert!(cases.len() >= 11);
+    for case in cases {
+        let awaits_feedback = case["awaits_feedback"].as_bool().unwrap();
+        assert_eq!(state(&case["state"]).is_final(awaits_feedback), case["final"].as_bool().unwrap(), "{case}");
+    }
+}

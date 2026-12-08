@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-155 requirements. Test levels are defined in
+157 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -53,6 +53,8 @@ is not automatically testable.
 | `REQ-CMD-005` | integration | [command-path](specs/command-path.md) | **Duplicate ids MUST be rejected.** The edge remembers the id of every command it accepted for at least twice the maximum TTL and rejects a repeat.… |
 | `REQ-CMD-006` | integration | [command-path](specs/command-path.md) | **Config must match.** The edge MUST reject a command whose `config_hash` differs from its own: the two sides disagree about what the command means. |
 | `REQ-CMD-007` | integration | [command-path](specs/command-path.md) | The edge writes, then reads the target back where the protocol allows and reports the observed value. A read-back that differs from the written val… |
+| `REQ-CMD-008` | integration | [command-path](specs/command-path.md) | Every command handed to an edge MUST end in exactly one final state. `REJECTED`, `FAILED`, and `EXPIRED` are always final. `CONFIRMED` is final and… |
+| `REQ-CMD-009` | integration | [command-path](specs/command-path.md) | The Command Service MUST finalize a command on its own when no final state arrives: a command not `DELIVERED` within its TTL becomes `EXPIRED`, and… |
 | `REQ-DEP-001` | integration | [deployment](specs/deployment.md) | The configuration format is byte-identical between modes. `iron validate` output for a project MUST NOT depend on the mode. |
 | `REQ-DEP-002` | integration | [deployment](specs/deployment.md) | Database migrations run before the new container starts and MUST be backwards-compatible with the running version; `iron deploy` refuses migrations… |
 | `REQ-DRV-001` | integration | [protocol-drivers](specs/protocol-drivers.md) | `iron validate` MUST reject an alias that is used but not defined when a `connections.yaml` exists and the name is not a syntactically valid hostna… |
@@ -155,7 +157,7 @@ is not automatically testable.
 | `REQ-TRN-014` | integration | [transport](specs/transport.md) | A session with no successful heartbeat for 3 intervals (default interval 2s) MUST be treated as dead: the server marks the edge offline, commands t… |
 | `REQ-TRN-015` | integration | [transport](specs/transport.md) | Heartbeats are request–reply and carry timestamps from both ends: `t0` edge send, `t1` server receive, `t2` server reply, `t3` edge receive. The ed… |
 | `REQ-TRN-016` | integration | [transport](specs/transport.md) | Nothing handed over disappears silently. When a session ends holding commands its edge has not yet received, the binding MUST produce, for each of… |
-| `REQ-TRN-017` | integration | [transport](specs/transport.md) | A command result is accepted only from the edge the command was handed to, and only while the command is **outstanding** — from hand-over until a f… |
+| `REQ-TRN-017` | integration | [transport](specs/transport.md) | A command result is accepted only from the edge the command was handed to, and only while the command is **outstanding** — from hand-over until its… |
 | `REQ-TRN-018` | integration | [transport](specs/transport.md) | A binding MUST refuse to start with an ownership configuration it cannot route by: an edge id listed twice, an area owned by two edges, the reserve… |
 | `REQ-TYP-001` | unit | [device-types](specs/device-types.md) | A type MUST keep tags and commands in separate sections; expansion writes them to separate config trees, preserving READ/WRITE separation. |
 | `REQ-TYP-002` | unit | [device-types](specs/device-types.md) | An address that is already a source URI is used as written. An address in Modicon datasheet notation becomes a Modbus source on the row's connectio… |

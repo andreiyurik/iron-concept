@@ -69,6 +69,7 @@ What the Command Service sends to the edge, for every command:
 | `ttl` | How long the command stays valid (default 10s) |
 | `config_hash` | The effective-config hash the server validated against ([config-lifecycle.md](config-lifecycle.md)) |
 | `issuer` | Operator identity and role, for the edge's own log |
+| `awaits_feedback` | `true` when the definition declares a `feedback_tag`, so `EXECUTED` is not the last state |
 
 ## Command lifecycle
 
@@ -85,6 +86,23 @@ ISSUED → DELIVERED (edge accepted) → EXECUTED (protocol write OK)
 Every state transition is appended to the audit record, and the UI shows the
 lifecycle explicitly — an operator always knows whether the command was
 confirmed, failed, rejected, or expired.
+
+Every command handed to an edge MUST end in exactly one final state.
+`REJECTED`, `FAILED`, and `EXPIRED` are always final. `CONFIRMED` is final
+and exists only for a command with a `feedback_tag`. `EXECUTED` is final for
+a command without a `feedback_tag` — it means the write succeeded and, where
+the protocol allows, read back as written; it never claims a confirmation
+that was not asked for. For a command with a `feedback_tag`, `EXECUTED` is
+an intermediate state, followed by `CONFIRMED` or `FAILED`. The envelope's
+`awaits_feedback` tells every party which case applies. `REQ-CMD-008 integration`
+
+The Command Service MUST finalize a command on its own when no final state
+arrives: a command not `DELIVERED` within its TTL becomes `EXPIRED`, and
+one `DELIVERED` but not final within its TTL plus its `feedback_timeout`
+becomes `FAILED` with reason `no_result`. It keeps the first final state
+per command id; any later one is appended to the audit record as ignored
+and never shown as a second outcome. A late result from a slow or
+reconnecting edge therefore cannot contradict what the operator was told. `REQ-CMD-009 integration`
 
 ### Delivery: at most once, never late
 

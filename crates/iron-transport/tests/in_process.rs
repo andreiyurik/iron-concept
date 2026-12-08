@@ -60,6 +60,7 @@ fn command(id: &str, path: &str, issued_at: i64) -> Command {
         ttl: 10_000,
         config_hash: "h1".to_string(),
         issuer: Issuer { identity: "operator@plant".to_string(), role: "operator".to_string() },
+        awaits_feedback: false,
     }
 }
 
@@ -200,7 +201,10 @@ fn req_trn_006_an_unsupported_protocol_version_fails_the_session_with_a_diagnost
     }
     let _live = connect(&bus, "edge-01");
     assert!(bus.edges.connect(Hello { protocol_version: PROTOCOL_VERSION + 1, ..hello("edge-01") }).is_err());
-    assert_eq!(bus.sessions.status("edge-01"), SessionStatus::Live { protocol_version: PROTOCOL_VERSION, config_matches: true });
+    assert_eq!(
+        bus.sessions.status("edge-01"),
+        SessionStatus::Live { protocol_version: PROTOCOL_VERSION, config_matches: true, accepts_commands: true }
+    );
 }
 
 #[test]
@@ -208,7 +212,10 @@ fn req_trn_007_a_server_accepts_its_current_and_its_previous_protocol_version() 
     let (upgraded, _) = bus_with(|c| c.protocol_version = 2);
     let old = upgraded.edges.connect(Hello { protocol_version: 1, ..hello("edge-01") }).unwrap();
     assert_eq!(old.welcome.protocol_version, 1);
-    assert_eq!(upgraded.sessions.status("edge-01"), SessionStatus::Live { protocol_version: 1, config_matches: true });
+    assert_eq!(
+        upgraded.sessions.status("edge-01"),
+        SessionStatus::Live { protocol_version: 1, config_matches: true, accepts_commands: true }
+    );
     let new = upgraded.edges.connect(Hello { protocol_version: 2, ..hello("edge-02") }).unwrap();
     assert_eq!(new.welcome.protocol_version, 2);
     assert!(upgraded.edges.connect(Hello { protocol_version: 3, ..hello("edge-02") }).is_err());
@@ -317,7 +324,10 @@ fn req_trn_013_an_undeliverable_command_fails_at_once_with_its_reason() {
     assert_eq!(edge.commands.try_recv(), None);
 
     let mut mismatched = bus.edges.connect(Hello { config_hash: "h2".to_string(), ..hello("edge-02") }).unwrap();
-    assert_eq!(bus.sessions.status("edge-02"), SessionStatus::Live { protocol_version: PROTOCOL_VERSION, config_matches: false });
+    assert_eq!(
+        bus.sessions.status("edge-02"),
+        SessionStatus::Live { protocol_version: PROTOCOL_VERSION, config_matches: false, accepts_commands: true }
+    );
     let refused = reason(&bus, command("c-7", "zone_3.vent_setpoint", T0));
     assert_eq!((refused.reason, refused.result(T0).state), (UndeliveredReason::ConfigMismatch, CommandState::Rejected));
     assert_eq!(mismatched.commands.try_recv(), None);
@@ -538,4 +548,113 @@ async fn futures_poll_once<F: Future + Unpin>(mut future: F) -> Option<F::Output
         std::task::Poll::Pending => std::task::Poll::Ready(None),
     })
     .await
+}
+
+#[test]
+fn req_trn_016_a_result_for_a_command_not_yet_received_is_refused_so_only_one_final_state_exists() {
+    let (mut bus, _) = bus();
+    let edge = connect(&bus, "edge-01");
+    bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+    let early = result("c-1", CommandState::Failed);
+    assert_eq!(edge.commands.send_result(early.clone()), Err(ResultError::NotOutstanding(early)));
+    drop(edge);
+    assert_eq!(results(&mut bus), vec![expired("c-1")]);
+}
+
+#[test]
+fn req_trn_016_017_a_command_the_binding_expired_refuses_a_later_edge_result() {
+    let (mut bus, _) = bus();
+    let edge = connect(&bus, "edge-01");
+    bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+    drop(edge);
+    assert_eq!(results(&mut bus), vec![expired("c-1")]);
+    let later = connect(&bus, "edge-01");
+    let late = result("c-1", CommandState::Executed);
+    assert_eq!(later.commands.send_result(late.clone()), Err(ResultError::NotOutstanding(late)));
+    assert_eq!(results(&mut bus), vec![]);
+}
+
+#[test]
+fn req_trn_016_dropping_only_the_command_side_expires_its_inbox_and_refuses_later_commands() {
+    let (mut bus, _) = bus();
+    let EdgeSession { data, commands, heartbeat, .. } = connect(&bus, "edge-01");
+    bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+    bus.commands.send(command("c-2", "zone_1.vent_setpoint", T0)).unwrap();
+    drop(commands);
+    let executor_offline = |id: &str| (id.to_string(), CommandState::Expired, Some("executor_offline".to_string()));
+    assert_eq!(results(&mut bus), vec![executor_offline("c-1"), executor_offline("c-2")]);
+    heartbeat.beat().unwrap();
+    assert_eq!(
+        bus.sessions.status("edge-01"),
+        SessionStatus::Live { protocol_version: PROTOCOL_VERSION, config_matches: true, accepts_commands: false }
+    );
+    let refused = bus.commands.send(command("c-3", "zone_1.vent_setpoint", T0)).unwrap_err();
+    assert_eq!((refused.reason, refused.result(T0).state), (UndeliveredReason::ExecutorOffline, CommandState::Expired));
+    data.try_send(Lane::Live, sample("zone_1.air_temperature", T0, 20.0)).unwrap();
+    assert_eq!(bus.data.try_recv().unwrap().edge, "edge-01", "data continues");
+    drop((data, heartbeat));
+    assert_eq!(results(&mut bus), vec![], "the session's end adds no second result");
+}
+
+#[test]
+fn req_trn_016_receiving_and_ending_concurrently_yields_a_command_or_its_expiry_never_both() {
+    for round in 0..500 {
+        let (mut bus, _) = bus();
+        let EdgeSession { data, mut commands, heartbeat, .. } = connect(&bus, "edge-01");
+        bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+        let receiver = std::thread::spawn(move || commands.try_recv().is_some());
+        drop((data, heartbeat));
+        let received = receiver.join().unwrap();
+        let finals = results(&mut bus);
+        assert_eq!(finals.len(), usize::from(!received), "round {round}: received {received}, results {finals:?}");
+    }
+}
+
+#[test]
+fn req_cmd_008_trn_017_executed_frees_the_slot_only_when_no_feedback_follows() {
+    let (mut bus, _) = bus_with(|c| c.outstanding_capacity = 1);
+    let mut edge = connect(&bus, "edge-01");
+    bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+    edge.commands.try_recv().unwrap();
+    edge.commands.send_result(result("c-1", CommandState::Executed)).unwrap();
+    bus.commands.send(Command { awaits_feedback: true, ..command("c-2", "zone_1.vent_setpoint", T0) }).unwrap();
+    edge.commands.try_recv().unwrap();
+    edge.commands.send_result(result("c-2", CommandState::Executed)).unwrap();
+    let busy = bus.commands.send(command("c-3", "zone_1.vent_setpoint", T0)).unwrap_err();
+    assert_eq!(busy.reason, UndeliveredReason::EdgeBusy, "c-2 still waits for its feedback");
+    edge.commands.send_result(result("c-2", CommandState::Confirmed)).unwrap();
+    bus.commands.send(command("c-4", "zone_1.vent_setpoint", T0)).unwrap();
+    let states: Vec<CommandState> = std::iter::from_fn(|| bus.commands.try_result()).map(|r| r.state).collect();
+    assert_eq!(states, vec![CommandState::Executed, CommandState::Executed, CommandState::Confirmed]);
+}
+
+#[test]
+fn req_trn_017_retention_shorter_than_the_longest_command_window_is_refused() {
+    let mut config = config();
+    config.longest_command_window_ms = 70_000;
+    config.result_retention_ms = 69_999;
+    assert_eq!(
+        in_process(config.clone(), Arc::new(ManualClock::new(T0))).err(),
+        Some(ConfigError::RetentionTooShort { retention_ms: 69_999, window_ms: 70_000 })
+    );
+    config.result_retention_ms = 70_000;
+    assert!(in_process(config, Arc::new(ManualClock::new(T0))).is_ok());
+}
+
+#[test]
+fn req_trn_017_stale_entries_are_purged_before_the_outstanding_bound_is_checked() {
+    let (bus, clock) = bus_with(|c| {
+        c.outstanding_capacity = 2;
+        c.result_retention_ms = 60_000;
+        c.heartbeat_interval_ms = 100_000;
+    });
+    let mut edge = connect(&bus, "edge-01");
+    for id in ["c-1", "c-2"] {
+        bus.commands.send(command(id, "zone_1.vent_setpoint", T0)).unwrap();
+        edge.commands.try_recv().unwrap();
+    }
+    assert_eq!(bus.commands.send(command("c-3", "zone_1.vent_setpoint", T0)).unwrap_err().reason, UndeliveredReason::EdgeBusy);
+    clock.advance(60_001);
+    bus.commands.send(command("c-4", "zone_1.vent_setpoint", T0 + 60_001)).unwrap();
+    bus.commands.send(command("c-5", "zone_1.vent_setpoint", T0 + 60_001)).unwrap();
 }
