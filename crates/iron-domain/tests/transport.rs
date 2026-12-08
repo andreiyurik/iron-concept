@@ -83,7 +83,7 @@ fn identity(j: &J) -> Identity {
 fn req_trn_003_message_identity_vectors() {
     let doc = load();
     let cases = doc["identity"].as_array().unwrap();
-    assert!(cases.len() >= 12);
+    assert!(cases.len() >= 13);
     for case in cases {
         let same = identity(&case["a"]) == identity(&case["b"]);
         assert_eq!(same, case["same"].as_bool().unwrap(), "{}", case["name"]);
@@ -125,7 +125,7 @@ fn req_trn_011_area_ownership_vectors() {
 }
 
 #[test]
-fn heartbeat_clock_offset_vectors() {
+fn req_trn_015_clock_offset_vectors() {
     let doc = load();
     for case in doc["clock_offset"].as_array().unwrap() {
         let t = |k: &str| case[k].as_i64().unwrap();

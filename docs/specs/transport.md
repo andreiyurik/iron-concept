@@ -31,7 +31,13 @@ never against a binding. `REQ-TRN-001 integration`
 - A binding MUST refuse a data message from an edge whose tag lies outside
   the areas that edge owns (its own `_iron.<edge id>.…` tags excepted), and
   MUST hand a command only to the edge that owns the command's area. Neither
-  is a configuration the binding trusts the sender to respect. `REQ-TRN-011 integration`
+  is a configuration the binding trusts the sender to respect. A gap marker
+  is refused unless it carries the sending edge's own id, names at least one
+  area, names only owned areas, and has `from` no later than `to`. `REQ-TRN-011 integration`
+- A binding MUST refuse to start with an ownership configuration it cannot
+  route by: an edge id listed twice, an area owned by two edges, the
+  reserved `_iron` area listed as owned, or a heartbeat interval that is not
+  a positive number of milliseconds. `REQ-TRN-018 integration`
 
 ## Message kinds
 
@@ -79,7 +85,7 @@ UTC. The names below are the field names of the encoding.
 | Field | Meaning |
 |---|---|
 | `edge` | Id of the edge that lost the data |
-| `areas` | Areas whose data is missing |
+| `areas` | Areas whose data is missing; at least one |
 | `from`, `to` | The lost interval, inclusive |
 | `alarm_events_lost` | `true` when alarm events, not only samples, fell in the interval |
 
@@ -112,7 +118,7 @@ they carry.
 |---|---|
 | Sample | `(tag, ts)` |
 | Alarm event | `(tag, alarm, transition, ts)` |
-| Gap marker | `(edge, from, to)` |
+| Gap marker | `(edge, areas as a set, from, to)` |
 | Command result | `(id, state)` |
 
 A command has no identity at the transport: it is never delivered twice,
@@ -167,6 +173,21 @@ and its `id` exists so the edge can reject a repeat
   binding MUST discard a command that session has not yet received when the
   session ends, and MUST NOT deliver it to any later session; a new hello
   from the same edge ends the previous session. `REQ-TRN-012 integration`
+- Nothing handed over disappears silently. When a session ends holding
+  commands its edge has not yet received, the binding MUST produce, for
+  each of them, exactly one command result `EXPIRED` with reason
+  `edge_offline` on the result path. The binding produces it when it
+  learns the session has ended: at once for a closed session or a new
+  hello, and for a lapsed heartbeat no later than the next command sent or
+  result read. The Command Service still enforces the TTL on its own. `REQ-TRN-016 integration`
+- A command result is accepted only from the edge the command was handed
+  to, and only while the command is **outstanding** — from hand-over until
+  a final state (`CONFIRMED`, `REJECTED`, `FAILED`, `EXPIRED`) is accepted,
+  or until a retention time after `issued_at` (default 10 minutes) passes.
+  A binding MUST refuse any other result back to its sender, and MUST
+  acknowledge and drop a result whose identity it has already accepted.
+  The number of outstanding commands per edge is bounded (default 1024);
+  when the bound is reached a new command fails at once as `edge_busy`. `REQ-TRN-017 integration`
 - The transport never retries a command. Re-issuing is an operator action
   and produces a new command id.
 - Only the Command Service can send a command; only the owning edge can
@@ -184,7 +205,9 @@ and its `id` exists so the edge can reject a repeat
 - A protocol version the server does not support MUST fail the session with
   a diagnostic, not degrade silently. `REQ-TRN-006 integration`
 - A hello from an edge id the server's configuration does not know MUST
-  fail the session with a diagnostic naming the edge. `REQ-TRN-010 integration`
+  fail the session with a diagnostic naming the edge. The server counts such
+  hellos; it keeps no record per unknown id, so a stream of invented ids
+  costs it nothing. `REQ-TRN-010 integration`
 - A **config-hash mismatch does not stop data**: samples for tags both sides
   know are accepted, samples for unknown tags are dropped and counted, and
   the server raises a visible system alarm naming the edge. Commands to a
@@ -192,9 +215,9 @@ and its `id` exists so the edge can reject a repeat
 - Heartbeats are request–reply and carry timestamps from both ends: `t0`
   edge send, `t1` server receive, `t2` server reply, `t3` edge receive. The
   edge's estimate of its clock offset from the server is
-  `((t1 − t0) + (t2 − t3)) / 2`, rounded down to a whole millisecond.
-  Command TTL is evaluated with that estimate
-  ([command-path.md](command-path.md)).
+  `((t1 − t0) + (t2 − t3)) / 2`, rounded down to a whole millisecond; an
+  edge MUST compute it exactly so. Command TTL is evaluated with that
+  estimate ([command-path.md](command-path.md)). `REQ-TRN-015 integration`
 - A session with no successful heartbeat for 3 intervals (default interval
   2s) MUST be treated as dead: the server marks the edge offline, commands
   to it fail at once as `edge_offline`, and the edge's next use of that
@@ -208,6 +231,8 @@ Edge and server roles run in one process and exchange the same message
 types over bounded channels, without encoding them. Durability comes from
 the same local buffer; there is one clock, so the offset is zero; the
 config hash is trivially equal, because both roles read the same files.
+The edge's offset estimate is zero from the hello on, so a command can be
+checked against its TTL before the first heartbeat.
 
 What each binding provides for the guarantees above:
 
@@ -216,8 +241,8 @@ What each binding provides for the guarantees above:
 | Acknowledgement (`REQ-TRN-008`) | The server's consumer acknowledges each message it has accepted | The stream has stored the message |
 | Lanes (`REQ-TRN-005`, `REQ-TRN-009`) | Two bounded channels; the consumer takes live first | Separate publishers per lane; live is never queued behind replay on the edge |
 | Area ownership (`REQ-TRN-011`) | Checked on every send against the deploy configuration | Subject permissions per edge identity ([security.md](security.md)), and the same check on receipt |
-| Commands (`REQ-TRN-012`, `REQ-TRN-013`) | A bounded per-session inbox, dropped with the session | Core request on the command subject; no stream may capture it |
-| Heartbeat and offset (`REQ-TRN-014`) | Heartbeats still run, so a stuck edge role is detected; the offset is zero | Heartbeats measure a real offset |
+| Commands (`REQ-TRN-012`, `REQ-TRN-013`, `REQ-TRN-016`, `REQ-TRN-017`) | A bounded per-session inbox, dropped with the session | Core request on the command subject; no stream may capture it |
+| Heartbeat and offset (`REQ-TRN-014`, `REQ-TRN-015`) | Heartbeats still run, so a stuck edge role is detected; the offset is zero | Heartbeats measure a real offset |
 | Versions (`REQ-TRN-006`, `REQ-TRN-007`) | One binary, so versions are equal; negotiation still runs | Edges and server may differ by one version |
 
 Guarantees that exist only where the roles are separate processes do not

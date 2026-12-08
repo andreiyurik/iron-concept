@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-151 requirements. Test levels are defined in
+155 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -148,11 +148,15 @@ is not automatically testable.
 | `REQ-TRN-007` | integration | [transport](specs/transport.md) | The protocol version is a single integer in the hello. A server MUST support the current version and the previous one, so edges and servers can be… |
 | `REQ-TRN-008` | integration | [transport](specs/transport.md) | A binding MUST acknowledge a data message only once the server has accepted it, never on hand-off alone; a message whose session ends unacknowledge… |
 | `REQ-TRN-009` | integration | [transport](specs/transport.md) | The edge sends on one of two **lanes**: *live* for messages produced now, *replay* for messages drained from its buffer. Messages one session sends… |
-| `REQ-TRN-010` | integration | [transport](specs/transport.md) | A hello from an edge id the server's configuration does not know MUST fail the session with a diagnostic naming the edge. |
+| `REQ-TRN-010` | integration | [transport](specs/transport.md) | A hello from an edge id the server's configuration does not know MUST fail the session with a diagnostic naming the edge. The server counts such he… |
 | `REQ-TRN-011` | integration | [transport](specs/transport.md) | A binding MUST refuse a data message from an edge whose tag lies outside the areas that edge owns (its own `_iron.<edge id>.…` tags excepted), and… |
 | `REQ-TRN-012` | integration | [transport](specs/transport.md) | A command belongs to the session that was live when it was issued. A binding MUST discard a command that session has not yet received when the sess… |
 | `REQ-TRN-013` | integration | [transport](specs/transport.md) | A command that cannot be handed to a live session at the moment of issue MUST fail at once with a reason, never wait and never be queued. The reaso… |
 | `REQ-TRN-014` | integration | [transport](specs/transport.md) | A session with no successful heartbeat for 3 intervals (default interval 2s) MUST be treated as dead: the server marks the edge offline, commands t… |
+| `REQ-TRN-015` | integration | [transport](specs/transport.md) | Heartbeats are request–reply and carry timestamps from both ends: `t0` edge send, `t1` server receive, `t2` server reply, `t3` edge receive. The ed… |
+| `REQ-TRN-016` | integration | [transport](specs/transport.md) | Nothing handed over disappears silently. When a session ends holding commands its edge has not yet received, the binding MUST produce, for each of… |
+| `REQ-TRN-017` | integration | [transport](specs/transport.md) | A command result is accepted only from the edge the command was handed to, and only while the command is **outstanding** — from hand-over until a f… |
+| `REQ-TRN-018` | integration | [transport](specs/transport.md) | A binding MUST refuse to start with an ownership configuration it cannot route by: an edge id listed twice, an area owned by two edges, the reserve… |
 | `REQ-TYP-001` | unit | [device-types](specs/device-types.md) | A type MUST keep tags and commands in separate sections; expansion writes them to separate config trees, preserving READ/WRITE separation. |
 | `REQ-TYP-002` | unit | [device-types](specs/device-types.md) | An address that is already a source URI is used as written. An address in Modicon datasheet notation becomes a Modbus source on the row's connectio… |
 | `REQ-TYP-003` | integration | [device-types](specs/device-types.md) | The importer MUST write only through the edit operations (config-lifecycle.md), and MUST NOT change or replace a tag that already exists: a row nam… |

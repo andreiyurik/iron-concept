@@ -1,13 +1,13 @@
 use crate::Clock;
 use iron_domain::transport::{
     heartbeat_dead, negotiate, Command, CommandResult, CommandState, DataMessage, HeartbeatExchange, Hello, UnsupportedVersion, Welcome,
-    DEFAULT_HEARTBEAT_INTERVAL_MS, PROTOCOL_VERSION,
+    DEFAULT_HEARTBEAT_INTERVAL_MS, PROTOCOL_VERSION, SYSTEM_AREA,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::future::poll_fn;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::task::Poll;
 use tokio::sync::mpsc;
 
@@ -21,6 +21,8 @@ pub struct Config {
     pub live_capacity: usize,
     pub replay_capacity: usize,
     pub command_capacity: usize,
+    pub outstanding_capacity: usize,
+    pub result_retention_ms: i64,
 }
 
 impl Config {
@@ -35,23 +37,35 @@ impl Config {
             live_capacity: 4096,
             replay_capacity: 1024,
             command_capacity: 16,
+            outstanding_capacity: 1024,
+            result_retention_ms: 600_000,
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
+    EdgeListedTwice { edge: String },
     AreaOwnedTwice { area: String, first: String, second: String },
+    ReservedAreaOwned { edge: String },
+    NonPositiveHeartbeatInterval { interval_ms: i64 },
     ZeroCapacity,
 }
 
 impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            ConfigError::EdgeListedTwice { edge } => write!(f, "edge '{edge}' is listed twice; list each edge once with all its areas"),
             ConfigError::AreaOwnedTwice { area, first, second } => {
                 write!(f, "area '{area}' is owned by both '{first}' and '{second}'; every area has exactly one owning edge")
             }
-            ConfigError::ZeroCapacity => write!(f, "channel capacities must be at least 1"),
+            ConfigError::ReservedAreaOwned { edge } => {
+                write!(f, "edge '{edge}' lists the reserved area '{SYSTEM_AREA}'; every edge publishes its own system tags there")
+            }
+            ConfigError::NonPositiveHeartbeatInterval { interval_ms } => {
+                write!(f, "heartbeat interval {interval_ms} ms is not a positive number of milliseconds")
+            }
+            ConfigError::ZeroCapacity => write!(f, "channel capacities and the outstanding-command bound must be at least 1"),
         }
     }
 }
@@ -100,6 +114,7 @@ impl SendError {
 #[derive(Debug, PartialEq)]
 pub enum ResultError {
     SessionEnded(CommandResult),
+    NotOutstanding(CommandResult),
     Closed(CommandResult),
 }
 
@@ -181,6 +196,12 @@ pub enum SessionStatus {
     Refused(String),
 }
 
+#[derive(Default)]
+struct HandedOver {
+    closed: bool,
+    unreceived: Vec<String>,
+}
+
 struct SessionCore {
     edge: String,
     id: u64,
@@ -190,13 +211,19 @@ struct SessionCore {
     alive: AtomicBool,
     last_heartbeat: AtomicI64,
     offset: Mutex<Option<i64>>,
-    next_seq: AtomicU64,
+    next_seq: Mutex<u64>,
+    handed: Mutex<HandedOver>,
 }
 
 enum Slot {
     Live { core: Arc<SessionCore>, inbox: mpsc::Sender<Command> },
     Ended,
     Refused(String),
+}
+
+struct Outstanding {
+    issued_at: i64,
+    accepted: HashSet<CommandState>,
 }
 
 struct Hub {
@@ -206,16 +233,18 @@ struct Hub {
     replay: mpsc::Sender<Delivery>,
     results: mpsc::UnboundedSender<CommandResult>,
     slots: Mutex<HashMap<String, Slot>>,
+    outstanding: Mutex<HashMap<String, HashMap<String, Outstanding>>>,
     next_session: AtomicU64,
+    unknown_hellos: AtomicU64,
+}
+
+fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Hub {
     fn now(&self) -> i64 {
         self.clock.now_ms()
-    }
-
-    fn slots(&self) -> MutexGuard<'_, HashMap<String, Slot>> {
-        self.slots.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn areas_of(&self, edge: &str) -> Option<&[String]> {
@@ -231,20 +260,62 @@ impl Hub {
             || heartbeat_dead(core.last_heartbeat.load(Ordering::SeqCst), now, self.config.heartbeat_interval_ms)
     }
 
+    fn close(&self, core: &SessionCore) {
+        core.alive.store(false, Ordering::SeqCst);
+        let mut handed = locked(&core.handed);
+        if handed.closed {
+            return;
+        }
+        handed.closed = true;
+        let expired = std::mem::take(&mut handed.unreceived);
+        if expired.is_empty() {
+            return;
+        }
+        let mut outstanding = locked(&self.outstanding);
+        let entries = outstanding.entry(core.edge.clone()).or_default();
+        let ts = self.now();
+        for id in expired {
+            entries.remove(&id);
+            let _ = self.results.send(CommandResult {
+                id,
+                state: CommandState::Expired,
+                observed: None,
+                reason: Some(UndeliveredReason::EdgeOffline.code().to_string()),
+                ts,
+            });
+        }
+    }
+
     fn refresh(&self, slots: &mut HashMap<String, Slot>, edge: &str, now: i64) {
         if let Some(Slot::Live { core, .. }) = slots.get(edge) {
             if self.dead(core, now) {
-                core.alive.store(false, Ordering::SeqCst);
+                self.close(core);
                 slots.insert(edge.to_string(), Slot::Ended);
             }
         }
     }
 
+    fn sweep(&self) {
+        let now = self.now();
+        let mut slots = locked(&self.slots);
+        let edges: Vec<String> = slots.keys().cloned().collect();
+        for edge in edges {
+            self.refresh(&mut slots, &edge, now);
+        }
+    }
+
     fn end(&self, core: &SessionCore) {
-        core.alive.store(false, Ordering::SeqCst);
-        let mut slots = self.slots();
+        self.close(core);
+        let mut slots = locked(&self.slots);
         if matches!(slots.get(&core.edge), Some(Slot::Live { core: c, .. }) if c.id == core.id) {
             slots.insert(core.edge.clone(), Slot::Ended);
+        }
+    }
+
+    fn lane(&self, lane: Lane) -> &mpsc::Sender<Delivery> {
+        match lane {
+            Lane::Live => &self.live,
+            Lane::Replay => &self.replay,
         }
     }
 }
@@ -281,18 +352,33 @@ pub struct Bus {
     pub sessions: Sessions,
 }
 
-pub fn in_process(config: Config, clock: Arc<dyn Clock>) -> Result<Bus, ConfigError> {
-    if config.live_capacity == 0 || config.replay_capacity == 0 || config.command_capacity == 0 {
+fn check(config: &Config) -> Result<(), ConfigError> {
+    if [config.live_capacity, config.replay_capacity, config.command_capacity, config.outstanding_capacity].contains(&0) {
         return Err(ConfigError::ZeroCapacity);
     }
+    if config.heartbeat_interval_ms <= 0 {
+        return Err(ConfigError::NonPositiveHeartbeatInterval { interval_ms: config.heartbeat_interval_ms });
+    }
+    let mut edges = HashSet::new();
     let mut owners: HashMap<&str, &str> = HashMap::new();
     for (edge, areas) in &config.ownership {
+        if !edges.insert(edge) {
+            return Err(ConfigError::EdgeListedTwice { edge: edge.clone() });
+        }
         for area in areas {
+            if area == SYSTEM_AREA {
+                return Err(ConfigError::ReservedAreaOwned { edge: edge.clone() });
+            }
             if let Some(first) = owners.insert(area, edge) {
                 return Err(ConfigError::AreaOwnedTwice { area: area.clone(), first: first.to_string(), second: edge.clone() });
             }
         }
     }
+    Ok(())
+}
+
+pub fn in_process(config: Config, clock: Arc<dyn Clock>) -> Result<Bus, ConfigError> {
+    check(&config)?;
     let (live_tx, live_rx) = mpsc::channel(config.live_capacity);
     let (replay_tx, replay_rx) = mpsc::channel(config.replay_capacity);
     let (results_tx, results_rx) = mpsc::unbounded_channel();
@@ -303,7 +389,9 @@ pub fn in_process(config: Config, clock: Arc<dyn Clock>) -> Result<Bus, ConfigEr
         replay: replay_tx,
         results: results_tx,
         slots: Mutex::new(HashMap::new()),
+        outstanding: Mutex::new(HashMap::new()),
         next_session: AtomicU64::new(1),
+        unknown_hellos: AtomicU64::new(0),
     });
     Ok(Bus {
         data: DataReceiver { live: live_rx, replay: replay_rx },
@@ -355,7 +443,7 @@ impl CommandSender {
         if command.expired_at(now) {
             return fail(command, UndeliveredReason::Ttl);
         }
-        let mut slots = hub.slots();
+        let mut slots = locked(&hub.slots);
         hub.refresh(&mut slots, owner, now);
         let Some(Slot::Live { core, inbox }) = slots.get(owner) else {
             return fail(command, UndeliveredReason::EdgeOffline);
@@ -363,18 +451,37 @@ impl CommandSender {
         if core.config_hash != command.config_hash {
             return fail(command, UndeliveredReason::ConfigMismatch);
         }
+        let mut handed = locked(&core.handed);
+        if handed.closed {
+            return fail(command, UndeliveredReason::EdgeOffline);
+        }
+        let mut outstanding = locked(&hub.outstanding);
+        let entries = outstanding.entry(owner.to_string()).or_default();
+        let retention = hub.config.result_retention_ms;
+        entries.retain(|_, o| now.saturating_sub(o.issued_at) <= retention);
+        if entries.len() >= hub.config.outstanding_capacity {
+            return fail(command, UndeliveredReason::EdgeBusy);
+        }
+        let id = command.id.clone();
+        let issued_at = command.issued_at;
         match inbox.try_send(command) {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                handed.unreceived.push(id.clone());
+                entries.insert(id, Outstanding { issued_at, accepted: HashSet::new() });
+                Ok(())
+            }
             Err(mpsc::error::TrySendError::Full(command)) => fail(command, UndeliveredReason::EdgeBusy),
             Err(mpsc::error::TrySendError::Closed(command)) => fail(command, UndeliveredReason::EdgeOffline),
         }
     }
 
     pub fn try_result(&mut self) -> Option<CommandResult> {
+        self.hub.sweep();
         self.results.try_recv().ok()
     }
 
     pub async fn next_result(&mut self) -> Option<CommandResult> {
+        self.hub.sweep();
         self.results.recv().await
     }
 }
@@ -394,21 +501,23 @@ pub struct EdgeSession {
 impl EdgeConnector {
     pub fn connect(&self, hello: Hello) -> Result<EdgeSession, SessionError> {
         let hub = &self.hub;
-        let refuse = |error: SessionError| {
-            let mut slots = hub.slots();
-            hub.refresh(&mut slots, &hello.edge, hub.now());
-            if !matches!(slots.get(&hello.edge), Some(Slot::Live { .. })) {
-                slots.insert(hello.edge.clone(), Slot::Refused(error.to_string()));
-            }
-            Err(error)
-        };
         let Some(areas) = hub.areas_of(&hello.edge) else {
-            return refuse(SessionError::UnknownEdge { edge: hello.edge.clone() });
+            hub.unknown_hellos.fetch_add(1, Ordering::SeqCst);
+            return Err(SessionError::UnknownEdge { edge: hello.edge });
         };
         let protocol_version = match negotiate(hub.config.protocol_version, hello.protocol_version) {
             Ok(v) => v,
-            Err(version) => return refuse(SessionError::UnsupportedVersion { edge: hello.edge.clone(), version }),
+            Err(version) => {
+                let error = SessionError::UnsupportedVersion { edge: hello.edge.clone(), version };
+                let mut slots = locked(&hub.slots);
+                hub.refresh(&mut slots, &hello.edge, hub.now());
+                if !matches!(slots.get(&hello.edge), Some(Slot::Live { .. })) {
+                    slots.insert(hello.edge, Slot::Refused(error.to_string()));
+                }
+                return Err(error);
+            }
         };
+        let now = hub.now();
         let core = Arc::new(SessionCore {
             edge: hello.edge.clone(),
             id: hub.next_session.fetch_add(1, Ordering::SeqCst),
@@ -416,15 +525,16 @@ impl EdgeConnector {
             areas: areas.to_vec(),
             protocol_version,
             alive: AtomicBool::new(true),
-            last_heartbeat: AtomicI64::new(hub.now()),
-            offset: Mutex::new(None),
-            next_seq: AtomicU64::new(1),
+            last_heartbeat: AtomicI64::new(now),
+            offset: Mutex::new(Some(HeartbeatExchange { t0: now, t1: now, t2: now, t3: now }.clock_offset_ms())),
+            next_seq: Mutex::new(1),
+            handed: Mutex::new(HandedOver::default()),
         });
         let (inbox_tx, inbox_rx) = mpsc::channel(hub.config.command_capacity);
         let (acks_tx, acks_rx) = mpsc::unbounded_channel();
-        if let Some(Slot::Live { core: previous, .. }) = hub.slots().insert(hello.edge, Slot::Live { core: core.clone(), inbox: inbox_tx })
-        {
-            previous.alive.store(false, Ordering::SeqCst);
+        let previous = locked(&hub.slots).insert(hello.edge, Slot::Live { core: core.clone(), inbox: inbox_tx });
+        if let Some(Slot::Live { core: previous, .. }) = previous {
+            hub.close(&previous);
         }
         let guard = Arc::new(SessionGuard { hub: hub.clone(), core });
         Ok(EdgeSession {
@@ -443,44 +553,48 @@ pub struct EdgeData {
 }
 
 impl EdgeData {
-    fn admit(&self, lane: Lane, message: DataMessage) -> Result<(&mpsc::Sender<Delivery>, Delivery), SendError> {
+    fn admit(&self, message: &DataMessage) -> Result<(), fn(DataMessage) -> SendError> {
         let core = &self.guard.core;
         if !message.sent_by_owner(&core.edge, &core.areas) {
-            return Err(SendError::NotOwned(message));
+            return Err(SendError::NotOwned);
         }
         if !self.guard.live() {
-            return Err(SendError::SessionEnded(message));
+            return Err(SendError::SessionEnded);
         }
-        let hub = &self.guard.hub;
-        let channel = match lane {
-            Lane::Live => &hub.live,
-            Lane::Replay => &hub.replay,
-        };
-        let delivery = Delivery {
-            edge: core.edge.clone(),
-            session: core.id,
-            seq: core.next_seq.fetch_add(1, Ordering::SeqCst),
-            lane,
-            message,
-            acks: self.acks_tx.clone(),
-        };
-        Ok((channel, delivery))
+        Ok(())
+    }
+
+    fn deliver(&self, permit: mpsc::Permit<'_, Delivery>, lane: Lane, message: DataMessage) -> u64 {
+        let core = &self.guard.core;
+        let mut next_seq = locked(&core.next_seq);
+        let seq = *next_seq;
+        *next_seq += 1;
+        permit.send(Delivery { edge: core.edge.clone(), session: core.id, seq, lane, message, acks: self.acks_tx.clone() });
+        seq
     }
 
     pub fn try_send(&self, lane: Lane, message: DataMessage) -> Result<u64, SendError> {
-        let (channel, delivery) = self.admit(lane, message)?;
-        let seq = delivery.seq;
-        match channel.try_send(delivery) {
-            Ok(()) => Ok(seq),
-            Err(mpsc::error::TrySendError::Full(d)) => Err(SendError::Full(d.message)),
-            Err(mpsc::error::TrySendError::Closed(d)) => Err(SendError::Closed(d.message)),
+        if let Err(refusal) = self.admit(&message) {
+            return Err(refusal(message));
+        }
+        match self.guard.hub.lane(lane).try_reserve() {
+            Ok(permit) => Ok(self.deliver(permit, lane, message)),
+            Err(mpsc::error::TrySendError::Full(())) => Err(SendError::Full(message)),
+            Err(mpsc::error::TrySendError::Closed(())) => Err(SendError::Closed(message)),
         }
     }
 
     pub async fn send(&self, lane: Lane, message: DataMessage) -> Result<u64, SendError> {
-        let (channel, delivery) = self.admit(lane, message)?;
-        let seq = delivery.seq;
-        channel.send(delivery).await.map(|()| seq).map_err(|e| SendError::Closed(e.0.message))
+        if let Err(refusal) = self.admit(&message) {
+            return Err(refusal(message));
+        }
+        let Ok(permit) = self.guard.hub.lane(lane).reserve().await else {
+            return Err(SendError::Closed(message));
+        };
+        if !self.guard.live() {
+            return Err(SendError::SessionEnded(message));
+        }
+        Ok(self.deliver(permit, lane, message))
     }
 
     pub fn try_ack(&mut self) -> Option<u64> {
@@ -505,7 +619,11 @@ pub struct EdgeCommands {
 impl EdgeCommands {
     fn admit(&mut self, command: Command) -> Option<Command> {
         if self.guard.live() {
-            return Some(command);
+            let mut handed = locked(&self.guard.core.handed);
+            if !handed.closed {
+                handed.unreceived.retain(|id| *id != command.id);
+                return Some(command);
+            }
         }
         self.inbox.close();
         while self.inbox.try_recv().is_ok() {}
@@ -526,12 +644,31 @@ impl EdgeCommands {
         if !self.guard.live() {
             return Err(ResultError::SessionEnded(result));
         }
-        self.guard.hub.results.send(result).map_err(|e| ResultError::Closed(e.0))
+        let hub = &self.guard.hub;
+        let now = hub.now();
+        let mut outstanding = locked(&hub.outstanding);
+        let Some(entries) = outstanding.get_mut(&self.guard.core.edge) else {
+            return Err(ResultError::NotOutstanding(result));
+        };
+        let Some(entry) = entries.get_mut(&result.id) else {
+            return Err(ResultError::NotOutstanding(result));
+        };
+        if now.saturating_sub(entry.issued_at) > hub.config.result_retention_ms {
+            entries.remove(&result.id);
+            return Err(ResultError::NotOutstanding(result));
+        }
+        if !entry.accepted.insert(result.state) {
+            return Ok(());
+        }
+        if result.state.is_final() {
+            entries.remove(&result.id);
+        }
+        hub.results.send(result).map_err(|e| ResultError::Closed(e.0))
     }
 
     #[must_use]
     pub fn clock_offset_ms(&self) -> Option<i64> {
-        *self.guard.core.offset.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        *locked(&self.guard.core.offset)
     }
 }
 
@@ -542,17 +679,13 @@ pub struct Heartbeat {
 
 impl Heartbeat {
     pub fn beat(&self) -> Result<i64, SessionError> {
-        let clock = &self.guard.hub.clock;
-        let t0 = clock.now_ms();
+        let now = self.guard.hub.now();
         if !self.guard.live() {
             return Err(self.guard.ended());
         }
-        let t1 = clock.now_ms();
-        self.guard.core.last_heartbeat.store(t1, Ordering::SeqCst);
-        let t2 = clock.now_ms();
-        let t3 = clock.now_ms();
-        let offset = HeartbeatExchange { t0, t1, t2, t3 }.clock_offset_ms();
-        *self.guard.core.offset.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(offset);
+        self.guard.core.last_heartbeat.store(now, Ordering::SeqCst);
+        let offset = HeartbeatExchange { t0: now, t1: now, t2: now, t3: now }.clock_offset_ms();
+        *locked(&self.guard.core.offset) = Some(offset);
         Ok(offset)
     }
 }
@@ -565,7 +698,7 @@ pub struct Sessions {
 impl Sessions {
     #[must_use]
     pub fn status(&self, edge: &str) -> SessionStatus {
-        let mut slots = self.hub.slots();
+        let mut slots = locked(&self.hub.slots);
         self.hub.refresh(&mut slots, edge, self.hub.now());
         match slots.get(edge) {
             None => SessionStatus::Unknown,
@@ -576,5 +709,10 @@ impl Sessions {
             Some(Slot::Ended) => SessionStatus::Offline,
             Some(Slot::Refused(diagnostic)) => SessionStatus::Refused(diagnostic.clone()),
         }
+    }
+
+    #[must_use]
+    pub fn unknown_hellos(&self) -> u64 {
+        self.hub.unknown_hellos.load(Ordering::SeqCst)
     }
 }

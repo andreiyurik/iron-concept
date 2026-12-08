@@ -106,7 +106,7 @@ pub struct HeartbeatExchange {
 impl HeartbeatExchange {
     #[must_use]
     pub fn clock_offset_ms(&self) -> i64 {
-        ((self.t1 - self.t0) + (self.t2 - self.t3)).div_euclid(2)
+        self.t1.saturating_sub(self.t0).saturating_add(self.t2.saturating_sub(self.t3)).div_euclid(2)
     }
 }
 
@@ -114,7 +114,7 @@ impl HeartbeatExchange {
 pub enum Identity {
     Sample { tag: String, ts: i64 },
     Alarm { tag: String, alarm: String, transition: AlarmTransition, ts: i64 },
-    Gap { edge: String, from: i64, to: i64 },
+    Gap { edge: String, areas: Vec<String>, from: i64, to: i64 },
     Result { id: String, state: CommandState },
 }
 
@@ -124,7 +124,12 @@ impl DataMessage {
         match self {
             DataMessage::Sample(s) => Identity::Sample { tag: s.tag.clone(), ts: s.ts },
             DataMessage::Alarm(a) => Identity::Alarm { tag: a.tag.clone(), alarm: a.alarm.clone(), transition: a.transition, ts: a.ts },
-            DataMessage::Gap(g) => Identity::Gap { edge: g.edge.clone(), from: g.from, to: g.to },
+            DataMessage::Gap(g) => {
+                let mut areas = g.areas.clone();
+                areas.sort();
+                areas.dedup();
+                Identity::Gap { edge: g.edge.clone(), areas, from: g.from, to: g.to }
+            }
         }
     }
 
@@ -133,8 +138,15 @@ impl DataMessage {
         match self {
             DataMessage::Sample(s) => may_publish(edge, owned, &s.tag),
             DataMessage::Alarm(a) => may_publish(edge, owned, &a.tag),
-            DataMessage::Gap(g) => g.edge == edge && g.areas.iter().all(|a| owned.contains(a)),
+            DataMessage::Gap(g) => g.edge == edge && g.from <= g.to && !g.areas.is_empty() && g.areas.iter().all(|a| owned.contains(a)),
         }
+    }
+}
+
+impl CommandState {
+    #[must_use]
+    pub fn is_final(self) -> bool {
+        !matches!(self, CommandState::Delivered | CommandState::Executed)
     }
 }
 
@@ -203,5 +215,5 @@ pub fn negotiate(server_current: u32, offered: u32) -> Result<u32, UnsupportedVe
 
 #[must_use]
 pub fn heartbeat_dead(last_heartbeat: i64, now: i64, interval_ms: i64) -> bool {
-    now - last_heartbeat > interval_ms.saturating_mul(MISSED_HEARTBEATS_UNTIL_DEAD)
+    now.saturating_sub(last_heartbeat) > interval_ms.saturating_mul(MISSED_HEARTBEATS_UNTIL_DEAD)
 }

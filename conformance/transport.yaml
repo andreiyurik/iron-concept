@@ -50,6 +50,11 @@ identity:
     a: { kind: gap, edge: edge-01, areas: [zone_1, zone_2], from: 1000, to: 9000 }
     b: { kind: gap, edge: edge-01, areas: [zone_2, zone_1], from: 1000, to: 9000 }
     same: true
+  - name: the same interval for a different set of areas
+    requirement: REQ-TRN-003
+    a: { kind: gap, edge: edge-01, areas: [zone_1], from: 1000, to: 9000 }
+    b: { kind: gap, edge: edge-01, areas: [zone_1, zone_2], from: 1000, to: 9000 }
+    same: false
   - name: a different lost interval
     requirement: REQ-TRN-003
     a: { kind: gap, edge: edge-01, areas: [zone_1], from: 1000, to: 9000 }
@@ -114,13 +119,15 @@ ownership:
     - { name: a path with no area segment, requirement: REQ-TRN-011, message: { kind: sample, tag: zone_1 }, allowed: false }
     - { name: a gap over owned areas, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-01, areas: [zone_1, zone_2] }, allowed: true }
     - { name: a gap naming an area it does not own, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-01, areas: [zone_1, zone_3] }, allowed: false }
+    - { name: a gap naming no area, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-01, areas: [] }, allowed: false }
+    - { name: a gap that ends before it starts, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-01, areas: [zone_1], from: 9000, to: 1000 }, allowed: false }
     - { name: a gap in another edge's name, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-02, areas: [zone_1] }, allowed: false }
 
 # The edge's clock-offset estimate from one heartbeat exchange:
 # t0 edge send, t1 server receive, t2 server reply, t3 edge receive.
 clock_offset:
-  - { name: one clock, t0: 1000, t1: 1000, t2: 1000, t3: 1000, offset: 0 }
-  - { name: server 500 ms ahead, symmetric 10 ms path, t0: 1000, t1: 1510, t2: 1512, t3: 1022, offset: 500 }
-  - { name: server 300 ms behind, t0: 5000, t1: 4705, t2: 4706, t3: 5011, offset: -300 }
-  - { name: rounded down to a whole millisecond, t0: 0, t1: 1, t2: 1, t3: 1, offset: 0 }
-  - { name: rounded down below zero, t0: 0, t1: 0, t2: 0, t3: 1, offset: -1 }
+  - { name: one clock, requirement: REQ-TRN-015, t0: 1000, t1: 1000, t2: 1000, t3: 1000, offset: 0 }
+  - { name: "server 500 ms ahead, symmetric 10 ms path", requirement: REQ-TRN-015, t0: 1000, t1: 1510, t2: 1512, t3: 1022, offset: 500 }
+  - { name: server 300 ms behind, requirement: REQ-TRN-015, t0: 5000, t1: 4705, t2: 4706, t3: 5011, offset: -300 }
+  - { name: rounded down to a whole millisecond, requirement: REQ-TRN-015, t0: 0, t1: 1, t2: 1, t3: 1, offset: 0 }
+  - { name: rounded down below zero, requirement: REQ-TRN-015, t0: 0, t1: 0, t2: 0, t3: 1, offset: -1 }
