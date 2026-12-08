@@ -71,7 +71,7 @@ fn expected(step: &J, t: i64) -> DataMessage {
             value: value(&step["value"]),
             quality: quality(&step["quality"]),
             ts,
-            clock_suspect: false,
+            clock_suspect: step["clock_suspect"].as_bool().unwrap_or(false),
         });
     }
     let transition = match step["transition"].as_str() {
@@ -116,7 +116,7 @@ fn req_edg_014_to_019_pipeline_vectors() {
                 .iter()
                 .map(|(tag, o)| (*pipeline.plan().index.get(tag).unwrap_or_else(|| panic!("{name}: {tag} is not acquired")), outcome(o)))
                 .collect();
-            let mut got = pipeline.batch(t, &outcomes);
+            let mut got = pipeline.batch(t, &outcomes, false);
             for step in batch["expect"].as_array().unwrap() {
                 let want = expected(step, t);
                 let at = got.iter().position(|g| same(g, &want)).unwrap_or_else(|| panic!("{name} at {t}: missing {want:?} in {got:?}"));
@@ -140,10 +140,10 @@ fn message(j: &J) -> DataMessage {
 }
 
 #[test]
-fn req_edg_010_020_022_023_buffer_vectors() {
+fn req_edg_010_020_022_023_028_buffer_vectors() {
     let doc = load();
     let cases = doc["buffer"].as_array().unwrap();
-    assert!(cases.len() >= 6);
+    assert!(cases.len() >= 7);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let mut buffer = Buffer::new(EDGE, usize::try_from(case["capacity"].as_u64().unwrap()).unwrap());
@@ -157,6 +157,11 @@ fn req_edg_010_020_022_023_buffer_vectors() {
                     let (key, _) = buffer.next_waiting().unwrap_or_else(|| panic!("{name}: nothing waiting"));
                     seq += 1;
                     buffer.sent(key, Flight { session, seq });
+                }
+            } else if let Some(n) = step["refuse"].as_u64() {
+                for _ in 0..n {
+                    let (key, _) = buffer.next_waiting().unwrap_or_else(|| panic!("{name}: nothing waiting"));
+                    buffer.refuse(key);
                 }
             } else if let Some(s) = step["ack"].as_u64() {
                 assert!(buffer.ack(Flight { session, seq: s }), "{name}: nothing to acknowledge");

@@ -60,8 +60,8 @@ Normative behavior:
   carry the last value the tag acquired, as it was converted then, and a
   result whose acquisition quality is `BAD` MUST carry no value; a tag that
   has never acquired a value carries none. `REQ-EDG-015 unit`
-- The outcomes of one driver response, or the simulator samples of one scan
-  rate taken at one instant, form a **batch**. After every outcome of a
+- The outcomes of one driver response, or the simulator samples taken at
+  one instant, whatever their scan rates, form a **batch**. After every outcome of a
   batch has passed alarm detection, the agent MUST evaluate each derived
   tag that one of the batch's tags feeds, directly or through another
   derived tag, exactly once, in dependency order (`REQ-EXP-003`), from the
@@ -76,11 +76,18 @@ Normative behavior:
   server evaluates every other derived tag
   ([tag-model.md](tag-model.md#derived-tags)), because an edge may publish
   only into the areas it owns ([transport.md](transport.md#addresses)). `REQ-EDG-017 unit`
-- Per tag, published timestamps MUST strictly increase. A result whose
-  timestamp is not later than the tag's last published sample is not
-  published — it still feeds alarm detection and derived tags — and the
-  publish filter keeps comparing against the last published sample, so the
-  next later result publishes whatever changed meanwhile. `REQ-EDG-018 unit`
+- Per tag, published timestamps MUST strictly increase, and a change of
+  value or quality is never held back. A result whose timestamp is not
+  later than the tag's last published sample — two results within one
+  millisecond, or a wall clock stepped back — publishes only if it changes
+  value or quality or crosses an alarm limit, and is then stamped one
+  millisecond after the last published sample and marked `clock_suspect`;
+  a heartbeat is due only once the timestamp has passed the last published
+  one. `REQ-EDG-018 unit`
+- The agent MUST detect a wall clock that stepped back: from the moment the
+  clock reads earlier than the latest time it has read before, until it
+  reads later than that time again, every sample it publishes, system tags
+  included, is marked `clock_suspect` ([Time](#time)). `REQ-EDG-025 unit`
 
 Pipeline cases are pinned in [`conformance/edge.yaml`](../../conformance/edge.yaml).
 
@@ -218,6 +225,14 @@ handed over and not yet acknowledged is **in flight**.
 - A discarded sample of a system tag (`_iron.<edge id>.…`) is counted in
   `_iron.<edge id>.buffer.dropped` and not covered by a marker, because a
   marker names only areas the edge owns.
+- A message the transport refuses as outside the edge's areas
+  (`REQ-TRN-011`) is a configuration fault, not a loss. The agent MUST drop
+  it at once, never send it again, neither cover it by a gap marker nor
+  count it in `buffer.dropped`, and count it in
+  `_iron.<edge id>.link.refused`; a refused gap marker is dropped the same
+  way. When a session opens, the agent MUST compare the areas the transport
+  assigns it with the areas it acquires and publish the result as
+  `_iron.<edge id>.link.areas_match`. `REQ-EDG-028 integration`
 
 Overflow cases are pinned in [`conformance/edge.yaml`](../../conformance/edge.yaml).
 
@@ -247,12 +262,27 @@ publishes its own health in the reserved `_iron` area:
 | `_iron.<edge id>.link.online` | bool | The agent has a live transport session |
 | `_iron.<edge id>.buffer.pending` | uint32 | Messages in the buffer, waiting or in flight |
 | `_iron.<edge id>.buffer.dropped` | uint32 | Messages discarded on overflow since agent start |
+| `_iron.<edge id>.link.refused` | uint32 | Messages the transport refused as outside the edge's areas since agent start |
+| `_iron.<edge id>.link.areas_match` | bool | The areas the transport assigns the edge are the areas it acquires |
+
+`link.online` turns `false` within one transport heartbeat interval
+([transport.md](transport.md#session)) of the session's end: the agent
+learns of the end at its next heartbeat or send.
 
 - The agent MUST sample its system tags, and those of its connections,
   once per second, stamped with that time and with quality `GOOD`. They
   pass the publish filter like any `bool` or numeric tag with `deadband: 0`. `REQ-EDG-024 integration`
 
+- The agent MUST refuse to start when a tag of an area it owns has a source
+  no driver of the agent acquires, naming the tag and the source, rather
+  than leave the tag silently unread. `REQ-EDG-026 unit`
+
 ## Command execution
+
+- The acquisition loop MUST NOT hold a session's command handle
+  ([ADR 0015](../decisions/0015-transport-crate-and-capability-handles.md)):
+  it hands the handle of each session to the command executor, or drops it
+  when there is none, so the transport reports the command side closed. `REQ-EDG-027 integration`
 
 The command executor is a distinct module that alone holds the drivers'
 write handles and accepts input only from the Command Service

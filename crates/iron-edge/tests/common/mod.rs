@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use iron_core::model::Project;
@@ -26,17 +26,22 @@ pub const T0: i64 = 1_700_000_000_000;
 pub struct PausedClock {
     epoch: i64,
     start: Instant,
+    step: AtomicI64,
 }
 
 impl PausedClock {
     pub fn new() -> Arc<PausedClock> {
-        Arc::new(PausedClock { epoch: T0, start: Instant::now() })
+        Arc::new(PausedClock { epoch: T0, start: Instant::now(), step: AtomicI64::new(0) })
+    }
+
+    pub fn step(&self, ms: i64) {
+        self.step.fetch_add(ms, Ordering::SeqCst);
     }
 }
 
 impl Clock for PausedClock {
     fn now_ms(&self) -> i64 {
-        self.epoch + i64::try_from((Instant::now() - self.start).as_millis()).unwrap()
+        self.epoch + i64::try_from((Instant::now() - self.start).as_millis()).unwrap() + self.step.load(Ordering::SeqCst)
     }
 }
 

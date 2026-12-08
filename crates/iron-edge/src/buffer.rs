@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use iron_domain::transport::{area, DataMessage, GapMarker, SYSTEM_AREA};
 
@@ -20,7 +20,10 @@ pub struct Buffer {
     capacity: usize,
     next_id: u64,
     waiting: BTreeMap<u64, DataMessage>,
+    waiting_samples: BTreeSet<u64>,
+    waiting_alarms: BTreeSet<u64>,
     in_flight: HashMap<Flight, (u64, DataMessage)>,
+    in_flight_data: usize,
     pending_gap: Option<GapMarker>,
     dropped: u64,
 }
@@ -53,7 +56,10 @@ impl Buffer {
             capacity: capacity.max(1),
             next_id: 0,
             waiting: BTreeMap::new(),
+            waiting_samples: BTreeSet::new(),
+            waiting_alarms: BTreeSet::new(),
             in_flight: HashMap::new(),
+            in_flight_data: 0,
             pending_gap: None,
             dropped: 0,
         }
@@ -61,7 +67,7 @@ impl Buffer {
 
     #[must_use]
     pub fn len(&self) -> usize {
-        self.waiting.len() + self.in_flight.values().filter(|(_, m)| !is_gap(m)).count()
+        self.waiting.len() + self.in_flight_data
     }
 
     #[must_use]
@@ -95,23 +101,39 @@ impl Buffer {
     pub fn push(&mut self, message: DataMessage) -> Option<u64> {
         let id = self.next_id;
         self.next_id += 1;
-        self.waiting.insert(id, message);
+        self.wait(id, message);
         while self.len() > self.capacity {
-            let victim = self
-                .oldest_waiting(|m| matches!(m, DataMessage::Sample(_)))
-                .or_else(|| self.oldest_waiting(|m| matches!(m, DataMessage::Alarm(_))));
+            let victim = self.waiting_samples.first().or_else(|| self.waiting_alarms.first()).copied();
             let Some(victim) = victim else { break };
             self.discard(victim);
         }
         self.waiting.contains_key(&id).then_some(id)
     }
 
-    fn oldest_waiting(&self, kind: impl Fn(&DataMessage) -> bool) -> Option<u64> {
-        self.waiting.iter().find(|(_, m)| kind(m)).map(|(id, _)| *id)
+    fn wait(&mut self, id: u64, message: DataMessage) {
+        match &message {
+            DataMessage::Sample(_) => drop(self.waiting_samples.insert(id)),
+            DataMessage::Alarm(_) => drop(self.waiting_alarms.insert(id)),
+            DataMessage::Gap(_) => {}
+        }
+        self.waiting.insert(id, message);
     }
 
-    pub fn discard(&mut self, id: u64) {
-        let Some(message) = self.waiting.remove(&id) else { return };
+    fn unwait(&mut self, id: u64) -> Option<DataMessage> {
+        self.waiting_samples.remove(&id);
+        self.waiting_alarms.remove(&id);
+        self.waiting.remove(&id)
+    }
+
+    pub fn refuse(&mut self, key: Key) {
+        match key {
+            Key::Gap => self.pending_gap = None,
+            Key::Entry(id) => drop(self.unwait(id)),
+        }
+    }
+
+    fn discard(&mut self, id: u64) {
+        let Some(message) = self.unwait(id) else { return };
         self.dropped += 1;
         let (tag, ts, alarm) = match &message {
             DataMessage::Sample(s) => (s.tag.as_str(), s.ts, false),
@@ -140,9 +162,12 @@ impl Buffer {
     pub fn sent(&mut self, key: Key, flight: Flight) {
         let entry = match key {
             Key::Gap => self.pending_gap.take().map(|g| (self.next_gap_id(), DataMessage::Gap(g))),
-            Key::Entry(id) => self.waiting.remove(&id).map(|m| (id, m)),
+            Key::Entry(id) => self.unwait(id).map(|m| (id, m)),
         };
         if let Some(entry) = entry {
+            if !is_gap(&entry.1) {
+                self.in_flight_data += 1;
+            }
             self.in_flight.insert(flight, entry);
         }
     }
@@ -154,7 +179,11 @@ impl Buffer {
     }
 
     pub fn ack(&mut self, flight: Flight) -> bool {
-        self.in_flight.remove(&flight).is_some()
+        let Some((_, message)) = self.in_flight.remove(&flight) else { return false };
+        if !is_gap(&message) {
+            self.in_flight_data -= 1;
+        }
+        true
     }
 
     pub fn session_ended(&mut self, session: u64) {
@@ -163,7 +192,10 @@ impl Buffer {
             let Some((id, message)) = self.in_flight.remove(&flight) else { continue };
             match message {
                 DataMessage::Gap(g) => merge(&mut self.pending_gap, g),
-                other => drop(self.waiting.insert(id, other)),
+                other => {
+                    self.in_flight_data -= 1;
+                    self.wait(id, other);
+                }
             }
         }
     }

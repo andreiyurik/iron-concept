@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -65,14 +66,21 @@ async fn run(mut groups: Vec<Group>, events: mpsc::Sender<Event>) {
     let connection: Arc<str> = Arc::from(CONNECTION);
     let due = |g: &Group| origin + offset(g.period, g.next);
     loop {
-        let Some(group) = groups.iter_mut().min_by_key(|g| due(g)) else { return };
-        tokio::time::sleep_until(due(group)).await;
-        let sample = group.next.max(sample_at(group.period, Instant::now() - origin));
-        let at = origin + offset(group.period, sample);
-        let outcomes = group.members.iter_mut().map(|(i, ty, stepper)| (*i, Outcome::Value(ty.hold(stepper.value(sample))))).collect();
-        group.next = sample + 1;
-        if events.send(Event::Reading { connection: Arc::clone(&connection), at, outcomes }).await.is_err() {
-            return;
+        let Some(earliest) = groups.iter().map(&due).min() else { return };
+        tokio::time::sleep_until(earliest).await;
+        let now = Instant::now();
+        let mut batches: BTreeMap<Instant, Vec<(usize, Outcome)>> = BTreeMap::new();
+        for group in groups.iter_mut().filter(|g| due(g) <= now) {
+            let sample = group.next.max(sample_at(group.period, now - origin));
+            let at = origin + offset(group.period, sample);
+            let outcomes = batches.entry(at).or_default();
+            outcomes.extend(group.members.iter_mut().map(|(i, ty, stepper)| (*i, Outcome::Value(ty.hold(stepper.value(sample))))));
+            group.next = sample + 1;
+        }
+        for (at, outcomes) in batches {
+            if events.send(Event::Reading { connection: Arc::clone(&connection), at, outcomes }).await.is_err() {
+                return;
+            }
         }
     }
 }

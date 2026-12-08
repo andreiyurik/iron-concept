@@ -165,6 +165,14 @@ cases:
     expect:
       - { severity: error, path: a.y.derived, requirement: REQ-EXP-005 }
 
+  - name: a derived expression without a tag reference
+    files:
+      config/tags/a.yaml: |
+        a:
+          k: { derived: "2 + 3", type: float32, unit: "1", range: [0, 9] }
+    expect:
+      - { severity: error, path: a.k.derived, requirement: REQ-TAG-015 }
+
   - name: cycle among derived tags
     files:
       config/tags/a.yaml: |

@@ -286,6 +286,11 @@ impl Validator<'_> {
                     self.report(diag::BAD_VALUE, file, &at("scan_rate"), rate.span, "`scan_rate` is not allowed on a derived tag", hint);
                 }
                 derived = self.expression(file, &at("derived"), d);
+                if derived.as_ref().is_some_and(|e| e.refs().is_empty()) {
+                    let hint = "A derived tag is computed from other tags; write a constant into a dashboard or a scaling instead.";
+                    self.report(diag::EXPR_NO_INPUT, file, &at("derived"), d.span, "this expression references no tag", hint);
+                    derived = None;
+                }
                 if let (Some(expr), Some(t)) = (&derived, ty) {
                     let (expr, want, tag) = (expr.clone(), t.expr_type(), Some(path.into()));
                     self.pending.push(Pending { file: file.into(), path: at("derived"), span: d.span, expr, want, tag });

@@ -64,9 +64,22 @@ capability ([specs/read-write-separation.md](../specs/read-write-separation.md))
 
 - Until `REQ-EDG-021` is met, an edge restart loses whatever was not yet
   acknowledged — exactly the case the buffer exists for.
-- The conversion in (3) assumes the wall clock does not step between the
-  reading and its processing; a step shows up as a timestamp off by the
-  step, which `REQ-EDG-018` then keeps monotonic per tag.
+- Acquisition timestamps come from the wall clock, which can step. A step
+  back would make every later result older than the tag's last published
+  sample; withholding such results would hide quality changes, BAD
+  included, until wall time caught up, and freeze the system tags with
+  them. So a change is never held back: it is stamped one millisecond after
+  the last published sample and marked `clock_suspect` (`REQ-EDG-018`), and
+  the agent marks every sample suspect from the moment the clock reads
+  earlier than its high-water mark until it passes that mark again
+  (`REQ-EDG-025`). What remains is that timestamps in that window are only
+  ordered, not accurate; heartbeats pause until the clock passes the last
+  published time.
+- A message the transport refuses as outside the edge's areas is a
+  configuration fault. It is dropped and counted in
+  `_iron.<edge id>.link.refused` rather than treated as a loss, so a
+  mismatch between the edge's areas and the deployment cannot turn into an
+  endless retry (`REQ-EDG-028`).
 - One more crate in the workspace, even if test-only.
 
 ## Revisit when

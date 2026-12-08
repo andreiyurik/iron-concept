@@ -13,7 +13,7 @@ fn point(generator: &str, ty: TagType, scan_ms: u64, tag: &str) -> SimPoint {
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_drv_015_016_017_the_simulator_steps_each_scan_rate_and_hands_off_held_values() {
+async fn req_drv_015_016_017_edg_014_the_simulator_steps_each_scan_rate_and_hands_off_held_values() {
     let (tx, mut rx) = mpsc::channel(64);
     let start = Instant::now();
     let points = vec![
@@ -24,32 +24,36 @@ async fn req_drv_015_016_017_the_simulator_steps_each_scan_rate_and_hands_off_he
     let walk = Generator::parse("walk:5:1").unwrap();
     let connection = spawn(points, tx).unwrap();
     assert!(connection.health().online());
-    let mut slow = Vec::new();
-    let mut fast = Vec::new();
-    while slow.len() < 4 || fast.len() < 7 {
-        let Some(Event::Reading { connection, at, outcomes }) = rx.recv().await else { panic!("closed") };
+    let mut readings = Vec::new();
+    for _ in 0..7 {
+        let reading = tokio::time::timeout(Duration::from_secs(60), rx.recv()).await.expect("a reading").expect("open");
+        let Event::Reading { connection, at, outcomes } = reading else { panic!("not a reading") };
         assert_eq!(&*connection, CONNECTION);
-        let ms = (at - start).as_millis() as u64;
-        if outcomes.len() == 2 {
-            slow.push((ms, outcomes));
-        } else {
-            fast.push((ms, outcomes));
-        }
+        readings.push(((at - start).as_millis() as u64, outcomes));
     }
-    for (k, (ms, outcomes)) in slow.iter().enumerate() {
+    let shape: Vec<(u64, usize)> = readings.iter().map(|(ms, o)| (*ms, o.len())).collect();
+    assert_eq!(
+        shape,
+        [(0, 3), (500, 1), (1000, 3), (1500, 1), (2000, 3), (2500, 1), (3000, 3)],
+        "groups due at one instant form one batch"
+    );
+    let at = |point: usize| -> Vec<(u64, Outcome)> {
+        readings.iter().flat_map(|(ms, o)| o.iter().filter(|(i, _)| *i == point).map(move |(_, v)| (*ms, *v))).collect()
+    };
+    for (k, (ms, outcome)) in at(0).into_iter().enumerate() {
         let k = k as u64;
-        assert_eq!(*ms, k * 1000);
-        assert_eq!(outcomes[0], (0, Outcome::Value(walk.value_at(k * 1000, 1000, seed("a.t")))));
-        let held = TagType::Int16.hold(walk.value_at(k * 1000, 1000, seed("a.u")));
-        assert_eq!(outcomes[1], (1, Outcome::Value(held)));
+        assert_eq!((ms, outcome), (k * 1000, Outcome::Value(walk.value_at(k * 1000, 1000, seed("a.t")))));
     }
-    let bools: Vec<(u64, Outcome)> = fast.iter().map(|(ms, o)| (*ms, o[0].1)).collect();
+    for (k, (_, outcome)) in at(1).into_iter().enumerate() {
+        let held = TagType::Int16.hold(walk.value_at(k as u64 * 1000, 1000, seed("a.u")));
+        assert_eq!(outcome, Outcome::Value(held));
+    }
     let want: Vec<(u64, Outcome)> = [false, false, false, true, true, true, false]
         .iter()
         .enumerate()
         .map(|(k, b)| (k as u64 * 500, Outcome::Value(Value::Bool(*b))))
         .collect();
-    assert_eq!(bools, want);
+    assert_eq!(at(2), want);
 }
 
 #[tokio::test(start_paused = true)]
@@ -68,7 +72,7 @@ async fn req_drv_015_a_late_simulator_skips_to_the_sample_of_now() {
 }
 
 #[tokio::test]
-async fn a_zero_scan_rate_is_refused() {
+async fn req_drv_029_a_zero_scan_rate_is_refused() {
     let (tx, _rx) = mpsc::channel(1);
     let refused = spawn(vec![point("sine:0:1:1s", TagType::Float32, 1000, "a.x"), point("sine:0:1:1s", TagType::Float32, 0, "a.y")], tx);
     assert_eq!(refused.err().unwrap(), [ZeroScanRate { point: 1 }]);

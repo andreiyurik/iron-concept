@@ -79,12 +79,12 @@ impl Pipeline {
         self.states[tag].current
     }
 
-    pub fn batch(&mut self, ts: i64, outcomes: &[(usize, Outcome)]) -> Vec<DataMessage> {
+    pub fn batch(&mut self, ts: i64, outcomes: &[(usize, Outcome)], suspect: bool) -> Vec<DataMessage> {
         let mut out = Vec::new();
         let mut touched: HashSet<usize> = HashSet::new();
         for (tag, outcome) in outcomes {
             let result = self.acquire(*tag, outcome);
-            self.emit(*tag, ts, result, &mut out);
+            self.emit(*tag, ts, result, suspect, &mut out);
             touched.insert(*tag);
         }
         for i in 0..self.plan.derived.len() {
@@ -93,7 +93,7 @@ impl Pipeline {
                 continue;
             }
             let result = self.evaluate(d);
-            self.emit(d, ts, result, &mut out);
+            self.emit(d, ts, result, suspect, &mut out);
             touched.insert(d);
         }
         out
@@ -137,7 +137,7 @@ impl Pipeline {
         }
     }
 
-    fn emit(&mut self, tag: usize, ts: i64, result: TagResult, out: &mut Vec<DataMessage>) {
+    fn emit(&mut self, tag: usize, ts: i64, result: TagResult, suspect: bool, out: &mut Vec<DataMessage>) {
         let spec = &self.plan.tags[tag];
         let state = &mut self.states[tag];
         state.current = Some(result);
@@ -153,22 +153,24 @@ impl Pipeline {
                 }));
             }
         }
-        if state.filter.offer(ts, result.value, result.quality) {
-            out.push(self.sample(spec.path.clone(), ts, result));
+        if let Some(stamp) = state.filter.offer(ts, result.value, result.quality) {
+            out.push(self.sample(spec.path.clone(), stamp.t_ms, result, suspect || stamp.restamped));
         }
     }
 
-    fn sample(&self, tag: String, ts: i64, result: TagResult) -> DataMessage {
-        DataMessage::Sample(SampleMessage { tag, value: result.value, quality: result.quality, ts, clock_suspect: self.clock_suspect })
+    fn sample(&self, tag: String, ts: i64, result: TagResult, suspect: bool) -> DataMessage {
+        let clock_suspect = self.clock_suspect || suspect;
+        DataMessage::Sample(SampleMessage { tag, value: result.value, quality: result.quality, ts, clock_suspect })
     }
 
-    pub fn system(&mut self, ts: i64, values: Vec<(String, Value)>) -> Vec<DataMessage> {
+    pub fn system(&mut self, ts: i64, values: Vec<(String, Value)>, suspect: bool) -> Vec<DataMessage> {
         let mut out = Vec::new();
         for (path, value) in values {
             let heartbeat_ms = self.heartbeat_ms;
             let filter = self.system.entry(path.clone()).or_insert_with(|| PublishFilter::new(0.0, heartbeat_ms, Vec::new()));
-            if filter.offer(ts, Some(value), Quality::Good) {
-                out.push(self.sample(path, ts, TagResult { value: Some(value), quality: Quality::Good }));
+            if let Some(stamp) = filter.offer(ts, Some(value), Quality::Good) {
+                let result = TagResult { value: Some(value), quality: Quality::Good };
+                out.push(self.sample(path, stamp.t_ms, result, suspect || stamp.restamped));
             }
         }
         out

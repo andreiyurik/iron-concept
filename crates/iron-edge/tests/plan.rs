@@ -45,7 +45,7 @@ fn req_trn_018_an_edge_refuses_an_edge_id_that_is_not_a_path_segment() {
 }
 
 #[test]
-fn an_edge_refuses_a_source_it_has_no_driver_for_and_names_the_tag() {
+fn req_edg_026_an_edge_refuses_a_source_it_has_no_driver_for_and_names_the_tag() {
     let project = project(&[("config/tags/t.yaml", TAGS)]);
     let errors = Plan::new(&project, &config("edge_01", &["north"])).unwrap_err();
     assert_eq!(errors, [PlanError::UnsupportedSource { tag: "north.remote".into(), source: "opcua://plc_02/ns=3;s=Flow".into() }]);

@@ -1,6 +1,7 @@
 # The edge publish filter. Each step is a new scan result; `publish` is the
 # decision. `t` is seconds. A published step becomes the new last_published.
-# A step with no `value` is a result without one (a BAD read).
+# A step with no `value` is a result without one (a BAD read). A step that
+# publishes is stamped with its own `t` unless `stamped` gives another time.
 cases:
   - name: deadband, quality change, heartbeat
     config: { deadband: 0.5, max_publish_interval: 60 }
@@ -46,10 +47,14 @@ cases:
       - { t: 2, quality: BAD, publish: false }
       - { t: 3, value: 10, quality: UNCERTAIN, publish: true, requirement: REQ-EDG-019 }
 
-  - name: a timestamp not later than the last published one is withheld
+  - name: a result not later than the last published one publishes only a change, one millisecond later
     config: { deadband: 0.5, max_publish_interval: 60 }
     last_published: { t: 10, value: 1, quality: GOOD }
     steps:
-      - { t: 10, value: 9, quality: BAD, publish: false, requirement: REQ-EDG-018 }
-      - { t: 9, value: 9, quality: GOOD, publish: false, requirement: REQ-EDG-018 }
-      - { t: 11, value: 9, quality: GOOD, publish: true, requirement: REQ-EDG-018 }
+      - { t: 10, value: 1, quality: GOOD, publish: false, requirement: REQ-EDG-018 }
+      - { t: 9, value: 9, quality: GOOD, publish: true, stamped: 10.001, requirement: REQ-EDG-018 }
+      - { t: 9.5, value: 9, quality: BAD, publish: true, stamped: 10.002, requirement: REQ-EDG-018 }
+      - { t: 5, value: 9, quality: BAD, publish: false, requirement: REQ-EDG-018 }
+      - { t: 11, value: 9, quality: BAD, publish: false }
+      - { t: 70.001, value: 9, quality: BAD, publish: false }
+      - { t: 70.002, value: 9, quality: BAD, publish: true, requirement: REQ-EDG-004 }
