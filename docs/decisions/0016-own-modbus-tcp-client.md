@@ -54,9 +54,11 @@ version, 0.17.0 (2025-10-22), by reading its source:
 
 `iron-drivers` contains its own read-only Modbus TCP client: request
 encoding for function codes 1–4, a buffered MBAP frame reader, and a reply
-parser that checks unit id, function code, byte count, and value count
-against the request. Responses are matched by transaction id; a response to
-an earlier request is discarded. No write function code is
+parser that checks function code, byte count, and value count against the
+request. Responses are matched by transaction id; a response to an earlier
+request is discarded. A response's unit id is not significant for a server
+directly on TCP/IP (Implementation Guide V1.0b §4.4.1.3), so a mismatch is
+reported once as a diagnostic and does not fail the read. No write function code is
 implemented in this crate yet; the command executor adds them when the
 WRITE path is built, behind its own handle.
 

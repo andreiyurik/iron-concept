@@ -82,6 +82,9 @@ rules! {
     ALARM_NAME       = "IRON-E044", Some("REQ-ALM-004"), "specs/alarm-engine.md";
     COMMAND          = "IRON-E050", None, "specs/command-path.md";
     CONNECTION       = "IRON-E060", None, "specs/protocol-drivers.md";
+    CONNECTION_BLOCK = "IRON-E061", Some("REQ-DRV-020"), "specs/protocol-drivers.md";
+    HOST_SEGMENT     = "IRON-E062", Some("REQ-DRV-019"), "specs/protocol-drivers.md";
+    ZERO_TIMEOUT     = "IRON-E063", Some("REQ-DRV-025"), "specs/protocol-drivers.md";
     EDIT             = "IRON-E070", None, "specs/config-lifecycle.md";
     NOT_IMPLEMENTED  = "IRON-E900", None, "business/roadmap.md";
     MISSING_UNIT     = "IRON-W001", None, "specs/tag-model.md";

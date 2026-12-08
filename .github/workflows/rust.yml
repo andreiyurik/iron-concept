@@ -24,14 +24,28 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup show
       - name: Fetch diagslave
+        shell: bash
         run: |
+          set -euo pipefail
           curl -sSfL --retry 3 -o "$RUNNER_TEMP/diagslave.tgz" "$DIAGSLAVE_URL"
-          echo "$DIAGSLAVE_SHA256  $RUNNER_TEMP/diagslave.tgz" | sha256sum -c -
+          actual=$(sha256sum "$RUNNER_TEMP/diagslave.tgz" | cut -d' ' -f1)
+          if [ "$actual" != "$DIAGSLAVE_SHA256" ]; then
+            echo "::error::diagslave.tgz changed upstream (modbusdriver.com repackaged it): expected SHA-256 $DIAGSLAVE_SHA256, got $actual. Check the new archive and its licence, then update DIAGSLAVE_SHA256."
+            exit 1
+          fi
           tar -xzf "$RUNNER_TEMP/diagslave.tgz" -C "$RUNNER_TEMP"
           test -x "$RUNNER_TEMP/diagslave/x86_64-linux-gnu/diagslave"
           echo "IRON_DIAGSLAVE=$RUNNER_TEMP/diagslave/x86_64-linux-gnu/diagslave" >> "$GITHUB_ENV"
       - name: Driver against diagslave
+        shell: bash
         run: |
+          set -euo pipefail
           cargo test --locked -p iron-drivers --test diagslave -- --nocapture 2>&1 | tee "$RUNNER_TEMP/diagslave.log"
-          ! grep -q "skipped:" "$RUNNER_TEMP/diagslave.log"
-          grep -q "req_drv_003_010_011_interoperate_with_diagslave ... ok" "$RUNNER_TEMP/diagslave.log"
+          if grep -q "skipped:" "$RUNNER_TEMP/diagslave.log"; then
+            echo "::error::the diagslave test skipped itself; IRON_DIAGSLAVE was not set"
+            exit 1
+          fi
+          if ! grep -q "req_drv_003_010_011_interoperate_with_diagslave ... ok" "$RUNNER_TEMP/diagslave.log"; then
+            echo "::error::the diagslave test did not report ok"
+            exit 1
+          fi

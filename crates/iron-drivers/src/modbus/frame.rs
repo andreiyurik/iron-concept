@@ -55,10 +55,7 @@ pub fn take_frame(buffer: &mut Vec<u8>) -> Result<Option<Frame>, String> {
     Ok(Some(Frame { transaction: u16::from_be_bytes([frame[0], frame[1]]), unit: frame[6], pdu: frame[MBAP_LEN..].to_vec() }))
 }
 
-pub fn parse_reply(frame: &Frame, unit: u8, table: Table, count: u16) -> Result<Reply, String> {
-    if frame.unit != unit {
-        return Err(format!("unit id {} answered a request to unit {unit}", frame.unit));
-    }
+pub fn parse_reply(frame: &Frame, table: Table, count: u16) -> Result<Reply, String> {
     let function = function_code(table);
     let pdu = &frame.pdu;
     if pdu[0] == function | EXCEPTION_FLAG {
@@ -74,7 +71,8 @@ pub fn parse_reply(frame: &Frame, unit: u8, table: Table, count: u16) -> Result<
     let expected = if bits { usize::from(count).div_ceil(8) } else { usize::from(count) * 2 };
     let data = &pdu[2.min(pdu.len())..];
     if pdu.len() < 2 || usize::from(pdu[1]) != expected || data.len() != expected {
-        return Err(format!("response carries {} data bytes, expected {expected} for {count} values", data.len()));
+        let declared = pdu.get(1).map_or_else(|| "no byte count".to_string(), |n| format!("byte count {n}"));
+        return Err(format!("response declares {declared} and carries {} data bytes, expected {expected} for {count} values", data.len()));
     }
     if bits {
         Ok(Reply::Bits((0..usize::from(count)).map(|i| data[i / 8] >> (i % 8) & 1 == 1).collect()))
@@ -118,25 +116,27 @@ mod tests {
 
     #[test]
     fn parse_reply_decodes_the_specification_examples() {
-        assert_eq!(
-            parse_reply(&frame(&[3, 6, 0x02, 0x2B, 0, 0, 0, 0x64]), 1, Table::Holding, 3),
-            Ok(Reply::Registers(vec![0x022B, 0, 0x64]))
-        );
-        let coils = parse_reply(&frame(&[1, 3, 0xCD, 0x6B, 0x05]), 1, Table::Coil, 19).unwrap();
+        assert_eq!(parse_reply(&frame(&[3, 6, 0x02, 0x2B, 0, 0, 0, 0x64]), Table::Holding, 3), Ok(Reply::Registers(vec![0x022B, 0, 0x64])));
+        let coils = parse_reply(&frame(&[1, 3, 0xCD, 0x6B, 0x05]), Table::Coil, 19).unwrap();
         let want: Vec<bool> = [1, 0, 1, 1, 0, 0, 1, 1, 1, 1, 0, 1, 0, 1, 1, 0, 1, 0, 1].iter().map(|b| *b == 1).collect();
         assert_eq!(coils, Reply::Bits(want));
-        assert_eq!(parse_reply(&frame(&[0x84, 2]), 1, Table::Input, 1), Ok(Reply::Exception(2)));
+        assert_eq!(parse_reply(&frame(&[0x84, 2]), Table::Input, 1), Ok(Reply::Exception(2)));
     }
 
     #[test]
     fn req_drv_018_a_mismatched_reply_is_never_data() {
-        assert!(parse_reply(&frame(&[3, 2, 0, 1]), 2, Table::Holding, 1).is_err());
-        assert!(parse_reply(&frame(&[4, 2, 0, 1]), 1, Table::Holding, 1).is_err());
-        assert!(parse_reply(&frame(&[0x83, 2]), 1, Table::Input, 1).is_err());
-        assert!(parse_reply(&frame(&[3, 2, 0, 1]), 1, Table::Holding, 2).is_err());
-        assert!(parse_reply(&frame(&[3, 4, 0, 1]), 1, Table::Holding, 2).is_err());
-        assert!(parse_reply(&frame(&[3, 4, 0, 1, 0, 2, 0, 3]), 1, Table::Holding, 2).is_err());
-        assert!(parse_reply(&frame(&[1, 2, 0xFF, 0x01]), 1, Table::Coil, 8).is_err());
-        assert!(parse_reply(&frame(&[0x83, 2, 0]), 1, Table::Holding, 1).is_err());
+        assert!(parse_reply(&frame(&[4, 2, 0, 1]), Table::Holding, 1).is_err());
+        assert!(parse_reply(&frame(&[0x83, 2]), Table::Input, 1).is_err());
+        assert!(parse_reply(&frame(&[3, 2, 0, 1]), Table::Holding, 2).is_err());
+        assert!(parse_reply(&frame(&[3, 4, 0, 1]), Table::Holding, 2).is_err());
+        assert!(parse_reply(&frame(&[3, 4, 0, 1, 0, 2, 0, 3]), Table::Holding, 2).is_err());
+        assert!(parse_reply(&frame(&[1, 2, 0xFF, 0x01]), Table::Coil, 8).is_err());
+        assert!(parse_reply(&frame(&[0x83, 2, 0]), Table::Holding, 1).is_err());
+    }
+
+    #[test]
+    fn a_byte_count_mismatch_names_both_numbers() {
+        let message = parse_reply(&frame(&[3, 4, 0, 1]), Table::Holding, 2).unwrap_err();
+        assert!(message.contains("byte count 4") && message.contains("2 data bytes") && message.contains("expected 4"), "{message}");
     }
 }

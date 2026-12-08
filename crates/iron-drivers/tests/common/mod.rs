@@ -33,6 +33,7 @@ pub struct Device {
     pub coils: Vec<bool>,
     pub discrete: Vec<bool>,
     pub exceptions: Vec<(Table, u16)>,
+    pub exception_code: u8,
     pub delay: Duration,
     pub hang: bool,
     pub stale_first: bool,
@@ -54,6 +55,7 @@ pub fn device() -> Shared {
         coils: vec![false; 0x1_0000],
         discrete: vec![false; 0x1_0000],
         exceptions: Vec::new(),
+        exception_code: ILLEGAL_DATA_ADDRESS,
         delay: Duration::ZERO,
         hang: false,
         stale_first: false,
@@ -95,7 +97,7 @@ fn answer(device: &Device, function: u8, start: u16, count: u16) -> Vec<u8> {
     }
     let end = u32::from(start) + u32::from(count);
     if end > 0x1_0000 || device.exceptions.iter().any(|(t, a)| *t == table && u32::from(*a) >= u32::from(start) && u32::from(*a) < end) {
-        return exception(ILLEGAL_DATA_ADDRESS);
+        return exception(device.exception_code);
     }
     let range = usize::from(start)..end as usize;
     match table {
@@ -246,7 +248,7 @@ pub async fn next_reading(events: &mut mpsc::Receiver<Event>) -> (std::time::Sys
     loop {
         match tokio::time::timeout(Duration::from_secs(300), events.recv()).await.expect("no event within 300s").expect("channel closed") {
             Event::Reading { at, outcomes, .. } => return (at, outcomes),
-            Event::Exception { .. } => {}
+            Event::Exception { .. } | Event::Undecodable { .. } | Event::UnitMismatch { .. } => {}
         }
     }
 }

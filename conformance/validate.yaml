@@ -198,3 +198,43 @@ cases:
             alarms: { too_hot: { limit: 180, priority: 2, message: m } }
     expect:
       - { severity: error, path: a.temp.alarms.too_hot, requirement: REQ-ALM-004 }
+
+  - name: a value wider than its connection's max_block
+    files:
+      config/connections.yaml: |
+        plc-01: { host: 10.0.0.5, max_block: 2 }
+      config/tags/a.yaml: |
+        a:
+          fits: { source: "modbus://plc-01/holding/0", type: float32, range: [0, 1] }
+          wide: { source: "modbus://plc-01/holding/2", type: float64, range: [0, 1] }
+          coil: { source: "modbus://plc-01/coil/0", type: bool }
+    expect:
+      - { severity: error, path: a.wide.source, requirement: REQ-DRV-020 }
+
+  - name: a literal host whose system-tag segment equals a defined alias
+    files:
+      config/connections.yaml: |
+        ip_10_0_0_5: { host: 10.0.0.6 }
+      config/tags/a.yaml: |
+        a:
+          x: { source: "modbus://ip_10_0_0_5/holding/0", type: int16, range: [0, 1] }
+          y: { source: "modbus://10.0.0.5/holding/0", type: int16, range: [0, 1] }
+    expect:
+      - { severity: error, path: a.y.source, requirement: REQ-DRV-019 }
+
+  - name: two literal hosts with the same system-tag segment
+    files:
+      config/tags/a.yaml: |
+        a:
+          x: { source: "modbus://plc-a/holding/0", type: int16, range: [0, 1] }
+          y: { source: "modbus://plc.a/holding/0", type: int16, range: [0, 1] }
+          z: { source: "modbus://plc-a/holding/1", type: int16, range: [0, 1] }
+    expect:
+      - { severity: error, path: a.y.source, requirement: REQ-DRV-019 }
+
+  - name: a zero connection timeout
+    files:
+      config/connections.yaml: |
+        plc-01: { host: 10.0.0.5, timeout: 0s }
+    expect:
+      - { severity: error, path: plc-01.timeout, requirement: REQ-DRV-025 }

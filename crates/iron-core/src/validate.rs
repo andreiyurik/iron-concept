@@ -5,7 +5,7 @@ use iron_domain::alarm::{AlarmDef, Condition, LEVELS};
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::{self, ErrorKind, Expr, Type};
 use iron_domain::sim::{parse_sim, GRAMMAR as SIM_GRAMMAR};
-use iron_domain::source::{parse_modbus, SourceError, Table};
+use iron_domain::source::{host_segment, parse_modbus, SourceError, Table};
 use iron_domain::TagType;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -67,6 +67,16 @@ struct Validator<'a> {
     pending: Vec<Pending>,
     feedback: Vec<(String, String, Span, String)>,
     commands: BTreeSet<String>,
+    max_blocks: BTreeMap<String, Option<f64>>,
+    modbus: Vec<ModbusUse>,
+}
+
+struct ModbusUse {
+    file: String,
+    path: String,
+    span: Span,
+    host: String,
+    width: Option<usize>,
 }
 
 pub struct Checked {
@@ -88,6 +98,8 @@ pub fn check<'a>(files: &'a Files) -> Checked {
         pending: Vec::new(),
         feedback: Vec::new(),
         commands: BTreeSet::new(),
+        max_blocks: BTreeMap::new(),
+        modbus: Vec::new(),
     };
     for (file, src) in files.iter().filter(|(f, _)| f.ends_with(".yaml") || f.ends_with(".yml")) {
         let handler: fn(&mut Validator<'a>, &str, &Node) = match file.as_str() {
@@ -108,6 +120,7 @@ pub fn check<'a>(files: &'a Files) -> Checked {
     v.check_expressions();
     v.order_derived();
     v.check_feedback();
+    v.check_modbus_connections();
     v.diags.sort_by_key(|d| (d.location.file.clone(), d.location.line, d.location.col));
     let report = Report { tags: v.project.tags.len(), commands: v.commands.len(), diagnostics: v.diags };
     Checked { report, project: v.project }
@@ -322,6 +335,10 @@ impl Validator<'_> {
                 if m.bit.is_some() && ty.is_some_and(|t| t != TagType::Bool) {
                     let hint = "Remove `?bit=` or make the tag `type: bool`.";
                     self.report(diag::BAD_ADDRESS, file, path, node.span, "`bit` applies to bool tags only", hint);
+                }
+                if !writable {
+                    let width = ty.map(|t| if matches!(m.table, Table::Coil | Table::Discrete) { 1 } else { t.register_count() });
+                    self.modbus.push(ModbusUse { file: file.into(), path: path.into(), span: node.span, host: m.host.clone(), width });
                 }
                 if writable && !matches!(m.table, Table::Coil | Table::Holding) {
                     let hint = "A command can write a `coil` or a `holding` register.";
@@ -547,6 +564,18 @@ impl Validator<'_> {
                 self.report(diag::CONNECTION, file, &format!("{}.order", c.key), o.span, "unknown byte order", &hint);
             }
             self.durations(file, &c.key, &c.value, &["timeout"]);
+            if c.value.get("timeout").and_then(Node::as_ms) == Some(0) {
+                let span = c.value.get("timeout").map_or(c.key_span, |t| t.span);
+                self.report(
+                    diag::ZERO_TIMEOUT,
+                    file,
+                    &format!("{}.timeout", c.key),
+                    span,
+                    "timeout must be greater than zero",
+                    "Write a timeout such as 1s.",
+                );
+            }
+            self.max_blocks.insert(c.key.clone(), c.value.get("max_block").and_then(Node::as_f64));
             for (key, range) in WHOLE {
                 self.numbers(diag::CONNECTION, file, &c.key, &c.value, &[key], range, true);
             }
@@ -639,6 +668,38 @@ impl Validator<'_> {
             self.report(diag::EXPR_CYCLE, &file, &path, span, &format!("derived tags depend on each other: {chain}"), hint);
         }
         self.project.derived_order = order;
+    }
+
+    fn check_modbus_connections(&mut self) {
+        let mut found: Vec<(Rule, String, String, Span, String, String)> = Vec::new();
+        let mut segments: BTreeMap<String, String> = BTreeMap::new();
+        for u in &self.modbus {
+            if let Some(max_block) = self.max_blocks.get(&u.host) {
+                let limit = max_block.unwrap_or(125.0);
+                if let Some(width) = u.width.filter(|w| *w as f64 > limit) {
+                    let message =
+                        format!("this value needs {width} registers in one request, but connection `{}` has max_block {limit}", u.host);
+                    let hint = format!("Raise max_block of `{}` to at least {width}; a value is never split across requests.", u.host);
+                    found.push((diag::CONNECTION_BLOCK, u.file.clone(), u.path.clone(), u.span, message, hint));
+                }
+                continue;
+            }
+            let segment = host_segment(&u.host);
+            let clash = if self.max_blocks.contains_key(&segment) {
+                Some(format!("alias `{segment}`"))
+            } else {
+                segments.get(&segment).filter(|other| **other != u.host).map(|other| format!("host `{other}`"))
+            };
+            segments.entry(segment.clone()).or_insert_with(|| u.host.clone());
+            if let Some(clash) = clash {
+                let message = format!("host `{}` is named `{segment}` in system tags, the same as {clash}", u.host);
+                let hint = "Define an alias for this host in config/connections.yaml and use it in the source.".to_string();
+                found.push((diag::HOST_SEGMENT, u.file.clone(), u.path.clone(), u.span, message, hint));
+            }
+        }
+        for (rule, file, path, span, message, hint) in found {
+            self.report(rule, &file, &path, span, &message, &hint);
+        }
     }
 
     fn check_feedback(&mut self) {

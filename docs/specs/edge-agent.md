@@ -77,8 +77,9 @@ Quality transitions always publish (deadband does not apply).
 - The agent MUST derive a point's acquisition quality from the driver's
   per-point outcomes ([protocol-drivers.md](protocol-drivers.md#the-driver-contract)):
   a value is `GOOD`; a timeout is `UNCERTAIN`, and `BAD` from the third
-  consecutive one; a protocol exception or an unreachable device is `BAD`,
-  and a timeout after either stays `BAD` until a value arrives. Range
+  consecutive one; a protocol exception, an undecodable answer, or an
+  unreachable device is `BAD` at once,
+  and a timeout after any of them stays `BAD` until a value arrives. Range
   quality from scaling then applies on top. Sequences are pinned in
   [`conformance/polling.yaml`](../../conformance/polling.yaml). `REQ-EDG-013 unit`
 
