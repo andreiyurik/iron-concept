@@ -1,4 +1,6 @@
+use crate::publish::DEFAULT_PUBLISH_HEARTBEAT_MS;
 use crate::Quality;
+use std::collections::{BTreeMap, HashMap};
 
 pub const DAY_MS: i64 = 86_400_000;
 
@@ -49,49 +51,141 @@ impl Lost {
 pub enum Item {
     Value { sample: Stored, carried: bool },
     Gap(Lost),
-}
-
-fn latest_at_or_before(samples: &[Stored], at: i64) -> Option<usize> {
-    samples.partition_point(|s| s.ts <= at).checked_sub(1)
+    Lapsed(i64),
 }
 
 #[must_use]
-pub fn in_force(samples: &[Stored], gaps: &[Lost], at: i64) -> Option<Stored> {
-    let sample = samples[latest_at_or_before(samples, at)?];
-    if gaps.iter().any(|g| g.hides(sample.ts, at)) {
-        None
-    } else {
-        Some(sample)
+pub fn in_force_for(heartbeat_ms: i64, scan_rate_ms: i64) -> i64 {
+    heartbeat_ms.max(scan_rate_ms).max(1).saturating_mul(2)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InForce {
+    pub default_ms: i64,
+    pub tags: HashMap<String, i64>,
+}
+
+impl Default for InForce {
+    fn default() -> InForce {
+        InForce { default_ms: in_force_for(DEFAULT_PUBLISH_HEARTBEAT_MS, 0), tags: HashMap::new() }
     }
 }
 
-#[must_use]
-pub fn known_until(samples: &[Stored], gaps: &[Lost], index: usize) -> i64 {
-    let ts = samples[index].ts;
-    let next = samples.get(index + 1).map_or(i64::MAX, |s| s.ts);
-    gaps.iter().filter(|g| g.to > ts).map(|g| g.from.max(ts)).fold(next, i64::min)
+impl InForce {
+    #[must_use]
+    pub fn for_tag(&self, tag: &str) -> i64 {
+        self.tags.get(tag).copied().unwrap_or(self.default_ms).max(1)
+    }
 }
 
-#[must_use]
-pub fn raw(samples: &[Stored], gaps: &[Lost], from: i64, to: i64) -> Vec<Item> {
-    if from >= to {
-        return Vec::new();
+#[derive(Debug, Clone, Copy)]
+pub struct History<'a> {
+    pub samples: &'a [Stored],
+    pub gaps: &'a [Lost],
+    pub in_force_for: i64,
+}
+
+impl History<'_> {
+    fn latest_at_or_before(&self, at: i64) -> Option<usize> {
+        self.samples.partition_point(|s| s.ts <= at).checked_sub(1)
     }
-    let mut keyed: Vec<(i64, u8, Item)> = Vec::new();
-    let mut overlapping: Vec<Lost> = gaps.iter().copied().filter(|g| g.to >= from && g.from < to).collect();
-    overlapping.sort_unstable();
-    overlapping.dedup();
-    keyed.extend(overlapping.into_iter().map(|g| (g.from, 0, Item::Gap(g))));
-    if samples.binary_search_by_key(&from, |s| s.ts).is_err() {
-        if let Some(s) = in_force(samples, gaps, from) {
-            keyed.push((from, 1, Item::Value { sample: Stored { ts: from, ..s }, carried: true }));
+
+    fn expiry(&self, index: usize) -> i64 {
+        self.samples[index].ts.saturating_add(self.in_force_for.max(1))
+    }
+
+    fn gap_cut(&self, index: usize) -> i64 {
+        let ts = self.samples[index].ts;
+        self.gaps.iter().filter(|g| g.to > ts).map(|g| g.from.max(ts)).fold(i64::MAX, i64::min)
+    }
+
+    fn next_ts(&self, index: usize) -> i64 {
+        self.samples.get(index + 1).map_or(i64::MAX, |s| s.ts)
+    }
+
+    #[must_use]
+    pub fn known_until(&self, index: usize) -> i64 {
+        self.next_ts(index).min(self.gap_cut(index)).min(self.expiry(index))
+    }
+
+    #[must_use]
+    pub fn in_force(&self, at: i64) -> Option<Stored> {
+        let index = self.latest_at_or_before(at)?;
+        let sample = self.samples[index];
+        let unknown = at >= self.expiry(index) || self.gaps.iter().any(|g| g.hides(sample.ts, at));
+        (!unknown).then_some(sample)
+    }
+
+    #[must_use]
+    pub fn raw(&self, from: i64, to: i64) -> Vec<Item> {
+        if from >= to {
+            return Vec::new();
         }
+        let mut keyed: Vec<(i64, u8, Item)> = Vec::new();
+        let mut overlapping: Vec<Lost> = self.gaps.iter().copied().filter(|g| g.to >= from && g.from < to).collect();
+        overlapping.sort_unstable();
+        overlapping.dedup();
+        keyed.extend(overlapping.into_iter().map(|g| (g.from, 0, Item::Gap(g))));
+        if self.samples.binary_search_by_key(&from, |s| s.ts).is_err() {
+            if let Some(s) = self.in_force(from) {
+                keyed.push((from, 1, Item::Value { sample: Stored { ts: from, ..s }, carried: true }));
+            }
+        }
+        let first = self.samples.partition_point(|s| s.ts < from);
+        let last = self.samples.partition_point(|s| s.ts < to);
+        keyed.extend(self.samples[first..last].iter().map(|s| (s.ts, 1, Item::Value { sample: *s, carried: false })));
+        let lapse_from = self.latest_at_or_before(from).unwrap_or(first);
+        for index in lapse_from..last {
+            let expiry = self.expiry(index);
+            if expiry < self.next_ts(index) && expiry < self.gap_cut(index) && expiry > from && expiry < to {
+                keyed.push((expiry, 1, Item::Lapsed(expiry)));
+            }
+        }
+        keyed.sort_by_key(|(t, rank, _)| (*t, *rank));
+        keyed.into_iter().map(|(_, _, item)| item).collect()
     }
-    let first = samples.partition_point(|s| s.ts < from);
-    let last = samples.partition_point(|s| s.ts < to);
-    keyed.extend(samples[first..last].iter().map(|s| (s.ts, 1, Item::Value { sample: *s, carried: false })));
-    keyed.sort_by_key(|(t, rank, _)| (*t, *rank));
-    keyed.into_iter().map(|(_, _, item)| item).collect()
+
+    #[must_use]
+    pub fn buckets(&self, start: i64, end: i64, width: Width) -> Vec<Bucket> {
+        let w = width.ms();
+        let start = width.floor(start);
+        let end = width.ceil(end);
+        let mut acc: BTreeMap<i64, Accumulator> = BTreeMap::new();
+        if end <= start {
+            return Vec::new();
+        }
+        let first = self.latest_at_or_before(start).unwrap_or(0);
+        for (i, s) in self.samples.iter().enumerate().skip(first) {
+            if s.ts >= end {
+                break;
+            }
+            if s.ts >= start {
+                acc.entry(width.floor(s.ts)).or_insert(Accumulator::EMPTY).count += 1;
+            }
+            let Some(value) = s.usable() else { continue };
+            let from = s.ts.max(start);
+            let until = self.known_until(i).min(end);
+            if until < from || (until == from && s.ts < start) {
+                continue;
+            }
+            let quality = s.effective_quality();
+            let mut bucket = width.floor(from);
+            let mut t = from;
+            loop {
+                let bucket_end = bucket.saturating_add(w);
+                let stop = until.min(bucket_end);
+                let a = acc.entry(bucket).or_insert(Accumulator::EMPTY);
+                a.observe(value);
+                a.hold(value, quality, stop - t);
+                if until <= bucket_end || bucket_end >= end {
+                    break;
+                }
+                bucket = bucket_end;
+                t = bucket_end;
+            }
+        }
+        acc.into_iter().map(|(b, a)| a.finish(b, w)).collect()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -132,16 +226,17 @@ impl Width {
 
     #[must_use]
     pub fn floor(self, ts: i64) -> i64 {
-        ts - ts.rem_euclid(self.ms())
+        let r = ts.rem_euclid(self.ms());
+        ts.checked_sub(r).unwrap_or_else(|| ts + (self.ms() - r))
     }
 
     #[must_use]
     pub fn ceil(self, ts: i64) -> i64 {
         let floor = self.floor(ts);
-        if floor == ts {
-            ts
+        if floor >= ts {
+            floor
         } else {
-            floor.saturating_add(self.ms())
+            floor.checked_add(self.ms()).unwrap_or(floor)
         }
     }
 }
@@ -205,49 +300,6 @@ impl Accumulator {
             quality,
         }
     }
-}
-
-#[must_use]
-pub fn buckets(samples: &[Stored], gaps: &[Lost], start: i64, end: i64, width: Width) -> Vec<Bucket> {
-    let w = width.ms();
-    let start = width.floor(start);
-    let end = width.ceil(end);
-    if end <= start {
-        return Vec::new();
-    }
-    let n = usize::try_from((end - start + w - 1) / w).unwrap_or(0);
-    let mut acc = vec![Accumulator::EMPTY; n];
-    let slot = |t: i64| usize::try_from((t - start) / w).ok().filter(|i| *i < n);
-    let first = latest_at_or_before(samples, start).unwrap_or(0);
-    for (i, s) in samples.iter().enumerate().skip(first) {
-        if s.ts >= end {
-            break;
-        }
-        if let Some(b) = slot(s.ts).filter(|_| s.ts >= start) {
-            acc[b].count += 1;
-        }
-        let Some(value) = s.usable() else { continue };
-        let from = s.ts.max(start);
-        let until = known_until(samples, gaps, i).min(end);
-        if until < from || (until == from && s.ts < start) {
-            continue;
-        }
-        let quality = s.effective_quality();
-        let Some(mut b) = slot(from) else { continue };
-        let mut t = from;
-        loop {
-            let bucket_end = start + (b as i64 + 1) * w;
-            let stop = until.min(bucket_end);
-            acc[b].observe(value);
-            acc[b].hold(value, quality, stop - t);
-            if until <= bucket_end || b + 1 >= n {
-                break;
-            }
-            b += 1;
-            t = bucket_end;
-        }
-    }
-    acc.into_iter().enumerate().map(|(i, a)| a.finish(start + i as i64 * w, w)).collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -346,6 +398,12 @@ impl Retention {
 
     #[must_use]
     pub fn shorter_than_finer(&self) -> Vec<(Width, Width)> {
-        Width::ALL.windows(2).filter(|p| !self.aggregates(p[1]).at_least(self.aggregates(p[0]))).map(|p| (p[1], p[0])).collect()
+        let mut found = Vec::new();
+        for (i, coarse) in Width::ALL.iter().enumerate() {
+            if let Some(fine) = Width::ALL[..i].iter().find(|fine| !self.aggregates(*coarse).at_least(self.aggregates(**fine))) {
+                found.push((*coarse, *fine));
+            }
+        }
+        found
     }
 }

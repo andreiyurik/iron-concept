@@ -77,7 +77,7 @@ pub fn parse_reply(frame: &Frame, table: Table, count: u16) -> Result<Reply, Str
     if bits {
         Ok(Reply::Bits((0..usize::from(count)).map(|i| data[i / 8] >> (i % 8) & 1 == 1).collect()))
     } else {
-        Ok(Reply::Registers(data.chunks_exact(2).map(|w| u16::from_be_bytes([w[0], w[1]])).collect()))
+        Ok(Reply::Registers(data.as_chunks::<2>().0.iter().map(|w| u16::from_be_bytes(*w)).collect()))
     }
 }
 

@@ -1,10 +1,10 @@
 use iron_domain::alarm::AlarmDef;
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::Expr;
+use iron_domain::history::{in_force_for, InForce, Retention};
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::Generator;
 use iron_domain::source::ModbusSource;
-use iron_domain::history::Retention;
 use iron_domain::TagType;
 use std::collections::BTreeMap;
 
@@ -63,4 +63,14 @@ pub struct Project {
     pub derived_order: Vec<String>,
     pub connections: BTreeMap<String, Connection>,
     pub historian: Retention,
+}
+
+impl Project {
+    #[must_use]
+    pub fn in_force(&self, heartbeat_ms: i64) -> InForce {
+        InForce {
+            default_ms: in_force_for(heartbeat_ms, 0),
+            tags: self.tags.iter().map(|(path, tag)| (path.clone(), in_force_for(heartbeat_ms, tag.scan_rate_ms))).collect(),
+        }
+    }
 }

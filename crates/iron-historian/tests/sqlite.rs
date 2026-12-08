@@ -1,10 +1,10 @@
 mod common;
 
-use common::{alarm, forever, gap, open, sample, sample_with, TempDir};
+use common::{alarm, forever, gap, in_force, open, open_with, sample, sample_with, TempDir, HOUR};
 use iron_domain::history::{Bucket, Item, Keep, Lost, Retention, Stored, Width, DAY_MS};
 use iron_domain::transport::AlarmTransition;
 use iron_domain::{Quality, Value};
-use iron_historian::{Error, SqliteHistorian, Storage, SCHEMA_VERSION};
+use iron_historian::{Error, Limits, SqliteHistorian, Storage, SCHEMA_VERSION};
 use serde_json::Value as J;
 
 const TAG: &str = "a.x";
@@ -36,7 +36,14 @@ fn load_case(h: &mut SqliteHistorian, case: &J) {
     }
 }
 
+fn limit(case: &J) -> i64 {
+    case["in_force_for"].as_i64().unwrap_or(HOUR)
+}
+
 fn item(j: &J) -> Item {
+    if let Some(t) = j["lapsed"].as_i64() {
+        return Item::Lapsed(t);
+    }
     if let Some(g) = j["gap"].as_array() {
         return Item::Gap(Lost { from: g[0].as_i64().unwrap(), to: g[1].as_i64().unwrap() });
     }
@@ -75,7 +82,7 @@ fn values(items: &[Item]) -> Vec<(i64, Option<f64>)> {
         .iter()
         .filter_map(|i| match i {
             Item::Value { sample, .. } => Some((sample.ts, sample.value)),
-            Item::Gap(_) => None,
+            Item::Gap(_) | Item::Lapsed(_) => None,
         })
         .collect()
 }
@@ -85,7 +92,7 @@ fn req_his_001_003_005_006_009_010_the_sqlite_engine_passes_the_raw_vectors() {
     for case in vectors()["raw"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let dir = TempDir::new("raw-vectors");
-        let mut h = open(&dir, forever());
+        let mut h = open_with(&dir, forever(), limit(case));
         load_case(&mut h, case);
         let q = &case["query"];
         let got = h.raw(TAG, q["from"].as_i64().unwrap(), q["to"].as_i64().unwrap()).unwrap();
@@ -104,7 +111,7 @@ fn req_his_001_004_011_012_the_sqlite_engine_passes_the_aggregate_vectors_both_s
         let want = case["expect"].as_array().unwrap();
 
         let dir = TempDir::new("aggregate-vectors");
-        let mut h = open(&dir, forever());
+        let mut h = open_with(&dir, forever(), limit(case));
         load_case(&mut h, case);
         h.maintain(width.ceil(to)).unwrap();
         let stored = h.rollups(TAG, width, from, to).unwrap();
@@ -112,15 +119,13 @@ fn req_his_001_004_011_012_the_sqlite_engine_passes_the_aggregate_vectors_both_s
         assert!(stored.iter().zip(want).all(|(g, w)| same(g, w)), "{name}: {stored:?}");
 
         let dir = TempDir::new("aggregate-vectors-stale");
-        let mut h = open(&dir, forever());
+        let mut h = open_with(&dir, forever(), limit(case));
         h.write(&[sample(TAG, -DAY_MS, 0.0)]).unwrap();
         h.maintain(width.ceil(to)).unwrap();
         load_case(&mut h, case);
         let fresh = h.rollups(TAG, width, from, to).unwrap();
         assert_eq!(fresh.len(), want.len(), "{name} (stale): {fresh:?}");
-        if !name.contains("before the first sample") {
-            assert!(fresh.iter().zip(want).all(|(g, w)| same(g, w)), "{name} (stale): {fresh:?}");
-        }
+        assert!(fresh.iter().zip(want).all(|(g, w)| same(g, w)), "{name} (stale): {fresh:?}");
     }
 }
 
@@ -167,7 +172,7 @@ fn req_his_006_booleans_are_stored_as_numbers_and_non_finite_numbers_as_bad() {
         .into_iter()
         .map(|i| match i {
             Item::Value { sample, .. } => (sample.value, sample.quality),
-            Item::Gap(_) => panic!("no gaps here"),
+            other => panic!("not a value: {other:?}"),
         })
         .collect();
     assert_eq!(got, vec![(Some(1.0), Quality::Good), (Some(0.0), Quality::Good), (None, Quality::Bad), (None, Quality::Bad)]);
@@ -191,9 +196,10 @@ fn req_his_012_late_data_makes_stored_buckets_stale_until_maintenance_recomputes
 
     h.write(&[gap(&["a"], 70_000, 80_000)]).unwrap();
     let after_gap = h.rollups(TAG, Width::OneMinute, 0, 3 * MINUTE).unwrap();
-    assert_eq!(after_gap.iter().map(|b| b.quality).collect::<Vec<_>>(), vec![Quality::Good, Quality::Bad, Quality::Bad]);
+    assert_eq!(after_gap.iter().map(|b| b.quality).collect::<Vec<_>>(), vec![Quality::Good, Quality::Bad]);
     assert_eq!(after_gap[1].covered, 10_000);
-    assert_eq!(after_gap[2].covered, 0);
+    h.maintain(3 * MINUTE).unwrap();
+    assert_eq!(h.rollups(TAG, Width::OneMinute, 0, 3 * MINUTE).unwrap(), after_gap);
 }
 
 #[test]
@@ -331,7 +337,7 @@ fn req_his_008_a_newer_schema_is_refused_and_left_untouched() {
         let newer = rusqlite::Connection::open(dir.db()).unwrap();
         newer.pragma_update(None, "user_version", SCHEMA_VERSION + 1).unwrap();
     }
-    let refused = SqliteHistorian::open(&dir.db(), forever());
+    let refused = SqliteHistorian::open(&dir.db(), forever(), in_force(HOUR));
     assert_eq!(refused.err(), Some(Error::NewerSchema { found: SCHEMA_VERSION + 1, known: SCHEMA_VERSION }));
     let check = rusqlite::Connection::open(dir.db()).unwrap();
     let mode: String = check.pragma_query_value(None, "journal_mode", |r| r.get(0)).unwrap();
@@ -349,4 +355,144 @@ fn req_trn_003_alarm_events_are_stored_once_per_identity() {
     assert_eq!((w.stored, w.duplicates), (2, 1));
     let got: Vec<AlarmTransition> = h.alarm_events(0, 10).unwrap().iter().map(|e| e.transition).collect();
     assert_eq!(got, vec![AlarmTransition::Active, AlarmTransition::Rtn]);
+}
+
+#[test]
+fn req_his_007_ingest_survives_maintenance_from_another_connection() {
+    let dir = TempDir::new("concurrent");
+    let mut writer = open(&dir, forever());
+    writer.write(&[sample(TAG, 0, 0.0)]).unwrap();
+    let path = dir.db();
+    let maintainer = std::thread::spawn(move || {
+        let mut other = SqliteHistorian::open(&path, forever(), in_force(HOUR)).unwrap();
+        for round in 0..200 {
+            other.maintain(round * MINUTE).unwrap();
+            other.rollups(TAG, Width::OneMinute, 0, 300 * MINUTE).unwrap();
+        }
+    });
+    for i in 1..400 {
+        writer.write(&[sample(TAG, i * 1000, 1.0), sample("a.y", i * 1000, 2.0)]).unwrap();
+        writer.raw(TAG, 0, i * 1000).unwrap();
+    }
+    maintainer.join().unwrap();
+    assert_eq!(values(&writer.raw(TAG, 0, 400_000).unwrap()).len(), 400);
+}
+
+#[test]
+fn req_his_011_a_first_sample_in_the_future_never_leaves_holes() {
+    let dir = TempDir::new("future");
+    let mut h = open_with(&dir, forever(), 2 * MINUTE);
+    let now = 100 * MINUTE;
+    h.write(&[sample(TAG, now + 50 * MINUTE, 9.0)]).unwrap();
+    h.maintain(now).unwrap();
+    for m in 0..120 {
+        h.write(&[sample(TAG, now + m * MINUTE, 1.0)]).unwrap();
+        h.maintain(now + m * MINUTE + 1).unwrap();
+    }
+    h.maintain(now + 120 * MINUTE).unwrap();
+    let got = h.rollups(TAG, Width::OneMinute, now, now + 120 * MINUTE).unwrap();
+    assert_eq!(got.len(), 120);
+    assert!(got.iter().all(|b| b.covered == MINUTE), "{got:?}");
+}
+
+#[test]
+fn req_his_011_a_late_gap_creates_no_bucket_before_the_first_sample() {
+    let dir = TempDir::new("gap-before-first");
+    let mut h = open(&dir, forever());
+    h.write(&[sample(TAG, 10 * MINUTE, 1.0)]).unwrap();
+    h.maintain(20 * MINUTE).unwrap();
+    h.write(&[gap(&["a"], 0, MINUTE)]).unwrap();
+    let first = |h: &SqliteHistorian| h.rollups(TAG, Width::OneMinute, 0, 20 * MINUTE).unwrap().first().map(|b| b.start);
+    assert_eq!(first(&h), Some(10 * MINUTE));
+    h.maintain(20 * MINUTE).unwrap();
+    assert_eq!(first(&h), Some(10 * MINUTE));
+}
+
+#[test]
+fn req_his_011_empty_spans_are_skipped_and_maintenance_is_bounded_and_resumable() {
+    let dir = TempDir::new("bounded");
+    let mut h = open_with(&dir, forever(), 2 * MINUTE);
+    h.set_limits(Limits { buckets_per_run: 3, window_buckets: 2, delete_batch: 2 });
+    let now = 30 * DAY_MS;
+    h.write(&[sample(TAG, 0, 1.0)]).unwrap();
+    for m in 0..10 {
+        h.write(&[sample(TAG, now - 10 * MINUTE + m * MINUTE, 2.0)]).unwrap();
+    }
+    let mut runs = 0;
+    loop {
+        runs += 1;
+        assert!(runs < 100, "maintenance never caught up");
+        if !h.maintain(now).unwrap().rollups_pending {
+            break;
+        }
+    }
+    let got = h.rollups(TAG, Width::OneMinute, 0, now).unwrap();
+    let want: Vec<i64> = [0, MINUTE].into_iter().chain((0..10).map(|m| now - 10 * MINUTE + m * MINUTE)).collect();
+    assert_eq!(got.iter().map(|b| b.start).collect::<Vec<_>>(), want);
+    assert_eq!(h.rollups(TAG, Width::OneDay, 0, now).unwrap().len(), 2);
+}
+
+#[test]
+fn req_his_007_durability_settings_are_in_effect() {
+    let dir = TempDir::new("durability");
+    let h = open(&dir, forever());
+    assert_eq!(h.durability().unwrap(), ("wal".to_string(), 2));
+}
+
+#[test]
+fn req_his_016_the_horizon_boundary_and_final_buckets() {
+    let dir = TempDir::new("boundary");
+    let mut h = open(&dir, retention(DAY_MS));
+    let now = 10 * DAY_MS + 30_000;
+    let horizon = now - DAY_MS;
+    h.write(&[sample(TAG, horizon - 40_000, 1.0)]).unwrap();
+    h.maintain(now).unwrap();
+    let w = h.write(&[sample(TAG, horizon, 2.0), sample(TAG, horizon - 1, 3.0)]).unwrap();
+    assert_eq!((w.stored, w.discarded), (1, 1));
+    let straddling = Width::OneMinute.floor(horizon);
+    let before = h.rollups(TAG, Width::OneMinute, straddling, straddling + 1).unwrap();
+    assert_eq!(before[0].quality, Quality::Good);
+    h.write(&[gap(&["a"], horizon + 10_000, horizon + 20_000)]).unwrap();
+    h.maintain(now).unwrap();
+    assert_eq!(h.rollups(TAG, Width::OneMinute, straddling, straddling + 1).unwrap(), before);
+    assert!(h.rollups(TAG, Width::OneMinute, straddling + MINUTE, straddling + 2 * MINUTE).unwrap().is_empty());
+}
+
+#[test]
+fn req_his_015_the_rollup_retention_boundary_is_the_bucket_end() {
+    let dir = TempDir::new("rollup-boundary");
+    let mut h = open(&dir, Retention { aggregates_1m: Keep::For(2 * MINUTE), ..forever() });
+    h.write(&[sample(TAG, 0, 1.0)]).unwrap();
+    h.maintain(10 * MINUTE).unwrap();
+    h.maintain(10 * MINUTE + 1).unwrap();
+    let starts: Vec<i64> = h.rollups(TAG, Width::OneMinute, 0, 10 * MINUTE).unwrap().iter().map(|b| b.start).collect();
+    assert_eq!(starts, vec![8 * MINUTE, 9 * MINUTE]);
+}
+
+#[test]
+fn req_his_015_016_gaps_and_alarm_events_past_retention_are_discarded_on_replay() {
+    let dir = TempDir::new("replay-after-retention");
+    let mut h = open(&dir, retention(DAY_MS));
+    let now = 10 * DAY_MS;
+    let old_gap = gap(&["a"], now - 2 * DAY_MS, now - 2 * DAY_MS + 5);
+    let old_alarm = alarm(TAG, now - 4 * DAY_MS, AlarmTransition::Active);
+    h.write(&[sample(TAG, now - 2 * DAY_MS - 1, 1.0), old_gap.clone(), old_alarm.clone()]).unwrap();
+    let done = h.maintain(now).unwrap();
+    assert_eq!((done.gaps_deleted, done.alarm_events_deleted), (1, 1));
+    let replay = h.write(&[old_gap, old_alarm]).unwrap();
+    assert_eq!((replay.accepted, replay.stored, replay.discarded), (2, 0, 2));
+    assert!(h.raw(TAG, 0, now).unwrap().iter().all(|i| !matches!(i, Item::Gap(_))));
+    assert!(h.alarm_events(i64::MIN, i64::MAX).unwrap().is_empty());
+}
+
+#[test]
+fn req_his_009_015_retention_drops_a_lapsed_sample_at_the_horizon() {
+    let dir = TempDir::new("lapsed-keep");
+    let mut h = open_with(&dir, retention(DAY_MS), 2 * MINUTE);
+    let now = 10 * DAY_MS;
+    let horizon = now - DAY_MS;
+    h.write(&[sample(TAG, horizon - 3 * MINUTE, 1.0), sample("a.y", horizon - MINUTE, 2.0)]).unwrap();
+    h.maintain(now).unwrap();
+    assert!(h.raw(TAG, i64::MIN, i64::MAX).unwrap().is_empty());
+    assert_eq!(values(&h.raw("a.y", horizon, horizon + 1).unwrap()), vec![(horizon, Some(2.0))]);
 }

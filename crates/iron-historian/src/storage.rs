@@ -6,7 +6,15 @@ use std::fmt;
 pub enum Error {
     NewerSchema { found: i64, known: i64 },
     NotDurable { setting: &'static str, found: String },
+    Busy(String),
     Database(String),
+}
+
+impl Error {
+    #[must_use]
+    pub fn retryable(&self) -> bool {
+        matches!(self, Error::Busy(_))
+    }
 }
 
 impl fmt::Display for Error {
@@ -19,6 +27,7 @@ impl fmt::Display for Error {
             Error::NotDurable { setting, found } => {
                 write!(f, "the historian database refused a durability setting: {setting} is {found}")
             }
+            Error::Busy(message) => write!(f, "the historian database is busy: {message}"),
             Error::Database(message) => write!(f, "historian database error: {message}"),
         }
     }
@@ -34,9 +43,19 @@ pub struct Written {
     pub discarded: usize,
 }
 
+impl Written {
+    pub fn add(&mut self, other: Written) {
+        self.accepted += other.accepted;
+        self.stored += other.stored;
+        self.duplicates += other.duplicates;
+        self.discarded += other.discarded;
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Maintained {
     pub buckets_computed: usize,
+    pub rollups_pending: bool,
     pub samples_deleted: usize,
     pub gaps_deleted: usize,
     pub buckets_deleted: usize,

@@ -12,6 +12,22 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+  aarch64:
+    # Native 64-bit Arm, the architecture of a Raspberry Pi 4: proves the bundled
+    # SQLite and the rest of the workspace build and pass there (ADR 0018).
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install rustup if the image lacks it
+        shell: bash
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl -sSf --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+      - run: rustup show
+      - run: uname -m
+      - run: cargo test --locked --workspace
   diagslave:
     # The Modbus driver against an independent implementation: FieldTalk diagslave
     # (modbusdriver.com, free licence). The archive's checksum is pinned so a changed

@@ -277,7 +277,7 @@ iron explain reactor_01.temperature
 # feeds       reactor_01.delta_t (derived, evaluated on edge_01)
 # shown on    dashboards/reactor_01.yaml (gauge, trend) · mimics/reactor.svg
 # consumed by plugin vibration-ml
-# historian   raw 30d → 1m aggregates 2y
+# historian   raw 30d → 1m aggregates 730d
 iron explain --effective            # the whole config after device-type expansion
 iron explain --area reactor_01      # a compact pack for one area: what an agent or a reviewer needs
 iron explain --manifest > plant.json

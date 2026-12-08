@@ -105,9 +105,20 @@ stored durably:
   than the raw retention horizon). A message is never left unacknowledged
   for its content, because the edge would send it again forever.
 - Writes are batched: the consumer takes what the transport has waiting, up
-  to a bound, and stores it in one transaction. When a write fails, the
-  consumer stops and reports the error; the unacknowledged messages stay in
-  the edge's buffer.
+  to a bound, and stores it in one transaction. A write that finds the
+  database busy (another connection is writing, for example maintenance) is
+  retried a bounded number of times with growing pauses; it is not an
+  error. Any other failure, or a database that stays busy, stops the
+  consumer and reports the error. The server then ends the edge sessions
+  whose deliveries were left unacknowledged, so the edges send them again
+  in a later session ([transport.md](transport.md), `REQ-TRN-008`); until
+  then they stay in the edge's buffer.
+- What the consumer accepted, stored, recognised as duplicate, and
+  discarded is counted and returned to its caller, so a discard is never
+  silent.
+- Every write transaction takes the write lock when it begins (SQLite
+  `BEGIN IMMEDIATE`), so a concurrent writer makes it wait rather than fail
+  after it has read; a query reads from one snapshot.
 - The historian MUST refuse to open a database whose schema version is newer
   than the one it knows, with an error naming both versions; it never writes
   to a schema it does not understand. `REQ-HIS-008 integration`
@@ -117,9 +128,11 @@ stored durably:
 Deadband filtering means the historian stores *changes*, not a sample per scan.
 This has consequences every consumer must respect:
 
-- **Reading a value at time T** = last observation carried forward (LOCF): the
-  most recent sample at or before T. "No row at 14:23" does not mean "no data"
-  — it means "unchanged since the previous row".
+- **Reading a value at time T** = last observation carried forward (LOCF),
+  for a bounded time: the most recent sample at or before T, as long as it
+  is still in force (below). "No row at 14:23" does not mean "no data" — it
+  means "unchanged since the previous row", but only until the edge was due
+  to republish it.
 - **Trend rendering** MUST draw stepped/LOCF interpolation between sparse
   points, not linear interpolation through gaps. `REQ-HIS-002 integration`
 - **A real gap** (edge offline and buffer overflowed, or quality BAD) is
@@ -130,7 +143,10 @@ This has consequences every consumer must respect:
   row-weighted: a value that held for 50 minutes counts 50× more than one that
   held for one minute. `REQ-HIS-004 integration`
 
-The heartbeat publish (max interval, default 60s) bounds how stale LOCF can be.
+The heartbeat publish (max interval, default 60s, `REQ-EDG-004`) is what
+makes the bound possible: a stable value is republished at least once per
+heartbeat interval, so a tag that stops arriving has stopped, not stayed
+the same ([edge-agent.md](edge-agent.md)).
 
 ### The value in force
 
@@ -140,10 +156,23 @@ marker's interval `[from, to]` is inclusive and applies to every tag in the
 areas it names.
 
 - The value in force at time T MUST be the latest stored sample at or before
-  T — its value and quality — unless a gap of the tag's area could hide a
-  sample between the two: a gap with `from ≤ T` and `to >` the sample's
-  time. Then nothing is in force at T: the value is **unknown**, and it stays
-  unknown until the next sample. A value never carries across a gap. `REQ-HIS-009 integration`
+  T — its value and quality — unless that sample has lapsed or a gap hides
+  it. It has **lapsed** when T is at or after its time plus the tag's
+  in-force period: twice the larger of the edge's heartbeat interval and
+  the tag's `scan_rate` (a heartbeat is published by the first scan result
+  after the interval, so a stable value is republished within the sum of
+  the two). A gap of the tag's area hides it when the gap could hide a
+  sample between the two: `from ≤ T` and `to >` the sample's time. Then
+  nothing is in force at T: the value is **unknown**, and it stays unknown
+  until the next sample. A value never carries across a gap or past its
+  in-force period. `REQ-HIS-009 integration`
+- This is the case of an edge that stops without a persistent buffer
+  (`REQ-EDG-021` not met) or loses power with nothing to replay: no gap
+  marker ever arrives, and the in-force period is what keeps its last value
+  from being drawn as if it still held.
+- The heartbeat interval is a setting of the edge agent with a default of
+  60s; the server reads the in-force period for each tag from the project
+  (`scan_rate`) and that default.
 - A sample inside a gap is a real observation and is returned, but it is in
   force at its own instant only.
 
@@ -158,12 +187,15 @@ A raw query names a tag and a half-open range `[from, to)`. Its items are:
   bounds;
 - when no sample is stored at exactly `from`, one leading value item at
   `from` marked **carried**, holding the value in force at `from` — absent
-  when that value is unknown or the tag has no earlier sample.
+  when that value is unknown or the tag has no earlier sample;
+- one **lapse** item at the time a value stopped being in force because its
+  in-force period ended, when that is inside the range and before both the
+  next sample and any gap that hides it.
 
 The raw query MUST return exactly these items, ordered by time — a gap item
 at its `from` — with a gap item before a value item at the same time. A
 consumer draws each value as a step that lasts until the next item, a gap
-item as a visible gap, and an unknown stretch as nothing; it never
+item as a visible gap, a lapse and an unknown stretch as nothing; it never
 interpolates. `REQ-HIS-010 integration`
 
 ## Rollups
@@ -201,9 +233,16 @@ stretch makes the bucket `BAD`, so a rollup never hides that the underlying
 hour contained BAD data.
 
 - A bucket exists once it has closed — its end is at or before the time
-  rollups were last maintained — for every bucket from the one holding the
-  tag's first sample onward. Each width is computed from the raw samples,
-  not from a finer rollup.
+  rollups were last maintained — and something happened in it: a value was
+  in force at some instant of it, or a sample is stored in it. A bucket in
+  which nothing was in force and nothing is stored is absent, and a
+  consumer draws it as unknown; no bucket exists before the tag's first
+  sample. Each width is computed from the raw samples, not from a finer
+  rollup.
+- Maintenance does bounded work per run and resumes where it stopped, and
+  it skips stretches with nothing in force, so a sample stamped decades in
+  the past (an edge with an unset clock) costs no more than the buckets it
+  fills.
 - Late data invalidates what it changes. A new sample or gap with a time
   inside an already-computed bucket makes that bucket and every later one
   stale, and a query MUST NOT return a stale bucket: it returns the bucket
@@ -262,9 +301,13 @@ been brought up to date, with the **raw horizon** `now − raw`:
   `now` minus their width's retention; alarm events older than
   `now − alarms`. A `forever` policy deletes nothing. `REQ-HIS-015 integration`
 - Keeping the sample in force at the horizon is what lets a query that
-  starts at the horizon still return the value in force there.
-- A sample older than the raw horizon of the last retention run MUST be
-  accepted and discarded rather than stored, and a bucket that starts
+  starts at the horizon still return the value in force there; a sample
+  that has lapsed by the horizon is not in force and is deleted too.
+- Deletions run in batches, each its own transaction, so retention never
+  holds the write lock long enough to stall ingest.
+- A sample older than the raw horizon of the last retention run, a gap
+  marker that ended before it, and an alarm event older than the last
+  alarm horizon MUST be accepted and discarded rather than stored, and a bucket that starts
   before that horizon is final — never recomputed and never reported stale:
   its raw data is gone, and recomputing it would replace a correct rollup with a wrong one. `REQ-HIS-016 integration`
 - `audit` is accepted and validated; nothing is deleted under it until

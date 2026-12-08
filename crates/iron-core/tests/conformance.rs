@@ -129,4 +129,20 @@ fn req_his_013_014_historian_retention_is_loaded_with_defaults_and_checked() {
     let warnings: Vec<_> =
         with.report.diagnostics.iter().map(|d| (d.code, d.severity, d.location.path.as_str(), d.location.line)).collect();
     assert_eq!(warnings, vec![("IRON-W002", Severity::Warning, "retention.aggregates_5m", 3)]);
+
+    let paths = |text: &str| {
+        let mut files = files.clone();
+        files.insert("config/historian.yaml".into(), text.into());
+        let checked = iron_core::check(&files);
+        let found: Vec<(String, Severity)> = checked.report.diagnostics.iter().map(|d| (d.location.path.clone(), d.severity)).collect();
+        (found, checked.project.historian)
+    };
+    let (found, retention) = paths("retention:\n");
+    assert!(found.is_empty(), "{found:?}");
+    assert_eq!(retention, Retention::default());
+    let (found, _) =
+        paths("retention:\n  aggregates_1m: 3000d\n  aggregates_5m: forever\n  aggregates_1h: forever\n  aggregates_1d: 2000d\n");
+    assert_eq!(found, vec![("retention.aggregates_1d".to_string(), Severity::Warning)]);
+    let (found, _) = paths("retention:\n  aggregates_1m: 1000d\n  aggregates_5m: 5y\n");
+    assert_eq!(found, vec![("retention.aggregates_5m".to_string(), Severity::Error)]);
 }
