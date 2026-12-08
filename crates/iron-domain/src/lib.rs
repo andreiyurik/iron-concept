@@ -5,6 +5,7 @@ pub mod publish;
 pub mod scaling;
 pub mod sim;
 pub mod source;
+pub mod transport;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Quality {

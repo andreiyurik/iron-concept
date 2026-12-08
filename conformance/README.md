@@ -4,7 +4,7 @@ The executable form of the specs: inputs and the exact outputs an
 implementation must produce. Language-neutral YAML, so the same vectors test
 the Rust core, a future second implementation, or a plugin author's
 assumptions. **Status:** `validate`, `edits`, `io-list`, `explain`, `mcp`, `expressions`, `decode`, `sim`, `publish`,
-and `alarms` are run by the test suites of `iron-domain` and `iron-core`;
+`alarms`, and `transport` are run by the test suites of `iron-domain` and `iron-core`;
 `commands` has no implementation behind it yet.
 
 | File | What it pins down | Spec |
@@ -20,6 +20,7 @@ and `alarms` are run by the test suites of `iron-domain` and `iron-core`;
 | `publish.yaml` | Sample sequence → publish or not | [edge-agent](../docs/specs/edge-agent.md) |
 | `alarms.yaml` | Sample sequence → alarm active or not: limits, hysteresis, delays, quality | [alarm-engine](../docs/specs/alarm-engine.md) |
 | `commands.yaml` | Command + edge state → accepted or rejected | [command-path](../docs/specs/command-path.md) |
+| `transport.yaml` | Message pairs → same identity or not; hello version → session version or refusal; tag → owned or not; heartbeat timestamps → clock offset | [transport](../docs/specs/transport.md) |
 
 Rules:
 
