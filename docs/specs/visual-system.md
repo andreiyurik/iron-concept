@@ -55,6 +55,17 @@ to the screen itself:
   without an explicit dashboard file — WRITE surfaces are always deliberate
   ([read-write-separation.md](read-write-separation.md)).
 
+> **Status:** a first auto-dashboard exists, served by `iron server`
+> ([cli.md](cli.md#iron-server)) and built only on [api.md](api.md): one
+> section per area, a card per tag with its value, unit, quality badge
+> (`GOOD`, `UNCERTAIN`, `BAD`, or unknown when the value lapsed or never
+> arrived), a clock-suspect marker, and a sparkline of the last ten minutes
+> drawn as steps from the historian's raw items; and the alarm list with
+> acknowledge. Gauges, status widgets, uPlot trends, and dashboard files
+> are not built. The sparkline is hand-drawn SVG, not uPlot: a sparkline
+> has no axes or zoom, and uPlot arrives with the trend widget. The UI's
+> source, build, and embedding: [ADR 0022](../decisions/0022-ui-build-and-embedding.md).
+
 ### Custom dashboards
 
 ```yaml

@@ -8,7 +8,7 @@ import sys
 WRITE_PATH = {"iron-drivers", "iron-edge"}
 WRITE_PATH_PREFIX = "iron-command"
 SHARED = {"iron-domain", "iron-core", "iron-transport"}
-WIRING = {"iron-cli"}
+WIRING = {"iron-cli", "iron-runtime"}
 TEST_SUPPORT = {"iron-testkit"}
 WRITE_HANDLES = re.compile(r"\b(CommandSender|EdgeCommands)\b")
 

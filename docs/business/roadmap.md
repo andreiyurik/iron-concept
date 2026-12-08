@@ -87,11 +87,14 @@ The vertical slice, deliberately narrow:
 - Modbus TCP only (diagslave/real PLC), deadband + quality on the edge,
   with the addressing, block reads, and per-connection supervision of
   [protocol-drivers.md](../specs/protocol-drivers.md)
-  — progress: the driver and the `iron-edge` READ path exist as libraries
-  tested against an in-process device; not yet wired into the `iron`
-  binary, and nothing has run on a real PLC; the buffer persists to SQLite
-  across restarts and power cuts within a stated window
-  ([edge-agent.md](../specs/edge-agent.md#persistence)), tested in-process
+  — progress: the driver and the `iron-edge` READ path are wired into the
+  `iron` binary by `iron server --role all`, with history, the alarm
+  journal, the API, and a minimal auto-dashboard; tested against an
+  in-process device and the simulator, with a browser end-to-end test in
+  CI; the buffer persists to SQLite across restarts and power cuts within
+  a stated window ([edge-agent.md](../specs/edge-agent.md#persistence)).
+  No hot reload (`iron dev`), no authentication (loopback only), and
+  nothing has run on a real PLC
 - The expression evaluator in `iron-domain` and derived tags
   ([expressions.md](../specs/expressions.md)) — small, and the first thing a
   real site asks for after its first dashboard

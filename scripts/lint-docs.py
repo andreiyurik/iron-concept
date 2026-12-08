@@ -7,8 +7,14 @@ import sys
 import tokenize
 
 errors: list[str] = []
+VENDORED = {"node_modules", "target"}
 
-for f in glob.glob("**/*.md", recursive=True):
+
+def files(pattern: str) -> list[str]:
+    return [f for f in glob.glob(pattern, recursive=True) if not VENDORED & set(f.split(os.sep))]
+
+
+for f in files("**/*.md"):
     d = os.path.dirname(f)
     text = open(f, encoding="utf-8").read()
     stripped = re.sub(r"```.*?```", "", text, flags=re.S)
@@ -20,7 +26,7 @@ for f in glob.glob("**/*.md", recursive=True):
             errors.append(f"{f}: broken link → {link}")
 
 for pattern in ("**/*.md", "**/*.svg", "**/*.html"):
-    for f in glob.glob(pattern, recursive=True):
+    for f in files(pattern):
         for i, line in enumerate(open(f, encoding="utf-8", errors="ignore"), 1):
             if re.search(r"[Ѐ-ӿ]", line):
                 errors.append(f"{f}:{i}: Cyrillic text (docs are English-only)")
@@ -38,7 +44,7 @@ FORBIDDEN = re.compile(
     r"best[- ]in[- ]class|next[- ]generation|cutting[- ]edge)\b",
     re.I,
 )
-for f in glob.glob("**/*.md", recursive=True):
+for f in files("**/*.md"):
     for i, line in enumerate(open(f, encoding="utf-8"), 1):
         if FORBIDDEN.search(line):
             errors.append(f"{f}:{i}: marketing superlative — say what it does instead")

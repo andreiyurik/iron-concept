@@ -9,7 +9,7 @@ use iron_domain::alarm_state::Lifecycle;
 use iron_domain::transport::AlarmTransition::{Active, Rtn};
 use iron_domain::transport::DataMessage;
 use iron_domain::Value;
-use iron_server::{run, IntakeError, Interest, Update};
+use iron_server::{run, run_until, IntakeError, Interest, Update};
 
 fn tags(names: &[&str]) -> Interest {
     Interest { tags: names.iter().map(|n| (*n).to_string()).collect::<BTreeSet<_>>(), alarms: false }
@@ -146,6 +146,26 @@ async fn req_eng_008_010_the_intake_loop_acknowledges_batches_and_ends_on_a_fail
     let ended = tokio::time::timeout(Duration::from_secs(5), run(&mut data, server.clone(), 2)).await.unwrap();
     assert!(matches!(ended, Err(IntakeError::Store(_))));
     assert!(session.data.try_ack().is_none());
+}
+
+#[tokio::test]
+async fn req_dep_005_stopping_the_intake_first_stores_and_acknowledges_what_the_transport_holds() {
+    let h = Harness::in_memory();
+    let hello =
+        iron_transport::Hello { edge: "edge_1".into(), protocol_version: iron_transport::PROTOCOL_VERSION, config_hash: "hash".into() };
+    let mut session = h.bus.edges.connect(hello).unwrap();
+    for i in 0..7 {
+        session.data.try_send(iron_transport::Lane::Live, sample("zone_1.temp", 30.0 + f64::from(i), T0 + i64::from(i))).unwrap();
+    }
+    let store = h.store.clone();
+    let mut data = h.bus.data;
+    let server = Arc::new(h.server);
+    let stopped = tokio::time::timeout(Duration::from_secs(5), run_until(&mut data, server.clone(), 3, std::future::ready(()))).await;
+    assert_eq!(stopped.expect("a stopped intake returns"), Ok(()));
+    let stored = store.written.lock().unwrap().iter().filter(|m| matches!(m, DataMessage::Sample(s) if s.tag == "zone_1.temp")).count();
+    assert_eq!(stored, 7, "every message already in the transport was stored");
+    assert_eq!(std::iter::from_fn(|| session.data.try_ack()).count(), 7, "and acknowledged");
+    assert_eq!(server.current("zone_1.temp").and_then(|s| s.value), Some(Value::Number(36.0)));
 }
 
 #[test]

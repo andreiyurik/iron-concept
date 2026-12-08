@@ -10,9 +10,11 @@ The server's READ core: what the server knows about every tag right now,
 the derived tags only the server can compute, the one consumer of the
 transport's data, and how changes reach whoever watches them — the UI
 fan-out, the [alarm journal](alarm-engine.md#the-alarm-journal), and
-notification. It is built as the `iron-server` library; the `iron server`
-role that wires it to the transport, the historian, and HTTP is a later
-step ([ADR 0019](../decisions/0019-alarm-journal-store.md)).
+notification. It is built as the `iron-server` library
+([ADR 0019](../decisions/0019-alarm-journal-store.md)); the `iron server`
+role wires it to the edge, the transport, the historian, and HTTP
+([deployment.md](deployment.md#the-single-process-role),
+[ADR 0021](../decisions/0021-http-stack-and-runtime-wiring.md)).
 
 The tag engine is a READ-path component. It is given the transport's
 `DataReceiver` and nothing that can send a command
@@ -146,4 +148,4 @@ A subscription names the tags it wants and whether it wants alarm changes.
   change.
 
 The real-time WebSocket built on this is read-only (`REQ-RWS-007`); its
-protocol is a later specification.
+protocol is in [api.md](api.md#the-websocket).

@@ -65,6 +65,38 @@ Normative rules:
   first dashboard" principle — at 40 sensors, operational simplicity
   outranks engine uniformity.
 
+### The single-process role
+
+What `iron server --role all` ([cli.md](cli.md#iron-server)) runs, and the
+defaults that let it run with no configuration beyond `config/tags/`:
+
+- The process MUST run one edge with the edge id `local`, owning every
+  area of the project, joined to the server by the in-process transport
+  binding ([transport.md](transport.md)). Its system tags are therefore
+  `_iron.local.…`. `REQ-DEP-003 integration`
+- The **data directory** is `--data-dir`, else `IRON_DATA_DIR`, else
+  `/var/iron`. The process MUST keep its durable state there and nowhere
+  else — the historian in `historian.db`
+  ([ADR 0018](../decisions/0018-sqlite-historian.md)), the alarm journal
+  in `alarms.db` ([ADR 0019](../decisions/0019-alarm-journal-store.md)),
+  and the edge buffer in `buffer.db` unless `IRON_BUFFER_PATH` names
+  another file ([edge-agent.md](edge-agent.md#persistence)) —
+  creating the directory when it is missing, and MUST refuse to start,
+  with a message naming the directory, when it cannot. `REQ-DEP-004 integration`
+- The site id is the name of the project directory.
+- The server's clock work runs on a schedule: the alarm journal and the
+  lapse of current values (`REQ-ALM-017`, `REQ-ENG-013`) are brought up to
+  date every second, and historian maintenance — rollups, then retention
+  (`REQ-HIS-015`) — runs every minute, each run bounded.
+- The HTTP listener defaults to `127.0.0.1:4000` and is loopback-only
+  until authentication exists ([security.md](security.md#until-authentication-exists)).
+- On SIGINT or SIGTERM the process MUST shut down in this order: stop
+  accepting HTTP requests and close every WebSocket; stop acquisition and
+  commit the edge buffer; store, commit, and acknowledge every message the
+  edge had already handed to the transport; close the databases; exit
+  with status 0. A message the edge had acquired but not yet handed over
+  stays in its buffer and is replayed by the next run (`REQ-EDG-021`). `REQ-DEP-005 integration`
+
 ## Development
 
 `iron dev` is the default mode plus the simulator plus hot reload
@@ -307,6 +339,7 @@ in-process transport and SQLite.
 | `NATS_URL` | plant mode | NATS server; unset = in-process transport |
 | `IRON_CONFIG` | — | Path to the `config/` directory (default `./config`) |
 | `IRON_DATA_DIR` | — | SQLite database, journal, buffer (default `/var/iron`) |
+| `IRON_BUFFER_PATH` | — | Role `all`: the edge buffer (default `buffer.db` in the data directory) |
 | `IRON_BUFFER_SYNC` | — | Edge buffer sync interval (default `1s`) — see [Storage wear](#storage-wear) |
 | `IRON_TELEGRAM_TOKEN` | — | Alarm notification bot |
 | `IRON_ADMIN_EMAIL` | — | Initial admin account on first boot |

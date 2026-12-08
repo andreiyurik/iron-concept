@@ -6,6 +6,7 @@ import sys
 
 SPECS = {
     "agent-interface": ("AGT", "integration"),
+    "api": ("API", "integration"),
     "alarm-engine": ("ALM", "unit"),
     "architecture": ("ARC", "review"),
     "cli": ("CLI", "integration"),

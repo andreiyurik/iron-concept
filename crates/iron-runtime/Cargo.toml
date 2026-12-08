@@ -1,0 +1,27 @@
+[package]
+name = "iron-runtime"
+description = "The `iron server` role: wires the edge, the transport, the server's READ core, the historian, the schedules, and HTTP into one process."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-core = { path = "../iron-core" }
+iron-domain = { path = "../iron-domain" }
+iron-drivers = { path = "../iron-drivers" }
+iron-edge = { path = "../iron-edge" }
+iron-historian = { path = "../iron-historian" }
+iron-server = { path = "../iron-server" }
+iron-transport = { path = "../iron-transport" }
+tokio = { version = "1.54.1", default-features = false, features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+
+[dev-dependencies]
+futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
+tokio = { version = "1.54.1", default-features = false, features = ["io-util", "macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-tungstenite = { version = "0.29.0", default-features = false, features = ["handshake"] }

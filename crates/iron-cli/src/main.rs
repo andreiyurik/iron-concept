@@ -10,6 +10,8 @@ const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse]
       scaffold a project in a new directory NAME
   iron test --sim [DIR] [--json]
       run every simulation scenario
+  iron server [--role all] [--project DIR] [--listen 127.0.0.1:4000] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...]
+      run the site in one process: edge, server, history, alarms, dashboard; stop with Ctrl-C
   iron agent mcp [DIR]
       serve validate, explain, and generate as MCP tools over stdio
   iron agent skill
@@ -42,6 +44,10 @@ fn main() -> ExitCode {
         Some("new") => run(new, &[], &["--template"]),
         Some("agent") => run(agent, &[], &[]),
         Some("test") => run(test, &["--json", "--sim"], &[]),
+        Some("server") => match Args::parse(&args[1..], &["--sim"], &["--role", "--project", "--listen", "--data-dir", "--set"]) {
+            Ok(a) => server(&a),
+            Err(message) => exit(Err(message)),
+        },
         Some("version" | "--version" | "-V") => {
             println!("iron {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
@@ -216,6 +222,61 @@ fn test(args: &Args) -> Result<bool, String> {
         (n, f) => println!("{} passed, {f} failed", n - f),
     }
     Ok(failed == 0)
+}
+
+fn server(args: &Args) -> ExitCode {
+    let failed = |message: String, code: u8| {
+        eprintln!("iron: {message}");
+        ExitCode::from(code)
+    };
+    match args.option("--role").as_deref() {
+        None | Some("all") => {}
+        Some(role @ ("edge" | "server")) => {
+            return failed(format!("--role {role} needs the NATS transport binding, which does not exist yet; use --role all"), 2)
+        }
+        Some(other) => return failed(format!("unknown role '{other}'; roles: all, edge, server"), 2),
+    }
+    if !args.positional.is_empty() {
+        return failed(
+            "usage: iron server [--role all] [--project DIR] [--listen ADDR:PORT] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...]".into(),
+            2,
+        );
+    }
+    let mut options = iron_runtime::Options::new(Path::new(&args.option("--project").unwrap_or_else(|| ".".into())));
+    if let Some(listen) = args.option("--listen") {
+        match listen.parse() {
+            Ok(address) => options.listen = address,
+            Err(_) => return failed(format!("--listen {listen}: write an IP address and a port, such as 127.0.0.1:4000"), 2),
+        }
+    }
+    options.data_dir = args.option("--data-dir").map(PathBuf::from);
+    options.sim = args.has("--sim");
+    options.sets = args.options.iter().filter(|(name, _)| name == "--set").map(|(_, value)| value.clone()).collect();
+    let ready = |site: &iron_runtime::Site| {
+        println!("✅ {} serving http://{} — data in {}", site.site, site.address, site.data_dir.display());
+        if !iron_runtime::has_ui() {
+            println!("⚠️  built without the dashboard (ui/dist was missing at compile time); the API is served");
+        }
+        match &site.buffer {
+            iron_runtime::BufferStore::Opened => {}
+            iron_runtime::BufferStore::Memory => println!("⚠️  the edge buffer is in memory only"),
+            iron_runtime::BufferStore::Quarantined(path) => {
+                println!("⚠️  the edge buffer store was unreadable and moved to {}; a new one was started", path.display());
+            }
+            iron_runtime::BufferStore::Unavailable(why) => println!("⚠️  the edge buffer is in memory only: {why}"),
+        }
+        println!("stop with Ctrl-C");
+    };
+    match iron_runtime::run(options, ready) {
+        Ok(()) => {
+            println!("stopped cleanly");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            let code = e.exit_code();
+            failed(e.to_string(), code)
+        }
+    }
 }
 
 fn confirm(headers: &[String]) -> Result<io_list::Mapping, String> {
