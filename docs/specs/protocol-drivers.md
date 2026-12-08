@@ -11,9 +11,9 @@ addressing, how polls are grouped, and what happens when a device misbehaves.
 
 > **v1 scope.** Modbus TCP only ([roadmap](../business/roadmap.md)). The
 > driver contract, polling, and supervision rules below apply to every
-> driver; addressing is specified for Modbus alone. Addressing sections for
-> Modbus RTU, OPC-UA, and S7 are added when each driver is implemented, not
-> ahead of it.
+> driver; addressing is specified for Modbus and the built-in simulator.
+> Addressing sections for Modbus RTU, OPC-UA, and S7 are added when each
+> driver is implemented, not ahead of it.
 
 ## The driver contract
 
@@ -111,6 +111,58 @@ Normative rules:
   is what catches it. `REQ-DRV-010 integration`
 - A multi-register value MUST be read in a single request. It is never
   assembled from two requests. `REQ-DRV-002 integration`
+
+## Simulator addressing
+
+The simulator is a polled driver whose points are signal generators instead
+of device addresses. It is the only source in `iron dev`
+([cli.md](cli.md#iron-dev)) and never opens a connection, so a `sim://`
+source names no host and needs no entry in `connections.yaml`.
+
+```
+sim://<generator>
+```
+
+The same `<generator>` text, without `sim://`, is what
+`iron dev --set <tag>=<generator>` accepts. This section is the one place
+the generator grammar is defined.
+
+| Generator | Value | Meaning, with `t` the time since the simulator started |
+|---|---|---|
+| `sine:<min>:<max>:<period>` | number | `(min + max)/2 + (max − min)/2 · sin(2π · t / period)`: starts at the midpoint, rising |
+| `walk:<start>:<step>[:<min>:<max>]` | number | A random walk: `start` at the first sample, then each sample adds `step · (2u − 1)` with `u` uniform in `[0, 1)`, clamped to `[min, max]` when given |
+| `step:<before>:<after>:<at>` | number or bool | `before` while `t < at`, `after` from `at` on |
+| `cycle:<dwell>:<v1>:<v2>[:<v>…]` | number or bool | `v1`, `v2`, … in turn, each held for `dwell`, repeating |
+
+- A number is written `[-]digits[.digits]` (`20`, `-4.5`); a bool is `true`
+  or `false`. A duration (`period`, `at`, `dwell`) is a number with a unit,
+  `ms`, `s`, `m`, or `h`, as everywhere else in configuration (`500ms`,
+  `60s`, `1.5m`), counted in whole milliseconds.
+- `iron validate` MUST reject a `sim://` source that does not match the
+  grammar above or breaks one of its constraints: `min < max` for `sine` and
+  for a bounded `walk`, `step > 0`, a bounded walk's `start` within
+  `[min, max]`, `period` and `dwell` of at least `1ms`, at least two values
+  in a `cycle`, and the values of one `step` or `cycle` all numbers or all
+  bools. The diagnostic names the generator's grammar. `REQ-DRV-013 unit`
+- `iron validate` MUST reject a generator whose value kind does not match
+  the tag `type`: `sine` and `walk` on a `bool` tag, a bool `step` or `cycle`
+  on a numeric tag, a numeric one on a `bool` tag. `REQ-DRV-014 unit`
+- A generator's value MUST be a pure function of the generator text, `t`,
+  the tag's `scan_rate`, and the tag path, so the same project produces the
+  same values on every run and in every implementation. Time advances in
+  samples: the value at `t` is the value of sample `k = floor(t / scan_rate)`,
+  taken at `k · scan_rate`. A `walk` draws its `u` values from SplitMix64
+  seeded with the 64-bit FNV-1a hash of the tag path's UTF-8 bytes; `u` is
+  the generator's output shifted right by 11 bits, divided by 2⁵³. Sample
+  values are pinned in [`conformance/sim.yaml`](../../conformance/sim.yaml). `REQ-DRV-015 unit`
+- The simulator MUST hand the agent each value as a driver hands a raw
+  value, with quality `GOOD`. For an integer `type` the value is first
+  rounded to the nearest integer, halves away from zero, and saturated to
+  the type's range; for `float32` it is rounded to the nearest `float32` —
+  what a register of that type would hold. Scaling, range quality, deadband,
+  and alarms then apply unchanged ([tag-model.md](tag-model.md#scaling),
+  [edge-agent.md](edge-agent.md)); with no `scaling` the generator's value
+  is the engineering value. `REQ-DRV-016 integration`
 
 ## Polling
 

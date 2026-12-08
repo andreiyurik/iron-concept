@@ -67,6 +67,8 @@ rules! {
     RESERVED_NAME    = "IRON-E015", Some("REQ-TAG-007"), "specs/tag-model.md";
     TARGET_IN_TAG    = "IRON-E016", Some("REQ-RWS-002"), "specs/read-write-separation.md";
     MISSING_RANGE    = "IRON-E017", None, "specs/tag-model.md";
+    SIM_SOURCE       = "IRON-E018", Some("REQ-DRV-013"), "specs/protocol-drivers.md";
+    SIM_TYPE         = "IRON-E019", Some("REQ-DRV-014"), "specs/protocol-drivers.md";
     EXPR_SYNTAX      = "IRON-E020", None, "specs/expressions.md";
     EXPR_TYPE        = "IRON-E021", Some("REQ-EXP-002"), "specs/expressions.md";
     EXPR_IF          = "IRON-E022", Some("REQ-EXP-001"), "specs/expressions.md";

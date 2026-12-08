@@ -2,7 +2,8 @@ use iron_domain::decode::{decode, ByteOrder};
 use iron_domain::expr::{expand, parse, Param, Type};
 use iron_domain::publish::{PublishFilter, Published};
 use iron_domain::scaling::{convert, Scaling};
-use iron_domain::source::parse_modbus;
+use iron_domain::sim::{parse_sim, seed as sim_seed, Generator};
+use iron_domain::source::{parse_modbus, SourceError};
 use iron_domain::{Quality, Sample, TagType, Value};
 use serde_json::Value as J;
 
@@ -287,5 +288,63 @@ fn req_alm_005_to_008_alarm_detection() {
                 assert_eq!(got, want.iter().map(&ms).collect::<Vec<_>>(), "{name}: step {step}");
             }
         }
+    }
+}
+
+fn ms(j: &J) -> u64 {
+    u64::try_from(iron_domain::duration_ms(j.as_str().unwrap()).unwrap()).unwrap()
+}
+
+fn same(case: &J, got: Value, want: &J, label: &str) {
+    match (want, got) {
+        (J::Bool(w), Value::Bool(g)) => assert_eq!(g, *w, "{label}"),
+        (w, Value::Number(g)) if w.is_number() => close(case, g, w.as_f64().unwrap(), label),
+        (w, g) => panic!("{label}: want {w}, got {g:?}"),
+    }
+}
+
+#[test]
+fn req_drv_013_sim_source_grammar() {
+    let doc = load("sim.yaml");
+    let cases = doc["parse"].as_array().unwrap();
+    assert!(cases.len() >= 30);
+    for case in cases {
+        let source = case["source"].as_str().unwrap();
+        match (parse_sim(source), case["kind"].as_str()) {
+            (Ok(g), Some(kind)) => {
+                let want = if kind == "bool" { Type::Bool } else { Type::Number };
+                assert_eq!(g.kind(), want, "{source}");
+            }
+            (Err(SourceError::Syntax(_)), None) => assert_eq!(case["valid"], J::Bool(false), "{source}"),
+            (got, _) => panic!("{source}: got {got:?}"),
+        }
+    }
+}
+
+#[test]
+fn req_drv_015_sim_values_are_deterministic() {
+    let doc = load("sim.yaml");
+    let cases = doc["samples"].as_array().unwrap();
+    assert!(cases.len() >= 10);
+    for case in cases {
+        let name = label(case);
+        let generator = Generator::parse(case["generator"].as_str().unwrap()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let seed = sim_seed(case["tag"].as_str().unwrap());
+        let scan = ms(&case["scan_rate"]);
+        for point in case["expect"].as_array().unwrap() {
+            let t = ms(&point["t"]);
+            same(case, generator.value_at(t, scan, seed), &point["value"], &format!("{name} at {t}ms"));
+        }
+    }
+}
+
+#[test]
+fn req_drv_016_sim_value_is_held_as_the_tag_type() {
+    let doc = load("sim.yaml");
+    let cases = doc["hold"].as_array().unwrap();
+    assert!(cases.len() >= 10);
+    for case in cases {
+        let ty = TagType::parse(case["type"].as_str().unwrap()).unwrap();
+        same(case, ty.hold(value(&case["value"])), &case["expect"], &case.to_string());
     }
 }

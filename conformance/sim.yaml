@@ -1,0 +1,169 @@
+# Simulator generators: sim:// source text → accepted (with the kind of
+# value it produces) or rejected; generator + tag + time → value.
+# Grammar: docs/specs/protocol-drivers.md#simulator-addressing.
+
+# A source either parses, producing `number` or `bool` values, or is
+# rejected (`valid: false`); the rejection message is free.
+parse:
+  - { requirement: REQ-DRV-013, source: "sim://sine:20:180:60s", kind: number }
+  - { requirement: REQ-DRV-013, source: "sim://sine:-10.5:0:1.5m", kind: number }
+  - { requirement: REQ-DRV-013, source: "sim://walk:5:1", kind: number }
+  - { requirement: REQ-DRV-013, source: "sim://walk:5:0.5:0:10", kind: number }
+  - { requirement: REQ-DRV-013, source: "sim://step:20:80:30s", kind: number }
+  - { requirement: REQ-DRV-013, source: "sim://step:false:true:0s", kind: bool }
+  - { requirement: REQ-DRV-013, source: "sim://cycle:10s:false:true", kind: bool }
+  - { requirement: REQ-DRV-013, source: "sim://cycle:500ms:1:2:3", kind: number }
+  - { requirement: REQ-DRV-013, source: "sim://nonsense", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://SINE:0:1:1s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:20:180", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:0:1:1s:", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:180:20:60s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:20:20:60s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:20:180:60", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:20:180:0s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:20:180:0.5ms", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:a:180:60s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:1e3:2e3:60s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:+1:2:1s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:.5:1:1s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://walk:5", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://walk:5:0", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://walk:5:-1", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://walk:5:1:0", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://walk:20:1:0:10", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://walk:5:1:10:0", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://step:0:1", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://step:0:1:-5s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://step:false:1:5s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://cycle:10s:true", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://cycle:0s:true:false", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://cycle:10s:true:2", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://cycle:10s:on:off", valid: false }
+
+# Generator, tag path, scan_rate, and time since the simulator started →
+# value. The value is the one of sample floor(t / scan_rate).
+samples:
+  - name: sine starts at the midpoint, rising
+    requirement: REQ-DRV-015
+    generator: "sine:20:180:60s"
+    tag: a.t
+    scan_rate: 1s
+    expect:
+      - { t: 0s, value: 100 }
+      - { t: 15s, value: 180 }
+      - { t: 30s, value: 100 }
+      - { t: 45s, value: 20 }
+      - { t: 60s, value: 100 }
+      - { t: 15500ms, value: 180 }
+
+  - name: sine is sampled at the scan rate
+    requirement: REQ-DRV-015
+    generator: "sine:20:180:60s"
+    tag: a.t
+    scan_rate: 10s
+    expect:
+      - { t: 19s, value: 169.2820323 }
+
+  - name: walk is seeded by the tag path
+    requirement: REQ-DRV-015
+    generator: "walk:5:1"
+    tag: a.t
+    scan_rate: 1s
+    expect:
+      - { t: 0s, value: 5 }
+      - { t: 1s, value: 4.111698556491228 }
+      - { t: 2500ms, value: 3.2455570561238325 }
+      - { t: 10s, value: 2.630848416409181 }
+      - { t: 100s, value: -0.3421441835318233 }
+
+  - name: another tag walks differently
+    requirement: REQ-DRV-015
+    generator: "walk:5:1"
+    tag: a.u
+    scan_rate: 1s
+    expect:
+      - { t: 1s, value: 4.356765424588506 }
+      - { t: 3s, value: 5.833504295137419 }
+
+  - name: walk advances once per sample
+    requirement: REQ-DRV-015
+    generator: "walk:5:1"
+    tag: a.t
+    scan_rate: 500ms
+    expect:
+      - { t: 1s, value: 3.2455570561238325 }
+
+  - name: bounded walk is clamped
+    requirement: REQ-DRV-015
+    generator: "walk:0:10:0:10"
+    tag: a.t
+    scan_rate: 1s
+    expect:
+      - { t: 1s, value: 0 }
+      - { t: 3s, value: 7.280049032768936 }
+      - { t: 4s, value: 0 }
+      - { t: 6s, value: 9.765064364623546 }
+
+  - name: step changes at its time
+    requirement: REQ-DRV-015
+    generator: "step:20:80:30s"
+    tag: a.t
+    scan_rate: 1s
+    expect:
+      - { t: 0s, value: 20 }
+      - { t: 29999ms, value: 20 }
+      - { t: 30s, value: 80 }
+      - { t: 1h, value: 80 }
+
+  - name: step is seen at the first sample at or after its time
+    requirement: REQ-DRV-015
+    generator: "step:20:80:30s"
+    tag: a.t
+    scan_rate: 7s
+    expect:
+      - { t: 30s, value: 20 }
+      - { t: 35s, value: 80 }
+
+  - name: step at zero starts at its second value
+    requirement: REQ-DRV-015
+    generator: "step:false:true:0s"
+    tag: a.b
+    scan_rate: 1s
+    expect:
+      - { t: 0s, value: true }
+
+  - name: bool cycle toggles
+    requirement: REQ-DRV-015
+    generator: "cycle:10s:false:true"
+    tag: a.b
+    scan_rate: 1s
+    expect:
+      - { t: 0s, value: false }
+      - { t: 9s, value: false }
+      - { t: 10s, value: true }
+      - { t: 25s, value: false }
+
+  - name: numeric cycle repeats
+    requirement: REQ-DRV-015
+    generator: "cycle:5s:1:2:3"
+    tag: a.t
+    scan_rate: 1s
+    expect:
+      - { t: 14s, value: 3 }
+      - { t: 15s, value: 1 }
+
+# Generator value → what a register of the tag type holds, before scaling.
+hold:
+  - { requirement: REQ-DRV-016, type: int16, value: 2.5, expect: 3 }
+  - { requirement: REQ-DRV-016, type: int16, value: -2.5, expect: -3 }
+  - { requirement: REQ-DRV-016, type: int16, value: 2.4, expect: 2 }
+  - { requirement: REQ-DRV-016, type: int16, value: 40000, expect: 32767 }
+  - { requirement: REQ-DRV-016, type: int16, value: -40000, expect: -32768 }
+  - { requirement: REQ-DRV-016, type: uint16, value: -1, expect: 0 }
+  - { requirement: REQ-DRV-016, type: uint16, value: 70000, expect: 65535 }
+  - { requirement: REQ-DRV-016, type: int32, value: -100000.5, expect: -100001 }
+  - { requirement: REQ-DRV-016, type: uint32, value: 1.49, expect: 1 }
+  - { requirement: REQ-DRV-016, type: float32, value: 0.1, expect: 0.10000000149011612, tol: 0 }
+  - { requirement: REQ-DRV-016, type: float64, value: 0.1, expect: 0.1, tol: 0 }
+  - { requirement: REQ-DRV-016, type: bool, value: true, expect: true }

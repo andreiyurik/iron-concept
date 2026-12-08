@@ -202,7 +202,9 @@ and run inside these same scenarios.
 A scenario sets tags in **engineering units** and refers to an alarm as
 `<tag path>.<alarm name>`. Implemented so far: `set` on the timeline and
 alarm states (`active` / `normal`) in assertions; fault injection and
-historian assertions are specified below and not yet built.
+historian assertions are specified below and not yet built. `sim://`
+generators ([protocol-drivers.md](protocol-drivers.md#simulator-addressing))
+do not yet feed scenarios: a tag has a value only once the timeline sets it.
 
 ```bash
 iron test --sim                          # all scenarios

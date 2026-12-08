@@ -3,13 +3,13 @@ use iron_core::{check, sim, Files};
 const TAGS: &str = "\
 r:
   temp:
-    source: \"sim://x\"
+    source: \"sim://sine:20:180:60s\"
     type: float32
     unit: C
     range: [0, 300]
     alarms:
       high: { limit: 180, priority: 2, message: m, deadband: 1.0, on_delay: 3s }
-  ambient: { source: \"sim://y\", type: float32, unit: C, range: [-50, 60] }
+  ambient: { source: \"sim://walk:20:0.5:-50:60\", type: float32, unit: C, range: [-50, 60] }
   rise:
     derived: \"r.temp - r.ambient\"
     type: float32
@@ -17,7 +17,7 @@ r:
     range: [-100, 350]
     alarms:
       high: { limit: 150, priority: 3, message: m }
-  power: { source: \"sim://z\", type: bool, alarms: { trip: { state: false, priority: 1, message: m } } }
+  power: { source: \"sim://step:true:false:1h\", type: bool, alarms: { trip: { state: false, priority: 1, message: m } } }
 ";
 
 fn run(scenario: &str) -> sim::Outcome {

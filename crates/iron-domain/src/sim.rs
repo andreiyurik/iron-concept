@@ -1,0 +1,174 @@
+use crate::expr::Type;
+use crate::source::SourceError;
+use crate::{duration_ms, Value};
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Generator {
+    Sine { min: f64, max: f64, period_ms: i64 },
+    Walk { start: f64, step: f64, bounds: Option<(f64, f64)> },
+    Step { before: Value, after: Value, at_ms: i64 },
+    Cycle { dwell_ms: i64, values: Vec<Value> },
+}
+
+pub const GRAMMAR: &str =
+    "sim://sine:<min>:<max>:<period>, sim://walk:<start>:<step>[:<min>:<max>], sim://step:<before>:<after>:<at>, or sim://cycle:<dwell>:<v1>:<v2>[:<v>…]";
+
+pub fn parse_sim(uri: &str) -> Result<Generator, SourceError> {
+    Generator::parse(uri.strip_prefix("sim://").ok_or(SourceError::Scheme)?)
+}
+
+#[must_use]
+pub fn seed(tag_path: &str) -> u64 {
+    tag_path.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3))
+}
+
+fn syntax(message: impl Into<String>) -> SourceError {
+    SourceError::Syntax(message.into())
+}
+
+fn number(text: &str) -> Result<f64, SourceError> {
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    let unsigned = text.strip_prefix('-').unwrap_or(text);
+    let well_formed = match unsigned.split_once('.') {
+        Some((whole, fraction)) => digits(whole) && digits(fraction),
+        None => digits(unsigned),
+    };
+    well_formed.then(|| text.parse().ok()).flatten().ok_or_else(|| syntax(format!("'{text}' is not a number")))
+}
+
+fn duration(text: &str, minimum_ms: i64) -> Result<i64, SourceError> {
+    let ms = duration_ms(text).ok_or_else(|| syntax(format!("'{text}' is not a duration (write 500ms, 60s, 1m)")))?;
+    if ms < minimum_ms {
+        return Err(syntax(format!("'{text}' is shorter than {minimum_ms}ms")));
+    }
+    Ok(ms)
+}
+
+fn value(text: &str) -> Result<Value, SourceError> {
+    match text {
+        "true" => Ok(Value::Bool(true)),
+        "false" => Ok(Value::Bool(false)),
+        _ => number(text).map(Value::Number).map_err(|_| syntax(format!("'{text}' is not a number, true, or false"))),
+    }
+}
+
+fn kind(value: &Value) -> Type {
+    match value {
+        Value::Number(_) => Type::Number,
+        Value::Bool(_) => Type::Bool,
+    }
+}
+
+fn ordered(min: f64, max: f64) -> Result<(), SourceError> {
+    if min < max {
+        Ok(())
+    } else {
+        Err(syntax(format!("min ({min}) must be less than max ({max})")))
+    }
+}
+
+impl Generator {
+    pub fn parse(text: &str) -> Result<Generator, SourceError> {
+        let (name, rest) = text.split_once(':').unwrap_or((text, ""));
+        let args: Vec<&str> = if rest.is_empty() { Vec::new() } else { rest.split(':').collect() };
+        let generator = match (name, &args[..]) {
+            ("sine", [min, max, period]) => {
+                let (min, max) = (number(min)?, number(max)?);
+                ordered(min, max)?;
+                Generator::Sine { min, max, period_ms: duration(period, 1)? }
+            }
+            ("sine", _) => return Err(syntax("sine takes three parameters: sine:<min>:<max>:<period>")),
+            ("walk", [start, step, bounds @ ..]) if matches!(bounds.len(), 0 | 2) => {
+                let (start, step) = (number(start)?, number(step)?);
+                if step <= 0.0 {
+                    return Err(syntax(format!("walk step ({step}) must be greater than 0")));
+                }
+                let bounds = match bounds {
+                    [min, max] => {
+                        let (min, max) = (number(min)?, number(max)?);
+                        ordered(min, max)?;
+                        if !(min..=max).contains(&start) {
+                            return Err(syntax(format!("walk start ({start}) must lie within [{min}, {max}]")));
+                        }
+                        Some((min, max))
+                    }
+                    _ => None,
+                };
+                Generator::Walk { start, step, bounds }
+            }
+            ("walk", _) => return Err(syntax("walk takes two or four parameters: walk:<start>:<step>[:<min>:<max>]")),
+            ("step", [before, after, at]) => Generator::Step { before: value(before)?, after: value(after)?, at_ms: duration(at, 0)? },
+            ("step", _) => return Err(syntax("step takes three parameters: step:<before>:<after>:<at>")),
+            ("cycle", [dwell, values @ ..]) if values.len() >= 2 => {
+                let dwell_ms = duration(dwell, 1)?;
+                Generator::Cycle { dwell_ms, values: values.iter().map(|v| value(v)).collect::<Result<_, _>>()? }
+            }
+            ("cycle", _) => return Err(syntax("cycle takes a dwell and at least two values: cycle:<dwell>:<v1>:<v2>[:<v>…]")),
+            (other, _) => return Err(syntax(format!("unknown generator '{other}': expected sine, walk, step, or cycle"))),
+        };
+        let values: Vec<Value> = match &generator {
+            Generator::Step { before, after, .. } => vec![*before, *after],
+            Generator::Cycle { values, .. } => values.clone(),
+            Generator::Sine { .. } | Generator::Walk { .. } => Vec::new(),
+        };
+        if values.windows(2).any(|pair| kind(&pair[0]) != kind(&pair[1])) {
+            return Err(syntax(format!("{name} values must be all numbers or all true/false")));
+        }
+        Ok(generator)
+    }
+
+    #[must_use]
+    pub fn kind(&self) -> Type {
+        match self {
+            Generator::Sine { .. } | Generator::Walk { .. } => Type::Number,
+            Generator::Step { before, .. } => kind(before),
+            Generator::Cycle { values, .. } => values.first().map_or(Type::Number, kind),
+        }
+    }
+
+    #[must_use]
+    pub fn value_at(&self, t_ms: u64, scan_ms: u64, seed: u64) -> Value {
+        let scan_ms = scan_ms.max(1);
+        let sample = t_ms / scan_ms;
+        let sample_ms = sample.saturating_mul(scan_ms);
+        let at = |ms: i64| u64::try_from(ms).unwrap_or(0);
+        match self {
+            Generator::Sine { min, max, period_ms } => {
+                let period = at(*period_ms).max(1);
+                let phase = (sample_ms % period) as f64 / period as f64;
+                Value::Number((min + max) / 2.0 + (max - min) / 2.0 * (std::f64::consts::TAU * phase).sin())
+            }
+            Generator::Walk { start, step, bounds } => {
+                let mut state = seed;
+                let mut v = *start;
+                for _ in 0..sample {
+                    let u = (split_mix(&mut state) >> 11) as f64 / (1u64 << 53) as f64;
+                    v += step * (2.0 * u - 1.0);
+                    if let Some((min, max)) = bounds {
+                        v = v.clamp(*min, *max);
+                    }
+                }
+                Value::Number(v)
+            }
+            Generator::Step { before, after, at_ms } => {
+                if sample_ms < at(*at_ms) {
+                    *before
+                } else {
+                    *after
+                }
+            }
+            Generator::Cycle { dwell_ms, values } => {
+                let index = (sample_ms / at(*dwell_ms).max(1)) % values.len() as u64;
+                values[usize::try_from(index).unwrap_or(0)]
+            }
+        }
+    }
+}
+
+fn split_mix(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}

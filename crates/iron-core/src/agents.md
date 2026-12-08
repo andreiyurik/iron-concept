@@ -60,9 +60,11 @@ zone_1:
 - Alarm limits lie inside `range` and keep their order
   (`low_low` < `low` < `high` < `high_high`). Every alarm has a `priority`
   (1–4) and a `message`. Alarms never act — they only inform.
-- `sim://sine:min:max:period` is a simulated source for development; it
-  never reaches a PLC. The current validator checks only its scheme, not
-  the generator.
+- `sim://` is a simulated source for development; it never reaches a PLC.
+  Generators: `sine:<min>:<max>:<period>`, `walk:<start>:<step>[:<min>:<max>]`,
+  `step:<before>:<after>:<at>`, `cycle:<dwell>:<v1>:<v2>[:<v>…]`. Durations
+  are `500ms`, `60s`, `1m`; `step` and `cycle` values are all numbers or all
+  `true`/`false`, matching the tag `type`.
 
 ## Commands (`config/commands/*.yaml`)
 
