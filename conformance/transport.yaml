@@ -47,18 +47,18 @@ identity:
     same: false
   - name: the same lost interval, resent with its areas listed in another order
     requirement: REQ-TRN-003
-    a: { kind: gap, edge: edge-01, areas: [zone_1, zone_2], from: 1000, to: 9000 }
-    b: { kind: gap, edge: edge-01, areas: [zone_2, zone_1], from: 1000, to: 9000 }
+    a: { kind: gap, edge: edge_01, areas: [zone_1, zone_2], from: 1000, to: 9000 }
+    b: { kind: gap, edge: edge_01, areas: [zone_2, zone_1], from: 1000, to: 9000 }
     same: true
   - name: the same interval for a different set of areas
     requirement: REQ-TRN-003
-    a: { kind: gap, edge: edge-01, areas: [zone_1], from: 1000, to: 9000 }
-    b: { kind: gap, edge: edge-01, areas: [zone_1, zone_2], from: 1000, to: 9000 }
+    a: { kind: gap, edge: edge_01, areas: [zone_1], from: 1000, to: 9000 }
+    b: { kind: gap, edge: edge_01, areas: [zone_1, zone_2], from: 1000, to: 9000 }
     same: false
   - name: a different lost interval
     requirement: REQ-TRN-003
-    a: { kind: gap, edge: edge-01, areas: [zone_1], from: 1000, to: 9000 }
-    b: { kind: gap, edge: edge-01, areas: [zone_1], from: 1000, to: 9500 }
+    a: { kind: gap, edge: edge_01, areas: [zone_1], from: 1000, to: 9000 }
+    b: { kind: gap, edge: edge_01, areas: [zone_1], from: 1000, to: 9500 }
     same: false
   - name: a command result resent
     requirement: REQ-TRN-003
@@ -105,23 +105,36 @@ versions:
     offered: 1
     expect: 1
 
-# Whether edge `edge-01`, owning the listed areas, may send a data message.
+# Whether edge `edge_01`, owning the listed areas, may send a data message.
 ownership:
-  edge: edge-01
+  edge: edge_01
   areas: [zone_1, zone_2]
   cases:
     - { name: a tag in an owned area, requirement: REQ-TRN-011, message: { kind: sample, tag: zone_1.air_temperature }, allowed: true }
     - { name: a tag in another edge's area, requirement: REQ-TRN-011, message: { kind: sample, tag: zone_3.air_temperature }, allowed: false }
     - { name: an alarm in another edge's area, requirement: REQ-TRN-011, message: { kind: alarm, tag: zone_3.air_temperature }, allowed: false }
-    - { name: its own system tag, requirement: REQ-TRN-011, message: { kind: sample, tag: _iron.edge-01.connections.plc.online }, allowed: true }
-    - { name: another edge's system tag, requirement: REQ-TRN-011, message: { kind: sample, tag: _iron.edge-02.connections.plc.online }, allowed: false }
-    - { name: the system area with no edge segment below it, requirement: REQ-TRN-011, message: { kind: sample, tag: _iron.edge-01 }, allowed: false }
+    - { name: its own system tag, requirement: REQ-TRN-011, message: { kind: sample, tag: _iron.edge_01.connections.plc.online }, allowed: true }
+    - { name: another edge's system tag, requirement: REQ-TRN-011, message: { kind: sample, tag: _iron.edge_02.connections.plc.online }, allowed: false }
+    - { name: the system area with no edge segment below it, requirement: REQ-TRN-011, message: { kind: sample, tag: _iron.edge_01 }, allowed: false }
     - { name: a path with no area segment, requirement: REQ-TRN-011, message: { kind: sample, tag: zone_1 }, allowed: false }
-    - { name: a gap over owned areas, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-01, areas: [zone_1, zone_2] }, allowed: true }
-    - { name: a gap naming an area it does not own, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-01, areas: [zone_1, zone_3] }, allowed: false }
-    - { name: a gap naming no area, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-01, areas: [] }, allowed: false }
-    - { name: a gap that ends before it starts, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-01, areas: [zone_1], from: 9000, to: 1000 }, allowed: false }
-    - { name: a gap in another edge's name, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-02, areas: [zone_1] }, allowed: false }
+    - { name: a gap over owned areas, requirement: REQ-TRN-011, message: { kind: gap, edge: edge_01, areas: [zone_1, zone_2] }, allowed: true }
+    - { name: a gap naming an area it does not own, requirement: REQ-TRN-011, message: { kind: gap, edge: edge_01, areas: [zone_1, zone_3] }, allowed: false }
+    - { name: a gap naming no area, requirement: REQ-TRN-011, message: { kind: gap, edge: edge_01, areas: [] }, allowed: false }
+    - { name: a gap that ends before it starts, requirement: REQ-TRN-011, message: { kind: gap, edge: edge_01, areas: [zone_1], from: 9000, to: 1000 }, allowed: false }
+    - { name: a gap in another edge's name, requirement: REQ-TRN-011, message: { kind: gap, edge: edge_02, areas: [zone_1] }, allowed: false }
+
+# Whether a text is a valid edge id: one path segment, a lowercase letter
+# followed by lowercase letters, digits, or `_`.
+edge_ids:
+  - { requirement: REQ-TRN-018, id: edge_01, valid: true }
+  - { requirement: REQ-TRN-018, id: e, valid: true }
+  - { requirement: REQ-TRN-018, id: pump_station_2, valid: true }
+  - { requirement: REQ-TRN-018, id: edge-01, valid: false }
+  - { requirement: REQ-TRN-018, id: Edge_01, valid: false }
+  - { requirement: REQ-TRN-018, id: 1edge, valid: false }
+  - { requirement: REQ-TRN-018, id: _edge, valid: false }
+  - { requirement: REQ-TRN-018, id: edge.01, valid: false }
+  - { requirement: REQ-TRN-018, id: "", valid: false }
 
 # The edge's clock-offset estimate from one heartbeat exchange:
 # t0 edge send, t1 server receive, t2 server reply, t3 edge receive.

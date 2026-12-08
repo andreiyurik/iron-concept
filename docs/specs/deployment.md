@@ -12,7 +12,7 @@ optional — not the default. And the default is **one binary, no services**:
 ```
 Default    iron new && iron dev / iron server      one binary · SQLite · in-process bus · no Docker, no NATS, no Postgres
 Plant      iron deploy --target plant              same binary + NATS JetStream + TimescaleDB · Kamal 2 · LAN server
-Edge       iron deploy --target edge-01            the edge role on a Pi / mini-PC in the OT zone · Kamal 2
+Edge       iron deploy --target edge_01            the edge role on a Pi / mini-PC in the OT zone · Kamal 2
 Cloud      iron deploy --target cloud              optional VPS · Kamal 2
 ```
 
@@ -195,7 +195,7 @@ servers:
     areas: [reactor_01]                  # the areas this edge owns
     env:
       clear:
-        IRON_EDGE_ID: edge-01
+        IRON_EDGE_ID: edge_01
         NATS_URL: nats://192.168.1.100:4222
         IRON_CONFIG: /app/config
         IRON_BUFFER_PATH: /var/iron/buffer.db
@@ -206,7 +206,7 @@ edge polls the tags of its areas and executes their commands, and its broker
 credentials are scoped to them ([security.md](security.md)).
 
 ```bash
-iron deploy --target edge-01
+iron deploy --target edge_01
 # multi-arch image (ARM64 handled automatically) · restart in seconds (target)
 # SQLite buffer preserved across restarts — no data loss
 ```

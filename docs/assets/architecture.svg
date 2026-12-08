@@ -44,7 +44,7 @@
   <text x="300" y="148" text-anchor="middle" font-size="9" fill="#aaa">Agent interface, CLI parity</text>
 
   <rect x="390" y="112" width="160" height="45" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.15)"/>
-  <text x="470" y="133" text-anchor="middle" font-size="11" font-weight="600" fill="#4fc3f7">iron deploy edge-01</text>
+  <text x="470" y="133" text-anchor="middle" font-size="11" font-weight="600" fill="#4fc3f7">iron deploy edge_01</text>
   <text x="470" y="148" text-anchor="middle" font-size="9" fill="#aaa">Kamal, OTA images</text>
 
   <rect x="560" y="112" width="130" height="45" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.15)"/>

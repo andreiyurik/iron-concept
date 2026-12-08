@@ -48,6 +48,7 @@ impl Config {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
     EdgeListedTwice { edge: String },
+    EdgeIdNotSegment { edge: String },
     AreaOwnedTwice { area: String, first: String, second: String },
     ReservedAreaOwned { edge: String },
     NonPositiveHeartbeatInterval { interval_ms: i64 },
@@ -60,6 +61,10 @@ impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ConfigError::EdgeListedTwice { edge } => write!(f, "edge '{edge}' is listed twice; list each edge once with all its areas"),
+            ConfigError::EdgeIdNotSegment { edge } => write!(
+                f,
+                "edge id '{edge}' is not a path segment; use a lowercase letter followed by lowercase letters, digits, or '_', such as edge_01"
+            ),
             ConfigError::AreaOwnedTwice { area, first, second } => {
                 write!(f, "area '{area}' is owned by both '{first}' and '{second}'; every area has exactly one owning edge")
             }
@@ -402,6 +407,9 @@ fn check(config: &Config) -> Result<(), ConfigError> {
     let mut edges = HashSet::new();
     let mut owners: HashMap<&str, &str> = HashMap::new();
     for (edge, areas) in &config.ownership {
+        if !iron_domain::is_path_segment(edge) {
+            return Err(ConfigError::EdgeIdNotSegment { edge: edge.clone() });
+        }
         if !edges.insert(edge) {
             return Err(ConfigError::EdgeListedTwice { edge: edge.clone() });
         }

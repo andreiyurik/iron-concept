@@ -1,0 +1,16 @@
+[package]
+name = "iron-testkit"
+description = "Test-only fixtures shared by IRON's crates: an in-process Modbus TCP device. Never a runtime dependency."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-domain = { path = "../iron-domain" }
+tokio = { version = "1.54.1", default-features = false, features = ["io-util", "net", "rt", "sync", "time"] }

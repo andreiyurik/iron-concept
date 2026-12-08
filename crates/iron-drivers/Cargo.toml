@@ -15,4 +15,5 @@ iron-domain = { path = "../iron-domain" }
 tokio = { version = "1.54.1", default-features = false, features = ["io-util", "net", "rt", "sync", "time"] }
 
 [dev-dependencies]
+iron-testkit = { path = "../iron-testkit" }
 tokio = { version = "1.54.1", default-features = false, features = ["io-util", "net", "rt", "sync", "time", "macros", "test-util", "process"] }

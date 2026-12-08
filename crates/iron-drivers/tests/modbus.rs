@@ -268,7 +268,7 @@ async fn req_drv_005_024_a_slow_device_overruns_without_queueing_scans() {
     assert_eq!(at, [0, 2000, 4000, 6000, 8000]);
     assert_eq!(connection.health().overruns(), 5);
     assert_eq!(seen.lock().unwrap().len(), 5);
-    let [_, overruns] = system_tags("edge-1", "plc_01", &connection.health());
+    let [_, overruns] = system_tags("edge_1", "plc_01", &connection.health());
     assert_eq!(overruns.value, Value::Number(5.0));
 }
 
@@ -413,21 +413,21 @@ async fn req_drv_019_system_tags_follow_the_connection_health() {
     dev.lock().unwrap().refuse_connects = 1;
     let (tx, mut rx) = mpsc::channel(64);
     let connection = spawn(config(), vec![point(Table::Holding, 0, TagType::Int16)], InMemory(dev.clone()), tx, quick()).unwrap();
-    let [online, overruns] = system_tags("edge-1", "plc_01", &connection.health());
+    let [online, overruns] = system_tags("edge_1", "plc_01", &connection.health());
     assert_eq!(
         (online.path.as_str(), online.ty, online.value),
-        ("_iron.edge-1.connections.plc_01.online", TagType::Bool, Value::Bool(false))
+        ("_iron.edge_1.connections.plc_01.online", TagType::Bool, Value::Bool(false))
     );
     assert_eq!(
         (overruns.path.as_str(), overruns.ty, overruns.value),
-        ("_iron.edge-1.connections.plc_01.overruns", TagType::Uint32, Value::Number(0.0))
+        ("_iron.edge_1.connections.plc_01.overruns", TagType::Uint32, Value::Number(0.0))
     );
     assert_eq!(next_reading(&mut rx).await.1, [(0, Outcome::Unreachable)]);
     next_reading(&mut rx).await;
-    let [online, _] = system_tags("edge-1", "plc_01", &connection.health());
+    let [online, _] = system_tags("edge_1", "plc_01", &connection.health());
     assert_eq!(online.value, Value::Bool(true));
-    let [literal, _] = system_tags("edge-1", &host_segment("192.168.10.20"), &connection.health());
-    assert_eq!(literal.path, "_iron.edge-1.connections.ip_192_168_10_20.online");
+    let [literal, _] = system_tags("edge_1", &host_segment("192.168.10.20"), &connection.health());
+    assert_eq!(literal.path, "_iron.edge_1.connections.ip_192_168_10_20.online");
 }
 
 fn every(period_ms: u64, address: u16) -> PointConfig {

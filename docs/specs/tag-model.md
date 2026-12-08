@@ -64,7 +64,7 @@ reactor_01:
 | Scheme | Example | Driver |
 |---|---|---|
 | `modbus://` | `modbus://plc_01/holding/0x1000` | Modbus TCP |
-| `modbus+rtu://` | `modbus+rtu://vfd-01/holding/0x1000` | Modbus RTU over RS-485 |
+| `modbus+rtu://` | `modbus+rtu://vfd_01/holding/0x1000` | Modbus RTU over RS-485 |
 | `opcua://` | `opcua://plc_02/ns=3;s=Reactor.Temp` | OPC-UA client |
 | `s7://` | `s7://plc_03/DB10.DBD4` | Siemens S7 |
 | `mqtt://` | `mqtt://broker/sensors/gh1/temp` | MQTT subscribe |
@@ -82,7 +82,8 @@ implement; none performs device I/O yet.
 ## Durations
 
 Every duration in configuration — `scan_rate`, alarm `on_delay` and
-`off_delay`, simulator periods, scenario times — uses one syntax.
+`off_delay`, command `cooldown` and `feedback_timeout`, connection
+`timeout`, simulator periods, scenario times — uses one syntax.
 
 - A duration MUST be written as digits, an optional `.` followed by digits,
   and a unit `ms`, `s`, `m`, or `h`, with nothing in between (`500ms`, `60s`,

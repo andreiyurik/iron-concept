@@ -1,0 +1,24 @@
+[package]
+name = "iron-edge"
+description = "The edge agent's READ path: acquisition, conversion, quality, derived tags, first-level alarms, publish filtering, store-and-forward."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-core = { path = "../iron-core" }
+iron-domain = { path = "../iron-domain" }
+iron-drivers = { path = "../iron-drivers" }
+iron-transport = { path = "../iron-transport" }
+tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt", "sync", "time"] }
+
+[dev-dependencies]
+iron-testkit = { path = "../iron-testkit" }
+oneyaml = "1.2.0"
+serde_json = "1"
+tokio = { version = "1.54.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "test-util", "time"] }

@@ -1,9 +1,10 @@
 use crate::diag::{self, Diagnostic, Location, Report, Rule};
-use crate::model::{Project, Tag};
+use crate::model::{Connection, Project, Source, Tag, DEFAULT_SCAN_RATE_MS};
 use crate::yaml::{self, Entry, Node, Span};
 use iron_domain::alarm::{AlarmDef, Condition, LEVELS};
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::{self, ErrorKind, Expr, Type};
+use iron_domain::scaling::Scaling;
 use iron_domain::sim::{parse_sim, GRAMMAR as SIM_GRAMMAR};
 use iron_domain::source::{host_segment, parse_modbus, SourceError, Table};
 use iron_domain::TagType;
@@ -12,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 pub type Files = BTreeMap<String, String>;
 
 fn is_segment(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    iron_domain::is_path_segment(name)
 }
 
 const SCHEMES: [&str; 10] = ["modbus", "modbus+rtu", "opcua", "s7", "mqtt", "i2c", "gpio", "1wire", "spi", "sim"];
@@ -302,20 +303,34 @@ impl Validator<'_> {
             let hint = "Add `unit:` so operators see what the number means.";
             self.report(diag::MISSING_UNIT, file, path, entry.key_span, "no `unit`", hint);
         }
+        let mut scaling = None;
         if let Some(s) = node.get("scaling") {
+            let mut sides = Vec::new();
             for side in ["raw", "engineering"] {
                 match s.get(side) {
-                    Some(n) => drop(self.pair(file, &at(&format!("scaling.{side}")), n, false)),
+                    Some(n) => sides.push(self.pair(file, &at(&format!("scaling.{side}")), n, false)),
                     None => {
                         let hint = "Write `scaling: { raw: [a, b], engineering: [c, d] }`.";
                         self.report(diag::BAD_VALUE, file, &at("scaling"), s.span, &format!("`scaling` needs `{side}`"), hint);
                     }
                 }
             }
+            if let [Some(raw), Some(engineering)] = sides[..] {
+                scaling = Some(Scaling { raw, engineering });
+            }
         }
         let alarms = node.get("alarms").map_or_else(Vec::new, |a| self.alarms(file, path, a, ty, range));
         if let Some(ty) = ty {
-            self.project.tags.insert(path.into(), Tag { ty, derived, alarms });
+            let source = node.get("source").and_then(Node::as_str).map(|uri| {
+                parse_modbus(uri)
+                    .map(Source::Modbus)
+                    .or_else(|_| parse_sim(uri).map(Source::Sim))
+                    .unwrap_or_else(|_| Source::Unsupported(uri.to_string()))
+            });
+            let scan_rate_ms = node.get("scan_rate").and_then(Node::as_ms).unwrap_or(DEFAULT_SCAN_RATE_MS);
+            let deadband = node.get("deadband").and_then(Node::as_f64).unwrap_or(0.0);
+            let tag = Tag { ty, source, derived, scan_rate_ms, deadband, range, scaling, alarms };
+            self.project.tags.insert(path.into(), tag);
         }
     }
 
@@ -586,6 +601,20 @@ impl Validator<'_> {
             }
             let max_block = c.value.get("max_block").map(|m| m.as_f64().filter(|n| (1.0..=125.0).contains(n)));
             self.max_blocks.insert(c.key.clone(), max_block);
+            let host = c.value.get("host").and_then(Node::as_str).unwrap_or(&c.key);
+            let defaults = Connection::literal(host);
+            let whole = |key: &str| c.value.get(key).and_then(Node::as_f64).filter(|n| n.fract() == 0.0 && *n >= 0.0);
+            let connection = Connection {
+                port: whole("port").and_then(|n| u16::try_from(n as u64).ok()).unwrap_or(defaults.port),
+                unit: whole("unit").and_then(|n| u8::try_from(n as u64).ok()).unwrap_or(defaults.unit),
+                order: c.value.get("order").and_then(Node::as_str).and_then(ByteOrder::parse).unwrap_or(defaults.order),
+                timeout_ms: c.value.get("timeout").and_then(Node::as_ms).unwrap_or(defaults.timeout_ms),
+                retries: whole("retries").and_then(|n| u32::try_from(n as u64).ok()).unwrap_or(defaults.retries),
+                max_block: whole("max_block").and_then(|n| u16::try_from(n as u64).ok()).unwrap_or(defaults.max_block),
+                max_gap: whole("max_gap").and_then(|n| u16::try_from(n as u64).ok()).unwrap_or(defaults.max_gap),
+                ..defaults
+            };
+            self.project.connections.insert(c.key.clone(), connection);
             for (key, range) in WHOLE {
                 self.numbers(diag::CONNECTION, file, &c.key, &c.value, &[key], range, true);
             }

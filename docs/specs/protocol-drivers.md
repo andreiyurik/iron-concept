@@ -167,7 +167,8 @@ the generator grammar is defined.
 | `cycle:<dwell>:<v1>:<v2>[:<v>…]` | number or bool | `v1`, `v2`, … in turn, each held for `dwell`, repeating |
 
 - A number is written `[-]digits[.digits]` (`20`, `-4.5`) and lies within
-  ±10¹⁵, so no generator arithmetic overflows; a bool is `true` or `false`.
+  ±10¹⁵ — checked on the value after it is parsed to a 64-bit float, so no
+  generator arithmetic overflows; a bool is `true` or `false`.
   A duration (`period`, `at`, `dwell`) follows
   [tag-model.md](tag-model.md#durations).
 - `iron validate` MUST reject a `sim://` source that does not match the
@@ -197,7 +198,7 @@ the generator grammar is defined.
   then apply unchanged ([tag-model.md](tag-model.md#scaling),
   [edge-agent.md](edge-agent.md)); with no `scaling` the generator's value
   is the engineering value. The hand-off is part of the `iron-edge`
-  acquisition loop and is not implemented yet. `REQ-DRV-016 integration`
+  acquisition loop ([edge-agent.md](edge-agent.md#acquisition-pipeline)). `REQ-DRV-016 integration`
 
 ## Polling
 
