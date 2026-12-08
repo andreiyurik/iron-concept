@@ -133,7 +133,7 @@ fn req_alm_017_a_shelve_expires_at_its_expiry_on_the_next_tick() {
 
 #[test]
 fn req_alm_002_016_priority_one_cannot_be_shelved_and_roles_are_checked() {
-    let mut h = Harness::in_memory();
+    let h = Harness::in_memory();
     let shelve = Action::Shelve { duration_ms: 60_000, reason: "nuisance".into() };
     let refused = h.server.act("zone_1.temp", "high_high", &shelve, &actor("bo", Role::Admin));
     assert_eq!(refused, Err(ActError::Refused(Refusal::PriorityOne)));
@@ -211,4 +211,20 @@ fn req_alm_022_an_area_in_flood_is_journaled_and_published() {
     h.server.tick().unwrap();
     assert!(!h.server.journal().in_flood("zone_1"));
     assert_eq!(kinds(&h), vec!["flood_ended"]);
+}
+
+#[test]
+fn req_alm_021_a_journal_write_waits_for_another_writer_instead_of_failing() {
+    let dir = TempDir::new();
+    let project = project();
+    let mut journal = AlarmJournal::open(&dir.db(), &project).unwrap();
+    let holder = rusqlite::Connection::open(dir.db()).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE; INSERT INTO alarms VALUES ('zone_9.x', 'high', 0, NULL, 0, NULL, 0, 0);").unwrap();
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        holder.execute_batch("COMMIT").unwrap();
+    });
+    let entries = journal.apply(&[alarm("zone_1.temp", "high", Active, T0)], &[], T0);
+    releaser.join().unwrap();
+    assert_eq!(entries.map(|e| e.len()), Ok(1));
 }

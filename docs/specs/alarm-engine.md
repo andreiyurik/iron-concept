@@ -121,7 +121,9 @@ that no arrival order corrupts it:
 - Every `ACTIVE` event the journal applies, newer or late, MUST make the
   alarm unacknowledged: it is an activation the operator has not seen. A
   late activation that already returned to normal therefore shows as
-  `UNACK_RTN`, never as nothing. `REQ-ALM-012 unit`
+  `UNACK_RTN`, never as nothing. This errs on the safe side: a distinct
+  activation that arrives late is announced again rather than hidden
+  behind an acknowledgment given before it was known. `REQ-ALM-012 unit`
 - Each applied event MUST add one journal entry carrying the event's tag,
   alarm, transition, `ts`, whether it was late, and the state after it. `REQ-ALM-013 unit`
 - An alarm event for a tag or alarm the server's configuration does not

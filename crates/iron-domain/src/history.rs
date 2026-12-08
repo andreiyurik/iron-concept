@@ -59,6 +59,11 @@ pub fn in_force_for(heartbeat_ms: i64, scan_rate_ms: i64) -> i64 {
     heartbeat_ms.max(scan_rate_ms).max(1).saturating_mul(2)
 }
 
+#[must_use]
+pub fn lapses_at(ts: i64, in_force_ms: i64) -> i64 {
+    ts.saturating_add(in_force_ms.max(1))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InForce {
     pub default_ms: i64,
@@ -76,6 +81,11 @@ impl InForce {
     pub fn for_tag(&self, tag: &str) -> i64 {
         self.tags.get(tag).copied().unwrap_or(self.default_ms).max(1)
     }
+
+    #[must_use]
+    pub fn lapsed(&self, tag: &str, ts: i64, at: i64) -> bool {
+        at >= lapses_at(ts, self.for_tag(tag))
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -91,7 +101,7 @@ impl History<'_> {
     }
 
     fn expiry(&self, index: usize) -> i64 {
-        self.samples[index].ts.saturating_add(self.in_force_for.max(1))
+        lapses_at(self.samples[index].ts, self.in_force_for)
     }
 
     fn gap_cut(&self, index: usize) -> i64 {

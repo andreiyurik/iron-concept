@@ -1,4 +1,4 @@
-use iron_domain::history::{in_force_for, Bucket, History, InForce, Item, Keep, Lost, Retention, Stored, Width, DAY_MS};
+use iron_domain::history::{in_force_for, lapses_at, Bucket, History, InForce, Item, Keep, Lost, Retention, Stored, Width, DAY_MS};
 use iron_domain::Quality;
 use serde_json::Value as J;
 
@@ -209,4 +209,17 @@ fn req_his_009_a_value_is_in_force_for_twice_the_larger_of_heartbeat_and_scan_ra
     let history = History { samples: &samples, gaps: &[], in_force_for: 120_000 };
     assert!(history.in_force(119_999).is_some());
     assert!(history.in_force(120_000).is_none());
+}
+
+#[test]
+fn req_his_009_eng_013_one_lapse_rule_for_history_and_the_live_view() {
+    let zero = InForce { default_ms: 0, tags: [("a.x".to_string(), 0)].into_iter().collect() };
+    let samples = [Stored::normalized(10, Some(1.0), Quality::Good, false)];
+    let history = History { samples: &samples, gaps: &[], in_force_for: 0 };
+    for at in [10, 11] {
+        assert_eq!(zero.lapsed("a.x", 10, at), history.in_force(at).is_none(), "at {at}");
+        assert_eq!(zero.lapsed("a.y", 10, at), at >= lapses_at(10, 0), "at {at}");
+    }
+    assert!(!zero.lapsed("a.x", 10, 10), "a period is never shorter than 1ms");
+    assert!(zero.lapsed("a.x", 10, 11));
 }

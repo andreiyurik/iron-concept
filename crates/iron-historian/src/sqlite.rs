@@ -385,7 +385,7 @@ impl SqliteHistorian {
                     params![tag.area, h, keep],
                     |r| r.get(0),
                 )?;
-                let lapsed = keep.saturating_add(self.in_force.for_tag(&tag.path)) <= h;
+                let lapsed = self.in_force.lapsed(&tag.path, keep, h);
                 let kept = if hidden || lapsed || keep == h { i64::MAX } else { keep };
                 done.samples_deleted += self.delete_batched(
                     "DELETE FROM samples WHERE (tag_id, ts) IN \

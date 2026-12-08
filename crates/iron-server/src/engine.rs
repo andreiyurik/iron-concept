@@ -188,7 +188,7 @@ impl TagEngine {
 
     fn lapse(&mut self, now: i64, applied: &mut Applied) {
         for (tag, held) in &mut self.held {
-            if held.known && now >= held.state.ts.saturating_add(self.in_force.for_tag(tag)) {
+            if held.known && self.in_force.lapsed(tag, held.state.ts, now) {
                 held.known = false;
                 applied.changed.remove(tag);
                 applied.became_unknown.insert(tag.clone());

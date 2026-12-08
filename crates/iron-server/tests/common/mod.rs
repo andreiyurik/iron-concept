@@ -207,7 +207,7 @@ impl Harness {
     pub fn new(project: &Project, journal: AlarmJournal) -> Harness {
         let clock = Arc::new(ManualClock::new(T0));
         let bus = in_process(Config::new("site", "hash", ownership()), clock.clone()).unwrap();
-        let mut server = Server::new(project, &ownership(), 60_000, journal, clock.clone());
+        let server = Server::new(project, &ownership(), 60_000, journal, clock.clone());
         let recorder = Recorder::default();
         let store = MemoryStore::default();
         server.add_notifier(Box::new(recorder.clone()));

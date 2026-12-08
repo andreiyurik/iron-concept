@@ -188,3 +188,37 @@ fn req_eng_013_his_009_a_gap_hides_the_value_until_the_next_sample() {
     e.apply(&[sample("zone_1.temp", 30.5, 2_000)], 2_000);
     assert!(e.current("zone_1.temp").is_some());
 }
+
+const CHAIN: &str = r#"
+zone_1:
+  temp:
+    source: modbus://plc_1/holding/0
+    type: float32
+    range: [0, 100]
+  a_doubled:
+    derived: "zone_1.z_spread * 2"
+    type: float64
+    range: [-200, 200]
+  z_spread:
+    derived: "zone_1.temp - zone_2.temp"
+    type: float64
+    range: [-100, 100]
+zone_2:
+  temp:
+    source: modbus://plc_2/holding/0
+    type: float32
+    range: [0, 100]
+"#;
+
+#[test]
+fn req_eng_005_exp_003_a_chain_is_evaluated_in_dependency_order_within_one_batch() {
+    let mut e = TagEngine::new(&project_of(CHAIN), &ownership(), 60_000);
+    assert_eq!(e.server_derived(), vec!["zone_1.z_spread", "zone_1.a_doubled"]);
+    e.apply(&[sample("zone_1.temp", 30.0, 100), sample("zone_2.temp", 20.0, 100)], 0);
+    let applied = e.apply(&[sample("zone_1.temp", 35.0, 200)], 0);
+    let produced: Vec<(String, Option<Value>)> = produced_samples(&applied.produced).into_iter().map(|s| (s.tag, s.value)).collect();
+    assert_eq!(
+        produced,
+        vec![("zone_1.z_spread".to_string(), Some(Value::Number(15.0))), ("zone_1.a_doubled".to_string(), Some(Value::Number(30.0)))]
+    );
+}
