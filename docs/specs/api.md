@@ -169,7 +169,10 @@ server → client   {"type": "error", "code": "unknown_tag", "message": "…", "
   and per area, as `REQ-ENG-012` defines: a newer change replaces the
   pending one, and `coalesced` says how many changes of that key the
   client did not see. A client that reads slowly receives the latest state
-  of everything it watches, and the server never waits for it. `REQ-API-012 integration`
+  of everything it watches, and the server never waits for it. The
+  listener asks the operating system for a 64 KiB send buffer per
+  connection, so a stalled client's backlog is the coalesced pending set,
+  not seconds of stale frames held in the kernel. `REQ-API-012 integration`
 - When the server shuts down it closes every WebSocket with code 1001. A
   client reconnects and subscribes again; the new snapshot replaces
   whatever it showed.
