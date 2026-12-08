@@ -40,6 +40,16 @@ parse:
   - { requirement: REQ-DRV-013, source: "sim://cycle:0s:true:false", valid: false }
   - { requirement: REQ-DRV-013, source: "sim://cycle:10s:true:2", valid: false }
   - { requirement: REQ-DRV-013, source: "sim://cycle:10s:on:off", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:-1000000000000000:1000000000000000:1s", kind: number }
+  - { requirement: REQ-DRV-013, source: "sim://sine:0:10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000:1s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:-1700000000000000000000000000000000000000:1700000000000000000000000000000000000000:1s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:0:1000000000000001:1s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://walk:0:10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://walk:0:1:0:2000000000000000", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://step:0:-10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000:1s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://cycle:1s:0:10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:0:1:.5s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://sine:0:1:1.s", valid: false }
 
 # Generator, tag path, scan_rate, and time since the simulator started →
 # value. The value is the one of sample floor(t / scan_rate).
@@ -64,6 +74,23 @@ samples:
     scan_rate: 10s
     expect:
       - { t: 19s, value: 169.2820323 }
+
+  - name: a fractional period is exact, not a floating-point product
+    requirement: REQ-DRV-015
+    generator: "sine:20:180:4.1m"
+    tag: a.t
+    scan_rate: 500ms
+    expect:
+      - { t: 123s, value: 100 }
+
+  - name: a fractional dwell is exact
+    requirement: REQ-DRV-015
+    generator: "cycle:1.005s:0:1"
+    tag: a.t
+    scan_rate: 1ms
+    expect:
+      - { t: 1004ms, value: 0 }
+      - { t: 1005ms, value: 1 }
 
   - name: walk is seeded by the tag path
     requirement: REQ-DRV-015
@@ -153,17 +180,41 @@ samples:
       - { t: 14s, value: 3 }
       - { t: 15s, value: 1 }
 
+# Duration text → whole milliseconds, or null when it is not a duration.
+# The syntax is shared by all configuration (tag-model.md#durations).
+durations:
+  - { requirement: REQ-TAG-014, text: 500ms, ms: 500 }
+  - { requirement: REQ-TAG-014, text: 60s, ms: 60000 }
+  - { requirement: REQ-TAG-014, text: 0s, ms: 0 }
+  - { requirement: REQ-TAG-014, text: 0001s, ms: 1000 }
+  - { requirement: REQ-TAG-014, text: 4.1m, ms: 246000 }
+  - { requirement: REQ-TAG-014, text: 1.005s, ms: 1005 }
+  - { requirement: REQ-TAG-014, text: 1.5h, ms: 5400000 }
+  - { requirement: REQ-TAG-014, text: 0.5ms, ms: 0 }
+  - { requirement: REQ-TAG-014, text: 2.9999ms, ms: 2 }
+  - { requirement: REQ-TAG-014, text: 0.0000000000000000000001h, ms: 0 }
+  - { requirement: REQ-TAG-014, text: .5s, ms: null }
+  - { requirement: REQ-TAG-014, text: 1.s, ms: null }
+  - { requirement: REQ-TAG-014, text: "5", ms: null }
+  - { requirement: REQ-TAG-014, text: 1 s, ms: null }
+  - { requirement: REQ-TAG-014, text: "-1s", ms: null }
+  - { requirement: REQ-TAG-014, text: 1e3s, ms: null }
+  - { requirement: REQ-TAG-014, text: s, ms: null }
+  - { requirement: REQ-TAG-014, text: 1.2.3s, ms: null }
+  - { requirement: REQ-TAG-014, text: 1sec, ms: null }
+  - { requirement: REQ-TAG-014, text: 99999999999999999999h, ms: null }
+
 # Generator value → what a register of the tag type holds, before scaling.
 hold:
-  - { requirement: REQ-DRV-016, type: int16, value: 2.5, expect: 3 }
-  - { requirement: REQ-DRV-016, type: int16, value: -2.5, expect: -3 }
-  - { requirement: REQ-DRV-016, type: int16, value: 2.4, expect: 2 }
-  - { requirement: REQ-DRV-016, type: int16, value: 40000, expect: 32767 }
-  - { requirement: REQ-DRV-016, type: int16, value: -40000, expect: -32768 }
-  - { requirement: REQ-DRV-016, type: uint16, value: -1, expect: 0 }
-  - { requirement: REQ-DRV-016, type: uint16, value: 70000, expect: 65535 }
-  - { requirement: REQ-DRV-016, type: int32, value: -100000.5, expect: -100001 }
-  - { requirement: REQ-DRV-016, type: uint32, value: 1.49, expect: 1 }
-  - { requirement: REQ-DRV-016, type: float32, value: 0.1, expect: 0.10000000149011612, tol: 0 }
-  - { requirement: REQ-DRV-016, type: float64, value: 0.1, expect: 0.1, tol: 0 }
-  - { requirement: REQ-DRV-016, type: bool, value: true, expect: true }
+  - { requirement: REQ-DRV-017, type: int16, value: 2.5, expect: 3 }
+  - { requirement: REQ-DRV-017, type: int16, value: -2.5, expect: -3 }
+  - { requirement: REQ-DRV-017, type: int16, value: 2.4, expect: 2 }
+  - { requirement: REQ-DRV-017, type: int16, value: 40000, expect: 32767 }
+  - { requirement: REQ-DRV-017, type: int16, value: -40000, expect: -32768 }
+  - { requirement: REQ-DRV-017, type: uint16, value: -1, expect: 0 }
+  - { requirement: REQ-DRV-017, type: uint16, value: 70000, expect: 65535 }
+  - { requirement: REQ-DRV-017, type: int32, value: -100000.5, expect: -100001 }
+  - { requirement: REQ-DRV-017, type: uint32, value: 1.49, expect: 1 }
+  - { requirement: REQ-DRV-017, type: float32, value: 0.1, expect: 0.10000000149011612, tol: 0 }
+  - { requirement: REQ-DRV-017, type: float64, value: 0.1, expect: 0.1, tol: 0 }
+  - { requirement: REQ-DRV-017, type: bool, value: true, expect: true }

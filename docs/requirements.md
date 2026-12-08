@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-142 requirements. Test levels are defined in
+144 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -70,7 +70,8 @@ is not automatically testable.
 | `REQ-DRV-013` | unit | [protocol-drivers](specs/protocol-drivers.md) | `iron validate` MUST reject a `sim://` source that does not match the grammar above or breaks one of its constraints: `min < max` for `sine` and fo… |
 | `REQ-DRV-014` | unit | [protocol-drivers](specs/protocol-drivers.md) | `iron validate` MUST reject a generator whose value kind does not match the tag `type`: `sine` and `walk` on a `bool` tag, a bool `step` or `cycle`… |
 | `REQ-DRV-015` | unit | [protocol-drivers](specs/protocol-drivers.md) | A generator's value MUST be a pure function of the generator text, `t`, the tag's `scan_rate`, and the tag path, so the same project produces the s… |
-| `REQ-DRV-016` | integration | [protocol-drivers](specs/protocol-drivers.md) | The simulator MUST hand the agent each value as a driver hands a raw value, with quality `GOOD`. For an integer `type` the value is first rounded t… |
+| `REQ-DRV-016` | integration | [protocol-drivers](specs/protocol-drivers.md) | The simulator MUST hand the agent each held value as a driver hands a raw value, with quality `GOOD`. Scaling, range quality, deadband, and alarms… |
+| `REQ-DRV-017` | unit | [protocol-drivers](specs/protocol-drivers.md) | Before the hand-off, a generator's value MUST be held as the tag `type` holds it: for an integer `type` rounded to the nearest integer, halves away… |
 | `REQ-EDG-001` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when `/current − last_published/ >= deadband`. |
 | `REQ-EDG-002` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish on any quality change, regardless of deadband. |
 | `REQ-EDG-003` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when the value crosses any alarm limit defined for the tag, regardless of deadband. A value creeping from 179.8 to 180.2 in… |
@@ -137,6 +138,7 @@ is not automatically testable.
 | `REQ-TAG-011` | unit | [tag-model](specs/tag-model.md) | **There is no implicit scaling.** Without a `scaling` field, the value read from the device MUST be taken as the engineering value, unchanged — the… |
 | `REQ-TAG-012` | unit | [tag-model](specs/tag-model.md) | Without `scaling`: a value outside `range` MUST be published as read, with quality `UNCERTAIN`. IRON does not invent a number the device did not send. |
 | `REQ-TAG-013` | unit | [tag-model](specs/tag-model.md) | A derived tag MUST be re-evaluated whenever one of its inputs produces a new sample. It has no scan rate of its own. |
+| `REQ-TAG-014` | unit | [tag-model](specs/tag-model.md) | A duration MUST be written as digits, an optional `.` followed by digits, and a unit `ms`, `s`, `m`, or `h`, with nothing in between (`500ms`, `60s… |
 | `REQ-TRN-001` | integration | [transport](specs/transport.md) | What the edge role and the server role say to each other, and what each may assume about delivery. This contract is independent of the bus that car… |
 | `REQ-TRN-002` | integration | [transport](specs/transport.md) | Every area is owned by exactly one edge. In the default deployment the one process owns every area. With several edges, each edge target lists the… |
 | `REQ-TRN-003` | integration | [transport](specs/transport.md) | Delivery is at-least-once. Receivers MUST be idempotent: a sample's identity is `(tag, timestamp)`; an alarm event's identity is `(tag, alarm, tran… |

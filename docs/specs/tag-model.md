@@ -79,6 +79,18 @@ The table above lists the schemes IRON intends to support; only those with
 an addressing section in that document are specified in enough detail to
 implement; none performs device I/O yet.
 
+## Durations
+
+Every duration in configuration — `scan_rate`, alarm `on_delay` and
+`off_delay`, simulator periods, scenario times — uses one syntax.
+
+- A duration MUST be written as digits, an optional `.` followed by digits,
+  and a unit `ms`, `s`, `m`, or `h`, with nothing in between (`500ms`, `60s`,
+  `4.1m`); `iron validate` rejects any other form (`.5s`, `1.s`, `5`,
+  `1 s`). Its value is the exact decimal value truncated to whole
+  milliseconds, never a floating-point product: `4.1m` is 246000ms, `1.005s`
+  is 1005ms, `0.5ms` is 0ms. `REQ-TAG-014 unit`
+
 ## Invariants (enforced by `iron validate`)
 
 - A tag MUST have exactly one of `source` and `derived`. `REQ-TAG-002 unit`

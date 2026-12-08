@@ -59,6 +59,7 @@ rules! {
     YAML_SUBSET      = "IRON-E002", Some("REQ-CFG-005"), "specs/config-lifecycle.md";
     UNKNOWN_FIELD    = "IRON-E003", None, "specs/tag-model.md";
     BAD_VALUE        = "IRON-E004", None, "specs/tag-model.md";
+    DURATION         = "IRON-E005", Some("REQ-TAG-014"), "specs/tag-model.md";
     SOURCE_XOR       = "IRON-E010", Some("REQ-TAG-002"), "specs/tag-model.md";
     UNKNOWN_SCHEME   = "IRON-E011", Some("REQ-TAG-005"), "specs/tag-model.md";
     BAD_ADDRESS      = "IRON-E012", Some("REQ-TAG-005"), "specs/protocol-drivers.md";

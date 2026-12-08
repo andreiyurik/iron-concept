@@ -339,12 +339,23 @@ fn req_drv_015_sim_values_are_deterministic() {
 }
 
 #[test]
-fn req_drv_016_sim_value_is_held_as_the_tag_type() {
+fn req_drv_017_sim_value_is_held_as_the_tag_type() {
     let doc = load("sim.yaml");
     let cases = doc["hold"].as_array().unwrap();
     assert!(cases.len() >= 10);
     for case in cases {
         let ty = TagType::parse(case["type"].as_str().unwrap()).unwrap();
         same(case, ty.hold(value(&case["value"])), &case["expect"], &case.to_string());
+    }
+}
+
+#[test]
+fn req_tag_014_durations_are_exact_and_have_one_syntax() {
+    let doc = load("sim.yaml");
+    let cases = doc["durations"].as_array().unwrap();
+    assert!(cases.len() >= 20);
+    for case in cases {
+        let text = case["text"].as_str().unwrap();
+        assert_eq!(iron_domain::duration_ms(text), case["ms"].as_i64(), "{text}");
     }
 }

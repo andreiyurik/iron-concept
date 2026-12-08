@@ -91,6 +91,17 @@ cases:
       - { severity: error, path: a.y.source, requirement: REQ-DRV-014 }
       - { severity: error, path: a.z.source, requirement: REQ-DRV-014 }
 
+  - name: a duration has one syntax everywhere
+    files:
+      config/tags/a.yaml: |
+        a:
+          x: { source: "sim://sine:0:1:10s", type: float32, unit: C, range: [0, 1], scan_rate: .5s }
+          y: { source: "sim://sine:0:1:10s", type: float32, unit: C, range: [0, 1], scan_rate: 1.s }
+          z: { source: "sim://sine:0:1:10s", type: float32, unit: C, range: [0, 1], scan_rate: 4.1m }
+    expect:
+      - { severity: error, path: a.x.scan_rate, requirement: REQ-TAG-014 }
+      - { severity: error, path: a.y.scan_rate, requirement: REQ-TAG-014 }
+
   - name: reserved name
     files:
       config/tags/a.yaml: |

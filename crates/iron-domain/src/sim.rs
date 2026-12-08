@@ -3,7 +3,10 @@ use crate::source::SourceError;
 use crate::{duration_ms, Value};
 
 #[derive(Debug, Clone, PartialEq)]
-pub enum Generator {
+pub struct Generator(Shape);
+
+#[derive(Debug, Clone, PartialEq)]
+enum Shape {
     Sine { min: f64, max: f64, period_ms: i64 },
     Walk { start: f64, step: f64, bounds: Option<(f64, f64)> },
     Step { before: Value, after: Value, at_ms: i64 },
@@ -22,6 +25,8 @@ pub fn seed(tag_path: &str) -> u64 {
     tag_path.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3))
 }
 
+const MAGNITUDE: f64 = 1e15;
+
 fn syntax(message: impl Into<String>) -> SourceError {
     SourceError::Syntax(message.into())
 }
@@ -33,7 +38,11 @@ fn number(text: &str) -> Result<f64, SourceError> {
         Some((whole, fraction)) => digits(whole) && digits(fraction),
         None => digits(unsigned),
     };
-    well_formed.then(|| text.parse().ok()).flatten().ok_or_else(|| syntax(format!("'{text}' is not a number")))
+    let n: f64 = well_formed.then(|| text.parse().ok()).flatten().ok_or_else(|| syntax(format!("'{text}' is not a number")))?;
+    if n.abs() > MAGNITUDE {
+        return Err(syntax(format!("'{text}' is outside ±1e15")));
+    }
+    Ok(n)
 }
 
 fn duration(text: &str, minimum_ms: i64) -> Result<i64, SourceError> {
@@ -71,11 +80,11 @@ impl Generator {
     pub fn parse(text: &str) -> Result<Generator, SourceError> {
         let (name, rest) = text.split_once(':').unwrap_or((text, ""));
         let args: Vec<&str> = if rest.is_empty() { Vec::new() } else { rest.split(':').collect() };
-        let generator = match (name, &args[..]) {
+        let shape = match (name, &args[..]) {
             ("sine", [min, max, period]) => {
                 let (min, max) = (number(min)?, number(max)?);
                 ordered(min, max)?;
-                Generator::Sine { min, max, period_ms: duration(period, 1)? }
+                Shape::Sine { min, max, period_ms: duration(period, 1)? }
             }
             ("sine", _) => return Err(syntax("sine takes three parameters: sine:<min>:<max>:<period>")),
             ("walk", [start, step, bounds @ ..]) if matches!(bounds.len(), 0 | 2) => {
@@ -94,35 +103,35 @@ impl Generator {
                     }
                     _ => None,
                 };
-                Generator::Walk { start, step, bounds }
+                Shape::Walk { start, step, bounds }
             }
             ("walk", _) => return Err(syntax("walk takes two or four parameters: walk:<start>:<step>[:<min>:<max>]")),
-            ("step", [before, after, at]) => Generator::Step { before: value(before)?, after: value(after)?, at_ms: duration(at, 0)? },
+            ("step", [before, after, at]) => Shape::Step { before: value(before)?, after: value(after)?, at_ms: duration(at, 0)? },
             ("step", _) => return Err(syntax("step takes three parameters: step:<before>:<after>:<at>")),
             ("cycle", [dwell, values @ ..]) if values.len() >= 2 => {
                 let dwell_ms = duration(dwell, 1)?;
-                Generator::Cycle { dwell_ms, values: values.iter().map(|v| value(v)).collect::<Result<_, _>>()? }
+                Shape::Cycle { dwell_ms, values: values.iter().map(|v| value(v)).collect::<Result<_, _>>()? }
             }
             ("cycle", _) => return Err(syntax("cycle takes a dwell and at least two values: cycle:<dwell>:<v1>:<v2>[:<v>…]")),
             (other, _) => return Err(syntax(format!("unknown generator '{other}': expected sine, walk, step, or cycle"))),
         };
-        let values: Vec<Value> = match &generator {
-            Generator::Step { before, after, .. } => vec![*before, *after],
-            Generator::Cycle { values, .. } => values.clone(),
-            Generator::Sine { .. } | Generator::Walk { .. } => Vec::new(),
+        let values: Vec<Value> = match &shape {
+            Shape::Step { before, after, .. } => vec![*before, *after],
+            Shape::Cycle { values, .. } => values.clone(),
+            Shape::Sine { .. } | Shape::Walk { .. } => Vec::new(),
         };
         if values.windows(2).any(|pair| kind(&pair[0]) != kind(&pair[1])) {
             return Err(syntax(format!("{name} values must be all numbers or all true/false")));
         }
-        Ok(generator)
+        Ok(Generator(shape))
     }
 
     #[must_use]
     pub fn kind(&self) -> Type {
-        match self {
-            Generator::Sine { .. } | Generator::Walk { .. } => Type::Number,
-            Generator::Step { before, .. } => kind(before),
-            Generator::Cycle { values, .. } => values.first().map_or(Type::Number, kind),
+        match &self.0 {
+            Shape::Sine { .. } | Shape::Walk { .. } => Type::Number,
+            Shape::Step { before, .. } => kind(before),
+            Shape::Cycle { values, .. } => values.first().map_or(Type::Number, kind),
         }
     }
 
@@ -132,13 +141,13 @@ impl Generator {
         let sample = t_ms / scan_ms;
         let sample_ms = sample.saturating_mul(scan_ms);
         let at = |ms: i64| u64::try_from(ms).unwrap_or(0);
-        match self {
-            Generator::Sine { min, max, period_ms } => {
+        match &self.0 {
+            Shape::Sine { min, max, period_ms } => {
                 let period = at(*period_ms).max(1);
                 let phase = (sample_ms % period) as f64 / period as f64;
                 Value::Number((min + max) / 2.0 + (max - min) / 2.0 * (std::f64::consts::TAU * phase).sin())
             }
-            Generator::Walk { start, step, bounds } => {
+            Shape::Walk { start, step, bounds } => {
                 let mut state = seed;
                 let mut v = *start;
                 for _ in 0..sample {
@@ -150,14 +159,14 @@ impl Generator {
                 }
                 Value::Number(v)
             }
-            Generator::Step { before, after, at_ms } => {
+            Shape::Step { before, after, at_ms } => {
                 if sample_ms < at(*at_ms) {
                     *before
                 } else {
                     *after
                 }
             }
-            Generator::Cycle { dwell_ms, values } => {
+            Shape::Cycle { dwell_ms, values } => {
                 let index = (sample_ms / at(*dwell_ms).max(1)) % values.len() as u64;
                 values[usize::try_from(index).unwrap_or(0)]
             }
