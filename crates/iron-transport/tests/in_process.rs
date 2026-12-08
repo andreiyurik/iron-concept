@@ -1,8 +1,8 @@
 use iron_domain::{Quality, Value};
 use iron_transport::{
-    in_process, AlarmEvent, AlarmTransition, Bus, Command, CommandResult, CommandState, Config, ConfigError, DataMessage, EdgeSession,
-    Hello, Issuer, Lane, ManualClock, ResultError, SampleMessage, SendError, SessionError, SessionStatus, UndeliveredReason,
-    PROTOCOL_VERSION,
+    in_process, AlarmEvent, AlarmTransition, Bus, Command, CommandResult, CommandState, Config, ConfigError, DataMessage, EdgeData,
+    EdgeSession, Heartbeat, Hello, Issuer, Lane, ManualClock, ResultError, SampleMessage, SendError, SessionError, SessionStatus,
+    UndeliveredReason, PROTOCOL_VERSION,
 };
 use std::collections::HashSet;
 use std::future::Future;
@@ -709,4 +709,30 @@ fn req_trn_017_a_negative_command_window_is_refused() {
     let mut config = config();
     config.longest_command_window_ms = -1;
     assert_eq!(in_process(config, Arc::new(ManualClock::new(T0))).err(), Some(ConfigError::NegativeCommandWindow { window_ms: -1 }));
+}
+
+fn settled_reason(touch: impl FnOnce(&EdgeData, &Heartbeat)) -> Vec<(String, CommandState, Option<String>)> {
+    let (mut bus, _) = bus();
+    let EdgeSession { data, heartbeat, commands, .. } = connect(&bus, "edge-01");
+    bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+    drop(commands);
+    touch(&data, &heartbeat);
+    drop((data, heartbeat));
+    results(&mut bus)
+}
+
+#[test]
+fn req_trn_016_a_heartbeat_after_the_command_side_closed_settles_it_as_executor_offline() {
+    let executor_offline = vec![("c-1".to_string(), CommandState::Expired, Some("executor_offline".to_string()))];
+    assert_eq!(settled_reason(|_, h| assert_eq!(h.beat(), Ok(0))), executor_offline);
+    assert_eq!(settled_reason(|_, _| {}), vec![expired("c-1")], "untouched, the session's end decides");
+}
+
+#[test]
+fn req_trn_016_a_data_send_after_the_command_side_closed_settles_it_as_executor_offline() {
+    let executor_offline = vec![("c-1".to_string(), CommandState::Expired, Some("executor_offline".to_string()))];
+    let sent = settled_reason(|d, _| {
+        d.try_send(Lane::Live, sample("zone_1.air_temperature", T0, 20.0)).unwrap();
+    });
+    assert_eq!(sent, executor_offline);
 }
