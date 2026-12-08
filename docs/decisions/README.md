@@ -23,6 +23,7 @@ support are in [../specs/](../specs/).
 | [0014](0014-config-edits-as-core-operations.md) | Configuration edits are core operations on a lossless YAML subset | Accepted |
 | [0015](0015-transport-crate-and-capability-handles.md) | Transport messages in iron-domain, bindings in iron-transport, capabilities as handles | Proposed |
 | [0016](0016-own-modbus-tcp-client.md) | An own minimal Modbus TCP client, not tokio-modbus | Proposed |
+| [0017](0017-edge-agent-structure.md) | The edge agent: a pure pipeline and buffer in an asynchronous shell | Proposed |
 
 ## Proposing a decision
 

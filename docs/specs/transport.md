@@ -21,6 +21,12 @@ never against a binding. `REQ-TRN-001 integration`
   dashboards, and expressions ([tag-model.md](tag-model.md)).
 - The first segment of a path is its **area** (`zone_1`).
 - A **site** is one IRON deployment; its id defaults to the project name.
+- An **edge id** names one edge — the target in `config/deploy.yml` and
+  `IRON_EDGE_ID` ([deployment.md](deployment.md)). It is one path segment, a
+  lowercase ASCII letter followed by lowercase letters, digits, or `_`
+  (`edge_01`), the grammar of a connection alias
+  ([protocol-drivers.md](protocol-drivers.md#connections)), because it is a
+  segment of the system tag paths that expressions reference by name.
 - Every area is owned by exactly one edge. In the default deployment the one
   process owns every area. With several edges, each edge target lists the
   areas it owns in `config/deploy.yml`; `iron validate` MUST reject an area
@@ -35,9 +41,10 @@ never against a binding. `REQ-TRN-001 integration`
   is refused unless it carries the sending edge's own id, names at least one
   area, names only owned areas, and has `from` no later than `to`. `REQ-TRN-011 integration`
 - A binding MUST refuse to start with an ownership configuration it cannot
-  route by: an edge id listed twice, an area owned by two edges, the
-  reserved `_iron` area listed as owned, or a heartbeat interval that is not
-  a positive number of milliseconds. `REQ-TRN-018 integration`
+  route by: an edge id listed twice or not a path segment, an area owned by
+  two edges, the reserved `_iron` area listed as owned, or a heartbeat
+  interval that is not a positive number of milliseconds. An edge agent
+  likewise refuses to start with an edge id that is not a path segment. `REQ-TRN-018 integration`
 
 ## Message kinds
 
@@ -186,8 +193,9 @@ and its `id` exists so the edge can reject a repeat
   to a session whose command side has closed fail at once with
   `executor_offline`. The binding produces the result when it learns the
   outcome: at once for a closed session or a new hello; for a lapsed
-  heartbeat or a closed command side, on the first command sent or result
-  read that *starts* after it. A read
+  heartbeat or a closed command side, at the first of these that *starts*
+  after it — a command sent, a result read, a status query, a heartbeat,
+  or a data send. A read
   already waiting is not woken by the lapse — the binding keeps no timer
   — which is why the Command Service finalizes on its own deadline
   ([command-path.md](command-path.md)). An edge cannot report a result

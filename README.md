@@ -39,7 +39,7 @@ deterministically: built for AI agents, with no AI inside.
 iron new myplant --template greenhouse && cd myplant
 iron dev                      # live dashboard with simulated sensors — one binary, no Docker, no services
 iron validate                 # spec errors caught before they reach the plant floor
-iron deploy --target edge-01  # zero-downtime deploy to a $150 mini-PC in the cabinet
+iron deploy --target edge_01  # zero-downtime deploy to a $150 mini-PC in the cabinet
 iron field                    # commissioning checklist as a product, results in Git
 ```
 

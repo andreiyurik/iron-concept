@@ -30,6 +30,60 @@ The agent runs as its own process next to the PLC in plant mode, and as a
 role inside the single `iron` process in the default deployment
 ([deployment.md](deployment.md)). Everything below holds in both.
 
+## Acquisition pipeline
+
+Every per-point outcome a driver reports
+([protocol-drivers.md](protocol-drivers.md#the-driver-contract)) passes the
+same steps, whatever the driver. Each step's rule lives where it is linked;
+this section fixes their order and what no other spec pins.
+
+1. **Timestamp** — the agent's clock when the response arrived, one for
+   every outcome of that response (`REQ-DRV-011`); a simulator sample is
+   stamped at `k · scan_rate` after the simulator started (`REQ-DRV-015`)
+2. **Acquisition quality** from the outcome ([Data quality](#data-quality))
+3. **Value** — decoded from the device, or the simulator's held value
+   (`REQ-DRV-017`)
+4. **Scaling and range quality** ([tag-model.md](tag-model.md#scaling))
+5. **Alarm detection** ([First-level alarm evaluation](#first-level-alarm-evaluation))
+6. **Derived tags** that read the tag
+7. **Publish filter** ([Deadband filtering](#deadband-filtering))
+8. **Send, or buffer** ([Store-and-forward buffer](#store-and-forward-buffer))
+
+Normative behavior:
+
+- The agent MUST apply these steps in this order to every outcome, so that
+  alarm detection and derived tags see every result before deadband, and a
+  published sample carries exactly the value, quality, and timestamp alarm
+  detection saw. The quality of a result is the worse of its acquisition
+  quality and its range quality. `REQ-EDG-014 unit`
+- A result whose acquisition quality is `UNCERTAIN` (a missed scan) MUST
+  carry the last value the tag acquired, as it was converted then, and a
+  result whose acquisition quality is `BAD` MUST carry no value; a tag that
+  has never acquired a value carries none. `REQ-EDG-015 unit`
+- The outcomes of one driver response, or the simulator samples of one scan
+  rate taken at one instant, form a **batch**. After every outcome of a
+  batch has passed alarm detection, the agent MUST evaluate each derived
+  tag that one of the batch's tags feeds, directly or through another
+  derived tag, exactly once, in dependency order (`REQ-EXP-003`), from the
+  current pre-deadband results of its inputs. The result carries the
+  batch's timestamp and the quality of `REQ-EXP-007`; an input with no
+  result yet counts as `BAD`; a computation with no value is `BAD` with no
+  value (`REQ-EXP-006`); a value outside the derived tag's `range` is
+  `UNCERTAIN`, as for a tag without scaling (`REQ-TAG-012`). The derived
+  result then passes alarm detection and the publish filter like any tag. `REQ-EDG-016 unit`
+- The agent MUST evaluate a derived tag exactly when it owns the tag's area
+  and acquires or evaluates every tag the expression references; the
+  server evaluates every other derived tag
+  ([tag-model.md](tag-model.md#derived-tags)), because an edge may publish
+  only into the areas it owns ([transport.md](transport.md#addresses)). `REQ-EDG-017 unit`
+- Per tag, published timestamps MUST strictly increase. A result whose
+  timestamp is not later than the tag's last published sample is not
+  published — it still feeds alarm detection and derived tags — and the
+  publish filter keeps comparing against the last published sample, so the
+  next later result publishes whatever changed meanwhile. `REQ-EDG-018 unit`
+
+Pipeline cases are pinned in [`conformance/edge.yaml`](../../conformance/edge.yaml).
+
 ## Deadband filtering
 
 A temperature sitting at 87.3°C ± 0.05°C generates no traffic at
@@ -48,6 +102,17 @@ Normative behavior:
 - The agent MUST publish a heartbeat sample at a configurable maximum interval
   (default 60s) even when nothing changed, so downstream consumers can
   distinguish "stable value" from "dead link". `REQ-EDG-004 unit`
+- A value equal to the last published one MUST NOT publish on deadband
+  grounds: with `deadband: 0` any change publishes and a repeat does not. A
+  `bool` tag publishes when its value changes; `deadband` does not apply to
+  it. A result without a value differs from one with a value. `REQ-EDG-019 unit`
+
+The heartbeat interval is a setting of the agent, not a field of a tag. It
+is measured from the tag's last published sample, and the heartbeat is the
+result that found it due — its value, quality, and acquisition timestamp —
+so a tag that stops producing results also stops heartbeating, which is
+what tells a consumer the link or the device is gone. Publish sequences are
+pinned in [`conformance/publish.yaml`](../../conformance/publish.yaml).
 
 ```rust
 // The filter knows about quality and alarm limits — not just the delta
@@ -106,19 +171,55 @@ automatic protective reactions belong in the PLC.
 
 ## Store-and-forward buffer
 
-When the network goes down, the agent writes samples and alarm events to a
-local SQLite buffer. When the network returns, it replays in order.
+Every sample, alarm event, and gap marker enters a local buffer when it is
+produced and leaves it only when the transport has acknowledged it
+(`REQ-TRN-008`). When the network goes down the buffer fills; when it
+returns, the agent replays it.
 
 - Replayed samples carry their original acquisition timestamps; the historian
   MUST accept out-of-order inserts ([historian.md](historian.md)). `REQ-EDG-008 unit`
-- Buffer size is bounded by disk watermark; on overflow the agent drops the
-  oldest *samples* first and alarm events last, and records a gap marker so
-  the historian shows a documented gap instead of silently missing data.
 - Delivery is at-least-once, so duplicates are possible. Sample identity is
   `(tag, timestamp)`; consumers MUST deduplicate on it. `REQ-EDG-009 unit`
 - A message leaves the buffer only when the transport has acknowledged it,
   and replaying a backlog MUST NOT delay current samples or alarm events
   ([transport.md](transport.md)). `REQ-EDG-010 unit`
+- The agent MUST hand a message produced now to the current session on the
+  live lane. A message it could not hand over then — no session, or the live
+  lane full — and every message a session was handed but did not
+  acknowledge before it ended, stays in the buffer in the order it was
+  produced and is sent later on the replay lane, oldest first, with
+  whatever capacity the live lane leaves (`REQ-TRN-005`, `REQ-TRN-009`). `REQ-EDG-020 integration`
+- The buffer MUST survive a restart of the agent: what was not acknowledged
+  when it stopped is replayed by the next run. The default deployment keeps
+  it in SQLite next to the server's data, plant mode at `IRON_BUFFER_PATH`
+  ([deployment.md](deployment.md#environment-variables)). `REQ-EDG-021 integration`
+
+### Overflow
+
+The buffer is bounded — by a disk watermark when it is on disk, by a count
+of messages otherwise; both are settings of the agent. A message is
+**waiting** while it has not been handed to the current session; a message
+handed over and not yet acknowledged is **in flight**.
+
+- When a message is added to a full buffer, the agent MUST discard one
+  waiting message, the new one included as a candidate: the oldest waiting
+  sample if there is one, otherwise the oldest waiting alarm event. A
+  message in flight is never discarded, and neither is a gap marker; when
+  nothing is waiting but the new message, the new message is discarded. `REQ-EDG-022 unit`
+- Every discarded sample or alarm event of an owned area MUST be covered by
+  a gap marker ([transport.md](transport.md#fields)): the agent keeps one
+  pending marker that grows to cover the area and timestamp of each
+  discarded message, with `alarm_events_lost` set once an alarm event was
+  discarded. The pending marker does not count against the bound, and it is
+  sent before any other waiting message as soon as there is a session; a
+  loss after it was sent starts a new one. A marker whose session ended
+  before it was acknowledged becomes pending again, merged with any newer
+  loss. `REQ-EDG-023 unit`
+- A discarded sample of a system tag (`_iron.<edge id>.…`) is counted in
+  `_iron.<edge id>.buffer.dropped` and not covered by a marker, because a
+  marker names only areas the edge owns.
+
+Overflow cases are pinned in [`conformance/edge.yaml`](../../conformance/edge.yaml).
 
 ## Autonomous operation
 
@@ -134,6 +235,22 @@ The factory floor keeps working when the server is unreachable:
   Command Service). Loss of server means loss of *remote* control — local
   control at the PLC/panel level is unaffected, which is exactly the
   degradation order a plant expects.
+
+## System tags
+
+Besides those of its connections
+([protocol-drivers.md](protocol-drivers.md#system-tags)), the agent
+publishes its own health in the reserved `_iron` area:
+
+| Tag | Type | Meaning |
+|---|---|---|
+| `_iron.<edge id>.link.online` | bool | The agent has a live transport session |
+| `_iron.<edge id>.buffer.pending` | uint32 | Messages in the buffer, waiting or in flight |
+| `_iron.<edge id>.buffer.dropped` | uint32 | Messages discarded on overflow since agent start |
+
+- The agent MUST sample its system tags, and those of its connections,
+  once per second, stamped with that time and with quality `GOOD`. They
+  pass the publish filter like any `bool` or numeric tag with `deadband: 0`. `REQ-EDG-024 integration`
 
 ## Command execution
 

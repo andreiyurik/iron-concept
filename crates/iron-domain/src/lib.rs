@@ -96,6 +96,11 @@ impl TagType {
 }
 
 #[must_use]
+pub fn is_path_segment(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+#[must_use]
 pub fn duration_ms(text: &str) -> Option<i64> {
     let split = text.find(|c: char| !c.is_ascii_digit() && c != '.')?;
     let (number, unit) = text.split_at(split);

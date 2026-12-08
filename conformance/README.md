@@ -4,7 +4,7 @@ The executable form of the specs: inputs and the exact outputs an
 implementation must produce. Language-neutral YAML, so the same vectors test
 the Rust core, a future second implementation, or a plugin author's
 assumptions. **Status:** `validate`, `edits`, `io-list`, `explain`, `mcp`, `expressions`, `decode`, `sim`, `publish`,
-`polling`, `alarms`, and `transport` are run by the test suites of `iron-domain` and `iron-core`;
+`polling`, `alarms`, and `transport` are run by the test suites of `iron-domain` and `iron-core`, and `edge` by `iron-edge`;
 `commands` has no implementation behind it yet.
 
 | File | What it pins down | Spec |
@@ -20,6 +20,7 @@ assumptions. **Status:** `validate`, `edits`, `io-list`, `explain`, `mcp`, `expr
 | `polling.yaml` | Points + connection limits → read requests; scan timing → next due time and overruns; driver outcomes → acquisition quality; exception code → outcome and isolation; isolation history → rejoin; literal host → system-tag segment | [protocol-drivers](../docs/specs/protocol-drivers.md#polling), [edge-agent](../docs/specs/edge-agent.md#data-quality) |
 | `publish.yaml` | Sample sequence → publish or not | [edge-agent](../docs/specs/edge-agent.md) |
 | `alarms.yaml` | Sample sequence → alarm active or not: limits, hysteresis, delays, quality | [alarm-engine](../docs/specs/alarm-engine.md) |
+| `edge.yaml` | Project files + driver outcomes → the edge's samples and alarm events; buffer operations → what is kept, discarded, and covered by a gap marker | [edge-agent](../docs/specs/edge-agent.md) |
 | `commands.yaml` | Command + edge state → accepted or rejected | [command-path](../docs/specs/command-path.md) |
 | `transport.yaml` | Message pairs → same identity or not; hello version → session version or refusal; tag → owned or not; heartbeat timestamps → clock offset; result state → final or not | [transport](../docs/specs/transport.md) |
 

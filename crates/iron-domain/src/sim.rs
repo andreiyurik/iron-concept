@@ -174,6 +174,54 @@ impl Generator {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stepper {
+    generator: Generator,
+    scan_ms: u64,
+    seed: u64,
+    sample: u64,
+    state: u64,
+    walked: f64,
+}
+
+impl Generator {
+    #[must_use]
+    pub fn stepper(&self, scan_ms: u64, seed: u64) -> Stepper {
+        let start = match &self.0 {
+            Shape::Walk { start, .. } => *start,
+            _ => 0.0,
+        };
+        Stepper { generator: self.clone(), scan_ms: scan_ms.max(1), seed, sample: 0, state: seed, walked: start }
+    }
+}
+
+impl Stepper {
+    #[must_use]
+    pub fn scan_ms(&self) -> u64 {
+        self.scan_ms
+    }
+
+    pub fn value(&mut self, sample: u64) -> Value {
+        let Shape::Walk { start, step, bounds } = &self.generator.0 else {
+            return self.generator.value_at(sample.saturating_mul(self.scan_ms), self.scan_ms, self.seed);
+        };
+        if sample < self.sample {
+            self.sample = 0;
+            self.state = self.seed;
+            self.walked = *start;
+        }
+        while self.sample < sample {
+            let u = (split_mix(&mut self.state) >> 11) as f64 / (1u64 << 53) as f64;
+            self.walked += step * (2.0 * u - 1.0);
+            if let Some((min, max)) = bounds {
+                self.walked = self.walked.clamp(*min, *max);
+            }
+            self.sample += 1;
+        }
+        Value::Number(self.walked)
+    }
+}
+
 fn split_mix(state: &mut u64) -> u64 {
     *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
     let mut z = *state;

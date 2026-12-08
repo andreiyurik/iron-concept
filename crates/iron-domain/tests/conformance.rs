@@ -151,8 +151,12 @@ fn scaling() {
     }
 }
 
+fn optional(j: &J) -> Option<Value> {
+    (!j.is_null()).then(|| value(j))
+}
+
 #[test]
-fn publish_filter() {
+fn req_edg_001_to_004_018_019_publish_filter() {
     let doc = load("publish.yaml");
     for case in doc["cases"].as_array().unwrap() {
         let cfg = &case["config"];
@@ -162,10 +166,10 @@ fn publish_filter() {
             deadband: cfg["deadband"].as_f64().unwrap(),
             max_interval_ms: ms(&cfg["max_publish_interval"]),
             alarm_limits: cfg["alarm_limits"].as_array().map(|a| a.iter().map(|l| l.as_f64().unwrap()).collect()).unwrap_or_default(),
-            last: Some(Published { t_ms: ms(&last["t"]), value: last["value"].as_f64().unwrap(), quality: quality(&last["quality"]) }),
+            last: Some(Published { t_ms: ms(&last["t"]), value: optional(&last["value"]), quality: quality(&last["quality"]) }),
         };
         for step in case["steps"].as_array().unwrap() {
-            let got = filter.offer(ms(&step["t"]), step["value"].as_f64().unwrap(), quality(&step["quality"]));
+            let got = filter.offer(ms(&step["t"]), optional(&step["value"]), quality(&step["quality"]));
             assert_eq!(got, step["publish"].as_bool().unwrap(), "{}: step {step}", label(case));
         }
     }
@@ -208,8 +212,8 @@ fn req_exp_006_a_non_finite_operand_is_no_value() {
 #[test]
 fn req_edg_001_to_004_the_first_sample_always_publishes() {
     let mut f = PublishFilter { deadband: 5.0, max_interval_ms: 60_000, alarm_limits: vec![], last: None };
-    assert!(f.offer(0, 1.0, Quality::Good));
-    assert!(!f.offer(1, 1.0, Quality::Good));
+    assert!(f.offer(0, Some(Value::Number(1.0)), Quality::Good));
+    assert!(!f.offer(1, Some(Value::Number(1.0)), Quality::Good));
 }
 
 #[test]
@@ -337,6 +341,19 @@ fn req_drv_015_sim_values_are_deterministic() {
             let t = ms(&point["t"]);
             same(case, generator.value_at(t, scan, seed), &point["value"], &format!("{name} at {t}ms"));
         }
+        let mut points: Vec<&J> = case["expect"].as_array().unwrap().iter().collect();
+        points.sort_by_key(|p| ms(&p["t"]));
+        let mut stepper = generator.stepper(scan, seed);
+        for point in points {
+            let t = ms(&point["t"]);
+            for k in 0..=t / scan.max(1) {
+                let stepped = stepper.value(k);
+                assert_eq!(stepped, generator.value_at(k * scan, scan, seed), "{name}: stepper at sample {k}");
+            }
+            same(case, stepper.value(t / scan.max(1)), &point["value"], &format!("{name}: stepper at {t}ms"));
+        }
+        let back = stepper.value(0);
+        assert_eq!(back, generator.value_at(0, scan, seed), "{name}: a stepper moved back starts over");
     }
 }
 

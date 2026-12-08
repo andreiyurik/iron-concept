@@ -125,6 +125,17 @@ fn req_trn_011_area_ownership_vectors() {
 }
 
 #[test]
+fn req_trn_018_edge_id_vectors() {
+    let doc = load();
+    let cases = doc["edge_ids"].as_array().unwrap();
+    assert!(cases.len() >= 9);
+    for case in cases {
+        let id = case["id"].as_str().unwrap();
+        assert_eq!(iron_domain::is_path_segment(id), case["valid"].as_bool().unwrap(), "{id}");
+    }
+}
+
+#[test]
 fn req_trn_015_clock_offset_vectors() {
     let doc = load();
     for case in doc["clock_offset"].as_array().unwrap() {

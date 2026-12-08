@@ -85,7 +85,7 @@ Day 1:  AI generates config/tags/*.yaml for 200 tags from the IO list
         fix, validate clean
         iron generate tests && iron generate scenarios
         iron test --sim → behavior matches spec
-        iron deploy --target edge-01
+        iron deploy --target edge_01
 
 Day 2:  iron field → 200 tags systematically verified, report in Git
 ```

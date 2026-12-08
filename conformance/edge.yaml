@@ -1,0 +1,389 @@
+# The edge agent's READ path (docs/specs/edge-agent.md).
+#
+# `pipeline`: project files, then batches of driver outcomes → exactly the
+# data messages the edge produces for each batch, in any order. The edge is
+# `edge_01`; it owns every area of the files unless `areas` says otherwise.
+# A batch time `t` and every `ts` are milliseconds. An outcome is a value
+# (a raw number or bool, as the driver decoded it) or one of `timeout`,
+# `exception`, `unreachable`, `undecodable`. An expected sample has `ts` = t
+# unless it says otherwise; a sample with no `value` carries none.
+#
+# `buffer`: a store-and-forward buffer of `capacity` messages, a sequence of
+# steps, and what it then holds. `push` adds a message; `hand_over: n` hands
+# the next n waiting messages to session `session` (default 1), numbering
+# them 1, 2, … within the case; `ack` acknowledges one of them; `end_session`
+# ends a session. `waiting` lists the waiting messages, oldest first.
+
+pipeline:
+  - name: scaling clamps, a missed scan keeps the last value, the third is BAD
+    requirement: REQ-EDG-015
+    files:
+      config/tags/tank.yaml: |
+        tank:
+          level:
+            source: modbus://plc_01/input/0
+            type: int16
+            unit: "%"
+            range: [0, 100]
+            scaling: { raw: [0, 27648], engineering: [0, 100] }
+    batches:
+      - { t: 1000, outcomes: { tank.level: 27648 }, expect: [{ sample: tank.level, value: 100, quality: GOOD }] }
+      - { t: 2000, outcomes: { tank.level: 30000 }, expect: [{ sample: tank.level, value: 100, quality: UNCERTAIN }] }
+      - { t: 3000, outcomes: { tank.level: 13824 }, expect: [{ sample: tank.level, value: 50, quality: GOOD }] }
+      - { t: 4000, outcomes: { tank.level: timeout }, expect: [{ sample: tank.level, value: 50, quality: UNCERTAIN }] }
+      - { t: 5000, outcomes: { tank.level: timeout }, expect: [] }
+      - { t: 6000, outcomes: { tank.level: timeout }, expect: [{ sample: tank.level, quality: BAD }] }
+      - { t: 7000, outcomes: { tank.level: 13824 }, expect: [{ sample: tank.level, value: 50, quality: GOOD }] }
+      - { t: 8000, outcomes: { tank.level: exception }, expect: [{ sample: tank.level, quality: BAD }] }
+      - { t: 9000, outcomes: { tank.level: timeout }, expect: [] }
+
+  - name: a tag that never acquired a value has none while UNCERTAIN
+    requirement: REQ-EDG-015
+    files:
+      config/tags/tank.yaml: |
+        tank:
+          level:
+            source: modbus://plc_01/input/0
+            type: int16
+            unit: "%"
+            range: [0, 100]
+    batches:
+      - { t: 1000, outcomes: { tank.level: timeout }, expect: [{ sample: tank.level, quality: UNCERTAIN }] }
+      - { t: 2000, outcomes: { tank.level: 120 }, expect: [{ sample: tank.level, value: 120, quality: UNCERTAIN }] }
+      - { t: 3000, outcomes: { tank.level: 80 }, expect: [{ sample: tank.level, value: 80, quality: GOOD }] }
+
+  - name: alarms are detected on every result, before deadband
+    requirement: REQ-EDG-014
+    files:
+      config/tags/oven.yaml: |
+        oven:
+          temperature:
+            source: modbus://plc_01/holding/0
+            type: float32
+            unit: "°C"
+            range: [0, 200]
+            deadband: 5
+            alarms:
+              high: { limit: 80, priority: 2, message: "Hot", deadband: 2 }
+    batches:
+      - { t: 1000, outcomes: { oven.temperature: 78 }, expect: [{ sample: oven.temperature, value: 78, quality: GOOD }] }
+      - { t: 2000, outcomes: { oven.temperature: 79 }, expect: [] }
+      - t: 3000
+        outcomes: { oven.temperature: 80 }
+        expect:
+          - { sample: oven.temperature, value: 80, quality: GOOD }
+          - { alarm: oven.temperature, name: high, transition: ACTIVE }
+      - { t: 4000, outcomes: { oven.temperature: 79.5 }, expect: [{ sample: oven.temperature, value: 79.5, quality: GOOD }] }
+      - { t: 5000, outcomes: { oven.temperature: 77.9 }, expect: [{ alarm: oven.temperature, name: high, transition: RTN }] }
+
+  - name: a BAD result neither raises nor clears an alarm, and cancels its delay
+    requirement: REQ-EDG-014
+    files:
+      config/tags/oven.yaml: |
+        oven:
+          temperature:
+            source: modbus://plc_01/holding/0
+            type: float32
+            unit: "°C"
+            range: [0, 200]
+            alarms:
+              high: { limit: 80, priority: 2, message: "Hot", on_delay: 2s }
+    batches:
+      - { t: 1000, outcomes: { oven.temperature: 90 }, expect: [{ sample: oven.temperature, value: 90, quality: GOOD }] }
+      - { t: 2000, outcomes: { oven.temperature: exception }, expect: [{ sample: oven.temperature, quality: BAD }] }
+      - { t: 3000, outcomes: { oven.temperature: 90 }, expect: [{ sample: oven.temperature, value: 90, quality: GOOD }] }
+      - { t: 4000, outcomes: { oven.temperature: 90 }, expect: [] }
+      - { t: 5500, outcomes: { oven.temperature: 90 }, expect: [{ alarm: oven.temperature, name: high, transition: ACTIVE, ts: 5000 }] }
+
+  - name: derived tags are evaluated once per batch, in dependency order, with the worst input quality
+    requirement: REQ-EDG-016
+    files:
+      config/tags/line.yaml: |
+        line:
+          a:
+            source: modbus://plc_01/holding/0
+            type: int16
+            unit: "l"
+            range: [0, 100]
+          b:
+            source: modbus://plc_01/holding/1
+            type: int16
+            unit: "l"
+            range: [0, 100]
+          sum:
+            derived: "line.a + line.b"
+            type: float64
+            unit: "l"
+            range: [0, 100]
+          twice:
+            derived: "line.sum * 2"
+            type: float64
+            unit: "l"
+            range: [0, 1000]
+          ratio:
+            derived: "line.a / line.b"
+            type: float64
+            unit: "1"
+            range: [0, 1000]
+    batches:
+      - t: 1000
+        outcomes: { line.a: 10, line.b: 20 }
+        expect:
+          - { sample: line.a, value: 10, quality: GOOD }
+          - { sample: line.b, value: 20, quality: GOOD }
+          - { sample: line.sum, value: 30, quality: GOOD }
+          - { sample: line.twice, value: 60, quality: GOOD }
+          - { sample: line.ratio, value: 0.5, quality: GOOD }
+      - t: 2000
+        outcomes: { line.a: timeout }
+        expect:
+          - { sample: line.a, value: 10, quality: UNCERTAIN }
+          - { sample: line.sum, value: 30, quality: UNCERTAIN }
+          - { sample: line.twice, value: 60, quality: UNCERTAIN }
+          - { sample: line.ratio, value: 0.5, quality: UNCERTAIN }
+      - t: 3000
+        outcomes: { line.a: 10, line.b: 95 }
+        expect:
+          - { sample: line.a, value: 10, quality: GOOD }
+          - { sample: line.b, value: 95, quality: GOOD }
+          - { sample: line.sum, value: 105, quality: UNCERTAIN }
+          - { sample: line.twice, value: 210, quality: UNCERTAIN }
+          - { sample: line.ratio, value: 0.1052631579, quality: GOOD }
+      - t: 4000
+        outcomes: { line.b: 0 }
+        expect:
+          - { sample: line.b, value: 0, quality: GOOD }
+          - { sample: line.sum, value: 10, quality: GOOD }
+          - { sample: line.twice, value: 20, quality: GOOD }
+          - { sample: line.ratio, quality: BAD }
+      - t: 5000
+        outcomes: { line.a: exception }
+        expect:
+          - { sample: line.a, quality: BAD }
+          - { sample: line.sum, quality: BAD }
+          - { sample: line.twice, quality: BAD }
+
+  - name: an input with no result yet counts as BAD
+    requirement: REQ-EDG-016
+    files:
+      config/tags/line.yaml: |
+        line:
+          a:
+            source: modbus://plc_01/holding/0
+            type: int16
+            unit: "l"
+            range: [0, 100]
+          b:
+            source: modbus://plc_01/holding/1
+            type: int16
+            unit: "l"
+            range: [0, 100]
+          sum:
+            derived: "line.a + line.b"
+            type: float64
+            unit: "l"
+            range: [0, 200]
+    batches:
+      - t: 1000
+        outcomes: { line.a: 10 }
+        expect:
+          - { sample: line.a, value: 10, quality: GOOD }
+          - { sample: line.sum, quality: BAD }
+      - t: 2000
+        outcomes: { line.b: 5 }
+        expect:
+          - { sample: line.b, value: 5, quality: GOOD }
+          - { sample: line.sum, value: 15, quality: GOOD }
+
+  - name: a derived tag is evaluated only when one of its inputs has a new result
+    requirement: REQ-EDG-016
+    heartbeat: 10s
+    files:
+      config/tags/line.yaml: |
+        line:
+          a:
+            source: modbus://plc_01/holding/0
+            type: int16
+            unit: "l"
+            range: [0, 100]
+          other:
+            source: modbus://plc_01/holding/1
+            type: int16
+            unit: "l"
+            range: [0, 100]
+          double:
+            derived: "line.a * 2"
+            type: float64
+            unit: "l"
+            range: [0, 200]
+    batches:
+      - t: 1000
+        outcomes: { line.a: 1, line.other: 1 }
+        expect:
+          - { sample: line.a, value: 1, quality: GOOD }
+          - { sample: line.other, value: 1, quality: GOOD }
+          - { sample: line.double, value: 2, quality: GOOD }
+      - { t: 11000, outcomes: { line.other: 1 }, expect: [{ sample: line.other, value: 1, quality: GOOD }] }
+      - t: 12000
+        outcomes: { line.a: 1 }
+        expect:
+          - { sample: line.a, value: 1, quality: GOOD }
+          - { sample: line.double, value: 2, quality: GOOD }
+
+  - name: the edge evaluates only derived tags of its own areas over its own inputs
+    requirement: REQ-EDG-017
+    areas: [north]
+    files:
+      config/tags/north.yaml: |
+        north:
+          flow:
+            source: modbus://plc_01/holding/0
+            type: int16
+            unit: "l/s"
+            range: [0, 100]
+          double:
+            derived: "north.flow * 2"
+            type: float64
+            unit: "l/s"
+            range: [0, 200]
+          total:
+            derived: "north.flow + south.flow"
+            type: float64
+            unit: "l/s"
+            range: [0, 200]
+      config/tags/south.yaml: |
+        south:
+          flow:
+            source: modbus://plc_02/holding/0
+            type: int16
+            unit: "l/s"
+            range: [0, 100]
+          copy:
+            derived: "north.flow"
+            type: float64
+            unit: "l/s"
+            range: [0, 100]
+    batches:
+      - t: 1000
+        outcomes: { north.flow: 7 }
+        expect:
+          - { sample: north.flow, value: 7, quality: GOOD }
+          - { sample: north.double, value: 14, quality: GOOD }
+
+  - name: per tag, published timestamps strictly increase
+    requirement: REQ-EDG-018
+    files:
+      config/tags/tank.yaml: |
+        tank:
+          level:
+            source: modbus://plc_01/input/0
+            type: int16
+            unit: "%"
+            range: [0, 100]
+    batches:
+      - { t: 1000, outcomes: { tank.level: 1 }, expect: [{ sample: tank.level, value: 1, quality: GOOD }] }
+      - { t: 1000, outcomes: { tank.level: 5 }, expect: [] }
+      - { t: 900, outcomes: { tank.level: 6 }, expect: [] }
+      - { t: 2000, outcomes: { tank.level: 6 }, expect: [{ sample: tank.level, value: 6, quality: GOOD }] }
+
+  - name: a bool tag publishes on change, and its heartbeat repeats it
+    requirement: REQ-EDG-019
+    heartbeat: 10s
+    files:
+      config/tags/pump.yaml: |
+        pump:
+          running:
+            source: modbus://plc_01/coil/0
+            type: bool
+            deadband: 3
+            alarms:
+              stopped: { state: false, priority: 3, message: "Pump stopped" }
+    batches:
+      - { t: 1000, outcomes: { pump.running: true }, expect: [{ sample: pump.running, value: true, quality: GOOD }] }
+      - { t: 2000, outcomes: { pump.running: true }, expect: [] }
+      - t: 3000
+        outcomes: { pump.running: false }
+        expect:
+          - { sample: pump.running, value: false, quality: GOOD }
+          - { alarm: pump.running, name: stopped, transition: ACTIVE }
+      - { t: 12000, outcomes: { pump.running: false }, expect: [] }
+      - { t: 13000, outcomes: { pump.running: false }, expect: [{ sample: pump.running, value: false, quality: GOOD }] }
+
+buffer:
+  - name: the oldest waiting sample goes first, and a gap marker covers it
+    requirement: REQ-EDG-022
+    capacity: 3
+    steps:
+      - push: { kind: sample, tag: zone_1.t, ts: 1 }
+      - push: { kind: sample, tag: zone_1.t, ts: 2 }
+      - push: { kind: sample, tag: zone_2.t, ts: 3 }
+      - push: { kind: sample, tag: zone_2.t, ts: 4 }
+    expect:
+      waiting: [{ kind: sample, tag: zone_1.t, ts: 2 }, { kind: sample, tag: zone_2.t, ts: 3 }, { kind: sample, tag: zone_2.t, ts: 4 }]
+      gap: { areas: [zone_1], from: 1, to: 1, alarm_events_lost: false }
+      dropped: 1
+
+  - name: alarm events go last, and their loss is flagged
+    requirement: REQ-EDG-023
+    capacity: 2
+    steps:
+      - push: { kind: alarm, tag: zone_1.t, ts: 1 }
+      - push: { kind: sample, tag: zone_2.t, ts: 2 }
+      - push: { kind: alarm, tag: zone_1.t, ts: 3 }
+      - push: { kind: alarm, tag: zone_1.t, ts: 4 }
+    expect:
+      waiting: [{ kind: alarm, tag: zone_1.t, ts: 3 }, { kind: alarm, tag: zone_1.t, ts: 4 }]
+      gap: { areas: [zone_1, zone_2], from: 1, to: 2, alarm_events_lost: true }
+      dropped: 2
+
+  - name: a message in flight is never discarded; the new one is
+    requirement: REQ-EDG-022
+    capacity: 2
+    steps:
+      - push: { kind: sample, tag: zone_1.t, ts: 1 }
+      - push: { kind: sample, tag: zone_1.t, ts: 2 }
+      - hand_over: 2
+      - push: { kind: sample, tag: zone_1.t, ts: 3 }
+    expect:
+      waiting: []
+      gap: { areas: [zone_1], from: 3, to: 3, alarm_events_lost: false }
+      dropped: 1
+
+  - name: a discarded system-tag sample is counted, not covered
+    requirement: REQ-EDG-023
+    capacity: 1
+    steps:
+      - push: { kind: sample, tag: _iron.edge_01.buffer.pending, ts: 1 }
+      - push: { kind: sample, tag: zone_1.t, ts: 2 }
+    expect:
+      waiting: [{ kind: sample, tag: zone_1.t, ts: 2 }]
+      dropped: 1
+
+  - name: the pending gap is sent first; a session end returns its messages in order and merges an unacknowledged gap
+    requirement: REQ-EDG-020
+    capacity: 2
+    steps:
+      - push: { kind: sample, tag: zone_1.t, ts: 1 }
+      - push: { kind: sample, tag: zone_1.t, ts: 2 }
+      - push: { kind: sample, tag: zone_1.t, ts: 3 }
+      - hand_over: 2
+      - push: { kind: sample, tag: zone_1.t, ts: 4 }
+      - push: { kind: sample, tag: zone_1.t, ts: 5 }
+      - end_session: 1
+    expect:
+      waiting: [{ kind: sample, tag: zone_1.t, ts: 2 }, { kind: sample, tag: zone_1.t, ts: 5 }]
+      gap: { areas: [zone_1], from: 1, to: 4, alarm_events_lost: false }
+      dropped: 3
+
+  - name: an acknowledged message leaves the buffer and frees its room
+    requirement: REQ-EDG-010
+    capacity: 2
+    steps:
+      - push: { kind: sample, tag: zone_1.t, ts: 1 }
+      - push: { kind: sample, tag: zone_1.t, ts: 2 }
+      - hand_over: 1
+      - ack: 1
+      - push: { kind: sample, tag: zone_1.t, ts: 3 }
+    expect:
+      waiting: [{ kind: sample, tag: zone_1.t, ts: 2 }, { kind: sample, tag: zone_1.t, ts: 3 }]
+      dropped: 0

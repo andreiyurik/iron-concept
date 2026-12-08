@@ -17,7 +17,7 @@ iron new        scaffold a project from a template
 iron dev        run it locally: simulator on, hot reload, dashboard on :4000 — nothing else installed
 iron validate   check every spec against its invariants
 iron test       run tests (--sim for simulation scenarios)
-iron deploy     ship to a target (plant · edge-01 · cloud) via Kamal 2
+iron deploy     ship to a target (plant · edge_01 · cloud) via Kamal 2
 iron field      field verification workflow (commissioning)
 iron diff       show drift between Git config and what is running
 ```
@@ -199,7 +199,7 @@ cross-builds for edge devices, enforces backwards-compatible migrations.
 
 ```bash
 iron deploy --target plant     # LAN server with NATS + TimescaleDB; migrates history from a single-binary site
-iron deploy --target edge-01   # the edge role on a Raspberry Pi / mini-PC in the OT zone
+iron deploy --target edge_01   # the edge role on a Raspberry Pi / mini-PC in the OT zone
 iron deploy --target cloud     # optional VPS
 ```
 
@@ -218,12 +218,12 @@ with results in Git instead of Excel. Full specification:
 Drift detection — the guarantee that Git is not lying about the plant:
 
 ```bash
-iron diff --target edge-01
-# Comparing git HEAD config ↔ effective config on edge-01 (deployed from 50b1a46)
+iron diff --target edge_01
+# Comparing git HEAD config ↔ effective config on edge_01 (deployed from 50b1a46)
 # ✅ 46 tags identical
 # ⚠️  reactor_01.temperature.alarms.high.limit: git=180, running=178
 #    adjusted 2026-05-02 03:11 by arman@plant.kz — "trips late on fast ramps"
-iron diff --target edge-01 --pull     # write adjustments into the spec files for review
+iron diff --target edge_01 --pull     # write adjustments into the spec files for review
 ```
 
 - Every deploy records the Git commit and the config hash on the target.
@@ -272,9 +272,9 @@ manifest ([agent-interface.md](agent-interface.md)), not prose.
 ```bash
 iron explain reactor_01.temperature
 # source      modbus://plc_01/holding/0x1000  scan 1s  deadband 0.5 (type default 0.2 overridden)
-# owned by    edge-01 (area reactor_01)
+# owned by    edge_01 (area reactor_01)
 # alarms      high 178 (p2, adjusted from 180) · high_high 195 (p1)
-# feeds       reactor_01.delta_t (derived, evaluated on edge-01)
+# feeds       reactor_01.delta_t (derived, evaluated on edge_01)
 # shown on    dashboards/reactor_01.yaml (gauge, trend) · mimics/reactor.svg
 # consumed by plugin vibration-ml
 # historian   raw 30d → 1m aggregates 2y

@@ -3,7 +3,7 @@ use std::future::Future;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 use iron_domain::decode::{decode, ByteOrder};
 use iron_domain::poll::{exception_effect, next_due, plan, Block, Isolation, Limits, Outcome, PlanError, Point};
@@ -12,12 +12,12 @@ use iron_domain::{TagType, Value};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
-use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use super::client::Client;
 use super::frame::Reply;
 use crate::backoff::Backoff;
+use crate::driver::{Connection, Event};
 use crate::health::Health;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -79,14 +79,6 @@ pub enum ConfigError {
     ZeroTimeout,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Event {
-    Reading { connection: Arc<str>, at: SystemTime, outcomes: Vec<(usize, Outcome)> },
-    Exception { connection: Arc<str>, table: Table, start: u16, count: u16, code: u8 },
-    Undecodable { connection: Arc<str>, point: usize },
-    UnitMismatch { connection: Arc<str>, requested: u8, answered: u8 },
-}
-
 pub trait Connector: Send + Sync + 'static {
     type Stream: AsyncRead + AsyncWrite + Unpin + Send + 'static;
     fn connect(&self) -> impl Future<Output = io::Result<Self::Stream>> + Send;
@@ -108,33 +100,6 @@ impl Connector for Tcp {
             stream.set_nodelay(true)?;
             Ok(stream)
         }
-    }
-}
-
-pub struct Connection {
-    health: Arc<Health>,
-    task: JoinHandle<()>,
-}
-
-impl Connection {
-    #[must_use]
-    pub fn health(&self) -> Arc<Health> {
-        Arc::clone(&self.health)
-    }
-
-    #[must_use]
-    pub fn is_finished(&self) -> bool {
-        self.task.is_finished()
-    }
-
-    pub fn stop(&self) {
-        self.task.abort();
-    }
-}
-
-impl Drop for Connection {
-    fn drop(&mut self) {
-        self.task.abort();
     }
 }
 
@@ -180,7 +145,7 @@ pub fn spawn<C: Connector>(
         events,
     });
     let task = tokio::spawn(supervise(shared, Arc::new(connector), backoff));
-    Ok(Connection { health, task })
+    Ok(Connection::new(health, task))
 }
 
 fn check(config: &ConnectionConfig, points: &[PointConfig]) -> Result<Vec<Group>, Vec<ConfigError>> {
@@ -245,7 +210,7 @@ async fn supervise<C: Connector>(shared: Arc<Shared>, connector: Arc<C>, mut bac
             Ok(End::ConnectFailed) if !outage_reported => {
                 outage_reported = true;
                 let outcomes = (0..shared.points.len()).map(|i| (i, Outcome::Unreachable)).collect();
-                if !shared.emit_reading(SystemTime::now(), outcomes).await {
+                if !shared.emit_reading(Instant::now(), outcomes).await {
                     return;
                 }
             }
@@ -277,7 +242,7 @@ impl Shared {
         self.events.send(event).await.is_ok()
     }
 
-    async fn emit_reading(&self, at: SystemTime, outcomes: Vec<(usize, Outcome)>) -> bool {
+    async fn emit_reading(&self, at: Instant, outcomes: Vec<(usize, Outcome)>) -> bool {
         self.emit(Event::Reading { connection: Arc::clone(&self.alias), at, outcomes }).await
     }
 
@@ -376,12 +341,12 @@ async fn session<C: Connector>(shared: Arc<Shared>, connector: Arc<C>) -> End {
                     }
                 }
                 let outcomes = (0..read.len()).filter(|&i| !read[i]).map(|i| (i, Outcome::Timeout)).collect();
-                if !shared.emit_reading(SystemTime::now(), outcomes).await {
+                if !shared.emit_reading(Instant::now(), outcomes).await {
                     return End::Closed;
                 }
                 return End::Failed;
             };
-            let at = SystemTime::now();
+            let at = Instant::now();
             shared.health.answered();
             if let Some(answered) = client.take_unit_mismatch() {
                 if !shared.unit_reported.swap(true, Ordering::SeqCst) {

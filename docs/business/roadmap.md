@@ -87,6 +87,10 @@ The vertical slice, deliberately narrow:
 - Modbus TCP only (diagslave/real PLC), deadband + quality on the edge,
   with the addressing, block reads, and per-connection supervision of
   [protocol-drivers.md](../specs/protocol-drivers.md)
+  — progress: the driver and the `iron-edge` READ path exist as libraries
+  tested against an in-process device; not yet wired into the `iron`
+  binary, the buffer is not yet persistent, and nothing has run on a real
+  PLC
 - The expression evaluator in `iron-domain` and derived tags
   ([expressions.md](../specs/expressions.md)) — small, and the first thing a
   real site asks for after its first dashboard

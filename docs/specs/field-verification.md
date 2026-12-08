@@ -90,7 +90,7 @@ Step 1: IRON will energize DO-005 for 2 seconds.
 ## Selective runs
 
 ```bash
-iron field --target edge-01          # everything
+iron field --target edge_01          # everything
 iron field --tag reactor_01.temperature
 iron field --type AI                 # all analog inputs
 iron field --object reactor_01
@@ -103,7 +103,7 @@ Every session generates a Markdown report, committed to Git:
 
 ```markdown
 # Field Verification Report
-Date: 2026-03-24 14:32 · Target: edge-01
+Date: 2026-03-24 14:32 · Target: edge_01
 Engineer: Arman Seitkali · Authorized by: Aigerim Bekova (operator)
 
 | Tag | Type | Step | Expected | Actual | Result |
@@ -118,7 +118,7 @@ Engineer: Arman Seitkali · Authorized by: Aigerim Bekova (operator)
 ⚠️ pump_02.status — skipped by engineer
 ```
 
-Saved as `reports/field/2026-03-24-edge-01.md`. Author, timestamp, and results
+Saved as `reports/field/2026-03-24-edge_01.md`. Author, timestamp, and results
 are permanently in version history — the commissioning record survives the
 laptop, the engineer, and the integrator.
 

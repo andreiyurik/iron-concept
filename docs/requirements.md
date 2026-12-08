@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-171 requirements. Test levels are defined in
+182 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -100,6 +100,17 @@ is not automatically testable.
 | `REQ-EDG-011` | unit | [edge-agent](specs/edge-agent.md) | The command executor is a distinct module that alone holds the drivers' write handles and accepts input only from the Command Service (read-write-s… |
 | `REQ-EDG-012` | unit | [edge-agent](specs/edge-agent.md) | The agent SHOULD sync via NTP; on hardware with no reliable clock it MUST mark samples so the historian can flag suspect timestamps. |
 | `REQ-EDG-013` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST derive a point's acquisition quality from the driver's per-point outcomes (protocol-drivers.md): a value is `GOOD`; a timeout is `UN… |
+| `REQ-EDG-014` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST apply these steps in this order to every outcome, so that alarm detection and derived tags see every result before deadband, and a p… |
+| `REQ-EDG-015` | unit | [edge-agent](specs/edge-agent.md) | A result whose acquisition quality is `UNCERTAIN` (a missed scan) MUST carry the last value the tag acquired, as it was converted then, and a resul… |
+| `REQ-EDG-016` | unit | [edge-agent](specs/edge-agent.md) | The outcomes of one driver response, or the simulator samples of one scan rate taken at one instant, form a **batch**. After every outcome of a bat… |
+| `REQ-EDG-017` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST evaluate a derived tag exactly when it owns the tag's area and acquires or evaluates every tag the expression references; the server… |
+| `REQ-EDG-018` | unit | [edge-agent](specs/edge-agent.md) | Per tag, published timestamps MUST strictly increase. A result whose timestamp is not later than the tag's last published sample is not published —… |
+| `REQ-EDG-019` | unit | [edge-agent](specs/edge-agent.md) | A value equal to the last published one MUST NOT publish on deadband grounds: with `deadband: 0` any change publishes and a repeat does not. A `boo… |
+| `REQ-EDG-020` | integration | [edge-agent](specs/edge-agent.md) | The agent MUST hand a message produced now to the current session on the live lane. A message it could not hand over then — no session, or the live… |
+| `REQ-EDG-021` | integration | [edge-agent](specs/edge-agent.md) | The buffer MUST survive a restart of the agent: what was not acknowledged when it stopped is replayed by the next run. The default deployment keeps… |
+| `REQ-EDG-022` | unit | [edge-agent](specs/edge-agent.md) | When a message is added to a full buffer, the agent MUST discard one waiting message, the new one included as a candidate: the oldest waiting sampl… |
+| `REQ-EDG-023` | unit | [edge-agent](specs/edge-agent.md) | Every discarded sample or alarm event of an owned area MUST be covered by a gap marker (transport.md): the agent keeps one pending marker that grow… |
+| `REQ-EDG-024` | integration | [edge-agent](specs/edge-agent.md) | The agent MUST sample its system tags, and those of its connections, once per second, stamped with that time and with quality `GOOD`. They pass the… |
 | `REQ-EXP-001` | unit | [expressions](specs/expressions.md) | `if(cond, a, b)` / Selection; `a` and `b` MUST have the same type |
 | `REQ-EXP-002` | unit | [expressions](specs/expressions.md) | **Static typing.** `iron validate` MUST type-check every expression against the declared types of the tags and parameters it references and reject… |
 | `REQ-EXP-003` | unit | [expressions](specs/expressions.md) | **No cycles.** Derived tags MAY reference other derived tags; the dependency graph MUST be acyclic, and evaluation follows its topological order. |
@@ -172,7 +183,7 @@ is not automatically testable.
 | `REQ-TRN-015` | integration | [transport](specs/transport.md) | Heartbeats are request–reply and carry timestamps from both ends: `t0` edge send, `t1` server receive, `t2` server reply, `t3` edge receive. The ed… |
 | `REQ-TRN-016` | integration | [transport](specs/transport.md) | Nothing handed over disappears silently. When a session ends holding commands its edge has not yet received, the binding MUST produce, for each of… |
 | `REQ-TRN-017` | integration | [transport](specs/transport.md) | A command result is accepted only from the edge the command was handed to, and only while the command is **outstanding** — from hand-over until its… |
-| `REQ-TRN-018` | integration | [transport](specs/transport.md) | A binding MUST refuse to start with an ownership configuration it cannot route by: an edge id listed twice, an area owned by two edges, the reserve… |
+| `REQ-TRN-018` | integration | [transport](specs/transport.md) | A binding MUST refuse to start with an ownership configuration it cannot route by: an edge id listed twice or not a path segment, an area owned by… |
 | `REQ-TYP-001` | unit | [device-types](specs/device-types.md) | A type MUST keep tags and commands in separate sections; expansion writes them to separate config trees, preserving READ/WRITE separation. |
 | `REQ-TYP-002` | unit | [device-types](specs/device-types.md) | An address that is already a source URI is used as written. An address in Modicon datasheet notation becomes a Modbus source on the row's connectio… |
 | `REQ-TYP-003` | integration | [device-types](specs/device-types.md) | The importer MUST write only through the edit operations (config-lifecycle.md), and MUST NOT change or replace a tag that already exists: a row nam… |
