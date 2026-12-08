@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-128 requirements. Test levels are defined in
+134 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -14,6 +14,12 @@ is not automatically testable.
 | `REQ-AGT-001` | integration | [agent-interface](specs/agent-interface.md) | Every diagnostic MUST carry a stable `code`, a `location` precise enough to open in an editor — file, YAML path, and a line/column **range**, not j… |
 | `REQ-AGT-002` | integration | [agent-interface](specs/agent-interface.md) | A pack MUST NOT include internals of neighbouring areas. Cross-area references appear as names only. |
 | `REQ-AGT-003` | integration | [agent-interface](specs/agent-interface.md) | IRON MUST NOT call, embed, bundle, or depend on a language model. Agents run in the user's tooling — any IDE, any provider, or none. |
+| `REQ-AGT-004` | integration | [agent-interface](specs/agent-interface.md) | The manifest MUST be a deterministic function of the spec files: the same files give byte-identical `iron explain --manifest` output, with no times… |
+| `REQ-AGT-005` | integration | [agent-interface](specs/agent-interface.md) | `iron explain` in every form MUST refuse a project that fails `iron validate`: it returns the validator's report, exit code 1, and no manifest. The… |
+| `REQ-AGT-006` | integration | [agent-interface](specs/agent-interface.md) | Every tag entry MUST record its area, its owner, the file and line that declare it, every field with the specified defaults applied (`scan_rate` `1… |
+| `REQ-AGT-007` | integration | [agent-interface](specs/agent-interface.md) | Every command entry MUST record its area, its owner, the file and line that declare it, and its fields as written. |
+| `REQ-AGT-008` | integration | [agent-interface](specs/agent-interface.md) | A part of the manifest whose subsystem is not built — device types, dashboards, mimics, plugins, historian retention, adjustments, edge targets, th… |
+| `REQ-AGT-009` | integration | [agent-interface](specs/agent-interface.md) | `iron explain --effective [scope]` prints the effective tags and commands — after expansion, with defaults applied — for the whole project, one are… |
 | `REQ-ALM-001` | unit | [alarm-engine](specs/alarm-engine.md) | An IRON alarm MUST NOT trigger a command. No `action:` field exists in alarm configuration, deliberately. |
 | `REQ-ALM-002` | unit | [alarm-engine](specs/alarm-engine.md) | **Shelving.** An operator may shelve a nuisance alarm for a bounded time (e.g. 8h max). Shelving is audited, visible in a "shelved" list, and expir… |
 | `REQ-ALM-003` | unit | [alarm-engine](specs/alarm-engine.md) | Notification channels are pluggable (Telegram first, then email/SMS/webhook). Channel failures are logged and retried; a notification failure MUST… |

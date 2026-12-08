@@ -1,0 +1,269 @@
+# Project files and one `iron explain` query in, the JSON answer out.
+# Spec: docs/specs/agent-interface.md, "One manifest: intent vs. fact".
+# `query` is `manifest`, `effective`, or one of { ref: PATH }, { area: AREA },
+# { effective: SCOPE }. `expect.json` is matched as a subset: every key it
+# names must be present with that value, and lists must match in full.
+# `expect.absent` lists strings that must not occur anywhere in the answer.
+# `expect.diagnostics` means the project is invalid and no manifest exists.
+cases:
+  - name: a derived tag records its inputs, where it is evaluated, and the defaults it took
+    requirement: REQ-AGT-006
+    files:
+      config/tags/plant.yaml: |
+        boiler:
+          temperature:
+            source: modbus://plc-01/holding/0x0000
+            type: float32
+            unit: "°C"
+            range: [0, 200]
+          return_temperature:
+            source: modbus://plc-01/holding/0x0002
+            type: float32
+            unit: "°C"
+            range: [0, 200]
+            scan_rate: 5s
+        heating:
+          delta_t:
+            derived: boiler.temperature - boiler.return_temperature
+            type: float32
+            unit: "K"
+            range: [-50, 200]
+    query: manifest
+    expect:
+      json:
+        status: ok
+        manifest: 1
+        areas:
+          boiler: { owner: single-process, tags: [boiler.return_temperature, boiler.temperature], commands: [] }
+          heating: { owner: single-process, tags: [heating.delta_t], commands: [] }
+        tags:
+          heating.delta_t:
+            area: heating
+            owner: single-process
+            file: config/tags/plant.yaml
+            line: 14
+            inputs: [boiler.temperature, boiler.return_temperature]
+            evaluated_on: edge
+            defaults: [deadband]
+            config: { derived: boiler.temperature - boiler.return_temperature, deadband: 0 }
+          boiler.temperature:
+            defaults: [deadband, scan_rate]
+            config: { scan_rate: 1s, deadband: 0 }
+            referenced_by: [heating.delta_t.derived]
+            feedback_for: []
+          boiler.return_temperature:
+            defaults: [deadband]
+            config: { scan_rate: 5s }
+
+  - name: feedback and alarm suppression are recorded on the tag they read
+    requirement: REQ-AGT-006
+    files:
+      config/tags/a.yaml: |
+        pump:
+          running:
+            source: modbus://plc-01/coil/0x0001
+            type: bool
+          pressure:
+            source: modbus://plc-01/holding/0x0010
+            type: float32
+            unit: bar
+            range: [0, 10]
+            alarms:
+              low:
+                limit: 1
+                priority: 2
+                message: "Pressure low"
+                suppressed_when: "!pump.running"
+      config/commands/a.yaml: |
+        pump:
+          start:
+            target: modbus://plc-01/coil/0x0002
+            type: bool
+            requires_role: operator
+            feedback_tag: pump.running
+            feedback_timeout: 5s
+    query: { ref: pump.running }
+    expect:
+      json:
+        status: ok
+        commands: {}
+        tags:
+          pump.running:
+            referenced_by: [pump.pressure.alarms.low.suppressed_when]
+            feedback_for: [pump.start]
+
+  - name: an alarm without adjustable takes the specified default
+    requirement: REQ-AGT-006
+    files:
+      config/tags/a.yaml: |
+        tank:
+          level:
+            source: modbus://plc-01/holding/0x0000
+            type: float32
+            unit: "%"
+            range: [0, 100]
+            deadband: 1
+            alarms:
+              high: { limit: 90, priority: 2, message: "Tank high" }
+              low: { limit: 10, priority: 2, message: "Tank low", adjustable: false }
+    query: { ref: tank.level }
+    expect:
+      json:
+        tags:
+          tank.level:
+            defaults: [alarms.high.adjustable, scan_rate]
+            config:
+              alarms:
+                high: { limit: 90, priority: 2, message: Tank high, adjustable: true }
+                low: { limit: 10, priority: 2, message: Tank low, adjustable: false }
+
+  - name: a command entry carries its area, owner, declaration, and fields as written
+    requirement: REQ-AGT-007
+    files:
+      config/tags/a.yaml: |
+        pump:
+          running: { source: "modbus://plc-01/coil/0x0001", type: bool }
+      config/commands/a.yaml: |
+        # Start and stop.
+        pump:
+          start:
+            target: modbus://plc-01/coil/0x0002
+            type: bool
+            requires_role: operator
+            requires_confirm: true
+            feedback_tag: pump.running
+    query: { ref: pump.start }
+    expect:
+      json:
+        status: ok
+        tags: {}
+        commands:
+          pump.start:
+            area: pump
+            owner: single-process
+            file: config/commands/a.yaml
+            line: 3
+            config:
+              target: modbus://plc-01/coil/0x0002
+              type: bool
+              requires_role: operator
+              requires_confirm: true
+              feedback_tag: pump.running
+
+  - name: an invalid project has no manifest
+    requirement: REQ-AGT-005
+    files:
+      config/tags/a.yaml: |
+        a:
+          t:
+            source: modbus://h/holding/0
+            type: float32
+            unit: x
+            range: [0, 100]
+            alarms:
+              high: { limit: 120, priority: 2, message: "High" }
+    query: manifest
+    expect:
+      diagnostics:
+        - { severity: error, path: a.t.alarms.high.limit, requirement: REQ-TAG-003 }
+
+  - name: an area pack names neighbouring areas and shows none of their internals
+    requirement: REQ-AGT-002
+    files:
+      config/tags/a.yaml: |
+        boiler:
+          temperature:
+            source: modbus://plc-boiler/holding/0x0100
+            type: float32
+            unit: "°C"
+            range: [0, 200]
+            alarms:
+              high: { limit: 180, priority: 1, message: "Boiler overheating" }
+        heating:
+          delta_t:
+            derived: boiler.temperature - 20
+            type: float32
+            unit: "K"
+            range: [-50, 200]
+      config/commands/a.yaml: |
+        boiler:
+          burner_on:
+            target: modbus://plc-boiler/coil/0x0001
+            type: bool
+            requires_role: operator
+      config/connections.yaml: |
+        plc-boiler:
+          host: 10.0.0.5
+    query: { area: heating }
+    expect:
+      json:
+        status: ok
+        area: heating
+        owner: single-process
+        commands: {}
+        connections: {}
+        outside: [boiler.temperature]
+        tags:
+          heating.delta_t: { inputs: [boiler.temperature], evaluated_on: edge }
+      absent: [plc-boiler, "10.0.0.5", Boiler overheating, burner_on, boiler.temperature.alarms]
+
+  - name: an area pack carries the connections its own tags use, and only its own users
+    requirement: REQ-AGT-002
+    files:
+      config/tags/a.yaml: |
+        a:
+          t: { source: "modbus://plc-01/holding/0x0000", type: uint16, unit: rpm, range: [0, 3000] }
+        b:
+          u: { source: "modbus://plc-01/holding/0x0001", type: uint16, unit: rpm, range: [0, 3000] }
+      config/connections.yaml: |
+        plc-01:
+          host: 10.0.0.1
+          unit: 3
+    query: { area: a }
+    expect:
+      json:
+        connections:
+          plc-01: { config: { host: 10.0.0.1, unit: 3 }, used_by: [a.t] }
+        outside: []
+      absent: [b.u]
+
+  - name: subsystems that are not built are listed, never guessed
+    requirement: REQ-AGT-008
+    files:
+      config/tags/a.yaml: |
+        a:
+          t: { source: "sim://sine:0:10:60s", type: float32, unit: m, range: [0, 10] }
+      config/dashboards/a.yaml: |
+        a_overview:
+          widgets: [{ trend: a.t }]
+    query: manifest
+    expect:
+      json:
+        not_implemented: [device_types, dashboards, mimics, plugins, historian, adjustments, edge_targets, command_journal]
+      absent: [a_overview, widgets]
+
+  - name: a reference that names no tag or command is not found
+    files:
+      config/tags/a.yaml: |
+        a:
+          t: { source: "sim://sine:0:10:60s", type: float32, unit: m, range: [0, 10] }
+    query: { ref: a }
+    expect:
+      json: { status: not_found, ref: a }
+
+  - name: the effective configuration of one tag applies its defaults
+    requirement: REQ-AGT-009
+    files:
+      config/tags/a.yaml: |
+        a:
+          t: { source: "sim://sine:0:10:60s", type: float32, unit: m, range: [0, 10] }
+          u: { source: "sim://walk:5:1", type: float32, unit: m, range: [0, 10] }
+    query: { effective: a.t }
+    expect:
+      json:
+        status: ok
+        tags:
+          a:
+            t: { source: "sim://sine:0:10:60s", type: float32, unit: m, range: [0, 10], scan_rate: 1s, deadband: 0 }
+        commands: {}
+      absent: [walk]

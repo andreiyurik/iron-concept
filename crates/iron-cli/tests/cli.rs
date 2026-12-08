@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 fn iron(args: &[&str]) -> (i32, String, String) {
@@ -167,4 +167,52 @@ fn new_refuses_templates_that_do_not_exist_yet() {
     assert_eq!(code, 2);
     assert!(err.contains("does not exist yet"), "{err}");
     assert!(!dir.exists());
+}
+
+#[test]
+fn req_agt_006_explain_a_tag_as_text_and_as_its_manifest_entry() {
+    let (code, text, _) = iron_in(Path::new(&greenhouse()), &["explain", "zone_1.vpd"]);
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("inputs      zone_1.air_temperature, zone_1.humidity — evaluated on the edge"), "{text}");
+    assert!(text.contains("owned by    single-process (area zone_1)"), "{text}");
+    let (code, json, _) = iron_in(Path::new(&greenhouse()), &["explain", "zone_1.vpd", "--json"]);
+    assert_eq!(code, 0);
+    let doc: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(doc["tags"]["zone_1.vpd"]["file"], "config/tags/zone_1.yaml");
+    assert_eq!(doc["tags"]["zone_1.air_temperature"], serde_json::Value::Null);
+}
+
+#[test]
+fn req_agt_002_explain_area_is_markdown_without_neighbours() {
+    let (code, md, _) = iron_in(Path::new(&greenhouse()), &["explain", "--area", "zone_2"]);
+    assert_eq!(code, 0, "{md}");
+    assert!(md.starts_with("# Area `zone_2`"), "{md}");
+    assert!(!md.contains("zone_1") && !md.contains("site."), "{md}");
+    let (_, json, _) = iron_in(Path::new(&greenhouse()), &["explain", "--area", "zone_2", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert_eq!(doc["tags"].as_object().unwrap().len(), 4);
+}
+
+#[test]
+fn req_agt_004_manifest_is_stable_json() {
+    let (code, first, _) = iron_in(Path::new(&greenhouse()), &["explain", "--manifest"]);
+    let (_, second, _) = iron_in(Path::new(&greenhouse()), &["explain", "--manifest"]);
+    assert_eq!(code, 0);
+    assert_eq!(first, second);
+    let doc: serde_json::Value = serde_json::from_str(&first).unwrap();
+    assert_eq!(doc["manifest"], 1);
+}
+
+#[test]
+fn req_agt_005_explain_refuses_an_invalid_project_and_unknown_refs_exit_one() {
+    let dir = scratch("explain-invalid");
+    std::fs::create_dir_all(dir.join("config/tags")).unwrap();
+    std::fs::write(dir.join("config/tags/a.yaml"), "a:\n  t:\n    type: float32\n").unwrap();
+    let (code, out, _) = iron_in(&dir, &["explain", "--manifest", "--json"]);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert_eq!(code, 1);
+    assert_eq!(serde_json::from_str::<serde_json::Value>(&out).unwrap()["status"], "invalid");
+    let (code, out, _) = iron_in(Path::new(&greenhouse()), &["explain", "site"]);
+    assert_eq!(code, 1);
+    assert!(out.contains("use --area site"), "{out}");
 }

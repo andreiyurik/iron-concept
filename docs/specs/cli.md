@@ -278,6 +278,12 @@ iron explain --area reactor_01      # a compact pack for one area: what an agent
 iron explain --manifest > plant.json
 ```
 
+> **Status:** `iron explain` exists for tags, commands, `--area`,
+> `--effective`, and `--manifest`. The example above also shows dashboards,
+> mimics, plugins, historian retention, and adjustments; none of those is
+> built, so the current output lists them as not implemented instead
+> ([agent-interface.md](agent-interface.md), REQ-AGT-008).
+
 ## iron console
 
 A live REPL attached to a running site — the thing developers otherwise

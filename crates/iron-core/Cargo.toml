@@ -15,6 +15,5 @@ iron-domain = { path = "../iron-domain" }
 yaml-edit = "0.3.6"
 serde = { version = "1", features = ["derive"] }
 calamine = { version = "0.35.0", default-features = false }
-
-[dev-dependencies]
 serde_json = "1"
+

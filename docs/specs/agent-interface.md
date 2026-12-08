@@ -120,8 +120,8 @@ Normative rules:
   hand-maintained.
 - A pack MUST NOT include internals of neighbouring areas. Cross-area
   references appear as names only. `REQ-AGT-002 integration`
-- `--format json|markdown`; Markdown is the default because it is what agents
-  read best and humans can read at all.
+- Markdown is the default because it is what agents read best and humans
+  can read at all; `--json` gives the same pack as JSON.
 - A size budget with hierarchical splitting is *deferred* until a real site
   needs it ([deferred.md](../business/deferred.md)); v1 packs are whatever the
   area contains.
@@ -165,8 +165,8 @@ Normative rules:
   deadband, alarms and priorities, which dashboards/mimics show it, which
   plugins consume it, historian retention; for a dashboard: every bound
   tag and command; for a command: who may issue it, the feedback tag, the
-  timeout, the journal location. Output is the manifest subgraph, not prose —
-  prose is `--human`.
+  timeout, the journal location. With `--json` the output is the manifest
+  subgraph; without it, the same facts as compact text, one per line.
 - For every tag the manifest records what the configuration implies but
   does not state: the area and the edge that owns it, and — for a derived
   tag — its inputs and whether the edge or the server evaluates it
@@ -175,6 +175,47 @@ Normative rules:
   deployed from plus any journaled adjustments
   ([config-lifecycle.md](config-lifecycle.md)). `iron diff` compares it to
   the manifest at Git HEAD ([cli.md](cli.md)).
+
+### What v1 derives
+
+The manifest is built from the files the current build reads — tags,
+commands, `connections.yaml` — and from nothing else. Normative rules for
+what exists now:
+
+- The manifest MUST be a deterministic function of the spec files: the same
+  files give byte-identical `iron explain --manifest` output, with no
+  timestamps, absolute paths, or anything else from the machine that built
+  it. `REQ-AGT-004 integration`
+- `iron explain` in every form MUST refuse a project that fails
+  `iron validate`: it returns the validator's report, exit code 1, and no
+  manifest. There is no manifest of an invalid project. `REQ-AGT-005 integration`
+- Every tag entry MUST record its area, its owner, the file and line that
+  declare it, every field with the specified defaults applied (`scan_rate`
+  `1s` on a sourced tag, `deadband` `0`, alarm `adjustable` `true`) and the
+  list of fields that took a default; for a derived tag, its inputs and
+  where it is evaluated — `edge` when every input is owned by the owner of
+  the tag's area, `server` otherwise; and, for every tag, the expressions
+  that reference it and the commands that use it as feedback. `REQ-AGT-006 integration`
+- Every command entry MUST record its area, its owner, the file and line
+  that declare it, and its fields as written. `REQ-AGT-007 integration`
+- Until edge targets are read from `config/deploy.yml`, the one process owns
+  every area ([transport.md](transport.md)), and the manifest names that
+  owner `single-process`.
+- A part of the manifest whose subsystem is not built — device types,
+  dashboards, mimics, plugins, historian retention, adjustments, edge
+  targets, the command journal — MUST NOT be guessed: the manifest lists it
+  under `not_implemented` and carries no data for it. `REQ-AGT-008 integration`
+- `iron explain <ref>` answers for a tag or a command path: with `--json`,
+  the manifest with only that entry in `tags` or `commands`. A reference
+  that names neither exits 1.
+- `iron explain --effective [scope]` prints the effective tags and
+  commands — after expansion, with defaults applied — for the whole project,
+  one area, or one tag or command. The text form is two YAML documents headed
+  `# config/tags` and `# config/commands`, each a valid file of that tree.
+  For the whole project, written back into an empty one, they MUST pass
+  `iron validate` and give every tag and command the same effective fields. `REQ-AGT-009 integration`
+
+The vectors are [conformance/explain.yaml](../../conformance/explain.yaml).
 
 ## No LLM in the runtime
 

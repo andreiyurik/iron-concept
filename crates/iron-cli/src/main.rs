@@ -15,11 +15,18 @@ Usage:
                                  import an IO list (.xlsx, .xls, .ods) into config/tags/
                                  in the current project; columns are confirmed
                                  interactively unless --map is given
+  iron explain REF [--json]      a tag or a command: where it comes from, what reads it, who owns it
+  iron explain --area AREA [--json]
+                                 a context pack for one area, Markdown by default
+  iron explain --effective [SCOPE] [--json]
+                                 tags and commands with defaults applied, as YAML
+  iron explain --manifest        the derived plant manifest, as JSON
   iron agent skill               print the conventions the scaffold ships as AGENTS.md
   iron version                   print the version
   iron help                      print this text
 
-DIR defaults to the current directory. Other commands in docs/specs/cli.md
+DIR defaults to the current directory; explain and generate work in the
+current directory. Other commands in docs/specs/cli.md
 are not implemented yet.";
 
 fn main() -> ExitCode {
@@ -36,6 +43,7 @@ fn main() -> ExitCode {
     match args.first().map(String::as_str) {
         Some("new") => run(new, &[], &["--template"]),
         Some("agent") => run(agent, &[], &[]),
+        Some("explain") => run(explain, &["--json", "--effective", "--manifest"], &["--area"]),
         Some("validate") => run(validate, &["--json"], &[]),
         Some("test") => run(test, &["--json", "--sim"], &[]),
         Some("generate") => run(generate, &[], &["--map", "--area", "--connection", "--sheet"]),
@@ -118,6 +126,42 @@ fn new(args: &Args) -> Result<bool, String> {
     println!("✅ {name}: {} from the '{}' template", plural(files.len(), "file"), template.name());
     println!("next: cd \"{name}\" && iron validate");
     Ok(true)
+}
+
+fn explain(args: &Args) -> Result<bool, String> {
+    use iron_core::explain::Query;
+    let usage = "usage: iron explain REF | --area AREA | --effective [SCOPE] | --manifest  [--json]";
+    let one = match args.positional.as_slice() {
+        [] => None,
+        [r] => Some(r.clone()),
+        _ => return Err(usage.into()),
+    };
+    let query = match (one, args.option("--area"), args.has("--effective"), args.has("--manifest")) {
+        (scope, None, true, false) => Query::Effective(scope),
+        (None, None, false, true) => Query::Manifest,
+        (None, Some(area), false, false) => Query::Area(area),
+        (Some(r), None, false, false) => Query::Ref(r),
+        _ => return Err(usage.into()),
+    };
+    let json = args.has("--json");
+    let files = iron_core::project::load(Path::new(".")).map_err(|e| e.to_string())?;
+    match iron_core::explain::explain(&files, &query) {
+        Ok(answer) if json => {
+            println!("{:#}", answer.json);
+            Ok(answer.found)
+        }
+        Ok(answer) => {
+            print!("{}", answer.text);
+            Ok(answer.found)
+        }
+        Err(report) => {
+            print_report(&report, json);
+            if !json {
+                println!("nothing explained: the project is invalid");
+            }
+            Ok(false)
+        }
+    }
 }
 
 fn agent(args: &Args) -> Result<bool, String> {
