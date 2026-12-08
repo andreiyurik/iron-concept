@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-227 requirements. Test levels are defined in
+228 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -138,11 +138,12 @@ is not automatically testable.
 | `REQ-ENG-006` | unit | [tag-engine](specs/tag-engine.md) | A server-derived result MUST be timestamped with the latest `ts` among its inputs' current states — the moment that combination of values became cu… |
 | `REQ-ENG-007` | unit | [tag-engine](specs/tag-engine.md) | Every result MUST pass alarm detection (`REQ-ALM-009`) and then the publish filter with the tag's `deadband` (`REQ-EDG-001` to `REQ-EDG-004`, `REQ-… |
 | `REQ-ENG-008` | integration | [tag-engine](specs/tag-engine.md) | The server MUST have exactly one consumer of the `DataReceiver`, the intake. For each batch it takes, the intake applies the batch to the tag engin… |
-| `REQ-ENG-009` | integration | [tag-engine](specs/tag-engine.md) | Subscribers and notification hooks MUST be told about a batch only after it is committed: nothing is shown or notified that a crash could still lose. |
+| `REQ-ENG-009` | integration | [tag-engine](specs/tag-engine.md) | Subscribers and notification hooks MUST be told about a batch only after it is committed: nothing is pushed or notified that a crash could still lo… |
 | `REQ-ENG-010` | integration | [tag-engine](specs/tag-engine.md) | A failed write MUST acknowledge nothing of its batch and end the intake with the error. The engine has already applied the batch, so the role resta… |
 | `REQ-ENG-011` | unit | [tag-engine](specs/tag-engine.md) | A new subscription MUST first receive the current state of each tag it names that has one, and, when it wants alarms, the state of every alarm; aft… |
 | `REQ-ENG-012` | unit | [tag-engine](specs/tag-engine.md) | The engine MUST never wait for a subscriber. Each subscription holds at most one pending update per tag and one per alarm: an update for a key that… |
 | `REQ-ENG-013` | unit | [tag-engine](specs/tag-engine.md) | The current state MUST follow the historian's rule for the value in force (`REQ-HIS-009`), so that the live view and history agree on what is unkno… |
+| `REQ-ENG-014` | integration | [tag-engine](specs/tag-engine.md) | The durable writes MUST NOT run on an asynchronous task and MUST NOT hold the lock that guards the current state: reads of the current state, subsc… |
 | `REQ-EXP-001` | unit | [expressions](specs/expressions.md) | `if(cond, a, b)` / Selection; `a` and `b` MUST have the same type |
 | `REQ-EXP-002` | unit | [expressions](specs/expressions.md) | **Static typing.** `iron validate` MUST type-check every expression against the declared types of the tags and parameters it references and reject… |
 | `REQ-EXP-003` | unit | [expressions](specs/expressions.md) | **No cycles.** Derived tags MAY reference other derived tags; the dependency graph MUST be acyclic, and evaluation follows its topological order. |

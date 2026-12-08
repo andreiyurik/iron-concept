@@ -21,7 +21,7 @@ pub struct Stopped<S> {
     pub error: Error,
 }
 
-fn write_retrying<S: Storage>(storage: &mut S, messages: &[DataMessage]) -> Result<Written, Error> {
+pub fn write_retrying<S: Storage>(storage: &mut S, messages: &[DataMessage]) -> Result<Written, Error> {
     let mut wait = FIRST_BACKOFF;
     let mut attempt = 1;
     loop {

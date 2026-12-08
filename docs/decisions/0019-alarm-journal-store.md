@@ -48,8 +48,9 @@ acknowledges a transport delivery when several components consume it.
    small `Store` trait (`write(&[DataMessage])`); the intake applies a batch
    to the engine, writes every store, commits the journal, then
    acknowledges, then tells subscribers and hooks. The historian joins as
-   `HistorianStore`, a `Store` over its `Storage`, so its commit gates the
-   acknowledgement exactly as in its own consumer `persist`; in the server
+   `HistorianStore`, a `Store` over its `Storage` that writes through the
+   historian's own `write_retrying`, so its commit gates the
+   acknowledgement, and a busy database is retried, exactly as in `persist`; in the server
    role the intake takes the place of `persist` rather than running beside
    it, because the transport has one receiver. `persist` stays for a
    historian-only setup.
@@ -86,9 +87,12 @@ acknowledges a transport delivery when several components consume it.
   engine's state is not transactional, and a restart is the simple honest
   recovery (`REQ-ENG-010`).
 - `iron-server` needs Rust 1.89, as `rusqlite` does.
-- `HistorianStore` writes once: a busy database fails the batch and ends
-  the intake, where `persist` retries a few times first. Sharing that retry
-  is a change to `iron-historian`'s public API, left for the role wiring.
+- The intake's locks are split so durable writes never block reads: the
+  engine is locked only while a batch is applied, the stores and the
+  journal commit on a blocking thread (`spawn_blocking`), and one commit
+  lock keeps batches in order. The price is that a direct read of the
+  current state can see a batch whose commit is still in progress; pushes
+  to subscribers and hooks never do.
 - The journal grows without bound in v1.
 
 ## Revisit when

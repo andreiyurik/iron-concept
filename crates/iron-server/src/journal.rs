@@ -7,7 +7,7 @@ use iron_core::model::{AlarmInfo, Project};
 use iron_domain::alarm_state::{Action, AlarmState, Applied, Change, FloodWindow, Lifecycle, Refusal, Role};
 use iron_domain::expr::Expr;
 use iron_domain::transport::{area, AlarmEvent, AlarmTransition, DataMessage, GapMarker, Identity};
-use rusqlite::{params, Connection, OptionalExtension, Transaction};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 pub const SCHEMA_VERSION: i64 = 1;
 
@@ -116,7 +116,7 @@ pub struct JournalCounts {
     pub duplicates: u64,
 }
 
-type Key = (String, String);
+pub type Key = (String, String);
 
 #[derive(Debug, Clone)]
 struct Slot {
@@ -191,7 +191,7 @@ impl AlarmJournal {
             return Err(JournalError::NewerSchema { found, known: SCHEMA_VERSION });
         }
         if found < SCHEMA_VERSION {
-            let tx = conn.transaction()?;
+            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             tx.execute_batch(SCHEMA)?;
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             tx.commit()?;
@@ -258,15 +258,14 @@ impl AlarmJournal {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
-    pub fn apply(
-        &mut self,
-        messages: &[DataMessage],
-        changed: &BTreeSet<String>,
-        suppresses: &dyn Fn(&Expr) -> bool,
-        now: i64,
-    ) -> Result<Vec<Entry>, JournalError> {
+    #[must_use]
+    pub fn conditions(&self) -> Vec<(Key, Expr)> {
+        self.slots.iter().filter_map(|(key, slot)| Some((key.clone(), slot.info.suppressed_when.clone()?))).collect()
+    }
+
+    pub fn apply(&mut self, messages: &[DataMessage], suppression: &[(Key, bool)], now: i64) -> Result<Vec<Entry>, JournalError> {
         self.guard()?;
-        let result = self.apply_inner(messages, changed, suppresses, now);
+        let result = self.apply_inner(messages, suppression, now);
         self.settle(result)
     }
 
@@ -278,7 +277,7 @@ impl AlarmJournal {
         let _ = probe.expire(now);
         probe.act(action, actor.role, slot.info.priority, now).map_err(ActError::Refused)?;
         let result = (|| {
-            let tx = self.conn.transaction()?;
+            let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let mut pending = Vec::new();
             let mut touched = BTreeSet::new();
             expire_all(&mut self.slots, now, &mut pending, &mut touched);
@@ -310,32 +309,22 @@ impl AlarmJournal {
         result
     }
 
-    fn apply_inner(
-        &mut self,
-        messages: &[DataMessage],
-        changed: &BTreeSet<String>,
-        suppresses: &dyn Fn(&Expr) -> bool,
-        now: i64,
-    ) -> Result<Vec<Entry>, JournalError> {
-        let tx = self.conn.transaction()?;
+    fn apply_inner(&mut self, messages: &[DataMessage], suppression: &[(Key, bool)], now: i64) -> Result<Vec<Entry>, JournalError> {
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let mut pending = Vec::new();
         let mut touched = BTreeSet::new();
         expire_all(&mut self.slots, now, &mut pending, &mut touched);
-        let recheck_all = std::mem::take(&mut self.recheck_all);
-        for (key, slot) in &mut self.slots {
-            let Some(condition) = &slot.info.suppressed_when else {
-                if recheck_all {
-                    if let Some(applied) = slot.state.set_suppressed(false) {
-                        pending.push(alarm_record(key, applied, None, None, slot.state, now));
-                        touched.insert(key.clone());
-                    }
+        if std::mem::take(&mut self.recheck_all) {
+            for (key, slot) in self.slots.iter_mut().filter(|(_, slot)| slot.info.suppressed_when.is_none()) {
+                if let Some(applied) = slot.state.set_suppressed(false) {
+                    pending.push(alarm_record(key, applied, None, None, slot.state, now));
+                    touched.insert(key.clone());
                 }
-                continue;
-            };
-            if !recheck_all && !condition.refs().iter().any(|r| changed.contains(*r)) {
-                continue;
             }
-            if let Some(applied) = slot.state.set_suppressed(suppresses(condition)) {
+        }
+        for (key, suppressed) in suppression {
+            let Some(slot) = self.slots.get_mut(key) else { continue };
+            if let Some(applied) = slot.state.set_suppressed(*suppressed) {
                 pending.push(alarm_record(key, applied, None, None, slot.state, now));
                 touched.insert(key.clone());
             }

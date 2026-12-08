@@ -95,8 +95,15 @@ them are durable, so the server composes them in one place.
   the alarm journal, and only then acknowledges every delivery of the
   batch. No component acknowledges on its own. `REQ-ENG-008 integration`
 - Subscribers and notification hooks MUST be told about a batch only after
-  it is committed: nothing is shown or notified that a crash could still
-  lose. `REQ-ENG-009 integration`
+  it is committed: nothing is pushed or notified that a crash could still
+  lose. A direct read of a tag's current state may already see a batch
+  whose commit is in progress. `REQ-ENG-009 integration`
+- The durable writes MUST NOT run on an asynchronous task and MUST NOT hold
+  the lock that guards the current state: reads of the current state,
+  subscriptions, and the rest of the runtime keep running while a store
+  commits or retries. A store that reports itself busy is retried, as the
+  historian's own consumer retries it (`REQ-HIS-007`), before the write
+  counts as failed. `REQ-ENG-014 integration`
 - A failed write MUST acknowledge nothing of its batch and end the intake
   with the error. The engine has already applied the batch, so the role
   restarts with a fresh engine rather than continue; the unacknowledged

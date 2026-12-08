@@ -16,7 +16,7 @@ iron-domain = { path = "../iron-domain" }
 iron-historian = { path = "../iron-historian" }
 iron-transport = { path = "../iron-transport" }
 rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
-tokio = { version = "1.54.1", default-features = false, features = ["sync"] }
+tokio = { version = "1.54.1", default-features = false, features = ["rt", "sync"] }
 
 [dev-dependencies]
 tokio = { version = "1.54.1", default-features = false, features = ["sync", "rt", "macros", "time"] }

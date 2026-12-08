@@ -1,7 +1,7 @@
 mod common;
 
 use std::collections::BTreeSet;
-use std::sync::Mutex;
+use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
@@ -137,13 +137,13 @@ async fn req_eng_008_010_the_intake_loop_acknowledges_batches_and_ends_on_a_fail
     }
     let store = h.store.clone();
     let mut data = h.bus.data;
-    let server = Mutex::new(h.server);
-    let ran = tokio::time::timeout(Duration::from_millis(200), run(&mut data, &server, 2)).await;
+    let server = Arc::new(h.server);
+    let ran = tokio::time::timeout(Duration::from_millis(200), run(&mut data, server.clone(), 2)).await;
     assert!(ran.is_err(), "the loop keeps running while the transport is open");
     assert_eq!(std::iter::from_fn(|| session.data.try_ack()).count(), 5);
     *store.fail.lock().unwrap() = true;
     session.data.try_send(iron_transport::Lane::Live, sample("zone_1.temp", 31.0, T0 + 10)).unwrap();
-    let ended = tokio::time::timeout(Duration::from_secs(5), run(&mut data, &server, 2)).await.unwrap();
+    let ended = tokio::time::timeout(Duration::from_secs(5), run(&mut data, server.clone(), 2)).await.unwrap();
     assert!(matches!(ended, Err(IntakeError::Store(_))));
     assert!(session.data.try_ack().is_none());
 }
@@ -174,4 +174,118 @@ fn req_eng_008_013_the_historian_commit_gates_the_ack_and_a_lapse_is_published()
     assert_eq!(h.server.current("zone_1.temp"), None);
     let in_history = reader.raw("zone_1.temp", T0 + 120_000, T0 + 120_001).unwrap();
     assert!(!in_history.iter().any(|i| matches!(i, Item::Value { .. })), "history agrees the value is unknown: {in_history:?}");
+}
+
+struct Busy {
+    busy_answers: u32,
+    written: Arc<std::sync::Mutex<usize>>,
+}
+
+impl iron_historian::Storage for Busy {
+    fn write(&mut self, batch: &[DataMessage]) -> Result<iron_historian::Written, iron_historian::Error> {
+        if self.busy_answers > 0 {
+            self.busy_answers -= 1;
+            return Err(iron_historian::Error::Busy("database is locked".into()));
+        }
+        *self.written.lock().unwrap() += batch.len();
+        Ok(iron_historian::Written::default())
+    }
+
+    fn raw(&self, _: &str, _: i64, _: i64) -> Result<Vec<iron_domain::history::Item>, iron_historian::Error> {
+        Ok(Vec::new())
+    }
+
+    fn rollups(
+        &self,
+        _: &str,
+        _: iron_domain::history::Width,
+        _: i64,
+        _: i64,
+    ) -> Result<Vec<iron_domain::history::Bucket>, iron_historian::Error> {
+        Ok(Vec::new())
+    }
+
+    fn alarm_events(&self, _: i64, _: i64) -> Result<Vec<iron_domain::transport::AlarmEvent>, iron_historian::Error> {
+        Ok(Vec::new())
+    }
+
+    fn maintain(&mut self, _: i64) -> Result<iron_historian::Maintained, iron_historian::Error> {
+        Ok(iron_historian::Maintained::default())
+    }
+}
+
+#[test]
+fn req_eng_014_his_007_a_busy_historian_is_retried_and_the_intake_continues() {
+    let mut h = Harness::in_memory();
+    let written = Arc::new(std::sync::Mutex::new(0));
+    h.server.add_store(Box::new(iron_server::HistorianStore(Busy { busy_answers: 2, written: written.clone() })));
+    h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0)]);
+    assert_eq!(h.acks("edge_1").len(), 1);
+    assert!(*written.lock().unwrap() > 0, "the batch was stored once the store stopped being busy");
+}
+
+#[test]
+fn req_eng_010_his_007_a_historian_that_stays_busy_stops_the_intake_unacknowledged() {
+    let mut h = Harness::in_memory();
+    let written = Arc::new(std::sync::Mutex::new(0));
+    let busy = Busy { busy_answers: iron_historian::BUSY_ATTEMPTS, written: written.clone() };
+    h.server.add_store(Box::new(iron_server::HistorianStore(busy)));
+    let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 30.0, T0)]);
+    assert!(matches!(h.server.ingest(&batch), Err(IntakeError::Store(_))));
+    assert!(h.acks("edge_1").is_empty());
+    assert_eq!(h.server.ingest(&batch), Err(IntakeError::Stopped));
+    assert_eq!(*written.lock().unwrap(), 0);
+}
+
+#[test]
+fn req_eng_014_a_write_lock_held_briefly_by_another_connection_only_delays_the_intake() {
+    use iron_domain::history::Retention;
+    use iron_historian::SqliteHistorian;
+    let dir = TempDir::new();
+    let db = dir.path().join("historian.db");
+    let project = project();
+    let historian = SqliteHistorian::open(&db, Retention::default(), project.in_force(60_000)).unwrap();
+    let mut h = Harness::new(&project, iron_server::AlarmJournal::open_in_memory(&project).unwrap());
+    h.server.add_store(Box::new(iron_server::HistorianStore(historian)));
+    let holder = rusqlite::Connection::open(&db).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let releaser = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        holder.execute_batch("COMMIT").unwrap();
+    });
+    let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 30.0, T0)]);
+    h.server.ingest(&batch).unwrap();
+    releaser.join().unwrap();
+    assert_eq!(h.acks("edge_1").len(), 1);
+}
+
+#[tokio::test]
+async fn req_eng_008_014_the_intake_writes_off_the_async_task_and_reads_stay_available() {
+    let h = Harness::in_memory();
+    let written = Arc::new(std::sync::Mutex::new(0));
+    h.server.add_store(Box::new(iron_server::HistorianStore(Busy { busy_answers: 4, written: written.clone() })));
+    let hello =
+        iron_transport::Hello { edge: "edge_1".into(), protocol_version: iron_transport::PROTOCOL_VERSION, config_hash: "hash".into() };
+    let mut session = h.bus.edges.connect(hello).unwrap();
+    session.data.try_send(iron_transport::Lane::Live, sample("zone_1.temp", 30.0, T0)).unwrap();
+    let mut data = h.bus.data;
+    let server = Arc::new(h.server);
+    let intake = tokio::spawn({
+        let server = server.clone();
+        async move { run(&mut data, server, 8).await }
+    });
+    while server.current("zone_1.temp").is_none() {
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(*written.lock().unwrap(), 0, "the store is still retrying while this task runs");
+    assert!(session.data.try_ack().is_none(), "not acknowledged before the store commits");
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while session.data.try_ack().is_none() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(*written.lock().unwrap() > 0, "the batch was stored once the store stopped being busy");
+    intake.abort();
 }

@@ -19,7 +19,7 @@ def is_write_path(name):
 
 def metadata():
     out = subprocess.run(
-        ["cargo", "metadata", "--format-version", "1", "--locked"],
+        ["cargo", "metadata", "--format-version", "1", "--all-features", "--locked"],
         check=True,
         capture_output=True,
         text=True,
@@ -67,9 +67,10 @@ def handle_uses(manifest_path):
             if not f.endswith(".rs"):
                 continue
             path = os.path.join(root, f)
-            for n, line in enumerate(open(path, encoding="utf-8"), 1):
-                if WRITE_HANDLES.search(line):
-                    found.append(f"{os.path.relpath(path)}:{n}")
+            with open(path, encoding="utf-8") as source:
+                for n, line in enumerate(source, 1):
+                    if WRITE_HANDLES.search(line):
+                        found.append(f"{os.path.relpath(path)}:{n}")
     return found
 
 
