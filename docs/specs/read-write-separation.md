@@ -58,7 +58,10 @@ These hold in the default single-process deployment and in plant mode alike.
 - The Command Service is a distinct crate. READ-path crates — tag engine,
   alarm engine, historian, real-time fan-out, fallback page, plugin port —
   MUST NOT depend on it or on the driver write API. **CI enforces this on
-  the crate dependency graph**; a pull request that adds such an edge fails. `REQ-RWS-001 ci`
+  the crate dependency graph** (`scripts/crate-graph.py`): every workspace
+  crate that is not a WRITE-path, shared, wiring, or test-support crate is
+  READ-path, and a pull request that gives one of them a WRITE-path
+  dependency, or lets its code name a command handle, fails. `REQ-RWS-001 ci`
 - `iron-domain` is shared by both paths. It is pure logic with no I/O and
   can perform neither a read nor a write.
 

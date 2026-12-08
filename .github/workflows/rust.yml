@@ -10,6 +10,7 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup show   # installs the toolchain pinned in rust-toolchain.toml
       - run: cargo fmt --check
+      - run: python3 scripts/crate-graph.py
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
   aarch64:

@@ -92,6 +92,9 @@ these are the rules everything else follows.
   `crates/iron-historian` is the storage contract, its SQLite engine, and
   the consumer that stores transport data before acknowledging it; the
   pure query semantics live in `iron-domain::history`.
+  `crates/iron-server` is the server's READ core (tag engine, intake,
+  alarm journal, subscriptions); it never holds a command handle, and
+  `scripts/crate-graph.py` keeps every READ-path crate off the WRITE path.
 - Diagnostic codes live in `crates/iron-core/src/diag.rs`. A code is
   assigned once and never reused or renumbered. Crates are added when a
   feature needs them, not ahead of it.
@@ -116,6 +119,7 @@ these are the rules everything else follows.
 ```bash
 python3 scripts/requirements.py   # assign ids to new MUSTs, regenerate the index
 python3 scripts/lint-docs.py      # links · English-only · frontmatter · honesty · requirements · no comments in code
+python3 scripts/crate-graph.py    # no READ-path crate reaches a WRITE-path crate (REQ-RWS-001)
 cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 

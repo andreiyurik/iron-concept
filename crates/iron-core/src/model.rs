@@ -5,8 +5,9 @@ use iron_domain::history::{in_force_for, InForce, Retention};
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::Generator;
 use iron_domain::source::ModbusSource;
+use iron_domain::transport::area;
 use iron_domain::TagType;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const DEFAULT_SCAN_RATE_MS: i64 = 1_000;
 
@@ -27,6 +28,17 @@ pub struct Tag {
     pub range: Option<(f64, f64)>,
     pub scaling: Option<Scaling>,
     pub alarms: Vec<(String, AlarmDef)>,
+    pub alarm_info: BTreeMap<String, AlarmInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct AlarmInfo {
+    pub priority: u8,
+    pub message: String,
+    pub suppressed_when: Option<Expr>,
+    pub cause: Option<String>,
+    pub consequence: Option<String>,
+    pub operator_action: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -72,5 +84,27 @@ impl Project {
             default_ms: in_force_for(heartbeat_ms, 0),
             tags: self.tags.iter().map(|(path, tag)| (path.clone(), in_force_for(heartbeat_ms, tag.scan_rate_ms))).collect(),
         }
+    }
+
+    #[must_use]
+    pub fn derived_evaluated_by(&self, areas: &[String]) -> BTreeSet<String> {
+        let owned = |path: &str| areas.iter().any(|a| a == area(path));
+        let mut known: BTreeSet<&str> =
+            self.tags.iter().filter(|(path, tag)| tag.source.is_some() && owned(path)).map(|(path, _)| path.as_str()).collect();
+        let mut evaluated = BTreeSet::new();
+        for path in &self.derived_order {
+            let Some(expr) = self.tags.get(path).and_then(|t| t.derived.as_ref()) else { continue };
+            if owned(path) && expr.refs().iter().all(|r| known.contains(r)) {
+                known.insert(path);
+                evaluated.insert(path.clone());
+            }
+        }
+        evaluated
+    }
+
+    #[must_use]
+    pub fn server_derived(&self, ownership: &[(String, Vec<String>)]) -> Vec<String> {
+        let by_edges: BTreeSet<String> = ownership.iter().flat_map(|(_, areas)| self.derived_evaluated_by(areas)).collect();
+        self.derived_order.iter().filter(|path| !by_edges.contains(*path)).cloned().collect()
     }
 }
