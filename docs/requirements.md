@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-233 requirements. Test levels are defined in
+243 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -52,7 +52,7 @@ is not automatically testable.
 | `REQ-CFG-004` | integration | [config-lifecycle](specs/config-lifecycle.md) | An adjustment MUST be limited to exactly these alarm fields, and nothing else: |
 | `REQ-CFG-005` | integration | [config-lifecycle](specs/config-lifecycle.md) | Configuration files MUST be UTF-8 YAML restricted to: block mappings and sequences, flow mappings and sequences that fit on one line (`range: [0, 2… |
 | `REQ-CFG-006` | integration | [config-lifecycle](specs/config-lifecycle.md) | Reading a file and writing it back with no edit MUST reproduce it byte-for-byte. |
-| `REQ-CFG-007` | integration | [config-lifecycle](specs/config-lifecycle.md) | An edit operation MUST leave every byte it did not change untouched — comments, ordering, indentation, quoting. |
+| `REQ-CFG-007` | integration | [config-lifecycle](specs/config-lifecycle.md) | An edit operation MUST leave every byte it did not change untouched — comments, ordering, indentation, quoting — and MUST refuse an edit whose resu… |
 | `REQ-CFG-008` | integration | [config-lifecycle](specs/config-lifecycle.md) | An edit operation MUST validate the resulting project and MUST NOT write a result that fails validation; it returns the diagnostics instead. |
 | `REQ-CFG-009` | integration | [config-lifecycle](specs/config-lifecycle.md) | Edit operations write to a project working tree. They never commit, and they MUST NOT run against the configuration of a deployed target: a running… |
 | `REQ-CFG-010` | integration | [config-lifecycle](specs/config-lifecycle.md) | Every program that changes configuration — `iron diff --pull`, `iron generate`, `iron upgrade`, and any future form, binding tool, or agent tool —… |
@@ -189,8 +189,8 @@ is not automatically testable.
 | `REQ-OPS-012` | ci | [operations](specs/operations.md) | The conformance vectors in `conformance/` are the executable form of the specs. The implementation MUST pass all of them, and a spec change that al… |
 | `REQ-OPS-013` | ci | [operations](specs/operations.md) | CI MUST run and require: formatting, the linter with warnings as errors, all unit, integration, and simulation tests (testing.md), the conformance… |
 | `REQ-OPS-014` | ci | [operations](specs/operations.md) | Every crate MUST forbid `unsafe` code. An exception — a driver that needs a foreign library — is a named crate, listed in the repository, with its… |
-| `REQ-OPS-015` | ci | [operations](specs/operations.md) | `iron-domain` MUST be fuzzed (expression evaluator, decoders, the alarm state machine) and held to a line-coverage floor of 90%, a **target** until… |
-| `REQ-OPS-016` | ci | [operations](specs/operations.md) | Dependencies MUST be pinned by a committed lockfile and checked in CI for known advisories and license compatibility. A new dependency is a reviewe… |
+| `REQ-OPS-015` | ci | [operations](specs/operations.md) | `iron-domain` and every parser of untrusted input MUST be fuzzed (testing.md), and `iron-domain` held to a line-coverage floor of 90%, a **target**… |
+| `REQ-OPS-016` | ci | [operations](specs/operations.md) | Dependencies MUST be pinned by a committed lockfile and checked in CI for known advisories and license compatibility (testing.md). A new dependency… |
 | `REQ-OPS-017` | ci | [operations](specs/operations.md) | An API of a third-party library MUST be verified against that library's current documentation for the pinned version. A model's memory of an API is… |
 | `REQ-OPS-018` | ci | [operations](specs/operations.md) | Release artifacts MUST be reproducible from a tagged commit and published with checksums, signatures, and a software bill of materials. |
 | `REQ-RWS-001` | ci | [read-write-separation](specs/read-write-separation.md) | The Command Service is a distinct crate. READ-path crates — tag engine, alarm engine, historian, real-time fan-out, fallback page, plugin port — MU… |
@@ -235,6 +235,16 @@ is not automatically testable.
 | `REQ-TRN-016` | integration | [transport](specs/transport.md) | Nothing handed over disappears silently. When a session ends holding commands its edge has not yet received, the binding MUST produce, for each of… |
 | `REQ-TRN-017` | integration | [transport](specs/transport.md) | A command result is accepted only from the edge the command was handed to, and only while the command is **outstanding** — from hand-over until its… |
 | `REQ-TRN-018` | integration | [transport](specs/transport.md) | A binding MUST refuse to start with an ownership configuration it cannot route by: an edge id listed twice or not a path segment, an area owned by… |
+| `REQ-TST-001` | ci | [testing](specs/testing.md) | Every parser of untrusted input MUST have a fuzz target in `fuzz/` (cargo-fuzz with libFuzzer), and a pull request that adds such a parser MUST add… |
+| `REQ-TST-002` | ci | [testing](specs/testing.md) | For every input a target MUST return without a panic within 10 s, with no single allocation above 512 MB and at most 2 GB resident. libFuzzer enfor… |
+| `REQ-TST-003` | ci | [testing](specs/testing.md) | Where a spec promises a property of a parser's output, its target MUST assert that property on every input, not only the absence of a crash: the fr… |
+| `REQ-TST-004` | ci | [testing](specs/testing.md) | CI MUST run every target for 60 s on every pull request and every push to `main`, starting from seed corpora that `scripts/fuzz-seeds.py` derives f… |
+| `REQ-TST-005` | ci | [testing](specs/testing.md) | A failure found by fuzzing MUST be fixed together with a regression test that replays the input and is named for the violated requirement, and with… |
+| `REQ-TST-006` | ci | [testing](specs/testing.md) | CI MUST run `cargo deny check` against `deny.toml` on every pull request and every push to `main`, for the workspace and for `fuzz/`, and fail on a… |
+| `REQ-TST-007` | ci | [testing](specs/testing.md) | Every dependency of a shipped binary MUST be available under a license on the `deny.toml` allow list. The list holds only permissive licenses that… |
+| `REQ-TST-008` | ci | [testing](specs/testing.md) | A RustSec advisory — vulnerability, unsound, or unmaintained — against any crate in the graph, or a yanked crate version in the lockfile, MUST fail… |
+| `REQ-TST-009` | ci | [testing](specs/testing.md) | Crates MUST come from crates.io only; a git dependency or another registry fails CI. |
+| `REQ-TST-010` | review | [testing](specs/testing.md) | An exception MUST be an entry in `deny.toml` that names one crate (a license allowed for that crate alone) or one advisory identifier (an ignored a… |
 | `REQ-TYP-001` | unit | [device-types](specs/device-types.md) | A type MUST keep tags and commands in separate sections; expansion writes them to separate config trees, preserving READ/WRITE separation. |
 | `REQ-TYP-002` | unit | [device-types](specs/device-types.md) | An address that is already a source URI is used as written. An address in Modicon datasheet notation becomes a Modbus source on the row's connectio… |
 | `REQ-TYP-003` | integration | [device-types](specs/device-types.md) | The importer MUST write only through the edit operations (config-lifecycle.md), and MUST NOT change or replace a tag that already exists: a row nam… |

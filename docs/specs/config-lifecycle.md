@@ -133,7 +133,9 @@ A closed set, implemented once in `iron-core`:
 | `remove` | Remove an entry |
 
 - An edit operation MUST leave every byte it did not change untouched —
-  comments, ordering, indentation, quoting. `REQ-CFG-007 integration`
+  comments, ordering, indentation, quoting — and MUST refuse an edit whose
+  result would not read back as the value it wrote, or would read any
+  entry it does not name differently. `REQ-CFG-007 integration`
 - An edit operation MUST validate the resulting project and MUST NOT write a
   result that fails validation; it returns the diagnostics instead. `REQ-CFG-008 integration`
 - Edit operations write to a project working tree. They never commit, and

@@ -218,3 +218,17 @@ cases:
     expect:
       diagnostics:
         - { severity: error, path: a.temp }
+
+  - name: setting a flow-mapping key written without a value changes only that entry
+    requirement: REQ-CFG-007
+    files:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", unit, type: float32, range: [0, 200] }
+    edits:
+      - { op: set, file: config/tags/a.yaml, path: a.temp.unit, value: "°C" }
+    expect:
+      files:
+        config/tags/a.yaml: |
+          a:
+            temp: { source: "modbus://h/holding/0", unit: °C, type: float32, range: [0, 200] }

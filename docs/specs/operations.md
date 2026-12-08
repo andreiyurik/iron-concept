@@ -91,12 +91,13 @@ a change must pass. These gates are requirements on the repository.
 - Every crate MUST forbid `unsafe` code. An exception — a driver that needs
   a foreign library — is a named crate, listed in the repository, with its
   own review. `REQ-OPS-014 ci`
-- `iron-domain` MUST be fuzzed (expression evaluator, decoders, the alarm
-  state machine) and held to a line-coverage floor of 90%, a **target**
-  until the first measurement. `REQ-OPS-015 ci`
+- `iron-domain` and every parser of untrusted input MUST be fuzzed
+  ([testing.md](testing.md#fuzzing)), and `iron-domain` held to a
+  line-coverage floor of 90%, a **target** until the first measurement. `REQ-OPS-015 ci`
 - Dependencies MUST be pinned by a committed lockfile and checked in CI for
-  known advisories and license compatibility. A new dependency is a reviewed
-  decision, not a side effect. `REQ-OPS-016 ci`
+  known advisories and license compatibility
+  ([testing.md](testing.md#dependency-checks)). A new dependency is a
+  reviewed decision, not a side effect. `REQ-OPS-016 ci`
 - An API of a third-party library MUST be verified against that library's
   current documentation for the pinned version. A model's memory of an API
   is not a source. `REQ-OPS-017 ci`

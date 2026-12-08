@@ -1,0 +1,72 @@
+[package]
+name = "iron-fuzz"
+description = "Fuzz targets for IRON's parsers of untrusted input, run with cargo-fuzz."
+version = "0.0.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+members = ["."]
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+iron-core = { path = "../crates/iron-core" }
+iron-domain = { path = "../crates/iron-domain" }
+iron-drivers = { path = "../crates/iron-drivers" }
+tokio = { version = "1.54.1", default-features = false, features = ["io-util", "rt", "time"] }
+
+[[bin]]
+name = "expression"
+path = "fuzz_targets/expression.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "modbus_client"
+path = "fuzz_targets/modbus_client.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "modbus_frame"
+path = "fuzz_targets/modbus_frame.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "project"
+path = "fuzz_targets/project.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "source"
+path = "fuzz_targets/source.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "yaml"
+path = "fuzz_targets/yaml.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "domain"
+path = "fuzz_targets/domain.rs"
+test = false
+doc = false
+bench = false

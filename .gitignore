@@ -1,3 +1,6 @@
 target/
 node_modules/
 ui/dist/
+fuzz/corpus/
+fuzz/artifacts/
+fuzz/coverage/
