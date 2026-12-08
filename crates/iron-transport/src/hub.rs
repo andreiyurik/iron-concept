@@ -51,6 +51,7 @@ pub enum ConfigError {
     AreaOwnedTwice { area: String, first: String, second: String },
     ReservedAreaOwned { edge: String },
     NonPositiveHeartbeatInterval { interval_ms: i64 },
+    NegativeCommandWindow { window_ms: i64 },
     RetentionTooShort { retention_ms: i64, window_ms: i64 },
     ZeroCapacity,
 }
@@ -68,9 +69,12 @@ impl fmt::Display for ConfigError {
             ConfigError::NonPositiveHeartbeatInterval { interval_ms } => {
                 write!(f, "heartbeat interval {interval_ms} ms is not a positive number of milliseconds")
             }
+            ConfigError::NegativeCommandWindow { window_ms } => {
+                write!(f, "the longest command window {window_ms} ms is negative")
+            }
             ConfigError::RetentionTooShort { retention_ms, window_ms } => write!(
                 f,
-                "result retention {retention_ms} ms is shorter than the longest TTL plus feedback_timeout of any command ({window_ms} ms)"
+                "result retention {retention_ms} ms is shorter than the longest command window: TTL plus grace plus feedback_timeout ({window_ms} ms)"
             ),
             ConfigError::ZeroCapacity => write!(f, "channel capacities and the outstanding-command bound must be at least 1"),
         }
@@ -122,6 +126,7 @@ impl SendError {
 pub enum ResultError {
     SessionEnded(CommandResult),
     NotOutstanding(CommandResult),
+    StateNotAllowed(CommandResult),
     Closed(CommandResult),
 }
 
@@ -209,7 +214,8 @@ pub enum SessionStatus {
 
 #[derive(Default)]
 struct HandedOver {
-    closed: Option<UndeliveredReason>,
+    session_closed: bool,
+    executor_closed: bool,
     unreceived: Vec<String>,
 }
 
@@ -274,15 +280,22 @@ impl Hub {
 
     fn close(&self, core: &SessionCore) {
         core.alive.store(false, Ordering::SeqCst);
-        self.close_commands(core, UndeliveredReason::EdgeOffline);
-    }
-
-    fn close_commands(&self, core: &SessionCore, reason: UndeliveredReason) {
         let mut handed = locked(&core.handed);
-        if handed.closed.is_some() {
+        if handed.session_closed {
             return;
         }
-        handed.closed = Some(reason);
+        handed.session_closed = true;
+        self.expire(core, &mut handed, UndeliveredReason::EdgeOffline);
+    }
+
+    fn settle(&self, core: &SessionCore) {
+        let mut handed = locked(&core.handed);
+        if handed.executor_closed && !handed.session_closed {
+            self.expire(core, &mut handed, UndeliveredReason::ExecutorOffline);
+        }
+    }
+
+    fn expire(&self, core: &SessionCore, handed: &mut HandedOver, reason: UndeliveredReason) {
         let expired = std::mem::take(&mut handed.unreceived);
         if expired.is_empty() {
             return;
@@ -307,6 +320,8 @@ impl Hub {
             if self.dead(core, now) {
                 self.close(core);
                 slots.insert(edge.to_string(), Slot::Ended);
+            } else {
+                self.settle(core);
             }
         }
     }
@@ -374,6 +389,9 @@ fn check(config: &Config) -> Result<(), ConfigError> {
     }
     if config.heartbeat_interval_ms <= 0 {
         return Err(ConfigError::NonPositiveHeartbeatInterval { interval_ms: config.heartbeat_interval_ms });
+    }
+    if config.longest_command_window_ms < 0 {
+        return Err(ConfigError::NegativeCommandWindow { window_ms: config.longest_command_window_ms });
     }
     if config.result_retention_ms < config.longest_command_window_ms {
         return Err(ConfigError::RetentionTooShort {
@@ -474,8 +492,11 @@ impl CommandSender {
             return fail(command, UndeliveredReason::ConfigMismatch);
         }
         let mut handed = locked(&core.handed);
-        if let Some(reason) = handed.closed {
-            return fail(command, reason);
+        if handed.session_closed {
+            return fail(command, UndeliveredReason::EdgeOffline);
+        }
+        if handed.executor_closed {
+            return fail(command, UndeliveredReason::ExecutorOffline);
         }
         let mut outstanding = locked(&hub.outstanding);
         let entries = outstanding.entry(owner.to_string()).or_default();
@@ -584,6 +605,7 @@ impl EdgeData {
         if !self.guard.live() {
             return Err(SendError::SessionEnded);
         }
+        self.guard.hub.settle(core);
         Ok(())
     }
 
@@ -643,7 +665,7 @@ impl EdgeCommands {
     fn admit(&mut self, command: Command) -> Option<Command> {
         if self.guard.live() {
             let mut handed = locked(&self.guard.core.handed);
-            if handed.closed.is_none() {
+            if !handed.session_closed {
                 handed.unreceived.retain(|id| *id != command.id);
                 return Some(command);
             }
@@ -684,6 +706,9 @@ impl EdgeCommands {
             entries.remove(&result.id);
             return Err(ResultError::NotOutstanding(result));
         }
+        if !result.state.allowed(entry.awaits_feedback) {
+            return Err(ResultError::StateNotAllowed(result));
+        }
         if !entry.accepted.insert(result.state) {
             return Ok(());
         }
@@ -702,11 +727,7 @@ impl EdgeCommands {
 
 impl Drop for EdgeCommands {
     fn drop(&mut self) {
-        if Arc::strong_count(&self.guard) == 1 {
-            self.guard.hub.end(&self.guard.core);
-        } else {
-            self.guard.hub.close_commands(&self.guard.core, UndeliveredReason::ExecutorOffline);
-        }
+        locked(&self.guard.core.handed).executor_closed = true;
     }
 }
 
@@ -722,6 +743,7 @@ impl Heartbeat {
             return Err(self.guard.ended());
         }
         self.guard.core.last_heartbeat.store(now, Ordering::SeqCst);
+        self.guard.hub.settle(&self.guard.core);
         let offset = HeartbeatExchange { t0: now, t1: now, t2: now, t3: now }.clock_offset_ms();
         *locked(&self.guard.core.offset) = Some(offset);
         Ok(offset)
@@ -743,7 +765,10 @@ impl Sessions {
             Some(Slot::Live { core, .. }) => SessionStatus::Live {
                 protocol_version: core.protocol_version,
                 config_matches: core.config_hash == self.hub.config.config_hash,
-                accepts_commands: locked(&core.handed).closed.is_none(),
+                accepts_commands: {
+                    let handed = locked(&core.handed);
+                    !handed.session_closed && !handed.executor_closed
+                },
             },
             Some(Slot::Ended) => SessionStatus::Offline,
             Some(Slot::Refused(diagnostic)) => SessionStatus::Refused(diagnostic.clone()),

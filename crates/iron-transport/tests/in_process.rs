@@ -452,7 +452,7 @@ fn req_trn_017_only_the_edge_given_a_command_may_report_its_result() {
     let (mut bus, _) = bus();
     let mut one = connect(&bus, "edge-01");
     let two = connect(&bus, "edge-02");
-    bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+    bus.commands.send(Command { awaits_feedback: true, ..command("c-1", "zone_1.vent_setpoint", T0) }).unwrap();
     one.commands.try_recv().unwrap();
     let forged = result("c-1", CommandState::Executed);
     assert_eq!(two.commands.send_result(forged.clone()), Err(ResultError::NotOutstanding(forged)));
@@ -657,4 +657,56 @@ fn req_trn_017_stale_entries_are_purged_before_the_outstanding_bound_is_checked(
     clock.advance(60_001);
     bus.commands.send(command("c-4", "zone_1.vent_setpoint", T0 + 60_001)).unwrap();
     bus.commands.send(command("c-5", "zone_1.vent_setpoint", T0 + 60_001)).unwrap();
+}
+
+#[test]
+fn req_cmd_008_a_confirmation_never_asked_for_is_refused() {
+    let (mut bus, _) = bus();
+    let mut edge = connect(&bus, "edge-01");
+    bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+    edge.commands.try_recv().unwrap();
+    let confirmed = result("c-1", CommandState::Confirmed);
+    assert_eq!(edge.commands.send_result(confirmed.clone()), Err(ResultError::StateNotAllowed(confirmed)));
+    edge.commands.send_result(result("c-1", CommandState::Executed)).unwrap();
+    let states: Vec<CommandState> = std::iter::from_fn(|| bus.commands.try_result()).map(|r| r.state).collect();
+    assert_eq!(states, vec![CommandState::Executed]);
+}
+
+#[test]
+fn req_trn_016_a_whole_session_ending_reports_edge_offline_in_any_drop_order() {
+    for order in 0..6 {
+        let (mut bus, _) = bus();
+        let EdgeSession { data, heartbeat, commands, .. } = connect(&bus, "edge-01");
+        bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+        let (mut d, mut h, mut c) = (Some(data), Some(heartbeat), Some(commands));
+        let sequence: [u8; 3] = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]][order];
+        for handle in sequence {
+            match handle {
+                0 => drop(d.take()),
+                1 => drop(h.take()),
+                _ => drop(c.take()),
+            }
+        }
+        assert_eq!(results(&mut bus), vec![expired("c-1")], "drop order {sequence:?}");
+    }
+}
+
+#[test]
+fn req_trn_016_a_held_heartbeat_keeps_the_session_live_so_a_closed_command_side_is_executor_offline() {
+    let (mut bus, _) = bus();
+    let EdgeSession { data, heartbeat, commands, .. } = connect(&bus, "edge-01");
+    let held = heartbeat.clone();
+    bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+    drop((commands, data, heartbeat));
+    assert_eq!(results(&mut bus), vec![("c-1".to_string(), CommandState::Expired, Some("executor_offline".to_string()))]);
+    held.beat().unwrap();
+    drop(held);
+    assert_eq!(results(&mut bus), vec![]);
+}
+
+#[test]
+fn req_trn_017_a_negative_command_window_is_refused() {
+    let mut config = config();
+    config.longest_command_window_ms = -1;
+    assert_eq!(in_process(config, Arc::new(ManualClock::new(T0))).err(), Some(ConfigError::NegativeCommandWindow { window_ms: -1 }));
 }
