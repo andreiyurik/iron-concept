@@ -1,0 +1,204 @@
+# Polling: block plans, scan schedule, acquisition quality.
+#
+# plan: the points of one scan group and the connection's limits → the read
+# requests. A point is { table, address, type } with optional bit (a bool in
+# a register), alone (read individually after an exception), and count (a
+# run of that many consecutive points, each starting where the last ended).
+# Points are numbered in the order written, a run counting each of its points.
+# Blocks are listed in table order coil, discrete, holding, input, then by
+# start; `points` lists the numbers of the points a block serves, in address
+# order. A case with `errors` expects the plan to be refused.
+plan:
+  - name: adjacent registers form one block
+    requirement: REQ-DRV-003
+    limits: { max_block: 125, max_gap: 0 }
+    points:
+      - { table: holding, address: 0, type: int16 }
+      - { table: holding, address: 1, type: uint16 }
+      - { table: holding, address: 2, type: float32 }
+    expect:
+      - { table: holding, start: 0, count: 4, points: [0, 1, 2] }
+
+  - name: a gap wider than max_gap splits the block
+    requirement: REQ-DRV-003
+    limits: { max_block: 125, max_gap: 0 }
+    points:
+      - { table: holding, address: 0, type: int16 }
+      - { table: holding, address: 2, type: int16 }
+    expect:
+      - { table: holding, start: 0, count: 1, points: [0] }
+      - { table: holding, start: 2, count: 1, points: [1] }
+
+  - name: max_gap lets a block read across unrequested registers
+    requirement: REQ-DRV-003
+    limits: { max_block: 125, max_gap: 2 }
+    points:
+      - { table: holding, address: 0, type: int16 }
+      - { table: holding, address: 3, type: int16 }
+      - { table: holding, address: 7, type: int16 }
+    expect:
+      - { table: holding, start: 0, count: 4, points: [0, 1] }
+      - { table: holding, start: 7, count: 1, points: [2] }
+
+  - name: a block stops at max_block registers
+    requirement: REQ-DRV-003
+    limits: { max_block: 125, max_gap: 0 }
+    points:
+      - { table: input, address: 0, type: int16, count: 126 }
+    expect:
+      - { table: input, start: 0, count: 125 }
+      - { table: input, start: 125, count: 1, points: [125] }
+
+  - name: a value that would cross max_block starts the next block
+    requirement: REQ-DRV-002
+    limits: { max_block: 125, max_gap: 0 }
+    points:
+      - { table: holding, address: 0, type: int16, count: 124 }
+      - { table: holding, address: 124, type: float32 }
+    expect:
+      - { table: holding, start: 0, count: 124 }
+      - { table: holding, start: 124, count: 2, points: [124] }
+
+  - name: a value that ends on max_block stays in the block
+    requirement: REQ-DRV-002
+    limits: { max_block: 125, max_gap: 0 }
+    points:
+      - { table: holding, address: 0, type: int16, count: 123 }
+      - { table: holding, address: 123, type: float32 }
+    expect:
+      - { table: holding, start: 0, count: 125 }
+
+  - name: a float64 is never split by a small max_block
+    requirement: REQ-DRV-002
+    limits: { max_block: 4, max_gap: 0 }
+    points:
+      - { table: holding, address: 0, type: int16, count: 2 }
+      - { table: holding, address: 2, type: float64 }
+    expect:
+      - { table: holding, start: 0, count: 2, points: [0, 1] }
+      - { table: holding, start: 2, count: 4, points: [2] }
+
+  - name: a value wider than max_block is refused, not split
+    requirement: REQ-DRV-002
+    limits: { max_block: 2, max_gap: 0 }
+    points:
+      - { table: holding, address: 0, type: int16 }
+      - { table: holding, address: 10, type: float64 }
+    errors:
+      - { point: 1, kind: wider-than-block }
+
+  - name: a value past the end of the address space is refused
+    limits: { max_block: 125, max_gap: 0 }
+    points:
+      - { table: input, address: 65535, type: float32 }
+    errors:
+      - { point: 0, kind: past-address-space }
+
+  - name: bits of one status word share its register
+    limits: { max_block: 125, max_gap: 0 }
+    points:
+      - { table: holding, address: 10, type: bool, bit: 0 }
+      - { table: holding, address: 10, type: bool, bit: 3 }
+      - { table: holding, address: 11, type: int16 }
+    expect:
+      - { table: holding, start: 10, count: 2, points: [0, 1, 2] }
+
+  - name: a value and its low word share a block
+    limits: { max_block: 125, max_gap: 0 }
+    points:
+      - { table: holding, address: 0, type: float32 }
+      - { table: holding, address: 1, type: uint16 }
+    expect:
+      - { table: holding, start: 0, count: 2, points: [0, 1] }
+
+  - name: tables never share a block
+    requirement: REQ-DRV-003
+    limits: { max_block: 125, max_gap: 0 }
+    points:
+      - { table: input, address: 0, type: int16 }
+      - { table: holding, address: 1, type: int16 }
+      - { table: holding, address: 0, type: int16 }
+      - { table: coil, address: 0, type: bool }
+    expect:
+      - { table: coil, start: 0, count: 1, points: [3] }
+      - { table: holding, start: 0, count: 2, points: [2, 1] }
+      - { table: input, start: 0, count: 1, points: [0] }
+
+  - name: coils coalesce up to 2000 bits regardless of max_block
+    requirement: REQ-DRV-003
+    limits: { max_block: 125, max_gap: 0 }
+    points:
+      - { table: coil, address: 0, type: bool, count: 2001 }
+    expect:
+      - { table: coil, start: 0, count: 2000 }
+      - { table: coil, start: 2000, count: 1, points: [2000] }
+
+  - name: max_gap counts bits in a bit table
+    requirement: REQ-DRV-003
+    limits: { max_block: 125, max_gap: 3 }
+    points:
+      - { table: discrete, address: 0, type: bool }
+      - { table: discrete, address: 4, type: bool }
+      - { table: discrete, address: 9, type: bool }
+    expect:
+      - { table: discrete, start: 0, count: 5, points: [0, 1] }
+      - { table: discrete, start: 9, count: 1, points: [2] }
+
+  - name: points isolated after an exception are read alone
+    requirement: REQ-DRV-004
+    limits: { max_block: 125, max_gap: 0 }
+    points:
+      - { table: holding, address: 0, type: int16, alone: true }
+      - { table: holding, address: 1, type: int16, alone: true }
+      - { table: holding, address: 2, type: int16 }
+      - { table: holding, address: 3, type: int16 }
+    expect:
+      - { table: holding, start: 0, count: 1, points: [0] }
+      - { table: holding, start: 1, count: 1, points: [1] }
+      - { table: holding, start: 2, count: 2, points: [2, 3] }
+
+  - name: an isolated point does not join the block before it
+    requirement: REQ-DRV-004
+    limits: { max_block: 125, max_gap: 0 }
+    points:
+      - { table: holding, address: 0, type: int16 }
+      - { table: holding, address: 1, type: int16 }
+      - { table: holding, address: 2, type: int16, alone: true }
+    expect:
+      - { table: holding, start: 0, count: 2, points: [0, 1] }
+      - { table: holding, start: 2, count: 1, points: [2] }
+
+# schedule: a scan due at `due` finished at `finished` (milliseconds since
+# the group's first scan) → when the next scan is due and how many due
+# times were skipped, each one an overrun.
+schedule:
+  - { requirement: REQ-DRV-005, period: 1000, due: 0, finished: 400, expect: { due: 1000, skipped: 0 } }
+  - { requirement: REQ-DRV-005, period: 1000, due: 0, finished: 1000, expect: { due: 1000, skipped: 0 } }
+  - { requirement: REQ-DRV-005, period: 1000, due: 0, finished: 1001, expect: { due: 2000, skipped: 1 } }
+  - { requirement: REQ-DRV-005, period: 1000, due: 0, finished: 2000, expect: { due: 2000, skipped: 1 } }
+  - { requirement: REQ-DRV-005, period: 1000, due: 3000, finished: 6500, expect: { due: 7000, skipped: 3 } }
+  - { requirement: REQ-DRV-005, period: 250, due: 500, finished: 1700, expect: { due: 1750, skipped: 4 } }
+
+# quality: a point's sequence of driver outcomes → the acquisition quality
+# after each one.
+quality:
+  - name: a value is good
+    requirement: REQ-EDG-013
+    outcomes: [value, value]
+    expect: [GOOD, GOOD]
+  - name: timeouts are stale, then bad from the third
+    requirement: REQ-EDG-013
+    outcomes: [value, timeout, timeout, timeout, timeout, value]
+    expect: [GOOD, UNCERTAIN, UNCERTAIN, BAD, BAD, GOOD]
+  - name: a value resets the count of missed scans
+    requirement: REQ-EDG-013
+    outcomes: [timeout, timeout, value, timeout, timeout]
+    expect: [UNCERTAIN, UNCERTAIN, GOOD, UNCERTAIN, UNCERTAIN]
+  - name: an exception is bad at once and a timeout keeps it bad
+    requirement: REQ-EDG-013
+    outcomes: [value, exception, timeout, value]
+    expect: [GOOD, BAD, BAD, GOOD]
+  - name: an unreachable device is bad at once
+    requirement: REQ-EDG-013
+    outcomes: [value, unreachable, timeout, value]
+    expect: [GOOD, BAD, BAD, GOOD]

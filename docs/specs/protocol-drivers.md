@@ -41,8 +41,8 @@ derived tags, deadband, alarms. For a subscribed point:
   polling engine and a **write handle** used only by the command executor.
   The polling engine never holds a write handle
   ([read-write-separation.md](read-write-separation.md)).
-- A driver returns raw values and a per-point outcome (value, protocol
-  exception, timeout). Conversion to engineering units, quality assignment,
+- A driver returns raw values and a per-point outcome: a value, a protocol
+  exception, a timeout (no valid answer), or unreachable (no connection). Conversion to engineering units, quality assignment,
   and deadband are `iron-domain` logic applied by the agent, not by the
   driver — so every driver gets identical semantics.
 - The simulator is a driver (`sim://`) behind the same contract.
@@ -111,6 +111,15 @@ Normative rules:
   is what catches it. `REQ-DRV-010 integration`
 - A multi-register value MUST be read in a single request. It is never
   assembled from two requests. `REQ-DRV-002 integration`
+- A value wider than its connection's `max_block` cannot be read in one
+  request, so the driver refuses to start that connection and names the
+  points; it never splits them.
+
+- The Modbus driver MUST match each response to its request by transaction
+  identifier and discard a response to an earlier request, and MUST treat a
+  matched response that carries another unit id or function code, or a
+  number of values other than the number requested, as a failed read —
+  never as data. `REQ-DRV-018 integration`
 
 ## Simulator addressing
 
@@ -176,15 +185,29 @@ For polled drivers.
   blocks of at most `max_block` registers, reading across at most `max_gap`
   unrequested registers. The default `max_gap` is 0 because some devices
   answer an exception for undefined registers. `REQ-DRV-003 integration`
+- For `coil` and `discrete` a block holds at most 2000 bits, the protocol's
+  limit; `max_block` counts registers only. `max_gap` counts unrequested
+  addresses in every table. Points that share registers (bits of one status
+  word, a value and its low word) share a block.
+- Block plans for given points and limits are pinned in
+  [`conformance/polling.yaml`](../../conformance/polling.yaml).
 - Every value decoded from one response MUST carry the same acquisition
   timestamp. `REQ-DRV-011 integration`
 - A protocol exception for a block marks every point in that block `BAD`;
   the agent MUST then retry the affected points individually on the next
   scan so one bad address does not hide its neighbours, and report the
   offending address as a diagnostic. `REQ-DRV-004 integration`
+- A point read individually after an exception stays individually read
+  until the connection's configuration is reloaded; a diagnostic names the
+  table, first address, and count of every request answered with an
+  exception, so once a point is alone the diagnostic names its address.
 - **Scan overrun.** If a scan group cannot complete within its scan rate,
   the agent MUST NOT queue scans. It skips to the next due time and counts
   the overrun. Overruns are visible, never silent. `REQ-DRV-005 integration`
+- Due times are fixed multiples of the scan rate from the group's first
+  scan. A scan that finishes after the next due time skips every due time
+  before it finished and counts one overrun per skipped due time; a scan
+  that finishes exactly on the next due time is on time.
 
 ## Supervision
 
@@ -194,6 +217,17 @@ Each connection runs as an independent supervised task.
   connection. `REQ-DRV-006 integration`
 - Every request has a timeout. A connection that fails is closed and
   reopened with exponential backoff and jitter, capped at 30s by default.
+  The first delay is 500ms and each failed attempt doubles it; the delay
+  actually waited is drawn uniformly from its upper half, so connections
+  that failed together do not retry together. The delay returns to 500ms
+  once the connection has answered a request.
+- A request not answered within `timeout` is sent again, up to `retries`
+  times. A read still unanswered, answered invalidly, or cut off by a closed
+  connection is a timeout for its points and for the points of the scan
+  group not yet read in that scan, and fails the connection. A connection
+  attempt that fails marks every point of the connection unreachable, once
+  per outage. The `concurrency` parameter is not implemented yet: a
+  connection has one request in flight.
 - While a connection is down, its points follow the quality transitions in
   [edge-agent.md](edge-agent.md): stale → `UNCERTAIN`, then `BAD`.
 - A panic inside a driver task MUST be contained to that connection: the

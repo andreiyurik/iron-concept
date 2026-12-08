@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-158 requirements. Test levels are defined in
+160 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -75,6 +75,7 @@ is not automatically testable.
 | `REQ-DRV-015` | unit | [protocol-drivers](specs/protocol-drivers.md) | A generator's value MUST be a pure function of the generator text, `t`, the tag's `scan_rate`, and the tag path, so the same project produces the s… |
 | `REQ-DRV-016` | integration | [protocol-drivers](specs/protocol-drivers.md) | The simulator MUST hand the agent each held value as a driver hands a raw value, with quality `GOOD`. Scaling, range quality, deadband, and alarms… |
 | `REQ-DRV-017` | unit | [protocol-drivers](specs/protocol-drivers.md) | Before the hand-off, a generator's value MUST be held as the tag `type` holds it: for an integer `type` rounded to the nearest integer, halves away… |
+| `REQ-DRV-018` | integration | [protocol-drivers](specs/protocol-drivers.md) | The Modbus driver MUST match each response to its request by transaction identifier and discard a response to an earlier request, and MUST treat a… |
 | `REQ-EDG-001` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when `/current − last_published/ >= deadband`. |
 | `REQ-EDG-002` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish on any quality change, regardless of deadband. |
 | `REQ-EDG-003` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when the value crosses any alarm limit defined for the tag, regardless of deadband. A value creeping from 179.8 to 180.2 in… |
@@ -87,6 +88,7 @@ is not automatically testable.
 | `REQ-EDG-010` | unit | [edge-agent](specs/edge-agent.md) | A message leaves the buffer only when the transport has acknowledged it, and replaying a backlog MUST NOT delay current samples or alarm events (tr… |
 | `REQ-EDG-011` | unit | [edge-agent](specs/edge-agent.md) | The command executor is a distinct module that alone holds the drivers' write handles and accepts input only from the Command Service (read-write-s… |
 | `REQ-EDG-012` | unit | [edge-agent](specs/edge-agent.md) | The agent SHOULD sync via NTP; on hardware with no reliable clock it MUST mark samples so the historian can flag suspect timestamps. |
+| `REQ-EDG-013` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST derive a point's acquisition quality from the driver's per-point outcomes (protocol-drivers.md): a value is `GOOD`; a timeout is `UN… |
 | `REQ-EXP-001` | unit | [expressions](specs/expressions.md) | `if(cond, a, b)` / Selection; `a` and `b` MUST have the same type |
 | `REQ-EXP-002` | unit | [expressions](specs/expressions.md) | **Static typing.** `iron validate` MUST type-check every expression against the declared types of the tags and parameters it references and reject… |
 | `REQ-EXP-003` | unit | [expressions](specs/expressions.md) | **No cycles.** Derived tags MAY reference other derived tags; the dependency graph MUST be acyclic, and evaluation follows its topological order. |
