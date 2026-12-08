@@ -73,13 +73,7 @@ impl Node {
 
     #[must_use]
     pub fn as_f64(&self) -> Option<f64> {
-        let text = self.plain()?;
-        if let Some(hex) = text.strip_prefix("0x") {
-            let digits = hex.bytes().all(|b| b.is_ascii_hexdigit());
-            return u64::from_str_radix(hex, 16).ok().filter(|_| digits).map(|v| v as f64);
-        }
-        let numeric = text.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '.');
-        text.parse::<f64>().ok().filter(|v| numeric && v.is_finite())
+        number(self.plain()?)
     }
 
     #[must_use]
@@ -124,6 +118,16 @@ impl Node {
         }
         prefix.to_string()
     }
+}
+
+#[must_use]
+pub fn number(text: &str) -> Option<f64> {
+    if let Some(hex) = text.strip_prefix("0x") {
+        let digits = !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit());
+        return u64::from_str_radix(hex, 16).ok().filter(|_| digits).map(|v| v as f64);
+    }
+    let numeric = text.starts_with(|c: char| c.is_ascii_digit() || c == '-' || c == '.');
+    text.parse::<f64>().ok().filter(|v| numeric && v.is_finite())
 }
 
 #[must_use]

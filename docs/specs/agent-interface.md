@@ -119,7 +119,8 @@ Normative rules:
 - A context pack is derived from the plant manifest; it is never
   hand-maintained.
 - A pack MUST NOT include internals of neighbouring areas. Cross-area
-  references appear as names only. `REQ-AGT-002 integration`
+  references appear as names only — the tag or command path, never a
+  neighbour's alarm, expression, or field. `REQ-AGT-002 integration`
 - Markdown is the default because it is what agents read best and humans
   can read at all; `--json` gives the same pack as JSON.
 - A size budget with hierarchical splitting is *deferred* until a real site
@@ -192,12 +193,18 @@ what exists now:
 - Every tag entry MUST record its area, its owner, the file and line that
   declare it, every field with the specified defaults applied (`scan_rate`
   `1s` on a sourced tag, `deadband` `0`, alarm `adjustable` `true`) and the
-  list of fields that took a default; for a derived tag, its inputs and
-  where it is evaluated — `edge` when every input is owned by the owner of
-  the tag's area, `server` otherwise; and, for every tag, the expressions
-  that reference it and the commands that use it as feedback. `REQ-AGT-006 integration`
+  list of fields that took a default; the tags its own expressions read
+  (derived and alarm suppression); for a derived tag, its inputs and where
+  it is evaluated, by the rule in [tag-model.md](tag-model.md) (Derived
+  tags), following derived inputs to the measured tags beneath them; and
+  the expressions that reference it and the commands that use it as
+  feedback. `REQ-AGT-006 integration`
 - Every command entry MUST record its area, its owner, the file and line
-  that declare it, and its fields as written. `REQ-AGT-007 integration`
+  that declare it, and its fields as written. A connection entry records
+  the tags and the commands that use it, separately. `REQ-AGT-007 integration`
+- Field values keep the type the schema gives them: numbers and booleans
+  only in numeric and boolean fields; every other field — `unit`,
+  `description`, `message`, … — is text exactly as written.
 - Until edge targets are read from `config/deploy.yml`, the one process owns
   every area ([transport.md](transport.md)), and the manifest names that
   owner `single-process`.
@@ -210,8 +217,9 @@ what exists now:
   that names neither exits 1.
 - `iron explain --effective [scope]` prints the effective tags and
   commands — after expansion, with defaults applied — for the whole project,
-  one area, or one tag or command. The text form is two YAML documents headed
-  `# config/tags` and `# config/commands`, each a valid file of that tree.
+  one area, or one tag or command. The text form is two parts, each headed by
+  a comment line — `# config/tags` and `# config/commands` — and each a valid
+  file of that tree.
   For the whole project, written back into an empty one, they MUST pass
   `iron validate` and give every tag and command the same effective fields. `REQ-AGT-009 integration`
 
