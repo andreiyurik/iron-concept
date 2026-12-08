@@ -1,0 +1,75 @@
+# JSON-RPC lines into `iron agent mcp examples/greenhouse`, replies out.
+# Spec: docs/specs/agent-interface.md, "The v1 MCP server"; protocol:
+# https://modelcontextprotocol.io/specification/2026-07-28 and, for the
+# handshake, 2025-11-25.
+# Each case is one server process. `send` is one line of stdin; `expect` is
+# matched as a subset against the reply to that line (lists in full, `{}`
+# exactly); `expect: none` means no reply may be written.
+cases:
+  - name: a client that opens with initialize gets the handshake revision it asked for
+    requirement: REQ-AGT-011
+    exchange:
+      - send: '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"1"}}}'
+        expect: { jsonrpc: "2.0", id: 1, result: { protocolVersion: "2025-06-18", capabilities: { tools: { listChanged: false } }, serverInfo: { name: iron } } }
+      - send: '{"jsonrpc":"2.0","method":"notifications/initialized"}'
+        expect: none
+      - send: '{"jsonrpc":"2.0","id":2,"method":"ping"}'
+        expect: { id: 2, result: {} }
+      - send: '{"jsonrpc":"2.0","id":3,"method":"tools/list"}'
+        expect:
+          id: 3
+          result:
+            tools:
+              - { name: validate, annotations: { readOnlyHint: true, destructiveHint: false } }
+              - { name: explain, annotations: { readOnlyHint: true, destructiveHint: false } }
+              - { name: generate, annotations: { readOnlyHint: false, destructiveHint: false }, inputSchema: { type: object, required: [what, file], additionalProperties: false } }
+      - send: '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"validate","arguments":{}}}'
+        expect: { id: 4, result: { isError: false, structuredContent: { status: ok, tags: 15, commands: 1, diagnostics: [] } } }
+
+  - name: a handshake version the server does not know is answered with the newest one it has
+    exchange:
+      - send: '{"jsonrpc":"2.0","id":"a","method":"initialize","params":{"protocolVersion":"2099-01-01","capabilities":{}}}'
+        expect: { id: a, result: { protocolVersion: "2025-11-25" } }
+
+  - name: a 2026-07-28 client discovers the server and carries the version in every request
+    requirement: REQ-AGT-011
+    exchange:
+      - send: '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+        expect: { id: 1, result: { resultType: complete, supportedVersions: ["2026-07-28"], capabilities: { tools: {} } } }
+      - send: '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"explain","arguments":{"ref":"zone_1.vpd"}}}'
+        expect: { id: 2, result: { resultType: complete, isError: false, structuredContent: { status: ok, commands: {}, tags: { zone_1.vpd: { evaluated_on: edge } } } } }
+      - send: '{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}'
+        expect: { id: 3, error: { code: -32602 } }
+      - send: '{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25","io.modelcontextprotocol/clientCapabilities":{}}}}'
+        expect: { id: 4, error: { code: -32022, data: { supported: ["2026-07-28"], requested: "2025-11-25" } } }
+      - send: '{"jsonrpc":"2.0","id":5,"method":"ping"}'
+        expect: { id: 5, error: { code: -32601 } }
+
+  - name: what the agent can correct is a tool result; what the protocol rejects is an error
+    exchange:
+      - send: '{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{}}}'
+        expect: { id: 0, result: { protocolVersion: "2025-11-25" } }
+      - send: '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"deploy","arguments":{}}}'
+        expect: { id: 1, error: { code: -32602 } }
+      - send: '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"explain","arguments":{"ref":"site","area":"site"}}}'
+        expect: { id: 2, result: { isError: true } }
+      - send: '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"validate","arguments":{"dir":"/"}}}'
+        expect: { id: 3, result: { isError: true } }
+      - send: '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"explain","arguments":{"ref":"site"}}}'
+        expect: { id: 4, result: { isError: false, structuredContent: { status: not_found, ref: site } } }
+      - send: '{"jsonrpc":"2.0","id":5,"method":"resources/list"}'
+        expect: { id: 5, error: { code: -32601 } }
+      - send: '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"validate"}}'
+        expect: none
+
+  - name: malformed input is answered without stopping the server
+    requirement: REQ-AGT-010
+    exchange:
+      - send: 'not json'
+        expect: { id: null, error: { code: -32700 } }
+      - send: '[{"jsonrpc":"2.0","id":1,"method":"ping"}]'
+        expect: { id: null, error: { code: -32600 } }
+      - send: '{"jsonrpc":"1.0","id":7,"method":"ping"}'
+        expect: { id: 7, error: { code: -32600 } }
+      - send: '{"jsonrpc":"2.0","id":8,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{}}}'
+        expect: { id: 8, result: { protocolVersion: "2025-11-25" } }

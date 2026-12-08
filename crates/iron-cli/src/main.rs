@@ -1,65 +1,105 @@
-use iron_core::{io_list, scaffold, Report, Severity};
+use iron_core::diag::plural;
+use iron_core::ops::{self, Cli, Kind, Operation};
+use iron_core::{io_list, scaffold};
+use serde_json::{Map, Value as Json};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const USAGE: &str = "\
-iron — industrial automation as text in Git
-
-Usage:
-  iron new NAME [--template blank|greenhouse]
-                                 scaffold a project in a new directory NAME
-  iron validate [DIR] [--json]   check every spec against its invariants
-  iron test --sim [DIR] [--json] run every simulation scenario
-  iron generate from-io-list FILE [--map MAP] [--area AREA] [--connection HOST] [--sheet NAME]
-                                 import an IO list (.xlsx, .xls, .ods) into config/tags/
-                                 in the current project; columns are confirmed
-                                 interactively unless --map is given
-  iron explain REF [--json]      a tag or a command: where it comes from, what reads it, who owns it
-  iron explain --area AREA [--json]
-                                 a context pack for one area, Markdown by default
-  iron explain --effective [SCOPE] [--json]
-                                 tags and commands with defaults applied, as YAML
-  iron explain --manifest        the derived plant manifest, as JSON
-  iron agent skill               print the conventions the scaffold ships as AGENTS.md
-  iron version                   print the version
-  iron help                      print this text
+const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse]
+      scaffold a project in a new directory NAME
+  iron test --sim [DIR] [--json]
+      run every simulation scenario
+  iron agent mcp [DIR]
+      serve validate, explain, and generate as MCP tools over stdio
+  iron agent skill
+      print the conventions the scaffold ships as AGENTS.md
+  iron version
+  iron help
 
 DIR defaults to the current directory; explain and generate work in the
-current directory. Other commands in docs/specs/cli.md
-are not implemented yet.";
+current directory. Other commands in docs/specs/cli.md are not implemented yet.";
+
+fn usage() -> String {
+    let ops: String = ops::OPERATIONS.iter().map(|op| format!("  {}\n      {}\n", op.usage(), op.title)).collect();
+    format!("iron — industrial automation as text in Git\n\nUsage:\n{ops}{OTHER_USAGE}")
+}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let run = |command: fn(&Args) -> Result<bool, String>, flags: &[&str], valued: &[&str]| match Args::parse(&args[1..], flags, valued)
-        .and_then(|a| command(&a))
-    {
+    let exit = |result: Result<bool, String>| match result {
         Ok(passed) => ExitCode::from(u8::from(!passed)),
         Err(message) => {
             eprintln!("iron: {message}");
             ExitCode::from(2)
         }
     };
+    let run = |command: fn(&Args) -> Result<bool, String>, flags: &[&str], valued: &[&str]| {
+        exit(Args::parse(&args[1..], flags, valued).and_then(|a| command(&a)))
+    };
     match args.first().map(String::as_str) {
+        Some(name) if ops::find(name).is_some() => exit(ops::find(name).map_or(Ok(false), |op| operation(op, &args[1..]))),
         Some("new") => run(new, &[], &["--template"]),
         Some("agent") => run(agent, &[], &[]),
-        Some("explain") => run(explain, &["--json", "--effective", "--manifest"], &["--area"]),
-        Some("validate") => run(validate, &["--json"], &[]),
         Some("test") => run(test, &["--json", "--sim"], &[]),
-        Some("generate") => run(generate, &[], &["--map", "--area", "--connection", "--sheet"]),
         Some("version" | "--version" | "-V") => {
             println!("iron {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
         Some("help" | "--help" | "-h") => {
-            println!("{USAGE}");
+            println!("{}", usage());
             ExitCode::SUCCESS
         }
         other => {
-            eprintln!("iron: {}\n\n{USAGE}", other.map_or("no command given".into(), |c| format!("unknown command '{c}'")));
+            eprintln!("iron: {}\n\n{}", other.map_or("no command given".into(), |c| format!("unknown command '{c}'")), usage());
             ExitCode::from(2)
         }
     }
+}
+
+fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
+    let mut args = Map::new();
+    let mut positional = Vec::new();
+    let mut json = false;
+    let mut argv = argv.iter();
+    while let Some(arg) = argv.next() {
+        let named = op.params.iter().find(|p| matches!(p.cli, Cli::Named(flag) if flag == arg));
+        match (arg.as_str(), named) {
+            ("--json", _) => json = true,
+            (_, Some(p)) if p.kind == Kind::Flag => drop(args.insert(p.name.into(), Json::Bool(true))),
+            (_, Some(p)) => {
+                let value = argv.next().ok_or_else(|| format!("{arg} needs a value"))?;
+                args.insert(p.name.into(), Json::String(value.clone()));
+            }
+            (a, None) if a.starts_with('-') => return Err(format!("unknown option '{a}'; usage: {}", op.usage())),
+            _ => positional.push(arg.clone()),
+        }
+    }
+    let slots: Vec<&str> = op.params.iter().filter(|p| p.cli == Cli::Positional).map(|p| p.name).collect();
+    let root = match (slots.is_empty(), positional.len()) {
+        (true, 0) => PathBuf::from("."),
+        (true, 1) => PathBuf::from(&positional[0]),
+        (false, n) if n <= slots.len() => {
+            slots.iter().zip(&positional).for_each(|(slot, value)| drop(args.insert((*slot).into(), Json::String(value.clone()))));
+            PathBuf::from(".")
+        }
+        _ => return Err(format!("too many arguments; usage: {}", op.usage())),
+    };
+    let mut outcome = ops::run(op, &root, &args)?;
+    if outcome.json["status"] == "proposal" && !json {
+        let map = outcome.json["map"].as_str().unwrap_or_default().to_string();
+        if !std::io::stdin().is_terminal() {
+            return Err(format!("no terminal to confirm the columns; pass them explicitly:\n  --map \"{map}\""));
+        }
+        let headers: Vec<String> =
+            outcome.json["headers"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect();
+        let mapping = confirm(&headers)?;
+        args.insert("map".into(), Json::String(io_list::map_arg(&mapping, &headers)));
+        outcome = ops::run(op, &root, &args)?;
+    }
+    let out = if json { format!("{:#}\n", outcome.json) } else { outcome.text };
+    let _ = std::io::stdout().write_all(out.as_bytes());
+    Ok(outcome.ok)
 }
 
 struct Args {
@@ -118,7 +158,7 @@ fn new(args: &Args) -> Result<bool, String> {
     let files = match scaffold::scaffold(template) {
         Ok(files) => files,
         Err(report) => {
-            print_report(&report, false);
+            print!("{}", report.text());
             return Err(format!("the '{}' template does not validate; nothing written", template.name()));
         }
     };
@@ -128,53 +168,20 @@ fn new(args: &Args) -> Result<bool, String> {
     Ok(true)
 }
 
-fn explain(args: &Args) -> Result<bool, String> {
-    use iron_core::explain::Query;
-    let usage = "usage: iron explain REF | --area AREA | --effective [SCOPE] | --manifest  [--json]";
-    let one = match args.positional.as_slice() {
-        [] => None,
-        [r] => Some(r.clone()),
-        _ => return Err(usage.into()),
-    };
-    let query = match (one, args.option("--area"), args.has("--effective"), args.has("--manifest")) {
-        (scope, None, true, false) => Query::Effective(scope),
-        (None, None, false, true) => Query::Manifest,
-        (None, Some(area), false, false) => Query::Area(area),
-        (Some(r), None, false, false) => Query::Ref(r),
-        _ => return Err(usage.into()),
-    };
-    let json = args.has("--json");
-    let files = iron_core::project::load(Path::new(".")).map_err(|e| e.to_string())?;
-    match iron_core::explain::explain(&files, &query) {
-        Ok(answer) => {
-            let out = if json { format!("{:#}\n", answer.json) } else { answer.text };
-            let _ = std::io::stdout().write_all(out.as_bytes());
-            Ok(answer.found)
-        }
-        Err(report) => {
-            print_report(&report, json);
-            if !json {
-                println!("nothing explained: the project is invalid");
-            }
-            Ok(false)
-        }
-    }
-}
-
 fn agent(args: &Args) -> Result<bool, String> {
     match args.positional.as_slice() {
         [what] if what == "skill" => {
             print!("{}", scaffold::AGENTS_MD);
             Ok(true)
         }
-        _ => Err("usage: iron agent skill".into()),
+        [what, rest @ ..] if what == "mcp" && rest.len() <= 1 => {
+            let root = rest.first().map_or_else(|| PathBuf::from("."), PathBuf::from);
+            iron_core::project::load(&root).map_err(|e| e.to_string())?;
+            iron_core::mcp::Server::new(&root).serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string())?;
+            Ok(true)
+        }
+        _ => Err("usage: iron agent skill | iron agent mcp [DIR]".into()),
     }
-}
-
-fn validate(args: &Args) -> Result<bool, String> {
-    let report = iron_core::validate(&args.files()?);
-    print_report(&report, args.has("--json"));
-    Ok(report.is_valid())
 }
 
 fn test(args: &Args) -> Result<bool, String> {
@@ -185,9 +192,10 @@ fn test(args: &Args) -> Result<bool, String> {
     let outcomes = match iron_core::sim::test(&args.files()?) {
         Ok(outcomes) => outcomes,
         Err(report) => {
-            print_report(&report, json);
-            if !json {
-                println!("scenarios not run: the project is invalid");
+            if json {
+                println!("{:#}", report.to_json());
+            } else {
+                println!("{}scenarios not run: the project is invalid", report.text());
             }
             return Ok(false);
         }
@@ -208,54 +216,6 @@ fn test(args: &Args) -> Result<bool, String> {
         (n, f) => println!("{} passed, {f} failed", n - f),
     }
     Ok(failed == 0)
-}
-
-fn generate(args: &Args) -> Result<bool, String> {
-    let [what, file] = args.positional.as_slice() else {
-        return Err("usage: iron generate from-io-list FILE [--map MAP] [--area AREA] [--connection HOST] [--sheet NAME]".to_string());
-    };
-    if what != "from-io-list" {
-        return Err(format!("only `iron generate from-io-list` is implemented, not '{what}'"));
-    }
-    let root = PathBuf::from(".");
-    let files = iron_core::project::load(&root).map_err(|e| e.to_string())?;
-    let sheet = io_list::read(Path::new(file), args.option("--sheet").as_deref())?;
-    let mapping = match args.option("--map") {
-        Some(map) => io_list::parse_map(&map, &sheet.headers)?,
-        None if std::io::stdin().is_terminal() => confirm(&sheet.headers)?,
-        None => {
-            let guess = io_list::map_arg(&io_list::guess_all(&sheet.headers), &sheet.headers);
-            return Err(format!("no terminal to confirm the columns; pass them explicitly:\n  --map \"{guess}\""));
-        }
-    };
-    let options = io_list::Options { area: args.option("--area"), connection: args.option("--connection") };
-    let done = match io_list::import(&files, &sheet, &mapping, &options) {
-        Ok(done) => done,
-        Err(report) => {
-            print_report(&report, false);
-            println!("nothing imported");
-            return Ok(false);
-        }
-    };
-    let write = |path: &Path, text: &str| -> Result<(), String> {
-        path.parent()
-            .map(std::fs::create_dir_all)
-            .transpose()
-            .and_then(|_| std::fs::write(path, text))
-            .map_err(|e| format!("{}: {e}", path.display()))
-    };
-    for (path, text) in &done.changed {
-        write(&root.join(path), text)?;
-    }
-    write(&root.join("import-report.md"), &done.report(file, &sheet.name))?;
-    println!("✅ {} generated", plural(done.tags.len(), "tag"));
-    if !done.skipped.is_empty() {
-        println!("⚠️  {} skipped (listed in import-report.md)", plural(done.skipped.len(), "row"));
-    }
-    if !done.assumptions.is_empty() {
-        println!("⚠️  {} assumed — check them (listed in import-report.md)", plural(done.assumptions.len(), "type"));
-    }
-    Ok(true)
 }
 
 fn confirm(headers: &[String]) -> Result<io_list::Mapping, String> {
@@ -298,33 +258,4 @@ fn confirm(headers: &[String]) -> Result<io_list::Mapping, String> {
     }
     println!("as a flag: --map \"{}\"", io_list::map_arg(&mapping, headers));
     Ok(mapping)
-}
-
-fn print_report(report: &Report, json: bool) {
-    if json {
-        let mut doc = serde_json::to_value(report).unwrap_or_default();
-        doc["status"] = if report.is_valid() { "ok" } else { "invalid" }.into();
-        println!("{doc:#}");
-        return;
-    }
-    for d in &report.diagnostics {
-        let mark = if d.severity == Severity::Error { "❌" } else { "⚠️ " };
-        let l = &d.location;
-        let subject = if l.path.is_empty() { String::new() } else { format!("  {}", l.path) };
-        println!("{mark} {}:{}:{}{subject}", l.file, l.line, l.col);
-        let rule = d.requirement.map_or_else(|| d.code.to_string(), |r| format!("{} · {r}", d.code));
-        println!("   {}  [{rule}]\n   hint: {}", d.message, d.hint);
-    }
-    let errors = report.errors();
-    let warnings = report.diagnostics.len() - errors;
-    let counts = format!("{}, {}", plural(report.tags, "tag"), plural(report.commands, "command"));
-    match (errors, warnings) {
-        (0, 0) => println!("✅ {counts} — valid"),
-        (0, w) => println!("✅ {counts} — valid, {}", plural(w, "warning")),
-        (e, w) => println!("{counts} — {}, {}", plural(e, "error"), plural(w, "warning")),
-    }
-}
-
-fn plural(n: usize, word: &str) -> String {
-    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }

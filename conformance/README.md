@@ -3,7 +3,7 @@
 The executable form of the specs: inputs and the exact outputs an
 implementation must produce. Language-neutral YAML, so the same vectors test
 the Rust core, a future second implementation, or a plugin author's
-assumptions. **Status:** `validate`, `edits`, `io-list`, `explain`, `expressions`, `decode`, `publish`,
+assumptions. **Status:** `validate`, `edits`, `io-list`, `explain`, `mcp`, `expressions`, `decode`, `publish`,
 and `alarms` are run by the test suites of `iron-domain` and `iron-core`;
 `commands` has no implementation behind it yet.
 
@@ -13,6 +13,7 @@ and `alarms` are run by the test suites of `iron-domain` and `iron-core`;
 | `edits.yaml` | Project files + edit operations → exact changed files, or diagnostics and nothing written | [config-lifecycle](../docs/specs/config-lifecycle.md) |
 | `io-list.yaml` | An IO-list sheet → tag files, skipped rows, address conversions, assumed types | [device-types](../docs/specs/device-types.md) |
 | `explain.yaml` | Project files + one `iron explain` query → the manifest, a context pack, or effective config | [agent-interface](../docs/specs/agent-interface.md) |
+| `mcp.yaml` | JSON-RPC lines into `iron agent mcp` → the replies, or none | [agent-interface](../docs/specs/agent-interface.md) |
 | `expressions.yaml` | Expression + inputs → value and quality | [expressions](../docs/specs/expressions.md) |
 | `decode.yaml` | Registers → values; raw → engineering units | [protocol-drivers](../docs/specs/protocol-drivers.md), [tag-model](../docs/specs/tag-model.md) |
 | `publish.yaml` | Sample sequence → publish or not | [edge-agent](../docs/specs/edge-agent.md) |

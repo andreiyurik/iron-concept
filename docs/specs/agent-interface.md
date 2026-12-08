@@ -59,6 +59,39 @@ Normative rules:
 - MCP transport is stdio (`iron agent mcp`) for local agents; anything
   networked is out of scope until a real need appears.
 
+### The v1 MCP server
+
+`iron agent mcp [DIR]` serves the project in `DIR` (default: the current
+directory) to one client over stdio. It speaks MCP revision `2026-07-28`
+— no handshake, `server/discover`, the protocol version in every request's
+`_meta` — and, for a client that opens with `initialize`, the handshake
+revisions `2025-11-25`, `2025-06-18`, `2025-03-26`, and `2024-11-05`, as
+the [MCP versioning rules](https://modelcontextprotocol.io/specification/2026-07-28/basic/versioning)
+allow a server to do. It is JSON-RPC 2.0 over newline-delimited messages
+and nothing else.
+
+- stdout MUST carry only JSON-RPC messages, one per line, none containing a
+  newline; anything else the server has to say goes to stderr. `REQ-AGT-010 integration`
+- `tools/list` MUST offer exactly `validate`, `explain`, and `generate`,
+  and a tool's `structuredContent` MUST be the document that the CLI
+  command with the same arguments prints with `--json` (the **Parity**
+  rule above: both are built from the one registry). `REQ-AGT-011 integration`
+- `generate` called without `map` MUST NOT write anything; it returns the
+  proposed mapping of the sheet's columns, the same proposal the CLI
+  confirms interactively. `REQ-AGT-012 integration`
+- A tool MUST write only inside the project directory the server was
+  started for, and only through the edit operations
+  ([config-lifecycle.md](config-lifecycle.md)), plus the import report
+  beside them. `REQ-AGT-013 integration`
+- An unknown tool is a JSON-RPC error (`-32602`). Arguments the tool
+  refuses, and environment failures (exit code 2 in the CLI), are a result
+  with `isError: true` and the reason as text, so the agent can correct the
+  call. An invalid project or a reference that does not exist (exit code 1)
+  is a normal result: its `status` says so.
+
+The exchanges are pinned in
+[conformance/mcp.yaml](../../conformance/mcp.yaml).
+
 ## Diagnostics teach
 
 A diagnostic is the unit of communication between IRON and whoever — or

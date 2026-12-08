@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-134 requirements. Test levels are defined in
+138 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -20,6 +20,10 @@ is not automatically testable.
 | `REQ-AGT-007` | integration | [agent-interface](specs/agent-interface.md) | Every command entry MUST record its area, its owner, the file and line that declare it, and its fields as written. A connection entry records the t… |
 | `REQ-AGT-008` | integration | [agent-interface](specs/agent-interface.md) | A part of the manifest whose subsystem is not built — device types, dashboards, mimics, plugins, historian retention, adjustments, edge targets, th… |
 | `REQ-AGT-009` | integration | [agent-interface](specs/agent-interface.md) | `iron explain --effective [scope]` prints the effective tags and commands — after expansion, with defaults applied — for the whole project, one are… |
+| `REQ-AGT-010` | integration | [agent-interface](specs/agent-interface.md) | stdout MUST carry only JSON-RPC messages, one per line, none containing a newline; anything else the server has to say goes to stderr. |
+| `REQ-AGT-011` | integration | [agent-interface](specs/agent-interface.md) | `tools/list` MUST offer exactly `validate`, `explain`, and `generate`, and a tool's `structuredContent` MUST be the document that the CLI command w… |
+| `REQ-AGT-012` | integration | [agent-interface](specs/agent-interface.md) | `generate` called without `map` MUST NOT write anything; it returns the proposed mapping of the sheet's columns, the same proposal the CLI confirms… |
+| `REQ-AGT-013` | integration | [agent-interface](specs/agent-interface.md) | A tool MUST write only inside the project directory the server was started for, and only through the edit operations (config-lifecycle.md), plus th… |
 | `REQ-ALM-001` | unit | [alarm-engine](specs/alarm-engine.md) | An IRON alarm MUST NOT trigger a command. No `action:` field exists in alarm configuration, deliberately. |
 | `REQ-ALM-002` | unit | [alarm-engine](specs/alarm-engine.md) | **Shelving.** An operator may shelve a nuisance alarm for a bounded time (e.g. 8h max). Shelving is audited, visible in a "shelved" list, and expir… |
 | `REQ-ALM-003` | unit | [alarm-engine](specs/alarm-engine.md) | Notification channels are pluggable (Telegram first, then email/SMS/webhook). Channel failures are logged and retried; a notification failure MUST… |
