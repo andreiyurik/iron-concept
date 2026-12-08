@@ -163,6 +163,12 @@ fast:
     unit: "1"
     scan_rate: 2ms
     range: [0, 100]
+  d:
+    source: sim://sine:0:100:5s
+    type: float64
+    unit: "1"
+    scan_rate: 2ms
+    range: [0, 100]
 "#;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -170,7 +176,7 @@ async fn req_api_012_a_slow_client_gets_the_latest_state_coalesced() {
     let f = fixture("ws-slow", &[("config/tags/fast.yaml", FAST)]);
     let site = start(&f).await;
     let a = site.address;
-    let tags = ["fast.a", "fast.b", "fast.c"];
+    let tags = ["fast.a", "fast.b", "fast.c", "fast.d"];
     for tag in tags {
         known(a, tag).await;
     }
@@ -178,10 +184,19 @@ async fn req_api_012_a_slow_client_gets_the_latest_state_coalesced() {
     json_message(&mut ws).await;
     subscribe(&mut ws, &tags, false).await;
     json_message(&mut ws).await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    let paused = common::now_ms();
+    eventually("enough updates to overflow every buffer between server and client", || async {
+        let mut produced = 0;
+        for tag in tags {
+            let history = get(a, &format!("/api/v1/history?tag={tag}&from={paused}&to={}", common::now_ms())).await.json();
+            produced += history["items"].as_array().map_or(0, Vec::len);
+        }
+        (produced >= 6000).then_some(())
+    })
+    .await;
     let mut coalesced = 0;
     let mut last = std::collections::HashMap::new();
-    for _ in 0..3000 {
+    for _ in 0..4000 {
         let update = json_message(&mut ws).await;
         let tag = update["tag"].as_str().unwrap().to_string();
         let ts = update["state"]["ts"].as_i64().unwrap();
@@ -190,6 +205,6 @@ async fn req_api_012_a_slow_client_gets_the_latest_state_coalesced() {
         }
         coalesced += update["coalesced"].as_u64().unwrap();
     }
-    assert!(coalesced > 0, "a client that did not read for 3 s missed updates, counted in coalesced");
+    assert!(coalesced > 0, "a client that did not read while 6000 updates were produced missed updates, counted in coalesced");
     site.shutdown().await.unwrap();
 }

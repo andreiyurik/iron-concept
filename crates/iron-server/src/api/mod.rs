@@ -22,7 +22,7 @@ use iron_domain::transport::{area, SYSTEM_AREA};
 use iron_historian::Storage;
 use iron_transport::Clock;
 use serde_json::{json, Value as JsonValue};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 use tokio::sync::{mpsc, watch};
 
 use crate::intake::Server;
@@ -33,6 +33,8 @@ pub use assets::has_ui;
 pub const API_VERSION: u32 = 1;
 pub const MAX_RAW_RANGE_MS: i64 = 86_400_000;
 pub const MAX_BUCKETS: i64 = 10_000;
+pub const SEND_BUFFER_BYTES: u32 = 64 * 1024;
+pub const LISTEN_BACKLOG: u32 = 1024;
 
 pub type History = Arc<Mutex<Box<dyn Storage + Send>>>;
 
@@ -108,7 +110,12 @@ pub async fn listen(address: SocketAddr) -> Result<TcpListener, ListenError> {
     if !address.ip().is_loopback() {
         return Err(ListenError::NotLoopback(address));
     }
-    TcpListener::bind(address).await.map_err(|e| ListenError::Bind { address, message: e.to_string() })
+    let bind = |e: std::io::Error| ListenError::Bind { address, message: e.to_string() };
+    let socket = if address.is_ipv4() { TcpSocket::new_v4() } else { TcpSocket::new_v6() }.map_err(bind)?;
+    socket.set_reuseaddr(true).map_err(bind)?;
+    socket.set_send_buffer_size(SEND_BUFFER_BYTES).map_err(bind)?;
+    socket.bind(address).map_err(bind)?;
+    socket.listen(LISTEN_BACKLOG).map_err(bind)
 }
 
 pub fn router(api: Arc<Api>) -> Router {
