@@ -87,18 +87,7 @@ impl Node {
 
     #[must_use]
     pub fn as_ms(&self) -> Option<i64> {
-        let text = self.as_str()?;
-        let split = text.find(|c: char| !c.is_ascii_digit() && c != '.')?;
-        let (number, unit) = text.split_at(split);
-        let scale = match unit {
-            "ms" => 1.0,
-            "s" => 1_000.0,
-            "m" => 60_000.0,
-            "h" => 3_600_000.0,
-            _ => return None,
-        };
-        let value: f64 = number.parse().ok()?;
-        value.is_finite().then_some((value * scale) as i64)
+        iron_domain::duration_ms(self.as_str()?)
     }
 
     fn scalars(&self, out: &mut Vec<Span>) {

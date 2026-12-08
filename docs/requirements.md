@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-138 requirements. Test levels are defined in
+142 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -67,6 +67,10 @@ is not automatically testable.
 | `REQ-DRV-010` | integration | [protocol-drivers](specs/protocol-drivers.md) | Decoding MUST follow `order`, which names the position of the value's bytes on the wire: `ABCD` (big-endian, the Modbus convention), `CDAB` (word-s… |
 | `REQ-DRV-011` | integration | [protocol-drivers](specs/protocol-drivers.md) | Every value decoded from one response MUST carry the same acquisition timestamp. |
 | `REQ-DRV-012` | integration | [protocol-drivers](specs/protocol-drivers.md) | The driver MUST detect a dead subscription through the protocol's own keep-alive and report it; silence alone is not evidence that a value is uncha… |
+| `REQ-DRV-013` | unit | [protocol-drivers](specs/protocol-drivers.md) | `iron validate` MUST reject a `sim://` source that does not match the grammar above or breaks one of its constraints: `min < max` for `sine` and fo… |
+| `REQ-DRV-014` | unit | [protocol-drivers](specs/protocol-drivers.md) | `iron validate` MUST reject a generator whose value kind does not match the tag `type`: `sine` and `walk` on a `bool` tag, a bool `step` or `cycle`… |
+| `REQ-DRV-015` | unit | [protocol-drivers](specs/protocol-drivers.md) | A generator's value MUST be a pure function of the generator text, `t`, the tag's `scan_rate`, and the tag path, so the same project produces the s… |
+| `REQ-DRV-016` | integration | [protocol-drivers](specs/protocol-drivers.md) | The simulator MUST hand the agent each value as a driver hands a raw value, with quality `GOOD`. For an integer `type` the value is first rounded t… |
 | `REQ-EDG-001` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when `/current − last_published/ >= deadband`. |
 | `REQ-EDG-002` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish on any quality change, regardless of deadband. |
 | `REQ-EDG-003` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when the value crosses any alarm limit defined for the tag, regardless of deadband. A value creeping from 179.8 to 180.2 in… |

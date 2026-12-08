@@ -1,6 +1,6 @@
 [package]
 name = "iron-domain"
-description = "IRON's pure domain logic: values, quality, expressions, decoding, scaling, publish filter. No I/O."
+description = "IRON's pure domain logic: values, quality, expressions, decoding, scaling, publish filter, simulator generators. No I/O."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

@@ -59,6 +59,38 @@ cases:
     expect:
       - { severity: error, path: a.x.source, requirement: REQ-TAG-005 }
 
+  - name: simulated sources of every generator
+    files:
+      config/tags/a.yaml: |
+        a:
+          t: { source: "sim://sine:20:180:60s", type: float32, unit: C, range: [0, 200] }
+          w: { source: "sim://walk:50:0.5:0:100", type: uint16, unit: "%", range: [0, 100] }
+          s: { source: "sim://step:false:true:30s", type: bool }
+          c: { source: "sim://cycle:5s:1:2:3", type: int16, unit: n, range: [0, 5] }
+    expect: []
+
+  - name: a simulated source that is not a generator
+    files:
+      config/tags/a.yaml: |
+        a:
+          x: { source: "sim://nonsense", type: float32, unit: C, range: [0, 1] }
+          y: { source: "sim://sine:180:20:60s", type: float32, unit: C, range: [0, 200] }
+    expect:
+      - { severity: error, path: a.x.source, requirement: REQ-DRV-013 }
+      - { severity: error, path: a.y.source, requirement: REQ-DRV-013 }
+
+  - name: a generator whose values do not match the tag type
+    files:
+      config/tags/a.yaml: |
+        a:
+          x: { source: "sim://sine:0:1:10s", type: bool }
+          y: { source: "sim://cycle:10s:false:true", type: float32, unit: C, range: [0, 1] }
+          z: { source: "sim://step:0:1:5s", type: bool }
+    expect:
+      - { severity: error, path: a.x.source, requirement: REQ-DRV-014 }
+      - { severity: error, path: a.y.source, requirement: REQ-DRV-014 }
+      - { severity: error, path: a.z.source, requirement: REQ-DRV-014 }
+
   - name: reserved name
     files:
       config/tags/a.yaml: |

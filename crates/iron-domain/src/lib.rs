@@ -3,6 +3,7 @@ pub mod decode;
 pub mod expr;
 pub mod publish;
 pub mod scaling;
+pub mod sim;
 pub mod source;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -69,6 +70,20 @@ impl TagType {
     }
 
     #[must_use]
+    pub fn hold(self, value: Value) -> Value {
+        let Value::Number(n) = value else { return value };
+        let bounds = match self {
+            TagType::Bool | TagType::Float64 => return value,
+            TagType::Float32 => return Value::Number(f64::from(n as f32)),
+            TagType::Int16 => (f64::from(i16::MIN), f64::from(i16::MAX)),
+            TagType::Uint16 => (0.0, f64::from(u16::MAX)),
+            TagType::Int32 => (f64::from(i32::MIN), f64::from(i32::MAX)),
+            TagType::Uint32 => (0.0, f64::from(u32::MAX)),
+        };
+        Value::Number(n.round().clamp(bounds.0, bounds.1))
+    }
+
+    #[must_use]
     pub fn register_count(self) -> usize {
         match self {
             TagType::Bool | TagType::Int16 | TagType::Uint16 => 1,
@@ -76,4 +91,19 @@ impl TagType {
             TagType::Float64 => 4,
         }
     }
+}
+
+#[must_use]
+pub fn duration_ms(text: &str) -> Option<i64> {
+    let split = text.find(|c: char| !c.is_ascii_digit() && c != '.')?;
+    let (number, unit) = text.split_at(split);
+    let scale = match unit {
+        "ms" => 1.0,
+        "s" => 1_000.0,
+        "m" => 60_000.0,
+        "h" => 3_600_000.0,
+        _ => return None,
+    };
+    let value: f64 = number.parse().ok()?;
+    value.is_finite().then_some((value * scale) as i64)
 }

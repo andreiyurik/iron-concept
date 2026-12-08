@@ -68,7 +68,7 @@ fn tags(body: &str) -> iron_core::Report {
 
 #[test]
 fn req_exp_003_cycles_are_found_in_linear_time_and_named_in_order() {
-    let leaf = |n: &str| format!("  {n}: {{ source: \"sim://{n}\", type: float32, unit: u, range: [0, 9] }}\n");
+    let leaf = |n: &str| format!("  {n}: {{ source: \"sim://walk:5:1\", type: float32, unit: u, range: [0, 9] }}\n");
     let derived = |n: &str, e: &str| format!("  {n}: {{ derived: \"{e}\", type: float32, unit: u, range: [0, 9] }}\n");
     let mut dag = format!("z:\n{}{}", leaf("x0"), leaf("y0"));
     for i in 1..200 {
@@ -93,13 +93,14 @@ fn a_derived_tag_may_be_named_like_a_field() {
 #[test]
 fn malformed_values_are_reported_not_defaulted() {
     let alarms = "      high: { limit: 5, priority: 1, message: m, deadband: abc, adjustable: maybe }\n      low: { limit: 2, priority: 2, message: m, deadband: -3 }\n";
-    let report =
-        tags(&format!("z:\n  t:\n    source: \"sim://x\"\n    type: float32\n    unit: C\n    range: [0, 10]\n    alarms:\n{alarms}"));
+    let report = tags(&format!(
+        "z:\n  t:\n    source: \"sim://sine:0:10:60s\"\n    type: float32\n    unit: C\n    range: [0, 10]\n    alarms:\n{alarms}"
+    ));
     let paths: Vec<&str> = report.diagnostics.iter().map(|d| d.location.path.as_str()).collect();
     assert_eq!(paths, ["z.t.alarms.high.deadband", "z.t.alarms.high.adjustable", "z.t.alarms.low.deadband"]);
 
     let files = Files::from([
-        ("config/tags/a.yaml".to_string(), "z:\n  t: { source: \"sim://x\", type: bool }\n".to_string()),
+        ("config/tags/a.yaml".to_string(), "z:\n  t: { source: \"sim://cycle:10s:false:true\", type: bool }\n".to_string()),
         ("config/commands/c.yaml".to_string(), "q: 5\n_s:\n  x: { target: \"modbus://h/coil/2\", type: bool }\n".to_string()),
         (
             "config/connections.yaml".to_string(),

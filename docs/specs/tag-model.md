@@ -69,7 +69,7 @@ reactor_01:
 | `s7://` | `s7://plc-03/DB10.DBD4` | Siemens S7 |
 | `mqtt://` | `mqtt://broker/sensors/gh1/temp` | MQTT subscribe |
 | `i2c://`, `gpio://`, `1wire://`, `spi://` | `i2c://1/0x44/sht31` | Direct Linux I/O (Level 1 hardware) |
-| `sim://` | `sim://sine:20:180:60s` | Built-in simulator |
+| `sim://` | `sim://sine:20:180:60s` | Built-in simulator ([generators](protocol-drivers.md#simulator-addressing)) |
 
 The host part is an alias from `config/connections.yaml` or a literal
 hostname or IP address. Connection parameters, the exact Modbus address

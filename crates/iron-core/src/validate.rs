@@ -4,6 +4,7 @@ use crate::yaml::{self, Entry, Node, Span};
 use iron_domain::alarm::{AlarmDef, Condition, LEVELS};
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::{self, ErrorKind, Expr, Type};
+use iron_domain::sim::{parse_sim, GRAMMAR as SIM_GRAMMAR};
 use iron_domain::source::{parse_modbus, SourceError, Table};
 use iron_domain::TagType;
 use std::collections::{BTreeMap, BTreeSet};
@@ -309,6 +310,10 @@ impl Validator<'_> {
             self.report(rule, file, path, node.span, &format!("unknown {what} scheme"), &hint);
             return;
         }
+        if scheme == Some("sim") && !writable {
+            self.sim_source(file, path, node, ty);
+            return;
+        }
         if scheme != Some("modbus") {
             return;
         }
@@ -332,6 +337,30 @@ impl Validator<'_> {
                 self.report(diag::BAD_ADDRESS, file, path, node.span, &message, hint);
             }
             Err(SourceError::Scheme) => {}
+        }
+    }
+
+    fn sim_source(&mut self, file: &str, path: &str, node: &Node, ty: Option<TagType>) {
+        match parse_sim(node.as_str().unwrap_or_default()) {
+            Ok(generator) => {
+                if !ty.is_some_and(|t| t.expr_type() != generator.kind()) {
+                    return;
+                }
+                let (message, hint) = match generator.kind() {
+                    Type::Bool => {
+                        ("this generator produces true/false, but the tag is numeric", "Use numeric values, or make the tag `type: bool`.")
+                    }
+                    Type::Number => (
+                        "this generator produces numbers, but the tag is `bool`",
+                        "For a bool tag use step or cycle with true/false values, such as sim://cycle:10s:false:true.",
+                    ),
+                };
+                self.report(diag::SIM_TYPE, file, path, node.span, message, hint);
+            }
+            Err(SourceError::Syntax(message)) => {
+                self.report(diag::SIM_SOURCE, file, path, node.span, &message, &format!("Expected {SIM_GRAMMAR}."));
+            }
+            Err(SourceError::Scheme | SourceError::DatasheetNotation { .. }) => {}
         }
     }
 

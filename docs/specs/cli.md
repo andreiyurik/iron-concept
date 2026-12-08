@@ -144,8 +144,10 @@ iron dev --scenario morning_startup                 # a YAML timeline from test/
 iron dev --plant                                    # Compose stack with NATS + TimescaleDB
 ```
 
-Generators: `sine:min:max:period`, `walk:start:step`, `cycle:...`, `step:...`;
-scenarios are YAML timelines ([testing.md](testing.md)). The simulator is
+Generators: `sine`, `walk`, `step`, and `cycle`, with the grammar in
+[protocol-drivers.md](protocol-drivers.md#simulator-addressing); `--set`
+takes the same generator text without `sim://`. Scenarios are YAML
+timelines ([testing.md](testing.md)). The simulator is
 the same `iron-edge` code with `sim://` sources — not a toy parallel
 implementation.
 
