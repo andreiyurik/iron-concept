@@ -173,8 +173,8 @@ impl Validator<'_> {
     fn durations(&mut self, file: &str, base: &str, node: &Node, keys: &[&str]) {
         for key in keys {
             if let Some(n) = node.get(key).filter(|n| n.as_ms().is_none()) {
-                let hint = "Write a number with a unit: 500ms, 5s, 2m, 1h.";
-                self.report(diag::BAD_VALUE, file, &format!("{base}.{key}"), n.span, "not a duration", hint);
+                let hint = "Write digits, an optional fraction, and a unit with nothing between: 500ms, 5s, 4.1m, 1h.";
+                self.report(diag::DURATION, file, &format!("{base}.{key}"), n.span, "not a duration", hint);
             }
         }
     }

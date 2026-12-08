@@ -134,10 +134,10 @@ the generator grammar is defined.
 | `step:<before>:<after>:<at>` | number or bool | `before` while `t < at`, `after` from `at` on |
 | `cycle:<dwell>:<v1>:<v2>[:<v>…]` | number or bool | `v1`, `v2`, … in turn, each held for `dwell`, repeating |
 
-- A number is written `[-]digits[.digits]` (`20`, `-4.5`); a bool is `true`
-  or `false`. A duration (`period`, `at`, `dwell`) is a number with a unit,
-  `ms`, `s`, `m`, or `h`, as everywhere else in configuration (`500ms`,
-  `60s`, `1.5m`), counted in whole milliseconds.
+- A number is written `[-]digits[.digits]` (`20`, `-4.5`) and lies within
+  ±10¹⁵, so no generator arithmetic overflows; a bool is `true` or `false`.
+  A duration (`period`, `at`, `dwell`) follows
+  [tag-model.md](tag-model.md#durations).
 - `iron validate` MUST reject a `sim://` source that does not match the
   grammar above or breaks one of its constraints: `min < max` for `sine` and
   for a bounded `walk`, `step > 0`, a bounded walk's `start` within
@@ -155,14 +155,17 @@ the generator grammar is defined.
   seeded with the 64-bit FNV-1a hash of the tag path's UTF-8 bytes; `u` is
   the generator's output shifted right by 11 bits, divided by 2⁵³. Sample
   values are pinned in [`conformance/sim.yaml`](../../conformance/sim.yaml). `REQ-DRV-015 unit`
-- The simulator MUST hand the agent each value as a driver hands a raw
-  value, with quality `GOOD`. For an integer `type` the value is first
-  rounded to the nearest integer, halves away from zero, and saturated to
-  the type's range; for `float32` it is rounded to the nearest `float32` —
-  what a register of that type would hold. Scaling, range quality, deadband,
-  and alarms then apply unchanged ([tag-model.md](tag-model.md#scaling),
+- Before the hand-off, a generator's value MUST be held as the tag `type`
+  holds it: for an integer `type` rounded to the nearest integer, halves
+  away from zero, and saturated to the type's range; for `float32` rounded
+  to the nearest `float32`; otherwise unchanged — what a register of that
+  type would hold. `REQ-DRV-017 unit`
+- The simulator MUST hand the agent each held value as a driver hands a raw
+  value, with quality `GOOD`. Scaling, range quality, deadband, and alarms
+  then apply unchanged ([tag-model.md](tag-model.md#scaling),
   [edge-agent.md](edge-agent.md)); with no `scaling` the generator's value
-  is the engineering value. `REQ-DRV-016 integration`
+  is the engineering value. The hand-off is part of the `iron-edge`
+  acquisition loop and is not implemented yet. `REQ-DRV-016 integration`
 
 ## Polling
 

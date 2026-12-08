@@ -16,7 +16,7 @@ and `alarms` are run by the test suites of `iron-domain` and `iron-core`;
 | `mcp.yaml` | JSON-RPC lines into `iron agent mcp` → the replies, or none | [agent-interface](../docs/specs/agent-interface.md) |
 | `expressions.yaml` | Expression + inputs → value and quality | [expressions](../docs/specs/expressions.md) |
 | `decode.yaml` | Registers → values; raw → engineering units | [protocol-drivers](../docs/specs/protocol-drivers.md), [tag-model](../docs/specs/tag-model.md) |
-| `sim.yaml` | `sim://` source → accepted or rejected; generator + tag + time → value; value → what the tag type holds | [protocol-drivers](../docs/specs/protocol-drivers.md#simulator-addressing) |
+| `sim.yaml` | `sim://` source → accepted or rejected; generator + tag + time → value; value → what the tag type holds; duration text → milliseconds | [protocol-drivers](../docs/specs/protocol-drivers.md#simulator-addressing), [tag-model](../docs/specs/tag-model.md#durations) |
 | `publish.yaml` | Sample sequence → publish or not | [edge-agent](../docs/specs/edge-agent.md) |
 | `alarms.yaml` | Sample sequence → alarm active or not: limits, hysteresis, delays, quality | [alarm-engine](../docs/specs/alarm-engine.md) |
 | `commands.yaml` | Command + edge state → accepted or rejected | [command-path](../docs/specs/command-path.md) |

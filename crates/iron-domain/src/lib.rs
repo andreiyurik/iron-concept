@@ -97,13 +97,28 @@ impl TagType {
 pub fn duration_ms(text: &str) -> Option<i64> {
     let split = text.find(|c: char| !c.is_ascii_digit() && c != '.')?;
     let (number, unit) = text.split_at(split);
-    let scale = match unit {
-        "ms" => 1.0,
-        "s" => 1_000.0,
-        "m" => 60_000.0,
-        "h" => 3_600_000.0,
+    let scale: u64 = match unit {
+        "ms" => 1,
+        "s" => 1_000,
+        "m" => 60_000,
+        "h" => 3_600_000,
         _ => return None,
     };
-    let value: f64 = number.parse().ok()?;
-    value.is_finite().then_some((value * scale) as i64)
+    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    if !digits(whole) || (number.contains('.') && !digits(fraction)) {
+        return None;
+    }
+    let mut product: Vec<u64> = Vec::new();
+    let mut carry = 0u64;
+    for digit in whole.bytes().chain(fraction.bytes()).rev() {
+        let n = u64::from(digit - b'0') * scale + carry;
+        product.push(n % 10);
+        carry = n / 10;
+    }
+    while carry > 0 {
+        product.push(carry % 10);
+        carry /= 10;
+    }
+    product.iter().skip(fraction.len()).rev().try_fold(0i64, |ms, d| ms.checked_mul(10)?.checked_add(i64::try_from(*d).ok()?))
 }
