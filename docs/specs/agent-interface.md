@@ -79,10 +79,11 @@ and nothing else.
 - `generate` called without `map` MUST NOT write anything; it returns the
   proposed mapping of the sheet's columns, the same proposal the CLI
   confirms interactively. `REQ-AGT-012 integration`
-- A tool MUST write only inside the project directory the server was
-  started for, and only through the edit operations
-  ([config-lifecycle.md](config-lifecycle.md)), plus the import report
-  beside them. `REQ-AGT-013 integration`
+- A tool MUST read and write only inside the project directory the server
+  was started for — a path that leaves it, is absolute, or passes through a
+  symbolic link is refused — and MUST write only through the edit
+  operations ([config-lifecycle.md](config-lifecycle.md)), plus the import
+  report beside them. `REQ-AGT-013 integration`
 - An unknown tool is a JSON-RPC error (`-32602`). Arguments the tool
   refuses, and environment failures (exit code 2 in the CLI), are a result
   with `isError: true` and the reason as text, so the agent can correct the

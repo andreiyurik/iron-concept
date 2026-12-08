@@ -21,7 +21,7 @@ DIR defaults to the current directory; explain and generate work in the
 current directory. Other commands in docs/specs/cli.md are not implemented yet.";
 
 fn usage() -> String {
-    let ops: String = ops::OPERATIONS.iter().map(|op| format!("  {}\n      {}\n", op.usage(), op.title)).collect();
+    let ops: String = ops::OPERATIONS.iter().map(|op| format!("  {}\n      {}\n", op.usage(), op.summary)).collect();
     format!("iron — industrial automation as text in Git\n\nUsage:\n{ops}{OTHER_USAGE}")
 }
 
@@ -38,7 +38,7 @@ fn main() -> ExitCode {
         exit(Args::parse(&args[1..], flags, valued).and_then(|a| command(&a)))
     };
     match args.first().map(String::as_str) {
-        Some(name) if ops::find(name).is_some() => exit(ops::find(name).map_or(Ok(false), |op| operation(op, &args[1..]))),
+        Some(name) if ops::find(name).is_some() => exit(operation(ops::find(name).unwrap_or(&ops::OPERATIONS[0]), &args[1..])),
         Some("new") => run(new, &[], &["--template"]),
         Some("agent") => run(agent, &[], &[]),
         Some("test") => run(test, &["--json", "--sim"], &[]),
@@ -85,7 +85,7 @@ fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
         }
         _ => return Err(format!("too many arguments; usage: {}", op.usage())),
     };
-    let mut outcome = ops::run(op, &root, &args)?;
+    let mut outcome = ops::run(op, ops::Scope::Cli(&root), &args)?;
     if outcome.json["status"] == "proposal" && !json {
         let map = outcome.json["map"].as_str().unwrap_or_default().to_string();
         if !std::io::stdin().is_terminal() {
@@ -95,7 +95,7 @@ fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
             outcome.json["headers"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect();
         let mapping = confirm(&headers)?;
         args.insert("map".into(), Json::String(io_list::map_arg(&mapping, &headers)));
-        outcome = ops::run(op, &root, &args)?;
+        outcome = ops::run(op, ops::Scope::Cli(&root), &args)?;
     }
     let out = if json { format!("{:#}\n", outcome.json) } else { outcome.text };
     let _ = std::io::stdout().write_all(out.as_bytes());

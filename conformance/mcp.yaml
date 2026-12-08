@@ -22,7 +22,7 @@ cases:
             tools:
               - { name: validate, annotations: { readOnlyHint: true, destructiveHint: false } }
               - { name: explain, annotations: { readOnlyHint: true, destructiveHint: false } }
-              - { name: generate, annotations: { readOnlyHint: false, destructiveHint: false }, inputSchema: { type: object, required: [what, file], additionalProperties: false } }
+              - { name: generate, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }, inputSchema: { type: object, required: [what, file], additionalProperties: false } }
       - send: '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"validate","arguments":{}}}'
         expect: { id: 4, result: { isError: false, structuredContent: { status: ok, tags: 15, commands: 1, diagnostics: [] } } }
 
@@ -35,15 +35,30 @@ cases:
     requirement: REQ-AGT-011
     exchange:
       - send: '{"jsonrpc":"2.0","id":1,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
-        expect: { id: 1, result: { resultType: complete, supportedVersions: ["2026-07-28"], capabilities: { tools: {} } } }
+        expect: { id: 1, result: { resultType: complete, supportedVersions: ["2026-07-28"], capabilities: { tools: {} }, ttlMs: 3600000, cacheScope: public, _meta: { io.modelcontextprotocol/serverInfo: { name: iron } } } }
       - send: '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}},"name":"explain","arguments":{"ref":"zone_1.vpd"}}}'
         expect: { id: 2, result: { resultType: complete, isError: false, structuredContent: { status: ok, commands: {}, tags: { zone_1.vpd: { evaluated_on: edge } } } } }
       - send: '{"jsonrpc":"2.0","id":3,"method":"tools/list","params":{}}'
         expect: { id: 3, error: { code: -32602 } }
       - send: '{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2025-11-25","io.modelcontextprotocol/clientCapabilities":{}}}}'
         expect: { id: 4, error: { code: -32022, data: { supported: ["2026-07-28"], requested: "2025-11-25" } } }
-      - send: '{"jsonrpc":"2.0","id":5,"method":"ping"}'
+      - send: '{"jsonrpc":"2.0","id":5,"method":"ping","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
         expect: { id: 5, error: { code: -32601 } }
+      - send: '{"jsonrpc":"2.0","id":6,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+        expect: { id: 6, result: { resultType: complete, ttlMs: 3600000, cacheScope: public } }
+      - send: '{"jsonrpc":"2.0","id":7,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1900-01-01"}}}'
+        expect: { id: 7, error: { code: -32022, data: { requested: "1900-01-01" } } }
+
+  - name: after initialize, a request carrying the 2026-07-28 _meta is still served by that revision
+    exchange:
+      - send: '{"jsonrpc":"2.0","id":1,"method":"ping"}'
+        expect: { id: 1, result: {} }
+      - send: '{"jsonrpc":"2.0","id":2,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{}}}'
+        expect: { id: 2, result: { protocolVersion: "2025-11-25" } }
+      - send: '{"jsonrpc":"2.0","id":3,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"1900-01-01","io.modelcontextprotocol/clientCapabilities":{}}}}'
+        expect: { id: 3, error: { code: -32022 } }
+      - send: '{"jsonrpc":"2.0","id":4,"method":"tools/list","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{}}}}'
+        expect: { id: 4, result: { resultType: complete } }
 
   - name: what the agent can correct is a tool result; what the protocol rejects is an error
     exchange:
@@ -61,6 +76,14 @@ cases:
         expect: { id: 5, error: { code: -32601 } }
       - send: '{"jsonrpc":"2.0","method":"tools/call","params":{"name":"validate"}}'
         expect: none
+      - send: '{"jsonrpc":"2.0","id":6,"method":"notifications/made_up"}'
+        expect: { id: 6, error: { code: -32601 } }
+      - send: '{"jsonrpc":"2.0","id":99,"result":{}}'
+        expect: none
+      - send: '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"generate","arguments":{"what":"from-io-list","file":"../outside.xlsx"}}}'
+        expect: { id: 7, result: { isError: true } }
+      - send: '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"generate","arguments":{"what":"from-io-list","file":"/etc/passwd"}}}'
+        expect: { id: 8, result: { isError: true } }
 
   - name: malformed input is answered without stopping the server
     requirement: REQ-AGT-010
@@ -71,5 +94,7 @@ cases:
         expect: { id: null, error: { code: -32600 } }
       - send: '{"jsonrpc":"1.0","id":7,"method":"ping"}'
         expect: { id: 7, error: { code: -32600 } }
+      - send: '{"jsonrpc":"2.0","id":1.5,"method":"ping"}'
+        expect: { id: null, error: { code: -32600 } }
       - send: '{"jsonrpc":"2.0","id":8,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{}}}'
         expect: { id: 8, result: { protocolVersion: "2025-11-25" } }

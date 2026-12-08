@@ -25,6 +25,7 @@ pub struct Param {
     pub kind: Kind,
     pub required: bool,
     pub choices: &'static [&'static str],
+    pub placeholder: &'static str,
     pub description: &'static str,
 }
 
@@ -32,9 +33,35 @@ pub struct Param {
 pub struct Operation {
     pub name: &'static str,
     pub title: &'static str,
+    pub summary: &'static str,
     pub description: &'static str,
     pub params: &'static [Param],
     pub writes: bool,
+    pub destructive: bool,
+    pub idempotent: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Scope<'a> {
+    Cli(&'a Path),
+    Project(&'a Path),
+}
+
+impl Scope<'_> {
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        match self {
+            Scope::Cli(root) | Scope::Project(root) => root,
+        }
+    }
+
+    fn input(&self, file: &str) -> Result<std::path::PathBuf, String> {
+        match self {
+            Scope::Cli(root) if *root == Path::new(".") => Ok(file.into()),
+            Scope::Cli(root) => Ok(root.join(file)),
+            Scope::Project(root) => project::inside(root, file).map_err(|e| e.to_string()),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,37 +71,50 @@ pub struct Outcome {
     pub ok: bool,
 }
 
-const fn param(name: &'static str, cli: Cli, kind: Kind, description: &'static str) -> Param {
-    Param { name, cli, kind, required: false, choices: &[], description }
+const fn param(name: &'static str, cli: Cli, kind: Kind, placeholder: &'static str, description: &'static str) -> Param {
+    Param { name, cli, kind, required: false, choices: &[], placeholder, description }
 }
 
 pub const OPERATIONS: [Operation; 3] = [
     Operation {
         name: "validate",
         title: "Validate the project",
+        summary: "check every spec against its invariants",
         description: "Check every spec file of the project against IRON's invariants. Returns every diagnostic with a stable code, \
                       the file, the YAML path, a line/column range, what is wrong, and a hint for the fix. Run it after every change.",
         params: &[],
         writes: false,
+        destructive: false,
+        idempotent: true,
     },
     Operation {
         name: "explain",
         title: "Explain from the derived manifest",
+        summary: "give REF (a tag or a command), --area AREA (a context pack), --effective [REF] (YAML with defaults), or --manifest",
         description: "Answer from the plant manifest derived from the spec files. Give exactly one of: `ref` (a tag or command path: \
                       where it comes from, what reads it, who owns it), `area` (a context pack for one area; neighbours appear by name \
                       only), `effective` (tags and commands with defaults applied; `ref` may narrow it to an area, tag, or command), or \
                       `manifest` (the whole manifest).",
         params: &[
-            param("ref", Cli::Positional, Kind::Text, "A tag or command path such as zone_1.air_temperature; with `effective`, a scope."),
-            param("area", Cli::Named("--area"), Kind::Text, "An area name: return its context pack."),
-            param("effective", Cli::Named("--effective"), Kind::Flag, "Return the effective tags and commands."),
-            param("manifest", Cli::Named("--manifest"), Kind::Flag, "Return the whole manifest."),
+            param(
+                "ref",
+                Cli::Positional,
+                Kind::Text,
+                "REF",
+                "A tag or command path such as zone_1.air_temperature; with `effective`, a scope.",
+            ),
+            param("area", Cli::Named("--area"), Kind::Text, "AREA", "An area name: return its context pack."),
+            param("effective", Cli::Named("--effective"), Kind::Flag, "", "Return the effective tags and commands."),
+            param("manifest", Cli::Named("--manifest"), Kind::Flag, "", "Return the whole manifest."),
         ],
         writes: false,
+        destructive: false,
+        idempotent: true,
     },
     Operation {
         name: "generate",
         title: "Generate tag specs from an IO list",
+        summary: "import an IO list (.xlsx, .xls, .ods) into config/tags/; columns are confirmed interactively unless --map is given",
         description: "Import an IO list (.xlsx, .xls, .ods) into config/tags/ through IRON's edit operations. Without `map` nothing \
                       is written: the answer is the proposed mapping of the sheet's columns, to be confirmed and passed back as `map`. \
                       Existing tags are never changed; every row that is not imported is reported with its reason.",
@@ -85,6 +125,7 @@ pub const OPERATIONS: [Operation; 3] = [
                 kind: Kind::Text,
                 required: true,
                 choices: &["from-io-list"],
+                placeholder: "WHAT",
                 description: "What to generate. Only from-io-list exists.",
             },
             Param {
@@ -93,14 +134,17 @@ pub const OPERATIONS: [Operation; 3] = [
                 kind: Kind::Text,
                 required: true,
                 choices: &[],
+                placeholder: "FILE",
                 description: "The IO list, relative to the project directory.",
             },
-            param("map", Cli::Named("--map"), Kind::Text, "Columns to targets, such as \"Tag No=name, Address=source\"."),
-            param("area", Cli::Named("--area"), Kind::Text, "The area for rows whose tag name has none."),
-            param("connection", Cli::Named("--connection"), Kind::Text, "The host for addresses that name none."),
-            param("sheet", Cli::Named("--sheet"), Kind::Text, "The sheet to read; the first one by default."),
+            param("map", Cli::Named("--map"), Kind::Text, "MAP", "Columns to targets, such as \"Tag No=name, Address=source\"."),
+            param("area", Cli::Named("--area"), Kind::Text, "AREA", "The area for rows whose tag name has none."),
+            param("connection", Cli::Named("--connection"), Kind::Text, "HOST", "The host for addresses that name none."),
+            param("sheet", Cli::Named("--sheet"), Kind::Text, "NAME", "The sheet to read; the first one by default."),
         ],
         writes: true,
+        destructive: true,
+        idempotent: false,
     },
 ];
 
@@ -136,9 +180,10 @@ impl Operation {
         }
         for p in self.params {
             let shown = match (p.cli, p.kind) {
-                (Cli::Positional, _) => p.name.to_uppercase(),
+                (Cli::Positional, _) if p.choices.len() == 1 => p.choices[0].to_string(),
+                (Cli::Positional, _) => p.placeholder.to_string(),
                 (Cli::Named(flag), Kind::Flag) => flag.to_string(),
-                (Cli::Named(flag), Kind::Text) => format!("{flag} {}", p.name.to_uppercase()),
+                (Cli::Named(flag), Kind::Text) => format!("{flag} {}", p.placeholder),
             };
             let _ = if p.required { write!(out, " {shown}") } else { write!(out, " [{shown}]") };
         }
@@ -171,7 +216,8 @@ impl Operation {
     }
 }
 
-pub fn run(op: &Operation, root: &Path, args: &Map<String, Json>) -> Result<Outcome, String> {
+pub fn run(op: &Operation, scope: Scope, args: &Map<String, Json>) -> Result<Outcome, String> {
+    let root = scope.root();
     op.check(args)?;
     let text = |k: &str| args.get(k).and_then(Json::as_str).map(str::to_string);
     let flag = |k: &str| args.get(k).and_then(Json::as_bool).unwrap_or(false);
@@ -199,7 +245,7 @@ pub fn run(op: &Operation, root: &Path, args: &Map<String, Json>) -> Result<Outc
             })
         }
         "generate" => generate(
-            root,
+            scope,
             &files()?,
             text("file").unwrap_or_default(),
             text("map"),
@@ -211,18 +257,20 @@ pub fn run(op: &Operation, root: &Path, args: &Map<String, Json>) -> Result<Outc
 }
 
 fn generate(
-    root: &Path,
+    scope: Scope,
     files: &crate::Files,
     file: String,
     map: Option<String>,
     sheet: Option<String>,
     options: io_list::Options,
 ) -> Result<Outcome, String> {
-    let sheet = io_list::read(&root.join(&file), sheet.as_deref())?;
+    let root = scope.root();
+    let sheet = io_list::read(&scope.input(&file)?, sheet.as_deref())?;
     let Some(map) = map else {
         let guess = io_list::guess_all(&sheet.headers);
         let arg = io_list::map_arg(&guess, &sheet.headers);
-        let mapping: Map<String, Json> = guess.iter().map(|(i, f)| (sheet.headers[*i].clone(), json!(f.name()))).collect();
+        let mapping: Vec<Json> =
+            guess.iter().map(|(i, f)| json!({ "column": i + 1, "header": sheet.headers[*i], "target": f.name() })).collect();
         let targets: Vec<&str> = Field::targets_list().collect();
         let json = json!({
             "status": "proposal",
@@ -235,8 +283,8 @@ fn generate(
             "written": [],
         });
         let mut text = String::from("Proposed columns (nothing written):\n");
-        for (header, target) in &mapping {
-            let _ = writeln!(text, "  {header} → {}", target.as_str().unwrap_or_default());
+        for (i, f) in &guess {
+            let _ = writeln!(text, "  {} → {}", sheet.headers[*i], f.name());
         }
         let _ = writeln!(text, "To import, confirm and pass:\n  --map \"{arg}\"");
         return Ok(Outcome { json, text, ok: true });

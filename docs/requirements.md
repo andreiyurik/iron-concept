@@ -23,7 +23,7 @@ is not automatically testable.
 | `REQ-AGT-010` | integration | [agent-interface](specs/agent-interface.md) | stdout MUST carry only JSON-RPC messages, one per line, none containing a newline; anything else the server has to say goes to stderr. |
 | `REQ-AGT-011` | integration | [agent-interface](specs/agent-interface.md) | `tools/list` MUST offer exactly `validate`, `explain`, and `generate`, and a tool's `structuredContent` MUST be the document that the CLI command w… |
 | `REQ-AGT-012` | integration | [agent-interface](specs/agent-interface.md) | `generate` called without `map` MUST NOT write anything; it returns the proposed mapping of the sheet's columns, the same proposal the CLI confirms… |
-| `REQ-AGT-013` | integration | [agent-interface](specs/agent-interface.md) | A tool MUST write only inside the project directory the server was started for, and only through the edit operations (config-lifecycle.md), plus th… |
+| `REQ-AGT-013` | integration | [agent-interface](specs/agent-interface.md) | A tool MUST read and write only inside the project directory the server was started for — a path that leaves it, is absolute, or passes through a s… |
 | `REQ-ALM-001` | unit | [alarm-engine](specs/alarm-engine.md) | An IRON alarm MUST NOT trigger a command. No `action:` field exists in alarm configuration, deliberately. |
 | `REQ-ALM-002` | unit | [alarm-engine](specs/alarm-engine.md) | **Shelving.** An operator may shelve a nuisance alarm for a bounded time (e.g. 8h max). Shelving is audited, visible in a "shelved" list, and expir… |
 | `REQ-ALM-003` | unit | [alarm-engine](specs/alarm-engine.md) | Notification channels are pluggable (Telegram first, then email/SMS/webhook). Channel failures are logged and retried; a notification failure MUST… |

@@ -157,7 +157,17 @@ fn req_agt_011_a_tool_result_is_the_cli_json_document() {
     let dir = scratch("parity");
     let proposal = tool_results(&dir, &[("generate", json!({ "what": "from-io-list", "file": "io-list.xlsx" }))]);
     assert_eq!(proposal[0]["structuredContent"], cli_json(&dir, &["generate", "from-io-list", "io-list.xlsx", "--json"]));
+    let twin = scratch("parity-twin");
+    let args = json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler", "connection": "plc-01", "map": MAP });
+    let by_tool = tool_results(&dir, &[("generate", args)]);
+    let argv = ["generate", "from-io-list", "io-list.xlsx", "--area", "boiler", "--connection", "plc-01", "--map", MAP, "--json"];
+    let by_cli = cli_json(&twin, &argv);
+    let same_files = tree(&dir) == tree(&twin);
     std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_dir_all(&twin).unwrap();
+    assert_eq!(by_tool[0]["structuredContent"], by_cli);
+    assert_eq!(by_cli["status"], "ok");
+    assert!(same_files);
 }
 
 #[test]
@@ -170,7 +180,7 @@ fn req_agt_012_generate_without_map_writes_nothing_and_proposes_the_columns() {
     let doc = &result["structuredContent"];
     assert_eq!(doc["status"], "proposal", "{result:#}");
     assert_eq!(doc["map"], MAP);
-    assert_eq!(doc["mapping"]["Tag No"], "name");
+    assert_eq!(doc["mapping"][0], json!({ "column": 2, "header": "Tag No", "target": "name" }));
     assert_eq!(doc["written"], json!([]));
 }
 
@@ -214,4 +224,46 @@ fn req_agt_010_stderr_not_stdout_carries_startup_failures() {
     assert_eq!(out.status.code(), Some(2));
     assert!(out.stdout.is_empty());
     assert!(String::from_utf8(out.stderr).unwrap().contains("not an IRON project"));
+}
+
+#[cfg(unix)]
+#[test]
+fn req_agt_013_a_symbolic_link_or_a_path_outside_is_refused() {
+    let dir = scratch("symlink");
+    let outside = std::env::temp_dir().join(format!("iron-mcp-victim-{}", std::process::id()));
+    std::fs::write(&outside, "keep").unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("import-report.md")).unwrap();
+    let args = json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler", "connection": "plc-01", "map": MAP });
+    let result = &tool_results(&dir, &[("generate", args)])[0];
+    let tags_written = dir.join("config/tags/boiler.yaml").exists();
+    let victim = std::fs::read_to_string(&outside).unwrap();
+    std::os::unix::fs::symlink(&outside, dir.join("linked.xlsx")).unwrap();
+    let read = &tool_results(&dir, &[("generate", json!({ "what": "from-io-list", "file": "linked.xlsx" }))])[0];
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::remove_file(&outside).unwrap();
+    assert_eq!(result["isError"], true, "{result:#}");
+    assert!(result["content"][0]["text"].as_str().unwrap().contains("symbolic link"));
+    assert_eq!(victim, "keep");
+    assert!(!tags_written);
+    assert_eq!(read["isError"], true, "{read:#}");
+}
+
+#[test]
+fn req_agt_010_bytes_that_are_not_utf8_are_answered_and_the_server_goes_on() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_iron"))
+        .args(["agent", "mcp", repo("examples/greenhouse").to_str().unwrap()])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(b"\xff\xfe\n").unwrap();
+    writeln!(stdin, "{}", handshake()).unwrap();
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    let lines: Vec<Json> = String::from_utf8(out.stdout).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert!(out.status.success());
+    assert_eq!(lines.len(), 2);
+    assert_eq!(lines[0]["error"]["code"], -32700);
+    assert_eq!(lines[1]["result"]["protocolVersion"], "2025-11-25");
 }
