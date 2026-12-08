@@ -1,6 +1,8 @@
 pub mod diag;
 pub mod edit;
+pub mod explain;
 pub mod io_list;
+pub mod manifest;
 pub mod model;
 pub mod project;
 pub mod scaffold;

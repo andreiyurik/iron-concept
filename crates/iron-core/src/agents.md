@@ -84,5 +84,7 @@ them. Keep comments: they are part of the configuration's history.
 ```
 iron validate [--json]   check every spec against its invariants
 iron test --sim          run every simulation scenario
+iron explain TAG         where a tag comes from, what reads it, who owns it
+iron explain --area AREA everything about one area, and only names from others
 iron generate from-io-list FILE --map "…"   import an IO list into config/tags/
 ```

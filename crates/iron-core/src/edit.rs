@@ -237,7 +237,13 @@ fn block(key: &str, value: &Value, indent: usize, step: usize, nl: &str) -> Stri
     }
 }
 
-fn inline(value: &Value) -> String {
+#[must_use]
+pub fn render(entries: &[(String, Value)]) -> String {
+    entries.iter().map(|(k, v)| block(k, v, 0, 2, "\n")).collect()
+}
+
+#[must_use]
+pub fn inline(value: &Value) -> String {
     match value {
         Value::Raw(text) => text.clone(),
         Value::Text(text) if needs_quotes(text) => quote(text),

@@ -54,8 +54,9 @@ runtimes, or a vendor between you and your own plant.
 > (`iron new` → Modbus TCP → live dashboard) is the current milestone.
 > A few commands exist: `iron new` scaffolds a project, `iron validate`
 > checks it against the specs, `iron test --sim` runs its simulation
-> scenarios, `iron generate from-io-list` imports an IO list, and
-> `iron agent skill` prints the conventions for agents. They are tested
+> scenarios, `iron explain` answers from the derived manifest,
+> `iron generate from-io-list` imports an IO list, and `iron agent skill`
+> prints the conventions for agents. They are tested
 > against the [conformance vectors](conformance/README.md) that have an
 > implementation behind them. Nothing else runs yet — no server, no
 > dashboard, no device I/O.
