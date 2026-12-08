@@ -5,6 +5,7 @@ use iron_domain::alarm::{AlarmDef, Condition, LEVELS};
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::{self, ErrorKind, Expr, Type};
 use iron_domain::scaling::Scaling;
+use iron_domain::history::{Keep, Retention};
 use iron_domain::sim::{parse_sim, GRAMMAR as SIM_GRAMMAR};
 use iron_domain::source::{host_segment, parse_modbus, SourceError, Table};
 use iron_domain::TagType;
@@ -111,8 +112,9 @@ pub fn check<'a>(files: &'a Files) -> Checked {
             f if f.starts_with("config/tags/") => Validator::tag_file,
             f if f.starts_with("config/commands/") => Validator::command_file,
             "config/connections.yaml" => Validator::connections,
+            "config/historian.yaml" => Validator::historian,
             f if f.starts_with("config/") => {
-                let hint = "The current build checks tags, commands, and connections only.";
+                let hint = "The current build checks tags, commands, connections, and the historian only.";
                 v.report(diag::NOT_VALIDATED, file, "", Span::default(), "this file is not validated yet", hint);
                 continue;
             }
@@ -624,6 +626,58 @@ impl Validator<'_> {
                 self.numbers(diag::CONNECTION, file, &c.key, &c.value, &[key], range, true);
             }
         }
+    }
+
+    fn historian(&mut self, file: &str, root: &Node) {
+        let mut retention = Retention::default();
+        let mut spans: BTreeMap<String, Span> = BTreeMap::new();
+        let Some(entries) = root.entries() else {
+            let hint = "Write `retention:` with the periods indented below it.";
+            self.report(diag::HISTORIAN, file, "", root.span, "the historian configuration must be a mapping", hint);
+            return;
+        };
+        for e in entries {
+            if e.key != "retention" {
+                self.report(diag::HISTORIAN, file, &e.key, e.key_span, &format!("unknown field '{}'", e.key), "Known fields: retention.");
+                continue;
+            }
+            let Some(periods) = e.value.entries() else {
+                let hint = "Indent the periods below `retention:`, such as `raw: 90d`.";
+                self.report(diag::HISTORIAN, file, "retention", e.key_span, "retention must be a mapping", hint);
+                continue;
+            };
+            for p in periods {
+                let path = format!("retention.{}", p.key);
+                if !Retention::KEYS.contains(&p.key.as_str()) {
+                    let hint = format!("Known fields: {}.", Retention::KEYS.join(", "));
+                    self.report(diag::HISTORIAN, file, &path, p.key_span, &format!("unknown field '{}'", p.key), &hint);
+                    continue;
+                }
+                let hint = "Write a duration such as 90d or 730d, or `forever`; there is no year unit.";
+                match p.value.as_str().and_then(Keep::parse) {
+                    Some(Keep::For(0)) => {
+                        self.report(diag::HISTORIAN, file, &path, p.value.span, "a retention period of zero keeps nothing", hint)
+                    }
+                    Some(keep) => {
+                        retention.set(&p.key, keep);
+                        spans.insert(p.key.clone(), p.value.span);
+                    }
+                    None => self.report(diag::HISTORIAN, file, &path, p.value.span, "not a retention period", hint),
+                }
+            }
+        }
+        let span = |key: &str| spans.get(key).copied().unwrap_or(root.span);
+        if !retention.raw_outlives_widest_bucket() {
+            let hint = "Keep raw samples at least 1d: the 1-day rollup is computed from them when the day closes.";
+            self.report(diag::RAW_RETENTION, file, "retention.raw", span("raw"), "raw retention is shorter than one day", hint);
+        }
+        for (coarse, fine) in retention.shorter_than_finer() {
+            let key = format!("aggregates_{}", coarse.name());
+            let message = format!("{}-aggregates are kept for less time than {}-aggregates", coarse.name(), fine.name());
+            let hint = "Keep each coarser rollup at least as long as the finer one; long trends read the coarse ones.";
+            self.report(diag::RETENTION_ORDER, file, &format!("retention.{key}"), span(&key), &message, hint);
+        }
+        self.project.historian = retention;
     }
 
     fn expression(&mut self, file: &str, path: &str, node: &Node) -> Option<Expr> {

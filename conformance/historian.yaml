@@ -1,0 +1,211 @@
+# Stored history + a query → what the storage contract returns
+# (docs/specs/historian.md). Every case is about one tag, `a.x`, in area `a`.
+#
+# samples: in arrival order. `value: null` is a sample with no value;
+#          `quality` defaults to GOOD, `clock_suspect` to false.
+# gaps:    lost intervals of area `a`, inclusive [from, to].
+# Times are milliseconds since the epoch.
+
+# A raw range query [from, to) → its items, in order.
+# A value item is { ts, value, quality, clock_suspect, carried }, with the
+# same defaults and `carried: false`; a gap item is { gap: [from, to] }.
+raw:
+  - name: the value in force at the range start is carried to the start
+    requirement: REQ-HIS-010
+    samples: [{ ts: 0, value: 1 }, { ts: 100, value: 2 }, { ts: 300, value: 3 }]
+    query: { from: 50, to: 300 }
+    expect:
+      - { ts: 50, value: 1, carried: true }
+      - { ts: 100, value: 2 }
+
+  - name: a sample exactly at the range start is not duplicated by a carried one
+    requirement: REQ-HIS-010
+    samples: [{ ts: 0, value: 1 }, { ts: 100, value: 2 }, { ts: 300, value: 3 }]
+    query: { from: 100, to: 301 }
+    expect:
+      - { ts: 100, value: 2 }
+      - { ts: 300, value: 3 }
+
+  - name: nothing is carried before the first sample
+    requirement: REQ-HIS-010
+    samples: [{ ts: 100, value: 7 }]
+    query: { from: 0, to: 200 }
+    expect:
+      - { ts: 100, value: 7 }
+
+  - name: an empty range returns nothing
+    requirement: REQ-HIS-010
+    samples: [{ ts: 0, value: 1 }]
+    query: { from: 100, to: 100 }
+    expect: []
+
+  - name: a value never carries across a gap, even one that ended before the range
+    requirement: REQ-HIS-009
+    samples: [{ ts: 0, value: 1 }, { ts: 500, value: 2 }]
+    gaps: [{ from: 100, to: 200 }]
+    query: { from: 300, to: 600 }
+    expect:
+      - { ts: 500, value: 2 }
+
+  - name: a gap overlapping the range is returned with its own bounds
+    requirement: REQ-HIS-003
+    samples: [{ ts: 0, value: 1 }, { ts: 500, value: 2 }]
+    gaps: [{ from: 100, to: 200 }]
+    query: { from: 150, to: 600 }
+    expect:
+      - { gap: [100, 200] }
+      - { ts: 500, value: 2 }
+
+  - name: a sample inside a gap is returned but is in force at its own instant only
+    requirement: REQ-HIS-009
+    samples: [{ ts: 0, value: 1 }, { ts: 150, value: 5 }, { ts: 500, value: 2 }]
+    gaps: [{ from: 100, to: 200 }]
+    query: { from: 0, to: 600 }
+    expect:
+      - { ts: 0, value: 1 }
+      - { gap: [100, 200] }
+      - { ts: 150, value: 5 }
+      - { ts: 500, value: 2 }
+
+  - name: a sample inside a gap is not carried to a later range start
+    requirement: REQ-HIS-009
+    samples: [{ ts: 0, value: 1 }, { ts: 150, value: 5 }, { ts: 500, value: 2 }]
+    gaps: [{ from: 100, to: 200 }]
+    query: { from: 160, to: 600 }
+    expect:
+      - { gap: [100, 200] }
+      - { ts: 500, value: 2 }
+
+  - name: a gap ending at a sample's time does not hide that sample
+    requirement: REQ-HIS-009
+    samples: [{ ts: 100, value: 4 }]
+    gaps: [{ from: 50, to: 100 }]
+    query: { from: 120, to: 200 }
+    expect:
+      - { ts: 120, value: 4, carried: true }
+
+  - name: a gap comes before a value at the same time
+    requirement: REQ-HIS-010
+    samples: [{ ts: 100, value: 1 }]
+    gaps: [{ from: 100, to: 150 }]
+    query: { from: 100, to: 200 }
+    expect:
+      - { gap: [100, 150] }
+      - { ts: 100, value: 1 }
+
+  - name: a BAD value is carried as BAD, with no value
+    requirement: REQ-HIS-003
+    samples: [{ ts: 0, value: 1 }, { ts: 100, value: null, quality: BAD }]
+    query: { from: 200, to: 300 }
+    expect:
+      - { ts: 200, value: null, quality: BAD, carried: true }
+
+  - name: a sample without a value is stored as BAD whatever its quality
+    requirement: REQ-HIS-006
+    samples: [{ ts: 0, value: null, quality: GOOD }]
+    query: { from: 0, to: 10 }
+    expect:
+      - { ts: 0, value: null, quality: BAD }
+
+  - name: the clock_suspect flag is returned with the sample
+    samples: [{ ts: 0, value: 1, clock_suspect: true }, { ts: 5, value: 2 }]
+    query: { from: 0, to: 10 }
+    expect:
+      - { ts: 0, value: 1, clock_suspect: true }
+      - { ts: 5, value: 2 }
+
+  - name: late and out-of-order samples are stored and returned in time order
+    requirement: REQ-HIS-001
+    samples: [{ ts: 300, value: 3 }, { ts: 100, value: 1 }, { ts: 200, value: 2 }]
+    query: { from: 0, to: 1000 }
+    expect:
+      - { ts: 100, value: 1 }
+      - { ts: 200, value: 2 }
+      - { ts: 300, value: 3 }
+
+  - name: a replayed duplicate changes nothing; the first stored wins
+    requirement: REQ-HIS-005
+    samples: [{ ts: 100, value: 1 }, { ts: 100, value: 9, quality: UNCERTAIN }]
+    query: { from: 0, to: 1000 }
+    expect:
+      - { ts: 100, value: 1 }
+
+# Buckets of one width over [from, to) → their aggregates, in order.
+# A bucket is { start, covered, avg, min, max, last, count, quality };
+# `null` means none.
+aggregates:
+  - name: time-weighted, not row-weighted — 50 minutes count five times 10 minutes
+    requirement: REQ-HIS-004
+    samples: [{ ts: 0, value: 10 }, { ts: 3000000, value: 70 }]
+    query: { from: 0, to: 3600000, width: 1h }
+    expect:
+      - { start: 0, covered: 3600000, avg: 20, min: 10, max: 70, last: 70, count: 2, quality: GOOD }
+
+  - name: a value carried into buckets with no samples fills them
+    requirement: REQ-HIS-011
+    samples: [{ ts: 0, value: 5 }]
+    query: { from: 60000, to: 180000, width: 1m }
+    expect:
+      - { start: 60000, covered: 60000, avg: 5, min: 5, max: 5, last: 5, count: 0, quality: GOOD }
+      - { start: 120000, covered: 60000, avg: 5, min: 5, max: 5, last: 5, count: 0, quality: GOOD }
+
+  - name: a gap is excluded from the average and makes the bucket BAD
+    requirement: REQ-HIS-011
+    samples: [{ ts: 0, value: 10 }, { ts: 90000, value: 20 }]
+    gaps: [{ from: 30000, to: 40000 }]
+    query: { from: 0, to: 120000, width: 1m }
+    expect:
+      - { start: 0, covered: 30000, avg: 10, min: 10, max: 10, last: 10, count: 1, quality: BAD }
+      - { start: 60000, covered: 30000, avg: 20, min: 20, max: 20, last: 20, count: 1, quality: BAD }
+
+  - name: an UNCERTAIN value makes the bucket UNCERTAIN and still counts
+    requirement: REQ-HIS-011
+    samples: [{ ts: 0, value: 1 }, { ts: 30000, value: 3, quality: UNCERTAIN }]
+    query: { from: 0, to: 60000, width: 1m }
+    expect:
+      - { start: 0, covered: 60000, avg: 2, min: 1, max: 3, last: 3, count: 2, quality: UNCERTAIN }
+
+  - name: a BAD value is excluded from the aggregates and makes the bucket BAD
+    requirement: REQ-HIS-011
+    samples: [{ ts: 0, value: 4 }, { ts: 15000, value: null, quality: BAD }, { ts: 45000, value: 8 }]
+    query: { from: 0, to: 60000, width: 1m }
+    expect:
+      - { start: 0, covered: 30000, avg: 6, min: 4, max: 8, last: 8, count: 3, quality: BAD }
+
+  - name: a clock-suspect value makes the bucket at best UNCERTAIN
+    requirement: REQ-HIS-011
+    samples: [{ ts: 0, value: 2, clock_suspect: true }]
+    query: { from: 0, to: 60000, width: 1m }
+    expect:
+      - { start: 0, covered: 60000, avg: 2, min: 2, max: 2, last: 2, count: 1, quality: UNCERTAIN }
+
+  - name: a sample inside a gap counts for min, max, and last, but covers no time
+    requirement: REQ-HIS-011
+    samples: [{ ts: 0, value: 1 }, { ts: 20000, value: 100 }]
+    gaps: [{ from: 10000, to: 50000 }]
+    query: { from: 0, to: 60000, width: 1m }
+    expect:
+      - { start: 0, covered: 10000, avg: 1, min: 1, max: 100, last: 100, count: 2, quality: BAD }
+
+  - name: the stretch before the first sample is unknown
+    requirement: REQ-HIS-011
+    samples: [{ ts: 30000, value: 1 }]
+    query: { from: 0, to: 60000, width: 1m }
+    expect:
+      - { start: 0, covered: 30000, avg: 1, min: 1, max: 1, last: 1, count: 1, quality: BAD }
+
+  - name: a late sample lands in its own bucket and changes the value carried after it
+    requirement: REQ-HIS-001
+    samples: [{ ts: 120000, value: 6 }, { ts: 0, value: 2 }, { ts: 60000, value: 4 }]
+    query: { from: 0, to: 180000, width: 1m }
+    expect:
+      - { start: 0, covered: 60000, avg: 2, min: 2, max: 2, last: 2, count: 1, quality: GOOD }
+      - { start: 60000, covered: 60000, avg: 4, min: 4, max: 4, last: 4, count: 1, quality: GOOD }
+      - { start: 120000, covered: 60000, avg: 6, min: 6, max: 6, last: 6, count: 1, quality: GOOD }
+
+  - name: a 5-minute bucket averages across its minutes
+    requirement: REQ-HIS-004
+    samples: [{ ts: 0, value: 0 }, { ts: 240000, value: 50 }]
+    query: { from: 0, to: 300000, width: 5m }
+    expect:
+      - { start: 0, covered: 300000, avg: 10, min: 0, max: 50, last: 50, count: 2, quality: GOOD }

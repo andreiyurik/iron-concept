@@ -1,6 +1,7 @@
 pub mod alarm;
 pub mod decode;
 pub mod expr;
+pub mod history;
 pub mod poll;
 pub mod publish;
 pub mod scaling;
@@ -109,6 +110,7 @@ pub fn duration_ms(text: &str) -> Option<i64> {
         "s" => 1_000,
         "m" => 60_000,
         "h" => 3_600_000,
+        "d" => 86_400_000,
         _ => return None,
     };
     let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));

@@ -190,6 +190,8 @@ durations:
   - { requirement: REQ-TAG-014, text: 4.1m, ms: 246000 }
   - { requirement: REQ-TAG-014, text: 1.005s, ms: 1005 }
   - { requirement: REQ-TAG-014, text: 1.5h, ms: 5400000 }
+  - { requirement: REQ-TAG-014, text: 90d, ms: 7776000000 }
+  - { requirement: REQ-TAG-014, text: 0.5d, ms: 43200000 }
   - { requirement: REQ-TAG-014, text: 0.5ms, ms: 0 }
   - { requirement: REQ-TAG-014, text: 2.9999ms, ms: 2 }
   - { requirement: REQ-TAG-014, text: 0.0000000000000000000001h, ms: 0 }
@@ -202,6 +204,8 @@ durations:
   - { requirement: REQ-TAG-014, text: s, ms: null }
   - { requirement: REQ-TAG-014, text: 1.2.3s, ms: null }
   - { requirement: REQ-TAG-014, text: 1sec, ms: null }
+  - { requirement: REQ-TAG-014, text: 2y, ms: null }
+  - { requirement: REQ-TAG-014, text: 1w, ms: null }
   - { requirement: REQ-TAG-014, text: 99999999999999999999h, ms: null }
 
 # Generator value → what a register of the tag type holds, before scaling.

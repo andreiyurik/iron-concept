@@ -4,7 +4,7 @@ The executable form of the specs: inputs and the exact outputs an
 implementation must produce. Language-neutral YAML, so the same vectors test
 the Rust core, a future second implementation, or a plugin author's
 assumptions. **Status:** `validate`, `edits`, `io-list`, `explain`, `mcp`, `expressions`, `decode`, `sim`, `publish`,
-`polling`, `alarms`, and `transport` are run by the test suites of `iron-domain` and `iron-core`, and `edge` by `iron-edge`;
+`polling`, `alarms`, `transport`, and `historian` are run by the test suites of `iron-domain`, `iron-core`, and `iron-historian`, and `edge` by `iron-edge`;
 `commands` has no implementation behind it yet.
 
 | File | What it pins down | Spec |
@@ -23,6 +23,7 @@ assumptions. **Status:** `validate`, `edits`, `io-list`, `explain`, `mcp`, `expr
 | `edge.yaml` | Project files + driver outcomes → the edge's samples and alarm events; buffer operations → what is kept, discarded, and covered by a gap marker | [edge-agent](../docs/specs/edge-agent.md) |
 | `commands.yaml` | Command + edge state → accepted or rejected | [command-path](../docs/specs/command-path.md) |
 | `transport.yaml` | Message pairs → same identity or not; hello version → session version or refusal; tag → owned or not; heartbeat timestamps → clock offset; result state → final or not | [transport](../docs/specs/transport.md) |
+| `historian.yaml` | Stored samples and gaps + a query → raw items (value in force, gaps) or bucket aggregates | [historian](../docs/specs/historian.md) |
 
 Rules:
 
