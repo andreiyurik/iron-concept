@@ -101,13 +101,12 @@ impl Args {
 }
 
 fn new(args: &Args) -> Result<bool, String> {
-    let [name] = args.positional.as_slice() else {
-        return Err("usage: iron new NAME [--template blank|greenhouse]".into());
+    let name = match args.positional.as_slice() {
+        [name] => name,
+        [kind, _] if kind == "plugin" => return Err("`iron new plugin` is not implemented yet".into()),
+        _ => return Err("usage: iron new NAME [--template blank|greenhouse]".into()),
     };
-    if name == "plugin" {
-        return Err("`iron new plugin` is not implemented yet".into());
-    }
-    let template = scaffold::Template::parse(&args.option("--template").unwrap_or_else(|| "blank".into()))?;
+    let template = args.option("--template").map_or(Ok(scaffold::Template::DEFAULT), |t| scaffold::Template::parse(&t))?;
     let files = match scaffold::scaffold(template) {
         Ok(files) => files,
         Err(report) => {
@@ -117,7 +116,7 @@ fn new(args: &Args) -> Result<bool, String> {
     };
     iron_core::project::create(Path::new(name), &files).map_err(|e| e.to_string())?;
     println!("✅ {name}: {} from the '{}' template", plural(files.len(), "file"), template.name());
-    println!("next: cd {name} && iron validate");
+    println!("next: cd \"{name}\" && iron validate");
     Ok(true)
 }
 

@@ -1,6 +1,6 @@
 use crate::validate::Files;
-use std::io;
-use std::path::Path;
+use std::io::{self, Write};
+use std::path::{Path, PathBuf};
 
 pub fn load(root: &Path) -> io::Result<Files> {
     if !root.join("config/tags").is_dir() {
@@ -33,15 +33,56 @@ fn walk(root: &Path, dir: &Path, files: &mut Files) -> io::Result<()> {
 }
 
 pub fn create(root: &Path, files: &Files) -> io::Result<()> {
-    if root.exists() && (!root.is_dir() || std::fs::read_dir(root)?.next().is_some()) {
-        return Err(io::Error::new(io::ErrorKind::AlreadyExists, format!("{} exists and is not empty; nothing written", root.display())));
+    if root.as_os_str().is_empty() {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "no project directory given; nothing written"));
     }
+    if root.exists() {
+        if !root.is_dir() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("{} exists and is not a directory; nothing written", root.display()),
+            ));
+        }
+        if std::fs::read_dir(root).map_err(|e| at(root, e))?.next().is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("{} exists and is not empty; nothing written", root.display()),
+            ));
+        }
+    }
+    let mut made = Vec::new();
+    let written = write_all(root, files, &mut made);
+    if written.is_err() {
+        for path in made.iter().rev() {
+            let _ = if path.is_dir() { std::fs::remove_dir(path) } else { std::fs::remove_file(path) };
+        }
+    }
+    written
+}
+
+fn write_all(root: &Path, files: &Files, made: &mut Vec<PathBuf>) -> io::Result<()> {
+    make_dirs(root, made)?;
     for (rel, text) in files {
         let path = root.join(rel);
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
+            make_dirs(dir, made)?;
         }
-        std::fs::write(&path, text).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| at(&path, e))?;
+        made.push(path.clone());
+        file.write_all(text.as_bytes()).map_err(|e| at(&path, e))?;
     }
     Ok(())
+}
+
+fn make_dirs(dir: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> {
+    let missing: Vec<&Path> = dir.ancestors().take_while(|d| !d.as_os_str().is_empty() && !d.exists()).collect();
+    for d in missing.into_iter().rev() {
+        std::fs::create_dir(d).map_err(|e| at(d, e))?;
+        made.push(d.to_path_buf());
+    }
+    Ok(())
+}
+
+fn at(path: &Path, e: io::Error) -> io::Error {
+    io::Error::new(e.kind(), format!("{}: {e}", path.display()))
 }

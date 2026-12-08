@@ -110,8 +110,8 @@ fn req_typ_002_003_005_imports_an_io_list() {
 }
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("iron-cli-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+    let dir = scratch_project(name);
+    std::fs::remove_dir_all(&dir).unwrap();
     dir
 }
 
@@ -140,6 +140,9 @@ fn req_cli_003_new_refuses_a_non_empty_directory_and_writes_nothing() {
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("not empty"), "{err}");
     assert_eq!(left, vec!["notes.txt"]);
+    let (code, _, err) = iron(&["new", ""]);
+    assert_eq!(code, 2);
+    assert!(err.contains("no project directory"), "{err}");
 }
 
 #[test]

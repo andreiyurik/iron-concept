@@ -25,7 +25,7 @@ fn req_cli_004_blank_holds_only_tags_and_agents_md() {
 }
 
 #[test]
-fn req_cfg_010_greenhouse_is_the_example_byte_for_byte() {
+fn greenhouse_template_matches_the_example_byte_for_byte() {
     let mut files = scaffold(Template::Greenhouse).unwrap();
     assert_eq!(files.remove("AGENTS.md").as_deref(), Some(AGENTS_MD));
     assert_eq!(files, greenhouse_example());
@@ -35,4 +35,34 @@ fn req_cfg_010_greenhouse_is_the_example_byte_for_byte() {
 fn planned_and_unknown_templates_are_refused_by_name() {
     assert!(Template::parse("pump_station").unwrap_err().contains("does not exist yet"));
     assert!(Template::parse("nope").unwrap_err().contains("blank, greenhouse"));
+}
+
+#[test]
+fn req_cfg_010_blank_is_exactly_what_its_edit_operations_produce() {
+    let mut files = scaffold(Template::Blank).unwrap();
+    files.remove("AGENTS.md");
+    let edits = Template::Blank.edits();
+    assert!(!edits.is_empty());
+    assert_eq!(files, iron_core::edit::apply(&iron_core::Files::new(), &edits).unwrap());
+    assert!(Template::Greenhouse.edits().is_empty());
+}
+
+#[test]
+fn the_agents_md_example_validates() {
+    let yaml = AGENTS_MD.split("```yaml\n").nth(1).and_then(|rest| rest.split("```").next()).unwrap();
+    let files: iron_core::Files = [("config/tags/example.yaml".to_string(), yaml.to_string())].into();
+    let report = iron_core::validate(&files);
+    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+    assert_eq!(report.tags, 1);
+}
+
+#[test]
+fn req_cli_003_a_failed_write_leaves_nothing_behind() {
+    let root = std::env::temp_dir().join(format!("iron-core-rollback-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let files: iron_core::Files = [("a".to_string(), "x".to_string()), ("a/b".to_string(), "y".to_string())].into();
+    let err = iron_core::project::create(&root.join("p"), &files).unwrap_err();
+    assert!(err.to_string().contains("a/b") || err.to_string().contains('a'), "{err}");
+    assert!(!root.exists(), "{root:?} left behind");
+    assert!(iron_core::project::create(std::path::Path::new(""), &files).is_err());
 }
