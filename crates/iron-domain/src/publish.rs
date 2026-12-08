@@ -1,5 +1,7 @@
 use crate::{Quality, Value};
 
+pub const DEFAULT_PUBLISH_HEARTBEAT_MS: i64 = 60_000;
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Published {
     pub t_ms: i64,

@@ -217,7 +217,7 @@ pub fn encode(ty: TagType, order: ByteOrder, value: f64) -> Vec<u16> {
         TagType::Float64 => value.to_be_bytes().to_vec(),
         TagType::Bool => vec![0, u8::from(value != 0.0)],
     };
-    let mut words: Vec<u16> = bytes.chunks_exact(2).map(|w| u16::from_be_bytes([w[0], w[1]])).collect();
+    let mut words: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|w| u16::from_be_bytes(*w)).collect();
     if matches!(order, ByteOrder::Badc | ByteOrder::Dcba) {
         for w in &mut words {
             *w = w.swap_bytes();

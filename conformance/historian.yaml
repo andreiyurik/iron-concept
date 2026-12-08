@@ -4,12 +4,52 @@
 # samples: in arrival order. `value: null` is a sample with no value;
 #          `quality` defaults to GOOD, `clock_suspect` to false.
 # gaps:    lost intervals of area `a`, inclusive [from, to].
+# in_force_for: how long a sample stays in force at most (twice the larger of
+#          the heartbeat interval and the tag's scan rate); 3600000 when absent.
 # Times are milliseconds since the epoch.
 
 # A raw range query [from, to) → its items, in order.
 # A value item is { ts, value, quality, clock_suspect, carried }, with the
-# same defaults and `carried: false`; a gap item is { gap: [from, to] }.
+# same defaults and `carried: false`; a gap item is { gap: [from, to] }; a
+# lapse item is { lapsed: t }, the time a value stopped being in force.
 raw:
+  - name: a value stops being in force when it is not republished in time
+    requirement: REQ-HIS-009
+    in_force_for: 100
+    samples: [{ ts: 0, value: 1 }, { ts: 500, value: 2 }]
+    query: { from: 0, to: 600 }
+    expect:
+      - { ts: 0, value: 1 }
+      - { lapsed: 100 }
+      - { ts: 500, value: 2 }
+
+  - name: a lapsed value is not carried to a later range start
+    requirement: REQ-HIS-009
+    in_force_for: 100
+    samples: [{ ts: 0, value: 1 }, { ts: 500, value: 2 }]
+    query: { from: 150, to: 600 }
+    expect:
+      - { ts: 500, value: 2 }
+
+  - name: a carried value lapses inside the range
+    requirement: REQ-HIS-010
+    in_force_for: 100
+    samples: [{ ts: 0, value: 1 }]
+    query: { from: 50, to: 200 }
+    expect:
+      - { ts: 50, value: 1, carried: true }
+      - { lapsed: 100 }
+
+  - name: a sample arriving exactly when the previous one would lapse replaces it without a lapse
+    requirement: REQ-HIS-010
+    in_force_for: 500
+    samples: [{ ts: 0, value: 1 }, { ts: 500, value: 2 }]
+    query: { from: 0, to: 1001 }
+    expect:
+      - { ts: 0, value: 1 }
+      - { ts: 500, value: 2 }
+      - { lapsed: 1000 }
+
   - name: the value in force at the range start is carried to the start
     requirement: REQ-HIS-010
     samples: [{ ts: 0, value: 1 }, { ts: 100, value: 2 }, { ts: 300, value: 3 }]
@@ -132,8 +172,27 @@ raw:
 
 # Buckets of one width over [from, to) → their aggregates, in order.
 # A bucket is { start, covered, avg, min, max, last, count, quality };
-# `null` means none.
+# `null` means none. A bucket in which no value was in force and no sample
+# was stored is absent.
 aggregates:
+  - name: buckets after a value lapsed are absent, not carried
+    requirement: REQ-HIS-011
+    in_force_for: 120000
+    samples: [{ ts: 0, value: 5 }]
+    query: { from: 0, to: 240000, width: 1m }
+    expect:
+      - { start: 0, covered: 60000, avg: 5, min: 5, max: 5, last: 5, count: 1, quality: GOOD }
+      - { start: 60000, covered: 60000, avg: 5, min: 5, max: 5, last: 5, count: 0, quality: GOOD }
+
+  - name: a value lapsing inside a bucket leaves the rest uncovered and the bucket BAD
+    requirement: REQ-HIS-009
+    in_force_for: 90000
+    samples: [{ ts: 0, value: 4 }]
+    query: { from: 0, to: 120000, width: 1m }
+    expect:
+      - { start: 0, covered: 60000, avg: 4, min: 4, max: 4, last: 4, count: 1, quality: GOOD }
+      - { start: 60000, covered: 30000, avg: 4, min: 4, max: 4, last: 4, count: 0, quality: BAD }
+
   - name: time-weighted, not row-weighted — 50 minutes count five times 10 minutes
     requirement: REQ-HIS-004
     samples: [{ ts: 0, value: 10 }, { ts: 3000000, value: 70 }]

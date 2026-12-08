@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use iron_domain::transport::DEFAULT_HEARTBEAT_INTERVAL_MS;
 
-pub const DEFAULT_PUBLISH_HEARTBEAT_MS: i64 = 60_000;
+pub use iron_domain::publish::DEFAULT_PUBLISH_HEARTBEAT_MS;
 pub const SYSTEM_PERIOD_MS: i64 = 1_000;
 pub const DEFAULT_BUFFER_CAPACITY: usize = 100_000;
 

@@ -28,9 +28,9 @@ trait.
   ([ADR 0005](0005-apache-2-license.md)); the bundled SQLite 3.54.1 is in
   the public domain. Bundling means the binary carries its SQLite: no
   system library to match on the Pi, the same SQLite version on every
-  target, and WAL behavior tested against the version we ship. The crate
-  declares `rust-version = "1.89"` because `rusqlite` 0.41.1 does; the
-  workspace toolchain is pinned higher.
+  target, and WAL behavior tested against the version we ship.
+  `rusqlite` 0.41.1 declares `rust-version = "1.89"`, so the workspace's
+  minimum Rust version is raised to 1.89; the toolchain is pinned higher.
 - **A crate, `iron-historian`.** `iron-domain` cannot hold it (no I/O),
   `iron-core` must not link SQLite into every CLI operation, and the
   transport crate is about the contract between roles. The crate holds the
@@ -50,6 +50,14 @@ trait.
   loss — that would make the acknowledgement a lie. One batch is one
   transaction; the consumer acknowledges its messages only after the
   commit returns.
+- **Concurrency:** every transaction that writes starts with
+  `BEGIN IMMEDIATE`. A deferred transaction that reads first and writes
+  later fails at once with `SQLITE_BUSY` (a stale snapshot, extended code
+  517) when another connection committed in between, and the busy timeout
+  does not apply to that case; an immediate one waits for the lock under
+  the busy timeout instead. Queries read inside one transaction, so a raw
+  or rollup query sees one snapshot. A write that still finds the database
+  busy is retried by the consumer a bounded number of times.
 - **Schema:** `samples (tag_id, ts)` as a `WITHOUT ROWID` table keyed on
   the identity, `INSERT OR IGNORE` for at-least-once delivery (first stored
   wins); tags mapped to integer ids with their area; gap markers stored
@@ -62,7 +70,11 @@ trait.
 - **Rollups are computed from raw samples for every width** (1m, 5m, 1h,
   1d) during maintenance, for closed buckets only, and recomputed from the
   stale mark onward. A query that meets a stale bucket computes it from raw
-  data rather than returning it (`REQ-HIS-012`).
+  data rather than returning it (`REQ-HIS-012`). Buckets in which nothing
+  happened are not stored; maintenance works in windows, skips stretches
+  with nothing in force, stops after a bounded number of buckets per run,
+  and commits per tag. Retention deletes in bounded batches, each its own
+  transaction, using an index on `(width, start)` for rollups.
 - **Batching** happens in the consumer: it takes what the transport has
   waiting, up to a bound (default 512), and writes it in one transaction
   on a blocking thread (`tokio::task::spawn_blocking`), so the async
@@ -96,9 +108,11 @@ trait.
 - The bundled build compiles SQLite's C source with the target's C
   compiler. Cross-compiling to `aarch64-unknown-linux-gnu` needs an
   aarch64 C toolchain (a cross `gcc`, or `cargo zigbuild`), not only a
-  Rust target. This was **not verified** in this change; a CI job that
-  builds for aarch64 is the way to keep it true. Building natively on the
-  Pi needs nothing extra.
+  Rust target. CI therefore builds and tests the whole workspace natively
+  on a 64-bit Arm runner (`ubuntu-24.04-arm`), the Raspberry Pi 4's
+  architecture; that is a GitHub-hosted server, not a Pi, so it says
+  nothing about the Pi's speed or its SD card. Cross-compiling from x86-64
+  is not exercised.
 - `synchronous=FULL` costs an `fsync` per batch. On SD cards this is the
   limiting factor for write throughput; batching is the mitigation. IRON
   has no measurement of this on any hardware yet.

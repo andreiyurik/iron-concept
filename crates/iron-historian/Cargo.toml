@@ -3,7 +3,7 @@ name = "iron-historian"
 description = "IRON's historian: the storage contract, its SQLite engine, and the consumer that stores transport data before acknowledging it."
 version.workspace = true
 edition.workspace = true
-rust-version = "1.89"
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
