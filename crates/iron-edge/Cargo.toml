@@ -15,6 +15,7 @@ iron-core = { path = "../iron-core" }
 iron-domain = { path = "../iron-domain" }
 iron-drivers = { path = "../iron-drivers" }
 iron-transport = { path = "../iron-transport" }
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]

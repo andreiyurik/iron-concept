@@ -23,7 +23,8 @@ the gates every change passes before it ships.
   localhost unless configured otherwise. The minimum set: samples received
   and published, buffer depth and oldest buffered age, scan overruns,
   transport session state, command counts by final state, storage write
-  latency, connected UI sessions. `REQ-OPS-003 ci`
+  latency, storage commits and pages written per store
+  ([deployment.md](deployment.md#storage-wear)), connected UI sessions. `REQ-OPS-003 ci`
 - What matters to an operator is also a system tag
   ([protocol-drivers.md](protocol-drivers.md)); `/metrics` is for whoever
   maintains the installation. Distributed tracing is out of scope for v1.
@@ -62,6 +63,13 @@ edge buffer, credentials).
 - The restore procedure — install the binary, check out the commit, restore
   the snapshot, start — is exercised by an integration test on every
   release.
+- An edge buffer is restored together with the history it feeds, or not at
+  all. On start the edge covers everything after its store's covered time
+  with a downtime gap marker ([edge-agent.md](edge-agent.md#persistence)):
+  restored with the historian from the same snapshot, that gap is exactly
+  the history the restore lost; restored alone onto a newer historian, it
+  would mark as lost a stretch the historian holds. Without its buffer
+  file an edge starts empty and sends no downtime marker.
 
 ## Engineering gates
 

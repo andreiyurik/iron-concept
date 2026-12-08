@@ -208,7 +208,8 @@ credentials are scoped to them ([security.md](security.md)).
 ```bash
 iron deploy --target edge_01
 # multi-arch image (ARM64 handled automatically) · restart in seconds (target)
-# SQLite buffer preserved across restarts — no data loss
+# SQLite buffer preserved across restarts: a clean stop loses nothing, a power
+# cut at most one sync interval, reported as a gap (edge-agent.md, Persistence)
 ```
 
 For harsh environments, an alternative packaging — *deferred*
@@ -234,6 +235,62 @@ docker load < iron-arm64.tar.gz
 There is one image, because there is one binary; the role is chosen by the
 command line.
 
+## Storage wear
+
+The default deployment runs on small hardware, often a Raspberry Pi, and a
+Pi boots from an SD card. Flash storage has a limited number of write
+cycles, and a consumer card may have no protection against power loss.
+IRON has no measurement of its own write volume or of any card's lifetime;
+what follows is what drives the writes and which settings change them.
+
+**What writes, and how often:**
+
+| Writer | Commits | Volume grows with |
+|---|---|---|
+| Historian ([historian.md](historian.md)) | One durable transaction per batch the consumer takes (up to 512 messages) | Messages published |
+| Historian maintenance | Rollups and retention deletes, in bounded batches | Tags × rollup widths; data past the retention horizon |
+| Alarm journal ([ADR 0019](../decisions/0019-alarm-journal-store.md)) | Durable, with the intake batch that carries its entries | Alarm events and operator actions; append-only, nothing deleted in v1 |
+| Edge buffer ([edge-agent.md](edge-agent.md#persistence)) | At most one per sync interval (`IRON_BUFFER_SYNC`, default 1s) | Messages not acknowledged within one interval — during an outage, every message, once in and once out |
+| Logs | Wherever stdout goes (journald, the container runtime) | Log level |
+
+**Messages published** are the volume driver for the historian: for each
+tag, at most one sample per `scan_rate`, at least one per publish heartbeat
+interval (default 60s) while the tag is read, and in between as many as
+its value and quality change beyond the `deadband`
+([edge-agent.md](edge-agent.md#deadband-filtering)). A wider deadband or a
+slower `scan_rate` is therefore the strongest lever on write volume; the
+heartbeat interval sets the floor. Each edge adds its system tags, which
+publish when they change and at the heartbeat. SQLite writes whole pages
+([page size, default 4096 bytes](https://www.sqlite.org/pragma.html#pragma_page_size))
+to its write-ahead log and the same pages again when the log is
+checkpointed into the database, so a small commit still writes at least a
+page, and fewer, larger commits write less in total.
+
+**The edge buffer with a healthy link** writes almost nothing per message:
+a message acknowledged within the sync interval never reaches the disk, and
+each interval commits one small record of the covered time. Raising
+`IRON_BUFFER_SYNC` reduces commits proportionally and widens the window a
+power cut can lose by the same amount; the loss is always reported as a gap
+marker, never silent.
+
+Guidance:
+
+- For continuous operation, keep the data directory (`IRON_DATA_DIR`,
+  `IRON_BUFFER_PATH`) on an SSD — a USB SSD on a Raspberry Pi 4 — or on
+  industrial-grade flash with power-loss protection (eMMC, industrial SD).
+  A consumer SD card is for evaluation.
+- The durability IRON reports (`REQ-HIS-007`, `REQ-EDG-030`) assumes the
+  storage honours `fsync`. Storage without power-loss protection may lose
+  or damage data written shortly before a cut regardless; the edge then
+  quarantines a damaged buffer and keeps acquiring (`REQ-EDG-033`), but
+  what it held is not replayed.
+- A small UPS that lets the host shut down turns a power cut into a clean
+  stop: the edge commits its buffer and records the stop
+  (`REQ-EDG-032`).
+- Monitor what is written: `buffer.persistent` and `buffer.quarantined`
+  are system tags of every edge, and `/metrics` reports storage commits per
+  store ([operations.md](operations.md#observability)).
+
 ## Environment variables
 
 `iron dev` needs none of these. Setting `NATS_URL` selects the NATS transport
@@ -250,6 +307,7 @@ in-process transport and SQLite.
 | `NATS_URL` | plant mode | NATS server; unset = in-process transport |
 | `IRON_CONFIG` | — | Path to the `config/` directory (default `./config`) |
 | `IRON_DATA_DIR` | — | SQLite database, journal, buffer (default `/var/iron`) |
+| `IRON_BUFFER_SYNC` | — | Edge buffer sync interval (default `1s`) — see [Storage wear](#storage-wear) |
 | `IRON_TELEGRAM_TOKEN` | — | Alarm notification bot |
 | `IRON_ADMIN_EMAIL` | — | Initial admin account on first boot |
 
@@ -261,6 +319,7 @@ in-process transport and SQLite.
 | `NATS_URL` | ✅ | NATS server to connect to |
 | `IRON_CONFIG` | — | Path to the `config/` directory (default `./config`) |
 | `IRON_BUFFER_PATH` | — | SQLite buffer (default `/var/iron/buffer.db`) |
+| `IRON_BUFFER_SYNC` | — | Buffer sync interval (default `1s`) — see [Storage wear](#storage-wear) |
 | `LOG_LEVEL` | — | `debug`/`info`/`warn`/`error` |
 
 ## Troubleshooting

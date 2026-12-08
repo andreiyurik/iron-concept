@@ -89,8 +89,9 @@ The vertical slice, deliberately narrow:
   [protocol-drivers.md](../specs/protocol-drivers.md)
   — progress: the driver and the `iron-edge` READ path exist as libraries
   tested against an in-process device; not yet wired into the `iron`
-  binary, the buffer is not yet persistent, and nothing has run on a real
-  PLC
+  binary, and nothing has run on a real PLC; the buffer persists to SQLite
+  across restarts and power cuts within a stated window
+  ([edge-agent.md](../specs/edge-agent.md#persistence)), tested in-process
 - The expression evaluator in `iron-domain` and derived tags
   ([expressions.md](../specs/expressions.md)) — small, and the first thing a
   real site asks for after its first dashboard

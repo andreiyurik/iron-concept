@@ -14,7 +14,11 @@
 # the next n waiting messages to session `session` (default 1), numbering
 # them 1, 2, … within the case; `ack` acknowledges one of them; `end_session`
 # ends a session; `refuse: n` reports the next n waiting messages as refused
-# by the transport; `owned` gives the areas the transport assigns the edge. `waiting` lists the waiting messages, oldest first.
+# by the transport; `owned` gives the areas the transport assigns the edge;
+# `restart` stops the agent with everything it holds in its store and starts
+# it again with `capacity` messages, covering its downtime with the gap
+# marker `downtime` when one is given (REQ-EDG-031, REQ-EDG-032).
+# `waiting` lists the waiting messages, oldest first.
 
 pipeline:
   - name: scaling clamps, a missed scan keeps the last value, the third is BAD
@@ -431,4 +435,50 @@ buffer:
       - push: { kind: sample, tag: zone_1.t, ts: 3 }
     expect:
       waiting: [{ kind: sample, tag: zone_1.t, ts: 2 }, { kind: sample, tag: zone_1.t, ts: 3 }]
+      dropped: 0
+
+  - name: a restart returns messages in flight to waiting in their original order and merges an unacknowledged gap with the downtime
+    requirement: REQ-EDG-031
+    capacity: 3
+    steps:
+      - push: { kind: sample, tag: zone_1.t, ts: 1 }
+      - push: { kind: sample, tag: zone_1.t, ts: 2 }
+      - push: { kind: alarm, tag: zone_1.t, ts: 3 }
+      - push: { kind: sample, tag: zone_1.t, ts: 4 }
+      - hand_over: 2
+      - push: { kind: sample, tag: zone_1.t, ts: 5 }
+      - restart: { capacity: 3, downtime: { areas: [zone_1], from: 11, to: 20, alarm_events_lost: true } }
+    expect:
+      waiting: [{ kind: sample, tag: zone_1.t, ts: 2 }, { kind: alarm, tag: zone_1.t, ts: 3 }, { kind: sample, tag: zone_1.t, ts: 5 }]
+      gap: { areas: [zone_1], from: 1, to: 20, alarm_events_lost: true }
+      dropped: 0
+
+  - name: a restart with a smaller capacity discards by the overflow rules and covers the loss
+    requirement: REQ-EDG-022
+    capacity: 4
+    steps:
+      - push: { kind: sample, tag: zone_1.t, ts: 1 }
+      - push: { kind: alarm, tag: zone_2.t, ts: 2 }
+      - push: { kind: sample, tag: zone_2.t, ts: 3 }
+      - push: { kind: sample, tag: zone_1.t, ts: 4 }
+      - restart: { capacity: 1 }
+    expect:
+      waiting: [{ kind: alarm, tag: zone_2.t, ts: 2 }]
+      gap: { areas: [zone_1, zone_2], from: 1, to: 4, alarm_events_lost: false }
+      dropped: 3
+
+  - name: a restart forgets the areas a session assigned, the dropped count, and what was acknowledged
+    requirement: REQ-EDG-031
+    capacity: 2
+    steps:
+      - push: { kind: sample, tag: zone_1.t, ts: 1 }
+      - push: { kind: sample, tag: zone_1.t, ts: 2 }
+      - push: { kind: sample, tag: zone_1.t, ts: 3 }
+      - owned: [zone_1]
+      - hand_over: 2
+      - ack: 2
+      - restart: { capacity: 2, downtime: { areas: [zone_1, zone_2], from: 4, to: 9, alarm_events_lost: false } }
+    expect:
+      waiting: [{ kind: sample, tag: zone_1.t, ts: 3 }]
+      gap: { areas: [zone_1, zone_2], from: 1, to: 9, alarm_events_lost: false }
       dropped: 0

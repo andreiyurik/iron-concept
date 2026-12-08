@@ -166,10 +166,11 @@ areas it names.
   nothing is in force at T: the value is **unknown**, and it stays unknown
   until the next sample. A value never carries across a gap or past its
   in-force period. `REQ-HIS-009 integration`
-- This is the case of an edge that stops without a persistent buffer
-  (`REQ-EDG-021` not met) or loses power with nothing to replay: no gap
-  marker ever arrives, and the in-force period is what keeps its last value
-  from being drawn as if it still held.
+- This is the case of an edge that has stopped: until it restarts and
+  sends the gap marker covering its downtime (`REQ-EDG-032`), or for good
+  if it never does or its buffer was lost (`REQ-EDG-033`), no gap marker
+  arrives, and the in-force period is what keeps its last value from being
+  drawn as if it still held.
 - The heartbeat interval is a setting of the edge agent with a default of
   60s; the server reads the in-force period for each tag from the project
   (`scan_rate`) and that default.

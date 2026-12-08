@@ -139,8 +139,18 @@ fn message(j: &J) -> DataMessage {
     }
 }
 
+fn gap(j: &J) -> GapMarker {
+    GapMarker {
+        edge: EDGE.to_string(),
+        areas: j["areas"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect(),
+        from: j["from"].as_i64().unwrap(),
+        to: j["to"].as_i64().unwrap(),
+        alarm_events_lost: j["alarm_events_lost"].as_bool().unwrap(),
+    }
+}
+
 #[test]
-fn req_edg_010_020_022_023_028_buffer_vectors() {
+fn req_edg_010_020_022_023_028_031_032_buffer_vectors() {
     let doc = load();
     let cases = doc["buffer"].as_array().unwrap();
     assert!(cases.len() >= 9);
@@ -165,6 +175,11 @@ fn req_edg_010_020_022_023_028_buffer_vectors() {
                     let (key, _) = buffer.next_waiting().unwrap_or_else(|| panic!("{name}: nothing waiting"));
                     buffer.refuse(key);
                 }
+            } else if !step["restart"].is_null() {
+                let restart = &step["restart"];
+                let capacity = usize::try_from(restart["capacity"].as_u64().unwrap()).unwrap();
+                let downtime = (!restart["downtime"].is_null()).then(|| gap(&restart["downtime"]));
+                buffer = Buffer::recover(EDGE, capacity, buffer.image(), downtime);
             } else if let Some(s) = step["ack"].as_u64() {
                 assert!(buffer.ack(Flight { session, seq: s }), "{name}: nothing to acknowledge");
             } else if let Some(s) = step["end_session"].as_u64() {
@@ -177,19 +192,13 @@ fn req_edg_010_020_022_023_028_buffer_vectors() {
         let waiting: Vec<DataMessage> = want["waiting"].as_array().unwrap().iter().map(message).collect();
         assert_eq!(buffer.waiting(), waiting, "{name}");
         assert_eq!(buffer.dropped(), want["dropped"].as_u64().unwrap(), "{name}");
-        let gap = buffer.pending_gap().map(|g| {
+        let held_gap = buffer.pending_gap().map(|g| {
             let mut g: GapMarker = g.clone();
             g.areas.sort();
             g
         });
-        let want_gap = (!want["gap"].is_null()).then(|| GapMarker {
-            edge: EDGE.to_string(),
-            areas: want["gap"]["areas"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect(),
-            from: want["gap"]["from"].as_i64().unwrap(),
-            to: want["gap"]["to"].as_i64().unwrap(),
-            alarm_events_lost: want["gap"]["alarm_events_lost"].as_bool().unwrap(),
-        });
-        assert_eq!(gap, want_gap, "{name}");
+        let want_gap = (!want["gap"].is_null()).then(|| gap(&want["gap"]));
+        assert_eq!(held_gap, want_gap, "{name}");
         if let Some((Key::Gap, _)) = buffer.next_waiting() {
             assert!(want_gap.is_some(), "{name}: the pending gap goes first");
         }

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iron_domain::poll::Outcome;
-use iron_domain::transport::{DataMessage, Hello, PROTOCOL_VERSION};
+use iron_domain::transport::{DataMessage, GapMarker, Hello, PROTOCOL_VERSION};
 use iron_domain::Value;
 use iron_drivers::backoff::Backoff;
 use iron_drivers::health::{system_tags, Health};
@@ -16,9 +16,10 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::buffer::{Buffer, Flight, Key};
-use crate::config::{EdgeConfig, SYSTEM_PERIOD_MS};
+use crate::config::{EdgeConfig, SYNC_PERIODS_UNTIL_BEHIND, SYSTEM_PERIOD_MS};
 use crate::pipeline::Pipeline;
 use crate::plan::{ModbusPlan, Plan};
+use crate::store::{Batch, Recovered, Store, StoreError};
 
 pub trait Uplink: Send + Sync + 'static {
     fn connect(&self, hello: Hello) -> Result<EdgeSession, SessionError>;
@@ -59,6 +60,7 @@ struct Driver {
 
 pub struct Running {
     task: JoinHandle<()>,
+    shutdown: mpsc::Sender<()>,
 }
 
 impl Running {
@@ -69,6 +71,17 @@ impl Running {
 
     pub fn stop(&self) {
         self.task.abort();
+    }
+
+    pub async fn shutdown(mut self) {
+        if self.shutdown.send(()).await.is_ok() {
+            let _ = (&mut self.task).await;
+        }
+    }
+
+    pub async fn kill(mut self) {
+        self.task.abort();
+        let _ = (&mut self.task).await;
     }
 }
 
@@ -117,8 +130,12 @@ where
         let connection = start(events_tx.clone())?;
         drivers.push(Driver { alias: None, tags: plan.sim_tags.clone(), start, connection, restarts: 0 });
     }
+    let (buffer, persistence, quarantined) = open_buffer(&config, clock.as_ref());
+    let (shutdown, shutdown_rx) = mpsc::channel(1);
     let agent = Agent {
-        buffer: Buffer::new(&config.edge, config.buffer_capacity),
+        buffer,
+        persistence,
+        quarantined,
         pipeline: Pipeline::new(plan, config.publish_heartbeat_ms, config.clock_suspect),
         backoff: Backoff::new(config.reconnect_initial, config.reconnect_cap, iron_domain::sim::seed(&config.edge)),
         config,
@@ -134,7 +151,83 @@ where
         high_water: None,
         stepped_back: false,
     };
-    Ok(Running { task: tokio::spawn(agent.run(events)) })
+    Ok(Running { task: tokio::spawn(agent.run(events, shutdown_rx)), shutdown })
+}
+
+fn downtime(config: &EdgeConfig, recovered: &Recovered, now: i64) -> Option<GapMarker> {
+    let covered = recovered.covered_until?;
+    let from = covered.saturating_add(1);
+    (from <= now && !config.areas.is_empty()).then(|| GapMarker {
+        edge: config.edge.clone(),
+        areas: config.areas.clone(),
+        from,
+        to: now,
+        alarm_events_lost: !recovered.clean,
+    })
+}
+
+fn open_buffer(config: &EdgeConfig, clock: &dyn Clock) -> (Buffer, Option<Persistence>, bool) {
+    let memory = || Buffer::new(&config.edge, config.buffer_capacity);
+    let Some(path) = &config.buffer_path else { return (memory(), None, false) };
+    let now = clock.now_ms();
+    let Ok(opened) = Store::open(path, now) else { return (memory(), None, false) };
+    let quarantined = opened.quarantined.is_some();
+    let gap = downtime(config, &opened.recovered, now);
+    let mut buffer = Buffer::recover(&config.edge, config.buffer_capacity, opened.recovered.image, gap);
+    let mut store = opened.store;
+    let batch = Batch { changes: buffer.take_changes(), pending_gap: buffer.pending_gap().cloned(), covered_until: now, clean: false };
+    let result = store.write(&batch);
+    let healthy = result.is_ok();
+    if !healthy {
+        buffer.restore_changes(batch.changes);
+    }
+    let persistence = Persistence { store: Some(store), writing: None, covered: now, healthy, period_ms: config.buffer_sync_ms.max(1) };
+    (buffer, Some(persistence), quarantined)
+}
+
+struct Written {
+    store: Store,
+    batch: Batch,
+    result: Result<(), StoreError>,
+}
+
+struct Persistence {
+    store: Option<Store>,
+    writing: Option<JoinHandle<Written>>,
+    covered: i64,
+    healthy: bool,
+    period_ms: i64,
+}
+
+impl Persistence {
+    fn persistent(&self, now: i64) -> bool {
+        self.healthy && now.saturating_sub(self.covered) <= SYNC_PERIODS_UNTIL_BEHIND.saturating_mul(self.period_ms)
+    }
+}
+
+fn write_off_loop(mut store: Store, batch: Batch) -> JoinHandle<Written> {
+    tokio::task::spawn_blocking(move || {
+        let result = store.write(&batch);
+        Written { store, batch, result }
+    })
+}
+
+async fn written_now(persistence: &mut Option<Persistence>) -> Option<Result<Written, tokio::task::JoinError>> {
+    let handle = persistence.as_mut()?.writing.as_mut()?;
+    Some(handle.await)
+}
+
+async fn written(persistence: &mut Option<Persistence>) -> Result<Written, tokio::task::JoinError> {
+    match written_now(persistence).await {
+        Some(done) => done,
+        None => std::future::pending().await,
+    }
+}
+
+async fn shutdown_requested(shutdown: &mut mpsc::Receiver<()>) {
+    if shutdown.recv().await.is_none() {
+        std::future::pending::<()>().await;
+    }
 }
 
 struct Live {
@@ -150,6 +243,8 @@ struct Agent {
     commands: Option<mpsc::UnboundedSender<EdgeCommands>>,
     pipeline: Pipeline,
     buffer: Buffer,
+    persistence: Option<Persistence>,
+    quarantined: bool,
     backoff: Backoff,
     drivers: Vec<Driver>,
     events_tx: mpsc::Sender<Event>,
@@ -200,13 +295,15 @@ impl Agent {
         self.now_ms().saturating_sub(age)
     }
 
-    async fn run(mut self, mut events: mpsc::Receiver<Event>) {
+    async fn run(mut self, mut events: mpsc::Receiver<Event>, mut shutdown: mpsc::Receiver<()>) {
         let names: HashMap<String, usize> =
             self.drivers.iter().enumerate().map(|(i, d)| (d.alias.clone().unwrap_or_else(|| sim::CONNECTION.to_string()), i)).collect();
         let origin = Instant::now();
         let system_period = millis(SYSTEM_PERIOD_MS);
         let heartbeat_period = millis(self.config.session_heartbeat_ms);
         let mut next_system = origin;
+        let sync_period = self.persistence.as_ref().map_or(Duration::from_secs(86_400), |p| millis(p.period_ms));
+        let mut next_sync = origin + sync_period;
         let mut next_heartbeat = origin + heartbeat_period;
         let mut reconnect_at = Some(origin);
         loop {
@@ -242,7 +339,52 @@ impl Agent {
                     self.system_tick();
                 }
                 () = tokio::time::sleep_until(reconnect), if reconnect_at.is_some() => {}
+                () = tokio::time::sleep_until(next_sync), if self.persistence.is_some() => {
+                    next_sync = following(next_sync, sync_period, Instant::now());
+                    self.sync(false);
+                }
+                done = written(&mut self.persistence) => self.written(done),
+                () = shutdown_requested(&mut shutdown) => {
+                    self.flush().await;
+                    return;
+                }
             }
+        }
+    }
+
+    fn sync(&mut self, clean: bool) {
+        let now = self.clock.now_ms();
+        let Some(persistence) = &mut self.persistence else { return };
+        let Some(store) = persistence.store.take() else { return };
+        let batch =
+            Batch { changes: self.buffer.take_changes(), pending_gap: self.buffer.pending_gap().cloned(), covered_until: now, clean };
+        persistence.writing = Some(write_off_loop(store, batch));
+    }
+
+    fn written(&mut self, done: Result<Written, tokio::task::JoinError>) {
+        let Some(persistence) = &mut self.persistence else { return };
+        persistence.writing = None;
+        let Ok(Written { store, batch, result }) = done else {
+            self.persistence = None;
+            self.buffer.stop_tracking();
+            return;
+        };
+        persistence.store = Some(store);
+        persistence.healthy = result.is_ok();
+        if persistence.healthy {
+            persistence.covered = batch.covered_until;
+        } else {
+            self.buffer.restore_changes(batch.changes);
+        }
+    }
+
+    async fn flush(&mut self) {
+        if let Some(done) = written_now(&mut self.persistence).await {
+            self.written(done);
+        }
+        self.sync(true);
+        if let Some(done) = written_now(&mut self.persistence).await {
+            self.written(done);
         }
     }
 
@@ -297,6 +439,9 @@ impl Agent {
         values.push((format!("_iron.{edge}.buffer.pending"), count(self.buffer.len())));
         values.push((format!("_iron.{edge}.buffer.dropped"), count(usize::try_from(self.buffer.dropped()).unwrap_or(usize::MAX))));
         values.push((format!("_iron.{edge}.link.refused"), count(usize::try_from(self.refused).unwrap_or(usize::MAX))));
+        let now = self.clock.now_ms();
+        values.push((format!("_iron.{edge}.buffer.persistent"), Value::Bool(self.persistence.as_ref().is_some_and(|p| p.persistent(now)))));
+        values.push((format!("_iron.{edge}.buffer.quarantined"), Value::Bool(self.quarantined)));
         if let Some(matches) = self.areas_match {
             values.push((format!("_iron.{edge}.link.areas_match"), Value::Bool(matches)));
         }
@@ -367,5 +512,13 @@ mod tests {
         assert_eq!(following(start, second, start + Duration::from_millis(500)), start + second);
         assert_eq!(following(start, second, start + Duration::from_millis(3500)), start + 4 * second);
         assert_eq!(following(start, second, start + 3 * second), start + 4 * second);
+    }
+
+    #[test]
+    fn req_edg_030_the_buffer_stops_counting_as_persistent_when_its_store_falls_three_intervals_behind_or_fails() {
+        let persistence = |healthy, covered| Persistence { store: None, writing: None, covered, healthy, period_ms: 1_000 };
+        assert!(persistence(true, 10_000).persistent(13_000));
+        assert!(!persistence(true, 10_000).persistent(13_001));
+        assert!(!persistence(false, 10_000).persistent(10_000));
     }
 }
