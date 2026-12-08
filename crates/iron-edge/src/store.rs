@@ -10,7 +10,6 @@ use crate::buffer::{Changes, Image};
 
 pub const SCHEMA_VERSION: i64 = 1;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
-const AREA_SEPARATOR: char = '\n';
 
 const SCHEMA: &str = "
 CREATE TABLE messages (
@@ -153,12 +152,22 @@ fn value_of(kind: Option<i64>, bits: Option<i64>) -> Option<Option<Value>> {
     }
 }
 
-fn join_areas(areas: &[String]) -> String {
-    areas.join(&AREA_SEPARATOR.to_string())
+#[must_use]
+pub fn join_areas(areas: &[String]) -> String {
+    areas.iter().map(|a| format!("{}:{a}", a.len())).collect()
 }
 
-fn split_areas(areas: &str) -> Vec<String> {
-    areas.split(AREA_SEPARATOR).map(str::to_string).collect()
+#[must_use]
+pub fn split_areas(mut encoded: &str) -> Option<Vec<String>> {
+    let mut areas = Vec::new();
+    while !encoded.is_empty() {
+        let (length, rest) = encoded.split_once(':')?;
+        let length: usize = length.parse().ok()?;
+        let area = rest.get(..length)?;
+        areas.push(area.to_string());
+        encoded = &rest[length..];
+    }
+    Some(areas)
 }
 
 fn unreadable(what: &str, id: i64) -> StoreError {
@@ -182,7 +191,7 @@ fn decode(row: &Row<'_>) -> Result<(i64, DataMessage), StoreError> {
             let areas: String = row.get(11)?;
             DataMessage::Gap(GapMarker {
                 edge: row.get(10)?,
-                areas: split_areas(&areas),
+                areas: split_areas(&areas).ok_or_else(|| unreadable("areas", id))?,
                 from: row.get(12)?,
                 to: row.get(13)?,
                 alarm_events_lost: row.get(14)?,
@@ -250,6 +259,7 @@ impl Store {
             tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
         }
         let recovered = Store::load(&tx)?;
+        tx.execute("UPDATE state SET clean = 0 WHERE id = 1", [])?;
         tx.commit()?;
         Ok((Store { conn }, recovered))
     }
@@ -262,13 +272,7 @@ impl Store {
                 |r| {
                     let gap = match r.get::<_, Option<String>>(2)? {
                         None => None,
-                        Some(edge) => Some(GapMarker {
-                            edge,
-                            areas: split_areas(&r.get::<_, String>(3)?),
-                            from: r.get(4)?,
-                            to: r.get(5)?,
-                            alarm_events_lost: r.get(6)?,
-                        }),
+                        Some(edge) => Some((edge, r.get::<_, String>(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
                     };
                     Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, bool>(1)?, gap))
                 },
@@ -276,7 +280,17 @@ impl Store {
             .optional()
             .map_err(decode_error)?
             .ok_or_else(|| StoreError::Unreadable("no state row".to_string()))?;
-        let (covered_until, clean, pending_gap) = state;
+        let (covered_until, clean, gap) = state;
+        let pending_gap = match gap {
+            None => None,
+            Some((edge, areas, from, to, alarm_events_lost)) => Some(GapMarker {
+                edge,
+                areas: split_areas(&areas).ok_or_else(|| StoreError::Unreadable("pending gap areas".to_string()))?,
+                from,
+                to,
+                alarm_events_lost,
+            }),
+        };
         let mut statement = conn.prepare(
             "SELECT id, kind, tag, alarm, transition, value_kind, value_bits, quality, ts, clock_suspect, \
              edge, areas, from_ts, to_ts, alarm_events_lost FROM messages ORDER BY id",

@@ -58,12 +58,26 @@ struct Driver {
     restarts: u32,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BufferStore {
+    Memory,
+    Opened,
+    Quarantined(std::path::PathBuf),
+    Unavailable(String),
+}
+
 pub struct Running {
     task: JoinHandle<()>,
     shutdown: mpsc::Sender<()>,
+    buffer_store: BufferStore,
 }
 
 impl Running {
+    #[must_use]
+    pub fn buffer_store(&self) -> &BufferStore {
+        &self.buffer_store
+    }
+
     #[must_use]
     pub fn is_finished(&self) -> bool {
         self.task.is_finished()
@@ -130,12 +144,13 @@ where
         let connection = start(events_tx.clone())?;
         drivers.push(Driver { alias: None, tags: plan.sim_tags.clone(), start, connection, restarts: 0 });
     }
-    let (buffer, persistence, quarantined) = open_buffer(&config, clock.as_ref());
+    let (buffer, persistence, buffer_store) = open_buffer(&config, clock.as_ref());
     let (shutdown, shutdown_rx) = mpsc::channel(1);
     let agent = Agent {
         buffer,
         persistence,
-        quarantined,
+        quarantined: matches!(buffer_store, BufferStore::Quarantined(_)),
+        unavailable: matches!(buffer_store, BufferStore::Unavailable(_)),
         pipeline: Pipeline::new(plan, config.publish_heartbeat_ms, config.clock_suspect),
         backoff: Backoff::new(config.reconnect_initial, config.reconnect_cap, iron_domain::sim::seed(&config.edge)),
         config,
@@ -151,7 +166,7 @@ where
         high_water: None,
         stepped_back: false,
     };
-    Ok(Running { task: tokio::spawn(agent.run(events, shutdown_rx)), shutdown })
+    Ok(Running { task: tokio::spawn(agent.run(events, shutdown_rx)), shutdown, buffer_store })
 }
 
 fn downtime(config: &EdgeConfig, recovered: &Recovered, now: i64) -> Option<GapMarker> {
@@ -166,12 +181,15 @@ fn downtime(config: &EdgeConfig, recovered: &Recovered, now: i64) -> Option<GapM
     })
 }
 
-fn open_buffer(config: &EdgeConfig, clock: &dyn Clock) -> (Buffer, Option<Persistence>, bool) {
+fn open_buffer(config: &EdgeConfig, clock: &dyn Clock) -> (Buffer, Option<Persistence>, BufferStore) {
     let memory = || Buffer::new(&config.edge, config.buffer_capacity);
-    let Some(path) = &config.buffer_path else { return (memory(), None, false) };
+    let Some(path) = &config.buffer_path else { return (memory(), None, BufferStore::Memory) };
     let now = clock.now_ms();
-    let Ok(opened) = Store::open(path, now) else { return (memory(), None, false) };
-    let quarantined = opened.quarantined.is_some();
+    let opened = match Store::open(path, now) {
+        Ok(opened) => opened,
+        Err(e) => return (memory(), None, BufferStore::Unavailable(e.to_string())),
+    };
+    let status = opened.quarantined.clone().map_or(BufferStore::Opened, BufferStore::Quarantined);
     let gap = downtime(config, &opened.recovered, now);
     let mut buffer = Buffer::recover(&config.edge, config.buffer_capacity, opened.recovered.image, gap);
     let mut store = opened.store;
@@ -182,7 +200,7 @@ fn open_buffer(config: &EdgeConfig, clock: &dyn Clock) -> (Buffer, Option<Persis
         buffer.restore_changes(batch.changes);
     }
     let persistence = Persistence { store: Some(store), writing: None, covered: now, healthy, period_ms: config.buffer_sync_ms.max(1) };
-    (buffer, Some(persistence), quarantined)
+    (buffer, Some(persistence), status)
 }
 
 struct Written {
@@ -245,6 +263,7 @@ struct Agent {
     buffer: Buffer,
     persistence: Option<Persistence>,
     quarantined: bool,
+    unavailable: bool,
     backoff: Backoff,
     drivers: Vec<Driver>,
     events_tx: mpsc::Sender<Event>,
@@ -366,6 +385,7 @@ impl Agent {
         persistence.writing = None;
         let Ok(Written { store, batch, result }) = done else {
             self.persistence = None;
+            self.unavailable = true;
             self.buffer.stop_tracking();
             return;
         };
@@ -442,6 +462,7 @@ impl Agent {
         let now = self.clock.now_ms();
         values.push((format!("_iron.{edge}.buffer.persistent"), Value::Bool(self.persistence.as_ref().is_some_and(|p| p.persistent(now)))));
         values.push((format!("_iron.{edge}.buffer.quarantined"), Value::Bool(self.quarantined)));
+        values.push((format!("_iron.{edge}.buffer.unavailable"), Value::Bool(self.unavailable)));
         if let Some(matches) = self.areas_match {
             values.push((format!("_iron.{edge}.link.areas_match"), Value::Bool(matches)));
         }

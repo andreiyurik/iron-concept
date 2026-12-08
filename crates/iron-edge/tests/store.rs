@@ -4,7 +4,7 @@ use common::TempDir;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
 use iron_domain::{Quality, Value};
 use iron_edge::buffer::Changes;
-use iron_edge::store::{quarantine_path, Batch, Store, SCHEMA_VERSION};
+use iron_edge::store::{join_areas, quarantine_path, split_areas, Batch, Store, SCHEMA_VERSION};
 
 fn sample(tag: &str, value: Option<Value>, quality: Quality, ts: i64, clock_suspect: bool) -> DataMessage {
     DataMessage::Sample(SampleMessage { tag: tag.to_string(), value, quality, ts, clock_suspect })
@@ -103,4 +103,38 @@ fn req_edg_030_a_failed_commit_is_merged_into_the_next_one() {
         [0],
         "a message put and removed before any commit never reaches the disk"
     );
+}
+
+#[test]
+fn req_edg_032_opening_a_store_records_an_unclean_run_before_anything_else_is_written() {
+    let dir = TempDir::new("store-clean");
+    let path = dir.join("buffer.db");
+    let mut store = Store::open(&path, 0).unwrap().store;
+    store.write(&batch(Vec::new(), &[], None, 100, true)).unwrap();
+    drop(store);
+    let opened = Store::open(&path, 0).unwrap();
+    assert!(opened.recovered.clean, "the previous run stopped cleanly");
+    drop(opened);
+    let opened = Store::open(&path, 0).unwrap();
+    assert!(!opened.recovered.clean, "a run that wrote nothing after opening did not stop cleanly");
+}
+
+#[test]
+fn req_edg_029_gap_areas_round_trip_whatever_they_contain() {
+    let odd = |areas: &[&str]| areas.iter().map(|a| (*a).to_string()).collect::<Vec<String>>();
+    for areas in [odd(&[]), odd(&[""]), odd(&["zone"]), odd(&["a:b", "3:x", "line\nbreak", "", "é"])] {
+        assert_eq!(split_areas(&join_areas(&areas)), Some(areas.clone()), "{areas:?}");
+    }
+    assert_eq!(split_areas("4:abc"), None);
+    assert_eq!(split_areas("x:abc"), None);
+    let dir = TempDir::new("store-areas");
+    let path = dir.join("buffer.db");
+    let empty = GapMarker { areas: Vec::new(), ..gap(&[], 1, 2, false) };
+    let weird = gap(&["a:b", "line\nbreak"], 3, 4, true);
+    let mut store = Store::open(&path, 0).unwrap().store;
+    store.write(&batch(vec![(1, DataMessage::Gap(empty.clone()))], &[], Some(weird.clone()), 5, false)).unwrap();
+    drop(store);
+    let recovered = Store::open(&path, 0).unwrap().recovered;
+    assert_eq!(recovered.image.entries, [(1, DataMessage::Gap(empty))]);
+    assert_eq!(recovered.image.pending_gap, Some(weird));
 }

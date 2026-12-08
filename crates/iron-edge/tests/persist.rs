@@ -8,7 +8,7 @@ use common::{project, run_for, site, start_edge, Options, Server, Site, TempDir,
 use iron_domain::transport::{DataMessage, GapMarker, SampleMessage};
 use iron_domain::Value;
 use iron_edge::store::Store;
-use iron_edge::EdgeConfig;
+use iron_edge::{BufferStore, EdgeConfig};
 use iron_transport::Lane;
 
 const ZONE: &str = r#"
@@ -179,6 +179,8 @@ async fn req_edg_033_a_corrupt_store_is_quarantined_and_acquisition_goes_on() {
     assert_eq!(site.server.samples("zone.level").len(), 3, "acquisition goes on");
     assert_eq!(system(&site.server, "quarantined"), [Some(Value::Bool(true))]);
     assert_eq!(system(&site.server, "persistent"), [Some(Value::Bool(true))]);
+    assert_eq!(system(&site.server, "unavailable"), [Some(Value::Bool(false))]);
+    assert_eq!(site.edge.buffer_store(), &BufferStore::Quarantined(dir.join(&quarantined[0])));
     assert!(site.server.gaps().is_empty(), "no downtime is known for a lost store");
     site.edge.kill().await;
     let reopened = Store::open(&path, T0).unwrap();
@@ -195,6 +197,8 @@ async fn req_edg_033_a_store_that_cannot_be_opened_is_left_alone_and_the_buffer_
     assert_eq!(site.server.samples("zone.level").len(), 3, "acquisition goes on");
     assert_eq!(system(&site.server, "persistent"), [Some(Value::Bool(false))]);
     assert_eq!(system(&site.server, "quarantined"), [Some(Value::Bool(false))]);
+    assert_eq!(system(&site.server, "unavailable"), [Some(Value::Bool(true))]);
+    assert!(matches!(site.edge.buffer_store(), BufferStore::Unavailable(e) if !e.is_empty()), "{:?}", site.edge.buffer_store());
     site.edge.kill().await;
 }
 

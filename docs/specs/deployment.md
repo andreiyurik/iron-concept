@@ -287,8 +287,8 @@ Guidance:
 - A small UPS that lets the host shut down turns a power cut into a clean
   stop: the edge commits its buffer and records the stop
   (`REQ-EDG-032`).
-- Monitor what is written: `buffer.persistent` and `buffer.quarantined`
-  are system tags of every edge, and `/metrics` reports storage commits per
+- Monitor what is written: `buffer.persistent`, `buffer.quarantined`, and
+  `buffer.unavailable` are system tags of every edge, and `/metrics` reports storage commits per
   store ([operations.md](operations.md#observability)).
 
 ## Environment variables

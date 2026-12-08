@@ -253,18 +253,24 @@ it holds is always a state the memory buffer was in.
   ([historian.md](historian.md#the-value-in-force)). The recovered buffer
   and the marker are committed before acquisition starts. A clean stop is a
   requested one: the agent waits for the commit in progress, then commits
-  once more and records the stop in that commit. `REQ-EDG-032 integration`
+  once more and records the stop in that commit. Opening the store clears
+  that record in the same transaction that reads it, so a run that fails
+  to write anything afterwards still counts as unclean. `REQ-EDG-032 integration`
 - A store the agent cannot read — not a SQLite database, failing SQLite's
   `quick_check`, holding a message it cannot decode, or written by a newer
-  schema — MUST NOT stop acquisition: the agent moves the file, and its WAL,
-  aside to `<path>.quarantined-<UTC ms>`, never deletes or writes it, starts
-  an empty store, and publishes `_iron.<edge id>.buffer.quarantined` as
-  `true` for that run. It sends no downtime marker, because the time the
+  schema than the agent knows, as after a downgrade of the binary — MUST
+  NOT stop acquisition: the agent moves the file, and its WAL, aside to
+  `<path>.quarantined-<UTC ms>`, never deletes or writes it, starts an
+  empty store, publishes `_iron.<edge id>.buffer.quarantined` as `true` for
+  that run, and reports the quarantined path to whoever started it. It sends no downtime marker, because the time the
   lost store covered is unknown; the in-force period of `REQ-HIS-009`
   bounds what the lost messages leave behind. A store that cannot be opened
   for any other reason (permissions, a missing directory, a full disk,
   another process holding it) is left as it is, and the agent runs with a
-  memory-only buffer. `REQ-EDG-033 integration`
+  memory-only buffer, publishes `_iron.<edge id>.buffer.unavailable` as
+  `true`, and reports the error to whoever started it, so a store that was
+  configured and failed is never mistaken for one that was not
+  configured. A store lost during the run is reported the same way. `REQ-EDG-033 integration`
 
 The store is opened with an exclusive lock, so two agents cannot share one
 file. Restore and backup of the store follow
@@ -338,6 +344,7 @@ publishes its own health in the reserved `_iron` area:
 | `_iron.<edge id>.buffer.dropped` | uint32 | Messages discarded on overflow since agent start |
 | `_iron.<edge id>.buffer.persistent` | bool | The buffer has a store, its last commit succeeded, and its covered time is at most three sync intervals old |
 | `_iron.<edge id>.buffer.quarantined` | bool | The agent found its store unreadable at start and quarantined it |
+| `_iron.<edge id>.buffer.unavailable` | bool | A store is configured but could not be opened, or was lost during the run; the buffer is memory-only |
 | `_iron.<edge id>.link.refused` | uint32 | Messages the transport refused as outside the edge's areas since agent start |
 | `_iron.<edge id>.link.areas_match` | bool | The areas the transport assigns the edge are the areas it acquires |
 
