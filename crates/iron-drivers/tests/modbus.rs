@@ -6,7 +6,7 @@ use std::time::Duration;
 use common::{device, encode, listen, next_event, next_reading, number, point, requests, InMemory, ILLEGAL_DATA_ADDRESS};
 use iron_domain::decode::ByteOrder;
 use iron_domain::poll::{Limits, Outcome, PlanError};
-use iron_domain::source::Table;
+use iron_domain::source::{host_segment, Table};
 use iron_domain::{TagType, Value};
 use iron_drivers::backoff::Backoff;
 use iron_drivers::health::system_tags;
@@ -113,7 +113,7 @@ async fn req_drv_002_a_value_at_the_block_boundary_is_read_whole() {
 }
 
 #[test]
-fn req_drv_002_a_value_wider_than_max_block_refuses_the_connection() {
+fn req_drv_020_a_value_wider_than_max_block_refuses_the_connection() {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     let _guard = runtime.enter();
     let mut cfg = config();
@@ -254,7 +254,7 @@ async fn req_drv_018_a_malformed_response_is_a_failed_read_and_reconnects() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_drv_005_a_slow_device_overruns_without_queueing_scans() {
+async fn req_drv_005_024_a_slow_device_overruns_without_queueing_scans() {
     let dev = device();
     dev.lock().unwrap().delay = Duration::from_millis(1500);
     let mut cfg = config();
@@ -273,7 +273,7 @@ async fn req_drv_005_a_slow_device_overruns_without_queueing_scans() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_drv_005_a_fast_device_never_overruns() {
+async fn req_drv_005_024_a_fast_device_never_overruns() {
     let dev = device();
     dev.lock().unwrap().delay = Duration::from_millis(999);
     let mut cfg = config();
@@ -315,7 +315,7 @@ async fn req_drv_006_a_hung_device_does_not_delay_another_connection() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_drv_006_reconnect_backs_off_exponentially_with_jitter_up_to_the_cap() {
+async fn req_drv_025_reconnect_backs_off_exponentially_with_jitter_up_to_the_cap() {
     let dev = device();
     dev.lock().unwrap().refuse_connects = 9;
     dev.lock().unwrap().holding[0] = 5;
@@ -348,7 +348,7 @@ async fn req_drv_006_reconnect_backs_off_exponentially_with_jitter_up_to_the_cap
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_disconnect_during_a_request_is_a_missed_scan_then_reconnects_at_the_initial_delay() {
+async fn req_drv_025_026_a_disconnect_during_a_request_is_a_missed_scan_then_reconnects_at_the_initial_delay() {
     let dev = device();
     {
         let mut d = dev.lock().unwrap();
@@ -408,7 +408,7 @@ async fn req_drv_007_a_panic_is_contained_and_the_task_restarts() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn system_tags_follow_the_connection_health() {
+async fn req_drv_019_system_tags_follow_the_connection_health() {
     let dev = device();
     dev.lock().unwrap().refuse_connects = 1;
     let (tx, mut rx) = mpsc::channel(64);
@@ -426,4 +426,197 @@ async fn system_tags_follow_the_connection_health() {
     next_reading(&mut rx).await;
     let [online, _] = system_tags("edge-1", "plc-01", &connection.health());
     assert_eq!(online.value, Value::Bool(true));
+    let [literal, _] = system_tags("edge-1", &host_segment("192.168.10.20"), &connection.health());
+    assert_eq!(literal.path, "_iron.edge-1.connections.ip_192_168_10_20.online");
+}
+
+fn every(period_ms: u64, address: u16) -> PointConfig {
+    PointConfig { scan_rate: Duration::from_millis(period_ms), ..point(Table::Holding, address, TagType::Int16) }
+}
+
+fn outcomes_of(events: &[Event], point: usize) -> Vec<Outcome> {
+    events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Reading { outcomes, .. } => outcomes.iter().find(|(i, _)| *i == point).map(|(_, o)| *o),
+            _ => None,
+        })
+        .collect()
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_026_a_hung_device_gives_every_scan_group_an_outcome() {
+    let dev = device();
+    dev.lock().unwrap().hang = true;
+    let (tx, rx) = mpsc::channel(256);
+    let connection = spawn(config(), vec![every(100, 0), every(5000, 10)], InMemory(dev.clone()), tx, quick()).unwrap();
+    let seen = common::drain(rx);
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    connection.stop();
+    let events = seen.lock().unwrap().clone();
+    let slow = outcomes_of(&events, 1);
+    assert!(slow.len() >= 5, "the 5s point got {slow:?}");
+    assert!(slow.iter().all(|o| *o == Outcome::Timeout), "{slow:?}");
+    assert_eq!(outcomes_of(&events, 0).len(), slow.len());
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_026_a_request_is_sent_one_plus_retries_times() {
+    let dev = device();
+    dev.lock().unwrap().hang = true;
+    let mut cfg = config();
+    cfg.timeout = Duration::from_secs(1);
+    cfg.retries = 2;
+    let (tx, mut rx) = mpsc::channel(64);
+    let start = Instant::now();
+    let connection = spawn(cfg, vec![point(Table::Holding, 0, TagType::Int16)], InMemory(dev.clone()), tx, quick()).unwrap();
+    assert_eq!(next_reading(&mut rx).await.1, [(0, Outcome::Timeout)]);
+    assert_eq!((Instant::now() - start).as_millis(), 3000);
+    connection.stop();
+    let at: Vec<u128> = dev.lock().unwrap().requests.iter().map(|r| (r.at - start).as_millis()).collect();
+    assert_eq!(at, [0, 1000, 2000]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_027_one_request_in_flight() {
+    let dev = device();
+    dev.lock().unwrap().delay = Duration::from_millis(300);
+    let (tx, rx) = mpsc::channel(64);
+    let start = Instant::now();
+    let connection = spawn(config(), vec![every(1000, 0), every(2000, 50)], InMemory(dev.clone()), tx, quick()).unwrap();
+    let _seen = common::drain(rx);
+    tokio::time::sleep(Duration::from_millis(1900)).await;
+    connection.stop();
+    let requests: Vec<(u16, u128)> = dev.lock().unwrap().requests.iter().map(|r| (r.start, (r.at - start).as_millis())).collect();
+    assert_eq!(requests, [(0, 0), (50, 300), (0, 1000)]);
+}
+
+async fn block_with_exception(code: u8) -> (Vec<(u8, u16, u16)>, Vec<Event>) {
+    let dev = device();
+    {
+        let mut d = dev.lock().unwrap();
+        d.exceptions.push((Table::Holding, 4));
+        d.exception_code = code;
+    }
+    let (tx, rx) = mpsc::channel(64);
+    let connection = spawn(config(), vec![every(1000, 3), every(1000, 4), every(1000, 5)], InMemory(dev.clone()), tx, quick()).unwrap();
+    let seen = common::drain(rx);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    connection.stop();
+    let events = seen.lock().unwrap().clone();
+    (requests(&dev), events)
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_022_a_busy_device_is_a_missed_scan_and_the_block_stays_whole() {
+    let (requests, events) = block_with_exception(0x06).await;
+    assert_eq!(requests, [(3, 3, 3), (3, 3, 3)]);
+    assert_eq!(outcomes_of(&events, 0), [Outcome::Timeout, Outcome::Timeout]);
+    assert!(events.iter().any(|e| matches!(e, Event::Exception { code: 0x06, start: 3, count: 3, .. })));
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_022_an_unavailable_gateway_path_is_unreachable() {
+    let (requests, events) = block_with_exception(0x0A).await;
+    assert_eq!(requests, [(3, 3, 3), (3, 3, 3)]);
+    assert_eq!(outcomes_of(&events, 2), [Outcome::Unreachable, Outcome::Unreachable]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_022_a_server_failure_is_bad_and_the_block_stays_whole() {
+    let (requests, events) = block_with_exception(0x04).await;
+    assert_eq!(requests, [(3, 3, 3), (3, 3, 3)]);
+    assert_eq!(outcomes_of(&events, 1), [Outcome::Exception(0x04), Outcome::Exception(0x04)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_022_illegal_data_value_isolates_like_an_illegal_address() {
+    let (requests, _) = block_with_exception(0x03).await;
+    assert_eq!(requests, [(3, 3, 3), (3, 3, 1), (3, 4, 1), (3, 5, 1)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_023_isolated_points_rejoin_after_ten_clean_reads() {
+    let dev = device();
+    dev.lock().unwrap().exceptions.push((Table::Holding, 4));
+    let (tx, mut rx) = mpsc::channel(256);
+    let connection = spawn(config(), vec![every(1000, 3), every(1000, 4), every(1000, 5)], InMemory(dev.clone()), tx, quick()).unwrap();
+    next_reading(&mut rx).await;
+    dev.lock().unwrap().exceptions.clear();
+    let seen = common::drain(rx);
+    tokio::time::sleep(Duration::from_millis(11_500)).await;
+    connection.stop();
+    let got = requests(&dev);
+    assert_eq!(got.len(), 1 + 10 * 3 + 1, "{got:?}");
+    assert_eq!(got[0], (3, 3, 3));
+    assert!(got[1..31].iter().all(|r| r.2 == 1), "{got:?}");
+    assert_eq!(got[31], (3, 3, 3));
+    assert!(outcomes_of(&seen.lock().unwrap(), 1).iter().all(|o| *o == Outcome::Value(Value::Number(0.0))));
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_018_another_unit_id_is_accepted_and_reported_once() {
+    let dev = device();
+    {
+        let mut d = dev.lock().unwrap();
+        d.unit = 0xFF;
+        d.holding[0] = 42;
+    }
+    let (tx, rx) = mpsc::channel(64);
+    let connection = spawn(config(), vec![point(Table::Holding, 0, TagType::Int16)], InMemory(dev.clone()), tx, quick()).unwrap();
+    let seen = common::drain(rx);
+    tokio::time::sleep(Duration::from_millis(2500)).await;
+    connection.stop();
+    let events = seen.lock().unwrap().clone();
+    assert_eq!(outcomes_of(&events, 0), [Outcome::Value(Value::Number(42.0)); 3]);
+    let mismatches: Vec<&Event> = events.iter().filter(|e| matches!(e, Event::UnitMismatch { .. })).collect();
+    assert_eq!(mismatches, [&Event::UnitMismatch { connection: "plc-01".into(), requested: 1, answered: 0xFF }]);
+    assert_eq!(dev.lock().unwrap().connects.len(), 1);
+}
+
+#[test]
+fn req_drv_021_025_invalid_configuration_is_refused() {
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    let _guard = runtime.enter();
+    let attempt = |cfg: ConnectionConfig, points: Vec<PointConfig>| {
+        let (tx, _rx) = mpsc::channel(1);
+        spawn(cfg, points, Tcp { host: "127.0.0.1".into(), port: 9 }, tx, quick()).err().expect("refused")
+    };
+    let mut high_bit = point(Table::Holding, 0, TagType::Bool);
+    high_bit.bit = Some(16);
+    let mut coil_bit = point(Table::Coil, 0, TagType::Bool);
+    coil_bit.bit = Some(1);
+    assert_eq!(
+        attempt(config(), vec![high_bit, coil_bit]),
+        [ConfigError::BitOutOfRange { point: 0, bit: 16 }, ConfigError::BitOnBitTable { point: 1 }]
+    );
+    let mut zero = config();
+    zero.timeout = Duration::ZERO;
+    assert_eq!(attempt(zero, vec![point(Table::Holding, 0, TagType::Int16)]), [ConfigError::ZeroTimeout]);
+    let mut wide = config();
+    wide.limits.max_block = 126;
+    assert_eq!(attempt(wide, vec![point(Table::Holding, 0, TagType::Int16)]), [ConfigError::Plan(PlanError::MaxBlock { max_block: 126 })]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_supervisor_stops_when_nobody_listens_during_an_outage() {
+    let dev = device();
+    dev.lock().unwrap().refuse_connects = usize::MAX;
+    let (tx, mut rx) = mpsc::channel(64);
+    let connection = spawn(
+        config(),
+        vec![point(Table::Holding, 0, TagType::Int16)],
+        InMemory(dev.clone()),
+        tx,
+        Backoff::new(Duration::from_secs(10), Duration::from_secs(30), 1),
+    )
+    .unwrap();
+    assert_eq!(next_reading(&mut rx).await.1, [(0, Outcome::Unreachable)]);
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    drop(rx);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(connection.is_finished());
+    let attempts = dev.lock().unwrap().connects.len();
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert_eq!(dev.lock().unwrap().connects.len(), attempts);
 }

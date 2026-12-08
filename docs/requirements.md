@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-160 requirements. Test levels are defined in
+169 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -75,7 +75,16 @@ is not automatically testable.
 | `REQ-DRV-015` | unit | [protocol-drivers](specs/protocol-drivers.md) | A generator's value MUST be a pure function of the generator text, `t`, the tag's `scan_rate`, and the tag path, so the same project produces the s… |
 | `REQ-DRV-016` | integration | [protocol-drivers](specs/protocol-drivers.md) | The simulator MUST hand the agent each held value as a driver hands a raw value, with quality `GOOD`. Scaling, range quality, deadband, and alarms… |
 | `REQ-DRV-017` | unit | [protocol-drivers](specs/protocol-drivers.md) | Before the hand-off, a generator's value MUST be held as the tag `type` holds it: for an integer `type` rounded to the nearest integer, halves away… |
-| `REQ-DRV-018` | integration | [protocol-drivers](specs/protocol-drivers.md) | The Modbus driver MUST match each response to its request by transaction identifier and discard a response to an earlier request, and MUST treat a… |
+| `REQ-DRV-018` | integration | [protocol-drivers](specs/protocol-drivers.md) | The Modbus driver MUST match each response to its request by transaction identifier and discard a response to no pending request (Implementation Gu… |
+| `REQ-DRV-019` | unit | [protocol-drivers](specs/protocol-drivers.md) | A connection without an alias is named in system tag paths by its literal host made into one path segment: ASCII letters lowercased, every characte… |
+| `REQ-DRV-020` | integration | [protocol-drivers](specs/protocol-drivers.md) | `iron validate` MUST reject a tag whose value is wider than its connection's `max_block`, since it cannot be read in one request; the driver MUST r… |
+| `REQ-DRV-021` | integration | [protocol-drivers](specs/protocol-drivers.md) | For `coil` and `discrete` a block MUST hold at most 2000 bits, the protocol's limit, whatever `max_block` says; `max_block` counts registers and li… |
+| `REQ-DRV-022` | integration | [protocol-drivers](specs/protocol-drivers.md) | What an exception means decides what happens next, per the Modbus Application Protocol V1.1b3 §7. The driver MUST isolate a block's points only on… |
+| `REQ-DRV-023` | integration | [protocol-drivers](specs/protocol-drivers.md) | An isolated point MUST rejoin block reads after 10 consecutive clean individual reads; each later isolation of the same point doubles the count, up… |
+| `REQ-DRV-024` | integration | [protocol-drivers](specs/protocol-drivers.md) | Due times MUST be fixed multiples of the scan rate from the group's first scan of a connection. A scan that finishes after the next due time skips… |
+| `REQ-DRV-025` | integration | [protocol-drivers](specs/protocol-drivers.md) | Every request has a timeout, and `timeout` MUST be greater than zero. A connection that fails MUST be closed and reopened with exponential backoff… |
+| `REQ-DRV-026` | integration | [protocol-drivers](specs/protocol-drivers.md) | Every request, read or write, MUST be sent at most `1 + retries` times, each attempt bounded by `timeout`: a request not answered within `timeout`… |
+| `REQ-DRV-027` | integration | [protocol-drivers](specs/protocol-drivers.md) | A connection MUST have at most one request in flight; a request waits for the one before it to be answered or to time out. The `concurrency` parame… |
 | `REQ-EDG-001` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when `/current − last_published/ >= deadband`. |
 | `REQ-EDG-002` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish on any quality change, regardless of deadband. |
 | `REQ-EDG-003` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when the value crosses any alarm limit defined for the tag, regardless of deadband. A value creeping from 179.8 to 180.2 in… |

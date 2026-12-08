@@ -37,7 +37,7 @@ impl Limits {
     pub fn block_limit(self, table: Table) -> u16 {
         match table {
             Table::Coil | Table::Discrete => MAX_BITS,
-            Table::Holding | Table::Input => self.max_block.min(MAX_REGISTERS),
+            Table::Holding | Table::Input => self.max_block,
         }
     }
 }
@@ -52,11 +52,15 @@ pub struct Block {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PlanError {
+    MaxBlock { max_block: u16 },
     WiderThanBlock { point: usize, width: u16, limit: u16 },
     PastAddressSpace { point: usize },
 }
 
 pub fn plan(points: &[Point], limits: Limits) -> Result<Vec<Block>, Vec<PlanError>> {
+    if !(1..=MAX_REGISTERS).contains(&limits.max_block) {
+        return Err(vec![PlanError::MaxBlock { max_block: limits.max_block }]);
+    }
     let errors: Vec<PlanError> = points
         .iter()
         .enumerate()
@@ -128,6 +132,65 @@ pub enum Outcome {
     Exception(u8),
     Timeout,
     Unreachable,
+    Undecodable,
+}
+
+pub const ILLEGAL_DATA_ADDRESS: u8 = 0x02;
+pub const ILLEGAL_DATA_VALUE: u8 = 0x03;
+pub const ACKNOWLEDGE: u8 = 0x05;
+pub const SERVER_BUSY: u8 = 0x06;
+pub const GATEWAY_PATH_UNAVAILABLE: u8 = 0x0A;
+pub const GATEWAY_TARGET_FAILED: u8 = 0x0B;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ExceptionEffect {
+    pub outcome: Outcome,
+    pub isolate: bool,
+}
+
+#[must_use]
+pub fn exception_effect(code: u8) -> ExceptionEffect {
+    let (outcome, isolate) = match code {
+        ILLEGAL_DATA_ADDRESS | ILLEGAL_DATA_VALUE => (Outcome::Exception(code), true),
+        ACKNOWLEDGE | SERVER_BUSY | GATEWAY_TARGET_FAILED => (Outcome::Timeout, false),
+        GATEWAY_PATH_UNAVAILABLE => (Outcome::Unreachable, false),
+        _ => (Outcome::Exception(code), false),
+    };
+    ExceptionEffect { outcome, isolate }
+}
+
+pub const REJOIN_AFTER: u32 = 10;
+pub const REJOIN_AFTER_MAX: u32 = 1000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Isolation {
+    alone: bool,
+    clean: u32,
+    rejoin_after: u32,
+}
+
+impl Isolation {
+    #[must_use]
+    pub fn alone(&self) -> bool {
+        self.alone
+    }
+
+    pub fn isolate(&mut self) {
+        self.rejoin_after = if self.rejoin_after == 0 { REJOIN_AFTER } else { (self.rejoin_after * 2).min(REJOIN_AFTER_MAX) };
+        self.alone = true;
+        self.clean = 0;
+    }
+
+    pub fn read_alone(&mut self, clean: bool) {
+        if !self.alone {
+            return;
+        }
+        self.clean = if clean { self.clean + 1 } else { 0 };
+        if self.clean >= self.rejoin_after {
+            self.alone = false;
+            self.clean = 0;
+        }
+    }
 }
 
 pub const BAD_AFTER_MISSED: u32 = 3;
@@ -164,7 +227,7 @@ impl QualityTracker {
                     Quality::Uncertain
                 }
             }
-            Outcome::Exception(_) | Outcome::Unreachable => {
+            Outcome::Exception(_) | Outcome::Unreachable | Outcome::Undecodable => {
                 self.missed = self.bad_after;
                 Quality::Bad
             }

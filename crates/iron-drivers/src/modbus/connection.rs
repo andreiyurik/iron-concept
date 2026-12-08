@@ -1,10 +1,11 @@
 use std::future::Future;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use iron_domain::decode::{decode, ByteOrder};
-use iron_domain::poll::{next_due, plan, Block, Limits, Outcome, PlanError, Point};
+use iron_domain::poll::{exception_effect, next_due, plan, Block, Isolation, Limits, Outcome, PlanError, Point};
 use iron_domain::source::Table;
 use iron_domain::{TagType, Value};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -71,13 +72,18 @@ pub enum ConfigError {
     Plan(PlanError),
     BitTableNeedsBool { point: usize },
     BitNeedsBool { point: usize },
+    BitOnBitTable { point: usize },
+    BitOutOfRange { point: usize, bit: u8 },
     ZeroScanRate { point: usize },
+    ZeroTimeout,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Reading { connection: Arc<str>, at: SystemTime, outcomes: Vec<(usize, Outcome)> },
     Exception { connection: Arc<str>, table: Table, start: u16, count: u16, code: u8 },
+    Undecodable { connection: Arc<str>, point: usize },
+    UnitMismatch { connection: Arc<str>, requested: u8, answered: u8 },
 }
 
 pub trait Connector: Send + Sync + 'static {
@@ -115,6 +121,11 @@ impl Connection {
         Arc::clone(&self.health)
     }
 
+    #[must_use]
+    pub fn is_finished(&self) -> bool {
+        self.task.is_finished()
+    }
+
     pub fn stop(&self) {
         self.task.abort();
     }
@@ -136,7 +147,8 @@ struct Shared {
     config: ConnectionConfig,
     points: Vec<PointConfig>,
     groups: Vec<Group>,
-    alone: Mutex<Vec<bool>>,
+    isolation: Mutex<Vec<Isolation>>,
+    unit_reported: AtomicBool,
     health: Arc<Health>,
     events: mpsc::Sender<Event>,
 }
@@ -158,7 +170,8 @@ pub fn spawn<C: Connector>(
     let health = Arc::new(Health::default());
     let shared = Arc::new(Shared {
         alias: Arc::from(config.alias.as_str()),
-        alone: Mutex::new(vec![false; points.len()]),
+        isolation: Mutex::new(vec![Isolation::default(); points.len()]),
+        unit_reported: AtomicBool::new(false),
         config,
         points,
         groups,
@@ -171,12 +184,18 @@ pub fn spawn<C: Connector>(
 
 fn check(config: &ConnectionConfig, points: &[PointConfig]) -> Result<Vec<Group>, Vec<ConfigError>> {
     let mut errors = Vec::new();
+    if config.timeout.is_zero() {
+        errors.push(ConfigError::ZeroTimeout);
+    }
     for (i, p) in points.iter().enumerate() {
         if p.bits() && p.ty != TagType::Bool {
             errors.push(ConfigError::BitTableNeedsBool { point: i });
         }
-        if p.bit.is_some() && p.ty != TagType::Bool {
-            errors.push(ConfigError::BitNeedsBool { point: i });
+        match p.bit {
+            Some(_) if p.ty != TagType::Bool => errors.push(ConfigError::BitNeedsBool { point: i }),
+            Some(_) if p.bits() => errors.push(ConfigError::BitOnBitTable { point: i }),
+            Some(bit) if bit > 15 => errors.push(ConfigError::BitOutOfRange { point: i, bit }),
+            _ => {}
         }
         if p.scan_rate.is_zero() {
             errors.push(ConfigError::ZeroScanRate { point: i });
@@ -211,7 +230,7 @@ impl Drop for AbortOnDrop {
 
 async fn supervise<C: Connector>(shared: Arc<Shared>, connector: Arc<C>, mut backoff: Backoff) {
     let mut outage_reported = false;
-    loop {
+    while !shared.events.is_closed() {
         let session = tokio::spawn(session(Arc::clone(&shared), Arc::clone(&connector)));
         let guard = AbortOnDrop(session.abort_handle());
         let end = session.await;
@@ -233,23 +252,46 @@ async fn supervise<C: Connector>(shared: Arc<Shared>, connector: Arc<C>, mut bac
             Err(e) if e.is_panic() => shared.health.restarted(),
             Err(_) => return,
         }
-        tokio::time::sleep(backoff.next_delay()).await;
+        if tokio::time::timeout(backoff.next_delay(), shared.events.closed()).await.is_ok() {
+            return;
+        }
     }
 }
 
+#[must_use]
+pub fn point_outcome(point: &PointConfig, order: ByteOrder, start: u16, reply: &Reply) -> Outcome {
+    let offset = usize::from(point.address.wrapping_sub(start));
+    let value = match reply {
+        Reply::Bits(bits) => bits.get(offset).map(|b| Value::Bool(*b)),
+        Reply::Registers(words) => words
+            .get(offset..offset + usize::from(point.width()))
+            .and_then(|w| decode(point.ty, point.order.unwrap_or(order), w, point.bit).ok()),
+        Reply::Exception(code) => return exception_effect(*code).outcome,
+    };
+    value.map_or(Outcome::Undecodable, Outcome::Value)
+}
+
 impl Shared {
+    async fn emit(&self, event: Event) -> bool {
+        self.events.send(event).await.is_ok()
+    }
+
     async fn emit_reading(&self, at: SystemTime, outcomes: Vec<(usize, Outcome)>) -> bool {
-        self.events.send(Event::Reading { connection: Arc::clone(&self.alias), at, outcomes }).await.is_ok()
+        self.emit(Event::Reading { connection: Arc::clone(&self.alias), at, outcomes }).await
+    }
+
+    fn isolation(&self) -> std::sync::MutexGuard<'_, Vec<Isolation>> {
+        self.isolation.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn plan(&self, group: &Group) -> Vec<Block> {
-        let alone = self.alone.lock().unwrap_or_else(PoisonError::into_inner);
+        let isolation = self.isolation();
         let points: Vec<Point> = group
             .members
             .iter()
             .map(|&i| {
                 let p = &self.points[i];
-                Point { table: p.table, address: p.address, width: p.width(), alone: alone[i] }
+                Point { table: p.table, address: p.address, width: p.width(), alone: isolation[i].alone() }
             })
             .collect();
         let mut blocks = plan(&points, self.config.limits).unwrap_or_default();
@@ -261,30 +303,38 @@ impl Shared {
         blocks
     }
 
-    fn isolate(&self, members: &[usize]) {
-        let mut alone = self.alone.lock().unwrap_or_else(PoisonError::into_inner);
-        for &i in members {
-            alone[i] = true;
+    fn track_isolation(&self, block: &Block, reply: &Reply, outcomes: &[(usize, Outcome)]) {
+        let mut isolation = self.isolation();
+        if let Reply::Exception(code) = reply {
+            if exception_effect(*code).isolate && block.points.len() > 1 {
+                for &i in &block.points {
+                    isolation[i].isolate();
+                }
+                return;
+            }
+        }
+        for (i, outcome) in outcomes {
+            isolation[*i].read_alone(matches!(outcome, Outcome::Value(_)));
         }
     }
 
-    fn decode(&self, block: &Block, reply: &Reply) -> Vec<(usize, Outcome)> {
-        block
-            .points
-            .iter()
-            .map(|&i| {
-                let p = &self.points[i];
-                let offset = usize::from(p.address - block.start);
-                let value = match reply {
-                    Reply::Bits(bits) => bits.get(offset).map(|b| Value::Bool(*b)),
-                    Reply::Registers(words) => words
-                        .get(offset..offset + usize::from(p.width()))
-                        .and_then(|w| decode(p.ty, p.order.unwrap_or(self.config.order), w, p.bit).ok()),
-                    Reply::Exception(_) => None,
-                };
-                (i, value.map_or(Outcome::Timeout, Outcome::Value))
-            })
-            .collect()
+    async fn report(&self, block: &Block, reply: &Reply, outcomes: &[(usize, Outcome)]) -> bool {
+        if let Reply::Exception(code) = reply {
+            let exception = Event::Exception {
+                connection: Arc::clone(&self.alias),
+                table: block.table,
+                start: block.start,
+                count: block.count,
+                code: *code,
+            };
+            return self.emit(exception).await;
+        }
+        for (point, _) in outcomes.iter().filter(|(_, o)| *o == Outcome::Undecodable) {
+            if !self.emit(Event::Undecodable { connection: Arc::clone(&self.alias), point: *point }).await {
+                return false;
+            }
+        }
+        true
     }
 }
 
@@ -297,45 +347,43 @@ async fn session<C: Connector>(shared: Arc<Shared>, connector: Arc<C>) -> End {
     let mut client = Client::new(stream, config.unit, config.timeout, config.retries);
     let origin = Instant::now();
     let mut due = vec![Duration::ZERO; shared.groups.len()];
+    let mut read = vec![false; shared.points.len()];
     loop {
         let Some(g) = (0..due.len()).min_by_key(|&g| due[g]) else { return End::Closed };
         let group = &shared.groups[g];
         tokio::time::sleep_until(origin + due[g]).await;
         let blocks = shared.plan(group);
         for (b, block) in blocks.iter().enumerate() {
-            match client.read(block.table, block.start, block.count).await {
-                Ok(reply) => {
-                    let at = SystemTime::now();
-                    shared.health.answered();
-                    if let Reply::Exception(code) = reply {
-                        let exception = Event::Exception {
-                            connection: Arc::clone(&shared.alias),
-                            table: block.table,
-                            start: block.start,
-                            count: block.count,
-                            code,
-                        };
-                        if shared.events.send(exception).await.is_err() {
-                            return End::Closed;
-                        }
-                        if block.points.len() > 1 {
-                            shared.isolate(&block.points);
-                        }
-                        let outcomes = block.points.iter().map(|&i| (i, Outcome::Exception(code))).collect();
-                        if !shared.emit_reading(at, outcomes).await {
-                            return End::Closed;
-                        }
-                    } else if !shared.emit_reading(at, shared.decode(block, &reply)).await {
+            let Ok(reply) = client.read(block.table, block.start, block.count).await else {
+                for unread in &blocks[b..] {
+                    for &i in &unread.points {
+                        read[i] = false;
+                    }
+                }
+                let outcomes = (0..read.len()).filter(|&i| !read[i]).map(|i| (i, Outcome::Timeout)).collect();
+                if !shared.emit_reading(SystemTime::now(), outcomes).await {
+                    return End::Closed;
+                }
+                return End::Failed;
+            };
+            let at = SystemTime::now();
+            shared.health.answered();
+            if let Some(answered) = client.take_unit_mismatch() {
+                if !shared.unit_reported.swap(true, Ordering::SeqCst) {
+                    let mismatch = Event::UnitMismatch { connection: Arc::clone(&shared.alias), requested: config.unit, answered };
+                    if !shared.emit(mismatch).await {
                         return End::Closed;
                     }
                 }
-                Err(_) => {
-                    let outcomes = blocks[b..].iter().flat_map(|k| k.points.iter().map(|&i| (i, Outcome::Timeout))).collect();
-                    if !shared.emit_reading(SystemTime::now(), outcomes).await {
-                        return End::Closed;
-                    }
-                    return End::Failed;
-                }
+            }
+            let outcomes: Vec<(usize, Outcome)> =
+                block.points.iter().map(|&i| (i, point_outcome(&shared.points[i], config.order, block.start, &reply))).collect();
+            shared.track_isolation(block, &reply, &outcomes);
+            for (i, _) in &outcomes {
+                read[*i] = true;
+            }
+            if !shared.report(block, &reply, &outcomes).await || !shared.emit_reading(at, outcomes).await {
+                return End::Closed;
             }
         }
         let next = next_due(due[g], group.period, Instant::now() - origin);
@@ -343,5 +391,30 @@ async fn session<C: Connector>(shared: Arc<Shared>, connector: Arc<C>) -> End {
             shared.health.overran(next.skipped);
         }
         due[g] = next.due;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn bool_point(bit: Option<u8>) -> PointConfig {
+        PointConfig { table: Table::Holding, address: 10, bit, ty: TagType::Bool, order: None, scan_rate: Duration::from_secs(1) }
+    }
+
+    #[test]
+    fn an_answer_that_cannot_be_decoded_is_undecodable_not_a_timeout() {
+        let reply = Reply::Registers(vec![0x0008]);
+        assert_eq!(point_outcome(&bool_point(Some(3)), ByteOrder::Abcd, 10, &reply), Outcome::Value(Value::Bool(true)));
+        assert_eq!(point_outcome(&bool_point(Some(16)), ByteOrder::Abcd, 10, &reply), Outcome::Undecodable);
+        assert_eq!(point_outcome(&bool_point(None), ByteOrder::Abcd, 9, &reply), Outcome::Undecodable);
+    }
+
+    #[test]
+    fn req_drv_022_an_exception_reply_maps_through_its_code() {
+        let point = bool_point(None);
+        assert_eq!(point_outcome(&point, ByteOrder::Abcd, 10, &Reply::Exception(0x02)), Outcome::Exception(0x02));
+        assert_eq!(point_outcome(&point, ByteOrder::Abcd, 10, &Reply::Exception(0x06)), Outcome::Timeout);
+        assert_eq!(point_outcome(&point, ByteOrder::Abcd, 10, &Reply::Exception(0x0A)), Outcome::Unreachable);
     }
 }

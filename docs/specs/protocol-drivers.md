@@ -42,9 +42,11 @@ derived tags, deadband, alarms. For a subscribed point:
   The polling engine never holds a write handle
   ([read-write-separation.md](read-write-separation.md)).
 - A driver returns raw values and a per-point outcome: a value, a protocol
-  exception, a timeout (no valid answer), or unreachable (no connection). Conversion to engineering units, quality assignment,
-  and deadband are `iron-domain` logic applied by the agent, not by the
-  driver — so every driver gets identical semantics.
+  exception, a timeout (no valid answer), unreachable (no connection), or
+  undecodable (an answer that cannot be decoded as the tag `type`).
+  Conversion to engineering units, quality assignment, and deadband are
+  `iron-domain` logic applied by the agent, not by the driver — so every
+  driver gets identical semantics.
 - The simulator is a driver (`sim://`) behind the same contract.
 
 ## Connections
@@ -57,7 +59,7 @@ A source URI names a host. The host is either an alias defined in
 plc-01:
   host: 192.168.10.20
   port: 502            # default 502
-  unit: 1              # Modbus unit id, default 1
+  unit: 1              # Modbus unit id (0–255), default 1
   order: ABCD          # byte order of 32- and 64-bit values, default ABCD
   timeout: 1s          # per request, default 1s
   retries: 1           # per request before the read counts as failed, default 1
@@ -74,6 +76,21 @@ plc-01:
 - `iron validate` MUST reject an alias that is used but not defined when a
   `connections.yaml` exists and the name is not a syntactically valid
   hostname or IP address. `REQ-DRV-001 integration`
+- `unit` is the MBAP unit identifier. The Implementation Guide (V1.0b,
+  §4.4.1.2) recommends `0xFF` for a server directly on TCP/IP and accepts
+  `0`; IRON keeps `1` as the default because many devices and gateways
+  answer only their configured address. For a direct server the unit id of
+  a response is not significant (§4.4.1.3), so it never decides whether a
+  response is accepted.
+- A connection without an alias is named in system tag paths by its
+  literal host made into one path segment: ASCII letters lowercased, every
+  character outside `a`–`z`, `0`–`9`, and `_` replaced by `_`, and the
+  result prefixed with `ip_` when the host is an IPv4 or IPv6 address, or
+  with `h_` when it would otherwise start with a digit or `_`
+  (`192.168.10.20` → `ip_192_168_10_20`, `PLC.local` → `plc_local`).
+  `iron validate` MUST reject a literal host whose segment equals a defined
+  alias or the segment of another literal host. The segments are pinned in
+  [`conformance/polling.yaml`](../../conformance/polling.yaml). `REQ-DRV-019 unit`
 
 ## Modbus addressing
 
@@ -111,15 +128,17 @@ Normative rules:
   is what catches it. `REQ-DRV-010 integration`
 - A multi-register value MUST be read in a single request. It is never
   assembled from two requests. `REQ-DRV-002 integration`
-- A value wider than its connection's `max_block` cannot be read in one
-  request, so the driver refuses to start that connection and names the
-  points; it never splits them.
-
+- `iron validate` MUST reject a tag whose value is wider than its
+  connection's `max_block`, since it cannot be read in one request; the
+  driver MUST refuse to start such a connection and name the points rather
+  than split them. `REQ-DRV-020 integration`
 - The Modbus driver MUST match each response to its request by transaction
-  identifier and discard a response to an earlier request, and MUST treat a
-  matched response that carries another unit id or function code, or a
-  number of values other than the number requested, as a failed read —
-  never as data. `REQ-DRV-018 integration`
+  identifier and discard a response to no pending request (Implementation
+  Guide V1.0b §4.4.1.3), and MUST treat a matched response that carries
+  another function code, or a number of values other than the number
+  requested, as a failed read — never as data. A response whose unit id
+  differs from the request's is accepted and reported once per connection
+  as a diagnostic. `REQ-DRV-018 integration`
 
 ## Simulator addressing
 
@@ -185,29 +204,43 @@ For polled drivers.
   blocks of at most `max_block` registers, reading across at most `max_gap`
   unrequested registers. The default `max_gap` is 0 because some devices
   answer an exception for undefined registers. `REQ-DRV-003 integration`
-- For `coil` and `discrete` a block holds at most 2000 bits, the protocol's
-  limit; `max_block` counts registers only. `max_gap` counts unrequested
-  addresses in every table. Points that share registers (bits of one status
-  word, a value and its low word) share a block.
-- Block plans for given points and limits are pinned in
-  [`conformance/polling.yaml`](../../conformance/polling.yaml).
+- For `coil` and `discrete` a block MUST hold at most 2000 bits, the
+  protocol's limit, whatever `max_block` says; `max_block` counts registers
+  and lies in 1–125. `max_gap` counts unrequested addresses in every table.
+  Points that share registers (bits of one status word, a value and its low
+  word) share a block. Block plans for given points and limits are pinned
+  in [`conformance/polling.yaml`](../../conformance/polling.yaml). `REQ-DRV-021 integration`
 - Every value decoded from one response MUST carry the same acquisition
   timestamp. `REQ-DRV-011 integration`
 - A protocol exception for a block marks every point in that block `BAD`;
   the agent MUST then retry the affected points individually on the next
   scan so one bad address does not hide its neighbours, and report the
   offending address as a diagnostic. `REQ-DRV-004 integration`
-- A point read individually after an exception stays individually read
-  until the connection's configuration is reloaded; a diagnostic names the
-  table, first address, and count of every request answered with an
-  exception, so once a point is alone the diagnostic names its address.
+- What an exception means decides what happens next, per the Modbus
+  Application Protocol V1.1b3 §7. The driver MUST isolate a block's points
+  only on `0x02` (illegal data address) and `0x03` (illegal data value: a
+  read IRON sends always has a valid quantity, so the device rejects the
+  block's shape); the points then have the exception as their outcome.
+  `0x05` (acknowledge), `0x06` (server busy), and `0x0B` (gateway target
+  failed to respond) are a timeout for the block's points, `0x0A` (gateway
+  path unavailable) is unreachable, and any other code is an exception
+  outcome; for all of these the block is read whole again on the next scan.
+  The mapping is pinned in
+  [`conformance/polling.yaml`](../../conformance/polling.yaml). `REQ-DRV-022 integration`
+- An isolated point MUST rejoin block reads after 10 consecutive clean
+  individual reads; each later isolation of the same point doubles the
+  count, up to 1000, so an address that keeps failing inside a block is
+  retried as part of it ever more rarely. A diagnostic names the table,
+  first address, and count of every request answered with an exception, so
+  once a point is alone it names the offending address. `REQ-DRV-023 integration`
 - **Scan overrun.** If a scan group cannot complete within its scan rate,
   the agent MUST NOT queue scans. It skips to the next due time and counts
   the overrun. Overruns are visible, never silent. `REQ-DRV-005 integration`
-- Due times are fixed multiples of the scan rate from the group's first
-  scan. A scan that finishes after the next due time skips every due time
-  before it finished and counts one overrun per skipped due time; a scan
-  that finishes exactly on the next due time is on time.
+- Due times MUST be fixed multiples of the scan rate from the group's
+  first scan of a connection. A scan that finishes after the next due time
+  skips every due time before it finished and counts one overrun per
+  skipped due time; a scan that finishes exactly on the next due time is on
+  time. `REQ-DRV-024 integration`
 
 ## Supervision
 
@@ -215,21 +248,30 @@ Each connection runs as an independent supervised task.
 
 - A slow, hung, or unreachable device MUST NOT delay polling of any other
   connection. `REQ-DRV-006 integration`
-- Every request has a timeout. A connection that fails is closed and
-  reopened with exponential backoff and jitter, capped at 30s by default.
-  The first delay is 500ms and each failed attempt doubles it; the delay
-  actually waited is drawn uniformly from its upper half, so connections
-  that failed together do not retry together. The delay returns to 500ms
-  once the connection has answered a request.
-- A request not answered within `timeout` is sent again, up to `retries`
-  times. A read still unanswered, answered invalidly, or cut off by a closed
-  connection is a timeout for its points and for the points of the scan
-  group not yet read in that scan, and fails the connection. A connection
-  attempt that fails marks every point of the connection unreachable, once
-  per outage. The `concurrency` parameter is not implemented yet: a
-  connection has one request in flight.
-- While a connection is down, its points follow the quality transitions in
-  [edge-agent.md](edge-agent.md): stale → `UNCERTAIN`, then `BAD`.
+- Every request has a timeout, and `timeout` MUST be greater than zero. A
+  connection that fails MUST be closed and reopened with exponential
+  backoff and jitter: the first delay is 500ms, each failed attempt doubles
+  it up to 30s, the delay actually waited is drawn uniformly from its upper
+  half so connections that failed together do not retry together, and the
+  delay returns to 500ms once the connection has answered a request.
+  `REQ-DRV-025 integration`
+- Every request, read or write, MUST be sent at most `1 + retries` times,
+  each attempt bounded by `timeout`: a request not answered within
+  `timeout` is sent again until it has been sent `1 + retries` times. A read still unanswered, answered invalidly, or cut off
+  by a closed connection fails the connection. The points of that read and
+  of the rest of its scan, and every point of the connection not read since
+  the connection was opened, then have a timeout as their outcome — so a
+  slow scan group is never left without an outcome while a faster one
+  keeps failing. A connection attempt that fails gives
+  every point of the connection the outcome unreachable, once per outage.
+  `REQ-DRV-026 integration`
+- A connection MUST have at most one request in flight; a request waits
+  for the one before it to be answered or to time out. The `concurrency`
+  parameter, which would allow more, is not implemented yet. `REQ-DRV-027 integration`
+- While a connection is down its points take their quality from these
+  outcomes ([edge-agent.md](edge-agent.md#data-quality)): a failed read is
+  a missed scan (`UNCERTAIN`, `BAD` from the third in a row), a failed
+  connection attempt is an unreachable device (`BAD` at once).
 - A panic inside a driver task MUST be contained to that connection: the
   task is restarted with the same backoff, and the agent keeps running. `REQ-DRV-007 integration`
 - Writes share the connection but not the queue: a command write MUST NOT
@@ -245,6 +287,9 @@ area, so it is visible on dashboards and kept in history like plant data:
 |---|---|---|
 | `_iron.<edge id>.connections.<alias>.online` | bool | The connection is established and answering |
 | `_iron.<edge id>.connections.<alias>.overruns` | uint32 | Scan overruns since agent start |
+
+`<alias>` is the connection's alias, or for a literal host its segment as
+defined in [Connections](#connections).
 
 In v1 system tags are display and history only.
 

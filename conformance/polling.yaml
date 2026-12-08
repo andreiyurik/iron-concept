@@ -1,4 +1,5 @@
-# Polling: block plans, scan schedule, acquisition quality.
+# Polling: block plans, scan schedule, acquisition quality, exception
+# effects, isolation, and connection segments.
 #
 # plan: the points of one scan group and the connection's limits → the read
 # requests. A point is { table, address, type } with optional bit (a bool in
@@ -86,6 +87,22 @@ plan:
       - { table: holding, address: 10, type: float64 }
     errors:
       - { point: 1, kind: wider-than-block }
+
+  - name: max_block above the protocol's 125 registers is refused, not clamped
+    requirement: REQ-DRV-021
+    limits: { max_block: 126, max_gap: 0 }
+    points:
+      - { table: holding, address: 0, type: int16 }
+    errors:
+      - { kind: max-block }
+
+  - name: max_block of zero is refused
+    requirement: REQ-DRV-021
+    limits: { max_block: 0, max_gap: 0 }
+    points:
+      - { table: coil, address: 0, type: bool }
+    errors:
+      - { kind: max-block }
 
   - name: a value past the end of the address space is refused
     limits: { max_block: 125, max_gap: 0 }
@@ -202,3 +219,58 @@ quality:
     requirement: REQ-EDG-013
     outcomes: [value, unreachable, timeout, value]
     expect: [GOOD, BAD, BAD, GOOD]
+  - name: an undecodable answer is bad at once
+    requirement: REQ-EDG-013
+    outcomes: [value, undecodable, timeout, value]
+    expect: [GOOD, BAD, BAD, GOOD]
+
+# exceptions: a Modbus exception code answering a block read → the outcome
+# of the block's points and whether they are isolated (read individually
+# from the next scan). Codes per the Modbus Application Protocol V1.1b3 §7.
+exceptions:
+  - { requirement: REQ-DRV-022, code: 0x01, outcome: exception, isolate: false }
+  - { requirement: REQ-DRV-022, code: 0x02, outcome: exception, isolate: true }
+  - { requirement: REQ-DRV-022, code: 0x03, outcome: exception, isolate: true }
+  - { requirement: REQ-DRV-022, code: 0x04, outcome: exception, isolate: false }
+  - { requirement: REQ-DRV-022, code: 0x05, outcome: timeout, isolate: false }
+  - { requirement: REQ-DRV-022, code: 0x06, outcome: timeout, isolate: false }
+  - { requirement: REQ-DRV-022, code: 0x08, outcome: exception, isolate: false }
+  - { requirement: REQ-DRV-022, code: 0x0A, outcome: unreachable, isolate: false }
+  - { requirement: REQ-DRV-022, code: 0x0B, outcome: timeout, isolate: false }
+  - { requirement: REQ-DRV-022, code: 0x7F, outcome: exception, isolate: false }
+
+# isolation: one point's history → whether it is read alone after each step.
+# `isolate` is an isolating exception on a block it shared; `clean` and
+# `failed` are its own individual reads. `clean*n` repeats a step n times.
+isolation:
+  - name: ten clean individual reads rejoin the block
+    requirement: REQ-DRV-023
+    steps: [isolate, clean*9, clean]
+    alone: [true, true, false]
+  - name: a failed read restarts the count
+    requirement: REQ-DRV-023
+    steps: [isolate, clean*9, failed, clean*9, clean]
+    alone: [true, true, true, true, false]
+  - name: each later isolation doubles the count
+    requirement: REQ-DRV-023
+    steps: [isolate, clean*10, isolate, clean*19, clean, isolate, clean*39, clean]
+    alone: [true, false, true, true, false, true, true, false]
+  - name: the count stops doubling at 1000
+    requirement: REQ-DRV-023
+    steps: [isolate, clean*10, isolate, clean*20, isolate, clean*40, isolate, clean*80, isolate, clean*160, isolate, clean*320, isolate, clean*640, isolate, clean*999, clean]
+    alone: [true, false, true, false, true, false, true, false, true, false, true, false, true, false, true, true, false]
+  - name: clean block reads do not count for a point that is not alone
+    requirement: REQ-DRV-023
+    steps: [clean*3]
+    alone: [false]
+
+# host_segment: a literal host in a source URI → the one path segment that
+# names its connection in system tags.
+host_segment:
+  - { requirement: REQ-DRV-019, host: 192.168.10.20, segment: ip_192_168_10_20 }
+  - { requirement: REQ-DRV-019, host: PLC.local, segment: plc_local }
+  - { requirement: REQ-DRV-019, host: plc-01, segment: plc_01 }
+  - { requirement: REQ-DRV-019, host: 1plc.example, segment: h_1plc_example }
+  - { requirement: REQ-DRV-019, host: _gw, segment: h__gw }
+  - { requirement: REQ-DRV-019, host: "[fe80::1]", segment: ip_fe80__1 }
+  - { requirement: REQ-DRV-019, host: unit_7, segment: unit_7 }

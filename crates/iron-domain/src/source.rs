@@ -83,6 +83,23 @@ fn parse_address(table: Table, text: &str) -> Result<u16, SourceError> {
 }
 
 #[must_use]
+pub fn host_segment(host: &str) -> String {
+    let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    let body: String = bare
+        .chars()
+        .map(|c| c.to_ascii_lowercase())
+        .map(|c| if c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' { c } else { '_' })
+        .collect();
+    if bare.parse::<std::net::IpAddr>().is_ok() {
+        format!("ip_{body}")
+    } else if body.starts_with(|c: char| c.is_ascii_digit() || c == '_') || body.is_empty() {
+        format!("h_{body}")
+    } else {
+        body
+    }
+}
+
+#[must_use]
 pub fn from_datasheet(text: &str) -> Option<(Table, u16)> {
     if !text.is_ascii() {
         return None;

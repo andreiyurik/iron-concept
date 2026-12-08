@@ -1,10 +1,10 @@
 use iron_domain::decode::{decode, ByteOrder};
 use iron_domain::expr::{expand, parse, Param, Type};
-use iron_domain::poll::{next_due, plan, Limits, Outcome, PlanError, Point, QualityTracker};
+use iron_domain::poll::{exception_effect, next_due, plan, Isolation, Limits, Outcome, PlanError, Point, QualityTracker};
 use iron_domain::publish::{PublishFilter, Published};
 use iron_domain::scaling::{convert, Scaling};
 use iron_domain::sim::{parse_sim, seed as sim_seed, Generator};
-use iron_domain::source::{parse_modbus, SourceError, Table};
+use iron_domain::source::{host_segment, parse_modbus, SourceError, Table};
 use iron_domain::{Quality, Sample, TagType, Value};
 use serde_json::Value as J;
 use std::time::Duration;
@@ -388,7 +388,7 @@ fn plan_points(case: &J) -> Vec<Point> {
 }
 
 #[test]
-fn req_drv_002_003_004_polling_plan() {
+fn req_drv_002_003_004_020_021_polling_plan() {
     let doc = load("polling.yaml");
     let cases = doc["plan"].as_array().unwrap();
     assert!(cases.len() >= 15);
@@ -401,15 +401,15 @@ fn req_drv_002_003_004_polling_plan() {
         let got = plan(&plan_points(case), limits);
         if let Some(errors) = case["errors"].as_array() {
             let got = got.expect_err(&name);
-            let got: Vec<(usize, &str)> = got
+            let got: Vec<(Option<u64>, &str)> = got
                 .iter()
                 .map(|e| match e {
-                    PlanError::WiderThanBlock { point, .. } => (*point, "wider-than-block"),
-                    PlanError::PastAddressSpace { point } => (*point, "past-address-space"),
+                    PlanError::MaxBlock { .. } => (None, "max-block"),
+                    PlanError::WiderThanBlock { point, .. } => (Some(*point as u64), "wider-than-block"),
+                    PlanError::PastAddressSpace { point } => (Some(*point as u64), "past-address-space"),
                 })
                 .collect();
-            let want: Vec<(usize, &str)> =
-                errors.iter().map(|e| (usize::try_from(e["point"].as_u64().unwrap()).unwrap(), e["kind"].as_str().unwrap())).collect();
+            let want: Vec<(Option<u64>, &str)> = errors.iter().map(|e| (e["point"].as_u64(), e["kind"].as_str().unwrap())).collect();
             assert_eq!(got, want, "{name}");
             continue;
         }
@@ -459,6 +459,7 @@ fn req_edg_013_acquisition_quality() {
                     "exception" => Outcome::Exception(2),
                     "timeout" => Outcome::Timeout,
                     "unreachable" => Outcome::Unreachable,
+                    "undecodable" => Outcome::Undecodable,
                     other => panic!("{name}: unknown outcome {other}"),
                 };
                 tracker.observe(&outcome)
@@ -466,5 +467,61 @@ fn req_edg_013_acquisition_quality() {
             .collect();
         let want: Vec<Quality> = case["expect"].as_array().unwrap().iter().map(quality).collect();
         assert_eq!(got, want, "{name}");
+    }
+}
+
+#[test]
+fn req_drv_022_exception_effects() {
+    let doc = load("polling.yaml");
+    let cases = doc["exceptions"].as_array().unwrap();
+    assert!(cases.len() >= 10);
+    for case in cases {
+        let code = u8::try_from(case["code"].as_u64().unwrap()).unwrap();
+        let effect = exception_effect(code);
+        let want = match case["outcome"].as_str().unwrap() {
+            "exception" => Outcome::Exception(code),
+            "timeout" => Outcome::Timeout,
+            "unreachable" => Outcome::Unreachable,
+            other => panic!("unknown outcome {other}"),
+        };
+        assert_eq!(effect.outcome, want, "{case}");
+        assert_eq!(effect.isolate, case["isolate"].as_bool().unwrap(), "{case}");
+    }
+}
+
+#[test]
+fn req_drv_023_isolated_points_rejoin() {
+    let doc = load("polling.yaml");
+    let cases = doc["isolation"].as_array().unwrap();
+    assert!(cases.len() >= 5);
+    for case in cases {
+        let name = label(case);
+        let mut isolation = Isolation::default();
+        let mut got = Vec::new();
+        for step in case["steps"].as_array().unwrap() {
+            let step = step.as_str().unwrap();
+            let (kind, times) = step.split_once('*').map_or((step, 1), |(k, n)| (k, n.parse().unwrap()));
+            for _ in 0..times {
+                match kind {
+                    "isolate" => isolation.isolate(),
+                    "clean" => isolation.read_alone(true),
+                    "failed" => isolation.read_alone(false),
+                    other => panic!("{name}: unknown step {other}"),
+                }
+            }
+            got.push(isolation.alone());
+        }
+        let want: Vec<bool> = case["alone"].as_array().unwrap().iter().map(|b| b.as_bool().unwrap()).collect();
+        assert_eq!(got, want, "{name}");
+    }
+}
+
+#[test]
+fn req_drv_019_literal_host_segments() {
+    let doc = load("polling.yaml");
+    let cases = doc["host_segment"].as_array().unwrap();
+    assert!(cases.len() >= 7);
+    for case in cases {
+        assert_eq!(host_segment(case["host"].as_str().unwrap()), case["segment"].as_str().unwrap(), "{case}");
     }
 }

@@ -32,11 +32,16 @@ pub struct Client<S> {
     retries: u32,
     transaction: u16,
     buffer: Vec<u8>,
+    unit_mismatch: Option<u8>,
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
     pub fn new(stream: S, unit: u8, timeout: Duration, retries: u32) -> Client<S> {
-        Client { stream, unit, timeout, retries, transaction: 0, buffer: Vec::new() }
+        Client { stream, unit, timeout, retries, transaction: 0, buffer: Vec::new(), unit_mismatch: None }
+    }
+
+    pub fn take_unit_mismatch(&mut self) -> Option<u8> {
+        self.unit_mismatch.take()
     }
 
     pub async fn read(&mut self, table: Table, start: u16, count: u16) -> Result<Reply, ReadError> {
@@ -58,7 +63,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         loop {
             while let Some(frame) = take_frame(&mut self.buffer).map_err(ReadError::Invalid)? {
                 if frame.transaction == transaction {
-                    return parse_reply(&frame, self.unit, table, count).map_err(ReadError::Invalid);
+                    if frame.unit != self.unit {
+                        self.unit_mismatch = Some(frame.unit);
+                    }
+                    return parse_reply(&frame, table, count).map_err(ReadError::Invalid);
                 }
             }
             let n = self.stream.read(&mut chunk).await.map_err(ReadError::Io)?;
