@@ -138,9 +138,14 @@ fn req_trn_015_clock_offset_vectors() {
 fn req_cmd_008_final_state_vectors() {
     let doc = load();
     let cases = doc["final_states"].as_array().unwrap();
-    assert!(cases.len() >= 11);
+    assert!(cases.len() >= 12);
     for case in cases {
         let awaits_feedback = case["awaits_feedback"].as_bool().unwrap();
-        assert_eq!(state(&case["state"]).is_final(awaits_feedback), case["final"].as_bool().unwrap(), "{case}");
+        let s = state(&case["state"]);
+        let allowed = case["allowed"].as_bool().unwrap_or(true);
+        assert_eq!(s.allowed(awaits_feedback), allowed, "{case}");
+        if allowed {
+            assert_eq!(s.is_final(awaits_feedback), case["final"].as_bool().unwrap(), "{case}");
+        }
     }
 }

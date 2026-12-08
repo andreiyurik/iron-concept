@@ -146,6 +146,11 @@ impl DataMessage {
 
 impl CommandState {
     #[must_use]
+    pub fn allowed(self, awaits_feedback: bool) -> bool {
+        awaits_feedback || self != CommandState::Confirmed
+    }
+
+    #[must_use]
     pub fn is_final(self, awaits_feedback: bool) -> bool {
         match self {
             CommandState::Delivered => false,

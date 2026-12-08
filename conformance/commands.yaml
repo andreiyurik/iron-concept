@@ -57,11 +57,32 @@ lifecycle:
     command: { awaits_feedback: true }
     events: [issue, { write: 40 }, { read_back: 40 }, { feedback: reached }]
     expect: { state: CONFIRMED }
-  - name: a result arriving after the Command Service expired the command is ignored
+  - name: no DELIVERED by TTL plus the grace window — expired
     requirement: REQ-CMD-009
-    events: [issue, { wait: 15 }, { result: EXECUTED }]
-    expect: { state: EXPIRED, ignored: [EXECUTED] }
-  - name: the first final state wins
+    command: { ttl: 10, grace: 7 }
+    events: [issue, { wait: 17.1 }]
+    expect: { state: EXPIRED }
+  - name: no DELIVERED by TTL alone is not yet expired
     requirement: REQ-CMD-009
+    command: { ttl: 10, grace: 7 }
+    events: [issue, { wait: 16 }]
+    expect: { state: ISSUED }
+  - name: delivered but no final state by the deadline — the outcome is unknown, never expired
+    requirement: REQ-CMD-009
+    command: { ttl: 10, grace: 7, awaits_feedback: false }
+    events: [issue, { result: DELIVERED }, { wait: 17.1 }]
+    expect: { state: FAILED, reason: outcome_unknown }
+  - name: a late EXECUTED after the Command Service expired the command is a visible correction
+    requirement: REQ-CMD-010
+    command: { ttl: 10, grace: 7 }
+    events: [issue, { wait: 17.1 }, { result: DELIVERED }, { result: EXECUTED }]
+    expect: { state: EXPIRED, corrections: [DELIVERED, EXECUTED], system_alarm: true }
+  - name: a late result resolving an unknown outcome is a visible correction
+    requirement: REQ-CMD-010
+    command: { ttl: 10, grace: 7, awaits_feedback: false }
+    events: [issue, { result: DELIVERED }, { wait: 17.1 }, { result: EXECUTED }]
+    expect: { state: FAILED, reason: outcome_unknown, corrections: [EXECUTED], system_alarm: true }
+  - name: the first final state wins; a second one from the edge is journaled as ignored
+    requirement: REQ-CMD-010
     events: [issue, { result: DELIVERED }, { result: FAILED }, { result: EXPIRED }]
-    expect: { state: FAILED, ignored: [EXPIRED] }
+    expect: { state: FAILED, ignored: [EXPIRED], system_alarm: false }

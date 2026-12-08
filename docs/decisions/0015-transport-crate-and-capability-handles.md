@@ -70,11 +70,19 @@ application code must not be written against either one (`REQ-TRN-001`).
    "nothing is dropped silently", the first lets a slow Command Service
    stall command execution.
 7. **The command side can close on its own.** Dropping `EdgeCommands`
-   while data and heartbeats continue (an executor task that died) expires
-   what its inbox still held as `executor_offline` and refuses later
-   commands with the same reason; `Sessions` reports the session live but
-   not accepting commands. Dropping the whole `EdgeSession` reports
-   `edge_offline`.
+   while the session otherwise lives (an executor task that died) refuses
+   later commands as `executor_offline`, and the commands its inbox still
+   held expire with that reason once the binding sees the session still
+   live — at the next command, result read, heartbeat, or data send. If
+   the whole session ends first, in whatever order its handles drop, they
+   expire as `edge_offline`. `Sessions` reports a live session that does
+   not accept commands.
+8. **The longest command window is an input.** The bus takes
+   `longest_command_window_ms` (longest TTL plus grace plus longest
+   `feedback_timeout`, [command-path.md](../specs/command-path.md)) and
+   refuses a negative one or a result retention shorter than it. The
+   server derives it from `config/commands/` when it builds the bus; that
+   wiring is a later task.
 
 ## Alternatives
 

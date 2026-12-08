@@ -177,13 +177,17 @@ and its `id` exists so the edge can reject a repeat
   from the same edge ends the previous session. `REQ-TRN-012 integration`
 - Nothing handed over disappears silently. When a session ends holding
   commands its edge has not yet received, the binding MUST produce, for
-  each of them, exactly one command result `EXPIRED` with reason
-  `edge_offline` on the result path; when only the session's command side
-  closes, the reason is `executor_offline` and later commands to that
-  session fail at once with it. The binding produces the result when it
-  learns the session has ended: at once for a closed session, a closed
-  command side, or a new hello; for a lapsed heartbeat, on the first
-  command sent or result read that *starts* after the lapse. A read
+  each of them, exactly one command result `EXPIRED`. The reason is
+  decided when the binding settles the command, not by which handle went
+  first: `edge_offline` when the session ends (all of it, a lapsed
+  heartbeat, or a new hello); `executor_offline` when the session's
+  command side has closed and the session is otherwise still live at the
+  next command sent, result read, heartbeat, or data send. Later commands
+  to a session whose command side has closed fail at once with
+  `executor_offline`. The binding produces the result when it learns the
+  outcome: at once for a closed session or a new hello; for a lapsed
+  heartbeat or a closed command side, on the first command sent or result
+  read that *starts* after it. A read
   already waiting is not woken by the lapse — the binding keeps no timer
   — which is why the Command Service finalizes by its own TTL
   ([command-path.md](command-path.md)). An edge cannot report a result
@@ -194,8 +198,14 @@ and its `id` exists so the edge can reject a repeat
   `EXECUTED` is, follows the envelope's `awaits_feedback` —
   [command-path.md](command-path.md)), or until a retention time after
   `issued_at` passes. The retention (default 10 minutes) is never shorter
-  than the longest TTL plus the longest `feedback_timeout` of any declared
-  command; a binding refuses to start with a shorter one.
+  than the longest command window — the longest TTL plus the grace window
+  plus the longest `feedback_timeout` of any declared command
+  ([command-path.md](command-path.md)), which the server derives from
+  `config/commands/` when it builds the bus; a binding refuses to start
+  with a shorter retention or a negative window. A result refused after
+  retention stays in the edge's log; the Command Service's own
+  `outcome_unknown` stands for it. A `CONFIRMED` result for a command that
+  does not await feedback is refused.
   A binding MUST refuse any other result back to its sender, and MUST
   acknowledge and drop a result whose identity it has already accepted.
   The number of outstanding commands per edge is bounded (default 1024);

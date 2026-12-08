@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-157 requirements. Test levels are defined in
+158 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -54,7 +54,8 @@ is not automatically testable.
 | `REQ-CMD-006` | integration | [command-path](specs/command-path.md) | **Config must match.** The edge MUST reject a command whose `config_hash` differs from its own: the two sides disagree about what the command means. |
 | `REQ-CMD-007` | integration | [command-path](specs/command-path.md) | The edge writes, then reads the target back where the protocol allows and reports the observed value. A read-back that differs from the written val… |
 | `REQ-CMD-008` | integration | [command-path](specs/command-path.md) | Every command handed to an edge MUST end in exactly one final state. `REJECTED`, `FAILED`, and `EXPIRED` are always final. `CONFIRMED` is final and… |
-| `REQ-CMD-009` | integration | [command-path](specs/command-path.md) | The Command Service MUST finalize a command on its own when no final state arrives: a command not `DELIVERED` within its TTL becomes `EXPIRED`, and… |
+| `REQ-CMD-009` | integration | [command-path](specs/command-path.md) | The Command Service finalizes a command on its own when no final state arrives, without ever reporting that a write did not happen when it may have… |
+| `REQ-CMD-010` | integration | [command-path](specs/command-path.md) | A result from the edge that arrives after the Command Service finalized a command on its own MUST be appended to the audit record as a **correction… |
 | `REQ-DEP-001` | integration | [deployment](specs/deployment.md) | The configuration format is byte-identical between modes. `iron validate` output for a project MUST NOT depend on the mode. |
 | `REQ-DEP-002` | integration | [deployment](specs/deployment.md) | Database migrations run before the new container starts and MUST be backwards-compatible with the running version; `iron deploy` refuses migrations… |
 | `REQ-DRV-001` | integration | [protocol-drivers](specs/protocol-drivers.md) | `iron validate` MUST reject an alias that is used but not defined when a `connections.yaml` exists and the name is not a syntactically valid hostna… |
