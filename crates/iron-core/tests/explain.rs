@@ -132,7 +132,7 @@ fn req_agt_009_effective_config_written_back_validates_with_the_same_fields() {
     let tricky = [
         "boiler:",
         "  temperature:",
-        "    source: \"modbus://plc-01/holding/0x0000\"",
+        "    source: \"modbus://plc_01/holding/0x0000\"",
         "    type: float32",
         "    unit: \"°C\"",
         "    description: \"Line: one # two\"",
@@ -141,13 +141,13 @@ fn req_agt_009_effective_config_written_back_validates_with_the_same_fields() {
         "    alarms:",
         "      high: { limit: 180, priority: 1, message: \"Hot, very hot\" }",
         "      low: { limit: 5, priority: 3, message: \"yes\", adjustable: false }",
-        "  pump: { source: \"modbus://plc-01/coil/0x0001\", type: bool, description: \"007\", alarms: {} }",
+        "  pump: { source: \"modbus://plc_01/coil/0x0001\", type: bool, description: \"007\", alarms: {} }",
         "",
     ]
     .join("\n");
-    let more = "boiler:\n  pressure: { source: \"modbus://plc-01/holding/0x0002\", type: float32, unit: \"null\", range: [0, 10] }\n";
+    let more = "boiler:\n  pressure: { source: \"modbus://plc_01/holding/0x0002\", type: float32, unit: \"null\", range: [0, 10] }\n";
     let commands =
-        "boiler:\n  pump: { target: \"modbus://plc-01/coil/0x0001\", type: bool, description: \"1e3\", feedback_tag: boiler.pump }\n";
+        "boiler:\n  pump: { target: \"modbus://plc_01/coil/0x0001\", type: bool, description: \"1e3\", feedback_tag: boiler.pump }\n";
     let project: Files = [
         ("config/tags/a.yaml".to_string(), tricky.to_string()),
         ("config/tags/b.yaml".to_string(), more.to_string()),

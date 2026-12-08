@@ -33,7 +33,7 @@ fn validate_vectors() {
             .iter()
             .map(|e| {
                 assert_eq!(e.get("severity").unwrap().as_str(), Some("error"), "{name}");
-                let field = |k: &str| e.get(k).unwrap().as_str().unwrap().to_string();
+                let field = |k: &str| e.get(k).and_then(|v| v.as_str()).unwrap_or("-").to_string();
                 (field("path"), field("requirement"))
             })
             .collect();
@@ -104,9 +104,9 @@ fn malformed_values_are_reported_not_defaulted() {
         ("config/commands/c.yaml".to_string(), "q: 5\n_s:\n  x: { target: \"modbus://h/coil/2\", type: bool }\n".to_string()),
         (
             "config/connections.yaml".to_string(),
-            "plc-01:\n  host: 10.0.0.1\n  prot: 502\n  port: abc\n  max_block: 9999\nplc-03: 5\n".to_string(),
+            "plc_01:\n  host: 10.0.0.1\n  prot: 502\n  port: abc\n  max_block: 9999\nplc_03: 5\n".to_string(),
         ),
     ]);
     let paths: Vec<String> = validate(&files).diagnostics.iter().map(|d| d.location.path.clone()).collect();
-    assert_eq!(paths, ["q", "_s", "plc-01.prot", "plc-01.port", "plc-01.max_block", "plc-03"]);
+    assert_eq!(paths, ["q", "_s", "plc_01.prot", "plc_01.port", "plc_01.max_block", "plc_03"]);
 }

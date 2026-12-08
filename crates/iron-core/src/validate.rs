@@ -11,6 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub type Files = BTreeMap<String, String>;
 
+fn is_segment(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
 const SCHEMES: [&str; 10] = ["modbus", "modbus+rtu", "opcua", "s7", "mqtt", "i2c", "gpio", "1wire", "spi", "sim"];
 const TAG_FIELDS: [&str; 11] =
     ["source", "derived", "type", "unit", "description", "scan_rate", "deadband", "range", "scaling", "signal", "alarms"];
@@ -67,7 +71,7 @@ struct Validator<'a> {
     pending: Vec<Pending>,
     feedback: Vec<(String, String, Span, String)>,
     commands: BTreeSet<String>,
-    max_blocks: BTreeMap<String, Option<f64>>,
+    max_blocks: BTreeMap<String, Option<Option<f64>>>,
     modbus: Vec<ModbusUse>,
 }
 
@@ -319,7 +323,7 @@ impl Validator<'_> {
         let (rule, what) = if writable { (diag::COMMAND, "target") } else { (diag::UNKNOWN_SCHEME, "source") };
         let scheme = node.as_str().and_then(|uri| uri.split_once("://")).map(|(s, _)| s);
         if !scheme.is_some_and(|s| SCHEMES.contains(&s)) {
-            let hint = format!("Write a URI such as modbus://plc-01/holding/0x1000. Known schemes: {}.", SCHEMES.join(", "));
+            let hint = format!("Write a URI such as modbus://plc_01/holding/0x1000. Known schemes: {}.", SCHEMES.join(", "));
             self.report(rule, file, path, node.span, &format!("unknown {what} scheme"), &hint);
             return;
         }
@@ -557,6 +561,11 @@ impl Validator<'_> {
             ("concurrency", (1.0, 64.0)),
         ];
         for c in root.entries().unwrap_or_default() {
+            if !is_segment(&c.key) {
+                let message = format!("connection alias `{}` is not a path segment", c.key);
+                let hint = format!("Use lowercase letters, digits, and `_`, starting with a letter, such as `{}`.", host_segment(&c.key));
+                self.report(diag::ALIAS_NAME, file, &c.key, c.key_span, &message, &hint);
+            }
             let fields = self.section(file, &c.key, c, "a connection");
             self.fields(file, &c.key, fields, &CONNECTION_FIELDS, None);
             if let Some(o) = c.value.get("order").filter(|o| o.as_str().and_then(ByteOrder::parse).is_none()) {
@@ -575,7 +584,8 @@ impl Validator<'_> {
                     "Write a timeout such as 1s.",
                 );
             }
-            self.max_blocks.insert(c.key.clone(), c.value.get("max_block").and_then(Node::as_f64));
+            let max_block = c.value.get("max_block").map(|m| m.as_f64().filter(|n| (1.0..=125.0).contains(n)));
+            self.max_blocks.insert(c.key.clone(), max_block);
             for (key, range) in WHOLE {
                 self.numbers(diag::CONNECTION, file, &c.key, &c.value, &[key], range, true);
             }
@@ -675,7 +685,7 @@ impl Validator<'_> {
         let mut segments: BTreeMap<String, String> = BTreeMap::new();
         for u in &self.modbus {
             if let Some(max_block) = self.max_blocks.get(&u.host) {
-                let limit = max_block.unwrap_or(125.0);
+                let Some(limit) = max_block.unwrap_or(Some(125.0)) else { continue };
                 if let Some(width) = u.width.filter(|w| *w as f64 > limit) {
                     let message =
                         format!("this value needs {width} registers in one request, but connection `{}` has max_block {limit}", u.host);

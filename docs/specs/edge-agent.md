@@ -149,7 +149,9 @@ command it MUST: `REQ-EDG-011 unit`
 3. Send `DELIVERED` on acceptance, before the write
 4. Execute the protocol write, ahead of pending reads on that connection; a
    write to a connection that is down fails at once (`FAILED`) and never
-   waits for a reconnect
+   waits for a reconnect; a write that times out or is cut off mid-request
+   is `FAILED` with reason `outcome_unknown`, because it may have executed
+   ([command-path.md](command-path.md#execution))
 5. Read back the target where the protocol allows, and send a result with
    the observed value
 6. When the command declares a `feedback_tag`, watch that tag and report

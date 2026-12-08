@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-169 requirements. Test levels are defined in
+171 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -56,6 +56,7 @@ is not automatically testable.
 | `REQ-CMD-008` | integration | [command-path](specs/command-path.md) | Every command handed to an edge MUST end in exactly one final state. `REJECTED`, `FAILED`, and `EXPIRED` are always final. `CONFIRMED` is final and… |
 | `REQ-CMD-009` | integration | [command-path](specs/command-path.md) | The Command Service never reports that a write did not happen when it may have. Results travel at-least-once and an edge buffers them across a disc… |
 | `REQ-CMD-010` | integration | [command-path](specs/command-path.md) | A result from the edge that arrives after the Command Service finalized a command as `outcome_unknown` MUST be appended to the audit record as a **… |
+| `REQ-CMD-011` | integration | [command-path](specs/command-path.md) | A write that times out, or whose connection closes before the device answers, may have executed — and, being re-sent on timeout, may have executed… |
 | `REQ-DEP-001` | integration | [deployment](specs/deployment.md) | The configuration format is byte-identical between modes. `iron validate` output for a project MUST NOT depend on the mode. |
 | `REQ-DEP-002` | integration | [deployment](specs/deployment.md) | Database migrations run before the new container starts and MUST be backwards-compatible with the running version; `iron deploy` refuses migrations… |
 | `REQ-DRV-001` | integration | [protocol-drivers](specs/protocol-drivers.md) | `iron validate` MUST reject an alias that is used but not defined when a `connections.yaml` exists and the name is not a syntactically valid hostna… |
@@ -84,7 +85,8 @@ is not automatically testable.
 | `REQ-DRV-024` | integration | [protocol-drivers](specs/protocol-drivers.md) | Due times MUST be fixed multiples of the scan rate from the group's first scan of a connection. A scan that finishes after the next due time skips… |
 | `REQ-DRV-025` | integration | [protocol-drivers](specs/protocol-drivers.md) | Every request has a timeout, and `timeout` MUST be greater than zero. A connection that fails MUST be closed and reopened with exponential backoff… |
 | `REQ-DRV-026` | integration | [protocol-drivers](specs/protocol-drivers.md) | Every request, read or write, MUST be sent at most `1 + retries` times, each attempt bounded by `timeout`: a request not answered within `timeout`… |
-| `REQ-DRV-027` | integration | [protocol-drivers](specs/protocol-drivers.md) | A connection MUST have at most one request in flight; a request waits for the one before it to be answered or to time out. The `concurrency` parame… |
+| `REQ-DRV-027` | integration | [protocol-drivers](specs/protocol-drivers.md) | A connection MUST have at most one request in flight; a request waits for the one before it to be answered or to time out. A read's retries run ins… |
+| `REQ-DRV-028` | unit | [protocol-drivers](specs/protocol-drivers.md) | An alias MUST be one path segment — a lowercase ASCII letter followed by lowercase letters, digits, or `_` (`plc_01`) — because it names the connec… |
 | `REQ-EDG-001` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when `/current − last_published/ >= deadband`. |
 | `REQ-EDG-002` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish on any quality change, regardless of deadband. |
 | `REQ-EDG-003` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when the value crosses any alarm limit defined for the tag, regardless of deadband. A value creeping from 179.8 to 180.2 in… |

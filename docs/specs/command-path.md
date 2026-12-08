@@ -32,7 +32,7 @@ API. The real-time WebSocket cannot carry a command
 # config/commands/reactor_01.yaml — physically separate from tags/
 reactor_01:
   pump_start:
-    target: modbus://plc-01/coil/0x0020
+    target: modbus://plc_01/coil/0x0020
     type: bool
     requires_role: operator
     requires_confirm: true     # UI confirmation dialog
@@ -40,7 +40,7 @@ reactor_01:
     feedback_tag: pump_01.running   # expected state confirmation
     feedback_timeout: 5s
   setpoint_temperature:
-    target: modbus://plc-01/holding/0x2000
+    target: modbus://plc_01/holding/0x2000
     type: float32
     requires_role: operator
     limits: [20, 150]          # server rejects values outside; PLC enforces its own limits too
@@ -116,15 +116,15 @@ apply these rules: `REQ-CMD-009 integration`
   journal and the UI show it as unknown, never as "did not happen", and
   the operator checks the process before issuing it again.
 - The **grace window** only decides when the operator sees "unknown". It
-  is three heartbeat intervals plus `(2 + retries) × timeout` of the
+  is three heartbeat intervals plus `(3 + 3 × retries) × timeout` of the
   target's connection. The basis: a session with no heartbeat for three
   intervals is dead ([transport.md](transport.md)), so three intervals
   bound the round trip that set the edge's clock-offset estimate (whose
   error is at most half of it) and the time a result spends in transit on
-  a live session; a write is sent up to `1 + retries` times, each bounded
-  by `timeout`, and may first wait for the one request already in flight
-  on the connection ([protocol-drivers.md](protocol-drivers.md),
-  Supervision). Reconnect backoff is not covered, because a write to a
+  a live session; the write may first wait for the request slot, at most
+  `(1 + retries) × timeout`; the write itself and its read-back are each
+  sent up to `1 + retries` times, each attempt bounded by `timeout`
+  ([protocol-drivers.md](protocol-drivers.md), Supervision). Reconnect backoff is not covered, because a write to a
   connection that is down fails at once ([edge-agent.md](edge-agent.md),
   Command execution).
 - It keeps the first final state per command id; that is the state
@@ -173,6 +173,13 @@ reports the observed value. A read-back that differs from the written value
 MUST be reported as `FAILED`, not `EXECUTED`. When a `feedback_tag` is declared, `CONFIRMED`
 additionally requires that tag to reach the expected state within
 `feedback_timeout`. `REQ-CMD-007 integration`
+
+A write that times out, or whose connection closes before the device
+answers, may have executed — and, being re-sent on timeout, may have
+executed twice ([protocol-drivers.md](protocol-drivers.md), Supervision).
+The edge MUST report it as `FAILED` with reason `outcome_unknown`, never
+as a write that did not happen; the journal and the UI then show it as
+unknown, as for a missing result. `REQ-CMD-011 integration`
 
 ## Audit policy — availability over centralized logging
 

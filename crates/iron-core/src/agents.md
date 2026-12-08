@@ -35,7 +35,7 @@ The top-level key is the area; each key under it is a tag, addressed as
 ```yaml
 zone_1:
   air_temperature:
-    source: modbus://gh-node-1/holding/0x0000
+    source: modbus://gh_node_1/holding/0x0000
     type: float32
     unit: "°C"
     scan_rate: 5s

@@ -2,7 +2,7 @@
 # See docs/specs/command-path.md for field semantics.
 site:
   vent_setpoint:
-    target: modbus://gh-node-1/holding/0x0010
+    target: modbus://gh_node_1/holding/0x0010
     type: float32
     unit: "%"
     requires_role: operator

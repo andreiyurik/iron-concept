@@ -1,7 +1,7 @@
 # Zone 1 — tomatoes. Sensors on ESP32 node 1 (Modbus TCP).
 zone_1:
   air_temperature:
-    source: modbus://gh-node-1/holding/0x0000
+    source: modbus://gh_node_1/holding/0x0000
     type: float32
     unit: "°C"
     scan_rate: 5s
@@ -22,7 +22,7 @@ zone_1:
         message: "Zone 1 air temperature high — check vent"
 
   humidity:
-    source: modbus://gh-node-1/holding/0x0002
+    source: modbus://gh_node_1/holding/0x0002
     type: float32
     unit: "%RH"
     scan_rate: 10s
@@ -51,7 +51,7 @@ zone_1:
         message: "Zone 1 VPD high — plants closing stomata, check humidity"
 
   soil_moisture_bed_a:
-    source: modbus://gh-node-1/holding/0x0004
+    source: modbus://gh_node_1/holding/0x0004
     type: float32
     unit: "%"
     scan_rate: 60s
@@ -64,7 +64,7 @@ zone_1:
         message: "Bed A soil dry — irrigation may have failed"
 
   soil_moisture_bed_b:
-    source: modbus://gh-node-1/holding/0x0006
+    source: modbus://gh_node_1/holding/0x0006
     type: float32
     unit: "%"
     scan_rate: 60s
@@ -77,7 +77,7 @@ zone_1:
         message: "Bed B soil dry — irrigation may have failed"
 
   co2:
-    source: modbus://gh-node-1/holding/0x0008
+    source: modbus://gh_node_1/holding/0x0008
     type: uint16
     unit: "ppm"
     scan_rate: 30s
