@@ -137,10 +137,13 @@ command it MUST: `REQ-EDG-011 unit`
    from its own
 2. Validate the command against its own `config/commands/` (unknown command
    → reject)
-3. Execute the protocol write, ahead of pending reads on that connection
-4. Read back the target where the protocol allows, and send a result with
+3. Send `DELIVERED` on acceptance, before the write
+4. Execute the protocol write, ahead of pending reads on that connection; a
+   write to a connection that is down fails at once (`FAILED`) and never
+   waits for a reconnect
+5. Read back the target where the protocol allows, and send a result with
    the observed value
-5. When the command declares a `feedback_tag`, watch that tag and report
+6. When the command declares a `feedback_tag`, watch that tag and report
    `CONFIRMED` or `FAILED` (feedback timeout) — the final state rules are
    in [command-path.md](command-path.md) (`REQ-CMD-007`, `REQ-CMD-008`)
 

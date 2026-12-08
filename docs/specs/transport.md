@@ -182,14 +182,14 @@ and its `id` exists so the edge can reject a repeat
   first: `edge_offline` when the session ends (all of it, a lapsed
   heartbeat, or a new hello); `executor_offline` when the session's
   command side has closed and the session is otherwise still live at the
-  next command sent, result read, heartbeat, or data send. Later commands
+  next command sent, result read, status query, heartbeat, or data send. Later commands
   to a session whose command side has closed fail at once with
   `executor_offline`. The binding produces the result when it learns the
   outcome: at once for a closed session or a new hello; for a lapsed
   heartbeat or a closed command side, on the first command sent or result
   read that *starts* after it. A read
   already waiting is not woken by the lapse — the binding keeps no timer
-  — which is why the Command Service finalizes by its own TTL
+  — which is why the Command Service finalizes on its own deadline
   ([command-path.md](command-path.md)). An edge cannot report a result
   for a command it has not received. `REQ-TRN-016 integration`
 - A command result is accepted only from the edge the command was handed
@@ -203,8 +203,9 @@ and its `id` exists so the edge can reject a repeat
   ([command-path.md](command-path.md)), which the server derives from
   `config/commands/` when it builds the bus; a binding refuses to start
   with a shorter retention or a negative window. A result refused after
-  retention stays in the edge's log; the Command Service's own
-  `outcome_unknown` stands for it. A `CONFIRMED` result for a command that
+  retention stays in the edge's log; the Command Service has by then
+  recorded `outcome_unknown` for that command, never `EXPIRED`, so the
+  operator was not told the write did not happen. A `CONFIRMED` result for a command that
   does not await feedback is refused.
   A binding MUST refuse any other result back to its sender, and MUST
   acknowledge and drop a result whose identity it has already accepted.

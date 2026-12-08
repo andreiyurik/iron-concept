@@ -96,39 +96,48 @@ that was not asked for. For a command with a `feedback_tag`, `EXECUTED` is
 an intermediate state, followed by `CONFIRMED` or `FAILED`. The envelope's
 `awaits_feedback` tells every party which case applies. `REQ-CMD-008 integration`
 
-The Command Service finalizes a command on its own when no final state
-arrives, without ever reporting that a write did not happen when it may
-have. Its deadlines use a **grace window**: three heartbeat intervals plus
-the request `timeout` of the target's connection
-([protocol-drivers.md](protocol-drivers.md)) — 7s with the defaults. The
-basis: a session with no heartbeat for three intervals is dead
-([transport.md](transport.md)), so three intervals bound both the round
-trip that set the edge's clock-offset estimate (whose error is at most
-half of it) and the time a result spends in transit on a live session;
-the request timeout bounds how long the write itself can take. The
-Command Service MUST apply these rules: `REQ-CMD-009 integration`
+The Command Service never reports that a write did not happen when it
+may have. Results travel at-least-once and an edge buffers them across a
+disconnect, so a missing result proves nothing; only an authoritative
+source can say a command was not executed. The Command Service MUST
+apply these rules: `REQ-CMD-009 integration`
 
-- `EXPIRED` is recorded on the Command Service's own deadline only when no
-  `DELIVERED` has arrived by `issued_at + ttl + grace`. The transport's
-  own `EXPIRED` for a command the edge never received
-  ([transport.md](transport.md)) is recorded as it comes.
-- Once `DELIVERED` has arrived, its own deadline never produces `EXPIRED`.
-  A command with no final state by `issued_at + ttl + grace`, plus
-  `feedback_timeout` when it awaits feedback, becomes `FAILED` with reason
-  `outcome_unknown`: **the write may or may not have happened**. The
+- `EXPIRED` is recorded only from an authoritative source: the transport
+  refusing the command synchronously at issue (no live session, busy, TTL
+  already passed — [transport.md](transport.md)); the transport's `EXPIRED`
+  for a command handed over but never received by the edge; or the edge's
+  own `EXPIRED` (too late, or no clock estimate). The Command Service's
+  own deadline never produces `EXPIRED`.
+- Once the transport has handed a command over and no authoritative
+  `EXPIRED` has come, a command with no final state by its deadline —
+  `issued_at + ttl + grace`, plus `feedback_timeout` when it awaits
+  feedback — becomes `FAILED` with reason `outcome_unknown`, whether or
+  not `DELIVERED` arrived: **the write may or may not have happened**. The
   journal and the UI show it as unknown, never as "did not happen", and
   the operator checks the process before issuing it again.
+- The **grace window** only decides when the operator sees "unknown". It
+  is three heartbeat intervals plus `(2 + retries) × timeout` of the
+  target's connection. The basis: a session with no heartbeat for three
+  intervals is dead ([transport.md](transport.md)), so three intervals
+  bound the round trip that set the edge's clock-offset estimate (whose
+  error is at most half of it) and the time a result spends in transit on
+  a live session; a write is sent up to `1 + retries` times, each bounded
+  by `timeout`, and may first wait for the one request already in flight
+  on the connection ([protocol-drivers.md](protocol-drivers.md),
+  Supervision). Reconnect backoff is not covered, because a write to a
+  connection that is down fails at once ([edge-agent.md](edge-agent.md),
+  Command execution).
 - It keeps the first final state per command id; that is the state
   machine's outcome.
 
 A result from the edge that arrives after the Command Service finalized a
-command on its own MUST be appended to the audit record as a
-**correction** of that outcome, shown beside it in the UI, and MUST raise
-a system alarm naming the command — the operator may have been told
-`EXPIRED` for a write that happened, or `outcome_unknown` for one whose
-outcome is now known. The alarm is a notification; like every alarm it
-never acts ([read-write-separation.md](read-write-separation.md)). A
-second final state reported by the edge itself after its first is
+command as `outcome_unknown` MUST be appended to the audit record as a
+**correction** that resolves the unknown outcome, shown beside it in the
+UI, and MUST raise a system alarm naming the command. The same holds for
+any edge result that contradicts an authoritative `EXPIRED` — which would
+mean a binding or edge defect. The alarm is a notification; like every
+alarm it never acts ([read-write-separation.md](read-write-separation.md)).
+A second final state reported by the edge itself after its first is
 journaled as ignored. Nothing is silently dropped. `REQ-CMD-010 integration`
 
 ### Delivery: at most once, never late
