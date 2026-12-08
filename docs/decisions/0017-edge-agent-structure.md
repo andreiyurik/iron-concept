@@ -39,10 +39,11 @@ capability ([specs/read-write-separation.md](../specs/read-write-separation.md))
    agent passes `EdgeCommands` to an optional channel for the future
    executor and drops its own reference; with no executor the transport
    reports the command side closed (`executor_offline`).
-5. **The store-and-forward buffer is in memory for now.**
-   `REQ-EDG-021` (the buffer survives a restart) is not met by this
-   implementation. The buffer's interface (push, next waiting, sent, ack,
-   session ended) is what a persistent store has to implement.
+5. **The store-and-forward buffer's policy is in memory.** The buffer's
+   interface (push, next waiting, sent, ack, session ended) is where the
+   policy lives; persistence across restarts (`REQ-EDG-021`) is a SQLite
+   mirror under it, decided in
+   [ADR 0020](0020-persistent-edge-buffer.md).
 6. **A test-only crate, `iron-testkit`** (`publish = false`), holds the
    in-process Modbus TCP device that both `iron-drivers` and `iron-edge`
    test against. It is never a runtime dependency.
@@ -54,16 +55,14 @@ capability ([specs/read-write-separation.md](../specs/read-write-separation.md))
 - **A `Clock` in `iron-drivers`.** It would need the trait to move out of
   `iron-transport` or a driver→transport dependency, for a value the
   monotonic instant already provides.
-- **SQLite now.** A C dependency and a schema before the server side that
-  consumes the replay exists; deferred to the change that adds it, with the
-  requirement already numbered so the gap is visible.
+- **SQLite in the first change.** A C dependency and a schema before the
+  server side that consumes the replay existed; it came in a later change
+  ([ADR 0020](0020-persistent-edge-buffer.md)).
 - **Including the driver tests' helper by path** from another crate's
   tests: zero new crates, but a fragile cross-crate `#[path]`.
 
 ## Trade-offs
 
-- Until `REQ-EDG-021` is met, an edge restart loses whatever was not yet
-  acknowledged — exactly the case the buffer exists for.
 - Acquisition timestamps come from the wall clock, which can step. A step
   back would make every later result older than the tag's last published
   sample; withholding such results would hide quality changes, BAD
@@ -84,6 +83,4 @@ capability ([specs/read-write-separation.md](../specs/read-write-separation.md))
 
 ## Revisit when
 
-- The persistent buffer is built (`REQ-EDG-021`): record whether SQLite or
-  an append-only file, and why.
 - A subscribed driver (OPC-UA) needs device timestamps next to agent ones.

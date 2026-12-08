@@ -26,6 +26,7 @@ support are in [../specs/](../specs/).
 | [0017](0017-edge-agent-structure.md) | The edge agent: a pure pipeline and buffer in an asynchronous shell | Proposed |
 | [0018](0018-sqlite-historian.md) | The SQLite historian: rusqlite with bundled SQLite, WAL, IRON-computed rollups | Proposed |
 | [0019](0019-alarm-journal-store.md) | The server's READ core as a library, and the alarm journal in its own store | Proposed |
+| [0020](0020-persistent-edge-buffer.md) | The persistent edge buffer: a SQLite mirror under the memory buffer, committed once per sync interval | Proposed |
 
 ## Proposing a decision
 

@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-228 requirements. Test levels are defined in
+233 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -122,7 +122,7 @@ is not automatically testable.
 | `REQ-EDG-018` | unit | [edge-agent](specs/edge-agent.md) | Per tag, published timestamps MUST strictly increase, and a change of value or quality is never held back. A result whose timestamp is not later th… |
 | `REQ-EDG-019` | unit | [edge-agent](specs/edge-agent.md) | A value equal to the last published one MUST NOT publish on deadband grounds: with `deadband: 0` any change publishes and a repeat does not. A `boo… |
 | `REQ-EDG-020` | integration | [edge-agent](specs/edge-agent.md) | The agent MUST hand a message produced now to the current session on the live lane. A message it could not hand over then — no session, or the live… |
-| `REQ-EDG-021` | integration | [edge-agent](specs/edge-agent.md) | The buffer MUST survive a restart of the agent: what was not acknowledged when it stopped is replayed by the next run. The default deployment keeps… |
+| `REQ-EDG-021` | integration | [edge-agent](specs/edge-agent.md) | The buffer MUST survive a restart of the agent — a deploy, a crash, a power cut: what was not acknowledged when it stopped is replayed by the next… |
 | `REQ-EDG-022` | unit | [edge-agent](specs/edge-agent.md) | When a message is added to a full buffer, the agent MUST discard one waiting message, the new one included as a candidate: the oldest waiting sampl… |
 | `REQ-EDG-023` | unit | [edge-agent](specs/edge-agent.md) | Every discarded sample or alarm event of an owned area MUST be covered by a gap marker (transport.md): the agent keeps one pending marker that grow… |
 | `REQ-EDG-024` | integration | [edge-agent](specs/edge-agent.md) | The agent MUST sample its system tags, and those of its connections, once per second, stamped with that time and with quality `GOOD`. They pass the… |
@@ -130,6 +130,11 @@ is not automatically testable.
 | `REQ-EDG-026` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST refuse to start when a tag of an area it owns has a source no driver of the agent acquires, naming the tag and the source, rather th… |
 | `REQ-EDG-027` | integration | [edge-agent](specs/edge-agent.md) | The acquisition loop MUST NOT hold a session's command handle (ADR 0015): it hands the handle of each session to the command executor, or drops it… |
 | `REQ-EDG-028` | integration | [edge-agent](specs/edge-agent.md) | A message the transport refuses as outside the edge's areas (`REQ-TRN-011`) is a configuration fault, not a loss. The agent MUST drop it at once, n… |
+| `REQ-EDG-029` | integration | [edge-agent](specs/edge-agent.md) | The store MUST hold every message the buffer holds, waiting or in flight, with every field it was produced with, so it keeps its identity (transpor… |
+| `REQ-EDG-030` | integration | [edge-agent](specs/edge-agent.md) | The agent MUST write changes to the store in batches: at most one commit in progress, started once per **sync interval** (a setting of the agent, d… |
+| `REQ-EDG-031` | integration | [edge-agent](specs/edge-agent.md) | On start, the agent MUST load the store before it acquires anything: every stored message is waiting again — one that was in flight included — in t… |
+| `REQ-EDG-032` | integration | [edge-agent](specs/edge-agent.md) | On start, when the store has a covered time, the agent MUST cover its own downtime with a gap marker: from one millisecond after the covered time t… |
+| `REQ-EDG-033` | integration | [edge-agent](specs/edge-agent.md) | A store the agent cannot read — not a SQLite database, failing SQLite's `quick_check`, holding a message it cannot decode, or written by a newer sc… |
 | `REQ-ENG-001` | unit | [tag-engine](specs/tag-engine.md) | The current state of a tag MUST be the received sample with the latest `ts`. A sample whose `ts` is not later than the current one — a duplicate, a… |
 | `REQ-ENG-002` | unit | [tag-engine](specs/tag-engine.md) | `clock_suspect` MUST be held and passed on as part of the current state, never dropped: a consumer that shows a value shows whether its timestamp i… |
 | `REQ-ENG-003` | unit | [tag-engine](specs/tag-engine.md) | A sample for a tag the server's configuration does not define, other than a system tag (`_iron.<edge id>.…`), MUST be counted and not held (transpo… |

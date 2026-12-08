@@ -1,0 +1,390 @@
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
+use iron_domain::{Quality, Value};
+use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Row, TransactionBehavior};
+
+use crate::buffer::{Changes, Image};
+
+pub const SCHEMA_VERSION: i64 = 1;
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+const AREA_SEPARATOR: char = '\n';
+
+const SCHEMA: &str = "
+CREATE TABLE messages (
+  id INTEGER PRIMARY KEY, kind INTEGER NOT NULL, tag TEXT, alarm TEXT, transition INTEGER,
+  value_kind INTEGER, value_bits INTEGER, quality INTEGER, ts INTEGER, clock_suspect INTEGER,
+  edge TEXT, areas TEXT, from_ts INTEGER, to_ts INTEGER, alarm_events_lost INTEGER
+);
+CREATE TABLE state (
+  id INTEGER PRIMARY KEY CHECK (id = 1), covered_until INTEGER, clean INTEGER NOT NULL,
+  gap_edge TEXT, gap_areas TEXT, gap_from INTEGER, gap_to INTEGER, gap_alarm_events_lost INTEGER
+);
+INSERT INTO state (id, covered_until, clean) VALUES (1, NULL, 0);
+";
+
+const SAMPLE: i64 = 0;
+const ALARM: i64 = 1;
+const GAP: i64 = 2;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreError {
+    Unavailable(String),
+    Unreadable(String),
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StoreError::Unavailable(e) => write!(f, "the buffer store is unavailable: {e}"),
+            StoreError::Unreadable(e) => write!(f, "the buffer store is unreadable: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for StoreError {}
+
+impl From<rusqlite::Error> for StoreError {
+    fn from(e: rusqlite::Error) -> StoreError {
+        match e.sqlite_error_code() {
+            Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => StoreError::Unreadable(e.to_string()),
+            _ => StoreError::Unavailable(e.to_string()),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Recovered {
+    pub image: Image,
+    pub covered_until: Option<i64>,
+    pub clean: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Batch {
+    pub changes: Changes,
+    pub pending_gap: Option<GapMarker>,
+    pub covered_until: i64,
+    pub clean: bool,
+}
+
+pub struct Store {
+    conn: Connection,
+}
+
+pub struct Opened {
+    pub store: Store,
+    pub recovered: Recovered,
+    pub quarantined: Option<PathBuf>,
+}
+
+fn sidecar(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(suffix);
+    PathBuf::from(name)
+}
+
+#[must_use]
+pub fn quarantine_path(path: &Path, now_ms: i64) -> PathBuf {
+    sidecar(path, &format!(".quarantined-{now_ms}"))
+}
+
+fn quarantine(path: &Path, now_ms: i64) -> Result<PathBuf, StoreError> {
+    let target = quarantine_path(path, now_ms);
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let from = sidecar(path, suffix);
+        if from.exists() {
+            std::fs::rename(&from, sidecar(&target, suffix)).map_err(|e| StoreError::Unavailable(e.to_string()))?;
+        }
+    }
+    std::fs::rename(path, &target).map_err(|e| StoreError::Unavailable(e.to_string()))?;
+    Ok(target)
+}
+
+fn quality_code(q: Quality) -> i64 {
+    match q {
+        Quality::Good => 0,
+        Quality::Uncertain => 1,
+        Quality::Bad => 2,
+    }
+}
+
+fn quality_of(code: i64) -> Option<Quality> {
+    match code {
+        0 => Some(Quality::Good),
+        1 => Some(Quality::Uncertain),
+        2 => Some(Quality::Bad),
+        _ => None,
+    }
+}
+
+fn transition_code(t: AlarmTransition) -> i64 {
+    match t {
+        AlarmTransition::Active => 0,
+        AlarmTransition::Rtn => 1,
+    }
+}
+
+fn transition_of(code: i64) -> Option<AlarmTransition> {
+    match code {
+        0 => Some(AlarmTransition::Active),
+        1 => Some(AlarmTransition::Rtn),
+        _ => None,
+    }
+}
+
+fn value_columns(value: Option<Value>) -> (Option<i64>, Option<i64>) {
+    match value {
+        None => (None, None),
+        Some(Value::Number(n)) => (Some(0), Some(i64::from_ne_bytes(n.to_bits().to_ne_bytes()))),
+        Some(Value::Bool(b)) => (Some(1), Some(i64::from(b))),
+    }
+}
+
+fn value_of(kind: Option<i64>, bits: Option<i64>) -> Option<Option<Value>> {
+    match (kind, bits) {
+        (None, None) => Some(None),
+        (Some(0), Some(bits)) => Some(Some(Value::Number(f64::from_bits(u64::from_ne_bytes(bits.to_ne_bytes()))))),
+        (Some(1), Some(0)) => Some(Some(Value::Bool(false))),
+        (Some(1), Some(1)) => Some(Some(Value::Bool(true))),
+        _ => None,
+    }
+}
+
+fn join_areas(areas: &[String]) -> String {
+    areas.join(&AREA_SEPARATOR.to_string())
+}
+
+fn split_areas(areas: &str) -> Vec<String> {
+    areas.split(AREA_SEPARATOR).map(str::to_string).collect()
+}
+
+fn unreadable(what: &str, id: i64) -> StoreError {
+    StoreError::Unreadable(format!("message {id}: {what}"))
+}
+
+fn decode(row: &Row<'_>) -> Result<(i64, DataMessage), StoreError> {
+    let id: i64 = row.get(0)?;
+    let kind: i64 = row.get(1)?;
+    let message = match kind {
+        SAMPLE => {
+            let value = value_of(row.get(5)?, row.get(6)?).ok_or_else(|| unreadable("value", id))?;
+            let quality = quality_of(row.get(7)?).ok_or_else(|| unreadable("quality", id))?;
+            DataMessage::Sample(SampleMessage { tag: row.get(2)?, value, quality, ts: row.get(8)?, clock_suspect: row.get(9)? })
+        }
+        ALARM => {
+            let transition = transition_of(row.get(4)?).ok_or_else(|| unreadable("transition", id))?;
+            DataMessage::Alarm(AlarmEvent { tag: row.get(2)?, alarm: row.get(3)?, transition, ts: row.get(8)? })
+        }
+        GAP => {
+            let areas: String = row.get(11)?;
+            DataMessage::Gap(GapMarker {
+                edge: row.get(10)?,
+                areas: split_areas(&areas),
+                from: row.get(12)?,
+                to: row.get(13)?,
+                alarm_events_lost: row.get(14)?,
+            })
+        }
+        _ => return Err(unreadable("kind", id)),
+    };
+    Ok((id, message))
+}
+
+fn decode_error(e: rusqlite::Error) -> StoreError {
+    match e {
+        rusqlite::Error::InvalidColumnType(..)
+        | rusqlite::Error::FromSqlConversionFailure(..)
+        | rusqlite::Error::IntegralValueOutOfRange(..) => StoreError::Unreadable(e.to_string()),
+        other => other.into(),
+    }
+}
+
+impl Store {
+    pub fn open(path: &Path, now_ms: i64) -> Result<Opened, StoreError> {
+        match Store::open_existing(path) {
+            Ok((store, recovered)) => Ok(Opened { store, recovered, quarantined: None }),
+            Err(StoreError::Unreadable(_)) => {
+                let quarantined = quarantine(path, now_ms)?;
+                let (store, recovered) = Store::open_existing(path)?;
+                Ok(Opened { store, recovered, quarantined: Some(quarantined) })
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    fn open_existing(path: &Path) -> Result<(Store, Recovered), StoreError> {
+        let mut conn = Connection::open(path)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        let locking: String = conn.pragma_update_and_check(None, "locking_mode", "EXCLUSIVE", |r| r.get(0))?;
+        if !locking.eq_ignore_ascii_case("exclusive") {
+            return Err(StoreError::Unavailable(format!("locking_mode is {locking}")));
+        }
+        let found: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if found > SCHEMA_VERSION {
+            return Err(StoreError::Unreadable(format!("schema version {found} is newer than {SCHEMA_VERSION}")));
+        }
+        let mode: String = conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
+        if !mode.eq_ignore_ascii_case("wal") {
+            return Err(StoreError::Unavailable(format!("journal_mode is {mode}")));
+        }
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        let synchronous: i64 = conn.pragma_query_value(None, "synchronous", |r| r.get(0))?;
+        if synchronous != 2 {
+            return Err(StoreError::Unavailable(format!("synchronous is {synchronous}")));
+        }
+        let mut problems = Vec::new();
+        conn.pragma_query(None, "quick_check", |r| {
+            let line: String = r.get(0)?;
+            problems.push(line);
+            Ok(())
+        })?;
+        if problems != ["ok"] {
+            return Err(StoreError::Unreadable(problems.join("; ")));
+        }
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if found == 0 {
+            tx.execute_batch(SCHEMA)?;
+            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
+        }
+        let recovered = Store::load(&tx)?;
+        tx.commit()?;
+        Ok((Store { conn }, recovered))
+    }
+
+    fn load(conn: &Connection) -> Result<Recovered, StoreError> {
+        let state = conn
+            .query_row(
+                "SELECT covered_until, clean, gap_edge, gap_areas, gap_from, gap_to, gap_alarm_events_lost FROM state WHERE id = 1",
+                [],
+                |r| {
+                    let gap = match r.get::<_, Option<String>>(2)? {
+                        None => None,
+                        Some(edge) => Some(GapMarker {
+                            edge,
+                            areas: split_areas(&r.get::<_, String>(3)?),
+                            from: r.get(4)?,
+                            to: r.get(5)?,
+                            alarm_events_lost: r.get(6)?,
+                        }),
+                    };
+                    Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, bool>(1)?, gap))
+                },
+            )
+            .optional()
+            .map_err(decode_error)?
+            .ok_or_else(|| StoreError::Unreadable("no state row".to_string()))?;
+        let (covered_until, clean, pending_gap) = state;
+        let mut statement = conn.prepare(
+            "SELECT id, kind, tag, alarm, transition, value_kind, value_bits, quality, ts, clock_suspect, \
+             edge, areas, from_ts, to_ts, alarm_events_lost FROM messages ORDER BY id",
+        )?;
+        let mut rows = statement.query([])?;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (id, message) = decode(row).map_err(|e| match e {
+                StoreError::Unavailable(m) => StoreError::Unreadable(m),
+                unreadable => unreadable,
+            })?;
+            let id = u64::try_from(id).map_err(|_| unreadable("negative id", id))?;
+            entries.push((id, message));
+        }
+        Ok(Recovered { image: Image { entries, pending_gap }, covered_until, clean })
+    }
+
+    pub fn write(&mut self, batch: &Batch) -> Result<(), StoreError> {
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        {
+            let mut delete = tx.prepare("DELETE FROM messages WHERE id = ?1")?;
+            for id in &batch.changes.removes {
+                delete.execute([i64::try_from(*id).unwrap_or(i64::MAX)])?;
+            }
+            let mut insert = tx.prepare(
+                "INSERT OR REPLACE INTO messages (id, kind, tag, alarm, transition, value_kind, value_bits, quality, ts, \
+                 clock_suspect, edge, areas, from_ts, to_ts, alarm_events_lost) \
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+            )?;
+            for (id, message) in &batch.changes.puts {
+                let id = i64::try_from(*id).unwrap_or(i64::MAX);
+                match message {
+                    DataMessage::Sample(s) => {
+                        let (kind, bits) = value_columns(s.value);
+                        insert.execute(params![
+                            id,
+                            SAMPLE,
+                            s.tag,
+                            None::<String>,
+                            None::<i64>,
+                            kind,
+                            bits,
+                            quality_code(s.quality),
+                            s.ts,
+                            s.clock_suspect,
+                            None::<String>,
+                            None::<String>,
+                            None::<i64>,
+                            None::<i64>,
+                            None::<bool>
+                        ])?;
+                    }
+                    DataMessage::Alarm(a) => {
+                        insert.execute(params![
+                            id,
+                            ALARM,
+                            a.tag,
+                            a.alarm,
+                            transition_code(a.transition),
+                            None::<i64>,
+                            None::<i64>,
+                            None::<i64>,
+                            a.ts,
+                            None::<bool>,
+                            None::<String>,
+                            None::<String>,
+                            None::<i64>,
+                            None::<i64>,
+                            None::<bool>
+                        ])?;
+                    }
+                    DataMessage::Gap(g) => {
+                        insert.execute(params![
+                            id,
+                            GAP,
+                            None::<String>,
+                            None::<String>,
+                            None::<i64>,
+                            None::<i64>,
+                            None::<i64>,
+                            None::<i64>,
+                            None::<i64>,
+                            None::<bool>,
+                            g.edge,
+                            join_areas(&g.areas),
+                            g.from,
+                            g.to,
+                            g.alarm_events_lost
+                        ])?;
+                    }
+                }
+            }
+            let gap = batch.pending_gap.as_ref();
+            tx.execute(
+                "UPDATE state SET covered_until = ?1, clean = ?2, gap_edge = ?3, gap_areas = ?4, gap_from = ?5, gap_to = ?6, \
+                 gap_alarm_events_lost = ?7 WHERE id = 1",
+                params![
+                    batch.covered_until,
+                    batch.clean,
+                    gap.map(|g| g.edge.clone()),
+                    gap.map(|g| join_areas(&g.areas)),
+                    gap.map(|g| g.from),
+                    gap.map(|g| g.to),
+                    gap.map(|g| g.alarm_events_lost)
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}

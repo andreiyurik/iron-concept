@@ -3,6 +3,7 @@ pub mod buffer;
 pub mod config;
 pub mod pipeline;
 pub mod plan;
+pub mod store;
 
 pub use agent::{start, Running, StartError, Uplink};
 pub use buffer::Buffer;

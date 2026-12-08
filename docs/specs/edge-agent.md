@@ -196,15 +196,86 @@ returns, the agent replays it.
   acknowledge before it ended, stays in the buffer in the order it was
   produced and is sent later on the replay lane, oldest first, with
   whatever capacity the live lane leaves (`REQ-TRN-005`, `REQ-TRN-009`). `REQ-EDG-020 integration`
-- The buffer MUST survive a restart of the agent: what was not acknowledged
-  when it stopped is replayed by the next run. The default deployment keeps
-  it in SQLite next to the server's data, plant mode at `IRON_BUFFER_PATH`
-  ([deployment.md](deployment.md#environment-variables)). `REQ-EDG-021 integration`
+- The buffer MUST survive a restart of the agent — a deploy, a crash, a
+  power cut: what was not acknowledged when it stopped is replayed by the
+  next run, within the durability window of
+  [Persistence](#persistence). `REQ-EDG-021 integration`
+
+### Persistence
+
+The buffer lives in memory, where its policy runs, and is mirrored to a
+**store** on disk: a SQLite database
+([ADR 0020](../decisions/0020-persistent-edge-buffer.md)) at
+`IRON_BUFFER_PATH`, by default `buffer.db` in the data directory
+([deployment.md](deployment.md#environment-variables)). An agent given no
+store path keeps a memory-only buffer and loses it on restart; that is for
+tests, never a deployment. The store is a mirror, not a second policy: what
+it holds is always a state the memory buffer was in.
+
+- The store MUST hold every message the buffer holds, waiting or in flight,
+  with every field it was produced with, so it keeps its identity
+  ([transport.md](transport.md#identity)), and the pending gap marker.
+  `buffer.dropped` and `link.refused` count since the agent started and are
+  not stored. `REQ-EDG-029 integration`
+- The agent MUST write changes to the store in batches: at most one commit
+  in progress, started once per **sync interval** (a setting of the agent,
+  default 1s), each commit one transaction that is durable when it returns
+  (SQLite WAL with `synchronous=FULL`, as for the historian,
+  `REQ-HIS-007`). A commit records its **covered time**: the agent's clock
+  when the batch was cut, before which every message the agent produced is
+  in the store. A message is durable only once a commit containing it has
+  returned; the agent never reports more. Acquisition MUST NOT wait for the
+  store: a commit runs off the acquisition loop, the changes made meanwhile
+  go into the next one, and a failed commit is merged into the next one. `REQ-EDG-030 integration`
+- The **durability window** follows: a power cut loses at most the messages
+  produced after the covered time of the last commit that returned — one
+  sync interval and the commit's own duration while the disk keeps up. A
+  message produced and acknowledged within one interval never reaches the
+  disk, which is what keeps a healthy link from writing every sample. A
+  disk slower than the interval makes commits rarer and larger, never
+  blocks acquisition and never discards more than the overflow rules do;
+  the window grows instead, and `_iron.<edge id>.buffer.persistent` turns
+  `false` while the covered time is more than three intervals old.
+- On start, the agent MUST load the store before it acquires anything: every
+  stored message is waiting again — one that was in flight included — in
+  the order it was produced, with its original fields, so a message the
+  server had already accepted arrives as a duplicate it recognises
+  (`REQ-TRN-003`); a gap marker that was in flight becomes pending again,
+  merged as at a session's end; a store holding more messages than the
+  buffer's capacity is cut down by the overflow rules below. `REQ-EDG-031 integration`
+- On start, when the store has a covered time, the agent MUST cover its own
+  downtime with a gap marker: from one millisecond after the covered time
+  to its clock at start, for every area it owns, merged into the pending
+  marker, with `alarm_events_lost` set unless the previous run stopped
+  cleanly. The marker covers both the time no agent ran and whatever a power
+  cut lost inside the window, so the historian shows the outage as a gap
+  rather than a value held across it
+  ([historian.md](historian.md#the-value-in-force)). The recovered buffer
+  and the marker are committed before acquisition starts. A clean stop is a
+  requested one: the agent waits for the commit in progress, then commits
+  once more and records the stop in that commit. `REQ-EDG-032 integration`
+- A store the agent cannot read — not a SQLite database, failing SQLite's
+  `quick_check`, holding a message it cannot decode, or written by a newer
+  schema — MUST NOT stop acquisition: the agent moves the file, and its WAL,
+  aside to `<path>.quarantined-<UTC ms>`, never deletes or writes it, starts
+  an empty store, and publishes `_iron.<edge id>.buffer.quarantined` as
+  `true` for that run. It sends no downtime marker, because the time the
+  lost store covered is unknown; the in-force period of `REQ-HIS-009`
+  bounds what the lost messages leave behind. A store that cannot be opened
+  for any other reason (permissions, a missing directory, a full disk,
+  another process holding it) is left as it is, and the agent runs with a
+  memory-only buffer. `REQ-EDG-033 integration`
+
+The store is opened with an exclusive lock, so two agents cannot share one
+file. Restore and backup of the store follow
+[operations.md](operations.md#backup-and-restore); write volume and storage
+wear are in [deployment.md](deployment.md#storage-wear).
 
 ### Overflow
 
-The buffer is bounded — by a disk watermark when it is on disk, by a count
-of messages otherwise; both are settings of the agent. A message is
+The buffer is bounded by a count of messages, a setting of the agent
+(default 100 000); the store mirrors the buffer, so the same bound holds
+on disk. A message is
 **waiting** while it has not been handed to the current session; a message
 handed over and not yet acknowledged is **in flight**.
 
@@ -265,6 +336,8 @@ publishes its own health in the reserved `_iron` area:
 | `_iron.<edge id>.link.online` | bool | The agent has a live transport session |
 | `_iron.<edge id>.buffer.pending` | uint32 | Messages in the buffer, waiting or in flight |
 | `_iron.<edge id>.buffer.dropped` | uint32 | Messages discarded on overflow since agent start |
+| `_iron.<edge id>.buffer.persistent` | bool | The buffer has a store, its last commit succeeded, and its covered time is at most three sync intervals old |
+| `_iron.<edge id>.buffer.quarantined` | bool | The agent found its store unreadable at start and quarantined it |
 | `_iron.<edge id>.link.refused` | uint32 | Messages the transport refused as outside the edge's areas since agent start |
 | `_iron.<edge id>.link.areas_match` | bool | The areas the transport assigns the edge are the areas it acquires |
 

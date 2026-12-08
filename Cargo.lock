@@ -241,6 +241,7 @@ dependencies = [
  "iron-testkit",
  "iron-transport",
  "oneyaml",
+ "rusqlite",
  "serde_json",
  "tokio",
 ]
