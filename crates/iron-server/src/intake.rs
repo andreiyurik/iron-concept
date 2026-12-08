@@ -124,6 +124,7 @@ impl Server {
     }
 
     pub fn subscribe(&self, interest: Interest) -> Subscription {
+        let _turn = locked(&self.commits);
         let mut snapshot: Vec<Update> = {
             let engine = locked(&self.engine);
             interest.tags.iter().filter_map(|tag| Some(Update::Tag { tag: tag.clone(), state: engine.current(tag)? })).collect()
@@ -153,6 +154,7 @@ impl Server {
     }
 
     pub fn act(&self, tag: &str, alarm: &str, action: &Action, actor: &Actor) -> Result<(), ActError> {
+        let _turn = locked(&self.commits);
         let entries = locked(&self.journal).act(tag, alarm, action, actor, self.clock.now_ms())?;
         self.tell(Committed { changed: BTreeSet::new(), unknown: BTreeSet::new(), entries });
         Ok(())

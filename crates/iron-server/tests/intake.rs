@@ -289,3 +289,46 @@ async fn req_eng_008_014_the_intake_writes_off_the_async_task_and_reads_stay_ava
     assert!(*written.lock().unwrap() > 0, "the batch was stored once the store stopped being busy");
     intake.abort();
 }
+
+struct Gate {
+    entered: std::sync::mpsc::Sender<()>,
+    release: std::sync::mpsc::Receiver<()>,
+}
+
+impl iron_server::Store for Gate {
+    fn write(&mut self, _: &[DataMessage]) -> Result<(), String> {
+        self.entered.send(()).unwrap();
+        self.release.recv_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())
+    }
+}
+
+#[test]
+fn req_eng_009_a_subscription_never_snapshots_a_commit_in_progress_nor_misses_it() {
+    let mut h = Harness::in_memory();
+    h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0)]);
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let (release, release_rx) = std::sync::mpsc::channel();
+    h.server.add_store(Box::new(Gate { entered: entered_tx, release: release_rx }));
+    let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 31.0, T0 + 1)]);
+    let server = Arc::new(h.server);
+    let writer = std::thread::spawn({
+        let server = server.clone();
+        move || server.ingest(&batch)
+    });
+    entered.recv_timeout(Duration::from_secs(5)).unwrap();
+    let (subscribed_tx, subscribed) = std::sync::mpsc::channel();
+    let subscriber = std::thread::spawn({
+        let server = server.clone();
+        move || subscribed_tx.send(server.subscribe(tags(&["zone_1.temp"]))).unwrap()
+    });
+    assert!(subscribed.recv_timeout(Duration::from_millis(200)).is_err(), "the snapshot waits for the commit in progress");
+    release.send(()).unwrap();
+    writer.join().unwrap().unwrap();
+    let sub = subscribed.recv_timeout(Duration::from_secs(5)).unwrap();
+    subscriber.join().unwrap();
+    let updates: Vec<Update> = std::iter::from_fn(|| sub.try_next()).map(|d| d.update).collect();
+    assert!(
+        matches!(updates.as_slice(), [Update::Tag { tag, state }] if tag == "zone_1.temp" && state.value == Some(Value::Number(31.0))),
+        "{updates:?}"
+    );
+}
