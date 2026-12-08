@@ -55,8 +55,9 @@ runtimes, or a vendor between you and your own plant.
 > A few commands exist: `iron new` scaffolds a project, `iron validate`
 > checks it against the specs, `iron test --sim` runs its simulation
 > scenarios, `iron explain` answers from the derived manifest,
-> `iron generate from-io-list` imports an IO list, and `iron agent skill`
-> prints the conventions for agents. They are tested
+> `iron generate from-io-list` imports an IO list, `iron agent skill`
+> prints the conventions for agents, and `iron agent mcp` serves validate,
+> explain, and generate to an agent over MCP. They are tested
 > against the [conformance vectors](conformance/README.md) that have an
 > implementation behind them. Nothing else runs yet — no server, no
 > dashboard, no device I/O.

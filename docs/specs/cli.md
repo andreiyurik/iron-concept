@@ -256,6 +256,9 @@ iron generate from-io-list ./IO_List.xlsx
 mapping is interactive by default — the command guesses from headers and
 confirms ("column 'Tag No' → name? [Y/n]"); the `--map "Tag No=name, ..."`
 flag exists for CI and scripts, never as the thing a human must learn first.
+With `--json` and no `--map`, the command prints the proposed mapping and
+writes nothing — the document the MCP `generate` tool returns
+([agent-interface.md](agent-interface.md), REQ-AGT-012).
 Contract
 in [device-types.md](device-types.md).
 
@@ -317,7 +320,7 @@ Splitting `server` further into `ui` and `core` for a DMZ is *deferred*
 ## iron agent
 
 ```bash
-iron agent mcp       # serve validate · explain · generate as MCP tools over stdio
+iron agent mcp [DIR] # serve validate · explain · generate as MCP tools over stdio
 iron agent skill     # print the conventions the scaffold ships as AGENTS.md
 ```
 

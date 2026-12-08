@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::fmt::Write;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
@@ -101,4 +102,37 @@ impl Report {
     pub fn is_valid(&self) -> bool {
         self.errors() == 0
     }
+
+    #[must_use]
+    pub fn to_json(&self) -> serde_json::Value {
+        let mut doc = serde_json::to_value(self).unwrap_or_default();
+        doc["status"] = if self.is_valid() { "ok" } else { "invalid" }.into();
+        doc
+    }
+
+    #[must_use]
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        for d in &self.diagnostics {
+            let mark = if d.severity == Severity::Error { "❌" } else { "⚠️ " };
+            let l = &d.location;
+            let subject = if l.path.is_empty() { String::new() } else { format!("  {}", l.path) };
+            let rule = d.requirement.map_or_else(|| d.code.to_string(), |r| format!("{} · {r}", d.code));
+            let _ = write!(out, "{mark} {}:{}:{}{subject}\n   {}  [{rule}]\n   hint: {}\n", l.file, l.line, l.col, d.message, d.hint);
+        }
+        let errors = self.errors();
+        let warnings = self.diagnostics.len() - errors;
+        let counts = format!("{}, {}", plural(self.tags, "tag"), plural(self.commands, "command"));
+        let _ = match (errors, warnings) {
+            (0, 0) => writeln!(out, "✅ {counts} — valid"),
+            (0, w) => writeln!(out, "✅ {counts} — valid, {}", plural(w, "warning")),
+            (e, w) => writeln!(out, "{counts} — {}, {}", plural(e, "error"), plural(w, "warning")),
+        };
+        out
+    }
+}
+
+#[must_use]
+pub fn plural(n: usize, word: &str) -> String {
+    format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }

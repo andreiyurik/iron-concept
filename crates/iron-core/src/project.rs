@@ -86,3 +86,23 @@ fn make_dirs(dir: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> {
 fn at(path: &Path, e: io::Error) -> io::Error {
     io::Error::new(e.kind(), format!("{}: {e}", path.display()))
 }
+
+pub fn write(root: &Path, files: &Files) -> io::Result<()> {
+    for rel in files.keys() {
+        let inside = !rel.is_empty()
+            && !rel.starts_with('/')
+            && !rel.contains('\\')
+            && rel.split('/').all(|p| !p.is_empty() && p != "." && p != "..");
+        if !inside {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, format!("{rel}: outside the project; nothing written")));
+        }
+    }
+    for (rel, text) in files {
+        let path = root.join(rel);
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| at(dir, e))?;
+        }
+        std::fs::write(&path, text).map_err(|e| at(&path, e))?;
+    }
+    Ok(())
+}

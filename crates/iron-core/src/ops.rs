@@ -1,0 +1,270 @@
+use crate::diag::plural;
+use crate::explain::{explain, Query};
+use crate::io_list::{self, Field};
+use crate::project;
+use serde_json::{json, Map, Value as Json};
+use std::fmt::Write;
+use std::path::Path;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Flag,
+    Text,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Cli {
+    Positional,
+    Named(&'static str),
+}
+
+#[derive(Debug)]
+pub struct Param {
+    pub name: &'static str,
+    pub cli: Cli,
+    pub kind: Kind,
+    pub required: bool,
+    pub choices: &'static [&'static str],
+    pub description: &'static str,
+}
+
+#[derive(Debug)]
+pub struct Operation {
+    pub name: &'static str,
+    pub title: &'static str,
+    pub description: &'static str,
+    pub params: &'static [Param],
+    pub writes: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Outcome {
+    pub json: Json,
+    pub text: String,
+    pub ok: bool,
+}
+
+const fn param(name: &'static str, cli: Cli, kind: Kind, description: &'static str) -> Param {
+    Param { name, cli, kind, required: false, choices: &[], description }
+}
+
+pub const OPERATIONS: [Operation; 3] = [
+    Operation {
+        name: "validate",
+        title: "Validate the project",
+        description: "Check every spec file of the project against IRON's invariants. Returns every diagnostic with a stable code, \
+                      the file, the YAML path, a line/column range, what is wrong, and a hint for the fix. Run it after every change.",
+        params: &[],
+        writes: false,
+    },
+    Operation {
+        name: "explain",
+        title: "Explain from the derived manifest",
+        description: "Answer from the plant manifest derived from the spec files. Give exactly one of: `ref` (a tag or command path: \
+                      where it comes from, what reads it, who owns it), `area` (a context pack for one area; neighbours appear by name \
+                      only), `effective` (tags and commands with defaults applied; `ref` may narrow it to an area, tag, or command), or \
+                      `manifest` (the whole manifest).",
+        params: &[
+            param("ref", Cli::Positional, Kind::Text, "A tag or command path such as zone_1.air_temperature; with `effective`, a scope."),
+            param("area", Cli::Named("--area"), Kind::Text, "An area name: return its context pack."),
+            param("effective", Cli::Named("--effective"), Kind::Flag, "Return the effective tags and commands."),
+            param("manifest", Cli::Named("--manifest"), Kind::Flag, "Return the whole manifest."),
+        ],
+        writes: false,
+    },
+    Operation {
+        name: "generate",
+        title: "Generate tag specs from an IO list",
+        description: "Import an IO list (.xlsx, .xls, .ods) into config/tags/ through IRON's edit operations. Without `map` nothing \
+                      is written: the answer is the proposed mapping of the sheet's columns, to be confirmed and passed back as `map`. \
+                      Existing tags are never changed; every row that is not imported is reported with its reason.",
+        params: &[
+            Param {
+                name: "what",
+                cli: Cli::Positional,
+                kind: Kind::Text,
+                required: true,
+                choices: &["from-io-list"],
+                description: "What to generate. Only from-io-list exists.",
+            },
+            Param {
+                name: "file",
+                cli: Cli::Positional,
+                kind: Kind::Text,
+                required: true,
+                choices: &[],
+                description: "The IO list, relative to the project directory.",
+            },
+            param("map", Cli::Named("--map"), Kind::Text, "Columns to targets, such as \"Tag No=name, Address=source\"."),
+            param("area", Cli::Named("--area"), Kind::Text, "The area for rows whose tag name has none."),
+            param("connection", Cli::Named("--connection"), Kind::Text, "The host for addresses that name none."),
+            param("sheet", Cli::Named("--sheet"), Kind::Text, "The sheet to read; the first one by default."),
+        ],
+        writes: true,
+    },
+];
+
+#[must_use]
+pub fn find(name: &str) -> Option<&'static Operation> {
+    OPERATIONS.iter().find(|o| o.name == name)
+}
+
+impl Operation {
+    #[must_use]
+    pub fn input_schema(&self) -> Json {
+        let properties: Map<String, Json> = self
+            .params
+            .iter()
+            .map(|p| {
+                let mut schema = json!({ "description": p.description });
+                schema["type"] = json!(if p.kind == Kind::Flag { "boolean" } else { "string" });
+                if !p.choices.is_empty() {
+                    schema["enum"] = json!(p.choices);
+                }
+                (p.name.to_string(), schema)
+            })
+            .collect();
+        let required: Vec<&str> = self.params.iter().filter(|p| p.required).map(|p| p.name).collect();
+        json!({ "type": "object", "properties": properties, "required": required, "additionalProperties": false })
+    }
+
+    #[must_use]
+    pub fn usage(&self) -> String {
+        let mut out = format!("iron {}", self.name);
+        if !self.params.iter().any(|p| p.cli == Cli::Positional) {
+            out.push_str(" [DIR]");
+        }
+        for p in self.params {
+            let shown = match (p.cli, p.kind) {
+                (Cli::Positional, _) => p.name.to_uppercase(),
+                (Cli::Named(flag), Kind::Flag) => flag.to_string(),
+                (Cli::Named(flag), Kind::Text) => format!("{flag} {}", p.name.to_uppercase()),
+            };
+            let _ = if p.required { write!(out, " {shown}") } else { write!(out, " [{shown}]") };
+        }
+        out.push_str(" [--json]");
+        out
+    }
+
+    fn check(&self, args: &Map<String, Json>) -> Result<(), String> {
+        for (key, value) in args {
+            let p = self.params.iter().find(|p| p.name == key).ok_or_else(|| {
+                let known: Vec<&str> = self.params.iter().map(|p| p.name).collect();
+                format!(
+                    "{}: unknown argument '{key}'; arguments: {}",
+                    self.name,
+                    if known.is_empty() { "none".into() } else { known.join(", ") }
+                )
+            })?;
+            match (p.kind, value) {
+                (Kind::Flag, Json::Bool(_)) => {}
+                (Kind::Text, Json::String(s)) if p.choices.is_empty() || p.choices.contains(&s.as_str()) => {}
+                (Kind::Text, Json::String(s)) => return Err(format!("{}: '{s}' is not one of {}", p.name, p.choices.join(", "))),
+                (Kind::Flag, _) => return Err(format!("{}: expected true or false", p.name)),
+                (Kind::Text, _) => return Err(format!("{}: expected text", p.name)),
+            }
+        }
+        match self.params.iter().find(|p| p.required && !args.contains_key(p.name)) {
+            Some(p) => Err(format!("{}: missing '{}'; usage: {}", self.name, p.name, self.usage())),
+            None => Ok(()),
+        }
+    }
+}
+
+pub fn run(op: &Operation, root: &Path, args: &Map<String, Json>) -> Result<Outcome, String> {
+    op.check(args)?;
+    let text = |k: &str| args.get(k).and_then(Json::as_str).map(str::to_string);
+    let flag = |k: &str| args.get(k).and_then(Json::as_bool).unwrap_or(false);
+    let files = || project::load(root).map_err(|e| e.to_string());
+    match op.name {
+        "validate" => {
+            let report = crate::validate(&files()?);
+            Ok(Outcome { json: report.to_json(), text: report.text(), ok: report.is_valid() })
+        }
+        "explain" => {
+            let query = match (text("ref"), text("area"), flag("effective"), flag("manifest")) {
+                (scope, None, true, false) => Query::Effective(scope),
+                (None, None, false, true) => Query::Manifest,
+                (None, Some(area), false, false) => Query::Area(area),
+                (Some(r), None, false, false) => Query::Ref(r),
+                _ => return Err(format!("explain: give exactly one of ref, area, effective, manifest; usage: {}", op.usage())),
+            };
+            Ok(match explain(&files()?, &query) {
+                Ok(answer) => Outcome { json: answer.json, text: answer.text, ok: answer.found },
+                Err(report) => Outcome {
+                    json: report.to_json(),
+                    text: format!("{}nothing explained: the project is invalid\n", report.text()),
+                    ok: false,
+                },
+            })
+        }
+        "generate" => generate(
+            root,
+            &files()?,
+            text("file").unwrap_or_default(),
+            text("map"),
+            text("sheet"),
+            io_list::Options { area: text("area"), connection: text("connection") },
+        ),
+        other => Err(format!("unknown operation '{other}'")),
+    }
+}
+
+fn generate(
+    root: &Path,
+    files: &crate::Files,
+    file: String,
+    map: Option<String>,
+    sheet: Option<String>,
+    options: io_list::Options,
+) -> Result<Outcome, String> {
+    let sheet = io_list::read(&root.join(&file), sheet.as_deref())?;
+    let Some(map) = map else {
+        let guess = io_list::guess_all(&sheet.headers);
+        let arg = io_list::map_arg(&guess, &sheet.headers);
+        let mapping: Map<String, Json> = guess.iter().map(|(i, f)| (sheet.headers[*i].clone(), json!(f.name()))).collect();
+        let targets: Vec<&str> = Field::targets_list().collect();
+        let json = json!({
+            "status": "proposal",
+            "file": file,
+            "sheet": sheet.name,
+            "headers": sheet.headers,
+            "mapping": mapping,
+            "map": arg,
+            "targets": targets,
+            "written": [],
+        });
+        let mut text = String::from("Proposed columns (nothing written):\n");
+        for (header, target) in &mapping {
+            let _ = writeln!(text, "  {header} → {}", target.as_str().unwrap_or_default());
+        }
+        let _ = writeln!(text, "To import, confirm and pass:\n  --map \"{arg}\"");
+        return Ok(Outcome { json, text, ok: true });
+    };
+    let mapping = io_list::parse_map(&map, &sheet.headers)?;
+    let done = match io_list::import(files, &sheet, &mapping, &options) {
+        Ok(done) => done,
+        Err(report) => {
+            return Ok(Outcome { json: report.to_json(), text: format!("{}nothing imported\n", report.text()), ok: false });
+        }
+    };
+    let mut written = done.changed.clone();
+    written.insert("import-report.md".into(), done.report(&file, &sheet.name));
+    project::write(root, &written).map_err(|e| e.to_string())?;
+    let json = json!({
+        "status": "ok",
+        "tags": done.tags,
+        "skipped": done.skipped.iter().map(|(row, reason)| json!({ "row": row, "reason": reason })).collect::<Vec<_>>(),
+        "conversions": done.conversions.iter().map(|(row, address, source)| json!({ "row": row, "address": address, "source": source })).collect::<Vec<_>>(),
+        "assumptions": done.assumptions.iter().map(|(row, tag, assumed)| json!({ "row": row, "tag": tag, "assumed": assumed })).collect::<Vec<_>>(),
+        "written": written.keys().collect::<Vec<_>>(),
+    });
+    let mut text = format!("✅ {} generated\n", plural(done.tags.len(), "tag"));
+    if !done.skipped.is_empty() {
+        let _ = writeln!(text, "⚠️  {} skipped (listed in import-report.md)", plural(done.skipped.len(), "row"));
+    }
+    if !done.assumptions.is_empty() {
+        let _ = writeln!(text, "⚠️  {} assumed — check them (listed in import-report.md)", plural(done.assumptions.len(), "type"));
+    }
+    Ok(Outcome { json, text, ok: true })
+}

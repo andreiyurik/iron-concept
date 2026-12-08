@@ -112,7 +112,11 @@ impl Field {
 
     #[must_use]
     pub fn targets() -> String {
-        FIELDS.iter().map(|(_, n, _)| *n).collect::<Vec<_>>().join(", ")
+        Self::targets_list().collect::<Vec<_>>().join(", ")
+    }
+
+    pub fn targets_list() -> impl Iterator<Item = &'static str> {
+        FIELDS.iter().map(|(_, n, _)| *n)
     }
 }
 
