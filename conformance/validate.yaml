@@ -268,3 +268,37 @@ cases:
           wide: { source: "modbus://plc_01/holding/0", type: float64, range: [0, 1] }
     expect:
       - { severity: error, path: plc_01.max_block }
+
+  - name: the historian configuration is optional and every key has a default
+    files:
+      config/historian.yaml: |
+        retention:
+          raw: 30d
+          aggregates_1d: forever
+    expect: []
+
+  - name: historian retention periods are durations or forever
+    files:
+      config/historian.yaml: |
+        retention:
+          raw: 90d
+          aggregates_1m: 2y
+          aggregates_5m: 0d
+          aggregates_1h: "5"
+          alarms: forever
+          compression: 7d
+        archive: s3
+    expect:
+      - { severity: error, path: retention.aggregates_1m, requirement: REQ-HIS-013 }
+      - { severity: error, path: retention.aggregates_5m, requirement: REQ-HIS-013 }
+      - { severity: error, path: retention.aggregates_1h, requirement: REQ-HIS-013 }
+      - { severity: error, path: retention.compression, requirement: REQ-HIS-013 }
+      - { severity: error, path: archive, requirement: REQ-HIS-013 }
+
+  - name: raw history must outlive the widest rollup bucket
+    files:
+      config/historian.yaml: |
+        retention:
+          raw: 23h
+    expect:
+      - { severity: error, path: retention.raw, requirement: REQ-HIS-014 }

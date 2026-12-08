@@ -24,6 +24,7 @@ support are in [../specs/](../specs/).
 | [0015](0015-transport-crate-and-capability-handles.md) | Transport messages in iron-domain, bindings in iron-transport, capabilities as handles | Proposed |
 | [0016](0016-own-modbus-tcp-client.md) | An own minimal Modbus TCP client, not tokio-modbus | Proposed |
 | [0017](0017-edge-agent-structure.md) | The edge agent: a pure pipeline and buffer in an asynchronous shell | Proposed |
+| [0018](0018-sqlite-historian.md) | The SQLite historian: rusqlite with bundled SQLite, WAL, IRON-computed rollups | Proposed |
 
 ## Proposing a decision
 

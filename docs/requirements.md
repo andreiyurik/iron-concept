@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-188 requirements. Test levels are defined in
+200 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -130,6 +130,18 @@ is not automatically testable.
 | `REQ-HIS-002` | integration | [historian](specs/historian.md) | **Trend rendering** MUST draw stepped/LOCF interpolation between sparse points, not linear interpolation through gaps. |
 | `REQ-HIS-003` | integration | [historian](specs/historian.md) | **A real gap** (edge offline and buffer overflowed, or quality BAD) is distinguishable: gap markers from the edge agent and quality transitions are… |
 | `REQ-HIS-004` | integration | [historian](specs/historian.md) | **Aggregates** (avg/min/max) over sparse data MUST be time-weighted, not row-weighted: a value that held for 50 minutes counts 50× more than one th… |
+| `REQ-HIS-005` | integration | [historian](specs/historian.md) | `(tag_id, ts)` is the identity of a sample; gap markers and alarm events have the identities of transport.md. Two messages with the same identity a… |
+| `REQ-HIS-006` | integration | [historian](specs/historian.md) | A sample without a value, or whose number is not finite, MUST be stored with no value and quality `BAD`, whatever quality it arrived with — the sam… |
+| `REQ-HIS-007` | integration | [historian](specs/historian.md) | The historian MUST report a batch as accepted only after the transaction that stored it has committed durably, so that a power loss after acceptanc… |
+| `REQ-HIS-008` | integration | [historian](specs/historian.md) | The historian MUST refuse to open a database whose schema version is newer than the one it knows, with an error naming both versions; it never writ… |
+| `REQ-HIS-009` | integration | [historian](specs/historian.md) | The value in force at time T MUST be the latest stored sample at or before T — its value and quality — unless a gap of the tag's area could hide a… |
+| `REQ-HIS-010` | integration | [historian](specs/historian.md) | The raw query MUST return exactly these items, ordered by time — a gap item at its `from` — with a gap item before a value item at the same time. A… |
+| `REQ-HIS-011` | integration | [historian](specs/historian.md) | Each bucket MUST carry exactly these aggregates, computed from the step function the value in force defines, never from row counts: |
+| `REQ-HIS-012` | integration | [historian](specs/historian.md) | Late data invalidates what it changes. A new sample or gap with a time inside an already-computed bucket makes that bucket and every later one stal… |
+| `REQ-HIS-013` | unit | [historian](specs/historian.md) | `iron validate` MUST reject an unknown key, a period that is neither a duration nor `forever`, and a period of zero. |
+| `REQ-HIS-014` | unit | [historian](specs/historian.md) | `iron validate` MUST reject a raw retention shorter than one day: a 1-day bucket is computed from raw samples when it closes, so raw data must outl… |
+| `REQ-HIS-015` | integration | [historian](specs/historian.md) | Retention MUST delete exactly this and nothing else: samples older than the raw horizon except, per tag, the one still in force at the horizon — an… |
+| `REQ-HIS-016` | integration | [historian](specs/historian.md) | A sample older than the raw horizon of the last retention run MUST be accepted and discarded rather than stored, and a bucket that starts before th… |
 | `REQ-OPS-001` | ci | [operations](specs/operations.md) | Every role MUST write structured logs (one JSON object per line: time, level, component, message, fields) to stdout. Secrets and command values bey… |
 | `REQ-OPS-002` | ci | [operations](specs/operations.md) | Every role MUST serve `GET /healthz` (the process is alive) and `GET /readyz` (it can do its job: configuration applied, storage writable, transpor… |
 | `REQ-OPS-003` | ci | [operations](specs/operations.md) | Every role MUST serve `GET /metrics` in Prometheus text format, bound to localhost unless configured otherwise. The minimum set: samples received a… |
@@ -170,7 +182,7 @@ is not automatically testable.
 | `REQ-TAG-011` | unit | [tag-model](specs/tag-model.md) | **There is no implicit scaling.** Without a `scaling` field, the value read from the device MUST be taken as the engineering value, unchanged — the… |
 | `REQ-TAG-012` | unit | [tag-model](specs/tag-model.md) | Without `scaling`: a value outside `range` MUST be published as read, with quality `UNCERTAIN`. IRON does not invent a number the device did not send. |
 | `REQ-TAG-013` | unit | [tag-model](specs/tag-model.md) | A derived tag MUST be re-evaluated whenever one of its inputs produces a new sample. It has no scan rate of its own. |
-| `REQ-TAG-014` | unit | [tag-model](specs/tag-model.md) | A duration MUST be written as digits, an optional `.` followed by digits, and a unit `ms`, `s`, `m`, or `h`, with nothing in between (`500ms`, `60s… |
+| `REQ-TAG-014` | unit | [tag-model](specs/tag-model.md) | A duration MUST be written as digits, an optional `.` followed by digits, and a unit `ms`, `s`, `m`, `h`, or `d` (86,400,000ms), with nothing in be… |
 | `REQ-TAG-015` | unit | [tag-model](specs/tag-model.md) | A derived expression MUST reference at least one tag: one without inputs would never be evaluated, and a constant is not a measurement. `iron valid… |
 | `REQ-TRN-001` | integration | [transport](specs/transport.md) | What the edge role and the server role say to each other, and what each may assume about delivery. This contract is independent of the bus that car… |
 | `REQ-TRN-002` | integration | [transport](specs/transport.md) | Every area is owned by exactly one edge. In the default deployment the one process owns every area. With several edges, each edge target lists the… |

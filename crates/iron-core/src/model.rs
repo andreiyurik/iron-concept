@@ -4,6 +4,7 @@ use iron_domain::expr::Expr;
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::Generator;
 use iron_domain::source::ModbusSource;
+use iron_domain::history::Retention;
 use iron_domain::TagType;
 use std::collections::BTreeMap;
 
@@ -61,4 +62,5 @@ pub struct Project {
     pub tags: BTreeMap<String, Tag>,
     pub derived_order: Vec<String>,
     pub connections: BTreeMap<String, Connection>,
+    pub historian: Retention,
 }

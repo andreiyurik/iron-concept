@@ -83,10 +83,12 @@ implement; none performs device I/O yet.
 
 Every duration in configuration — `scan_rate`, alarm `on_delay` and
 `off_delay`, command `cooldown` and `feedback_timeout`, connection
-`timeout`, simulator periods, scenario times — uses one syntax.
+`timeout`, simulator periods, scenario times, historian retention — uses one
+syntax.
 
 - A duration MUST be written as digits, an optional `.` followed by digits,
-  and a unit `ms`, `s`, `m`, or `h`, with nothing in between (`500ms`, `60s`,
+  and a unit `ms`, `s`, `m`, `h`, or `d` (86,400,000ms), with nothing in
+  between (`500ms`, `60s`,
   `4.1m`); `iron validate` rejects any other form (`.5s`, `1.s`, `5`,
   `1 s`). Its value is the exact decimal value truncated to whole
   milliseconds, never a floating-point product: `4.1m` is 246000ms, `1.005s`

@@ -89,6 +89,9 @@ these are the rules everything else follows.
   are pure and live in `iron-domain`.
   `crates/iron-drivers` holds the protocol drivers (Modbus TCP polling,
   supervision, connection health) and has no write path yet.
+  `crates/iron-historian` is the storage contract, its SQLite engine, and
+  the consumer that stores transport data before acknowledging it; the
+  pure query semantics live in `iron-domain::history`.
 - Diagnostic codes live in `crates/iron-core/src/diag.rs`. A code is
   assigned once and never reused or renumbered. Crates are added when a
   feature needs them, not ahead of it.

@@ -110,3 +110,23 @@ fn malformed_values_are_reported_not_defaulted() {
     let paths: Vec<String> = validate(&files).diagnostics.iter().map(|d| d.location.path.clone()).collect();
     assert_eq!(paths, ["q", "_s", "plc_01.prot", "plc_01.port", "plc_01.max_block", "plc_03"]);
 }
+
+#[test]
+fn req_his_013_014_historian_retention_is_loaded_with_defaults_and_checked() {
+    use iron_domain::history::{Keep, Retention, DAY_MS};
+    let mut files = Files::new();
+    files
+        .insert("config/tags/a.yaml".into(), "a:\n  t: { source: \"sim://sine:0:1:10s\", type: float32, unit: C, range: [0, 1] }\n".into());
+    let without = iron_core::check(&files);
+    assert!(without.report.diagnostics.is_empty(), "{:#?}", without.report.diagnostics);
+    assert_eq!(without.project.historian, Retention::default());
+
+    files.insert("config/historian.yaml".into(), "retention:\n  raw: 30d\n  aggregates_5m: 100d\n".into());
+    let with = iron_core::check(&files);
+    assert_eq!(with.project.historian.raw, Keep::For(30 * DAY_MS));
+    assert_eq!(with.project.historian.aggregates_1m, Retention::default().aggregates_1m);
+    assert!(with.report.is_valid());
+    let warnings: Vec<_> =
+        with.report.diagnostics.iter().map(|d| (d.code, d.severity, d.location.path.as_str(), d.location.line)).collect();
+    assert_eq!(warnings, vec![("IRON-W002", Severity::Warning, "retention.aggregates_5m", 3)]);
+}
