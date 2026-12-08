@@ -319,6 +319,37 @@ What a container, a Pi, or a systemd unit runs. One binary, three roles:
 Splitting `server` further into `ui` and `core` for a DMZ is *deferred*
 ([deferred.md](../business/deferred.md)).
 
+```bash
+iron server --role all [--project DIR] [--listen 127.0.0.1:4000] [--data-dir DIR] \
+            [--sim [--set TAG=GENERATOR]...]
+```
+
+> **Status:** `--role all` exists: the edge, the in-process transport, the
+> tag engine, the historian, the alarm journal, the API
+> ([api.md](api.md)), and the auto-dashboard in one process, with the
+> defaults of [deployment.md](deployment.md#the-single-process-role).
+> `edge` and `server` need the NATS binding and are refused by name.
+> There is no authentication yet, so the listener is loopback-only
+> ([security.md](security.md#until-authentication-exists)).
+
+`--project` defaults to the current directory. The project must validate
+with no errors, or the command prints the diagnostics and exits 1 without
+starting anything; a listener or data directory it cannot use exits 2.
+
+`--sim` makes the simulator the only source — the part of `iron dev` that
+exists before hot reload does. `iron dev` will be `--role all --sim` plus
+the watcher and the diagnostics overlay.
+
+- With `--sim`, the process MUST NOT open a connection to any device. A
+  tag whose source is not `sim://` and that no `--set` names is not
+  acquired and shows as unknown. `REQ-CLI-005 integration`
+- `--set TAG=GENERATOR` MUST replace the tag's source with the generator
+  ([protocol-drivers.md](protocol-drivers.md#simulator-addressing)) for this
+  run, and the command MUST refuse to start — exit 2, nothing started —
+  when it is given without `--sim`, names a tag that has no `source`, or
+  gives a generator `iron validate` would reject for that tag
+  (`REQ-DRV-013`, `REQ-DRV-014`). The project's files are not changed. `REQ-CLI-006 integration`
+
 ## iron agent
 
 ```bash

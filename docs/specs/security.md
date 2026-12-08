@@ -132,6 +132,28 @@ the DMZ. `REQ-SEC-001 integration`
   never stored in localStorage.
 - Enterprise tier: SAML 2.0 / OIDC / LDAP.
 
+### Until authentication exists
+
+The first `iron server` ships before authentication does. No network
+service may listen unauthenticated, so until it lands the server is a
+loopback-only service: whoever can reach it already has an account on the
+host it runs on.
+
+- The server MUST refuse to listen on an address that is not a loopback
+  address (`127.0.0.0/8`, `::1`): it reports the refusal and exits before
+  opening any port. No flag or variable overrides this; the rule is lifted
+  only by the authentication specification. Reaching the dashboard from
+  another machine meanwhile means an SSH tunnel, which authenticates. `REQ-SEC-002 integration`
+- Every alarm operator action through the API MUST be recorded in the
+  journal with the identity `local` and the role `operator`
+  ([alarm-engine.md](alarm-engine.md#operator-actions)). That is what the
+  journal can honestly say: someone with access to the host acted. Actions
+  that need the engineer role — remove from service, return to service —
+  are refused. `REQ-SEC-003 integration`
+- A loopback port is reachable by every page the local browser opens, so
+  the API refuses foreign `Host` and `Origin` headers
+  ([api.md](api.md#requests-the-server-refuses)).
+
 ### Role-based access control
 
 Roles are assigned **per object**, not globally — an operator can start pumps

@@ -338,7 +338,9 @@ impl Validator<'_> {
             });
             let scan_rate_ms = node.get("scan_rate").and_then(Node::as_ms).unwrap_or(DEFAULT_SCAN_RATE_MS);
             let deadband = node.get("deadband").and_then(Node::as_f64).unwrap_or(0.0);
-            let tag = Tag { ty, source, derived, scan_rate_ms, deadband, range, scaling, alarms, alarm_info };
+            let text = |key: &str| node.get(key).and_then(Node::as_str).map(str::to_string);
+            let (unit, description) = (text("unit"), text("description"));
+            let tag = Tag { ty, unit, description, source, derived, scan_rate_ms, deadband, range, scaling, alarms, alarm_info };
             self.project.tags.insert(path.into(), tag);
         }
     }

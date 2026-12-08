@@ -4,3 +4,6 @@ ui/dist/
 fuzz/corpus/
 fuzz/artifacts/
 fuzz/coverage/
+ui/e2e-artifacts/
+ui/test-results/
+ui/playwright-report/

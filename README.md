@@ -48,7 +48,7 @@ workshops** — without six-figure licenses, per-tag pricing, Windows-only
 runtimes, or a vendor between you and your own plant.
 
 > 📐 **Where the project stands:** IRON is in its architecture phase — this
-> repository is an engineering blueprint (21 normative specs with [numbered requirements](docs/requirements.md), 14
+> repository is an engineering blueprint (23 normative specs with [numbered requirements](docs/requirements.md), 22
 > decision records, honest competitive analysis), published openly *before*
 > the code, the way serious infrastructure gets built. The prototype
 > (`iron new` → Modbus TCP → live dashboard) is the current milestone.
@@ -59,8 +59,13 @@ runtimes, or a vendor between you and your own plant.
 > prints the conventions for agents, and `iron agent mcp` serves validate,
 > explain, and generate to an agent over MCP. They are tested
 > against the [conformance vectors](conformance/README.md) that have an
-> implementation behind them. Nothing else runs yet — no server, no
-> dashboard, no device I/O.
+> implementation behind them. `iron server --role all` runs a project in
+> one process — simulator and Modbus TCP sources, history in SQLite, the
+> alarm journal, and a minimal live dashboard with acknowledge, tested end
+> to end in a headless browser on the greenhouse template with simulated
+> sources (`--sim --set …`). It listens on loopback only, because there is
+> no authentication yet, and it has never run against a real PLC. `iron
+> dev` (hot reload), commands, and deployment do not exist yet.
 > **This is the best moment to influence the design** — and the earliest
 > possible moment to say "I was here before v0.1". The first release is
 > deliberately small; what waits, and what brings it back, is in

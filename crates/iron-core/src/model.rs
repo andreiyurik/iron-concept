@@ -21,6 +21,8 @@ pub enum Source {
 #[derive(Debug, Clone)]
 pub struct Tag {
     pub ty: TagType,
+    pub unit: Option<String>,
+    pub description: Option<String>,
     pub source: Option<Source>,
     pub derived: Option<Expr>,
     pub scan_rate_ms: i64,
