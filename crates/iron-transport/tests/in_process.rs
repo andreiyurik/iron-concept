@@ -1,10 +1,13 @@
 use iron_domain::{Quality, Value};
 use iron_transport::{
     in_process, AlarmEvent, AlarmTransition, Bus, Command, CommandResult, CommandState, Config, ConfigError, DataMessage, EdgeSession,
-    Hello, Issuer, Lane, ManualClock, SampleMessage, SendError, SessionError, SessionStatus, UndeliveredReason, PROTOCOL_VERSION,
+    Hello, Issuer, Lane, ManualClock, ResultError, SampleMessage, SendError, SessionError, SessionStatus, UndeliveredReason,
+    PROTOCOL_VERSION,
 };
 use std::collections::HashSet;
+use std::future::Future;
 use std::sync::Arc;
+use std::time::Duration;
 
 const T0: i64 = 1_750_000_000_000;
 
@@ -157,7 +160,7 @@ fn req_trn_005_a_full_replay_lane_never_blocks_live_and_live_is_received_first()
     let overflow = sample("zone_1.air_temperature", T0 - 990, 20.0);
     assert_eq!(edge.data.try_send(Lane::Replay, overflow.clone()), Err(SendError::Full(overflow)));
     let live = sample("zone_1.air_temperature", T0, 25.0);
-    edge.data.try_send(Lane::Live, live.clone()).unwrap();
+    assert_eq!(edge.data.try_send(Lane::Live, live.clone()), Ok(4), "a refused send does not use up a sequence number");
     let first = bus.data.try_recv().unwrap();
     assert_eq!((first.lane, first.message), (Lane::Live, live));
     let rest: Vec<i64> = std::iter::from_fn(|| bus.data.try_recv()).map(|d| ts_of(&d.message)).collect();
@@ -188,7 +191,7 @@ fn req_trn_009_one_lane_of_one_session_arrives_in_send_order() {
 #[test]
 fn req_trn_006_an_unsupported_protocol_version_fails_the_session_with_a_diagnostic() {
     let (bus, _) = bus();
-    for offered in [PROTOCOL_VERSION + 1, PROTOCOL_VERSION - 1] {
+    for offered in [PROTOCOL_VERSION + 1, 0] {
         let error = bus.edges.connect(Hello { protocol_version: offered, ..hello("edge-01") }).err().unwrap();
         assert!(matches!(error, SessionError::UnsupportedVersion { .. }), "{error:?}");
         let diagnostic = error.to_string();
@@ -223,7 +226,11 @@ fn req_trn_010_a_hello_from_an_unknown_edge_fails_with_a_diagnostic_naming_it() 
     let error = bus.edges.connect(hello("edge-99")).err().unwrap();
     assert_eq!(error, SessionError::UnknownEdge { edge: "edge-99".to_string() });
     assert!(error.to_string().contains("edge-99"));
-    assert_eq!(bus.sessions.status("edge-99"), SessionStatus::Refused(error.to_string()));
+    assert_eq!(bus.sessions.status("edge-99"), SessionStatus::Unknown, "no record is kept per unknown id");
+    for i in 0..100 {
+        assert!(bus.edges.connect(hello(&format!("invented-{i}"))).is_err());
+    }
+    assert_eq!(bus.sessions.unknown_hellos(), 101);
 }
 
 #[test]
@@ -346,44 +353,189 @@ fn clock_now(clock: &ManualClock) -> i64 {
 }
 
 #[test]
-fn in_process_heartbeat_measures_a_zero_clock_offset() {
-    let (bus, _) = bus();
+fn req_trn_015_in_process_clock_offset_is_zero_from_the_hello() {
+    let (bus, clock) = bus();
     let edge = connect(&bus, "edge-01");
-    assert_eq!(edge.commands.clock_offset_ms(), None);
+    assert_eq!(edge.commands.clock_offset_ms(), Some(0), "known before the first heartbeat");
+    clock.advance(1_234);
     assert_eq!(edge.heartbeat.beat(), Ok(0));
     assert_eq!(edge.commands.clock_offset_ms(), Some(0));
 }
 
 #[test]
-fn a_bus_refuses_an_area_owned_by_two_edges() {
-    let mut config = config();
-    config.ownership.push(("edge-03".to_string(), vec!["zone_1".to_string()]));
-    let error = in_process(config, Arc::new(ManualClock::new(T0))).err().unwrap();
+fn req_trn_018_a_bus_refuses_an_ownership_it_cannot_route_by() {
+    let refused = |adjust: &dyn Fn(&mut Config)| {
+        let mut config = config();
+        adjust(&mut config);
+        in_process(config, Arc::new(ManualClock::new(T0))).err().unwrap()
+    };
     assert_eq!(
-        error,
+        refused(&|c| c.ownership.push(("edge-03".to_string(), vec!["zone_1".to_string()]))),
         ConfigError::AreaOwnedTwice { area: "zone_1".to_string(), first: "edge-01".to_string(), second: "edge-03".to_string() }
     );
+    assert_eq!(
+        refused(&|c| c.ownership.push(("edge-01".to_string(), vec!["zone_4".to_string()]))),
+        ConfigError::EdgeListedTwice { edge: "edge-01".to_string() }
+    );
+    assert_eq!(
+        refused(&|c| c.ownership.push(("edge-03".to_string(), vec!["_iron".to_string()]))),
+        ConfigError::ReservedAreaOwned { edge: "edge-03".to_string() }
+    );
+    assert_eq!(refused(&|c| c.heartbeat_interval_ms = 0), ConfigError::NonPositiveHeartbeatInterval { interval_ms: 0 });
+    assert_eq!(refused(&|c| c.heartbeat_interval_ms = -5), ConfigError::NonPositiveHeartbeatInterval { interval_ms: -5 });
+    assert_eq!(refused(&|c| c.outstanding_capacity = 0), ConfigError::ZeroCapacity);
+}
+
+#[test]
+fn req_trn_014_a_command_sent_right_after_a_heartbeat_lapse_fails_without_any_other_check() {
+    let (bus, clock) = bus();
+    let _edge = connect(&bus, "edge-01");
+    clock.advance(6_001);
+    let undelivered = bus.commands.send(command("c-1", "zone_1.vent_setpoint", clock_now(&clock))).unwrap_err();
+    assert_eq!(undelivered.reason, UndeliveredReason::EdgeOffline);
+}
+
+fn expired(id: &str) -> (String, CommandState, Option<String>) {
+    (id.to_string(), CommandState::Expired, Some("edge_offline".to_string()))
+}
+
+fn results(bus: &mut Bus) -> Vec<(String, CommandState, Option<String>)> {
+    std::iter::from_fn(|| bus.commands.try_result()).map(|r| (r.id, r.state, r.reason)).collect()
+}
+
+#[test]
+fn req_trn_016_a_command_discarded_with_its_session_gets_exactly_one_expired_result() {
+    let (mut bus, _) = bus();
+    let mut edge = connect(&bus, "edge-01");
+    bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+    bus.commands.send(command("c-2", "zone_1.vent_setpoint", T0)).unwrap();
+    assert_eq!(edge.commands.try_recv().unwrap().id, "c-1");
+    drop(edge);
+    assert_eq!(results(&mut bus), vec![expired("c-2")], "only the command the edge never received expires");
+
+    let mut old = connect(&bus, "edge-01");
+    bus.commands.send(command("c-3", "zone_1.vent_setpoint", T0)).unwrap();
+    let _new = connect(&bus, "edge-01");
+    assert_eq!(results(&mut bus), vec![expired("c-3")], "a new hello ends the old session");
+    assert_eq!(old.commands.try_recv(), None);
+    drop(old);
+    assert_eq!(results(&mut bus), vec![], "exactly one result, not another when the old handles drop");
+}
+
+#[test]
+fn req_trn_016_a_heartbeat_lapse_is_reported_when_results_are_read() {
+    let (mut bus, clock) = bus();
+    let mut edge = connect(&bus, "edge-01");
+    bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+    clock.advance(6_001);
+    assert_eq!(results(&mut bus), vec![expired("c-1")]);
+    assert_eq!(edge.commands.try_recv(), None);
+    assert_eq!(results(&mut bus), vec![]);
+}
+
+fn result(id: &str, state: CommandState) -> CommandResult {
+    CommandResult { id: id.to_string(), state, observed: None, reason: None, ts: T0 }
+}
+
+#[test]
+fn req_trn_017_only_the_edge_given_a_command_may_report_its_result() {
+    let (mut bus, _) = bus();
+    let mut one = connect(&bus, "edge-01");
+    let two = connect(&bus, "edge-02");
+    bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+    one.commands.try_recv().unwrap();
+    let forged = result("c-1", CommandState::Executed);
+    assert_eq!(two.commands.send_result(forged.clone()), Err(ResultError::NotOutstanding(forged)));
+    let unknown = result("c-9", CommandState::Executed);
+    assert_eq!(one.commands.send_result(unknown.clone()), Err(ResultError::NotOutstanding(unknown)));
+
+    one.commands.send_result(result("c-1", CommandState::Delivered)).unwrap();
+    one.commands.send_result(result("c-1", CommandState::Delivered)).unwrap();
+    drop(one);
+    let later = connect(&bus, "edge-01");
+    later.commands.send_result(result("c-1", CommandState::Confirmed)).unwrap();
+    let after_final = result("c-1", CommandState::Failed);
+    assert_eq!(later.commands.send_result(after_final.clone()), Err(ResultError::NotOutstanding(after_final)));
+    let states: Vec<CommandState> = std::iter::from_fn(|| bus.commands.try_result()).map(|r| r.state).collect();
+    assert_eq!(states, vec![CommandState::Delivered, CommandState::Confirmed], "a repeated identity is dropped");
+}
+
+#[test]
+fn req_trn_017_outstanding_commands_are_bounded_and_expire_after_retention() {
+    let (bus, clock) = bus_with(|c| {
+        c.outstanding_capacity = 2;
+        c.result_retention_ms = 60_000;
+        c.heartbeat_interval_ms = 100_000;
+    });
+    let mut edge = connect(&bus, "edge-01");
+    bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
+    bus.commands.send(command("c-2", "zone_1.vent_setpoint", T0)).unwrap();
+    edge.commands.try_recv().unwrap();
+    edge.commands.try_recv().unwrap();
+    let busy = bus.commands.send(command("c-3", "zone_1.vent_setpoint", T0)).unwrap_err();
+    assert_eq!(busy.reason, UndeliveredReason::EdgeBusy);
+    edge.commands.send_result(result("c-1", CommandState::Failed)).unwrap();
+    bus.commands.send(command("c-4", "zone_1.vent_setpoint", T0)).unwrap();
+    edge.commands.try_recv().unwrap();
+
+    clock.advance(60_001);
+    let stale = result("c-2", CommandState::Executed);
+    assert_eq!(edge.commands.send_result(stale.clone()), Err(ResultError::NotOutstanding(stale)));
+    bus.commands.send(command("c-5", "zone_1.vent_setpoint", T0 + 60_001)).unwrap();
+}
+
+async fn within<T>(future: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(5), future).await.expect("timed out instead of failing")
 }
 
 #[tokio::test]
-async fn async_handles_wake_on_live_before_replay_and_on_commands() {
+async fn req_trn_005_async_recv_takes_live_before_replay() {
+    let (bus, _) = bus();
+    let Bus { mut data, edges, .. } = bus;
+    let edge = edges.connect(hello("edge-01")).unwrap();
+    within(edge.data.send(Lane::Replay, sample("zone_1.a", T0 - 1, 1.0))).await.unwrap();
+    within(edge.data.send(Lane::Live, sample("zone_1.a", T0, 2.0))).await.unwrap();
+    assert_eq!(within(data.recv()).await.unwrap().lane, Lane::Live);
+    assert_eq!(within(data.recv()).await.unwrap().lane, Lane::Replay);
+}
+
+#[tokio::test]
+async fn req_trn_008_cmd_004_async_handles_wake_on_replay_commands_and_acks() {
     let (bus, _) = bus();
     let Bus { mut data, commands, edges, .. } = bus;
     let mut edge = edges.connect(hello("edge-01")).unwrap();
     let sender = tokio::spawn(async move {
         edge.data.send(Lane::Replay, sample("zone_1.a", T0 - 1, 1.0)).await.unwrap();
-        edge.data.send(Lane::Live, sample("zone_1.a", T0, 2.0)).await.unwrap();
         let received = edge.commands.recv().await.unwrap();
         assert_eq!(edge.data.next_ack().await, Some(1));
         received.id
     });
-    let first = data.recv().await.unwrap();
-    let second = data.recv().await.unwrap();
-    let mut lanes = [first.lane, second.lane];
-    lanes.sort_by_key(|l| *l == Lane::Replay);
-    assert_eq!(lanes, [Lane::Live, Lane::Replay]);
-    let replayed = if first.lane == Lane::Replay { first } else { second };
+    let replayed = within(data.recv()).await.unwrap();
+    assert_eq!(replayed.lane, Lane::Replay);
     replayed.ack();
     commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
-    assert_eq!(sender.await.unwrap(), "c-1");
+    assert_eq!(within(sender).await.unwrap(), "c-1");
+}
+
+#[tokio::test]
+async fn req_trn_005_async_send_waits_for_replay_capacity_and_rechecks_the_session() {
+    let (bus, clock) = bus_with(|c| c.replay_capacity = 1);
+    let Bus { mut data, edges, .. } = bus;
+    let edge = edges.connect(hello("edge-01")).unwrap();
+    edge.data.try_send(Lane::Replay, sample("zone_1.a", T0 - 2, 1.0)).unwrap();
+    let blocked = sample("zone_1.a", T0 - 1, 1.0);
+    let waiting = edge.data.send(Lane::Replay, blocked.clone());
+    tokio::pin!(waiting);
+    assert!(futures_poll_once(waiting.as_mut()).await.is_none(), "waits while the lane is full");
+    clock.advance(6_001);
+    assert_eq!(data.try_recv().unwrap().seq, 1);
+    assert_eq!(within(waiting).await, Err(SendError::SessionEnded(blocked)));
+}
+
+async fn futures_poll_once<F: Future + Unpin>(mut future: F) -> Option<F::Output> {
+    std::future::poll_fn(|cx| match std::pin::Pin::new(&mut future).poll(cx) {
+        std::task::Poll::Ready(v) => std::task::Poll::Ready(Some(v)),
+        std::task::Poll::Pending => std::task::Poll::Ready(None),
+    })
+    .await
 }

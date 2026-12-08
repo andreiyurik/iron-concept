@@ -53,7 +53,19 @@ application code must not be written against either one (`REQ-TRN-001`).
    live session, the inbox is full, the TTL has passed, or the config hash
    differs, the call returns at once with a reason. The inbox is dropped
    with its session, and an edge whose session has ended discards anything
-   left in it.
+   left in it. Every command handed over is **outstanding** for its edge
+   until a final result: one the edge never received gets an `EXPIRED`
+   result from the binding when the session ends, and only the edge it
+   was handed to may report on it (`REQ-TRN-016`, `REQ-TRN-017`).
+6. **The result channel is unbounded, and bounded by what feeds it.** A
+   result reaches it only for an outstanding command, once per
+   `(id, state)`; outstanding commands per edge are capped and new
+   commands fail as `edge_busy` at the cap. So queued results never exceed
+   edges × cap × six states, and a final result is never refused for lack
+   of room. A bounded channel would force a choice between blocking the
+   edge or dropping a final result; the second breaks "nothing is dropped
+   silently", the first lets a slow Command Service stall command
+   execution.
 
 ## Alternatives
 

@@ -15,4 +15,4 @@ iron-domain = { path = "../iron-domain" }
 tokio = { version = "1.54.1", default-features = false, features = ["sync"] }
 
 [dev-dependencies]
-tokio = { version = "1.54.1", default-features = false, features = ["sync", "rt", "macros"] }
+tokio = { version = "1.54.1", default-features = false, features = ["sync", "rt", "macros", "time"] }
