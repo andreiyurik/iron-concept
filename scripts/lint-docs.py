@@ -73,13 +73,13 @@ def rust_comment(line: str, state: dict) -> bool:
     return False
 
 
-for f in glob.glob("crates/**/*.rs", recursive=True):
+for f in glob.glob("crates/**/*.rs", recursive=True) + glob.glob("fuzz/fuzz_targets/*.rs") + glob.glob("fuzz/src/**/*.rs", recursive=True):
     state = {"string": False}
     for i, line in enumerate(open(f, encoding="utf-8"), 1):
         if rust_comment(line, state):
             errors.append(f"{f}:{i}: comment in code (code carries no comments)")
 
-for f in glob.glob("crates/*/Cargo.toml") + ["Cargo.toml"]:
+for f in glob.glob("crates/*/Cargo.toml") + ["Cargo.toml", "fuzz/Cargo.toml", "deny.toml"]:
     for i, line in enumerate(open(f, encoding="utf-8"), 1):
         if re.match(r"\s*#(?!\[)", line):
             errors.append(f"{f}:{i}: comment in code (code carries no comments)")

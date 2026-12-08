@@ -1,0 +1,53 @@
+name: fuzz
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - run: cargo fmt --check --manifest-path fuzz/Cargo.toml
+      - run: cargo clippy --manifest-path fuzz/Cargo.toml --bins --locked -- -D warnings
+  fuzz:
+    # docs/specs/testing.md#fuzzing: every target, 60 s each, from seeds derived
+    # from the conformance vectors (REQ-TST-001 to REQ-TST-004).
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [modbus_frame, modbus_client, yaml, project, expression, source, domain]
+    env:
+      NIGHTLY: nightly-2026-12-01
+      CARGO_FUZZ_URL: https://github.com/rust-fuzz/cargo-fuzz/releases/download/0.13.2/cargo-fuzz-0.13.2-x86_64-unknown-linux-musl.tar.gz
+      CARGO_FUZZ_SHA256: b5b704018b63e0f151c17a057ac53b5111e1db545d1b9f72fee79f08a545931c
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the pinned nightly compiler
+        run: rustup toolchain install "$NIGHTLY" --profile minimal
+      - name: Fetch cargo-fuzz
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/cargo-fuzz.tgz" "$CARGO_FUZZ_URL"
+          echo "$CARGO_FUZZ_SHA256  $RUNNER_TEMP/cargo-fuzz.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/cargo-fuzz.tgz" -C "$RUNNER_TEMP/bin"
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Check the fuzz lockfile is current
+        run: cargo "+$NIGHTLY" fetch --locked --manifest-path fuzz/Cargo.toml
+      - name: Derive seed corpora from the conformance vectors
+        run: python3 scripts/fuzz-seeds.py
+      - name: Fuzz ${{ matrix.target }} for 60 s
+        run: >-
+          cargo "+$NIGHTLY" fuzz run --target x86_64-unknown-linux-gnu ${{ matrix.target }} --
+          -max_total_time=60 -timeout=10 -malloc_limit_mb=512 -rss_limit_mb=2048
+      - name: Keep the failing input
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore

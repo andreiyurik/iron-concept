@@ -40,7 +40,7 @@ pub fn apply(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
             let message = "only spec files under config/tags/, config/commands/, or config/connections.yaml can be edited";
             return Err(refused(file, src, Span::default(), "", message));
         }
-        let text = one(src, edit).map_err(|(span, path, message)| refused(file, src, span, &path, &message))?;
+        let text = edit_text(src, edit).map_err(|(span, path, message)| refused(file, src, span, &path, &message))?;
         changed.insert(file.to_string(), text.clone());
         out.insert(file.to_string(), text);
     }
@@ -52,7 +52,7 @@ pub fn apply(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
     }
 }
 
-type Refusal = (Span, String, String);
+pub type Refusal = (Span, String, String);
 
 fn refused(file: &str, src: &str, span: Span, path: &str, message: &str) -> Report {
     let (line, col) = yaml::line_col(src, span.start);
@@ -77,7 +77,7 @@ fn editable(file: &str) -> bool {
     spec && inside && tree
 }
 
-fn one(src: &str, edit: &Edit) -> Result<String, Refusal> {
+pub fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {
     let value = match edit {
         Edit::Set { value, .. } | Edit::Add { value, .. } => Some(value),
         Edit::Remove { .. } => None,
@@ -90,7 +90,7 @@ fn one(src: &str, edit: &Edit) -> Result<String, Refusal> {
         return Err((p.span, p.path.clone(), format!("the file cannot be edited: {}", p.message)));
     }
     let at = |path: &[String]| path.join(".");
-    match edit {
+    let text = match edit {
         Edit::Set { path, value, .. } => {
             let (parent, key) = last(path)?;
             let map = find(root.as_ref(), parent)?;
@@ -115,7 +115,69 @@ fn one(src: &str, edit: &Edit) -> Result<String, Refusal> {
             let owner = parent.split_last().and_then(|(k, gp)| entry(find(root.as_ref(), gp).ok()??, k)).map(|e| e.key_span);
             remove(src, map, owner, i, &at(path))
         }
+    }?;
+    let changed = match edit {
+        Edit::Set { path, .. } | Edit::Remove { path, .. } => path.clone(),
+        Edit::Add { path, key, .. } => path.iter().chain([key]).cloned().collect(),
+    };
+    keeps_the_rest(root.as_ref(), &text, &changed, value)?;
+    Ok(text)
+}
+
+fn shape(node: &Node) -> String {
+    match &node.kind {
+        Kind::Scalar { text, quoted } => format!("{quoted}:{text:?}"),
+        Kind::Seq(items) => format!("[{}]", items.iter().map(shape).collect::<Vec<_>>().join(",")),
+        Kind::Map(entries) => {
+            format!("{{{}}}", entries.iter().map(|e| format!("{:?}={}", e.key, shape(&e.value))).collect::<Vec<_>>().join(","))
+        }
     }
+}
+
+fn leaves(node: &Node, prefix: &[String], out: &mut Vec<(Vec<String>, String)>) {
+    for e in node.entries().unwrap_or_default() {
+        let path: Vec<String> = prefix.iter().chain([&e.key]).cloned().collect();
+        if e.value.entries().is_some_and(|es| !es.is_empty()) {
+            leaves(&e.value, &path, out);
+        } else {
+            out.push((path, shape(&e.value)));
+        }
+    }
+}
+
+fn reads_back(node: Option<&Node>, value: Option<&Value>) -> bool {
+    match (node, value) {
+        (None, None) => true,
+        (Some(n), Some(Value::Text(text))) => n.kind == Kind::Scalar { text: text.clone(), quoted: needs_quotes(text) },
+        (Some(n), Some(Value::Raw(text))) => n.kind == Kind::Scalar { text: text.clone(), quoted: false },
+        (Some(n), Some(Value::Seq(items))) => n.items().is_some_and(|ns| ns.len() == items.len()),
+        (Some(n), Some(Value::Map(entries))) => n.entries().is_some_and(|es| es.len() == entries.len()),
+        _ => false,
+    }
+}
+
+fn keeps_the_rest(before: Option<&Node>, text: &str, changed: &[String], value: Option<&Value>) -> Result<(), Refusal> {
+    let refusal = |message: &str| (Span::default(), changed.join("."), message.to_string());
+    let (after, problems) = yaml::parse(text);
+    if !problems.is_empty() {
+        return Err(refusal("the edit would leave the file outside IRON's YAML subset; check its indentation"));
+    }
+    let mut kept = Vec::new();
+    if let Some(root) = before {
+        leaves(root, &[], &mut kept);
+    }
+    let node = |path: &[String]| path.iter().try_fold(after.as_ref()?, |n, k| n.get(k));
+    if !reads_back(node(changed), value) {
+        return Err(refusal("the edit would not read back as the value given; check the file's syntax around it"));
+    }
+    let moved = kept
+        .iter()
+        .filter(|(path, _)| !path.starts_with(changed) && !changed.starts_with(path))
+        .any(|(path, before)| node(path).map(shape).as_ref() != Some(before));
+    if moved {
+        return Err(refusal("the edit would change entries it does not name; check the file's indentation"));
+    }
+    Ok(())
 }
 
 fn last(path: &[String]) -> Result<(&[String], &String), Refusal> {
@@ -149,8 +211,13 @@ fn set(src: &str, e: &Entry, value: &Value, path: &str) -> Result<String, Refusa
         return Err((e.key_span, path.into(), format!("'{path}' holds a block; remove it and add the new value")));
     }
     if e.value.kind == (Kind::Scalar { text: String::new(), quoted: false }) && e.value.span.start == e.value.span.end {
-        let colon = e.key_span.end + src[e.key_span.end..].find(':').unwrap_or(0) + 1;
-        return Ok(splice(src, Span { start: colon, end: colon }, &format!(" {}", inline(value))));
+        let after_key = &src[e.key_span.end..];
+        let entry_end = after_key.find([',', '}', ']', '\n', '\r']).unwrap_or(after_key.len());
+        let at = |offset: usize| Span { start: e.key_span.end + offset, end: e.key_span.end + offset };
+        return Ok(match after_key[..entry_end].find(':') {
+            Some(colon) => splice(src, at(colon + 1), &format!(" {}", inline(value))),
+            None => splice(src, at(0), &format!(": {}", inline(value))),
+        });
     }
     Ok(splice(src, e.value.span, &inline(value)))
 }
@@ -321,12 +388,12 @@ mod tests {
     fn edges_of_a_file() {
         let src = "a:\n  x: 1";
         let edit = Edit::Add { file: String::new(), path: path("a"), key: "y".into(), value: Value::Raw("2".into()) };
-        assert_eq!(one(src, &edit).unwrap(), "a:\n  x: 1\n  y: 2\n");
+        assert_eq!(edit_text(src, &edit).unwrap(), "a:\n  x: 1\n  y: 2\n");
         let nested = Value::Map(vec![("bad key: x".into(), Value::Raw("1".into()))]);
         let edit = Edit::Add { file: String::new(), path: path("a"), key: "y".into(), value: nested };
-        assert!(one(src, &edit).unwrap_err().2.contains("cannot be a key"));
+        assert!(edit_text(src, &edit).unwrap_err().2.contains("cannot be a key"));
         let edit = Edit::Set { file: String::new(), path: path("a.x"), value: Value::Raw("3".into()) };
-        assert!(one("a:\n  x: &n 1\n", &edit).unwrap_err().2.contains("cannot be edited"));
+        assert!(edit_text("a:\n  x: &n 1\n", &edit).unwrap_err().2.contains("cannot be edited"));
     }
 
     #[test]
@@ -334,19 +401,19 @@ mod tests {
         let set = |at: &str, value: Value| Edit::Set { file: String::new(), path: path(at), value };
         let add = |at: &str, key: &str, value: Value| Edit::Add { file: String::new(), path: path(at), key: key.into(), value };
         let raw = |t: &str| Value::Raw(t.into());
-        assert_eq!(one("a:\n  x:\n  y: 1\n", &set("a.x", raw("5"))).unwrap(), "a:\n  x: 5\n  y: 1\n");
-        assert_eq!(one("a:\n  x: # c\n", &set("a.x", raw("5"))).unwrap(), "a:\n  x: 5 # c\n");
+        assert_eq!(edit_text("a:\n  x:\n  y: 1\n", &set("a.x", raw("5"))).unwrap(), "a:\n  x: 5\n  y: 1\n");
+        assert_eq!(edit_text("a:\n  x: # c\n", &set("a.x", raw("5"))).unwrap(), "a:\n  x: 5 # c\n");
         for injected in ["1\n  evil: 2", "1 # x", "a: b", "", "[1"] {
-            assert!(one("a:\n  x: 1\n", &set("a.x", raw(injected))).unwrap_err().2.contains("plain scalar"), "{injected:?}");
+            assert!(edit_text("a:\n  x: 1\n", &set("a.x", raw(injected))).unwrap_err().2.contains("plain scalar"), "{injected:?}");
         }
         let nested = Value::Map(vec![("p, q".into(), raw("1"))]);
-        assert!(one("a:\n  x: 1\n", &set("a.x", nested)).unwrap_err().2.contains("cannot be a key"));
+        assert!(edit_text("a:\n  x: 1\n", &set("a.x", nested)).unwrap_err().2.contains("cannot be a key"));
         assert_eq!(
-            one("a:\r\n  x: 1\r\n", &add("a", "y", Value::Map(vec![("k".into(), raw("1"))]))).unwrap(),
+            edit_text("a:\r\n  x: 1\r\n", &add("a", "y", Value::Map(vec![("k".into(), raw("1"))]))).unwrap(),
             "a:\r\n  x: 1\r\n  y:\r\n    k: 1\r\n"
         );
         assert_eq!(
-            one("version: 1\na:\n    x: 1\n", &add("a", "y", Value::Map(vec![("k".into(), raw("1"))]))).unwrap(),
+            edit_text("version: 1\na:\n    x: 1\n", &add("a", "y", Value::Map(vec![("k".into(), raw("1"))]))).unwrap(),
             "version: 1\na:\n    x: 1\n    y:\n        k: 1\n"
         );
         let files = Files::new();
@@ -354,6 +421,45 @@ mod tests {
             let edit = Edit::Add { file: file.into(), path: vec![], key: "k".into(), value: raw("1") };
             assert_eq!(apply(&files, &[edit]).unwrap_err().diagnostics[0].code, "IRON-E070", "{file}");
         }
+    }
+
+    #[test]
+    fn req_cfg_007_fuzz_set_of_a_valueless_flow_key_stays_in_its_entry() {
+        let set = |at: &str, text: &str| Edit::Set { file: String::new(), path: path(at), value: Value::Text(text.into()) };
+        let src = "a:\n  t: { source: \"sim://sine:0:10:60s\", typ\", type: xg unit: m, range: [0, 10] }\n";
+        let want = "a:\n  t: { source: \"sim://sine:0:10:60s\", typ\": \"7\", type: xg unit: m, range: [0, 10] }\n";
+        assert_eq!(edit_text(src, &set("a.t.typ\"", "7")).unwrap(), want);
+        assert_eq!(edit_text("a: { x, y: 1 }\n", &set("a.x", "b")).unwrap(), "a: { x: b, y: 1 }\n");
+        assert_eq!(edit_text("a: [{ x }]\nb: { x }\n", &set("b.x", "c")).unwrap(), "a: [{ x }]\nb: { x: c }\n");
+    }
+
+    #[test]
+    fn req_cfg_007_fuzz_an_edit_never_moves_an_entry_it_does_not_name() {
+        let src = "line_1:\n  t_101_pt:\n    source: modbus://plc_01/discrete/0\n  g type: bool\n    signal: dry-contact\n";
+        let (root, problems) = yaml::parse(src);
+        assert_eq!(problems, vec![]);
+        assert!(root.unwrap().get("line_1").unwrap().get("signal").is_some());
+        let edit = Edit::Remove { file: String::new(), path: path("line_1.g type") };
+        assert!(edit_text(src, &edit).unwrap_err().2.contains("does not name"));
+    }
+
+    #[test]
+    fn req_cfg_007_fuzz_a_set_value_reads_back_or_is_refused() {
+        let src = "a:\n  x: : int16, range: [0, 1] }\n";
+        let (_, problems) = yaml::parse(src);
+        assert_eq!(problems, vec![]);
+        let edit = Edit::Set { file: String::new(), path: path("a.x"), value: Value::Text("7".into()) };
+        assert!(edit_text(src, &edit).unwrap_err().2.contains("read back"));
+    }
+
+    #[test]
+    fn req_cfg_007_fuzz_a_removal_never_takes_a_sequence_with_it() {
+        let src = "a:\n  3000 sour cezs\"is://\u{fffd}mine:0:10:60s\"y ,tpe: floa\u{4}\0\u{1}limit\u{1}\u{6}x10\0plc_01:*  host: 10.somece: modbus://plc_01\0c_01:\n \u{fffd}host32&, unit: m, rangt: 10.0.0.1\ne: [0, 10] m\n";
+        let (root, problems) = yaml::parse(src);
+        assert_eq!(problems, vec![]);
+        assert!(root.unwrap().get("e").is_some());
+        let edit = Edit::Remove { file: String::new(), path: path("a") };
+        assert!(edit_text(src, &edit).unwrap_err().2.contains("does not name"));
     }
 
     #[test]
