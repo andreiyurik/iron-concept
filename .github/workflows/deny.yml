@@ -1,0 +1,29 @@
+name: dependencies
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  deny:
+    # docs/specs/testing.md#dependency-checks: licenses, advisories, and sources
+    # against deny.toml, for the workspace and for fuzz/ (REQ-TST-006 to REQ-TST-009).
+    runs-on: ubuntu-latest
+    env:
+      CARGO_DENY_URL: https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz
+      CARGO_DENY_SHA256: f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - name: Fetch cargo-deny
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/cargo-deny.tgz" "$CARGO_DENY_URL"
+          echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/cargo-deny.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$RUNNER_TEMP/cargo-deny.tgz" -C "$RUNNER_TEMP/bin" --strip-components=1
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+      - name: Workspace
+        run: cargo deny --locked check
+      - name: Fuzz harness
+        run: cargo deny --locked --manifest-path fuzz/Cargo.toml check
