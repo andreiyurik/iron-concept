@@ -56,7 +56,7 @@ A source URI names a host. The host is either an alias defined in
 
 ```yaml
 # config/connections.yaml — optional
-plc-01:
+plc_01:
   host: 192.168.10.20
   port: 502            # default 502
   unit: 1              # Modbus unit id (0–255), default 1
@@ -76,6 +76,10 @@ plc-01:
 - `iron validate` MUST reject an alias that is used but not defined when a
   `connections.yaml` exists and the name is not a syntactically valid
   hostname or IP address. `REQ-DRV-001 integration`
+- An alias MUST be one path segment — a lowercase ASCII letter followed by
+  lowercase letters, digits, or `_` (`plc_01`) — because it names the
+  connection in system tag paths, which expressions reference by name;
+  `iron validate` rejects any other alias. `REQ-DRV-028 unit`
 - `unit` is the MBAP unit identifier. The Implementation Guide (V1.0b,
   §4.4.1.2) recommends `0xFF` for a server directly on TCP/IP and accepts
   `0`; IRON keeps `1` as the default because many devices and gateways
@@ -230,9 +234,15 @@ For polled drivers.
 - An isolated point MUST rejoin block reads after 10 consecutive clean
   individual reads; each later isolation of the same point doubles the
   count, up to 1000, so an address that keeps failing inside a block is
-  retried as part of it ever more rarely. A diagnostic names the table,
-  first address, and count of every request answered with an exception, so
-  once a point is alone it names the offending address. `REQ-DRV-023 integration`
+  retried as part of it ever more rarely. A rejoin attempt MUST NOT cost a
+  healthy point its quality: when a block containing a point that was
+  isolated before is answered with an isolating exception, the exception is
+  not the outcome of its points — they are isolated again with the doubled
+  count and read individually within the same scan, and those reads are
+  their outcomes. The extra requests lengthen that scan; if it then
+  overruns, the overrun is counted like any other. A diagnostic names the
+  table, first address, and count of every request answered with an
+  exception, so once a point is alone it names the offending address. `REQ-DRV-023 integration`
 - **Scan overrun.** If a scan group cannot complete within its scan rate,
   the agent MUST NOT queue scans. It skips to the next due time and counts
   the overrun. Overruns are visible, never silent. `REQ-DRV-005 integration`
@@ -265,9 +275,16 @@ Each connection runs as an independent supervised task.
   keeps failing. A connection attempt that fails gives
   every point of the connection the outcome unreachable, once per outage.
   `REQ-DRV-026 integration`
+- A consequence of that rule: when one block of a fast scan group never
+  answers, the connection fails on that block every time, and the points of
+  slower groups receive timeouts instead of being read at all. Their count
+  of consecutive timeouts then advances once per failed connection, not
+  once per their own scan period.
 - A connection MUST have at most one request in flight; a request waits
-  for the one before it to be answered or to time out. The `concurrency`
-  parameter, which would allow more, is not implemented yet. `REQ-DRV-027 integration`
+  for the one before it to be answered or to time out. A read's retries run
+  inside one request slot, so a request that has to wait — a command write
+  included — waits at most `(1 + retries) × timeout` for the slot. The
+  `concurrency` parameter, which would allow more, is not implemented yet. `REQ-DRV-027 integration`
 - While a connection is down its points take their quality from these
   outcomes ([edge-agent.md](edge-agent.md#data-quality)): a failed read is
   a missed scan (`UNCERTAIN`, `BAD` from the third in a row), a failed
@@ -277,6 +294,11 @@ Each connection runs as an independent supervised task.
 - Writes share the connection but not the queue: a command write MUST NOT
   wait behind a full scan cycle. The command executor's request is sent
   ahead of pending reads. `REQ-DRV-008 integration`
+- A write re-sent after a timeout may already have executed at the device
+  on an earlier attempt, so it can execute twice; and a write that times
+  out or is cut off by a closed connection may have executed once. The
+  command path therefore treats such a write as an unknown outcome
+  ([command-path.md](command-path.md#execution)).
 
 ### System tags
 

@@ -79,7 +79,7 @@ These hold in the default single-process deployment and in plant mode alike.
 # config/commands/reactor_01.yaml — physically separate from tags/
 reactor_01:
   pump_start:
-    target: modbus://plc-01/coil/0x0020
+    target: modbus://plc_01/coil/0x0020
     type: bool
     requires_confirm: true
     requires_role: operator

@@ -12,12 +12,12 @@ cases:
       config/tags/plant.yaml: |
         boiler:
           temperature:
-            source: modbus://plc-01/holding/0x0000
+            source: modbus://plc_01/holding/0x0000
             type: float32
             unit: "°C"
             range: [0, 200]
           return_temperature:
-            source: modbus://plc-01/holding/0x0002
+            source: modbus://plc_01/holding/0x0002
             type: float32
             unit: "°C"
             range: [0, 200]
@@ -62,10 +62,10 @@ cases:
       config/tags/a.yaml: |
         pump:
           running:
-            source: modbus://plc-01/coil/0x0001
+            source: modbus://plc_01/coil/0x0001
             type: bool
           pressure:
-            source: modbus://plc-01/holding/0x0010
+            source: modbus://plc_01/holding/0x0010
             type: float32
             unit: bar
             range: [0, 10]
@@ -78,7 +78,7 @@ cases:
       config/commands/a.yaml: |
         pump:
           start:
-            target: modbus://plc-01/coil/0x0002
+            target: modbus://plc_01/coil/0x0002
             type: bool
             requires_role: operator
             feedback_tag: pump.running
@@ -99,7 +99,7 @@ cases:
       config/tags/a.yaml: |
         tank:
           level:
-            source: modbus://plc-01/holding/0x0000
+            source: modbus://plc_01/holding/0x0000
             type: float32
             unit: "%"
             range: [0, 100]
@@ -123,12 +123,12 @@ cases:
     files:
       config/tags/a.yaml: |
         pump:
-          running: { source: "modbus://plc-01/coil/0x0001", type: bool }
+          running: { source: "modbus://plc_01/coil/0x0001", type: bool }
       config/commands/a.yaml: |
         # Start and stop.
         pump:
           start:
-            target: modbus://plc-01/coil/0x0002
+            target: modbus://plc_01/coil/0x0002
             type: bool
             requires_role: operator
             requires_confirm: true
@@ -145,7 +145,7 @@ cases:
             file: config/commands/a.yaml
             line: 3
             config:
-              target: modbus://plc-01/coil/0x0002
+              target: modbus://plc_01/coil/0x0002
               type: bool
               requires_role: operator
               requires_confirm: true
@@ -174,7 +174,7 @@ cases:
       config/tags/a.yaml: |
         boiler:
           temperature:
-            source: modbus://plc-boiler/holding/0x0100
+            source: modbus://plc_boiler/holding/0x0100
             type: float32
             unit: "°C"
             range: [0, 200]
@@ -189,11 +189,11 @@ cases:
       config/commands/a.yaml: |
         boiler:
           burner_on:
-            target: modbus://plc-boiler/coil/0x0001
+            target: modbus://plc_boiler/coil/0x0001
             type: bool
             requires_role: operator
       config/connections.yaml: |
-        plc-boiler:
+        plc_boiler:
           host: 10.0.0.5
     query: { area: heating }
     expect:
@@ -206,25 +206,25 @@ cases:
         outside: [boiler.temperature]
         tags:
           heating.delta_t: { inputs: [boiler.temperature], evaluated_on: edge }
-      absent: [plc-boiler, "10.0.0.5", Boiler overheating, burner_on, boiler.temperature.alarms]
+      absent: [plc_boiler, "10.0.0.5", Boiler overheating, burner_on, boiler.temperature.alarms]
 
   - name: an area pack carries the connections its own tags use, and only its own users
     requirement: REQ-AGT-002
     files:
       config/tags/a.yaml: |
         a:
-          t: { source: "modbus://plc-01/holding/0x0000", type: uint16, unit: rpm, range: [0, 3000] }
+          t: { source: "modbus://plc_01/holding/0x0000", type: uint16, unit: rpm, range: [0, 3000] }
         b:
-          u: { source: "modbus://plc-01/holding/0x0001", type: uint16, unit: rpm, range: [0, 3000] }
+          u: { source: "modbus://plc_01/holding/0x0001", type: uint16, unit: rpm, range: [0, 3000] }
       config/connections.yaml: |
-        plc-01:
+        plc_01:
           host: 10.0.0.1
           unit: 3
     query: { area: a }
     expect:
       json:
         connections:
-          plc-01: { config: { host: 10.0.0.1, unit: 3 }, used_by: { tags: [a.t], commands: [] } }
+          plc_01: { config: { host: 10.0.0.1, unit: 3 }, used_by: { tags: [a.t], commands: [] } }
         outside: []
       absent: [b.u]
 
@@ -275,14 +275,14 @@ cases:
       config/tags/a.yaml: |
         a:
           t:
-            source: modbus://plc-01/holding/0x0000
+            source: modbus://plc_01/holding/0x0000
             type: float32
             unit: m
             range: [0, 10]
             alarms:
               high: { limit: 9, priority: 2, message: "A high", suppressed_when: "b.u > 1" }
         b:
-          u: { source: "modbus://plc-01/holding/0x0002", type: float32, unit: m, range: [0, 10], deadband: 0.25 }
+          u: { source: "modbus://plc_01/holding/0x0002", type: float32, unit: m, range: [0, 10], deadband: 0.25 }
     query: { area: a }
     expect:
       json:
@@ -297,14 +297,14 @@ cases:
       config/tags/a.yaml: |
         a:
           t:
-            source: modbus://plc-01/holding/0x0000
+            source: modbus://plc_01/holding/0x0000
             type: float32
             unit: m
             range: [0, 10]
             alarms:
               high: { limit: 9, priority: 2, message: "A high", suppressed_when: "b.u > 1" }
         b:
-          u: { source: "modbus://plc-01/holding/0x0002", type: float32, unit: m, range: [0, 10] }
+          u: { source: "modbus://plc_01/holding/0x0002", type: float32, unit: m, range: [0, 10] }
     query: { area: b }
     expect:
       json:
@@ -319,7 +319,7 @@ cases:
       config/tags/a.yaml: |
         a:
           t:
-            source: modbus://plc-01/holding/0x0000
+            source: modbus://plc_01/holding/0x0000
             type: float32
             unit: 1e3
             description: 007
@@ -338,7 +338,7 @@ cases:
     files:
       config/tags/a.yaml: |
         a:
-          t: { source: "modbus://plc-01/holding/0x0000", type: float32, unit: m, range: [0, 10] }
+          t: { source: "modbus://plc_01/holding/0x0000", type: float32, unit: m, range: [0, 10] }
           double: { derived: a.t * 2, type: float32, unit: m, range: [0, 20] }
         b:
           quad: { derived: a.double * 2, type: float32, unit: m, range: [0, 40] }
@@ -353,17 +353,17 @@ cases:
     files:
       config/tags/a.yaml: |
         boiler:
-          pump: { source: "modbus://plc-01/coil/0x0001", type: bool }
+          pump: { source: "modbus://plc_01/coil/0x0001", type: bool }
       config/commands/a.yaml: |
         boiler:
-          pump: { target: "modbus://plc-01/coil/0x0002", type: bool, feedback_tag: boiler.pump }
+          pump: { target: "modbus://plc_01/coil/0x0002", type: bool, feedback_tag: boiler.pump }
       config/connections.yaml: |
-        plc-01:
+        plc_01:
           host: 10.0.0.1
     query: manifest
     expect:
       json:
         connections:
-          plc-01: { used_by: { tags: [boiler.pump], commands: [boiler.pump] } }
+          plc_01: { used_by: { tags: [boiler.pump], commands: [boiler.pump] } }
         tags:
           boiler.pump: { feedback_for: [boiler.pump] }

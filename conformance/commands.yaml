@@ -43,6 +43,14 @@ lifecycle:
     requirement: REQ-CMD-007
     events: [issue, { write: 40 }, { read_back: 0 }]
     expect: { state: FAILED }
+  - name: a write that times out may have executed — outcome unknown
+    requirement: REQ-CMD-011
+    events: [issue, { write: timeout }]
+    expect: { state: FAILED, reason: outcome_unknown }
+  - name: a write cut off by a closed connection may have executed — outcome unknown
+    requirement: REQ-CMD-011
+    events: [issue, { write: connection_closed }]
+    expect: { state: FAILED, reason: outcome_unknown }
   - name: feedback tag never reaches the expected state
     requirement: REQ-CMD-007
     events: [issue, { write: 40 }, { read_back: 40 }, { wait_feedback_timeout: true }]

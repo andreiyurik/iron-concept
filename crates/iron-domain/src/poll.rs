@@ -175,6 +175,11 @@ impl Isolation {
         self.alone
     }
 
+    #[must_use]
+    pub fn ever_isolated(&self) -> bool {
+        self.rejoin_after > 0
+    }
+
     pub fn isolate(&mut self) {
         self.rejoin_after = if self.rejoin_after == 0 { REJOIN_AFTER } else { (self.rejoin_after * 2).min(REJOIN_AFTER_MAX) };
         self.alone = true;

@@ -21,7 +21,7 @@ verification steps from it.
 # config/tags/reactor_01.yaml
 reactor_01:
   temperature:
-    source: modbus://plc-01/holding/0x1000
+    source: modbus://plc_01/holding/0x1000
     type: float32
     unit: "°C"
     scan_rate: 1s
@@ -63,10 +63,10 @@ reactor_01:
 
 | Scheme | Example | Driver |
 |---|---|---|
-| `modbus://` | `modbus://plc-01/holding/0x1000` | Modbus TCP |
+| `modbus://` | `modbus://plc_01/holding/0x1000` | Modbus TCP |
 | `modbus+rtu://` | `modbus+rtu://vfd-01/holding/0x1000` | Modbus RTU over RS-485 |
-| `opcua://` | `opcua://plc-02/ns=3;s=Reactor.Temp` | OPC-UA client |
-| `s7://` | `s7://plc-03/DB10.DBD4` | Siemens S7 |
+| `opcua://` | `opcua://plc_02/ns=3;s=Reactor.Temp` | OPC-UA client |
+| `s7://` | `s7://plc_03/DB10.DBD4` | Siemens S7 |
 | `mqtt://` | `mqtt://broker/sensors/gh1/temp` | MQTT subscribe |
 | `i2c://`, `gpio://`, `1wire://`, `spi://` | `i2c://1/0x44/sht31` | Direct Linux I/O (Level 1 hardware) |
 | `sim://` | `sim://sine:20:180:60s` | Built-in simulator ([generators](protocol-drivers.md#simulator-addressing)) |

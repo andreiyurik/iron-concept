@@ -111,7 +111,7 @@ fn scratch(name: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("config/tags")).unwrap();
     std::fs::write(
         dir.join("config/tags/site.yaml"),
-        "site:\n  power: { source: \"modbus://plc-01/holding/0x0100\", type: float32, unit: kW, range: [0, 100] }\n",
+        "site:\n  power: { source: \"modbus://plc_01/holding/0x0100\", type: float32, unit: kW, range: [0, 100] }\n",
     )
     .unwrap();
     std::fs::copy(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/io-list.xlsx"), dir.join("io-list.xlsx")).unwrap();
@@ -158,9 +158,9 @@ fn req_agt_011_a_tool_result_is_the_cli_json_document() {
     let proposal = tool_results(&dir, &[("generate", json!({ "what": "from-io-list", "file": "io-list.xlsx" }))]);
     assert_eq!(proposal[0]["structuredContent"], cli_json(&dir, &["generate", "from-io-list", "io-list.xlsx", "--json"]));
     let twin = scratch("parity-twin");
-    let args = json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler", "connection": "plc-01", "map": MAP });
+    let args = json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler", "connection": "plc_01", "map": MAP });
     let by_tool = tool_results(&dir, &[("generate", args)]);
-    let argv = ["generate", "from-io-list", "io-list.xlsx", "--area", "boiler", "--connection", "plc-01", "--map", MAP, "--json"];
+    let argv = ["generate", "from-io-list", "io-list.xlsx", "--area", "boiler", "--connection", "plc_01", "--map", MAP, "--json"];
     let by_cli = cli_json(&twin, &argv);
     let same_files = tree(&dir) == tree(&twin);
     std::fs::remove_dir_all(&dir).unwrap();
@@ -189,7 +189,7 @@ fn req_agt_013_generate_writes_only_inside_the_project_it_serves() {
     let dir = scratch("import");
     let elsewhere = std::env::temp_dir().join(format!("iron-mcp-cwd-{}", std::process::id()));
     std::fs::create_dir_all(&elsewhere).unwrap();
-    let args = json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler", "connection": "plc-01", "map": MAP });
+    let args = json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler", "connection": "plc_01", "map": MAP });
     let mut child = Command::new(env!("CARGO_BIN_EXE_iron"))
         .current_dir(&elsewhere)
         .args(["agent", "mcp", dir.to_str().unwrap()])
@@ -233,7 +233,7 @@ fn req_agt_013_a_symbolic_link_or_a_path_outside_is_refused() {
     let outside = std::env::temp_dir().join(format!("iron-mcp-victim-{}", std::process::id()));
     std::fs::write(&outside, "keep").unwrap();
     std::os::unix::fs::symlink(&outside, dir.join("import-report.md")).unwrap();
-    let args = json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler", "connection": "plc-01", "map": MAP });
+    let args = json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler", "connection": "plc_01", "map": MAP });
     let result = &tool_results(&dir, &[("generate", args)])[0];
     let tags_written = dir.join("config/tags/boiler.yaml").exists();
     let victim = std::fs::read_to_string(&outside).unwrap();

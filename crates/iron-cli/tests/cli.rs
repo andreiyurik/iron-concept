@@ -74,7 +74,7 @@ fn scratch_project(name: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("config/tags")).unwrap();
     std::fs::write(
         dir.join("config/tags/site.yaml"),
-        "site:\n  power: { source: \"modbus://plc-01/holding/0x0100\", type: float32, unit: kW, range: [0, 100] }\n",
+        "site:\n  power: { source: \"modbus://plc_01/holding/0x0100\", type: float32, unit: kW, range: [0, 100] }\n",
     )
     .unwrap();
     dir
@@ -91,17 +91,17 @@ fn req_typ_002_003_005_imports_an_io_list() {
     let xlsx = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/io-list.xlsx");
     let xlsx = xlsx.to_str().unwrap();
     let map = "Tag No=name, Description=description, Address=source, Range Min=range.0, Range Max=range.1, Unit=unit";
-    let (code, _, err) = iron_in(&dir, &["generate", "from-io-list", xlsx, "--area", "boiler", "--connection", "plc-01"]);
+    let (code, _, err) = iron_in(&dir, &["generate", "from-io-list", xlsx, "--area", "boiler", "--connection", "plc_01"]);
     assert_eq!(code, 2, "{err}");
     assert!(err.contains(&format!("--map \"{map}\"")), "{err}");
-    let args = ["generate", "from-io-list", xlsx, "--area", "boiler", "--connection", "plc-01", "--map", map];
+    let args = ["generate", "from-io-list", xlsx, "--area", "boiler", "--connection", "plc_01", "--map", map];
     let (code, out, err) = iron_in(&dir, &args);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("2 tags generated") && out.contains("1 row skipped"), "{out}");
     let tags = std::fs::read_to_string(dir.join("config/tags/boiler.yaml")).unwrap();
-    assert!(tags.contains("source: modbus://plc-01/holding/0\n") && tags.contains("source: modbus://plc-01/coil/16\n"), "{tags}");
+    assert!(tags.contains("source: modbus://plc_01/holding/0\n") && tags.contains("source: modbus://plc_01/coil/16\n"), "{tags}");
     let report = std::fs::read_to_string(dir.join("import-report.md")).unwrap();
-    assert!(report.contains("| 5 | no address |") && report.contains("| 3 | `40001` | `modbus://plc-01/holding/0` |"), "{report}");
+    assert!(report.contains("| 5 | no address |") && report.contains("| 3 | `40001` | `modbus://plc_01/holding/0` |"), "{report}");
     assert_eq!(iron_in(&dir, &["validate"]).0, 0);
     let (code, out, _) = iron_in(&dir, &args);
     assert!(code == 0 && out.contains("0 tags generated"), "{out}");

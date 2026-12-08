@@ -56,11 +56,11 @@ dashboard:                       # default widget composition for one instance
 ```yaml
 # config/tags/line_1.yaml
 instances:
-  pump_01: { type: centrifugal_pump, plc: plc-01, base: 0x0100 }
-  pump_02: { type: centrifugal_pump, plc: plc-01, base: 0x0200 }
+  pump_01: { type: centrifugal_pump, plc: plc_01, base: 0x0100 }
+  pump_02: { type: centrifugal_pump, plc: plc_01, base: 0x0200 }
   pump_03:
     type: centrifugal_pump
-    plc: plc-02
+    plc: plc_02
     base: 0x0100
     rated_current: 18.0          # override per instance
     tags:

@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::future::Future;
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -303,19 +304,32 @@ impl Shared {
         blocks
     }
 
-    fn track_isolation(&self, block: &Block, reply: &Reply, outcomes: &[(usize, Outcome)]) {
+    fn track_isolation(&self, block: &Block, reply: &Reply, outcomes: &[(usize, Outcome)]) -> bool {
         let mut isolation = self.isolation();
         if let Reply::Exception(code) = reply {
             if exception_effect(*code).isolate && block.points.len() > 1 {
+                let rejoin_attempt = block.points.iter().any(|&i| isolation[i].ever_isolated());
                 for &i in &block.points {
                     isolation[i].isolate();
                 }
-                return;
+                return rejoin_attempt;
             }
         }
         for (i, outcome) in outcomes {
             isolation[*i].read_alone(matches!(outcome, Outcome::Value(_)));
         }
+        false
+    }
+
+    fn alone_blocks(&self, block: &Block) -> Vec<Block> {
+        block
+            .points
+            .iter()
+            .map(|&i| {
+                let p = &self.points[i];
+                Block { table: p.table, start: p.address, count: p.width(), points: vec![i] }
+            })
+            .collect()
     }
 
     async fn report(&self, block: &Block, reply: &Reply, outcomes: &[(usize, Outcome)]) -> bool {
@@ -352,10 +366,11 @@ async fn session<C: Connector>(shared: Arc<Shared>, connector: Arc<C>) -> End {
         let Some(g) = (0..due.len()).min_by_key(|&g| due[g]) else { return End::Closed };
         let group = &shared.groups[g];
         tokio::time::sleep_until(origin + due[g]).await;
-        let blocks = shared.plan(group);
-        for (b, block) in blocks.iter().enumerate() {
+        let mut queue: VecDeque<Block> = shared.plan(group).into();
+        while let Some(block) = queue.pop_front() {
+            let block = &block;
             let Ok(reply) = client.read(block.table, block.start, block.count).await else {
-                for unread in &blocks[b..] {
+                for unread in queue.iter().chain(std::iter::once(block)) {
                     for &i in &unread.points {
                         read[i] = false;
                     }
@@ -378,7 +393,15 @@ async fn session<C: Connector>(shared: Arc<Shared>, connector: Arc<C>) -> End {
             }
             let outcomes: Vec<(usize, Outcome)> =
                 block.points.iter().map(|&i| (i, point_outcome(&shared.points[i], config.order, block.start, &reply))).collect();
-            shared.track_isolation(block, &reply, &outcomes);
+            if shared.track_isolation(block, &reply, &outcomes) {
+                for alone in shared.alone_blocks(block).into_iter().rev() {
+                    queue.push_front(alone);
+                }
+                if !shared.report(block, &reply, &outcomes).await {
+                    return End::Closed;
+                }
+                continue;
+            }
             for (i, _) in &outcomes {
                 read[*i] = true;
             }

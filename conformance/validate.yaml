@@ -202,12 +202,12 @@ cases:
   - name: a value wider than its connection's max_block
     files:
       config/connections.yaml: |
-        plc-01: { host: 10.0.0.5, max_block: 2 }
+        plc_01: { host: 10.0.0.5, max_block: 2 }
       config/tags/a.yaml: |
         a:
-          fits: { source: "modbus://plc-01/holding/0", type: float32, range: [0, 1] }
-          wide: { source: "modbus://plc-01/holding/2", type: float64, range: [0, 1] }
-          coil: { source: "modbus://plc-01/coil/0", type: bool }
+          fits: { source: "modbus://plc_01/holding/0", type: float32, range: [0, 1] }
+          wide: { source: "modbus://plc_01/holding/2", type: float64, range: [0, 1] }
+          coil: { source: "modbus://plc_01/coil/0", type: bool }
     expect:
       - { severity: error, path: a.wide.source, requirement: REQ-DRV-020 }
 
@@ -235,6 +235,28 @@ cases:
   - name: a zero connection timeout
     files:
       config/connections.yaml: |
-        plc-01: { host: 10.0.0.5, timeout: 0s }
+        plc_01: { host: 10.0.0.5, timeout: 0s }
     expect:
-      - { severity: error, path: plc-01.timeout, requirement: REQ-DRV-025 }
+      - { severity: error, path: plc_01.timeout, requirement: REQ-DRV-025 }
+
+  - name: a connection alias that is not a path segment
+    files:
+      config/connections.yaml: |
+        plc.01: { host: 10.0.0.5 }
+        Plc_02: { host: 10.0.0.6 }
+        plc-03: { host: 10.0.0.7 }
+        plc_04: { host: 10.0.0.8 }
+    expect:
+      - { severity: error, path: plc.01, requirement: REQ-DRV-028 }
+      - { severity: error, path: Plc_02, requirement: REQ-DRV-028 }
+      - { severity: error, path: plc-03, requirement: REQ-DRV-028 }
+
+  - name: an out-of-range max_block is reported once, not again for each wide tag
+    files:
+      config/connections.yaml: |
+        plc_01: { host: 10.0.0.5, max_block: 0 }
+      config/tags/a.yaml: |
+        a:
+          wide: { source: "modbus://plc_01/holding/0", type: float64, range: [0, 1] }
+    expect:
+      - { severity: error, path: plc_01.max_block }

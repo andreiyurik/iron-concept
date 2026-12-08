@@ -271,7 +271,7 @@ manifest ([agent-interface.md](agent-interface.md)), not prose.
 
 ```bash
 iron explain reactor_01.temperature
-# source      modbus://plc-01/holding/0x1000  scan 1s  deadband 0.5 (type default 0.2 overridden)
+# source      modbus://plc_01/holding/0x1000  scan 1s  deadband 0.5 (type default 0.2 overridden)
 # owned by    edge-01 (area reactor_01)
 # alarms      high 178 (p2, adjusted from 180) · high_high 195 (p1)
 # feeds       reactor_01.delta_t (derived, evaluated on edge-01)

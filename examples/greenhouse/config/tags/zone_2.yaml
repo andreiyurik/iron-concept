@@ -1,7 +1,7 @@
 # Zone 2 — seedlings. Sensors on ESP32 node 2 (Modbus TCP).
 zone_2:
   air_temperature:
-    source: modbus://gh-node-2/holding/0x0000
+    source: modbus://gh_node_2/holding/0x0000
     type: float32
     unit: "°C"
     scan_rate: 5s
@@ -18,7 +18,7 @@ zone_2:
         message: "Zone 2 air temperature high"
 
   humidity:
-    source: modbus://gh-node-2/holding/0x0002
+    source: modbus://gh_node_2/holding/0x0002
     type: float32
     unit: "%RH"
     scan_rate: 10s
@@ -26,7 +26,7 @@ zone_2:
     range: [0, 100]
 
   soil_moisture_tray_a:
-    source: modbus://gh-node-2/holding/0x0004
+    source: modbus://gh_node_2/holding/0x0004
     type: float32
     unit: "%"
     scan_rate: 60s
@@ -39,7 +39,7 @@ zone_2:
         message: "Seedling tray A drying out"
 
   soil_moisture_tray_b:
-    source: modbus://gh-node-2/holding/0x0006
+    source: modbus://gh_node_2/holding/0x0006
     type: float32
     unit: "%"
     scan_rate: 60s
