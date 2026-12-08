@@ -1,0 +1,124 @@
+mod common;
+
+use std::time::Duration;
+
+use common::{connections, fixture, known, options, plant, start, TAGS};
+use iron_runtime::Error;
+use tokio::net::TcpListener;
+
+fn refused(result: Result<iron_runtime::Site, Error>) -> String {
+    match result {
+        Err(Error::Refused(message)) => message,
+        Err(other) => panic!("expected a refusal, got {other:?}"),
+        Ok(_) => panic!("expected a refusal, but the site started"),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_sec_002_a_non_loopback_listen_address_is_refused_before_anything_opens() {
+    for address in ["0.0.0.0:0", "[::]:0", "192.0.2.1:4000", "10.1.2.3:0"] {
+        let f = plant("bind");
+        let mut o = options(&f);
+        o.listen = address.parse().unwrap();
+        let message = refused(iron_runtime::start(o).await);
+        assert!(message.contains("loopback"), "{address}: {message}");
+        assert!(!f.data.exists(), "{address}: nothing was created before the refusal");
+    }
+    for address in ["127.0.0.1:0", "127.0.0.2:0", "[::1]:0"] {
+        let f = plant("bind-ok");
+        let mut o = options(&f);
+        o.listen = address.parse().unwrap();
+        match iron_runtime::start(o).await {
+            Ok(site) => site.shutdown().await.unwrap(),
+            Err(Error::Refused(message)) if message.contains("cannot listen") => {}
+            Err(other) => panic!("{address}: {other:?}"),
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_dep_004_durable_state_lives_in_the_data_directory() {
+    let f = plant("data");
+    let site = start(&f).await;
+    known(site.address, "plant.level").await;
+    assert_eq!(site.data_dir, f.data);
+    assert_eq!(site.buffer, iron_runtime::BufferStore::Opened);
+    site.shutdown().await.unwrap();
+    assert!(f.data.join("historian.db").is_file());
+    assert!(f.data.join("alarms.db").is_file());
+    assert!(f.data.join("buffer.db").is_file(), "the edge buffer persists in the data directory");
+    assert!(!f.project.join("historian.db").exists());
+    let blocker = f.root.join("not-a-directory");
+    std::fs::write(&blocker, "x").unwrap();
+    let mut o = options(&f);
+    o.data_dir = Some(blocker.join("data"));
+    let message = refused(iron_runtime::start(o).await);
+    assert!(message.contains("not-a-directory"), "the refusal names the directory: {message}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_dep_005_shutdown_stores_what_was_handed_over_and_closes_the_databases() {
+    let f = plant("shutdown");
+    let site = start(&f).await;
+    let last = known(site.address, "plant.temperature").await["ts"].as_i64().unwrap();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    site.shutdown().await.unwrap();
+    for db in ["historian.db", "alarms.db", "buffer.db"] {
+        assert!(!f.data.join(format!("{db}-wal")).exists(), "{db} was closed cleanly: its write-ahead log was checkpointed away");
+    }
+    let reader = iron_historian::SqliteHistorian::open(
+        &f.data.join("historian.db"),
+        iron_domain::history::Retention::default(),
+        iron_domain::history::InForce { default_ms: 120_000, tags: Default::default() },
+    )
+    .unwrap();
+    use iron_historian::Storage;
+    let stored = reader.raw("plant.temperature", last, last + 60_000).unwrap();
+    assert!(stored.len() >= 3, "samples after the last one read were stored: {}", stored.len());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cli_005_with_sim_no_device_connection_is_opened() {
+    let device = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = device.local_addr().unwrap().port();
+    for sim in [true, false] {
+        let f = fixture("nodial", &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(port))]);
+        let mut o = options(&f);
+        o.sim = sim;
+        let site = iron_runtime::start(o).await.unwrap();
+        let dialed = tokio::time::timeout(Duration::from_secs(2), device.accept()).await.is_ok();
+        known(site.address, "plant.temperature").await;
+        site.shutdown().await.unwrap();
+        assert_eq!(dialed, !sim, "sim={sim}: a device connection was {}opened", if dialed { "" } else { "not " });
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cli_006_set_replaces_a_source_and_refuses_what_validate_would() {
+    let f = plant("set");
+    let mut o = options(&f);
+    o.sets = vec!["plant.pump=cycle:200ms:true:false".to_string()];
+    let site = iron_runtime::start(o).await.unwrap();
+    let pump = known(site.address, "plant.pump").await;
+    assert!(pump["value"].is_boolean(), "the simulated pump has a value: {pump}");
+    site.shutdown().await.unwrap();
+    let before = std::fs::read_to_string(f.project.join("config/tags/plant.yaml")).unwrap();
+    assert_eq!(before, TAGS, "the project's files are not changed");
+    for (sim, set, expect) in [
+        (false, "plant.pump=cycle:1s:true:false", "needs --sim"),
+        (true, "plant.doubled=sine:0:1:1s", "derived"),
+        (true, "plant.nothing=sine:0:1:1s", "no tag"),
+        (true, "plant.pump=sine:0:1:1s", "type"),
+        (true, "plant.temperature=sine:5:1:1s", "less than"),
+        (true, "plant.temperature=wobble:1", "unknown generator"),
+        (true, "plant.temperature", "TAG=GENERATOR"),
+    ] {
+        let f = plant("set-refused");
+        let mut o = options(&f);
+        o.sim = sim;
+        o.sets = vec![set.to_string()];
+        let message = refused(iron_runtime::start(o).await);
+        assert!(message.contains(expect), "{set}: {message}");
+        assert!(!f.data.exists(), "{set}: nothing started");
+    }
+}

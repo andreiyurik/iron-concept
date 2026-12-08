@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-243 requirements. Test levels are defined in
+262 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -46,6 +46,18 @@ is not automatically testable.
 | `REQ-ALM-020` | unit | [alarm-engine](specs/alarm-engine.md) | The journal MUST hand every entry, in journal order and only after it is committed, to each notification hook. A hook receives data and returns not… |
 | `REQ-ALM-021` | integration | [alarm-engine](specs/alarm-engine.md) | The journal and the state of every alarm MUST be committed to durable storage before the server acknowledges the transport delivery that caused the… |
 | `REQ-ALM-022` | unit | [alarm-engine](specs/alarm-engine.md) | **Flood detection.** If annunciation rate for an area exceeds a threshold (default: 10 alarms / 10 min / operator station, per ISA-18.2 guidance),… |
+| `REQ-API-001` | review | [api](specs/api.md) | A change that removes or renames a field, changes what a field means, or requires a client to send something new MUST get a new version — the `/api… |
+| `REQ-API-002` | integration | [api](specs/api.md) | A request whose `Host` header is not `localhost` or a loopback IP address, with or without a port, MUST be refused with status 421 and code `host`,… |
+| `REQ-API-003` | integration | [api](specs/api.md) | A `POST` MUST carry `Content-Type: application/json`, or it is refused with status 415. A `POST` or a WebSocket upgrade that carries an `Origin` he… |
+| `REQ-API-004` | integration | [api](specs/api.md) | `GET /api/v1/tags` MUST answer `{"site": …, "tags": [...]}` with one entry for every tag the project configures, ordered by path: `{"path", "area",… |
+| `REQ-API-005` | integration | [api](specs/api.md) | `GET /api/v1/current` MUST answer `{"now": …, "tags": {path: state}}` with the tag engine's current state of each tag named by a `tag` query parame… |
+| `REQ-API-006` | integration | [api](specs/api.md) | With `width=raw` the answer MUST be `{"tag", "from", "to", "width", "items": [...]}` holding exactly the items of the raw range query (`REQ-HIS-010… |
+| `REQ-API-007` | integration | [api](specs/api.md) | The server MUST refuse with 400 a query whose `from` is not before `to`, a raw query longer than one day, and a rollup query of more than 10,000 bu… |
+| `REQ-API-008` | integration | [api](specs/api.md) | `GET /api/v1/alarms` MUST answer `{"alarms": [...], "flood": [...]}`: the alarm view of every configured alarm, ordered by tag and alarm name, and… |
+| `REQ-API-009` | integration | [api](specs/api.md) | `POST /api/v1/alarms/{tag}/{alarm}/{action}`, with `action` one of `acknowledge`, `shelve`, `unshelve`, `remove-from-service`, and `return-to-servi… |
+| `REQ-API-010` | integration | [api](specs/api.md) | The server MUST send `hello` first. The only message a client may send is `subscribe`; on any other message, a frame that is not a JSON `subscribe`… |
+| `REQ-API-011` | integration | [api](specs/api.md) | A `subscribe` MUST be answered with one `snapshot` holding the state of every tag it names (`null` for an unknown tag) and, when `alarms` is true,… |
+| `REQ-API-012` | integration | [api](specs/api.md) | A connection MUST hold at most one pending message per tag, per alarm, and per area, as `REQ-ENG-012` defines: a newer change replaces the pending… |
 | `REQ-CFG-001` | integration | [config-lifecycle](specs/config-lifecycle.md) | An apply MUST NOT lose buffered samples or alarm events. |
 | `REQ-CFG-002` | integration | [config-lifecycle](specs/config-lifecycle.md) | **`iron deploy` MUST refuse** to deploy onto a target holding adjustments that the commit being deployed does not contain, and MUST name them. The… |
 | `REQ-CFG-003` | integration | [config-lifecycle](specs/config-lifecycle.md) | **Alarm state survives an apply.** An alarm whose definition did not change MUST keep its state (active, acknowledged, shelved). A deploy must not… |
@@ -60,6 +72,8 @@ is not automatically testable.
 | `REQ-CLI-002` | integration | [cli](specs/cli.md) | Every template, scaffolded, MUST pass `iron validate` with no errors and `iron test --sim` with every scenario passing. |
 | `REQ-CLI-003` | integration | [cli](specs/cli.md) | `iron new` MUST NOT write into a directory that exists and is not empty; it refuses and writes nothing. |
 | `REQ-CLI-004` | integration | [cli](specs/cli.md) | The `blank` template MUST contain only files under `config/tags/` and `AGENTS.md` — the complexity budget below, applied to the scaffold. |
+| `REQ-CLI-005` | integration | [cli](specs/cli.md) | With `--sim`, the process MUST NOT open a connection to any device. A tag whose source is not `sim://` and that no `--set` names is not acquired an… |
+| `REQ-CLI-006` | integration | [cli](specs/cli.md) | `--set TAG=GENERATOR` MUST replace the tag's source with the generator (protocol-drivers.md) for this run, and the command MUST refuse to start — e… |
 | `REQ-CMD-001` | integration | [command-path](specs/command-path.md) | **The edge enforces the TTL itself.** It executes a command only if `issued_at + ttl` has not passed, measured in server time using the session's c… |
 | `REQ-CMD-002` | integration | [command-path](specs/command-path.md) | Every command MUST be journaled before it is sent. But "journaled" means a **local append-only journal on the iron-server host** (fsync'd file or l… |
 | `REQ-CMD-003` | integration | [command-path](specs/command-path.md) | **Two-factor prompts MUST NOT be configurable on emergency or protective commands.** Forcing an operator to find a phone and type a code while a re… |
@@ -73,6 +87,9 @@ is not automatically testable.
 | `REQ-CMD-011` | integration | [command-path](specs/command-path.md) | A write that times out, or whose connection closes before the device answers, may have executed — and, being re-sent on timeout, may have executed… |
 | `REQ-DEP-001` | integration | [deployment](specs/deployment.md) | The configuration format is byte-identical between modes. `iron validate` output for a project MUST NOT depend on the mode. |
 | `REQ-DEP-002` | integration | [deployment](specs/deployment.md) | Database migrations run before the new container starts and MUST be backwards-compatible with the running version; `iron deploy` refuses migrations… |
+| `REQ-DEP-003` | integration | [deployment](specs/deployment.md) | The process MUST run one edge with the edge id `local`, owning every area of the project, joined to the server by the in-process transport binding… |
+| `REQ-DEP-004` | integration | [deployment](specs/deployment.md) | The **data directory** is `--data-dir`, else `IRON_DATA_DIR`, else `/var/iron`. The process MUST keep its durable state there and nowhere else — th… |
+| `REQ-DEP-005` | integration | [deployment](specs/deployment.md) | On SIGINT or SIGTERM the process MUST shut down in this order: stop accepting HTTP requests and close every WebSocket; stop acquisition and commit… |
 | `REQ-DRV-001` | integration | [protocol-drivers](specs/protocol-drivers.md) | `iron validate` MUST reject an alias that is used but not defined when a `connections.yaml` exists and the name is not a syntactically valid hostna… |
 | `REQ-DRV-002` | integration | [protocol-drivers](specs/protocol-drivers.md) | A multi-register value MUST be read in a single request. It is never assembled from two requests. |
 | `REQ-DRV-003` | integration | [protocol-drivers](specs/protocol-drivers.md) | Within a scan group the driver MUST coalesce adjacent addresses into blocks of at most `max_block` registers, reading across at most `max_gap` unre… |
@@ -202,6 +219,8 @@ is not automatically testable.
 | `REQ-RWS-007` | integration | [read-write-separation](specs/read-write-separation.md) | The real-time WebSocket MUST be **read-only**: its protocol has message types for subscribing and for receiving data, and none for writing. A clien… |
 | `REQ-RWS-008` | integration | [read-write-separation](specs/read-write-separation.md) | The command executor validates every command against its own copy of `config/commands/` and MUST refuse anything not declared there, whatever the s… |
 | `REQ-SEC-001` | integration | [security](specs/security.md) | Rule, for a split-roles deployment: a host that is reachable from outside the protected zone MUST NOT hold credentials that can publish on `cmd.>`.… |
+| `REQ-SEC-002` | integration | [security](specs/security.md) | The server MUST refuse to listen on an address that is not a loopback address (`127.0.0.0/8`, `::1`): it reports the refusal and exits before openi… |
+| `REQ-SEC-003` | integration | [security](specs/security.md) | Every alarm operator action through the API MUST be recorded in the journal with the identity `local` and the role `operator` (alarm-engine.md). Th… |
 | `REQ-TAG-001` | unit | [tag-model](specs/tag-model.md) | > **Note what is absent.** Alarms carry no `action:` field. An IRON alarm > notifies humans; it MUST NOT trigger commands. Automatic protective rea… |
 | `REQ-TAG-002` | unit | [tag-model](specs/tag-model.md) | A tag MUST have exactly one of `source` and `derived`. |
 | `REQ-TAG-003` | unit | [tag-model](specs/tag-model.md) | Alarm limits MUST lie within `range`. A `high_high` of 220 with `range: [0, 200]` is a specification error: the alarm could never trigger. |

@@ -1,0 +1,56 @@
+name: ui
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  e2e:
+    # The walking skeleton end to end: the Svelte UI is type-checked and built,
+    # embedded into the `iron` binary, and a headless Chromium drives the
+    # greenhouse template running on the simulator (ADR 0021).
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - run: rustup show
+      - name: Install the UI's pinned dependencies
+        working-directory: ui
+        run: npm ci
+      - name: Type-check the UI
+        working-directory: ui
+        run: npm run check
+      - name: Build the UI into ui/dist
+        working-directory: ui
+        run: npm run build
+      - name: Build the iron binary with the UI embedded
+        run: cargo build --locked -p iron-cli
+      - name: The binary carries the dashboard
+        run: |
+          set -euo pipefail
+          strings target/debug/iron | grep -q 'data-testid' || { echo "::error::ui/dist was not embedded"; exit 1; }
+      - name: Install Chromium for the pinned Playwright
+        working-directory: ui
+        run: npx playwright install --with-deps chromium
+      - name: Dashboard end to end against the greenhouse template on the simulator
+        working-directory: ui
+        env:
+          IRON_BIN: ../target/debug/iron
+          IRON_E2E_ARTIFACTS: e2e-artifacts
+        run: timeout 600 npx playwright test
+      - name: Upload the dashboard screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dashboard-screenshots
+          path: |
+            ui/e2e-artifacts/
+            ui/test-results/
+          if-no-files-found: warn

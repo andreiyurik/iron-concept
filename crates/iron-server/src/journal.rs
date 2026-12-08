@@ -244,6 +244,11 @@ impl AlarmJournal {
     }
 
     #[must_use]
+    pub fn flooded(&self) -> Vec<String> {
+        self.floods.iter().filter(|(_, w)| w.in_flood).map(|(area, _)| area.clone()).collect()
+    }
+
+    #[must_use]
     pub fn in_flood(&self, area: &str) -> bool {
         self.floods.get(area).is_some_and(|w| w.in_flood)
     }

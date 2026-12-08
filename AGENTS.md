@@ -93,8 +93,13 @@ these are the rules everything else follows.
   the consumer that stores transport data before acknowledging it; the
   pure query semantics live in `iron-domain::history`.
   `crates/iron-server` is the server's READ core (tag engine, intake,
-  alarm journal, subscriptions); it never holds a command handle, and
-  `scripts/crate-graph.py` keeps every READ-path crate off the WRITE path.
+  alarm journal, subscriptions) and the HTTP API, WebSocket, and embedded
+  UI ([docs/specs/api.md](docs/specs/api.md)); it never holds a command
+  handle, and `scripts/crate-graph.py` keeps every READ-path crate off the
+  WRITE path. `crates/iron-runtime` wires the `iron server` role (edge,
+  transport, intake, schedules, HTTP) and is registered there as wiring.
+  The browser UI is Svelte in `ui/`; `cargo` never needs Node
+  ([ADR 0022](docs/decisions/0022-ui-build-and-embedding.md)).
 - Diagnostic codes live in `crates/iron-core/src/diag.rs`. A code is
   assigned once and never reused or renumbered. Crates are added when a
   feature needs them, not ahead of it.

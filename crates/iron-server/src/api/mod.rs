@@ -1,0 +1,369 @@
+mod assets;
+mod json;
+mod ws;
+
+use std::collections::BTreeSet;
+use std::fmt;
+use std::future::Future;
+use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use axum::extract::{Path, RawQuery, Request, State};
+use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HOST, ORIGIN, UPGRADE};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use iron_core::model::Project;
+use iron_domain::alarm_state::Action;
+use iron_domain::history::Width;
+use iron_domain::transport::{area, SYSTEM_AREA};
+use iron_historian::Storage;
+use iron_transport::Clock;
+use serde_json::{json, Value as JsonValue};
+use tokio::net::TcpListener;
+use tokio::sync::{mpsc, watch};
+
+use crate::intake::Server;
+use crate::journal::{ActError, Actor};
+
+pub use assets::has_ui;
+
+pub const API_VERSION: u32 = 1;
+pub const MAX_RAW_RANGE_MS: i64 = 86_400_000;
+pub const MAX_BUCKETS: i64 = 10_000;
+
+pub type History = Arc<Mutex<Box<dyn Storage + Send>>>;
+
+pub struct Api {
+    pub server: Arc<Server>,
+    pub project: Arc<Project>,
+    pub site: String,
+    pub history: History,
+    pub actor: Actor,
+    pub clock: Arc<dyn Clock>,
+    closing: watch::Receiver<bool>,
+    live: mpsc::Sender<()>,
+}
+
+pub struct Closer {
+    closing: watch::Sender<bool>,
+    live: mpsc::Receiver<()>,
+}
+
+impl Closer {
+    pub fn close(&self) {
+        self.closing.send_replace(true);
+    }
+
+    pub async fn closed(mut self) {
+        self.close();
+        while self.live.recv().await.is_some() {}
+    }
+}
+
+impl Api {
+    #[must_use]
+    pub fn new(
+        server: Arc<Server>,
+        project: Arc<Project>,
+        site: &str,
+        history: History,
+        actor: Actor,
+        clock: Arc<dyn Clock>,
+    ) -> (Arc<Api>, Closer) {
+        let (closing_tx, closing) = watch::channel(false);
+        let (live, live_rx) = mpsc::channel(1);
+        let api = Api { server, project, site: site.to_string(), history, actor, clock, closing, live };
+        (Arc::new(api), Closer { closing: closing_tx, live: live_rx })
+    }
+
+    fn knows(&self, tag: &str) -> bool {
+        self.project.tags.contains_key(tag) || area(tag) == SYSTEM_AREA
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ListenError {
+    NotLoopback(SocketAddr),
+    Bind { address: SocketAddr, message: String },
+}
+
+impl fmt::Display for ListenError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ListenError::NotLoopback(address) => write!(
+                f,
+                "refusing to listen on {address}: the API has no authentication yet, so it listens on a loopback address only (such as 127.0.0.1:4000); reach it from another machine through an SSH tunnel"
+            ),
+            ListenError::Bind { address, message } => write!(f, "cannot listen on {address}: {message}"),
+        }
+    }
+}
+
+impl std::error::Error for ListenError {}
+
+pub async fn listen(address: SocketAddr) -> Result<TcpListener, ListenError> {
+    if !address.ip().is_loopback() {
+        return Err(ListenError::NotLoopback(address));
+    }
+    TcpListener::bind(address).await.map_err(|e| ListenError::Bind { address, message: e.to_string() })
+}
+
+pub fn router(api: Arc<Api>) -> Router {
+    Router::new()
+        .route("/api/v1/health", get(health))
+        .route("/api/v1/tags", get(tags))
+        .route("/api/v1/current", get(current))
+        .route("/api/v1/history", get(history))
+        .route("/api/v1/alarms", get(alarms))
+        .route("/api/v1/alarms/{tag}/{alarm}/{action}", post(act))
+        .route("/api/v1/ws", get(ws::upgrade))
+        .fallback(assets::serve)
+        .layer(middleware::from_fn(guard))
+        .with_state(api)
+}
+
+pub async fn serve<F>(listener: TcpListener, api: Arc<Api>, stop: F) -> std::io::Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    axum::serve(listener, router(api)).with_graceful_shutdown(stop).await
+}
+
+fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
+    (status, Json(json::error(code, message))).into_response()
+}
+
+fn loopback_host(host: &str) -> bool {
+    let (name, port) = match host.strip_prefix('[') {
+        Some(rest) => match rest.split_once(']') {
+            Some((inside, after)) => (inside, after.strip_prefix(':').map_or(after, |p| p)),
+            None => return false,
+        },
+        None => match host.split_once(':') {
+            Some((name, port)) => (name, port),
+            None => (host, ""),
+        },
+    };
+    if !port.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    if name.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    if host.starts_with('[') {
+        return name.parse::<Ipv6Addr>().is_ok_and(|ip| ip.is_loopback());
+    }
+    name.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+fn json_body(headers: &HeaderMap) -> bool {
+    headers
+        .get(CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.split(';').next())
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
+}
+
+async fn guard(request: Request, next: Next) -> Response {
+    let headers = request.headers();
+    let Some(host) = headers.get(HOST).and_then(|h| h.to_str().ok()).filter(|h| loopback_host(h)).map(str::to_string) else {
+        return refuse(
+            StatusCode::MISDIRECTED_REQUEST,
+            "host",
+            "the Host header must name localhost or a loopback address; this server answers loopback requests only",
+        );
+    };
+    let post = request.method() == Method::POST;
+    if post || headers.contains_key(UPGRADE) {
+        if let Some(origin) = headers.get(ORIGIN) {
+            if origin.to_str().ok() != Some(format!("http://{host}").as_str()) {
+                return refuse(StatusCode::FORBIDDEN, "origin", "requests from another origin are refused");
+            }
+        }
+    }
+    if post && !json_body(headers) {
+        return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, "content_type", "a POST must carry Content-Type: application/json");
+    }
+    let api = request.uri().path().starts_with("/api/");
+    let mut response = next.run(request).await;
+    let headers = response.headers_mut();
+    headers.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    headers.insert(
+        CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static(
+            "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+        ),
+    );
+    if api {
+        headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    response
+}
+
+fn decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < bytes.len() => match u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("zz"), 16) {
+                Ok(b) => {
+                    out.push(b);
+                    i += 2;
+                }
+                Err(_) => out.push(b'%'),
+            },
+            b => out.push(b),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn query(raw: Option<&str>) -> Vec<(String, String)> {
+    raw.unwrap_or_default()
+        .split('&')
+        .filter(|p| !p.is_empty())
+        .map(|pair| {
+            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+            (decode(k), decode(v))
+        })
+        .collect()
+}
+
+fn one<'a>(params: &'a [(String, String)], key: &str) -> Option<&'a str> {
+    params.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
+}
+
+async fn health() -> Json<JsonValue> {
+    Json(json!({ "status": "ok", "api": API_VERSION }))
+}
+
+async fn tags(State(api): State<Arc<Api>>) -> Json<JsonValue> {
+    Json(json::tags(&api.site, &api.project))
+}
+
+async fn current(State(api): State<Arc<Api>>, RawQuery(raw): RawQuery) -> Response {
+    let params = query(raw.as_deref());
+    let named: Vec<&str> = params.iter().filter(|(k, _)| k == "tag").map(|(_, v)| v.as_str()).collect();
+    let unknown: Vec<&str> = named.iter().copied().filter(|t| !api.knows(t)).collect();
+    if !unknown.is_empty() {
+        return refuse(StatusCode::NOT_FOUND, "unknown_tag", &format!("not configured: {}", unknown.join(", ")));
+    }
+    let tags: BTreeSet<&str> =
+        if named.is_empty() { api.project.tags.keys().map(String::as_str).collect() } else { named.into_iter().collect() };
+    let states: serde_json::Map<String, JsonValue> =
+        tags.into_iter().map(|t| (t.to_string(), json::state(api.server.current(t).as_ref()))).collect();
+    Json(json!({ "now": api.clock.now_ms(), "tags": states })).into_response()
+}
+
+enum Query {
+    Raw,
+    Rollup(Width),
+}
+
+async fn history(State(api): State<Arc<Api>>, RawQuery(raw): RawQuery) -> Response {
+    let params = query(raw.as_deref());
+    let bad = |message: &str| refuse(StatusCode::BAD_REQUEST, "bad_query", message);
+    let Some(tag) = one(&params, "tag").map(str::to_string) else { return bad("name the tag: ?tag=…") };
+    if !api.project.tags.contains_key(&tag) {
+        return refuse(StatusCode::NOT_FOUND, "unknown_tag", &format!("not configured: {tag}"));
+    }
+    let time = |key: &str| one(&params, key).and_then(|v| v.parse::<i64>().ok());
+    let (Some(from), Some(to)) = (time("from"), time("to")) else { return bad("give from and to as milliseconds since the Unix epoch") };
+    if from >= to {
+        return bad("from must be before to");
+    }
+    let width_name = one(&params, "width").unwrap_or("raw").to_string();
+    let kind = match width_name.as_str() {
+        "raw" => Query::Raw,
+        other => match Width::parse(other) {
+            Some(w) => Query::Rollup(w),
+            None => return bad("width is raw, 1m, 5m, 1h, or 1d"),
+        },
+    };
+    match kind {
+        Query::Raw if to - from > MAX_RAW_RANGE_MS => {
+            return refuse(StatusCode::BAD_REQUEST, "range_too_long", "a raw query covers at most one day; use a rollup width")
+        }
+        Query::Rollup(w) if (to - from) / w.ms() > MAX_BUCKETS => {
+            return refuse(StatusCode::BAD_REQUEST, "range_too_long", "a rollup query covers at most 10000 buckets; use a wider width")
+        }
+        _ => {}
+    }
+    let store = api.history.clone();
+    let tag_for_query = tag.clone();
+    let answer = tokio::task::spawn_blocking(move || {
+        let store = store.lock().unwrap_or_else(PoisonError::into_inner);
+        match kind {
+            Query::Raw => store.raw(&tag_for_query, from, to).map(|items| ("items", items.iter().map(json::item).collect::<Vec<_>>())),
+            Query::Rollup(w) => {
+                store.rollups(&tag_for_query, w, from, to).map(|buckets| ("buckets", buckets.iter().map(json::bucket).collect::<Vec<_>>()))
+            }
+        }
+    })
+    .await;
+    match answer {
+        Ok(Ok((key, list))) => {
+            let mut body = json!({ "tag": tag, "from": from, "to": to, "width": width_name });
+            body[key] = JsonValue::Array(list);
+            Json(body).into_response()
+        }
+        Ok(Err(e)) => refuse(StatusCode::SERVICE_UNAVAILABLE, "historian", &e.to_string()),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "historian", "the historian query did not finish"),
+    }
+}
+
+async fn alarms(State(api): State<Arc<Api>>) -> Json<JsonValue> {
+    let (alarms, flood) = {
+        let journal = api.server.journal();
+        (journal.alarms(), journal.flooded())
+    };
+    let alarms: Vec<JsonValue> = alarms.iter().map(json::alarm).collect();
+    Json(json!({ "alarms": alarms, "flood": flood }))
+}
+
+fn action(name: &str, body: &JsonValue) -> Result<Action, String> {
+    let reason = || body.get("reason").and_then(JsonValue::as_str).map(str::to_string).ok_or_else(|| "give a reason".to_string());
+    match name {
+        "acknowledge" => Ok(Action::Acknowledge),
+        "unshelve" => Ok(Action::Unshelve),
+        "return-to-service" => Ok(Action::ReturnToService),
+        "remove-from-service" => Ok(Action::RemoveFromService { reason: reason()? }),
+        "shelve" => {
+            let duration_ms = body.get("duration_ms").and_then(JsonValue::as_i64).ok_or("give duration_ms as an integer")?;
+            Ok(Action::Shelve { duration_ms, reason: reason()? })
+        }
+        other => Err(format!("unknown action '{other}'; actions: acknowledge, shelve, unshelve, remove-from-service, return-to-service")),
+    }
+}
+
+async fn act(State(api): State<Arc<Api>>, Path((tag, alarm, name)): Path<(String, String, String)>, body: axum::body::Bytes) -> Response {
+    let body: JsonValue = match serde_json::from_slice(&body) {
+        Ok(b @ JsonValue::Object(_)) => b,
+        _ => return refuse(StatusCode::BAD_REQUEST, "bad_body", "the body must be a JSON object"),
+    };
+    let action = match action(&name, &body) {
+        Ok(a) => a,
+        Err(message) => return refuse(StatusCode::BAD_REQUEST, "bad_action", &message),
+    };
+    let server = api.server.clone();
+    let actor = api.actor.clone();
+    let (t, a) = (tag.clone(), alarm.clone());
+    let acted = tokio::task::spawn_blocking(move || server.act(&t, &a, &action, &actor)).await;
+    match acted {
+        Ok(Ok(())) => match api.server.journal().alarm(&tag, &alarm) {
+            Some(view) => Json(json!({ "alarm": json::alarm(&view) })).into_response(),
+            None => refuse(StatusCode::NOT_FOUND, "unknown_alarm", "no such alarm in the configuration"),
+        },
+        Ok(Err(ActError::UnknownAlarm)) => refuse(StatusCode::NOT_FOUND, "unknown_alarm", "no such alarm in the configuration"),
+        Ok(Err(ActError::Refused(r))) => refuse(StatusCode::CONFLICT, r.code(), &r.to_string()),
+        Ok(Err(e @ ActError::Journal(_))) => refuse(StatusCode::SERVICE_UNAVAILABLE, "journal", &e.to_string()),
+        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "journal", "the action did not finish"),
+    }
+}

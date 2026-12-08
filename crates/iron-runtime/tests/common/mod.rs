@@ -1,0 +1,173 @@
+#![allow(dead_code)]
+
+use std::future::Future;
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use iron_runtime::{Options, Site};
+use serde_json::Value;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpStream;
+
+pub const TAGS: &str = r#"
+plant:
+  temperature:
+    source: sim://sine:0:100:4s
+    type: float64
+    unit: "°C"
+    description: "Reactor temperature"
+    scan_rate: 100ms
+    range: [0, 100]
+  level:
+    source: sim://step:10:90:300ms
+    type: float64
+    unit: "%"
+    scan_rate: 100ms
+    range: [0, 100]
+    alarms:
+      high:
+        limit: 80
+        priority: 2
+        message: "Level high"
+  doubled:
+    derived: "plant.temperature * 2"
+    type: float64
+    unit: "°C"
+    range: [0, 200]
+  pump:
+    source: modbus://plc_01/coil/0
+    type: bool
+"#;
+
+pub fn connections(port: u16) -> String {
+    format!("plc_01:\n  host: 127.0.0.1\n  port: {port}\n  timeout: 200ms\n")
+}
+
+static COUNTER: AtomicU32 = AtomicU32::new(0);
+
+pub fn scratch(what: &str) -> PathBuf {
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir = std::env::temp_dir().join(format!("iron-runtime-{what}-{}-{n}-{nanos}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+pub struct Fixture {
+    pub root: PathBuf,
+    pub project: PathBuf,
+    pub data: PathBuf,
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+pub fn fixture(what: &str, files: &[(&str, &str)]) -> Fixture {
+    let root = scratch(what);
+    let project = root.join("plant");
+    for (rel, text) in files {
+        let path = project.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    Fixture { data: root.join("data"), project, root }
+}
+
+pub fn plant(what: &str) -> Fixture {
+    fixture(what, &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))])
+}
+
+pub fn options(f: &Fixture) -> Options {
+    let mut options = Options::new(&f.project);
+    options.listen = "127.0.0.1:0".parse().unwrap();
+    options.data_dir = Some(f.data.clone());
+    options.sim = true;
+    options
+}
+
+pub async fn start(f: &Fixture) -> Site {
+    iron_runtime::start(options(f)).await.unwrap()
+}
+
+pub struct Answer {
+    pub status: u16,
+    pub head: String,
+    pub body: String,
+}
+
+impl Answer {
+    pub fn json(&self) -> Value {
+        serde_json::from_str(&self.body).unwrap_or_else(|e| panic!("not JSON ({e}): {}", self.body))
+    }
+
+    pub fn header(&self, name: &str) -> Option<String> {
+        self.head.lines().find_map(|line| {
+            let (k, v) = line.split_once(':')?;
+            k.trim().eq_ignore_ascii_case(name).then(|| v.trim().to_string())
+        })
+    }
+}
+
+pub async fn request(address: SocketAddr, method: &str, path: &str, headers: &[(&str, &str)], body: Option<&str>) -> Answer {
+    let mut stream = TcpStream::connect(address).await.unwrap();
+    let mut text = format!("{method} {path} HTTP/1.1\r\nConnection: close\r\n");
+    if !headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("host")) {
+        text.push_str(&format!("Host: {address}\r\n"));
+    }
+    for (k, v) in headers {
+        text.push_str(&format!("{k}: {v}\r\n"));
+    }
+    let body = body.unwrap_or_default();
+    text.push_str(&format!("Content-Length: {}\r\n\r\n{body}", body.len()));
+    stream.write_all(text.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).await.unwrap();
+    let raw = String::from_utf8_lossy(&raw).into_owned();
+    let (head, body) = raw.split_once("\r\n\r\n").unwrap_or((&raw, ""));
+    let status = head.split_whitespace().nth(1).and_then(|s| s.parse().ok()).unwrap_or(0);
+    Answer { status, head: head.to_string(), body: body.to_string() }
+}
+
+pub async fn get(address: SocketAddr, path: &str) -> Answer {
+    request(address, "GET", path, &[], None).await
+}
+
+pub async fn post(address: SocketAddr, path: &str, body: &str) -> Answer {
+    request(address, "POST", path, &[("Content-Type", "application/json")], Some(body)).await
+}
+
+pub async fn eventually<T, F, Fut>(what: &str, mut probe: F) -> T
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Option<T>>,
+{
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(found) = probe().await {
+            return found;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "timed out waiting for {what}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+pub async fn current(address: SocketAddr, tag: &str) -> Value {
+    get(address, &format!("/api/v1/current?tag={tag}")).await.json()["tags"][tag].clone()
+}
+
+pub async fn known(address: SocketAddr, tag: &str) -> Value {
+    eventually(tag, || async { Some(current(address, tag).await).filter(|s| !s.is_null()) }).await
+}
+
+pub fn exists(path: &Path) -> bool {
+    path.exists()
+}
+
+pub fn now_ms() -> i64 {
+    i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis()).unwrap()
+}

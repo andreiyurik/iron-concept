@@ -27,6 +27,8 @@ support are in [../specs/](../specs/).
 | [0018](0018-sqlite-historian.md) | The SQLite historian: rusqlite with bundled SQLite, WAL, IRON-computed rollups | Proposed |
 | [0019](0019-alarm-journal-store.md) | The server's READ core as a library, and the alarm journal in its own store | Proposed |
 | [0020](0020-persistent-edge-buffer.md) | The persistent edge buffer: a SQLite mirror under the memory buffer, committed once per sync interval | Proposed |
+| [0021](0021-http-stack-and-runtime-wiring.md) | axum for HTTP and the WebSocket, in iron-server; the role's wiring in iron-runtime | Proposed |
+| [0022](0022-ui-build-and-embedding.md) | The UI: built by Vite in CI, embedded by a build script, never committed | Proposed |
 
 ## Proposing a decision
 

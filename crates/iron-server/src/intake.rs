@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
 use std::fmt;
+use std::future::Future;
+use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -130,7 +132,9 @@ impl Server {
             interest.tags.iter().filter_map(|tag| Some(Update::Tag { tag: tag.clone(), state: engine.current(tag)? })).collect()
         };
         if interest.alarms {
-            snapshot.extend(locked(&self.journal).alarms().into_iter().map(Update::Alarm));
+            let journal = locked(&self.journal);
+            snapshot.extend(journal.alarms().into_iter().map(Update::Alarm));
+            snapshot.extend(journal.flooded().into_iter().map(|area| Update::Flood { area, in_flood: true }));
         }
         locked(&self.subscribers).subscribe(interest, snapshot)
     }
@@ -245,17 +249,42 @@ impl Server {
 }
 
 pub async fn run(data: &mut DataReceiver, server: Arc<Server>, max_batch: usize) -> Result<(), IntakeError> {
+    run_until(data, server, max_batch, std::future::pending()).await
+}
+
+pub async fn run_until<F: Future<Output = ()>>(
+    data: &mut DataReceiver,
+    server: Arc<Server>,
+    max_batch: usize,
+    stop: F,
+) -> Result<(), IntakeError> {
     let max_batch = max_batch.max(1);
-    while let Some(first) = data.recv().await {
-        let mut batch = vec![first];
-        while batch.len() < max_batch {
-            match data.try_recv() {
-                Some(next) => batch.push(next),
-                None => break,
-            }
-        }
-        let server = server.clone();
-        tokio::task::spawn_blocking(move || server.ingest(&batch)).await.map_err(|_| IntakeError::Stopped)??;
+    let mut stop = pin!(stop);
+    loop {
+        let first = tokio::select! {
+            biased;
+            () = &mut stop => break,
+            next = data.recv() => match next {
+                Some(first) => first,
+                None => return Ok(()),
+            },
+        };
+        ingest_from(data, &server, first, max_batch).await?;
+    }
+    while let Some(first) = data.try_recv() {
+        ingest_from(data, &server, first, max_batch).await?;
     }
     Ok(())
+}
+
+async fn ingest_from(data: &mut DataReceiver, server: &Arc<Server>, first: Delivery, max_batch: usize) -> Result<(), IntakeError> {
+    let mut batch = vec![first];
+    while batch.len() < max_batch {
+        match data.try_recv() {
+            Some(next) => batch.push(next),
+            None => break,
+        }
+    }
+    let server = server.clone();
+    tokio::task::spawn_blocking(move || server.ingest(&batch)).await.map_err(|_| IntakeError::Stopped)?
 }
