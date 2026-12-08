@@ -125,6 +125,15 @@ fn req_drv_020_a_value_wider_than_max_block_refuses_the_connection() {
 }
 
 #[tokio::test]
+async fn req_drv_029_a_zero_scan_rate_refuses_the_connection() {
+    let (tx, _rx) = mpsc::channel(1);
+    let zero = PointConfig { scan_rate: Duration::ZERO, ..point(Table::Holding, 1, TagType::Int16) };
+    let refused =
+        spawn(config(), vec![point(Table::Holding, 0, TagType::Int16), zero], Tcp { host: "127.0.0.1".into(), port: 9 }, tx, quick());
+    assert_eq!(refused.err().expect("a zero scan rate is refused"), [ConfigError::ZeroScanRate { point: 1 }]);
+}
+
+#[tokio::test]
 async fn req_drv_010_every_byte_order_of_every_multi_register_type() {
     let dev = device();
     let orders = [ByteOrder::Abcd, ByteOrder::Cdab, ByteOrder::Badc, ByteOrder::Dcba];

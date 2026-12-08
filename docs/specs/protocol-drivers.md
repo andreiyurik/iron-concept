@@ -205,6 +205,8 @@ the generator grammar is defined.
 For polled drivers.
 
 - Points on the same connection, table, and scan rate form a **scan group**.
+- A driver MUST refuse to start a point whose `scan_rate` is zero, naming
+  the point, rather than poll it in a loop. `REQ-DRV-029 integration`
 - Within a scan group the driver MUST coalesce adjacent addresses into
   blocks of at most `max_block` registers, reading across at most `max_gap`
   unrequested registers. The default `max_gap` is 0 because some devices

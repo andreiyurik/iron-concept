@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -129,6 +129,10 @@ where
         events_tx,
         live: None,
         sessions: 0,
+        refused: 0,
+        areas_match: None,
+        high_water: None,
+        stepped_back: false,
     };
     Ok(Running { task: tokio::spawn(agent.run(events)) })
 }
@@ -151,10 +155,23 @@ struct Agent {
     events_tx: mpsc::Sender<Event>,
     live: Option<Live>,
     sessions: u64,
+    refused: u64,
+    areas_match: Option<bool>,
+    high_water: Option<i64>,
+    stepped_back: bool,
 }
 
 fn millis(ms: i64) -> Duration {
     Duration::from_millis(u64::try_from(ms).unwrap_or(0).max(1))
+}
+
+fn following(due: Instant, period: Duration, now: Instant) -> Instant {
+    let next = due + period;
+    if next > now {
+        return next;
+    }
+    let behind = (now - next).as_nanos() / period.as_nanos().max(1) + 1;
+    next + Duration::from_nanos(u64::try_from(period.as_nanos().saturating_mul(behind)).unwrap_or(u64::MAX))
 }
 
 async fn next_ack(live: &mut Option<Live>) -> Option<u64> {
@@ -165,9 +182,22 @@ async fn next_ack(live: &mut Option<Live>) -> Option<u64> {
 }
 
 impl Agent {
-    fn wall(&self, at: Instant) -> i64 {
+    fn now_ms(&mut self) -> i64 {
+        let now = self.clock.now_ms();
+        match self.high_water {
+            Some(high) if now < high => self.stepped_back = true,
+            Some(high) if now == high => {}
+            _ => {
+                self.high_water = Some(now);
+                self.stepped_back = false;
+            }
+        }
+        now
+    }
+
+    fn wall(&mut self, at: Instant) -> i64 {
         let age = i64::try_from(Instant::now().saturating_duration_since(at).as_millis()).unwrap_or(i64::MAX);
-        self.clock.now_ms().saturating_sub(age)
+        self.now_ms().saturating_sub(age)
     }
 
     async fn run(mut self, mut events: mpsc::Receiver<Event>) {
@@ -195,15 +225,12 @@ impl Agent {
                     Some(event) => self.event(event, &names),
                     None => return,
                 },
-                ack = next_ack(&mut self.live) => match ack {
-                    Some(seq) => {
-                        let session = self.live.as_ref().map_or(0, |l| l.id);
-                        self.buffer.ack(Flight { session, seq });
-                    }
-                    None => self.end_session(),
-                },
+                Some(seq) = next_ack(&mut self.live) => {
+                    let session = self.live.as_ref().map_or(0, |l| l.id);
+                    self.buffer.ack(Flight { session, seq });
+                }
                 () = tokio::time::sleep_until(next_heartbeat), if self.live.is_some() => {
-                    next_heartbeat += heartbeat_period;
+                    next_heartbeat = following(next_heartbeat, heartbeat_period, Instant::now());
                     if let Some(live) = &self.live {
                         if live.heartbeat.beat().is_err() {
                             self.end_session();
@@ -211,7 +238,7 @@ impl Agent {
                     }
                 }
                 () = tokio::time::sleep_until(next_system) => {
-                    next_system += system_period;
+                    next_system = following(next_system, system_period, Instant::now());
                     self.system_tick();
                 }
                 () = tokio::time::sleep_until(reconnect), if reconnect_at.is_some() => {}
@@ -227,6 +254,8 @@ impl Agent {
                 self.backoff.reset();
                 self.sessions += 1;
                 let EdgeSession { data, heartbeat, commands, .. } = session;
+                let assigned: BTreeSet<&String> = data.areas().iter().collect();
+                self.areas_match = Some(assigned == self.config.areas.iter().collect());
                 if let Some(sink) = &self.commands {
                     let _ = sink.send(commands);
                 }
@@ -249,7 +278,7 @@ impl Agent {
         let tags = &self.drivers[driver].tags;
         let outcomes: Vec<(usize, Outcome)> = outcomes.into_iter().filter_map(|(point, o)| Some((*tags.get(point)?, o))).collect();
         let ts = self.wall(at);
-        let messages = self.pipeline.batch(ts, &outcomes);
+        let messages = self.pipeline.batch(ts, &outcomes, self.stepped_back);
         self.publish(messages);
     }
 
@@ -266,8 +295,12 @@ impl Agent {
         values.push((format!("_iron.{edge}.link.online"), Value::Bool(self.live.is_some())));
         values.push((format!("_iron.{edge}.buffer.pending"), count(self.buffer.len())));
         values.push((format!("_iron.{edge}.buffer.dropped"), count(usize::try_from(self.buffer.dropped()).unwrap_or(usize::MAX))));
-        let ts = self.clock.now_ms();
-        let messages = self.pipeline.system(ts, values);
+        values.push((format!("_iron.{edge}.link.refused"), count(usize::try_from(self.refused).unwrap_or(usize::MAX))));
+        if let Some(matches) = self.areas_match {
+            values.push((format!("_iron.{edge}.link.areas_match"), Value::Bool(matches)));
+        }
+        let ts = self.now_ms();
+        let messages = self.pipeline.system(ts, values, self.stepped_back);
         self.publish(messages);
     }
 
@@ -301,9 +334,8 @@ impl Agent {
             }
             Err(SendError::Full(_)) => false,
             Err(SendError::NotOwned(_)) => {
-                if let Key::Entry(id) = key {
-                    self.buffer.discard(id);
-                }
+                self.buffer.refuse(key);
+                self.refused = self.refused.saturating_add(1);
                 true
             }
             Err(SendError::SessionEnded(_) | SendError::Closed(_)) => {
@@ -320,5 +352,19 @@ impl Agent {
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn req_edg_024_a_late_tick_skips_to_the_next_future_deadline_instead_of_bursting() {
+        let start = Instant::now();
+        let second = Duration::from_secs(1);
+        assert_eq!(following(start, second, start + Duration::from_millis(500)), start + second);
+        assert_eq!(following(start, second, start + Duration::from_millis(3500)), start + 4 * second);
+        assert_eq!(following(start, second, start + 3 * second), start + 4 * second);
     }
 }

@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-182 requirements. Test levels are defined in
+188 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -87,6 +87,7 @@ is not automatically testable.
 | `REQ-DRV-026` | integration | [protocol-drivers](specs/protocol-drivers.md) | Every request, read or write, MUST be sent at most `1 + retries` times, each attempt bounded by `timeout`: a request not answered within `timeout`… |
 | `REQ-DRV-027` | integration | [protocol-drivers](specs/protocol-drivers.md) | A connection MUST have at most one request in flight; a request waits for the one before it to be answered or to time out. A read's retries run ins… |
 | `REQ-DRV-028` | unit | [protocol-drivers](specs/protocol-drivers.md) | An alias MUST be one path segment — a lowercase ASCII letter followed by lowercase letters, digits, or `_` (`plc_01`) — because it names the connec… |
+| `REQ-DRV-029` | integration | [protocol-drivers](specs/protocol-drivers.md) | A driver MUST refuse to start a point whose `scan_rate` is zero, naming the point, rather than poll it in a loop. |
 | `REQ-EDG-001` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when `/current − last_published/ >= deadband`. |
 | `REQ-EDG-002` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish on any quality change, regardless of deadband. |
 | `REQ-EDG-003` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when the value crosses any alarm limit defined for the tag, regardless of deadband. A value creeping from 179.8 to 180.2 in… |
@@ -102,15 +103,19 @@ is not automatically testable.
 | `REQ-EDG-013` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST derive a point's acquisition quality from the driver's per-point outcomes (protocol-drivers.md): a value is `GOOD`; a timeout is `UN… |
 | `REQ-EDG-014` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST apply these steps in this order to every outcome, so that alarm detection and derived tags see every result before deadband, and a p… |
 | `REQ-EDG-015` | unit | [edge-agent](specs/edge-agent.md) | A result whose acquisition quality is `UNCERTAIN` (a missed scan) MUST carry the last value the tag acquired, as it was converted then, and a resul… |
-| `REQ-EDG-016` | unit | [edge-agent](specs/edge-agent.md) | The outcomes of one driver response, or the simulator samples of one scan rate taken at one instant, form a **batch**. After every outcome of a bat… |
+| `REQ-EDG-016` | unit | [edge-agent](specs/edge-agent.md) | The outcomes of one driver response, or the simulator samples taken at one instant, whatever their scan rates, form a **batch**. After every outcom… |
 | `REQ-EDG-017` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST evaluate a derived tag exactly when it owns the tag's area and acquires or evaluates every tag the expression references; the server… |
-| `REQ-EDG-018` | unit | [edge-agent](specs/edge-agent.md) | Per tag, published timestamps MUST strictly increase. A result whose timestamp is not later than the tag's last published sample is not published —… |
+| `REQ-EDG-018` | unit | [edge-agent](specs/edge-agent.md) | Per tag, published timestamps MUST strictly increase, and a change of value or quality is never held back. A result whose timestamp is not later th… |
 | `REQ-EDG-019` | unit | [edge-agent](specs/edge-agent.md) | A value equal to the last published one MUST NOT publish on deadband grounds: with `deadband: 0` any change publishes and a repeat does not. A `boo… |
 | `REQ-EDG-020` | integration | [edge-agent](specs/edge-agent.md) | The agent MUST hand a message produced now to the current session on the live lane. A message it could not hand over then — no session, or the live… |
 | `REQ-EDG-021` | integration | [edge-agent](specs/edge-agent.md) | The buffer MUST survive a restart of the agent: what was not acknowledged when it stopped is replayed by the next run. The default deployment keeps… |
 | `REQ-EDG-022` | unit | [edge-agent](specs/edge-agent.md) | When a message is added to a full buffer, the agent MUST discard one waiting message, the new one included as a candidate: the oldest waiting sampl… |
 | `REQ-EDG-023` | unit | [edge-agent](specs/edge-agent.md) | Every discarded sample or alarm event of an owned area MUST be covered by a gap marker (transport.md): the agent keeps one pending marker that grow… |
 | `REQ-EDG-024` | integration | [edge-agent](specs/edge-agent.md) | The agent MUST sample its system tags, and those of its connections, once per second, stamped with that time and with quality `GOOD`. They pass the… |
+| `REQ-EDG-025` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST detect a wall clock that stepped back: from the moment the clock reads earlier than the latest time it has read before, until it rea… |
+| `REQ-EDG-026` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST refuse to start when a tag of an area it owns has a source no driver of the agent acquires, naming the tag and the source, rather th… |
+| `REQ-EDG-027` | integration | [edge-agent](specs/edge-agent.md) | The acquisition loop MUST NOT hold a session's command handle (ADR 0015): it hands the handle of each session to the command executor, or drops it… |
+| `REQ-EDG-028` | integration | [edge-agent](specs/edge-agent.md) | A message the transport refuses as outside the edge's areas (`REQ-TRN-011`) is a configuration fault, not a loss. The agent MUST drop it at once, n… |
 | `REQ-EXP-001` | unit | [expressions](specs/expressions.md) | `if(cond, a, b)` / Selection; `a` and `b` MUST have the same type |
 | `REQ-EXP-002` | unit | [expressions](specs/expressions.md) | **Static typing.** `iron validate` MUST type-check every expression against the declared types of the tags and parameters it references and reject… |
 | `REQ-EXP-003` | unit | [expressions](specs/expressions.md) | **No cycles.** Derived tags MAY reference other derived tags; the dependency graph MUST be acyclic, and evaluation follows its topological order. |
@@ -166,6 +171,7 @@ is not automatically testable.
 | `REQ-TAG-012` | unit | [tag-model](specs/tag-model.md) | Without `scaling`: a value outside `range` MUST be published as read, with quality `UNCERTAIN`. IRON does not invent a number the device did not send. |
 | `REQ-TAG-013` | unit | [tag-model](specs/tag-model.md) | A derived tag MUST be re-evaluated whenever one of its inputs produces a new sample. It has no scan rate of its own. |
 | `REQ-TAG-014` | unit | [tag-model](specs/tag-model.md) | A duration MUST be written as digits, an optional `.` followed by digits, and a unit `ms`, `s`, `m`, or `h`, with nothing in between (`500ms`, `60s… |
+| `REQ-TAG-015` | unit | [tag-model](specs/tag-model.md) | A derived expression MUST reference at least one tag: one without inputs would never be evaluated, and a constant is not a measurement. `iron valid… |
 | `REQ-TRN-001` | integration | [transport](specs/transport.md) | What the edge role and the server role say to each other, and what each may assume about delivery. This contract is independent of the bus that car… |
 | `REQ-TRN-002` | integration | [transport](specs/transport.md) | Every area is owned by exactly one edge. In the default deployment the one process owns every area. With several edges, each edge target lists the… |
 | `REQ-TRN-003` | integration | [transport](specs/transport.md) | Delivery is at-least-once. Receivers MUST be idempotent: a sample's identity is `(tag, timestamp)`; an alarm event's identity is `(tag, alarm, tran… |

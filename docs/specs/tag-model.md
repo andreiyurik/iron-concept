@@ -183,6 +183,9 @@ Normative rules:
 
 - A derived tag MUST be re-evaluated whenever one of its inputs produces a
   new sample. It has no scan rate of its own. `REQ-TAG-013 unit`
+- A derived expression MUST reference at least one tag: one without inputs
+  would never be evaluated, and a constant is not a measurement.
+  `iron validate` rejects it. `REQ-TAG-015 unit`
 - Quality and timestamp follow the rules in
   [expressions.md](expressions.md): worst quality of the inputs; time of the
   triggering input.

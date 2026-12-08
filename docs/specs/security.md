@@ -47,11 +47,11 @@ a security boundary, not a configuration detail:
   individually revocable.
 - Subject roots and what travels on each are defined in
   [transport.md](transport.md). Permissions per identity, for a site `plant`
-  and an edge `edge-line1` owning the area `line1`:
+  and an edge `edge_line1` owning the area `line1`:
 
 | Identity | May publish | May subscribe |
 |---|---|---|
-| Edge `edge-line1` | `data.plant.line1.>` · `alarm.plant.line1.>` · `result.plant.line1.>` · `edge.plant.edge-line1.>` | `cmd.plant.line1.>` |
+| Edge `edge_line1` | `data.plant.line1.>` · `alarm.plant.line1.>` · `result.plant.line1.>` · `edge.plant.edge_line1.>` | `cmd.plant.line1.>` |
 | Command Service | `cmd.>` — the only identity that can | `result.>` |
 | Server READ path (tag engine, historian, alarms) | derived-tag results on `data.>` · `alarm.>` for server-detected alarms | `data.>` · `alarm.>` · `edge.>` · `result.>` |
 | Plugin | the data subjects its declaration names | the data subjects its declaration names |

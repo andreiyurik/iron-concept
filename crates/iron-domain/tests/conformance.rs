@@ -1,7 +1,7 @@
 use iron_domain::decode::{decode, ByteOrder};
 use iron_domain::expr::{expand, parse, Param, Type};
 use iron_domain::poll::{exception_effect, next_due, plan, Isolation, Limits, Outcome, PlanError, Point, QualityTracker};
-use iron_domain::publish::{PublishFilter, Published};
+use iron_domain::publish::{PublishFilter, Published, Stamp};
 use iron_domain::scaling::{convert, Scaling};
 use iron_domain::sim::{parse_sim, seed as sim_seed, Generator};
 use iron_domain::source::{host_segment, parse_modbus, SourceError, Table};
@@ -161,7 +161,7 @@ fn req_edg_001_to_004_018_019_publish_filter() {
     for case in doc["cases"].as_array().unwrap() {
         let cfg = &case["config"];
         let last = &case["last_published"];
-        let ms = |j: &J| (j.as_f64().unwrap() * 1000.0) as i64;
+        let ms = |j: &J| (j.as_f64().unwrap() * 1000.0).round() as i64;
         let mut filter = PublishFilter {
             deadband: cfg["deadband"].as_f64().unwrap(),
             max_interval_ms: ms(&cfg["max_publish_interval"]),
@@ -169,8 +169,13 @@ fn req_edg_001_to_004_018_019_publish_filter() {
             last: Some(Published { t_ms: ms(&last["t"]), value: optional(&last["value"]), quality: quality(&last["quality"]) }),
         };
         for step in case["steps"].as_array().unwrap() {
-            let got = filter.offer(ms(&step["t"]), optional(&step["value"]), quality(&step["quality"]));
-            assert_eq!(got, step["publish"].as_bool().unwrap(), "{}: step {step}", label(case));
+            let t = ms(&step["t"]);
+            let got = filter.offer(t, optional(&step["value"]), quality(&step["quality"]));
+            assert_eq!(got.is_some(), step["publish"].as_bool().unwrap(), "{}: step {step}", label(case));
+            if let Some(stamp) = got {
+                let want = if step["stamped"].is_null() { t } else { ms(&step["stamped"]) };
+                assert_eq!(stamp, Stamp { t_ms: want, restamped: want != t }, "{}: step {step}", label(case));
+            }
         }
     }
 }
@@ -212,8 +217,8 @@ fn req_exp_006_a_non_finite_operand_is_no_value() {
 #[test]
 fn req_edg_001_to_004_the_first_sample_always_publishes() {
     let mut f = PublishFilter { deadband: 5.0, max_interval_ms: 60_000, alarm_limits: vec![], last: None };
-    assert!(f.offer(0, Some(Value::Number(1.0)), Quality::Good));
-    assert!(!f.offer(1, Some(Value::Number(1.0)), Quality::Good));
+    assert!(f.offer(0, Some(Value::Number(1.0)), Quality::Good).is_some());
+    assert!(f.offer(1, Some(Value::Number(1.0)), Quality::Good).is_none());
 }
 
 #[test]

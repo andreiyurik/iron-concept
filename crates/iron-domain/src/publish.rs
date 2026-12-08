@@ -7,6 +7,12 @@ pub struct Published {
     pub quality: Quality,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Stamp {
+    pub t_ms: i64,
+    pub restamped: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct PublishFilter {
     pub deadband: f64,
@@ -22,11 +28,8 @@ impl PublishFilter {
     }
 
     #[must_use]
-    pub fn should_publish(&self, t_ms: i64, value: Option<Value>, quality: Quality) -> bool {
-        let Some(last) = self.last else { return true };
-        if t_ms <= last.t_ms {
-            return false;
-        }
+    pub fn should_publish(&self, t_ms: i64, value: Option<Value>, quality: Quality) -> Option<Stamp> {
+        let Some(last) = self.last else { return Some(Stamp { t_ms, restamped: false }) };
         let value_moved = match (last.value, value) {
             (Some(Value::Number(a)), Some(Value::Number(b))) => a != b && (b - a).abs() >= self.deadband,
             (Some(Value::Bool(a)), Some(Value::Bool(b))) => a != b,
@@ -37,17 +40,18 @@ impl PublishFilter {
             (Some(Value::Number(a)), Some(Value::Number(b))) => self.alarm_limits.iter().any(|&l| reaches_or_crosses(a, b, l)),
             _ => false,
         };
-        let quality_moved = quality != last.quality;
+        let changed = value_moved || quality != last.quality || limit_crossed;
+        if t_ms <= last.t_ms {
+            return changed.then(|| Stamp { t_ms: last.t_ms.saturating_add(1), restamped: true });
+        }
         let heartbeat_due = t_ms - last.t_ms >= self.max_interval_ms;
-        value_moved || quality_moved || limit_crossed || heartbeat_due
+        (changed || heartbeat_due).then_some(Stamp { t_ms, restamped: false })
     }
 
-    pub fn offer(&mut self, t_ms: i64, value: Option<Value>, quality: Quality) -> bool {
-        let publish = self.should_publish(t_ms, value, quality);
-        if publish {
-            self.last = Some(Published { t_ms, value, quality });
-        }
-        publish
+    pub fn offer(&mut self, t_ms: i64, value: Option<Value>, quality: Quality) -> Option<Stamp> {
+        let stamp = self.should_publish(t_ms, value, quality)?;
+        self.last = Some(Published { t_ms: stamp.t_ms, value, quality });
+        Some(stamp)
     }
 }
 

@@ -662,6 +662,11 @@ impl EdgeData {
     pub fn edge(&self) -> &str {
         &self.guard.core.edge
     }
+
+    #[must_use]
+    pub fn areas(&self) -> &[String] {
+        &self.guard.core.areas
+    }
 }
 
 pub struct EdgeCommands {

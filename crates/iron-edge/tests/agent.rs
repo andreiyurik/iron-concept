@@ -1,6 +1,7 @@
 mod common;
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 use std::time::Duration;
 
 use common::{project, run_for, site, Options, Server, EDGE, T0};
@@ -339,7 +340,7 @@ async fn req_edg_010_020_replaying_a_backlog_does_not_delay_live_samples() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn the_acquisition_loop_hands_the_command_side_off_and_never_holds_it() {
+async fn req_edg_027_the_acquisition_loop_hands_the_command_side_off_and_never_holds_it() {
     let mut handed = site(&project(&[("config/tags/a.yaml", SIM)]), Options::new(&["a"]));
     run_for(100).await;
     let commands = handed.commands.try_recv().expect("the session's command handle is handed to the executor side");
@@ -351,4 +352,103 @@ async fn the_acquisition_loop_hands_the_command_side_off_and_never_holds_it() {
     let without = site(&project(&[("config/tags/a.yaml", SIM)]), options);
     run_for(100).await;
     assert!(matches!(without.sessions.status(EDGE), SessionStatus::Live { accepts_commands: false, .. }));
+}
+
+const BLINK: &str = r#"
+a:
+  blink:
+    source: sim://cycle:2s:false:true
+    type: bool
+"#;
+
+#[tokio::test(start_paused = true)]
+async fn req_edg_018_025_a_clock_stepped_back_never_holds_back_a_change_and_marks_samples_suspect() {
+    let site = site(&project(&[("config/tags/a.yaml", BLINK)]), Options::new(&["a"]));
+    run_for(1_500).await;
+    site.clock.step(-10_000);
+    run_for(1_000).await;
+    let changed = site
+        .server
+        .sample_messages()
+        .into_iter()
+        .find(|s| s.tag == "a.blink" && s.value == Some(Value::Bool(true)))
+        .expect("the change at 2 s is published");
+    assert_eq!((changed.ts, changed.clock_suspect), (T0 + 1, true), "stamped one millisecond after the last published sample");
+    let system: Vec<_> = site.server.sample_messages().into_iter().filter(|s| s.tag.starts_with("_iron") && s.ts > T0 + 1_000).collect();
+    assert!(!system.is_empty() && system.iter().all(|s| s.clock_suspect), "{system:?}");
+    run_for(14_000).await;
+    let late: Vec<_> = site.server.sample_messages().into_iter().filter(|s| s.tag == "a.blink" && s.ts > T0 + 2_000).collect();
+    assert!(!late.is_empty());
+    assert!(late.iter().all(|s| !s.clock_suspect), "the mark clears once the clock passes its high-water mark: {late:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn req_trn_011_edg_028_a_refused_message_is_dropped_and_acquisition_goes_on() {
+    use iron_transport::{in_process, Bus, Clock, Config, SystemClock};
+    let files = [
+        (
+            "config/tags/a.yaml",
+            "a:\n  x:\n    source: sim://cycle:10ms:1:2\n    type: int16\n    unit: \"1\"\n    range: [0, 9]\n    scan_rate: 10ms\n",
+        ),
+        (
+            "config/tags/b.yaml",
+            "b:\n  y:\n    source: sim://cycle:10ms:1:2\n    type: int16\n    unit: \"1\"\n    range: [0, 9]\n    scan_rate: 10ms\n",
+        ),
+    ];
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let Bus { mut data, edges, .. } =
+        in_process(Config::new("site", "h", vec![(EDGE.to_string(), vec!["a".to_string()])]), clock.clone()).unwrap();
+    let mut config = iron_edge::EdgeConfig::new(EDGE, vec!["a".to_string(), "b".to_string()], "h");
+    config.buffer_capacity = 1000;
+    let plan = iron_edge::Plan::new(&project(&files), &config).unwrap();
+    let dial = |_: &iron_edge::ModbusPlan| -> iron_drivers::modbus::Tcp { unreachable!("no modbus sources") };
+    let _edge = iron_edge::start(plan, config, clock, dial, edges, None).unwrap();
+    let mut xs = 0;
+    let mut refused = 0.0;
+    let mut mismatch = false;
+    let outcome = tokio::time::timeout(Duration::from_secs(20), async {
+        while xs < 50 || refused == 0.0 || !mismatch {
+            let delivery = data.recv().await.expect("the bus is open");
+            delivery.ack();
+            match delivery.message {
+                DataMessage::Sample(s) if s.tag == "a.x" => xs += 1,
+                DataMessage::Sample(s) if s.tag == "_iron.edge_01.link.refused" => {
+                    if let Some(Value::Number(n)) = s.value {
+                        refused = n;
+                    }
+                }
+                DataMessage::Sample(s) if s.tag == "_iron.edge_01.link.areas_match" => mismatch = s.value == Some(Value::Bool(false)),
+                DataMessage::Sample(s) if s.tag == "_iron.edge_01.buffer.dropped" => assert_eq!(s.value, Some(Value::Number(0.0))),
+                DataMessage::Gap(g) => panic!("a refusal is not a loss: {g:?}"),
+                _ => {}
+            }
+        }
+    })
+    .await;
+    assert!(outcome.is_ok(), "acquisition stalled: {xs} samples of a.x, refused {refused}, mismatch {mismatch}");
+}
+
+const SLOW_BLINK: &str = r#"
+a:
+  blink:
+    source: sim://cycle:4s:false:true
+    type: bool
+"#;
+
+#[tokio::test(start_paused = true)]
+async fn req_edg_025_samples_stay_suspect_until_the_clock_passes_its_high_water_mark() {
+    let site = site(&project(&[("config/tags/a.yaml", SLOW_BLINK)]), Options::new(&["a"]));
+    run_for(1_500).await;
+    site.clock.step(-3_000);
+    run_for(3_000).await;
+    let blink = |value: bool| site.server.sample_messages().into_iter().find(|s| s.tag == "a.blink" && s.value == Some(Value::Bool(value)));
+    let changed = blink(true).expect("the change at 4 s is published");
+    assert_eq!(
+        (changed.ts, changed.clock_suspect),
+        (T0 + 1_000, true),
+        "a later timestamp, but read before the clock passed its high-water mark"
+    );
+    run_for(4_000).await;
+    let later = site.server.sample_messages().into_iter().rfind(|s| s.tag == "a.blink").unwrap();
+    assert_eq!((later.value, later.ts, later.clock_suspect), (Some(Value::Bool(false)), T0 + 5_000, false));
 }
