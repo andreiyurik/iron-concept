@@ -84,7 +84,9 @@ these are the rules everything else follows.
   dependencies** and no I/O; keep it that way. `crates/iron-core` holds
   the operations (project loading, `validate`) and is the only crate that
   touches the YAML library; `crates/iron-cli` is the `iron` binary and
-  contains no logic of its own.
+  contains no logic of its own. `crates/iron-transport` is the transport
+  contract's handles and its in-process binding; message types themselves
+  are pure and live in `iron-domain`.
 - Diagnostic codes live in `crates/iron-core/src/diag.rs`. A code is
   assigned once and never reused or renumbered. Crates are added when a
   feature needs them, not ahead of it.

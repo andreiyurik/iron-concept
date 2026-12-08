@@ -1,0 +1,126 @@
+# The transport contract's pure rules: message identity, version
+# negotiation, area ownership, and the heartbeat clock-offset estimate.
+# Times are milliseconds since the Unix epoch.
+
+# Two messages with the same identity are one message, whatever else they
+# carry; a receiver stores it once.
+identity:
+  - name: a sample resent with the same tag and timestamp
+    requirement: REQ-TRN-003
+    a: { kind: sample, tag: zone_1.air_temperature, ts: 1000, value: 21.5, quality: GOOD }
+    b: { kind: sample, tag: zone_1.air_temperature, ts: 1000, value: 21.5, quality: GOOD }
+    same: true
+  - name: value and quality are not part of a sample's identity
+    requirement: REQ-TRN-003
+    a: { kind: sample, tag: zone_1.air_temperature, ts: 1000, value: 21.5, quality: GOOD }
+    b: { kind: sample, tag: zone_1.air_temperature, ts: 1000, value: 0, quality: BAD }
+    same: true
+  - name: a different timestamp is a different sample
+    requirement: REQ-TRN-003
+    a: { kind: sample, tag: zone_1.air_temperature, ts: 1000, value: 21.5 }
+    b: { kind: sample, tag: zone_1.air_temperature, ts: 1001, value: 21.5 }
+    same: false
+  - name: a different tag is a different sample
+    requirement: REQ-TRN-003
+    a: { kind: sample, tag: zone_1.air_temperature, ts: 1000, value: 21.5 }
+    b: { kind: sample, tag: zone_2.air_temperature, ts: 1000, value: 21.5 }
+    same: false
+  - name: the same alarm transition at the same time
+    requirement: REQ-TRN-003
+    a: { kind: alarm, tag: zone_1.air_temperature, alarm: high, transition: ACTIVE, ts: 5000 }
+    b: { kind: alarm, tag: zone_1.air_temperature, alarm: high, transition: ACTIVE, ts: 5000 }
+    same: true
+  - name: ACTIVE and RTN at the same time are two events
+    requirement: REQ-TRN-003
+    a: { kind: alarm, tag: zone_1.air_temperature, alarm: high, transition: ACTIVE, ts: 5000 }
+    b: { kind: alarm, tag: zone_1.air_temperature, alarm: high, transition: RTN, ts: 5000 }
+    same: false
+  - name: two alarms on one tag at the same time are two events
+    requirement: REQ-TRN-003
+    a: { kind: alarm, tag: zone_1.air_temperature, alarm: high, transition: ACTIVE, ts: 5000 }
+    b: { kind: alarm, tag: zone_1.air_temperature, alarm: high_high, transition: ACTIVE, ts: 5000 }
+    same: false
+  - name: a sample and an alarm event never share an identity
+    requirement: REQ-TRN-003
+    a: { kind: sample, tag: zone_1.air_temperature, ts: 5000, value: 31 }
+    b: { kind: alarm, tag: zone_1.air_temperature, alarm: high, transition: ACTIVE, ts: 5000 }
+    same: false
+  - name: the same lost interval, resent with its areas listed in another order
+    requirement: REQ-TRN-003
+    a: { kind: gap, edge: edge-01, areas: [zone_1, zone_2], from: 1000, to: 9000 }
+    b: { kind: gap, edge: edge-01, areas: [zone_2, zone_1], from: 1000, to: 9000 }
+    same: true
+  - name: a different lost interval
+    requirement: REQ-TRN-003
+    a: { kind: gap, edge: edge-01, areas: [zone_1], from: 1000, to: 9000 }
+    b: { kind: gap, edge: edge-01, areas: [zone_1], from: 1000, to: 9500 }
+    same: false
+  - name: a command result resent
+    requirement: REQ-TRN-003
+    a: { kind: result, id: c-0008, state: EXECUTED, observed: 40, ts: 2000 }
+    b: { kind: result, id: c-0008, state: EXECUTED, observed: 40, ts: 2003 }
+    same: true
+  - name: two lifecycle steps of one command are two results
+    requirement: REQ-TRN-003
+    a: { kind: result, id: c-0008, state: DELIVERED, ts: 2000 }
+    b: { kind: result, id: c-0008, state: EXECUTED, ts: 2000 }
+    same: false
+
+# The version a session runs at, or a refusal, for a server whose current
+# protocol version is `server` and a hello offering `offered`.
+versions:
+  - name: current version
+    requirement: REQ-TRN-007
+    server: 2
+    offered: 2
+    expect: 2
+  - name: previous version, during a rolling upgrade
+    requirement: REQ-TRN-007
+    server: 2
+    offered: 1
+    expect: 1
+  - name: two versions behind
+    requirement: REQ-TRN-006
+    server: 3
+    offered: 1
+    expect: refused
+  - name: an edge newer than its server
+    requirement: REQ-TRN-006
+    server: 2
+    offered: 3
+    expect: refused
+  - name: the first protocol version has no previous one
+    requirement: REQ-TRN-006
+    server: 1
+    offered: 0
+    expect: refused
+  - name: the first protocol version
+    requirement: REQ-TRN-007
+    server: 1
+    offered: 1
+    expect: 1
+
+# Whether edge `edge-01`, owning the listed areas, may send a data message.
+ownership:
+  edge: edge-01
+  areas: [zone_1, zone_2]
+  cases:
+    - { name: a tag in an owned area, requirement: REQ-TRN-011, message: { kind: sample, tag: zone_1.air_temperature }, allowed: true }
+    - { name: a tag in another edge's area, requirement: REQ-TRN-011, message: { kind: sample, tag: zone_3.air_temperature }, allowed: false }
+    - { name: an alarm in another edge's area, requirement: REQ-TRN-011, message: { kind: alarm, tag: zone_3.air_temperature }, allowed: false }
+    - { name: its own system tag, requirement: REQ-TRN-011, message: { kind: sample, tag: _iron.edge-01.connections.plc.online }, allowed: true }
+    - { name: another edge's system tag, requirement: REQ-TRN-011, message: { kind: sample, tag: _iron.edge-02.connections.plc.online }, allowed: false }
+    - { name: the system area with no edge segment below it, requirement: REQ-TRN-011, message: { kind: sample, tag: _iron.edge-01 }, allowed: false }
+    - { name: a path with no area segment, requirement: REQ-TRN-011, message: { kind: sample, tag: zone_1 }, allowed: false }
+    - { name: a gap over owned areas, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-01, areas: [zone_1, zone_2] }, allowed: true }
+    - { name: a gap naming an area it does not own, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-01, areas: [zone_1, zone_3] }, allowed: false }
+    - { name: a gap in another edge's name, requirement: REQ-TRN-011, message: { kind: gap, edge: edge-02, areas: [zone_1] }, allowed: false }
+
+# The edge's clock-offset estimate from one heartbeat exchange:
+# t0 edge send, t1 server receive, t2 server reply, t3 edge receive.
+clock_offset:
+  - { name: one clock, t0: 1000, t1: 1000, t2: 1000, t3: 1000, offset: 0 }
+  - { name: server 500 ms ahead, symmetric 10 ms path, t0: 1000, t1: 1510, t2: 1512, t3: 1022, offset: 500 }
+  - { name: server 300 ms behind, t0: 5000, t1: 4705, t2: 4706, t3: 5011, offset: -300 }
+  - { name: rounded down to a whole millisecond, t0: 0, t1: 1, t2: 1, t3: 1, offset: 0 }
+  - { name: rounded down below zero, t0: 0, t1: 0, t2: 0, t3: 1, offset: -1 }
