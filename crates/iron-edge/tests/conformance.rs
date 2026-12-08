@@ -143,7 +143,7 @@ fn message(j: &J) -> DataMessage {
 fn req_edg_010_020_022_023_028_buffer_vectors() {
     let doc = load();
     let cases = doc["buffer"].as_array().unwrap();
-    assert!(cases.len() >= 7);
+    assert!(cases.len() >= 9);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let mut buffer = Buffer::new(EDGE, usize::try_from(case["capacity"].as_u64().unwrap()).unwrap());
@@ -158,6 +158,8 @@ fn req_edg_010_020_022_023_028_buffer_vectors() {
                     seq += 1;
                     buffer.sent(key, Flight { session, seq });
                 }
+            } else if let Some(areas) = step["owned"].as_array() {
+                buffer.set_owned(areas.iter().map(|a| a.as_str().unwrap().to_string()).collect());
             } else if let Some(n) = step["refuse"].as_u64() {
                 for _ in 0..n {
                     let (key, _) = buffer.next_waiting().unwrap_or_else(|| panic!("{name}: nothing waiting"));

@@ -25,6 +25,7 @@ pub struct Buffer {
     in_flight: HashMap<Flight, (u64, DataMessage)>,
     in_flight_data: usize,
     pending_gap: Option<GapMarker>,
+    owned: Option<Vec<String>>,
     dropped: u64,
 }
 
@@ -61,6 +62,7 @@ impl Buffer {
             in_flight: HashMap::new(),
             in_flight_data: 0,
             pending_gap: None,
+            owned: None,
             dropped: 0,
         }
     }
@@ -127,8 +129,30 @@ impl Buffer {
 
     pub fn refuse(&mut self, key: Key) {
         match key {
-            Key::Gap => self.pending_gap = None,
+            Key::Gap => {
+                if self.owned.is_none() {
+                    self.pending_gap = None;
+                }
+                self.prune_gap();
+            }
             Key::Entry(id) => drop(self.unwait(id)),
+        }
+    }
+
+    fn owns(&self, area: &str) -> bool {
+        self.owned.as_ref().is_none_or(|owned| owned.iter().any(|a| a == area))
+    }
+
+    pub fn set_owned(&mut self, areas: Vec<String>) {
+        self.owned = Some(areas);
+        self.prune_gap();
+    }
+
+    fn prune_gap(&mut self) {
+        let Some(mut gap) = self.pending_gap.take() else { return };
+        gap.areas.retain(|a| self.owns(a));
+        if !gap.areas.is_empty() {
+            self.pending_gap = Some(gap);
         }
     }
 
@@ -144,7 +168,7 @@ impl Buffer {
             }
         };
         let area = area(tag);
-        if area == SYSTEM_AREA {
+        if area == SYSTEM_AREA || !self.owns(area) {
             return;
         }
         let lost = GapMarker { edge: self.edge.clone(), areas: vec![area.to_string()], from: ts, to: ts, alarm_events_lost: alarm };

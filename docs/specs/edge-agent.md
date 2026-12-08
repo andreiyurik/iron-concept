@@ -229,8 +229,11 @@ handed over and not yet acknowledged is **in flight**.
   (`REQ-TRN-011`) is a configuration fault, not a loss. The agent MUST drop
   it at once, never send it again, neither cover it by a gap marker nor
   count it in `buffer.dropped`, and count it in
-  `_iron.<edge id>.link.refused`; a refused gap marker is dropped the same
-  way. When a session opens, the agent MUST compare the areas the transport
+  `_iron.<edge id>.link.refused`. A gap marker never names an area the
+  transport has not assigned the edge, once a session has told it which
+  areas those are: a refused marker loses only the areas it does not own and
+  is sent again with the rest, and is dropped only when no owned area is
+  left. When a session opens, the agent MUST compare the areas the transport
   assigns it with the areas it acquires and publish the result as
   `_iron.<edge id>.link.areas_match`. `REQ-EDG-028 integration`
 
