@@ -35,21 +35,31 @@ pub fn explain(files: &Files, query: &Query) -> Result<Answer, Report> {
     })
 }
 
-fn not_found(m: &Manifest, name: &str) -> Answer {
-    let hint = if m.areas().contains(name) {
-        format!("'{name}' is an area; use --area {name}")
-    } else {
-        "Name a tag or a command by its full path, for example zone_1.air_temperature.".into()
+#[derive(Clone, Copy)]
+enum Wanted {
+    Entry,
+    Area,
+    Scope,
+}
+
+fn not_found(m: &Manifest, name: &str, wanted: Wanted) -> Answer {
+    let known = |n: &str| m.tags.contains_key(n) || m.commands.contains_key(n);
+    let (what, hint) = match wanted {
+        Wanted::Entry if m.areas().contains(name) => ("a tag or a command", format!("'{name}' is an area; use --area {name}")),
+        Wanted::Entry => ("a tag or a command", "Name a tag or a command by its full path, for example zone_1.air_temperature.".into()),
+        Wanted::Area if known(name) => ("an area", format!("'{name}' is a tag or a command; use iron explain {name}")),
+        Wanted::Area => ("an area", format!("Areas in this project: {}.", m.areas().into_iter().collect::<Vec<_>>().join(", "))),
+        Wanted::Scope => ("an area, a tag, or a command", "Name an area, or a tag or a command by its full path.".into()),
     };
     let json = json!({ "status": "not_found", "ref": name, "hint": hint });
-    Answer { found: false, text: format!("'{name}' is not a tag or a command in this project\nhint: {hint}\n"), json }
+    Answer { found: false, text: format!("'{name}' is not {what} in this project\nhint: {hint}\n"), json }
 }
 
 fn reference(m: &Manifest, name: &str) -> Answer {
     let tag = m.tags.get(name);
     let command = m.commands.get(name);
     if tag.is_none() && command.is_none() {
-        return not_found(m, name);
+        return not_found(m, name, Wanted::Entry);
     }
     let one = |entry: Option<Json>| entry.map(|e| Map::from_iter([(name.to_string(), e)])).unwrap_or_default();
     let json = json!({
@@ -71,26 +81,41 @@ fn reference(m: &Manifest, name: &str) -> Answer {
 
 fn pack(m: &Manifest, area: &str) -> Answer {
     if !m.areas().contains(area) {
-        return not_found(m, area);
+        return not_found(m, area, Wanted::Area);
     }
     let inside = |path: &str| path.split('.').next() == Some(area);
-    let tags: Vec<(&String, &TagEntry)> = m.tags.iter().filter(|(_, t)| t.at.area == area).collect();
+    let named = |paths: &[String]| -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for p in paths {
+            let name = if inside(p) { p.clone() } else { p.split('.').take(2).collect::<Vec<_>>().join(".") };
+            if !out.contains(&name) {
+                out.push(name);
+            }
+        }
+        out
+    };
+    let tags: Vec<(&String, TagEntry)> = m
+        .tags
+        .iter()
+        .filter(|(_, t)| t.at.area == area)
+        .map(|(p, t)| (p, TagEntry { referenced_by: named(&t.referenced_by), ..t.clone() }))
+        .collect();
     let commands: Vec<(&String, &Declared)> = m.commands.iter().filter(|(_, c)| c.area == area).collect();
     let mut outside = BTreeSet::new();
     for (_, t) in &tags {
-        outside.extend(t.inputs.iter().chain(&t.referenced_by).chain(&t.feedback_for).filter(|p| !inside(p)).cloned());
+        outside.extend(t.reads.iter().chain(&t.referenced_by).chain(&t.feedback_for).filter(|p| !inside(p)).cloned());
     }
     for (_, c) in &commands {
         outside.extend(field(&c.config, "feedback_tag").filter(|p| !inside(p)));
     }
-    let mine: BTreeSet<&str> = tags.iter().map(|(p, _)| p.as_str()).chain(commands.iter().map(|(p, _)| p.as_str())).collect();
     let connections: Vec<(&String, Json)> = m
         .connections
         .iter()
-        .filter(|(_, c)| c.used_by.iter().any(|u| mine.contains(u.as_str())))
+        .filter(|(_, c)| c.tags.iter().chain(&c.commands).any(|u| inside(u)))
         .map(|(n, c)| {
             let mut doc = c.to_json();
-            doc["used_by"] = json!(c.used_by.iter().filter(|u| mine.contains(u.as_str())).collect::<Vec<_>>());
+            let mine = |list: &[String]| list.iter().filter(|u| inside(u)).cloned().collect::<Vec<_>>();
+            doc["used_by"] = json!({ "tags": mine(&c.tags), "commands": mine(&c.commands) });
             (n, doc)
         })
         .collect();
@@ -109,7 +134,11 @@ fn pack(m: &Manifest, area: &str) -> Answer {
     let mut md = format!("# Area `{area}`\n\nOwner: {OWNER}. {} · {}.\n", count(tags.len(), "tag"), count(commands.len(), "command"));
     let tree = |entries: Vec<(String, Value)>| format!("```yaml\n{}```\n", render(&[(area.to_string(), Value::Map(entries))]));
     md.push_str("\n## Tags — READ path\n\n");
-    md.push_str(&tree(tags.iter().map(|(p, t)| (leaf(p), Value::Map(t.at.config.clone()))).collect()));
+    if tags.is_empty() {
+        md.push_str("None.\n");
+    } else {
+        md.push_str(&tree(tags.iter().map(|(p, t)| (leaf(p), Value::Map(t.at.config.clone()))).collect()));
+    }
     md.push_str("\n## Commands — WRITE path\n\n");
     if commands.is_empty() {
         md.push_str("None.\n");
@@ -120,6 +149,10 @@ fn pack(m: &Manifest, area: &str) -> Answer {
     for (p, t) in &tags {
         if let Some(e) = t.evaluated {
             let _ = writeln!(facts, "- `{p}` is derived from {}; evaluated on the {}.", names(&t.inputs), e.name());
+        }
+        let alarms_read: Vec<String> = t.reads.iter().filter(|r| !t.inputs.contains(r)).cloned().collect();
+        if !alarms_read.is_empty() {
+            let _ = writeln!(facts, "- `{p}`'s alarm suppression reads {}.", names(&alarms_read));
         }
         if !t.referenced_by.is_empty() {
             let _ = writeln!(facts, "- `{p}` is read by {}.", names(&t.referenced_by));
@@ -149,15 +182,15 @@ fn pack(m: &Manifest, area: &str) -> Answer {
 fn effective(m: &Manifest, scope: Option<&str>) -> Answer {
     let wanted = |path: &str, area: &str| scope.is_none_or(|s| s == path || s == area);
     if let Some(s) = scope.filter(|s| !m.tags.contains_key(*s) && !m.commands.contains_key(*s) && !m.areas().contains(*s)) {
-        return not_found(m, s);
+        return not_found(m, s, Wanted::Scope);
     }
     let tags = group(m.tags.iter().filter(|(p, t)| wanted(p, &t.at.area)).map(|(p, t)| (p, &t.at)));
     let commands = group(m.commands.iter().filter(|(p, c)| wanted(p, &c.area)));
     let json = json!({
         "status": "ok",
         "manifest": manifest::FORMAT,
-        "tags": manifest::to_json(&Value::Map(tags.clone())),
-        "commands": manifest::to_json(&Value::Map(commands.clone())),
+        "tags": manifest::typed_map(&tags, manifest::TAG_TYPED),
+        "commands": manifest::typed_map(&commands, manifest::COMMAND_TYPED),
         "not_implemented": NOT_IMPLEMENTED,
     });
     let text = format!("# config/tags\n{}\n# config/commands\n{}", render(&tags), render(&commands));
@@ -238,7 +271,8 @@ fn command_text(name: &str, d: &Declared) -> String {
     line(&mut out, "issued by", &issued);
     line(&mut out, "limits", &format!("{} · max step {}", or("limits", "not set"), or("max_step", "not set")));
     if let Some(f) = get("feedback_tag") {
-        line(&mut out, "feedback", &format!("{f} within {}", or("feedback_timeout", "no timeout set")));
+        let within = get("feedback_timeout").map_or_else(|| "(no timeout set)".to_string(), |t| format!("within {t}"));
+        line(&mut out, "feedback", &format!("{f} {within}"));
     }
     line(&mut out, "owned by", &format!("{} (area {})", d.owner, d.area));
     line(&mut out, "declared", &format!("{}:{}", d.file, d.line));

@@ -146,12 +146,9 @@ fn explain(args: &Args) -> Result<bool, String> {
     let json = args.has("--json");
     let files = iron_core::project::load(Path::new(".")).map_err(|e| e.to_string())?;
     match iron_core::explain::explain(&files, &query) {
-        Ok(answer) if json => {
-            println!("{:#}", answer.json);
-            Ok(answer.found)
-        }
         Ok(answer) => {
-            print!("{}", answer.text);
+            let out = if json { format!("{:#}\n", answer.json) } else { answer.text };
+            let _ = std::io::stdout().write_all(out.as_bytes());
             Ok(answer.found)
         }
         Err(report) => {

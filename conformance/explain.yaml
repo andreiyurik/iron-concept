@@ -43,6 +43,7 @@ cases:
             file: config/tags/plant.yaml
             line: 14
             inputs: [boiler.temperature, boiler.return_temperature]
+            reads: [boiler.temperature, boiler.return_temperature]
             evaluated_on: edge
             defaults: [deadband]
             config: { derived: boiler.temperature - boiler.return_temperature, deadband: 0 }
@@ -223,7 +224,7 @@ cases:
     expect:
       json:
         connections:
-          plc-01: { config: { host: 10.0.0.1, unit: 3 }, used_by: [a.t] }
+          plc-01: { config: { host: 10.0.0.1, unit: 3 }, used_by: { tags: [a.t], commands: [] } }
         outside: []
       absent: [b.u]
 
@@ -267,3 +268,102 @@ cases:
             t: { source: "sim://sine:0:10:60s", type: float32, unit: m, range: [0, 10], scan_rate: 1s, deadband: 0 }
         commands: {}
       absent: [walk]
+
+  - name: a pack names the neighbour tags its own alarm suppression reads
+    requirement: REQ-AGT-002
+    files:
+      config/tags/a.yaml: |
+        a:
+          t:
+            source: modbus://plc-01/holding/0x0000
+            type: float32
+            unit: m
+            range: [0, 10]
+            alarms:
+              high: { limit: 9, priority: 2, message: "A high", suppressed_when: "b.u > 1" }
+        b:
+          u: { source: "modbus://plc-01/holding/0x0002", type: float32, unit: m, range: [0, 10], deadband: 0.25 }
+    query: { area: a }
+    expect:
+      json:
+        outside: [b.u]
+        tags:
+          a.t: { reads: [b.u], referenced_by: [] }
+      absent: ["0x0002", "0.25"]
+
+  - name: a pack shows a neighbour that reads its tags by name only, never the neighbour's alarm or expression
+    requirement: REQ-AGT-002
+    files:
+      config/tags/a.yaml: |
+        a:
+          t:
+            source: modbus://plc-01/holding/0x0000
+            type: float32
+            unit: m
+            range: [0, 10]
+            alarms:
+              high: { limit: 9, priority: 2, message: "A high", suppressed_when: "b.u > 1" }
+        b:
+          u: { source: "modbus://plc-01/holding/0x0002", type: float32, unit: m, range: [0, 10] }
+    query: { area: b }
+    expect:
+      json:
+        outside: [a.t]
+        tags:
+          b.u: { referenced_by: [a.t], reads: [] }
+      absent: [suppressed_when, "b.u > 1", A high, alarms.high]
+
+  - name: text fields stay text exactly as written; numeric fields are numbers
+    requirement: REQ-AGT-006
+    files:
+      config/tags/a.yaml: |
+        a:
+          t:
+            source: modbus://plc-01/holding/0x0000
+            type: float32
+            unit: 1e3
+            description: 007
+            signal: +5
+            range: [0, 0x10]
+            deadband: 0.5
+    query: { ref: a.t }
+    expect:
+      json:
+        tags:
+          a.t:
+            config: { unit: "1e3", description: "007", signal: "+5", range: [0, 16], deadband: 0.5, scan_rate: 1s }
+
+  - name: a derived tag over a derived tag follows it to the measured tags beneath
+    requirement: REQ-AGT-006
+    files:
+      config/tags/a.yaml: |
+        a:
+          t: { source: "modbus://plc-01/holding/0x0000", type: float32, unit: m, range: [0, 10] }
+          double: { derived: a.t * 2, type: float32, unit: m, range: [0, 20] }
+        b:
+          quad: { derived: a.double * 2, type: float32, unit: m, range: [0, 40] }
+    query: { ref: b.quad }
+    expect:
+      json:
+        tags:
+          b.quad: { inputs: [a.double], reads: [a.double], evaluated_on: edge, referenced_by: [] }
+
+  - name: a tag and a command on one path are kept apart in a connection's users
+    requirement: REQ-AGT-007
+    files:
+      config/tags/a.yaml: |
+        boiler:
+          pump: { source: "modbus://plc-01/coil/0x0001", type: bool }
+      config/commands/a.yaml: |
+        boiler:
+          pump: { target: "modbus://plc-01/coil/0x0002", type: bool, feedback_tag: boiler.pump }
+      config/connections.yaml: |
+        plc-01:
+          host: 10.0.0.1
+    query: manifest
+    expect:
+      json:
+        connections:
+          plc-01: { used_by: { tags: [boiler.pump], commands: [boiler.pump] } }
+        tags:
+          boiler.pump: { feedback_for: [boiler.pump] }

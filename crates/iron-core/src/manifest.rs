@@ -40,6 +40,7 @@ pub struct TagEntry {
     pub at: Declared,
     pub defaults: Vec<String>,
     pub inputs: Vec<String>,
+    pub reads: Vec<String>,
     pub evaluated: Option<Evaluated>,
     pub referenced_by: Vec<String>,
     pub feedback_for: Vec<String>,
@@ -50,7 +51,8 @@ pub struct Connection {
     pub file: String,
     pub line: usize,
     pub config: Vec<(String, Value)>,
-    pub used_by: Vec<String>,
+    pub tags: Vec<String>,
+    pub commands: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -67,7 +69,7 @@ pub fn build(files: &Files) -> Result<Manifest, Report> {
     }
     let mut m = Manifest::default();
     let mut expressions: Vec<(String, Vec<String>)> = Vec::new();
-    for (file, src) in files {
+    for (file, src) in files.iter().filter(|(f, _)| f.ends_with(".yaml") || f.ends_with(".yml")) {
         let Some(root) = yaml::parse(src).0 else { continue };
         let line = |n: usize| yaml::line_col(src, n).0;
         let areas = || root.entries().unwrap_or_default().iter().filter_map(|a| Some((a, a.value.entries()?)));
@@ -78,8 +80,15 @@ pub fn build(files: &Files) -> Result<Manifest, Report> {
                     let (config, defaults) = effective_tag(&tag.value);
                     expressions.extend(references(&path, &tag.value));
                     let at = Declared { area: area.key.clone(), owner: OWNER, file: file.clone(), line: line(tag.key_span.start), config };
-                    let entry =
-                        TagEntry { at, defaults, inputs: Vec::new(), evaluated: None, referenced_by: Vec::new(), feedback_for: Vec::new() };
+                    let entry = TagEntry {
+                        at,
+                        defaults,
+                        inputs: Vec::new(),
+                        reads: Vec::new(),
+                        evaluated: None,
+                        referenced_by: Vec::new(),
+                        feedback_for: Vec::new(),
+                    };
                     m.tags.insert(path, entry);
                 }
             }
@@ -94,7 +103,8 @@ pub fn build(files: &Files) -> Result<Manifest, Report> {
         } else if file == "config/connections.yaml" {
             for c in root.entries().unwrap_or_default() {
                 let config = c.value.entries().unwrap_or_default().iter().map(|e| (e.key.clone(), value(&e.value))).collect();
-                let connection = Connection { file: file.clone(), line: line(c.key_span.start), config, used_by: Vec::new() };
+                let connection =
+                    Connection { file: file.clone(), line: line(c.key_span.start), config, tags: Vec::new(), commands: Vec::new() };
                 m.connections.insert(c.key.clone(), connection);
             }
         }
@@ -106,19 +116,31 @@ pub fn build(files: &Files) -> Result<Manifest, Report> {
 impl Manifest {
     fn link(&mut self, expressions: &[(String, Vec<String>)]) {
         for (at, refs) in expressions {
+            let tag = at.split('.').take(2).collect::<Vec<_>>().join(".");
             for r in refs {
                 if let Some(t) = self.tags.get_mut(r) {
                     t.referenced_by.push(at.clone());
                 }
             }
-            if let Some(tag) = at.strip_suffix(".derived") {
-                let owner = |path: &String| self.tags.get(path).map(|t| t.at.owner);
-                let mine = owner(&tag.to_string());
-                let evaluated = if refs.iter().all(|r| owner(r) == mine) { Evaluated::Edge } else { Evaluated::Server };
-                if let Some(t) = self.tags.get_mut(tag) {
-                    t.inputs.clone_from(refs);
-                    t.evaluated = Some(evaluated);
+            if let Some(t) = self.tags.get_mut(&tag) {
+                for r in refs {
+                    if !t.reads.contains(r) {
+                        t.reads.push(r.clone());
+                    }
                 }
+                if at.ends_with(".derived") {
+                    t.inputs.clone_from(refs);
+                }
+            }
+        }
+        let derived: Vec<String> =
+            self.tags.iter().filter(|(_, t)| t.at.config.iter().any(|(k, _)| k == "derived")).map(|(p, _)| p.clone()).collect();
+        for path in derived {
+            let mut owners = BTreeSet::new();
+            self.measured_owners(&path, &mut BTreeSet::new(), &mut owners);
+            let evaluated = if owners.len() <= 1 { Evaluated::Edge } else { Evaluated::Server };
+            if let Some(t) = self.tags.get_mut(&path) {
+                t.evaluated = Some(evaluated);
             }
         }
         let commands: Vec<(String, Option<String>, Option<String>)> = self
@@ -131,17 +153,38 @@ impl Manifest {
                 t.feedback_for.push(path.clone());
             }
             if let Some(c) = target.and_then(|h| self.connections.get_mut(&h)) {
-                c.used_by.push(path);
+                c.commands.push(path);
             }
         }
         let sources: Vec<(String, String)> =
             self.tags.iter().filter_map(|(path, t)| Some((path.clone(), host(&text(&t.at.config, "source")?)?))).collect();
         for (path, h) in sources {
             if let Some(c) = self.connections.get_mut(&h) {
-                c.used_by.push(path);
+                c.tags.push(path);
             }
         }
-        self.connections.values_mut().for_each(|c| c.used_by.sort());
+        for t in self.tags.values_mut() {
+            t.referenced_by.sort();
+            t.feedback_for.sort();
+        }
+        for c in self.connections.values_mut() {
+            c.tags.sort();
+            c.commands.sort();
+        }
+    }
+
+    fn measured_owners(&self, path: &str, seen: &mut BTreeSet<String>, owners: &mut BTreeSet<&'static str>) {
+        if !seen.insert(path.to_string()) {
+            return;
+        }
+        let Some(t) = self.tags.get(path) else { return };
+        if t.at.config.iter().any(|(k, _)| k == "derived") {
+            for input in &t.inputs {
+                self.measured_owners(input, seen, owners);
+            }
+        } else {
+            owners.insert(t.at.owner);
+        }
     }
 
     #[must_use]
@@ -171,19 +214,24 @@ impl Manifest {
 impl Declared {
     #[must_use]
     pub fn to_json(&self) -> Json {
-        json!({ "area": self.area, "owner": self.owner, "file": self.file, "line": self.line, "config": map_json(&self.config) })
+        self.json_with(COMMAND_TYPED)
+    }
+
+    fn json_with(&self, typed: &[&str]) -> Json {
+        json!({ "area": self.area, "owner": self.owner, "file": self.file, "line": self.line, "config": typed_map(&self.config, typed) })
     }
 }
 
 impl TagEntry {
     #[must_use]
     pub fn to_json(&self) -> Json {
-        let mut doc = self.at.to_json();
+        let mut doc = self.at.json_with(TAG_TYPED);
         doc["defaults"] = json!(self.defaults);
         if let Some(e) = self.evaluated {
             doc["inputs"] = json!(self.inputs);
             doc["evaluated_on"] = json!(e.name());
         }
+        doc["reads"] = json!(self.reads);
         doc["referenced_by"] = json!(self.referenced_by);
         doc["feedback_for"] = json!(self.feedback_for);
         doc
@@ -193,7 +241,8 @@ impl TagEntry {
 impl Connection {
     #[must_use]
     pub fn to_json(&self) -> Json {
-        json!({ "file": self.file, "line": self.line, "config": map_json(&self.config), "used_by": self.used_by })
+        let used_by = json!({ "tags": self.tags, "commands": self.commands });
+        json!({ "file": self.file, "line": self.line, "config": typed_map(&self.config, CONNECTION_TYPED), "used_by": used_by })
     }
 }
 
@@ -207,28 +256,35 @@ pub fn value(n: &Node) -> Value {
     }
 }
 
+pub const TAG_TYPED: &[&str] = &["deadband", "range", "scaling", "raw", "engineering", "limit", "state", "priority", "adjustable"];
+pub const COMMAND_TYPED: &[&str] = &["limits", "max_step", "requires_confirm"];
+pub const CONNECTION_TYPED: &[&str] = &["port", "unit", "retries", "max_block", "max_gap", "concurrency"];
+
 #[must_use]
-pub fn to_json(v: &Value) -> Json {
+pub fn typed_map(entries: &[(String, Value)], typed: &[&str]) -> Json {
+    Json::Object(entries.iter().map(|(k, v)| (k.clone(), typed_json(v, typed.contains(&k.as_str()), typed))).collect())
+}
+
+fn typed_json(v: &Value, typed: bool, keys: &[&str]) -> Json {
     match v {
         Value::Text(t) => json!(t),
+        Value::Raw(t) if !typed => json!(t),
         Value::Raw(t) => match t.as_str() {
             "true" => json!(true),
             "false" => json!(false),
-            _ => t
-                .parse::<i64>()
-                .map(Json::from)
-                .ok()
-                .or_else(|| t.strip_prefix("0x").and_then(|h| u64::from_str_radix(h, 16).ok()).map(Json::from))
-                .or_else(|| t.parse::<f64>().ok().filter(|f| f.is_finite()).map(Json::from))
-                .unwrap_or_else(|| json!(t)),
+            _ => yaml::number(t).map_or_else(|| json!(t), number_json),
         },
-        Value::Seq(items) => Json::Array(items.iter().map(to_json).collect()),
-        Value::Map(entries) => map_json(entries),
+        Value::Seq(items) => Json::Array(items.iter().map(|i| typed_json(i, typed, keys)).collect()),
+        Value::Map(entries) => typed_map(entries, keys),
     }
 }
 
-fn map_json(entries: &[(String, Value)]) -> Json {
-    Json::Object(entries.iter().map(|(k, v)| (k.clone(), to_json(v))).collect())
+fn number_json(n: f64) -> Json {
+    if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 {
+        Json::from(n as i64)
+    } else {
+        Json::from(n)
+    }
 }
 
 fn effective_tag(node: &Node) -> (Vec<(String, Value)>, Vec<String>) {
