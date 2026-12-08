@@ -25,6 +25,7 @@ support are in [../specs/](../specs/).
 | [0016](0016-own-modbus-tcp-client.md) | An own minimal Modbus TCP client, not tokio-modbus | Proposed |
 | [0017](0017-edge-agent-structure.md) | The edge agent: a pure pipeline and buffer in an asynchronous shell | Proposed |
 | [0018](0018-sqlite-historian.md) | The SQLite historian: rusqlite with bundled SQLite, WAL, IRON-computed rollups | Proposed |
+| [0019](0019-alarm-journal-store.md) | The server's READ core as a library, and the alarm journal in its own store | Proposed |
 
 ## Proposing a decision
 

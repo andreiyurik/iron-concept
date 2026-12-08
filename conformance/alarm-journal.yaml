@@ -1,0 +1,193 @@
+# The server's alarm journal: ISA-18.2 state under alarm events and operator actions.
+# Each case starts from one alarm in NORMAL, of the given priority. Each step happens at
+# server time `now` (ms); before the step, a shelve whose expiry has come ends by itself.
+# A step is one of:
+#   event: { transition, ts }        an alarm event, as an edge or the server's detection sends it
+#   act: { action, role, duration, reason }
+#                                    acknowledge | shelve | unshelve | remove | return
+#   suppressed: true | false         the alarm's suppressed_when, as the server evaluated it
+#   tick: true                       time passing alone
+# `expect` after the step: `state`, and when given `annunciated` (the alarm is shown and
+# notified), `shelved_until` (null: not shelved), `out_of_service`, `suppressed`; `entries`,
+# the journal entries the step added, in order (`annunciate` and `late` default to false;
+# no `entries` means none); or `refused`, the code of the rule that refused the action,
+# which adds no entry.
+# Spec: docs/specs/alarm-engine.md, "The alarm journal".
+cases:
+  - name: the four ISA-18.2 states, through acknowledge and return to normal
+    requirement: REQ-ALM-011
+    priority: 2
+    steps:
+      - now: 1000
+        event: { transition: ACTIVE, ts: 100 }
+        expect: { state: UNACK_ACTIVE, annunciated: true, entries: [{ kind: event, annunciate: true }] }
+      - now: 1100
+        act: { action: acknowledge, role: operator }
+        expect: { state: ACK_ACTIVE, entries: [{ kind: acknowledged }] }
+      - now: 1200
+        event: { transition: RTN, ts: 200 }
+        expect: { state: NORMAL, entries: [{ kind: event }] }
+
+  - name: a return to normal before acknowledgment waits for it
+    requirement: REQ-ALM-011
+    priority: 3
+    steps:
+      - { now: 1000, event: { transition: ACTIVE, ts: 100 }, expect: { state: UNACK_ACTIVE, entries: [{ kind: event, annunciate: true }] } }
+      - { now: 1100, event: { transition: RTN, ts: 200 }, expect: { state: UNACK_RTN, entries: [{ kind: event }] } }
+      - { now: 1200, act: { action: acknowledge, role: operator }, expect: { state: NORMAL, entries: [{ kind: acknowledged }] } }
+
+  - name: a late return to normal does not clear a newer activation
+    requirement: REQ-ALM-011
+    priority: 2
+    steps:
+      - { now: 1000, event: { transition: ACTIVE, ts: 300 }, expect: { state: UNACK_ACTIVE, entries: [{ kind: event, annunciate: true }] } }
+      - { now: 1100, event: { transition: RTN, ts: 200 }, expect: { state: UNACK_ACTIVE, entries: [{ kind: event, late: true }] } }
+
+  - name: an equal timestamp resolves toward the alarm
+    requirement: REQ-ALM-011
+    priority: 2
+    steps:
+      - { now: 1000, event: { transition: RTN, ts: 100 }, expect: { state: NORMAL, entries: [{ kind: event }] } }
+      - { now: 1100, event: { transition: ACTIVE, ts: 100 }, expect: { state: UNACK_ACTIVE, entries: [{ kind: event, annunciate: true }] } }
+      - { now: 1200, event: { transition: RTN, ts: 100 }, expect: { state: UNACK_ACTIVE, entries: [{ kind: event, late: true }] } }
+
+  - name: a replayed activation that arrives after its own return to normal is still shown
+    requirement: REQ-ALM-012
+    priority: 2
+    steps:
+      - { now: 1000, event: { transition: RTN, ts: 200 }, expect: { state: NORMAL, entries: [{ kind: event }] } }
+      - now: 1100
+        event: { transition: ACTIVE, ts: 100 }
+        expect: { state: UNACK_RTN, annunciated: true, entries: [{ kind: event, late: true, annunciate: true }] }
+
+  - name: a late activation makes an acknowledged alarm unacknowledged again
+    requirement: REQ-ALM-012
+    priority: 2
+    steps:
+      - { now: 1000, event: { transition: ACTIVE, ts: 300 }, expect: { state: UNACK_ACTIVE, entries: [{ kind: event, annunciate: true }] } }
+      - { now: 1100, act: { action: acknowledge, role: operator }, expect: { state: ACK_ACTIVE, entries: [{ kind: acknowledged }] } }
+      - { now: 1200, event: { transition: ACTIVE, ts: 100 }, expect: { state: UNACK_ACTIVE, entries: [{ kind: event, late: true, annunciate: true }] } }
+
+  - name: acknowledgment needs something to acknowledge and the operator role
+    requirement: REQ-ALM-016
+    priority: 2
+    steps:
+      - { now: 1000, act: { action: acknowledge, role: operator }, expect: { state: NORMAL, refused: not_unacknowledged } }
+      - { now: 1100, event: { transition: ACTIVE, ts: 100 }, expect: { state: UNACK_ACTIVE, entries: [{ kind: event, annunciate: true }] } }
+      - { now: 1200, act: { action: acknowledge, role: viewer }, expect: { state: UNACK_ACTIVE, refused: role } }
+      - { now: 1300, act: { action: acknowledge, role: admin }, expect: { state: ACK_ACTIVE, entries: [{ kind: acknowledged }] } }
+
+  - name: a priority-1 alarm cannot be shelved
+    requirement: REQ-ALM-002
+    priority: 1
+    steps:
+      - { now: 1000, act: { action: shelve, role: admin, duration: 60000, reason: nuisance }, expect: { state: NORMAL, refused: priority_one } }
+
+  - name: a shelve is bounded, needs a reason, and silences without hiding the state
+    requirement: REQ-ALM-016
+    priority: 3
+    steps:
+      - { now: 1000, act: { action: shelve, role: operator, duration: 0, reason: nuisance }, expect: { state: NORMAL, refused: shelve_duration } }
+      - { now: 1000, act: { action: shelve, role: operator, duration: 28800001, reason: nuisance }, expect: { state: NORMAL, refused: shelve_duration } }
+      - { now: 1000, act: { action: shelve, role: operator, duration: 60000, reason: " " }, expect: { state: NORMAL, refused: reason_required } }
+      - { now: 1000, act: { action: shelve, role: viewer, duration: 60000, reason: nuisance }, expect: { state: NORMAL, refused: role } }
+      - now: 1000
+        act: { action: shelve, role: operator, duration: 28800000, reason: nuisance }
+        expect: { state: NORMAL, annunciated: false, shelved_until: 28801000, entries: [{ kind: shelved, until: 28801000 }] }
+      - now: 2000
+        event: { transition: ACTIVE, ts: 1900 }
+        expect: { state: UNACK_ACTIVE, annunciated: false, entries: [{ kind: event }] }
+      - now: 3000
+        act: { action: shelve, role: operator, duration: 1000, reason: still a nuisance }
+        expect: { state: UNACK_ACTIVE, shelved_until: 4000, entries: [{ kind: shelved, until: 4000 }] }
+
+  - name: a shelve expires by itself at its expiry time, and an unacknowledged alarm is shown again
+    requirement: REQ-ALM-017
+    priority: 3
+    steps:
+      - { now: 1000, act: { action: shelve, role: operator, duration: 1000, reason: nuisance }, expect: { state: NORMAL, shelved_until: 2000, entries: [{ kind: shelved, until: 2000 }] } }
+      - { now: 1500, event: { transition: ACTIVE, ts: 1400 }, expect: { state: UNACK_ACTIVE, annunciated: false, entries: [{ kind: event }] } }
+      - { now: 1999, tick: true, expect: { state: UNACK_ACTIVE, shelved_until: 2000, annunciated: false } }
+      - now: 5000
+        tick: true
+        expect: { state: UNACK_ACTIVE, shelved_until: null, annunciated: true, entries: [{ kind: shelve_expired, at: 2000, annunciate: true }] }
+
+  - name: an expiry with nothing unacknowledged is journaled but not annunciated
+    requirement: REQ-ALM-017
+    priority: 4
+    steps:
+      - { now: 0, act: { action: shelve, role: operator, duration: 500, reason: nuisance }, expect: { state: NORMAL, entries: [{ kind: shelved, until: 500 }] } }
+      - now: 500
+        event: { transition: RTN, ts: 450 }
+        expect: { state: NORMAL, annunciated: true, entries: [{ kind: shelve_expired, at: 500 }, { kind: event }] }
+
+  - name: unshelving early
+    requirement: REQ-ALM-016
+    priority: 2
+    steps:
+      - { now: 1000, act: { action: unshelve, role: operator }, expect: { state: NORMAL, refused: not_shelved } }
+      - { now: 1000, act: { action: shelve, role: operator, duration: 60000, reason: nuisance }, expect: { state: NORMAL, entries: [{ kind: shelved, until: 61000 }] } }
+      - { now: 1100, event: { transition: ACTIVE, ts: 1050 }, expect: { state: UNACK_ACTIVE, annunciated: false, entries: [{ kind: event }] } }
+      - { now: 1200, act: { action: unshelve, role: operator }, expect: { state: UNACK_ACTIVE, annunciated: true, entries: [{ kind: unshelved, annunciate: true }] } }
+
+  - name: out of service is an engineer's action, excludes shelving, and has no expiry
+    requirement: REQ-ALM-016
+    priority: 1
+    steps:
+      - { now: 1000, act: { action: remove, role: operator, reason: transmitter replaced }, expect: { state: NORMAL, refused: role } }
+      - { now: 1000, act: { action: remove, role: engineer, reason: "" }, expect: { state: NORMAL, refused: reason_required } }
+      - now: 1000
+        act: { action: remove, role: engineer, reason: transmitter replaced }
+        expect: { state: NORMAL, out_of_service: true, annunciated: false, entries: [{ kind: removed_from_service }] }
+      - { now: 1100, act: { action: remove, role: engineer, reason: again }, expect: { state: NORMAL, refused: out_of_service } }
+      - { now: 1200, event: { transition: ACTIVE, ts: 1150 }, expect: { state: UNACK_ACTIVE, annunciated: false, entries: [{ kind: event }] } }
+      - { now: 99000000, tick: true, expect: { state: UNACK_ACTIVE, out_of_service: true } }
+      - now: 99000001
+        act: { action: return, role: engineer }
+        expect: { state: UNACK_ACTIVE, out_of_service: false, annunciated: true, entries: [{ kind: returned_to_service, annunciate: true }] }
+      - { now: 99000002, act: { action: return, role: engineer }, expect: { state: UNACK_ACTIVE, refused: not_out_of_service } }
+
+  - name: shelving and out of service do not stack
+    requirement: REQ-ALM-016
+    priority: 2
+    steps:
+      - { now: 1000, act: { action: shelve, role: operator, duration: 60000, reason: nuisance }, expect: { state: NORMAL, entries: [{ kind: shelved, until: 61000 }] } }
+      - { now: 1100, act: { action: remove, role: engineer, reason: maintenance }, expect: { state: NORMAL, refused: shelved } }
+      - { now: 1200, act: { action: unshelve, role: operator }, expect: { state: NORMAL, entries: [{ kind: unshelved }] } }
+      - { now: 1300, act: { action: remove, role: engineer, reason: maintenance }, expect: { state: NORMAL, out_of_service: true, entries: [{ kind: removed_from_service }] } }
+      - { now: 1400, act: { action: shelve, role: operator, duration: 60000, reason: nuisance }, expect: { state: NORMAL, refused: out_of_service } }
+
+  - name: suppression by design silences, and leaving it shows what is unacknowledged
+    requirement: REQ-ALM-018
+    priority: 2
+    steps:
+      - { now: 1000, suppressed: true, expect: { state: NORMAL, suppressed: true, annunciated: false, entries: [{ kind: suppressed }] } }
+      - { now: 1100, suppressed: true, expect: { state: NORMAL, suppressed: true } }
+      - { now: 1200, event: { transition: ACTIVE, ts: 1150 }, expect: { state: UNACK_ACTIVE, annunciated: false, entries: [{ kind: event }] } }
+      - { now: 1300, suppressed: false, expect: { state: UNACK_ACTIVE, suppressed: false, annunciated: true, entries: [{ kind: unsuppressed, annunciate: true }] } }
+
+  - name: leaving suppression with nothing unacknowledged is not annunciated
+    requirement: REQ-ALM-019
+    priority: 2
+    steps:
+      - { now: 1000, suppressed: true, expect: { state: NORMAL, entries: [{ kind: suppressed }] } }
+      - { now: 1100, suppressed: false, expect: { state: NORMAL, entries: [{ kind: unsuppressed }] } }
+
+# Flood: each step journals annunciated alarm-event entries of one area at the given server
+# times, or lets time pass to `tick`; `in_flood` is the area's state after the step, and
+# `changed` whether the step started or ended a flood (default false).
+flood:
+  - name: more than ten annunciations within ten minutes is a flood, and it ends when the window thins
+    requirement: REQ-ALM-022
+    steps:
+      - { annunciate: [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000], in_flood: false }
+      - { annunciate: [10000], in_flood: true, changed: true }
+      - { annunciate: [20000], in_flood: true }
+      - { tick: 600000, in_flood: true }
+      - { tick: 601000, in_flood: false, changed: true }
+
+  - name: ten spread over more than ten minutes is not a flood
+    requirement: REQ-ALM-022
+    steps:
+      - { annunciate: [0, 60000, 120000, 180000, 240000, 300000, 360000, 420000, 480000, 540000], in_flood: false }
+      - { annunciate: [600000], in_flood: false }

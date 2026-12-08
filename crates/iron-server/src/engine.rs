@@ -1,0 +1,241 @@
+use std::collections::{BTreeSet, HashMap};
+
+use iron_core::model::Project;
+use iron_domain::alarm::{AlarmDef, Condition, Detector};
+use iron_domain::expr::Expr;
+use iron_domain::history::InForce;
+use iron_domain::publish::PublishFilter;
+use iron_domain::scaling::convert;
+use iron_domain::transport::{area, AlarmEvent, AlarmTransition, DataMessage, SampleMessage, SYSTEM_AREA};
+use iron_domain::{Quality, Sample, TagType, Value};
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TagState {
+    pub value: Option<Value>,
+    pub quality: Quality,
+    pub ts: i64,
+    pub clock_suspect: bool,
+}
+
+impl TagState {
+    #[must_use]
+    pub fn sample(&self) -> Option<Sample> {
+        Some(Sample { value: self.value?, quality: self.quality })
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct EngineCounts {
+    pub unknown_tags: u64,
+    pub not_newer: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Held {
+    state: TagState,
+    known: bool,
+}
+
+#[derive(Debug, Clone)]
+struct DerivedTag {
+    path: String,
+    expr: Expr,
+    range: Option<(f64, f64)>,
+    alarms: Vec<(String, AlarmDef)>,
+    detectors: Vec<Detector>,
+    filter: PublishFilter,
+    last_ts: Option<i64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Applied {
+    pub changed: BTreeSet<String>,
+    pub became_unknown: BTreeSet<String>,
+    pub produced: Vec<DataMessage>,
+}
+
+#[derive(Debug, Clone)]
+pub struct TagEngine {
+    configured: BTreeSet<String>,
+    in_force: InForce,
+    held: HashMap<String, Held>,
+    derived: Vec<DerivedTag>,
+    counts: EngineCounts,
+}
+
+fn alarm_limits(alarms: &[(String, AlarmDef)]) -> Vec<f64> {
+    alarms
+        .iter()
+        .filter_map(|(_, def)| match def.condition {
+            Condition::High(l) | Condition::Low(l) => Some(l),
+            Condition::State(_) => None,
+        })
+        .collect()
+}
+
+fn is_system(tag: &str) -> bool {
+    area(tag) == SYSTEM_AREA
+}
+
+impl TagEngine {
+    #[must_use]
+    pub fn new(project: &Project, ownership: &[(String, Vec<String>)], heartbeat_ms: i64) -> TagEngine {
+        let derived = project
+            .server_derived(ownership)
+            .into_iter()
+            .filter_map(|path| {
+                let tag = project.tags.get(&path)?;
+                let expr = tag.derived.clone()?;
+                let deadband = if tag.ty == TagType::Bool { 0.0 } else { tag.deadband };
+                Some(DerivedTag {
+                    expr,
+                    range: tag.range,
+                    detectors: vec![Detector::default(); tag.alarms.len()],
+                    filter: PublishFilter::new(deadband, heartbeat_ms, alarm_limits(&tag.alarms)),
+                    alarms: tag.alarms.clone(),
+                    last_ts: None,
+                    path,
+                })
+            })
+            .collect();
+        TagEngine {
+            configured: project.tags.keys().cloned().collect(),
+            in_force: project.in_force(heartbeat_ms),
+            held: HashMap::new(),
+            derived,
+            counts: EngineCounts::default(),
+        }
+    }
+
+    #[must_use]
+    pub fn current(&self, tag: &str) -> Option<TagState> {
+        self.held.get(tag).filter(|h| h.known).map(|h| h.state)
+    }
+
+    #[must_use]
+    pub fn last_received(&self, tag: &str) -> Option<TagState> {
+        self.held.get(tag).map(|h| h.state)
+    }
+
+    #[must_use]
+    pub fn counts(&self) -> EngineCounts {
+        self.counts
+    }
+
+    #[must_use]
+    pub fn server_derived(&self) -> Vec<&str> {
+        self.derived.iter().map(|d| d.path.as_str()).collect()
+    }
+
+    #[must_use]
+    pub fn suppresses(&self, condition: &Expr) -> bool {
+        condition.suppresses(&|name| self.current(name)?.sample())
+    }
+
+    pub fn apply(&mut self, messages: &[DataMessage], now: i64) -> Applied {
+        let mut applied = Applied::default();
+        for message in messages {
+            match message {
+                DataMessage::Sample(sample) => self.receive(sample, &mut applied),
+                DataMessage::Gap(gap) => {
+                    for (tag, held) in &mut self.held {
+                        let hidden = gap.areas.iter().any(|a| a == area(tag)) && gap.from <= now && gap.to > held.state.ts;
+                        if hidden && held.known {
+                            held.known = false;
+                            applied.became_unknown.insert(tag.clone());
+                        }
+                    }
+                }
+                DataMessage::Alarm(_) => {}
+            }
+        }
+        self.lapse(now, &mut applied);
+        for i in 0..self.derived.len() {
+            if self.derived[i].expr.refs().iter().any(|r| applied.changed.contains(*r)) {
+                self.evaluate(i, &mut applied);
+            }
+        }
+        applied
+    }
+
+    pub fn tick(&mut self, now: i64) -> Applied {
+        let mut applied = Applied::default();
+        self.lapse(now, &mut applied);
+        for d in &mut self.derived {
+            for ((name, def), detector) in d.alarms.iter().zip(d.detectors.iter_mut()) {
+                if let Some(t) = detector.poll(def, now) {
+                    applied.produced.push(alarm_event(&d.path, name, t.active, t.t_ms));
+                }
+            }
+        }
+        applied
+    }
+
+    fn receive(&mut self, sample: &SampleMessage, applied: &mut Applied) {
+        if !self.configured.contains(&sample.tag) && !is_system(&sample.tag) {
+            self.counts.unknown_tags += 1;
+            return;
+        }
+        if self.held.get(&sample.tag).is_some_and(|h| h.state.ts >= sample.ts) {
+            self.counts.not_newer += 1;
+            return;
+        }
+        let state = TagState { value: sample.value, quality: sample.quality, ts: sample.ts, clock_suspect: sample.clock_suspect };
+        self.held.insert(sample.tag.clone(), Held { state, known: true });
+        applied.became_unknown.remove(&sample.tag);
+        applied.changed.insert(sample.tag.clone());
+    }
+
+    fn lapse(&mut self, now: i64, applied: &mut Applied) {
+        for (tag, held) in &mut self.held {
+            if held.known && now >= held.state.ts.saturating_add(self.in_force.for_tag(tag)) {
+                held.known = false;
+                applied.changed.remove(tag);
+                applied.became_unknown.insert(tag.clone());
+            }
+        }
+    }
+
+    fn evaluate(&mut self, i: usize, applied: &mut Applied) {
+        let held = &self.held;
+        let current = |name: &str| held.get(name).filter(|h| h.known).map(|h| h.state);
+        let d = &mut self.derived[i];
+        let inputs: Vec<TagState> = d.expr.refs().iter().filter_map(|r| current(r)).collect();
+        let Some(mut ts) = inputs.iter().map(|s| s.ts).max() else { return };
+        let mut clock_suspect = inputs.iter().any(|s| s.clock_suspect);
+        if let Some(last) = d.last_ts.filter(|last| ts <= *last) {
+            ts = last + 1;
+            clock_suspect = true;
+        }
+        d.last_ts = Some(ts);
+        let evaluated = d.expr.evaluate(&|name| current(name)?.sample());
+        let (value, quality) = match evaluated.value {
+            Some(Value::Number(n)) => (Some(Value::Number(n)), evaluated.quality.worst(convert(n, None, d.range).1)),
+            value => (value, evaluated.quality),
+        };
+        let probe = value.unwrap_or(Value::Number(f64::NAN));
+        let detection_quality = if value.is_none() { Quality::Bad } else { quality };
+        for ((name, def), detector) in d.alarms.iter().zip(d.detectors.iter_mut()) {
+            for t in detector.update(def, ts, probe, detection_quality).into_iter().flatten() {
+                applied.produced.push(alarm_event(&d.path, name, t.active, t.t_ms));
+            }
+        }
+        let Some(stamp) = d.filter.offer(ts, value, quality) else { return };
+        let state = TagState { value, quality, ts: stamp.t_ms, clock_suspect: clock_suspect || stamp.restamped };
+        applied.produced.push(DataMessage::Sample(SampleMessage {
+            tag: d.path.clone(),
+            value,
+            quality,
+            ts: state.ts,
+            clock_suspect: state.clock_suspect,
+        }));
+        self.held.insert(d.path.clone(), Held { state, known: true });
+        applied.became_unknown.remove(&d.path);
+        applied.changed.insert(d.path.clone());
+    }
+}
+
+fn alarm_event(tag: &str, alarm: &str, active: bool, ts: i64) -> DataMessage {
+    let transition = if active { AlarmTransition::Active } else { AlarmTransition::Rtn };
+    DataMessage::Alarm(AlarmEvent { tag: tag.to_string(), alarm: alarm.to_string(), transition, ts })
+}

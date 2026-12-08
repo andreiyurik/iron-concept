@@ -1,0 +1,177 @@
+mod common;
+
+use std::collections::BTreeSet;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use common::*;
+use iron_domain::alarm_state::Lifecycle;
+use iron_domain::transport::AlarmTransition::{Active, Rtn};
+use iron_domain::transport::DataMessage;
+use iron_domain::Value;
+use iron_server::{run, IntakeError, Interest, Update};
+
+fn tags(names: &[&str]) -> Interest {
+    Interest { tags: names.iter().map(|n| (*n).to_string()).collect::<BTreeSet<_>>(), alarms: false }
+}
+
+#[test]
+fn req_eng_008_alm_009_acknowledged_only_after_every_store_and_the_journal_commit() {
+    let mut h = Harness::in_memory();
+    let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 30.0, T0), alarm("zone_1.temp", "high", Active, T0)]);
+    assert!(h.acks("edge_1").is_empty(), "nothing is acknowledged on hand-off");
+    h.server.ingest(&batch).unwrap();
+    assert_eq!(h.acks("edge_1").len(), 2);
+    let batch = h.deliver("edge_2", vec![sample("zone_2.temp", 20.0, T0)]);
+    h.server.ingest(&batch).unwrap();
+    let written = h.store.written.lock().unwrap().clone();
+    assert!(written.iter().any(|m| matches!(m, DataMessage::Sample(s) if s.tag == "zone_1.spread")), "server-derived results are stored");
+    let spread = h.server.journal().alarm("zone_1.spread", "high").unwrap();
+    assert_eq!(spread.lifecycle(), Lifecycle::UnackActive, "the server's own detection reaches the journal");
+    assert_eq!(h.server.journal().entries(0, 10).unwrap().len(), 2);
+}
+
+#[test]
+fn req_eng_009_010_a_failed_write_acknowledges_nothing_tells_no_one_and_stops_the_intake() {
+    let mut h = Harness::in_memory();
+    let sub = h.server.subscribe(tags(&["zone_1.temp"]));
+    *h.store.fail.lock().unwrap() = true;
+    let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 30.0, T0), alarm("zone_1.temp", "high", Active, T0)]);
+    assert!(matches!(h.server.ingest(&batch), Err(IntakeError::Store(_))));
+    assert!(h.acks("edge_1").is_empty());
+    assert!(sub.try_next().is_none());
+    assert!(h.recorder.take().is_empty());
+    assert!(h.server.journal().entries(0, 10).unwrap().is_empty());
+    *h.store.fail.lock().unwrap() = false;
+    let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 31.0, T0 + 1)]);
+    assert_eq!(h.server.ingest(&batch), Err(IntakeError::Stopped));
+    assert_eq!(h.server.tick(), Err(IntakeError::Stopped));
+    assert!(h.acks("edge_1").is_empty());
+}
+
+#[test]
+fn req_eng_009_subscribers_are_told_after_the_commit() {
+    let mut h = Harness::in_memory();
+    let sub = h.server.subscribe(tags(&["zone_1.temp"]));
+    let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 30.0, T0)]);
+    assert!(sub.try_next().is_none());
+    h.server.ingest(&batch).unwrap();
+    let got = sub.try_next().unwrap();
+    assert!(matches!(got.update, Update::Tag { ref tag, state } if tag == "zone_1.temp" && state.value == Some(Value::Number(30.0))));
+}
+
+#[test]
+fn req_trn_004_any_interleaving_of_alarm_events_reaches_the_same_state() {
+    let events = [
+        alarm("zone_1.temp", "high", Active, T0 + 100),
+        alarm("zone_1.temp", "high", Rtn, T0 + 200),
+        alarm("zone_1.temp", "high", Active, T0 + 300),
+    ];
+    let orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]];
+    for order in orders {
+        let mut h = Harness::in_memory();
+        for i in order {
+            h.ingest("edge_1", vec![events[i].clone()]);
+        }
+        for i in order {
+            h.ingest("edge_1", vec![events[i].clone()]);
+        }
+        let view = h.server.journal().alarm("zone_1.temp", "high").unwrap();
+        assert_eq!((view.lifecycle(), view.state.condition_ts), (Lifecycle::UnackActive, Some(T0 + 300)), "order {order:?}");
+        assert_eq!(h.server.journal().entries(0, 100).unwrap().len(), 3, "order {order:?}");
+    }
+}
+
+#[test]
+fn req_eng_011_a_subscription_starts_with_the_current_state() {
+    let mut h = Harness::in_memory();
+    h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0), alarm("zone_1.temp", "high", Active, T0)]);
+    let sub = h.server.subscribe(Interest { tags: ["zone_1.temp".to_string(), "zone_1.flow".to_string()].into(), alarms: true });
+    let first: Vec<Update> = std::iter::from_fn(|| sub.try_next()).map(|d| d.update).collect();
+    assert!(matches!(&first[0], Update::Tag { tag, .. } if tag == "zone_1.temp"));
+    let alarms: Vec<_> = first[1..].iter().filter_map(|u| if let Update::Alarm(v) = u { Some(v) } else { None }).collect();
+    assert_eq!(alarms.len(), 4, "every configured alarm");
+    assert_eq!(alarms.iter().find(|v| v.tag == "zone_1.temp" && v.alarm == "high").unwrap().lifecycle(), Lifecycle::UnackActive);
+    assert_eq!(first.len(), 5, "no state for a tag that never reported");
+}
+
+#[test]
+fn req_eng_012_a_slow_subscriber_gets_the_latest_value_per_tag_and_never_blocks_the_engine() {
+    let mut h = Harness::in_memory();
+    let slow = h.server.subscribe(tags(&["zone_1.temp", "zone_1.flow"]));
+    let other = h.server.subscribe(tags(&["zone_1.temp"]));
+    for i in 0..1_000 {
+        h.ingest("edge_1", vec![sample("zone_1.temp", f64::from(i % 90), T0 + i64::from(i))]);
+        if i == 10 {
+            h.ingest("edge_1", vec![sample("zone_1.flow", 7.0, T0 + 10)]);
+        }
+    }
+    assert_eq!(slow.pending(), 2, "one pending update per key");
+    let temp = slow.try_next().unwrap();
+    assert!(matches!(temp.update, Update::Tag { ref tag, state } if tag == "zone_1.temp" && state.ts == T0 + 999));
+    assert_eq!(temp.coalesced, 999);
+    let flow = slow.try_next().unwrap();
+    assert!(matches!(flow.update, Update::Tag { ref tag, .. } if tag == "zone_1.flow"));
+    assert_eq!(flow.coalesced, 0);
+    assert!(slow.try_next().is_none());
+    assert_eq!(other.try_next().unwrap().coalesced, 999);
+}
+
+#[tokio::test]
+async fn req_eng_012_a_waiting_subscriber_is_woken_by_a_change() {
+    let mut h = Harness::in_memory();
+    let sub = h.server.subscribe(tags(&["zone_1.temp"]));
+    h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0)]);
+    let got = tokio::time::timeout(Duration::from_secs(5), sub.next()).await.unwrap();
+    assert!(matches!(got.update, Update::Tag { ref tag, .. } if tag == "zone_1.temp"));
+}
+
+#[tokio::test]
+async fn req_eng_008_010_the_intake_loop_acknowledges_batches_and_ends_on_a_failed_write() {
+    let h = Harness::in_memory();
+    let hello =
+        iron_transport::Hello { edge: "edge_1".into(), protocol_version: iron_transport::PROTOCOL_VERSION, config_hash: "hash".into() };
+    let mut session = h.bus.edges.connect(hello).unwrap();
+    for i in 0..5 {
+        session.data.try_send(iron_transport::Lane::Live, sample("zone_1.temp", 30.0, T0 + i)).unwrap();
+    }
+    let store = h.store.clone();
+    let mut data = h.bus.data;
+    let server = Mutex::new(h.server);
+    let ran = tokio::time::timeout(Duration::from_millis(200), run(&mut data, &server, 2)).await;
+    assert!(ran.is_err(), "the loop keeps running while the transport is open");
+    assert_eq!(std::iter::from_fn(|| session.data.try_ack()).count(), 5);
+    *store.fail.lock().unwrap() = true;
+    session.data.try_send(iron_transport::Lane::Live, sample("zone_1.temp", 31.0, T0 + 10)).unwrap();
+    let ended = tokio::time::timeout(Duration::from_secs(5), run(&mut data, &server, 2)).await.unwrap();
+    assert!(matches!(ended, Err(IntakeError::Store(_))));
+    assert!(session.data.try_ack().is_none());
+}
+
+#[test]
+fn req_eng_008_013_the_historian_commit_gates_the_ack_and_a_lapse_is_published() {
+    use iron_domain::history::{Item, Retention};
+    use iron_historian::{SqliteHistorian, Storage};
+    let dir = TempDir::new();
+    let project = project();
+    let historian = SqliteHistorian::open(&dir.path().join("historian.db"), Retention::default(), project.in_force(60_000)).unwrap();
+    let reader = SqliteHistorian::open(&dir.path().join("historian.db"), Retention::default(), project.in_force(60_000)).unwrap();
+    let mut h = Harness::new(&project, iron_server::AlarmJournal::open_in_memory(&project).unwrap());
+    h.server.add_store(Box::new(iron_server::HistorianStore(historian)));
+    let sub = h.server.subscribe(tags(&["zone_1.temp"]));
+    h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0), alarm("zone_1.temp", "high", Active, T0)]);
+    h.ingest("edge_2", vec![sample("zone_2.temp", 25.0, T0)]);
+    assert_eq!(h.acks("edge_1").len(), 2);
+    let raw = reader.raw("zone_1.spread", T0, T0 + 2).unwrap();
+    let stored: Vec<(i64, Option<f64>)> =
+        raw.iter().filter_map(|i| if let Item::Value { sample, .. } = i { Some((sample.ts, sample.value)) } else { None }).collect();
+    assert_eq!(stored, vec![(T0, None), (T0 + 1, Some(5.0))], "both server-derived results stored, each with its own identity");
+    assert_eq!(reader.alarm_events(T0, T0 + 1).unwrap().len(), 1);
+    while sub.try_next().is_some() {}
+    h.clock.advance(120_000);
+    h.server.tick().unwrap();
+    assert_eq!(sub.try_next().map(|d| d.update), Some(Update::Unknown { tag: "zone_1.temp".into() }));
+    assert_eq!(h.server.current("zone_1.temp"), None);
+    let in_history = reader.raw("zone_1.temp", T0 + 120_000, T0 + 120_001).unwrap();
+    assert!(!in_history.iter().any(|i| matches!(i, Item::Value { .. })), "history agrees the value is unknown: {in_history:?}");
+}

@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-200 requirements. Test levels are defined in
+227 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -25,13 +25,27 @@ is not automatically testable.
 | `REQ-AGT-012` | integration | [agent-interface](specs/agent-interface.md) | `generate` called without `map` MUST NOT write anything; it returns the proposed mapping of the sheet's columns, the same proposal the CLI confirms… |
 | `REQ-AGT-013` | integration | [agent-interface](specs/agent-interface.md) | A tool MUST read and write only inside the project directory the server was started for — a path that leaves it, is absolute, or passes through a s… |
 | `REQ-ALM-001` | unit | [alarm-engine](specs/alarm-engine.md) | An IRON alarm MUST NOT trigger a command. No `action:` field exists in alarm configuration, deliberately. |
-| `REQ-ALM-002` | unit | [alarm-engine](specs/alarm-engine.md) | **Shelving.** An operator may shelve a nuisance alarm for a bounded time (e.g. 8h max). Shelving is audited, visible in a "shelved" list, and expir… |
+| `REQ-ALM-002` | unit | [alarm-engine](specs/alarm-engine.md) | **Shelving.** An operator may shelve a nuisance alarm for a bounded time — at most 8h (Operator actions). Shelving is journaled, visible in a "shel… |
 | `REQ-ALM-003` | unit | [alarm-engine](specs/alarm-engine.md) | Notification channels are pluggable (Telegram first, then email/SMS/webhook). Channel failures are logged and retried; a notification failure MUST… |
 | `REQ-ALM-004` | unit | [alarm-engine](specs/alarm-engine.md) | On a numeric tag an alarm MUST be named `low_low`, `low`, `high`, or `high_high`; the name gives the direction. On a `bool` tag the name is free an… |
 | `REQ-ALM-005` | unit | [alarm-engine](specs/alarm-engine.md) | A `high` or `high_high` alarm MUST become active when the value is at or above its limit; a `low` or `low_low` alarm when the value is at or below… |
 | `REQ-ALM-006` | unit | [alarm-engine](specs/alarm-engine.md) | An active alarm MUST clear only when the value has moved back past the limit by the alarm's `deadband`: at or below `limit − deadband` for a high a… |
 | `REQ-ALM-007` | unit | [alarm-engine](specs/alarm-engine.md) | With `on_delay`, the condition MUST hold continuously for that long before the alarm becomes active; with `off_delay`, the clear condition likewise… |
 | `REQ-ALM-008` | unit | [alarm-engine](specs/alarm-engine.md) | A sample with quality `BAD` MUST NOT change an alarm's state in either direction, and it cancels a delay in progress: an unreadable sensor is neith… |
+| `REQ-ALM-009` | unit | [alarm-engine](specs/alarm-engine.md) | The server MUST detect the alarms of every derived tag it evaluates (tag-engine.md) with the detection semantics the edge uses, on every result bef… |
+| `REQ-ALM-010` | integration | [alarm-engine](specs/alarm-engine.md) | An alarm event whose identity `(tag, alarm, transition, ts)` the journal has already applied MUST change nothing and add no entry, including after… |
+| `REQ-ALM-011` | unit | [alarm-engine](specs/alarm-engine.md) | An event is **newer** than an alarm's condition when its `ts` is later than the `ts` of the event that last set the condition, or equal to it and t… |
+| `REQ-ALM-012` | unit | [alarm-engine](specs/alarm-engine.md) | Every `ACTIVE` event the journal applies, newer or late, MUST make the alarm unacknowledged: it is an activation the operator has not seen. A late… |
+| `REQ-ALM-013` | unit | [alarm-engine](specs/alarm-engine.md) | Each applied event MUST add one journal entry carrying the event's tag, alarm, transition, `ts`, whether it was late, and the state after it. |
+| `REQ-ALM-014` | unit | [alarm-engine](specs/alarm-engine.md) | An alarm event for a tag or alarm the server's configuration does not define MUST be counted and otherwise ignored by the journal, as samples for u… |
+| `REQ-ALM-015` | unit | [alarm-engine](specs/alarm-engine.md) | A gap marker with `alarm_events_lost` MUST add a journal entry naming the edge, the areas, and the interval, and that entry is annunciated: alarm s… |
+| `REQ-ALM-016` | unit | [alarm-engine](specs/alarm-engine.md) | Each action MUST be refused, changing nothing and adding no entry, unless the table allows it; the refusal names the rule. An action that is allowe… |
+| `REQ-ALM-017` | unit | [alarm-engine](specs/alarm-engine.md) | A shelve MUST end by itself at its expiry, whether or not anything else happens: the journal adds an expiry entry timestamped with the expiry time,… |
+| `REQ-ALM-018` | unit | [alarm-engine](specs/alarm-engine.md) | The server MUST evaluate `suppressed_when` whenever a tag it reads changes, with the rules of expressions.md (`REQ-EXP-008`: any referenced tag not… |
+| `REQ-ALM-019` | unit | [alarm-engine](specs/alarm-engine.md) | An entry is **annunciated** when it makes an annunciated alarm newly demand attention: an applied `ACTIVE` event on an annunciated alarm, or an una… |
+| `REQ-ALM-020` | unit | [alarm-engine](specs/alarm-engine.md) | The journal MUST hand every entry, in journal order and only after it is committed, to each notification hook. A hook receives data and returns not… |
+| `REQ-ALM-021` | integration | [alarm-engine](specs/alarm-engine.md) | The journal and the state of every alarm MUST be committed to durable storage before the server acknowledges the transport delivery that caused the… |
+| `REQ-ALM-022` | unit | [alarm-engine](specs/alarm-engine.md) | **Flood detection.** If annunciation rate for an area exceeds a threshold (default: 10 alarms / 10 min / operator station, per ISA-18.2 guidance),… |
 | `REQ-CFG-001` | integration | [config-lifecycle](specs/config-lifecycle.md) | An apply MUST NOT lose buffered samples or alarm events. |
 | `REQ-CFG-002` | integration | [config-lifecycle](specs/config-lifecycle.md) | **`iron deploy` MUST refuse** to deploy onto a target holding adjustments that the commit being deployed does not contain, and MUST name them. The… |
 | `REQ-CFG-003` | integration | [config-lifecycle](specs/config-lifecycle.md) | **Alarm state survives an apply.** An alarm whose definition did not change MUST keep its state (active, acknowledged, shelved). A deploy must not… |
@@ -116,6 +130,19 @@ is not automatically testable.
 | `REQ-EDG-026` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST refuse to start when a tag of an area it owns has a source no driver of the agent acquires, naming the tag and the source, rather th… |
 | `REQ-EDG-027` | integration | [edge-agent](specs/edge-agent.md) | The acquisition loop MUST NOT hold a session's command handle (ADR 0015): it hands the handle of each session to the command executor, or drops it… |
 | `REQ-EDG-028` | integration | [edge-agent](specs/edge-agent.md) | A message the transport refuses as outside the edge's areas (`REQ-TRN-011`) is a configuration fault, not a loss. The agent MUST drop it at once, n… |
+| `REQ-ENG-001` | unit | [tag-engine](specs/tag-engine.md) | The current state of a tag MUST be the received sample with the latest `ts`. A sample whose `ts` is not later than the current one — a duplicate, a… |
+| `REQ-ENG-002` | unit | [tag-engine](specs/tag-engine.md) | `clock_suspect` MUST be held and passed on as part of the current state, never dropped: a consumer that shows a value shows whether its timestamp i… |
+| `REQ-ENG-003` | unit | [tag-engine](specs/tag-engine.md) | A sample for a tag the server's configuration does not define, other than a system tag (`_iron.<edge id>.…`), MUST be counted and not held (transpo… |
+| `REQ-ENG-004` | unit | [tag-engine](specs/tag-engine.md) | The server MUST evaluate exactly the derived tags no edge evaluates: a derived tag is the edge's when that edge owns the tag's area and acquires or… |
+| `REQ-ENG-005` | unit | [tag-engine](specs/tag-engine.md) | After applying a batch of received samples, the server MUST evaluate each server-derived tag whose inputs' current state the batch changed, directl… |
+| `REQ-ENG-006` | unit | [tag-engine](specs/tag-engine.md) | A server-derived result MUST be timestamped with the latest `ts` among its inputs' current states — the moment that combination of values became cu… |
+| `REQ-ENG-007` | unit | [tag-engine](specs/tag-engine.md) | Every result MUST pass alarm detection (`REQ-ALM-009`) and then the publish filter with the tag's `deadband` (`REQ-EDG-001` to `REQ-EDG-004`, `REQ-… |
+| `REQ-ENG-008` | integration | [tag-engine](specs/tag-engine.md) | The server MUST have exactly one consumer of the `DataReceiver`, the intake. For each batch it takes, the intake applies the batch to the tag engin… |
+| `REQ-ENG-009` | integration | [tag-engine](specs/tag-engine.md) | Subscribers and notification hooks MUST be told about a batch only after it is committed: nothing is shown or notified that a crash could still lose. |
+| `REQ-ENG-010` | integration | [tag-engine](specs/tag-engine.md) | A failed write MUST acknowledge nothing of its batch and end the intake with the error. The engine has already applied the batch, so the role resta… |
+| `REQ-ENG-011` | unit | [tag-engine](specs/tag-engine.md) | A new subscription MUST first receive the current state of each tag it names that has one, and, when it wants alarms, the state of every alarm; aft… |
+| `REQ-ENG-012` | unit | [tag-engine](specs/tag-engine.md) | The engine MUST never wait for a subscriber. Each subscription holds at most one pending update per tag and one per alarm: an update for a key that… |
+| `REQ-ENG-013` | unit | [tag-engine](specs/tag-engine.md) | The current state MUST follow the historian's rule for the value in force (`REQ-HIS-009`), so that the live view and history agree on what is unkno… |
 | `REQ-EXP-001` | unit | [expressions](specs/expressions.md) | `if(cond, a, b)` / Selection; `a` and `b` MUST have the same type |
 | `REQ-EXP-002` | unit | [expressions](specs/expressions.md) | **Static typing.** `iron validate` MUST type-check every expression against the declared types of the tags and parameters it references and reject… |
 | `REQ-EXP-003` | unit | [expressions](specs/expressions.md) | **No cycles.** Derived tags MAY reference other derived tags; the dependency graph MUST be acyclic, and evaluation follows its topological order. |

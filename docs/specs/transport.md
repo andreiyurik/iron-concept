@@ -269,7 +269,7 @@ What each binding provides for the guarantees above:
 
 | Guarantee | In-process | NATS JetStream |
 |---|---|---|
-| Acknowledgement (`REQ-TRN-008`) | The server's consumer acknowledges each message it has accepted | The stream has stored the message |
+| Acknowledgement (`REQ-TRN-008`) | The server's intake acknowledges each message once every durable store has committed it ([tag-engine.md](tag-engine.md#intake)) | The stream has stored the message |
 | Lanes (`REQ-TRN-005`, `REQ-TRN-009`) | Two bounded channels; the consumer takes live first | Separate publishers per lane; live is never queued behind replay on the edge |
 | Area ownership (`REQ-TRN-011`) | Checked on every send against the deploy configuration | Subject permissions per edge identity ([security.md](security.md)), and the same check on receipt |
 | Commands (`REQ-TRN-012`, `REQ-TRN-013`, `REQ-TRN-016`, `REQ-TRN-017`) | A bounded per-session inbox, dropped with the session | Core request on the command subject; no stream may capture it |

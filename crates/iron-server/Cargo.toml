@@ -1,0 +1,22 @@
+[package]
+name = "iron-server"
+description = "The server's READ core: tag engine, server-derived tags, intake, ISA-18.2 alarm journal, subscriptions."
+version.workspace = true
+edition.workspace = true
+rust-version = "1.89"
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-core = { path = "../iron-core" }
+iron-domain = { path = "../iron-domain" }
+iron-historian = { path = "../iron-historian" }
+iron-transport = { path = "../iron-transport" }
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
+tokio = { version = "1.54.1", default-features = false, features = ["sync"] }
+
+[dev-dependencies]
+tokio = { version = "1.54.1", default-features = false, features = ["sync", "rt", "macros", "time"] }

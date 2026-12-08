@@ -22,6 +22,7 @@ SPECS = {
     "protocol-drivers": ("DRV", "integration"),
     "read-write-separation": ("RWS", "integration"),
     "security": ("SEC", "integration"),
+    "tag-engine": ("ENG", "unit"),
     "tag-model": ("TAG", "unit"),
     "testing": ("TST", "review"),
     "transport": ("TRN", "integration"),

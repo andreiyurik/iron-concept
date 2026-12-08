@@ -258,6 +258,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-server"
+version = "0.0.0"
+dependencies = [
+ "iron-core",
+ "iron-domain",
+ "iron-historian",
+ "iron-transport",
+ "rusqlite",
+ "tokio",
+]
+
+[[package]]
 name = "iron-testkit"
 version = "0.0.0"
 dependencies = [

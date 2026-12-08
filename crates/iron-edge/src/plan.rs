@@ -148,11 +148,10 @@ impl Plan {
             plan.tags.push(spec(path, tag));
         }
         plan.modbus = modbus.into_values().collect();
+        let local = project.derived_evaluated_by(&config.areas);
         for path in &project.derived_order {
             let Some(tag) = project.tags.get(path) else { continue };
-            let Some(expr) = &tag.derived else { continue };
-            let local = owned(path) && expr.refs().iter().all(|r| plan.index.contains_key(*r));
-            if !local {
+            if !local.contains(path) {
                 plan.server_derived.push(path.clone());
                 continue;
             }

@@ -1,4 +1,5 @@
 pub mod alarm;
+pub mod alarm_state;
 pub mod decode;
 pub mod expr;
 pub mod history;

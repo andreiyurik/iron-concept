@@ -1,5 +1,5 @@
 use crate::diag::{self, Diagnostic, Location, Report, Rule};
-use crate::model::{Connection, Project, Source, Tag, DEFAULT_SCAN_RATE_MS};
+use crate::model::{AlarmInfo, Connection, Project, Source, Tag, DEFAULT_SCAN_RATE_MS};
 use crate::yaml::{self, Entry, Node, Span};
 use iron_domain::alarm::{AlarmDef, Condition, LEVELS};
 use iron_domain::decode::ByteOrder;
@@ -84,6 +84,8 @@ struct ModbusUse {
     host: String,
     width: Option<usize>,
 }
+
+type Alarms = (Vec<(String, AlarmDef)>, BTreeMap<String, AlarmInfo>);
 
 pub struct Checked {
     pub report: Report,
@@ -326,7 +328,7 @@ impl Validator<'_> {
                 scaling = Some(Scaling { raw, engineering });
             }
         }
-        let alarms = node.get("alarms").map_or_else(Vec::new, |a| self.alarms(file, path, a, ty, range));
+        let (alarms, alarm_info) = node.get("alarms").map_or_else(Alarms::default, |a| self.alarms(file, path, a, ty, range));
         if let Some(ty) = ty {
             let source = node.get("source").and_then(Node::as_str).map(|uri| {
                 parse_modbus(uri)
@@ -336,7 +338,7 @@ impl Validator<'_> {
             });
             let scan_rate_ms = node.get("scan_rate").and_then(Node::as_ms).unwrap_or(DEFAULT_SCAN_RATE_MS);
             let deadband = node.get("deadband").and_then(Node::as_f64).unwrap_or(0.0);
-            let tag = Tag { ty, source, derived, scan_rate_ms, deadband, range, scaling, alarms };
+            let tag = Tag { ty, source, derived, scan_rate_ms, deadband, range, scaling, alarms, alarm_info };
             self.project.tags.insert(path.into(), tag);
         }
     }
@@ -407,10 +409,11 @@ impl Validator<'_> {
         }
     }
 
-    fn alarms(&mut self, file: &str, tag: &str, node: &Node, ty: Option<TagType>, range: Option<(f64, f64)>) -> Vec<(String, AlarmDef)> {
+    fn alarms(&mut self, file: &str, tag: &str, node: &Node, ty: Option<TagType>, range: Option<(f64, f64)>) -> Alarms {
         let base = format!("{tag}.alarms");
         let is_bool = ty == Some(TagType::Bool);
         let mut defs = Vec::new();
+        let mut infos = BTreeMap::new();
         let mut limits: BTreeMap<usize, f64> = BTreeMap::new();
         let Some(alarms) = node.entries() else {
             self.report(
@@ -421,7 +424,7 @@ impl Validator<'_> {
                 "`alarms` must be a mapping",
                 "Write `alarms:` followed by named alarms.",
             );
-            return defs;
+            return (defs, infos);
         };
         for a in alarms {
             let path = format!("{base}.{}", a.key);
@@ -508,11 +511,26 @@ impl Validator<'_> {
                 );
             }
             self.durations(file, &path, &a.value, &["on_delay", "off_delay"]);
+            let mut suppressed_when = None;
             if let Some(c) = get("suppressed_when") {
                 if let Some(expr) = self.expression(file, &at("suppressed_when"), c) {
                     let path = at("suppressed_when");
+                    suppressed_when = Some(expr.clone());
                     self.pending.push(Pending { file: file.into(), path, span: c.span, expr, want: Type::Bool, tag: None });
                 }
+            }
+            let text = |key: &str| get(key).and_then(Node::as_str).map(str::to_string);
+            let priority = get("priority").and_then(Node::as_f64).filter(|p| p.fract() == 0.0 && (1.0..=4.0).contains(p));
+            if let (Some(_), Some(priority)) = (&condition, priority) {
+                let info = AlarmInfo {
+                    priority: priority as u8,
+                    message: text("message").unwrap_or_default(),
+                    suppressed_when,
+                    cause: text("cause"),
+                    consequence: text("consequence"),
+                    operator_action: text("operator_action"),
+                };
+                infos.insert(a.key.clone(), info);
             }
             if let Some(condition) = condition {
                 let ms = |key: &str| get(key).and_then(Node::as_ms).unwrap_or(0);
@@ -526,7 +544,7 @@ impl Validator<'_> {
             let hint = "Limits MUST satisfy low_low < low < high < high_high.";
             self.report(diag::ALARM_ORDER, file, &base, node.span, "alarm limits are out of order", hint);
         }
-        defs
+        (defs, infos)
     }
 
     fn command_file(&mut self, file: &str, root: &Node) {
