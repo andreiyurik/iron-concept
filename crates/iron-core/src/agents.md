@@ -58,6 +58,11 @@ zone_1:
   writing one is a warning. `scan_rate` is for sourced tags only.
 - Modbus addresses are zero-based offsets (`holding/0x0000`), not datasheet
   numbers (`40001`).
+- Do not guess a 32-bit value's byte order. With the device reachable and
+  reading it allowed, `iron probe HOST --at holding/4 --expect VALUE` (the
+  `probe` tool) ranks the orders against what its display shows, and
+  `--expect TAG=VALUE --write` sets the order on a configured tag. It only
+  reads; use it only where reading that device is allowed.
 - No implicit scaling: a raw value becomes an engineering value only through
   an explicit `scaling`. `range` says what is plausible; it converts nothing.
 - Alarm limits lie inside `range` and keep their order

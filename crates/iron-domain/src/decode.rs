@@ -11,16 +11,11 @@ pub enum ByteOrder {
 
 impl ByteOrder {
     pub const NAMES: &str = "ABCD, CDAB, BADC, or DCBA";
+    pub const ALL: [ByteOrder; 4] = [ByteOrder::Abcd, ByteOrder::Cdab, ByteOrder::Badc, ByteOrder::Dcba];
 
     #[must_use]
     pub fn parse(s: &str) -> Option<ByteOrder> {
-        Some(match s {
-            "ABCD" => ByteOrder::Abcd,
-            "CDAB" => ByteOrder::Cdab,
-            "BADC" => ByteOrder::Badc,
-            "DCBA" => ByteOrder::Dcba,
-            _ => return None,
-        })
+        ByteOrder::ALL.into_iter().find(|o| o.name() == s)
     }
 
     #[must_use]

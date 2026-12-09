@@ -23,8 +23,9 @@ is the contract that makes the thesis a product surface.
 
 > **v1 scope — deliberately small.** The first release ships exactly this:
 > `AGENTS.md` in every scaffold, `--json` on every read command, and
-> `iron agent mcp` with **three tools** — `validate`, `explain`, `generate`.
-> Everything else on this page is the design those three grow into; the
+> `iron agent mcp` with **four tools** — `validate`, `explain`, `generate`,
+> and the read-only device `probe`.
+> Everything else on this page is the design those four grow into; the
 > rows marked *deferred* live in [business/deferred.md](../business/deferred.md)
 > with their triggers.
 
@@ -38,6 +39,8 @@ Every operation exists once, as a function in the `iron-core` library. The
 | Validate specs | `iron validate --json` | `validate` | — | ✅ |
 | Where does X go and why; effective config; one area; the manifest | `iron explain <ref> \| --effective \| --area <scope> \| --manifest` | `explain` | — | ✅ |
 | Derive artifacts from specs | `iron generate … --json` | `generate` | project files | ✅ |
+| Read an unknown Modbus device | `iron probe … --json` | `probe` | a tag's `source`, with `write` | ✅ |
+| Field verification progress and report | `iron field … --json` | `field` | the report | later |
 | Scaffold from a template | `iron new … --json` | `new` | project files | later |
 | Simulation scenarios | `iron test --sim --json` | `test` | — | later |
 | Git ↔ running drift | `iron diff --json` | `diff` | — | later |
@@ -49,13 +52,15 @@ Normative rules:
   returns the same status in the result body.
 - **Parity.** The CLI command table and the MCP tool list come from one
   registry in `iron-core`, so an operation cannot drift between interfaces.
-  A CI test asserting this is *deferred* until the fourth tool exists; with
-  three, eyes suffice.
+  The `REQ-AGT-011` test asserts it for every tool.
 - **Read-only by default.** Tools that write do so only inside the project
   directory (`config/`, `test/`, generated files) — never to a PLC, never to
-  a running deployment. There is **no MCP tool that submits a command**, runs
-  `iron field`, or deploys. Those stay human-initiated
-  ([command-path.md](command-path.md)).
+  a running deployment. There is **no MCP tool that submits a command**,
+  records a field verification result, or deploys. Those stay
+  human-initiated ([command-path.md](command-path.md)). `probe` reads a
+  device with read function codes only, inside the caps of
+  [field-verification.md](field-verification.md#before-the-checklist-iron-probe),
+  and says so in its annotations (`openWorldHint`).
 - MCP transport is stdio (`iron agent mcp`) for local agents; anything
   networked is out of scope until a real need appears.
 
@@ -72,7 +77,8 @@ and nothing else.
 
 - stdout MUST carry only JSON-RPC messages, one per line, none containing a
   newline; anything else the server has to say goes to stderr. `REQ-AGT-010 integration`
-- `tools/list` MUST offer exactly `validate`, `explain`, and `generate`,
+- `tools/list` MUST offer exactly `validate`, `explain`, `generate`, and
+  `probe`,
   and a tool's `structuredContent` MUST be the document that the CLI
   command with the same arguments prints with `--json` (the **Parity**
   rule above: both are built from the one registry). `REQ-AGT-011 integration`
@@ -312,4 +318,4 @@ IRON's own development uses this surface: contributors are expected to work
 with agents pointed at `AGENTS.md` and the MCP server of the current build.
 A missing or wrong diagnostic is found by the people writing IRON before any
 integrator sees it. This is why `iron agent mcp` ships in Phase 1, not last —
-and why it ships with three tools, not ten.
+and why it ships with four tools, not ten.

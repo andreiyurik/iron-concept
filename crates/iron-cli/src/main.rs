@@ -27,7 +27,7 @@ const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse]
       the process log goes to stderr, one line per event (journalctl -u iron under systemd):
       --log off|error|warn|info|debug|trace, else $IRON_LOG, else info (warn for iron dev)
   iron agent mcp [DIR]
-      serve validate, explain, and generate as MCP tools over stdio
+      serve validate, explain, generate, and probe as MCP tools over stdio
   iron agent skill
       print the conventions the scaffold ships as AGENTS.md
   iron version
@@ -127,6 +127,10 @@ fn main() -> ExitCode {
 }
 
 fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
+    if argv.iter().any(|a| a == "--help" || a == "-h") {
+        print!("{}", op.help());
+        return Ok(true);
+    }
     let mut args = Map::new();
     let mut positional = Vec::new();
     let mut json = false;
@@ -154,7 +158,7 @@ fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
         }
         _ => return Err(format!("too many arguments; usage: {}", op.usage())),
     };
-    let context = ops::Context::new(ops::Scope::Cli(&root));
+    let context = ops::Context::new(ops::Scope::Cli(&root), Some(iron_runtime::probe::probe));
     let mut outcome = ops::run(op, &context, &args)?;
     if outcome.json["status"] == "proposal" && !json {
         let map = outcome.json["map"].as_str().unwrap_or_default().to_string();
@@ -247,7 +251,9 @@ fn agent(args: &Args) -> Result<bool, String> {
         [what, rest @ ..] if what == "mcp" && rest.len() <= 1 => {
             let root = rest.first().map_or_else(|| PathBuf::from("."), PathBuf::from);
             iron_core::project::load(&root).map_err(|e| e.to_string())?;
-            iron_core::mcp::Server::new(&root).serve(std::io::stdin().lock(), std::io::stdout().lock()).map_err(|e| e.to_string())?;
+            iron_core::mcp::Server::new(&root, Some(iron_runtime::probe::probe))
+                .serve(std::io::stdin().lock(), std::io::stdout().lock())
+                .map_err(|e| e.to_string())?;
             Ok(true)
         }
         _ => Err("usage: iron agent skill | iron agent mcp [DIR]".into()),

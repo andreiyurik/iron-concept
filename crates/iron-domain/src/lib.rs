@@ -7,6 +7,7 @@ pub mod fnv;
 pub mod history;
 pub mod path;
 pub mod poll;
+pub mod probe;
 pub mod publish;
 pub mod report;
 pub mod scaling;

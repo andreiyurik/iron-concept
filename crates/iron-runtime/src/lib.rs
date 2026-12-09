@@ -34,6 +34,7 @@ use tokio::task::JoinHandle;
 pub mod commands;
 pub mod dev;
 mod notify;
+pub mod probe;
 pub mod process_log;
 pub mod subsystem;
 
