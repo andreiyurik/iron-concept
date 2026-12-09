@@ -9,3 +9,6 @@ fn req_aaa_07_has_a_two_digit_identifier() {}
 
 #[test]
 fn req_zzz_001_has_an_unknown_prefix() {}
+
+#[test]
+fn req_aaa_001_to_009_names_a_range_wider_than_eight() {}

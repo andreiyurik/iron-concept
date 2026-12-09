@@ -1,0 +1,206 @@
+import argparse
+import glob
+import importlib.machinery
+import importlib.util
+import os
+import re
+import subprocess
+import tomllib
+import unittest
+
+import requirements
+import traceability
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PERMISSIVE = {"Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "0BSD", "CC0-1.0"}
+VECTORS_OF_THE_UNBUILT_COMMAND_EXECUTOR = {"commands.yaml"}
+COPYLEFT = re.compile(r"GPL|MPL|EPL|CDDL|EUPL|OSL|SSPL|CC-BY-SA")
+
+
+def load(name, path):
+    loader = importlib.machinery.SourceFileLoader(name, os.path.join(ROOT, path))
+    spec = importlib.util.spec_from_loader(name, loader)
+    module = importlib.util.module_from_spec(spec)
+    loader.exec_module(module)
+    return module
+
+
+check = load("check_entry_point", "scripts/check")
+crate_graph = load("crate_graph", "scripts/crate-graph.py")
+
+
+def text(path):
+    with open(os.path.join(ROOT, path), encoding="utf-8") as source:
+        return source.read()
+
+
+def toml(path):
+    with open(os.path.join(ROOT, path), "rb") as source:
+        return tomllib.load(source)
+
+
+def workflow(path):
+    code = [re.sub(r"(^|\s)#.*$", "", line) for line in text(path).splitlines()]
+    return "\n".join(line for line in code if line.strip())
+
+
+def flat(source):
+    return " ".join(source.split())
+
+
+def job(source, name):
+    match = re.search(rf"^  {re.escape(name)}:\n((?:    .*\n?|\n)*)", source, re.MULTILINE)
+    return match.group(1) if match else ""
+
+
+def ci_steps():
+    planned = dict(check.steps(argparse.Namespace(ci=True, fast=False, fuzz=False)))
+    return {name: " ".join(command) if command else None for name, command in planned.items()}
+
+
+def runs_on_every_pull_request_and_push_to_main(test, source):
+    trigger = flat(source.split("jobs:")[0])
+    test.assertIn("on: push: branches: [main] pull_request:", trigger)
+
+
+class TestCheckJob(unittest.TestCase):
+    def assert_check_job_runs_the_entry_point(self):
+        source = workflow(".github/workflows/rust.yml")
+        runs_on_every_pull_request_and_push_to_main(self, source)
+        self.assertIn("run: scripts/check --ci", job(source, "check"))
+
+    def test_req_ops_011_ci_fails_on_untraced_requirements(self):
+        self.assert_check_job_runs_the_entry_point()
+        names = list(ci_steps())
+        self.assertIn("scripts/traceability.py", ci_steps()["traceability"])
+        self.assertEqual(names.index("traceability"), names.index("requirements") + 1)
+
+    def test_req_ops_012_ci_runs_every_vector_a_built_requirement_has(self):
+        self.assert_check_job_runs_the_entry_point()
+        self.assertEqual(ci_steps()["test"], "cargo test --locked")
+        _, sources = traceability.collect_rust(ROOT, requirements.prefixes())
+        unread = {
+            os.path.basename(path)
+            for path in traceability.files(ROOT, traceability.VECTOR_SOURCES)
+            if not traceability.reader_tests(sources, os.path.basename(path))
+        }
+        self.assertEqual(unread, VECTORS_OF_THE_UNBUILT_COMMAND_EXECUTOR)
+
+    def test_req_ops_013_ci_runs_fmt_clippy_tests_and_the_crate_graph(self):
+        self.assert_check_job_runs_the_entry_point()
+        steps = ci_steps()
+        self.assertEqual(steps["fmt"], "cargo fmt --check")
+        self.assertEqual(steps["clippy"], "cargo clippy --all-targets --locked -- -D warnings")
+        self.assertEqual(steps["test"], "cargo test --locked")
+        self.assertIn("scripts/crate-graph.py", steps["crate-graph"])
+
+
+class TestUnsafe(unittest.TestCase):
+    def test_req_ops_014_every_crate_forbids_unsafe(self):
+        workspace = toml("Cargo.toml")
+        self.assertEqual(workspace["workspace"]["lints"]["rust"]["unsafe_code"], "forbid")
+        manifests = []
+        for member in workspace["workspace"]["members"]:
+            manifests += glob.glob(os.path.join(ROOT, member, "Cargo.toml"))
+        self.assertTrue(manifests)
+        for manifest in manifests:
+            with open(manifest, "rb") as source:
+                self.assertEqual(tomllib.load(source).get("lints"), {"workspace": True}, manifest)
+        self.assertEqual(toml("fuzz/Cargo.toml")["lints"]["rust"]["unsafe_code"], "forbid")
+
+
+class TestDependencies(unittest.TestCase):
+    def test_req_ops_016_tst_006_lockfiles_are_committed_and_cargo_deny_runs_on_both(self):
+        tracked = subprocess.run(
+            ["git", "ls-files", "--error-unmatch", "Cargo.lock", "fuzz/Cargo.lock"], cwd=ROOT, capture_output=True
+        )
+        self.assertEqual(tracked.returncode, 0, tracked.stderr)
+        source = workflow(".github/workflows/deny.yml")
+        runs_on_every_pull_request_and_push_to_main(self, source)
+        runs = re.findall(r"^\s*run: (.*)$", job(source, "deny"), re.MULTILINE)
+        self.assertIn("cargo deny --locked check", runs)
+        self.assertIn("cargo deny --locked --manifest-path fuzz/Cargo.toml check", runs)
+
+    def test_req_tst_007_the_license_allow_list_is_permissive_only(self):
+        licenses = toml("deny.toml")["licenses"]
+        self.assertLessEqual(set(licenses["allow"]), PERMISSIVE)
+        for exception in licenses.get("exceptions", []):
+            for license in exception["allow"]:
+                self.assertIsNone(COPYLEFT.search(license), exception)
+
+    def test_req_tst_008_advisories_and_yanked_versions_fail(self):
+        advisories = toml("deny.toml")["advisories"]
+        self.assertEqual(advisories["yanked"], "deny")
+        self.assertEqual(advisories["unmaintained"], "all")
+        self.assertEqual(advisories["unsound"], "all")
+        self.assertEqual(advisories["ignore"], [])
+
+    def test_req_tst_009_crates_come_from_crates_io_only(self):
+        sources = toml("deny.toml")["sources"]
+        self.assertEqual(sources["unknown-registry"], "deny")
+        self.assertEqual(sources["unknown-git"], "deny")
+        self.assertEqual(sources["allow-git"], [])
+        self.assertEqual(sources["allow-registry"], ["https://github.com/rust-lang/crates.io-index"])
+
+
+class TestFuzzing(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = workflow(".github/workflows/fuzz.yml")
+        cls.fuzz = job(cls.source, "fuzz")
+
+    def test_req_tst_001_every_fuzz_target_is_built_and_fuzzed(self):
+        bins = {b["name"]: b["path"] for b in toml("fuzz/Cargo.toml")["bin"]}
+        files = {os.path.relpath(f, os.path.join(ROOT, "fuzz")) for f in glob.glob(os.path.join(ROOT, "fuzz/fuzz_targets/*.rs"))}
+        self.assertEqual(set(bins.values()), files)
+        matrix = re.search(r"target: \[([^\]]*)\]", self.fuzz).group(1)
+        self.assertEqual({t.strip() for t in matrix.split(",")}, set(bins))
+
+    def test_req_tst_002_004_every_target_runs_60_s_under_the_limits_and_keeps_failures(self):
+        runs_on_every_pull_request_and_push_to_main(self, self.source)
+        steps = flat(self.fuzz)
+        self.assertIn("run: python3 scripts/fuzz-seeds.py", steps)
+        self.assertRegex(
+            steps,
+            r"fuzz run [^\n]*\$\{\{ matrix\.target \}\} -- -max_total_time=60 -timeout=10 -malloc_limit_mb=512 -rss_limit_mb=2048",
+        )
+        self.assertIn(
+            "if: failure() uses: actions/upload-artifact@v4 with: name: fuzz-artifacts-${{ matrix.target }} "
+            "path: fuzz/artifacts/${{ matrix.target }}",
+            steps,
+        )
+
+
+def package(name, deps=()):
+    return {"id": name, "name": name, "manifest_path": f"/nowhere/{name}/Cargo.toml"}, {
+        "id": name,
+        "deps": [{"pkg": d, "dep_kinds": [{"kind": None}]} for d in deps],
+    }
+
+
+def metadata(graph):
+    packages, nodes = zip(*(package(name, deps) for name, deps in graph.items()))
+    return {"packages": list(packages), "resolve": {"nodes": list(nodes)}, "workspace_members": list(graph)}
+
+
+class TestCrateGraph(unittest.TestCase):
+    def violations(self, graph, uses=lambda _: []):
+        return crate_graph.violations(metadata(graph), uses)[0]
+
+    def test_req_rws_001_004_the_crates_hosting_alarms_never_reach_the_write_path(self):
+        errors, read_path, _ = crate_graph.violations(crate_graph.metadata())
+        self.assertEqual(errors, [])
+        self.assertIn("iron-server", read_path)
+        self.assertIn("iron-domain", crate_graph.SHARED)
+        self.assertIn("scripts/crate-graph.py", ci_steps()["crate-graph"])
+        clean = {"iron-server": ["iron-domain"], "iron-domain": [], "iron-command": []}
+        self.assertEqual(self.violations(clean), [])
+        through_shared = {"iron-server": ["iron-domain"], "iron-domain": ["iron-command"], "iron-command": []}
+        self.assertEqual(len(self.violations(through_shared)), 2)
+        named = self.violations(clean, lambda path: ["src/alarm.rs:1"] if "iron-server" in path else [])
+        self.assertEqual(len(named), 1)
+        self.assertIn("names a command handle", named[0])
+
+
+if __name__ == "__main__":
+    unittest.main()

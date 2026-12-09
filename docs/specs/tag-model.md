@@ -42,7 +42,7 @@ reactor_01:
 > notifies humans; it MUST NOT trigger commands. Automatic protective reactions
 > (trips, interlocks, emergency shutdown) belong in the PLC or the safety system,
 > where no network or broker sits between cause and effect.
-> See [alarm-engine.md](alarm-engine.md) and [command-path.md](command-path.md). `REQ-TAG-001 unit untested`
+> See [alarm-engine.md](alarm-engine.md) and [command-path.md](command-path.md). `REQ-TAG-001 review`
 
 ## Fields
 

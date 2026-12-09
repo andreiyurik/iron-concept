@@ -250,7 +250,7 @@ above test the cases someone thought of; fuzzing tests the rest.
   host yields a valid path segment, a generator yields finite values of
   its declared kind, and a duration is never negative; an alarm transition
   always changes the state and is timed between the samples that caused
-  it. `REQ-TST-003 ci`
+  it. `REQ-TST-003 ci untested`
 - CI MUST run every target for 60 s on every pull request and every push
   to `main`, starting from seed corpora that `scripts/fuzz-seeds.py`
   derives from the [conformance vectors](../../conformance/README.md) and

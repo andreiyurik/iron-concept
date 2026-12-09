@@ -1,2 +1,3 @@
 cases:
-  - { name: read by a test, requirement: REQ-BBB-006 }
+  - { name: read by a test that names it, requirement: REQ-BBB-006 }
+  - { name: read by a test that does not name it, requirement: REQ-BBB-015 }
