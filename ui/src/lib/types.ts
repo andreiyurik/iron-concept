@@ -53,8 +53,27 @@ export interface Point {
   value: number | null;
 }
 
+export interface Diagnostic {
+  code: string;
+  severity: 'error' | 'warning';
+  location: { file: string; path: string; line: number; col: number; end_line: number; end_col: number };
+  message: string;
+  hint: string;
+  requirement?: string;
+  docs: string;
+}
+
+export interface DevStatus {
+  generation: number;
+  config: string;
+  status: 'ok' | 'invalid' | 'refused';
+  diagnostics: Diagnostic[];
+  message: string | null;
+}
+
 export type ServerMessage =
   | { type: 'hello'; protocol: number; now: number }
+  | ({ type: 'dev' } & DevStatus)
   | {
       type: 'snapshot';
       now: number;

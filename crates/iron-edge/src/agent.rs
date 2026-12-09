@@ -151,7 +151,7 @@ where
         persistence,
         quarantined: matches!(buffer_store, BufferStore::Quarantined(_)),
         unavailable: matches!(buffer_store, BufferStore::Unavailable(_)),
-        pipeline: Pipeline::new(plan, config.publish_heartbeat_ms, config.clock_suspect),
+        pipeline: Pipeline::new(plan, config.publish_heartbeat_ms, config.clock_suspect).standing(&config.standing_alarms),
         backoff: Backoff::new(config.reconnect_initial, config.reconnect_cap, iron_domain::sim::seed(&config.edge)),
         config,
         clock,

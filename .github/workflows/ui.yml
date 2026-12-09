@@ -7,7 +7,8 @@ jobs:
   e2e:
     # The walking skeleton end to end: the Svelte UI is type-checked and built,
     # embedded into the `iron` binary, and a headless Chromium drives the
-    # greenhouse template running on the simulator (ADR 0021).
+    # greenhouse template running on the simulator (ADR 0021), then `iron dev`: a live
+    # edit, a diagnostic in the browser overlay, and its fix (ADR 0024).
     runs-on: ubuntu-latest
     timeout-minutes: 30
     defaults:
@@ -44,7 +45,11 @@ jobs:
         env:
           IRON_BIN: ../target/debug/iron
           IRON_E2E_ARTIFACTS: e2e-artifacts
+          IRON_E2E_ENVIRONMENT: GitHub Actions ubuntu-latest runner, debug build, iron new to first value in headless Chromium
         run: timeout 600 npx playwright test
+      - name: Report the measured time from iron new to the first live value
+        if: always()
+        run: cat ui/e2e-artifacts/time-to-first-value.txt >> "$GITHUB_STEP_SUMMARY" || true
       - name: Upload the dashboard screenshots
         if: always()
         uses: actions/upload-artifact@v4

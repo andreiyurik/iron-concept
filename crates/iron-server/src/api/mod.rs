@@ -1,4 +1,5 @@
 mod assets;
+mod dev;
 mod json;
 mod serve;
 mod ws;
@@ -30,8 +31,9 @@ use crate::intake::Server;
 use crate::journal::{ActError, Actor};
 
 pub use assets::has_ui;
+pub use dev::{DevState, Problem};
 pub use serve::{CLOSE_GRACE, HEADER_READ_TIMEOUT, MAX_CONNECTIONS};
-pub use ws::{MAX_MESSAGE_BYTES, MAX_SOCKETS};
+pub use ws::{GOING_AWAY, MAX_MESSAGE_BYTES, MAX_SOCKETS, SERVICE_RESTART};
 
 pub const API_VERSION: u32 = 1;
 pub const MAX_RAW_RANGE_MS: i64 = 86_400_000;
@@ -51,19 +53,30 @@ pub struct Api {
     pub actor: Actor,
     pub clock: Arc<dyn Clock>,
     pub port: u16,
-    closing: watch::Receiver<bool>,
+    pub dev: Option<watch::Receiver<DevState>>,
+    closing: watch::Receiver<Option<u16>>,
     live: mpsc::Sender<()>,
     sockets: Arc<Semaphore>,
 }
 
 pub struct Closer {
-    closing: watch::Sender<bool>,
+    closing: watch::Sender<Option<u16>>,
     live: mpsc::Receiver<()>,
 }
 
 impl Closer {
     pub fn close(&self) {
-        self.closing.send_replace(true);
+        self.close_with(ws::GOING_AWAY);
+    }
+
+    pub fn close_with(&self, code: u16) {
+        self.closing.send_if_modified(|closing| {
+            let first = closing.is_none();
+            if first {
+                *closing = Some(code);
+            }
+            first
+        });
     }
 
     pub async fn closed(mut self) {
@@ -82,12 +95,17 @@ impl Api {
         actor: Actor,
         clock: Arc<dyn Clock>,
         port: u16,
-    ) -> (Arc<Api>, Closer) {
-        let (closing_tx, closing) = watch::channel(false);
+    ) -> (Api, Closer) {
+        let (closing_tx, closing) = watch::channel(None);
         let (live, live_rx) = mpsc::channel(1);
         let sockets = Arc::new(Semaphore::new(MAX_SOCKETS));
-        let api = Api { server, project, site: site.to_string(), history, actor, clock, port, closing, live, sockets };
-        (Arc::new(api), Closer { closing: closing_tx, live: live_rx })
+        let api = Api { server, project, site: site.to_string(), history, actor, clock, port, dev: None, closing, live, sockets };
+        (api, Closer { closing: closing_tx, live: live_rx })
+    }
+
+    #[must_use]
+    pub fn with_dev(self, dev: Option<watch::Receiver<DevState>>) -> Api {
+        Api { dev, ..self }
     }
 
     fn knows(&self, tag: &str) -> bool {
@@ -136,6 +154,7 @@ pub fn router(api: Arc<Api>) -> Router {
         .route("/api/v1/alarms", get(alarms))
         .route("/api/v1/alarms/{tag}/{alarm}/{action}", post(act))
         .route("/api/v1/ws", get(ws::upgrade))
+        .route("/api/v1/dev", get(dev::state))
         .fallback(assets::serve)
         .layer(middleware::from_fn_with_state(api.clone(), guard))
         .with_state(api)

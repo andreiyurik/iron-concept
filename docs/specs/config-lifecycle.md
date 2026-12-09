@@ -50,9 +50,13 @@ Normative rules:
 - **Alarm state survives an apply.** An alarm whose definition did not
   change MUST keep its state (active, acknowledged, shelved). A deploy must not
   re-annunciate every standing alarm in the plant. `REQ-CFG-003 integration`
-- An alarm whose definition changed is re-evaluated from `NORMAL` against
-  the new definition; an alarm that was removed is closed with a recorded
-  reason.
+- An alarm whose definition changed MUST keep its state too, and is
+  re-evaluated against the new definition with its tag's next value: a
+  condition that still holds stays active and is not annunciated again; one
+  that no longer holds returns to normal. The decision and its reasons are
+  [ADR 0026](../decisions/0026-alarm-state-across-an-apply.md). `REQ-CFG-011 integration`
+- An alarm that was removed leaves the alarm list; its history stays in
+  the journal. Recording a closing entry for it is not built yet.
 - In a multi-host site, edges and the server are applied one target at a
   time and may briefly disagree. The behavior during that window is the
   config-hash mismatch rule in [transport.md](transport.md): reading

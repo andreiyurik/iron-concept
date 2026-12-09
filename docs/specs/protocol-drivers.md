@@ -200,6 +200,34 @@ the generator grammar is defined.
   is the engineering value. The hand-off is part of the `iron-edge`
   acquisition loop ([edge-agent.md](edge-agent.md#acquisition-pipeline)). `REQ-DRV-016 integration`
 
+### Simulating a device tag
+
+A tag that reads a device keeps its real `source` and says, beside it, what
+it reads in development:
+
+```yaml
+zone_1:
+  air_temperature:
+    source: modbus://gh_node_1/holding/0x0000
+    simulate: "walk:24:0.5:18:32"
+    type: float32
+```
+
+`simulate` holds a generator in the grammar above, without `sim://` — the
+same text `--set` takes. It is optional: no project needs it to run, and
+the one fact "what this signal does in the simulator" lives with the tag it
+describes ([ADR 0025](../decisions/0025-simulation-beside-the-source.md)).
+Under `iron server --sim` and `iron dev` the tag reads the generator; a
+`--set` for the tag overrides it; without `--sim` it is never read.
+
+- `iron validate` MUST check `simulate` as it checks a `sim://` source
+  (`REQ-DRV-013`, `REQ-DRV-014`, the same diagnostics), and MUST reject it
+  with `IRON-E026` on a derived tag, whose simulation follows from its
+  inputs, and on a tag whose `source` is already `sim://`. `REQ-DRV-030 unit`
+- With `--sim`, a tag whose `source` is not `sim://` MUST read its
+  `simulate` generator when it has one; `--set` for the tag takes
+  precedence. A tag with neither is not acquired (`REQ-CLI-005`). `REQ-DRV-031 integration`
+
 ## Polling
 
 For polled drivers.

@@ -8,12 +8,16 @@ use std::process::ExitCode;
 
 const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse]
       scaffold a project in a new directory NAME
+  iron dev [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--set TAG=GENERATOR]...
+      run the site on the simulator with a live dashboard, and apply every saved
+      change to config/ without a restart; `iron dev --help` for more
   iron test --sim [DIR] [--json]
       run every simulation scenario
-  iron server [--role all] [--project DIR] [--listen 127.0.0.1:4000] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...]
+  iron server [--role all] [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...]
       run the site in one process: acquisition, history, alarms, and the dashboard
       on http://127.0.0.1:4000 (loopback only until authentication exists);
-      --sim reads only sim:// sources, --set TAG=GENERATOR simulates one more tag;
+      --sim reads only the simulator (sim:// sources and each tag's `simulate:`),
+      --set TAG=GENERATOR simulates one more tag;
       data goes to --data-dir, else $IRON_DATA_DIR, else /var/iron; stop with Ctrl-C
   iron agent mcp [DIR]
       serve validate, explain, and generate as MCP tools over stdio
@@ -24,6 +28,35 @@ const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse]
 
 DIR defaults to the current directory; explain and generate work in the
 current directory. Other commands in docs/specs/cli.md are not implemented yet.";
+
+const DEV_HELP: &str = "iron dev — the development loop: the site on the simulator, a live dashboard, hot reload
+
+Usage:
+  iron dev [--project DIR] [--port PORT | --listen ADDR:PORT] [--data-dir DIR] [--set TAG=GENERATOR]...
+
+What it does:
+  Runs what `iron server --role all --sim` runs — acquisition, history, alarms, and the
+  dashboard on http://127.0.0.1:4000 — with the simulator as the only source: no device
+  connection is ever opened. A tag reads its `simulate:` generator (or its sim:// source);
+  a tag with neither shows as unknown.
+  It watches config/ and test/sim/scenarios/. A saved file that validates is applied
+  live: the dashboard reconnects and shows the change, history and alarm state are kept.
+  A file with errors is not applied: the site keeps the last good configuration and the
+  diagnostics (code, file:line, hint) appear in the browser and here.
+
+Options:
+  --project DIR          the project (default: the current directory)
+  --port PORT            listen on 127.0.0.1:PORT (default 4000)
+  --listen ADDR:PORT     listen on a loopback address of your choice
+  --data-dir DIR         history and alarm state (default: DIR/.iron, ignored by Git)
+  --set TAG=GENERATOR    simulate TAG with GENERATOR for this run, such as
+                         --set zone_1.air_temperature=sine:30:42:60s
+                         generators: sine:<min>:<max>:<period>, walk:<start>:<step>[:<min>:<max>],
+                         step:<before>:<after>:<at>, cycle:<dwell>:<v1>:<v2>[:<v>…]
+  --scenario NAME        not implemented yet; run scenarios with `iron test --sim`
+  --plant                not implemented yet
+
+Exit codes: 0 stopped cleanly, 1 the project has errors at start, 2 environment error.";
 
 fn usage() -> String {
     let ops: String = ops::OPERATIONS.iter().map(|op| format!("  {}\n      {}\n", op.usage(), op.summary)).collect();
@@ -47,10 +80,22 @@ fn main() -> ExitCode {
         Some("new") => run(new, &[], &["--template"]),
         Some("agent") => run(agent, &[], &[]),
         Some("test") => run(test, &["--json", "--sim"], &[]),
-        Some("server") => match Args::parse(&args[1..], &["--sim"], &["--role", "--project", "--listen", "--data-dir", "--set"]) {
-            Ok(a) => server(&a),
-            Err(message) => exit(Err(message)),
-        },
+        Some("server") => {
+            match Args::parse(&args[1..], &["--sim"], &["--role", "--project", "--listen", "--port", "--data-dir", "--set"]) {
+                Ok(a) => server(&a),
+                Err(message) => exit(Err(message)),
+            }
+        }
+        Some("dev") if args[1..].iter().any(|a| a == "--help" || a == "-h") => {
+            println!("{DEV_HELP}");
+            ExitCode::SUCCESS
+        }
+        Some("dev") => {
+            match Args::parse(&args[1..], &["--plant"], &["--project", "--listen", "--port", "--data-dir", "--set", "--scenario"]) {
+                Ok(a) => dev(&a),
+                Err(message) => exit(Err(message)),
+            }
+        }
         Some("version" | "--version" | "-V") => {
             println!("iron {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
@@ -173,7 +218,7 @@ fn new(args: &Args) -> Result<bool, String> {
     };
     iron_core::project::create(Path::new(name), &files).map_err(|e| e.to_string())?;
     println!("✅ {name}: {} from the '{}' template", plural(files.len(), "file"), template.name());
-    println!("next: cd \"{name}\" && iron validate");
+    println!("next: cd \"{name}\" && iron dev");
     Ok(true)
 }
 
@@ -245,42 +290,99 @@ fn server(args: &Args) -> ExitCode {
             2,
         );
     }
+    let mut options = match site_options(args) {
+        Ok(options) => options,
+        Err(message) => return failed(message, 2),
+    };
+    options.sim = args.has("--sim");
+    let ready = |site: &iron_runtime::Site| started(&site.site, site.address, &site.data_dir, &site.warnings, &site.buffer);
+    stopped(iron_runtime::run(options, ready))
+}
+
+fn site_options(args: &Args) -> Result<iron_runtime::Options, String> {
     let mut options = iron_runtime::Options::new(Path::new(&args.option("--project").unwrap_or_else(|| ".".into())));
-    if let Some(listen) = args.option("--listen") {
-        match listen.parse() {
-            Ok(address) => options.listen = address,
-            Err(_) => return failed(format!("--listen {listen}: write an IP address and a port, such as 127.0.0.1:4000"), 2),
+    match (args.option("--listen"), args.option("--port")) {
+        (Some(_), Some(_)) => return Err("give --listen or --port, not both".into()),
+        (Some(listen), None) => {
+            options.listen =
+                listen.parse().map_err(|_| format!("--listen {listen}: write an IP address and a port, such as 127.0.0.1:4000"))?;
         }
+        (None, Some(port)) => {
+            let port: u16 = port.parse().map_err(|_| format!("--port {port}: write a port number, such as 4000"))?;
+            options.listen.set_port(port);
+        }
+        (None, None) => {}
     }
     options.data_dir = args.option("--data-dir").map(PathBuf::from);
-    options.sim = args.has("--sim");
     options.sets = args.options.iter().filter(|(name, _)| name == "--set").map(|(_, value)| value.clone()).collect();
-    let ready = |site: &iron_runtime::Site| {
-        println!("✅ {} serving http://{} — data in {}", site.site, site.address, site.data_dir.display());
-        if !iron_runtime::has_ui() {
-            println!("⚠️  built without the dashboard (ui/dist was missing at compile time); the API is served");
+    Ok(options)
+}
+
+fn started(site: &str, address: std::net::SocketAddr, data_dir: &Path, warnings: &[String], buffer: &iron_runtime::BufferStore) {
+    println!("✅ {site} serving http://{address} — data in {}", data_dir.display());
+    if !iron_runtime::has_ui() {
+        println!("⚠️  built without the dashboard (ui/dist was missing at compile time); the API is served");
+    }
+    for warning in warnings {
+        println!("⚠️  {warning}");
+    }
+    match buffer {
+        iron_runtime::BufferStore::Opened => {}
+        iron_runtime::BufferStore::Memory => println!("⚠️  the edge buffer is in memory only"),
+        iron_runtime::BufferStore::Quarantined(path) => {
+            println!("⚠️  the edge buffer store was unreadable and moved to {}; a new one was started", path.display());
         }
-        for warning in &site.warnings {
-            println!("⚠️  {warning}");
-        }
-        match &site.buffer {
-            iron_runtime::BufferStore::Opened => {}
-            iron_runtime::BufferStore::Memory => println!("⚠️  the edge buffer is in memory only"),
-            iron_runtime::BufferStore::Quarantined(path) => {
-                println!("⚠️  the edge buffer store was unreadable and moved to {}; a new one was started", path.display());
-            }
-            iron_runtime::BufferStore::Unavailable(why) => println!("⚠️  the edge buffer is in memory only: {why}"),
-        }
-        println!("stop with Ctrl-C");
+        iron_runtime::BufferStore::Unavailable(why) => println!("⚠️  the edge buffer is in memory only: {why}"),
+    }
+}
+
+fn dev(args: &Args) -> ExitCode {
+    let failed = |message: &str| {
+        eprintln!("iron: {message}");
+        ExitCode::from(2)
     };
-    match iron_runtime::run(options, ready) {
+    if args.option("--scenario").is_some() {
+        return failed(iron_runtime::dev::SCENARIO_HINT);
+    }
+    if args.has("--plant") {
+        return failed(iron_runtime::dev::PLANT_HINT);
+    }
+    if !args.positional.is_empty() {
+        return failed("usage: iron dev [--project DIR] [--port PORT | --listen ADDR:PORT] [--data-dir DIR] [--set TAG=GENERATOR]...");
+    }
+    let options = match site_options(args) {
+        Ok(options) => options,
+        Err(message) => return failed(&message),
+    };
+    let ready = |dev: &iron_runtime::dev::Dev| {
+        started(&dev.site, dev.address, &dev.data_dir, &dev.warnings, &dev.buffer);
+        println!("watching config/ — save a file to apply it; stop with Ctrl-C");
+    };
+    let events: iron_runtime::dev::Events = std::sync::Arc::new(|event: &iron_runtime::dev::Event| match event {
+        iron_runtime::dev::Event::Applied { generation, took } => {
+            println!("↻ applied configuration {generation} in {} ms", took.as_millis());
+        }
+        iron_runtime::dev::Event::Restored => println!("✅ the files match the running configuration again"),
+        iron_runtime::dev::Event::Rejected(iron_runtime::Rejected::Invalid(report)) => {
+            print!("{}", report.text());
+            println!("❌ not applied — the site keeps running the last valid configuration");
+        }
+        iron_runtime::dev::Event::Rejected(iron_runtime::Rejected::Refused(message)) => {
+            println!("❌ not applied: {message}");
+        }
+    });
+    stopped(iron_runtime::dev::run(options, ready, events))
+}
+
+fn stopped(result: Result<(), iron_runtime::Error>) -> ExitCode {
+    match result {
         Ok(()) => {
             println!("stopped cleanly");
             ExitCode::SUCCESS
         }
         Err(e) => {
-            let code = e.exit_code();
-            failed(e.to_string(), code)
+            eprintln!("iron: {e}");
+            ExitCode::from(e.exit_code())
         }
     }
 }

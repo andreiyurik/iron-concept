@@ -60,7 +60,13 @@ fn pipeline(case: &J) -> Pipeline {
         config.publish_heartbeat_ms = duration_ms(h).unwrap();
     }
     let plan = Plan::new(&checked.project, &config).unwrap();
-    Pipeline::new(plan, config.publish_heartbeat_ms, false)
+    let standing: BTreeSet<(String, String)> = case["standing"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|pair| (pair[0].as_str().unwrap().to_string(), pair[1].as_str().unwrap().to_string()))
+        .collect();
+    Pipeline::new(plan, config.publish_heartbeat_ms, false).standing(&standing)
 }
 
 fn expected(step: &J, t: i64) -> DataMessage {
@@ -101,7 +107,7 @@ fn same(got: &DataMessage, want: &DataMessage) -> bool {
 }
 
 #[test]
-fn req_edg_014_to_019_pipeline_vectors() {
+fn req_edg_014_to_019_034_pipeline_vectors() {
     let doc = load();
     let cases = doc["pipeline"].as_array().unwrap();
     assert!(cases.len() >= 9);

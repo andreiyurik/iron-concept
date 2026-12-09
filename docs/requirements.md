@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-287 requirements. Test levels are defined in
+297 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -60,6 +60,7 @@ is not automatically testable.
 | `REQ-API-012` | integration | [api](specs/api.md) | A connection MUST hold at most one pending message per tag, per alarm, and per area, as `REQ-ENG-012` defines: a newer change replaces the pending… |
 | `REQ-API-013` | integration | [api](specs/api.md) | The server MUST bound what clients can make it hold: a client that has not sent a complete request header within 5 s is disconnected; a request bod… |
 | `REQ-API-014` | integration | [api](specs/api.md) | Every error response MUST carry a 4xx or 5xx status and the body `{"error": {"code": "…", "message": "…"}}` — including the server's own refusals o… |
+| `REQ-API-015` | integration | [api](specs/api.md) | Under `iron dev`, `GET /api/v1/dev` MUST answer the dev status, and every WebSocket MUST receive it as a `dev` message right after `hello` and agai… |
 | `REQ-CFG-001` | integration | [config-lifecycle](specs/config-lifecycle.md) | An apply MUST NOT lose buffered samples or alarm events. |
 | `REQ-CFG-002` | integration | [config-lifecycle](specs/config-lifecycle.md) | **`iron deploy` MUST refuse** to deploy onto a target holding adjustments that the commit being deployed does not contain, and MUST name them. The… |
 | `REQ-CFG-003` | integration | [config-lifecycle](specs/config-lifecycle.md) | **Alarm state survives an apply.** An alarm whose definition did not change MUST keep its state (active, acknowledged, shelved). A deploy must not… |
@@ -70,12 +71,17 @@ is not automatically testable.
 | `REQ-CFG-008` | integration | [config-lifecycle](specs/config-lifecycle.md) | An edit operation MUST validate the resulting project and MUST NOT write a result that fails validation; it returns the diagnostics instead. |
 | `REQ-CFG-009` | integration | [config-lifecycle](specs/config-lifecycle.md) | Edit operations write to a project working tree. They never commit, and they MUST NOT run against the configuration of a deployed target: a running… |
 | `REQ-CFG-010` | integration | [config-lifecycle](specs/config-lifecycle.md) | Every program that changes configuration — `iron diff --pull`, `iron generate`, `iron upgrade`, and any future form, binding tool, or agent tool —… |
+| `REQ-CFG-011` | integration | [config-lifecycle](specs/config-lifecycle.md) | An alarm whose definition changed MUST keep its state too, and is re-evaluated against the new definition with its tag's next value: a condition th… |
 | `REQ-CLI-001` | integration | [cli](specs/cli.md) | `iron diff` MUST detect any divergence between the committed spec and the effective running config on every target, and MUST distinguish the two ki… |
 | `REQ-CLI-002` | integration | [cli](specs/cli.md) | Every template, scaffolded, MUST pass `iron validate` with no errors and `iron test --sim` with every scenario passing. |
 | `REQ-CLI-003` | integration | [cli](specs/cli.md) | `iron new` MUST NOT write into a directory that exists and is not empty; it refuses and writes nothing. |
 | `REQ-CLI-004` | integration | [cli](specs/cli.md) | The `blank` template MUST contain only files under `config/tags/` and `AGENTS.md` — the complexity budget below, applied to the scaffold. |
-| `REQ-CLI-005` | integration | [cli](specs/cli.md) | With `--sim`, the process MUST NOT open a connection to any device. A tag whose source is not `sim://` and that no `--set` names is not acquired an… |
+| `REQ-CLI-005` | integration | [cli](specs/cli.md) | With `--sim`, the process MUST NOT open a connection to any device. A tag whose source is not `sim://`, that has no `simulate` generator, and that… |
 | `REQ-CLI-006` | integration | [cli](specs/cli.md) | `--set TAG=GENERATOR` MUST replace the tag's source with the generator (protocol-drivers.md) for this run, and the command MUST refuse to start — e… |
+| `REQ-CLI-007` | integration | [cli](specs/cli.md) | `iron dev` MUST run the site `iron server --role all --sim` runs, with the same `--project`, `--listen`, `--port`, `--data-dir`, and `--set`, so `R… |
+| `REQ-CLI-008` | integration | [cli](specs/cli.md) | `iron dev` MUST watch the files `iron validate` reads (`config/` and `test/sim/scenarios/`) and act once they have stopped changing for one poll in… |
+| `REQ-CLI-009` | integration | [cli](specs/cli.md) | A change that does not validate, or that `--set` cannot apply to, MUST NOT be applied: the site keeps running the last configuration that did, and… |
+| `REQ-CLI-010` | integration | [cli](specs/cli.md) | `--scenario` and `--plant` MUST be refused — exit 2, nothing started — with a message that says they are not implemented and what to use instead. |
 | `REQ-CMD-001` | integration | [command-path](specs/command-path.md) | **The edge enforces the TTL itself.** It executes a command only if `issued_at + ttl` has not passed, measured in server time using the session's c… |
 | `REQ-CMD-002` | integration | [command-path](specs/command-path.md) | Every command MUST be journaled before it is sent. But "journaled" means a **local append-only journal on the iron-server host** (fsync'd file or l… |
 | `REQ-CMD-003` | integration | [command-path](specs/command-path.md) | **Two-factor prompts MUST NOT be configurable on emergency or protective commands.** Forcing an operator to find a phone and type a code while a re… |
@@ -121,6 +127,8 @@ is not automatically testable.
 | `REQ-DRV-027` | integration | [protocol-drivers](specs/protocol-drivers.md) | A connection MUST have at most one request in flight; a request waits for the one before it to be answered or to time out. A read's retries run ins… |
 | `REQ-DRV-028` | unit | [protocol-drivers](specs/protocol-drivers.md) | An alias MUST be one path segment — a lowercase ASCII letter followed by lowercase letters, digits, or `_` (`plc_01`) — because it names the connec… |
 | `REQ-DRV-029` | integration | [protocol-drivers](specs/protocol-drivers.md) | A driver MUST refuse to start a point whose `scan_rate` is zero, naming the point, rather than poll it in a loop. |
+| `REQ-DRV-030` | unit | [protocol-drivers](specs/protocol-drivers.md) | `iron validate` MUST check `simulate` as it checks a `sim://` source (`REQ-DRV-013`, `REQ-DRV-014`, the same diagnostics), and MUST reject it with… |
+| `REQ-DRV-031` | integration | [protocol-drivers](specs/protocol-drivers.md) | With `--sim`, a tag whose `source` is not `sim://` MUST read its `simulate` generator when it has one; `--set` for the tag takes precedence. A tag… |
 | `REQ-EDG-001` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when `/current − last_published/ >= deadband`. |
 | `REQ-EDG-002` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish on any quality change, regardless of deadband. |
 | `REQ-EDG-003` | unit | [edge-agent](specs/edge-agent.md) | The agent MUST publish when the value crosses any alarm limit defined for the tag, regardless of deadband. A value creeping from 179.8 to 180.2 in… |
@@ -154,6 +162,7 @@ is not automatically testable.
 | `REQ-EDG-031` | integration | [edge-agent](specs/edge-agent.md) | On start, the agent MUST load the store before it acquires anything: every stored message is waiting again — one that was in flight included — in t… |
 | `REQ-EDG-032` | integration | [edge-agent](specs/edge-agent.md) | On start, when the store has a covered time, the agent MUST cover its own downtime with a gap marker: from one millisecond after the covered time t… |
 | `REQ-EDG-033` | integration | [edge-agent](specs/edge-agent.md) | A store the agent cannot read — not a SQLite database, failing SQLite's `quick_check`, holding a message it cannot decode, or written by a newer sc… |
+| `REQ-EDG-034` | unit | [edge-agent](specs/edge-agent.md) | An agent MAY be started knowing which of its alarms the server's journal holds active; in the single-process role it always is. Detection of each s… |
 | `REQ-ENG-001` | unit | [tag-engine](specs/tag-engine.md) | The current state of a tag MUST be the received sample with the latest `ts`. A sample whose `ts` is not later than the current one — a duplicate, a… |
 | `REQ-ENG-002` | unit | [tag-engine](specs/tag-engine.md) | `clock_suspect` MUST be held and passed on as part of the current state, never dropped: a consumer that shows a value shows whether its timestamp i… |
 | `REQ-ENG-003` | unit | [tag-engine](specs/tag-engine.md) | A sample for a tag the server's configuration does not define, other than a system tag (`_iron.<edge id>.…`), MUST be counted and not held (transpo… |
@@ -298,3 +307,4 @@ is not automatically testable.
 | `REQ-VIS-002` | unit | [visual-system](specs/visual-system.md) | Display widgets MUST render quality: a `BAD` value is visually distinct, never displayed as a plausible number. |
 | `REQ-VIS-003` | unit | [visual-system](specs/visual-system.md) | Control widgets MUST reference a command definition; binding a control widget to a tag is a validation error. |
 | `REQ-VIS-004` | unit | [visual-system](specs/visual-system.md) | A widget MUST NOT compute plant-meaningful values. If a number deserves display, it deserves to be a tag — with quality, history, and alarms — and… |
+| `REQ-VIS-005` | integration | [visual-system](specs/visual-system.md) | While the dev status (api.md) is not `ok`, the dashboard MUST show every diagnostic with its code, `file:line:col`, tag path, message, and `hint`,… |

@@ -10,11 +10,12 @@ use axum::Json;
 use serde_json::{json, Map, Value as JsonValue};
 use tokio::sync::watch;
 
-use super::{json as body, Api, API_VERSION};
+use super::{json as body, Api, DevState, API_VERSION};
 use crate::subscribe::{Delivered, Interest, Subscription, Update};
 
 pub const POLICY_VIOLATION: u16 = 1008;
 pub const GOING_AWAY: u16 = 1001;
+pub const SERVICE_RESTART: u16 = 1012;
 pub const TOO_BIG: u16 = 1009;
 pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 pub const MAX_SOCKETS: usize = 32;
@@ -32,10 +33,10 @@ pub async fn upgrade(State(api): State<Arc<Api>>, upgrade: WebSocketUpgrade) -> 
     })
 }
 
-async fn send(socket: &mut WebSocket, closing: &mut watch::Receiver<bool>, message: &JsonValue) -> bool {
+async fn send(socket: &mut WebSocket, closing: &mut watch::Receiver<Option<u16>>, message: &JsonValue) -> bool {
     tokio::select! {
         sent = socket.send(Message::text(message.to_string())) => sent.is_ok(),
-        () = closed(closing) => false,
+        _ = closed(closing) => false,
     }
 }
 
@@ -61,8 +62,26 @@ fn subscribe_request(text: &str) -> Option<Interest> {
     Some(Interest { tags, alarms })
 }
 
-async fn closed(closing: &mut watch::Receiver<bool>) {
-    let _ = closing.wait_for(|c| *c).await;
+async fn closed(closing: &mut watch::Receiver<Option<u16>>) -> u16 {
+    closing.wait_for(Option::is_some).await.ok().and_then(|c| *c).unwrap_or(GOING_AWAY)
+}
+
+async fn dev_changed(dev: Option<&mut watch::Receiver<DevState>>) -> JsonValue {
+    match dev {
+        Some(dev) => match dev.changed().await {
+            Ok(()) => dev.borrow_and_update().message(),
+            Err(_) => std::future::pending().await,
+        },
+        None => std::future::pending().await,
+    }
+}
+
+fn reason(code: u16) -> &'static str {
+    if code == SERVICE_RESTART {
+        "configuration reloaded; reconnect"
+    } else {
+        "server shutting down"
+    }
 }
 
 async fn next(subscription: Option<&Subscription>) -> Delivered {
@@ -104,13 +123,25 @@ async fn session(mut socket: WebSocket, api: Arc<Api>) {
     if !send(&mut socket, &mut closing, &json!({ "type": "hello", "protocol": API_VERSION, "now": api.clock.now_ms() })).await {
         return;
     }
+    let mut dev = api.dev.clone();
+    if let Some(dev) = dev.as_mut() {
+        let first = dev.borrow_and_update().message();
+        if !send(&mut socket, &mut closing, &first).await {
+            return;
+        }
+    }
     let mut subscription: Option<Subscription> = None;
     loop {
         tokio::select! {
             biased;
-            () = closed(&mut closing) => {
-                close(&mut socket, GOING_AWAY, "server shutting down").await;
+            code = closed(&mut closing) => {
+                close(&mut socket, code, reason(code)).await;
                 return;
+            }
+            message = dev_changed(dev.as_mut()) => {
+                if !send(&mut socket, &mut closing, &message).await {
+                    return;
+                }
             }
             incoming = socket.recv() => match incoming {
                 None | Some(Ok(Message::Close(_))) => return,

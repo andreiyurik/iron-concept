@@ -24,6 +24,7 @@ pub struct Tag {
     pub unit: Option<String>,
     pub description: Option<String>,
     pub source: Option<Source>,
+    pub simulate: Option<Generator>,
     pub derived: Option<Expr>,
     pub scan_rate_ms: i64,
     pub deadband: f64,

@@ -70,8 +70,13 @@ The five-minute path, stated falsifiably:
 05:00  a working monitoring system, no PLC, no Docker, no Windows, no license key
 ```
 
-> **Status: target.** This sequence is the acceptance test for Phase 1; it does
-> not exist yet.
+> **Status: target.** The commands exist and the CI end-to-end test runs
+> this sequence on the greenhouse template: `iron new`, `iron dev`, a
+> browser that sees live values, an edit applied without a restart, a
+> broken file's diagnostic in the overlay, and its fix
+> (`ui/e2e/dev.spec.ts`). The test prints the wall time from `iron new` to
+> the first live value with the machine it ran on; that is the only
+> measurement, and five minutes for a person is still a target.
 
 Templates (`--template greenhouse | pump_station | workshop | blank`) are the
 scaffold-level equivalent of device types: a complete, validated, simulated
@@ -134,22 +139,61 @@ overlay and the running configuration is untouched. This is the development
 loop the rest of the CLI exists to feed: edit, see, fix, in seconds. Nothing
 in `iron dev` can reach a PLC — the simulator is the only source.
 
-Simulated signals are declared in the specs as `sim://` sources or overridden
-from the command line:
+```bash
+iron dev [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--set TAG=GENERATOR]...
+```
+
+Simulated signals are declared in the specs — a `sim://` source, or a
+device tag's `simulate:` generator beside its real `source`
+([protocol-drivers.md](protocol-drivers.md#simulating-a-device-tag)) — or
+overridden from the command line:
 
 ```bash
-iron dev                                            # template's simulation
+iron dev                                            # the project's own simulation
 iron dev --set reactor_01.temperature=sine:20:180:60s
-iron dev --scenario morning_startup                 # a YAML timeline from test/sim/scenarios/
-iron dev --plant                                    # Compose stack with NATS + TimescaleDB
+iron dev --scenario morning_startup                 # not implemented yet: refused
+iron dev --plant                                    # not implemented yet: refused
 ```
 
 Generators: `sine`, `walk`, `step`, and `cycle`, with the grammar in
 [protocol-drivers.md](protocol-drivers.md#simulator-addressing); `--set`
-takes the same generator text without `sim://`. Scenarios are YAML
-timelines ([testing.md](testing.md)). The simulator is
+takes the same generator text without `sim://`. The simulator is
 the same `iron-edge` code with `sim://` sources — not a toy parallel
 implementation.
+
+> **Status:** `iron dev` exists: the site of `iron server --role all --sim`,
+> the watcher, and the browser overlay. `--scenario` (playing a timeline
+> from `test/sim/scenarios/` live) and `--plant` do not exist yet and are
+> refused by name; scenarios run under `iron test --sim`. How a reload
+> works, and why the watcher polls, is
+> [ADR 0024](../decisions/0024-dev-reload-in-process.md).
+
+- `iron dev` MUST run the site `iron server --role all --sim` runs, with
+  the same `--project`, `--listen`, `--port`, `--data-dir`, and `--set`,
+  so `REQ-CLI-005` and `REQ-CLI-006` hold for it. Its data directory
+  defaults to `.iron/` inside the project, which holds a `.gitignore`
+  that ignores the directory; `IRON_DATA_DIR` is not read, so a
+  development run never writes into a production data directory. `REQ-CLI-007 integration`
+- `iron dev` MUST watch the files `iron validate` reads (`config/` and
+  `test/sim/scenarios/`) and act once they have stopped changing for one
+  poll interval (250 ms), so an editor's burst of writes is one change.
+  A change that validates, and whose `--set` overrides still apply, MUST
+  be applied without stopping the process: the listener stays open, every
+  WebSocket is closed with code 1012 so its client reconnects and
+  resubscribes, and the historian, the alarm journal, and the edge buffer
+  carry over as a restart with `REQ-DEP-005` would carry them — nothing
+  acknowledged before the reload is lost (`REQ-CFG-001`). `REQ-CLI-008 integration`
+- A change that does not validate, or that `--set` cannot apply to, MUST
+  NOT be applied: the site keeps running the last configuration that did,
+  and its diagnostics — the format of `iron validate --json`, with code,
+  `file:line`, and `hint` — are shown in the terminal and published to the
+  browser ([api.md](api.md#iron-dev-status)). Saving files that validate
+  again clears them. `REQ-CLI-009 integration`
+- `--scenario` and `--plant` MUST be refused — exit 2, nothing started —
+  with a message that says they are not implemented and what to use
+  instead. `REQ-CLI-010 integration`
+- A project with errors when `iron dev` starts is refused like
+  `iron server`: the diagnostics are printed and the command exits 1.
 
 ## iron validate
 
@@ -320,7 +364,7 @@ Splitting `server` further into `ui` and `core` for a DMZ is *deferred*
 ([deferred.md](../business/deferred.md)).
 
 ```bash
-iron server --role all [--project DIR] [--listen 127.0.0.1:4000] [--data-dir DIR] \
+iron server --role all [--project DIR] [--listen 127.0.0.1:4000 | --port 4000] [--data-dir DIR] \
             [--sim [--set TAG=GENERATOR]...]
 ```
 
@@ -336,13 +380,15 @@ iron server --role all [--project DIR] [--listen 127.0.0.1:4000] [--data-dir DIR
 with no errors, or the command prints the diagnostics and exits 1 without
 starting anything; a listener or data directory it cannot use exits 2.
 
-`--sim` makes the simulator the only source — the part of `iron dev` that
-exists before hot reload does. `iron dev` will be `--role all --sim` plus
-the watcher and the diagnostics overlay.
+`--sim` makes the simulator the only source: `sim://` sources, and each
+device tag's `simulate` generator
+([protocol-drivers.md](protocol-drivers.md#simulating-a-device-tag)).
+`iron dev` is `--role all --sim` plus the watcher and the diagnostics
+overlay. `--port PORT` is short for `--listen 127.0.0.1:PORT`.
 
 - With `--sim`, the process MUST NOT open a connection to any device. A
-  tag whose source is not `sim://` and that no `--set` names is not
-  acquired and shows as unknown. `REQ-CLI-005 integration`
+  tag whose source is not `sim://`, that has no `simulate` generator, and
+  that no `--set` names is not acquired and shows as unknown. `REQ-CLI-005 integration`
 - `--set TAG=GENERATOR` MUST replace the tag's source with the generator
   ([protocol-drivers.md](protocol-drivers.md#simulator-addressing)) for this
   run, and the command MUST refuse to start — exit 2, nothing started —

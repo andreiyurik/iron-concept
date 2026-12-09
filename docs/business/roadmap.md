@@ -93,8 +93,8 @@ The vertical slice, deliberately narrow:
   in-process device and the simulator, with a browser end-to-end test in
   CI; the buffer persists to SQLite across restarts and power cuts within
   a stated window ([edge-agent.md](../specs/edge-agent.md#persistence)).
-  No hot reload (`iron dev`), no authentication (loopback only), and
-  nothing has run on a real PLC
+  `iron dev` adds hot reload and the diagnostics overlay on the simulator.
+  No authentication (loopback only), and nothing has run on a real PLC
 - The expression evaluator in `iron-domain` and derived tags
   ([expressions.md](../specs/expressions.md)) — small, and the first thing a
   real site asks for after its first dashboard

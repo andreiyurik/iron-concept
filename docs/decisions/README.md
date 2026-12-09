@@ -30,6 +30,9 @@ support are in [../specs/](../specs/).
 | [0021](0021-http-stack-and-runtime-wiring.md) | axum for HTTP and the WebSocket, in iron-server; the role's wiring in iron-runtime | Proposed |
 | [0022](0022-ui-build-and-embedding.md) | The UI: built by Vite in CI, embedded by a build script, never committed | Proposed |
 | [0023](0023-notification-delivery.md) | Notification delivery: a blocking ureq client over rustls with bundled roots, and a SQLite outbound queue | Proposed |
+| [0024](0024-dev-reload-in-process.md) | `iron dev` reloads by restarting the site inside the process, watched by polling | Proposed |
+| [0025](0025-simulation-beside-the-source.md) | A tag's development simulation lives beside its source (`simulate:`) | Proposed |
+| [0026](0026-alarm-state-across-an-apply.md) | Alarm state across an apply: kept, and re-evaluated against the new definition | Proposed |
 
 ## Proposing a decision
 
