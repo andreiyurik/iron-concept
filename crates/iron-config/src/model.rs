@@ -1,3 +1,4 @@
+use crate::schema::POLICIES;
 use crate::yaml::{Member, Value};
 use iron_domain::alarm::NamedAlarm;
 use iron_domain::alarm_state::Role;
@@ -35,12 +36,6 @@ pub const DEFAULT_REQUIRES_CONFIRM: bool = iron_domain::command::DEFAULT_REQUIRE
 pub const DEFAULT_FEEDBACK_TIMEOUT: Millis = iron_domain::command::DEFAULT_FEEDBACK_TIMEOUT;
 pub const DEFAULT_FEEDBACK_TOLERANCE_SHARE_OF_LIMITS: f64 = iron_domain::command::DEFAULT_TOLERANCE_SHARE_OF_LIMITS;
 pub const COMMAND_TTL: Millis = iron_domain::command::DEFAULT_TTL;
-pub const EVIDENCE: &str = "evidence";
-pub const EVIDENCE_DOCUMENT: &str = "document";
-pub const EVIDENCE_AT: &str = "at";
-pub const EVIDENCE_QUOTE: &str = "quote";
-pub const EVIDENCE_KEYS: [&str; 3] = [EVIDENCE_DOCUMENT, EVIDENCE_AT, EVIDENCE_QUOTE];
-pub const QUOTE_MAX_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {
@@ -127,7 +122,6 @@ pub struct Step {
 
 pub const DEFAULT_ALIVE_EVERY: Millis = Millis::from_hours(24);
 pub const DEFAULT_PING_EVERY: Millis = Millis::from_mins(5);
-pub const POLICY_NAMES: [&str; 4] = ["critical", "high", "medium", "low"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Liveness {
@@ -153,7 +147,7 @@ pub struct Notifications {
 impl Notifications {
     #[must_use]
     pub fn priority_of(policy: &str) -> Option<u8> {
-        POLICY_NAMES.iter().position(|p| *p == policy).and_then(|i| u8::try_from(i + 1).ok())
+        POLICIES.iter().position(|p| p.name == policy).and_then(|i| u8::try_from(i + 1).ok())
     }
 }
 
@@ -330,7 +324,6 @@ impl Project {
     }
 }
 
-pub const NOTIFICATIONS_FILE: &str = "config/notifications.yaml";
 pub const NOTIFY_TAG_PREFIX: &str = "_iron.server.notify";
 pub const NOTIFY_CHANNEL_TAGS: [&str; 4] = ["failing", "queued", "dropped", "undeliverable"];
 pub const DELIVERY_ALARM: &str = "delivery";
@@ -355,5 +348,5 @@ pub fn notify_health_tags(n: &Notifications) -> Vec<TagPath> {
 
 #[must_use]
 pub fn policy_name(priority: u8) -> Option<&'static str> {
-    POLICY_NAMES.get(usize::from(priority).checked_sub(1)?).copied()
+    POLICIES.get(usize::from(priority).checked_sub(1)?).map(|p| p.name)
 }
