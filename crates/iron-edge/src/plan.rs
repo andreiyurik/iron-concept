@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 use std::time::Duration;
 
-use iron_core::model::{Connection, Project, Source};
+use iron_config::model::{Connection, Project, Source};
 use iron_domain::alarm::AlarmDef;
 use iron_domain::expr::Expr;
 use iron_domain::poll::Limits;
@@ -72,7 +72,7 @@ impl fmt::Display for PlanError {
 
 impl std::error::Error for PlanError {}
 
-fn spec(path: &str, tag: &iron_core::model::Tag) -> TagSpec {
+fn spec(path: &str, tag: &iron_config::model::Tag) -> TagSpec {
     TagSpec {
         path: path.to_string(),
         ty: tag.ty,

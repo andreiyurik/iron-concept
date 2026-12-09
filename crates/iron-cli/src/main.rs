@@ -1,4 +1,4 @@
-use iron_core::diag::plural;
+use iron_config::diag::plural;
 use iron_core::ops::{self, Cli, Kind, Operation};
 use iron_core::{io_list, scaffold};
 use serde_json::{Map, Value as Json};
@@ -141,7 +141,8 @@ fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
         }
         _ => return Err(format!("too many arguments; usage: {}", op.usage())),
     };
-    let mut outcome = ops::run(op, ops::Scope::Cli(&root), &args)?;
+    let context = ops::Context::new(ops::Scope::Cli(&root));
+    let mut outcome = ops::run(op, &context, &args)?;
     if outcome.json["status"] == "proposal" && !json {
         let map = outcome.json["map"].as_str().unwrap_or_default().to_string();
         if !std::io::stdin().is_terminal() {
@@ -151,7 +152,7 @@ fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
             outcome.json["headers"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect();
         let mapping = confirm(&headers)?;
         args.insert("map".into(), Json::String(io_list::map_arg(&mapping, &headers)));
-        outcome = ops::run(op, ops::Scope::Cli(&root), &args)?;
+        outcome = ops::run(op, &context, &args)?;
     }
     let out = if json { format!("{:#}\n", outcome.json) } else { outcome.text };
     let _ = std::io::stdout().write_all(out.as_bytes());

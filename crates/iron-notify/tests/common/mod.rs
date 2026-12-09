@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use iron_core::model::Project;
+use iron_config::model::Project;
 use iron_domain::alarm_state::{Action, Role};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker};
 use iron_domain::{Quality, Value};
@@ -43,10 +43,10 @@ policies:
 ";
 
 pub fn project(notifications: &str) -> Project {
-    let mut files = iron_core::Files::new();
+    let mut files = iron_config::Files::new();
     files.insert("config/tags/zone_1.yaml".into(), TAGS.into());
     files.insert("config/notifications.yaml".into(), notifications.into());
-    let checked = iron_core::check(&files);
+    let checked = iron_config::check(&files);
     assert!(checked.report.is_valid(), "{:#?}", checked.report.diagnostics);
     checked.project
 }

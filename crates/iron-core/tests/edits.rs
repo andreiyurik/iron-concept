@@ -1,5 +1,5 @@
+use iron_config::yaml::{Kind, Node};
 use iron_core::edit::{apply, path, Edit, Value};
-use iron_core::yaml::{Kind, Node};
 use iron_core::{Files, Severity};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -31,7 +31,7 @@ fn edit(n: &Node) -> Edit {
 #[test]
 fn req_cfg_006_007_008_edit_vectors() {
     let src = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/edits.yaml")).unwrap();
-    let (root, problems) = iron_core::yaml::parse(&src);
+    let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
     let root = root.unwrap();
     let cases = root.get("cases").unwrap().items().unwrap();

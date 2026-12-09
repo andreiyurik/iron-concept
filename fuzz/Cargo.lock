@@ -253,14 +253,24 @@ dependencies = [
 ]
 
 [[package]]
-name = "iron-core"
+name = "iron-config"
 version = "0.0.0"
 dependencies = [
- "calamine",
  "iron-domain",
  "serde",
  "serde_json",
  "yaml-edit",
+]
+
+[[package]]
+name = "iron-core"
+version = "0.0.0"
+dependencies = [
+ "calamine",
+ "iron-config",
+ "iron-domain",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -279,6 +289,7 @@ dependencies = [
 name = "iron-fuzz"
 version = "0.0.0"
 dependencies = [
+ "iron-config",
  "iron-core",
  "iron-domain",
  "iron-drivers",

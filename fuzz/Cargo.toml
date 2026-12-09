@@ -17,6 +17,7 @@ unsafe_code = "forbid"
 
 [dependencies]
 libfuzzer-sys = "0.4.13"
+iron-config = { path = "../crates/iron-config" }
 iron-core = { path = "../crates/iron-core" }
 iron-domain = { path = "../crates/iron-domain" }
 iron-drivers = { path = "../crates/iron-drivers" }

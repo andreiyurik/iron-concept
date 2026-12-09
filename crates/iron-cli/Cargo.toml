@@ -15,6 +15,7 @@ name = "iron"
 path = "src/main.rs"
 
 [dependencies]
+iron-config = { path = "../iron-config" }
 iron-core = { path = "../iron-core" }
 iron-runtime = { path = "../iron-runtime" }
 serde_json = "1"

@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use iron_core::validate::{check, Files};
+use iron_config::{check, Files};
 use iron_domain::poll::Outcome;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
 use iron_domain::{duration_ms, Quality, Value};

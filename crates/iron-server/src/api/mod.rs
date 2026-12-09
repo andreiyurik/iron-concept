@@ -17,7 +17,7 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use iron_core::model::Project;
+use iron_config::model::Project;
 use iron_domain::alarm_state::Action;
 use iron_domain::history::Width;
 use iron_domain::transport::{area, SYSTEM_AREA};

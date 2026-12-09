@@ -1,5 +1,5 @@
+use iron_config::yaml::{Kind, Node};
 use iron_core::io_list::{guess_all, import, map_arg, parse_map, sheet, Cell, Options};
-use iron_core::yaml::{Kind, Node};
 use iron_core::{Files, Severity};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -24,7 +24,7 @@ fn rows(n: Option<&Node>) -> Vec<usize> {
 #[test]
 fn req_typ_002_to_005_io_list_vectors() {
     let src = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/io-list.yaml")).unwrap();
-    let (root, problems) = iron_core::yaml::parse(&src);
+    let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
     let root = root.unwrap();
     let cases = root.get("cases").unwrap().items().unwrap();

@@ -1,4 +1,4 @@
-use iron_core::model::{Project, Tag};
+use iron_config::model::{Project, Tag};
 use iron_domain::history::{Bucket, Item, Stored};
 use iron_domain::transport::area;
 use iron_domain::{Quality, TagType, Value};

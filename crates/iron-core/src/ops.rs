@@ -1,7 +1,7 @@
-use crate::diag::plural;
 use crate::explain::{explain, Query};
 use crate::io_list::{self, Field};
 use crate::project;
+use iron_config::diag::plural;
 use serde_json::{json, Map, Value as Json};
 use std::fmt::Write;
 use std::path::Path;
@@ -36,9 +36,19 @@ pub struct Operation {
     pub summary: &'static str,
     pub description: &'static str,
     pub params: &'static [Param],
+    pub effects: Effects,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Effects {
     pub writes: bool,
     pub destructive: bool,
     pub idempotent: bool,
+}
+
+impl Effects {
+    pub const READS_PROJECT: Effects = Effects { writes: false, destructive: false, idempotent: true };
+    pub const WRITES_PROJECT: Effects = Effects { writes: true, destructive: true, idempotent: false };
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -64,6 +74,18 @@ impl Scope<'_> {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct Context<'a> {
+    pub scope: Scope<'a>,
+}
+
+impl<'a> Context<'a> {
+    #[must_use]
+    pub fn new(scope: Scope<'a>) -> Context<'a> {
+        Context { scope }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Outcome {
     pub json: Json,
@@ -83,9 +105,7 @@ pub const OPERATIONS: [Operation; 3] = [
         description: "Check every spec file of the project against IRON's invariants. Returns every diagnostic with a stable code, \
                       the file, the YAML path, a line/column range, what is wrong, and a hint for the fix. Run it after every change.",
         params: &[],
-        writes: false,
-        destructive: false,
-        idempotent: true,
+        effects: Effects::READS_PROJECT,
     },
     Operation {
         name: "explain",
@@ -107,9 +127,7 @@ pub const OPERATIONS: [Operation; 3] = [
             param("effective", Cli::Named("--effective"), Kind::Flag, "", "Return the effective tags and commands."),
             param("manifest", Cli::Named("--manifest"), Kind::Flag, "", "Return the whole manifest."),
         ],
-        writes: false,
-        destructive: false,
-        idempotent: true,
+        effects: Effects::READS_PROJECT,
     },
     Operation {
         name: "generate",
@@ -142,9 +160,7 @@ pub const OPERATIONS: [Operation; 3] = [
             param("connection", Cli::Named("--connection"), Kind::Text, "HOST", "The host for addresses that name none."),
             param("sheet", Cli::Named("--sheet"), Kind::Text, "NAME", "The sheet to read; the first one by default."),
         ],
-        writes: true,
-        destructive: true,
-        idempotent: false,
+        effects: Effects::WRITES_PROJECT,
     },
 ];
 
@@ -216,7 +232,8 @@ impl Operation {
     }
 }
 
-pub fn run(op: &Operation, scope: Scope, args: &Map<String, Json>) -> Result<Outcome, String> {
+pub fn run(op: &Operation, context: &Context, args: &Map<String, Json>) -> Result<Outcome, String> {
+    let scope = context.scope;
     let root = scope.root();
     op.check(args)?;
     let text = |k: &str| args.get(k).and_then(Json::as_str).map(str::to_string);
@@ -224,7 +241,7 @@ pub fn run(op: &Operation, scope: Scope, args: &Map<String, Json>) -> Result<Out
     let files = || project::load(root).map_err(|e| e.to_string());
     match op.name {
         "validate" => {
-            let report = crate::validate(&files()?);
+            let report = iron_config::validate(&files()?);
             Ok(Outcome { json: report.to_json(), text: report.text(), ok: report.is_valid() })
         }
         "explain" => {
@@ -258,7 +275,7 @@ pub fn run(op: &Operation, scope: Scope, args: &Map<String, Json>) -> Result<Out
 
 fn generate(
     scope: Scope,
-    files: &crate::Files,
+    files: &iron_config::Files,
     file: String,
     map: Option<String>,
     sheet: Option<String>,
