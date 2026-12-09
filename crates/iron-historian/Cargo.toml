@@ -12,11 +12,13 @@ workspace = true
 
 [dependencies]
 iron-domain = { path = "../iron-domain" }
+iron-sqlite = { path = "../iron-sqlite" }
 iron-transport = { path = "../iron-transport" }
 rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
 tokio = { version = "1.54.1", default-features = false, features = ["rt"] }
 
 [dev-dependencies]
+iron-testkit = { path = "../iron-testkit" }
 oneyaml = "1.2.0"
 serde_json = "1"
 tokio = { version = "1.54.1", default-features = false, features = ["rt", "macros", "sync", "time"] }

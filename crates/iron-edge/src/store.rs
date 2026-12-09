@@ -1,17 +1,17 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
 use iron_domain::{Quality, Value};
+use iron_sqlite::{Migration, Profile};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Row, TransactionBehavior};
 
 use crate::buffer::{Changes, Image};
 
-pub const SCHEMA_VERSION: i64 = 1;
-const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+pub const MIGRATIONS: &[Migration] = &[Migration { version: 1, sql: V1 }];
+pub const SCHEMA_VERSION: i64 = iron_sqlite::latest(MIGRATIONS);
 
-const SCHEMA: &str = "
+const V1: &str = "
 CREATE TABLE messages (
   id INTEGER PRIMARY KEY, kind INTEGER NOT NULL, tag TEXT, alarm TEXT, transition INTEGER,
   value_kind INTEGER, value_bits INTEGER, quality INTEGER, ts INTEGER, clock_suspect INTEGER,
@@ -44,6 +44,16 @@ impl fmt::Display for StoreError {
 }
 
 impl std::error::Error for StoreError {}
+
+impl From<iron_sqlite::Error> for StoreError {
+    fn from(e: iron_sqlite::Error) -> StoreError {
+        if e.unreadable() {
+            StoreError::Unreadable(e.to_string())
+        } else {
+            StoreError::Unavailable(e.to_string())
+        }
+    }
+}
 
 impl From<rusqlite::Error> for StoreError {
     fn from(e: rusqlite::Error) -> StoreError {
@@ -225,39 +235,8 @@ impl Store {
     }
 
     fn open_existing(path: &Path) -> Result<(Store, Recovered), StoreError> {
-        let mut conn = Connection::open(path)?;
-        conn.busy_timeout(BUSY_TIMEOUT)?;
-        let locking: String = conn.pragma_update_and_check(None, "locking_mode", "EXCLUSIVE", |r| r.get(0))?;
-        if !locking.eq_ignore_ascii_case("exclusive") {
-            return Err(StoreError::Unavailable(format!("locking_mode is {locking}")));
-        }
-        let found: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if found > SCHEMA_VERSION {
-            return Err(StoreError::Unreadable(format!("schema version {found} is newer than {SCHEMA_VERSION}")));
-        }
-        let mode: String = conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
-        if !mode.eq_ignore_ascii_case("wal") {
-            return Err(StoreError::Unavailable(format!("journal_mode is {mode}")));
-        }
-        conn.pragma_update(None, "synchronous", "FULL")?;
-        let synchronous: i64 = conn.pragma_query_value(None, "synchronous", |r| r.get(0))?;
-        if synchronous != 2 {
-            return Err(StoreError::Unavailable(format!("synchronous is {synchronous}")));
-        }
-        let mut problems = Vec::new();
-        conn.pragma_query(None, "quick_check", |r| {
-            let line: String = r.get(0)?;
-            problems.push(line);
-            Ok(())
-        })?;
-        if problems != ["ok"] {
-            return Err(StoreError::Unreadable(problems.join("; ")));
-        }
+        let mut conn = iron_sqlite::open(path, Profile::BUFFER, MIGRATIONS)?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        if found == 0 {
-            tx.execute_batch(SCHEMA)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        }
         let recovered = Store::load(&tx)?;
         tx.execute("UPDATE state SET clean = 0 WHERE id = 1", [])?;
         tx.commit()?;

@@ -107,6 +107,59 @@ defaults that let it run with no configuration beyond `config/tags/`:
   No client can hold the shutdown: connections still open after a few
   seconds are dropped. `REQ-DEP-005 integration`
 
+## Local stores
+
+Every role keeps its durable state in SQLite files: the historian, the
+alarm journal, the notification queue, and the edge buffer. They are all
+opened the same way ([ADR 0027](../decisions/0027-one-way-to-open-a-store.md)):
+
+- Opening a store MUST create its file readable and writable by its owner
+  only when the file is missing, and MUST NOT change the permissions of a
+  file that exists (`REQ-DEP-004`). It MUST then apply the store's
+  durability profile and refuse to open when SQLite does not confirm it:
+  write-ahead logging with `synchronous=FULL` for every store, and an
+  exclusive lock for the edge buffer, which one agent owns. `REQ-DEP-006 integration`
+- A store's schema MUST change only through numbered migrations, 1, 2,
+  3, … in order, that the binary applies at open: every migration the store
+  lacks, in order, inside one transaction that also records the new
+  version in the file. A migration that fails leaves the store at the
+  version it had. A store written by any earlier release therefore opens,
+  with its data, upgraded by the migrations it lacks. `REQ-DEP-007 integration`
+- A store whose schema version is newer than the binary knows MUST NOT be
+  written to. The historian, the alarm journal, and the notification
+  queue refuse to open it with an error naming both versions and how to
+  roll back ([below](#upgrades-and-rollback)); the edge buffer quarantines
+  it and keeps acquiring (`REQ-EDG-033`). `REQ-DEP-008 integration`
+- Opening a store MUST run SQLite's `quick_check`. A store that fails it,
+  or that SQLite calls corrupt or not a database, is handled by one rule:
+  a store of record — the historian, the alarm journal, the notification
+  queue — refuses to open, with an error that says to restore the last
+  copy, because starting on an empty one would hide what was lost; the
+  edge buffer, whose loss the agent reports and the historian's in-force
+  rule bounds, is quarantined and the agent keeps acquiring
+  (`REQ-EDG-033`). `REQ-DEP-009 integration`
+
+## Upgrades and rollback
+
+A binary that migrates a store forward leaves a file the previous binary
+refuses (`REQ-DEP-008`). Rolling the binary back alone therefore cannot
+work; rolling it back together with the stores it migrated does.
+
+- Before `iron deploy` starts a binary whose schema version for any local
+  store is higher than the version of that store on the target, it MUST
+  take a consistent copy of each such store — with the previous binary
+  stopped, or through SQLite's online backup — and record it with the
+  previous binary's version. A deploy that cannot take the copy MUST NOT
+  start the new binary. `REQ-DEP-010 integration`
+- Rolling back MUST restore the previous binary together with the copies
+  taken before its upgrade, and MUST NOT start the previous binary on a
+  store a newer binary migrated. It states before it acts what the
+  restore discards: everything the newer binary wrote to those stores
+  since the copy. `REQ-DEP-011 integration`
+- A binary MUST report the schema version it knows for each local store,
+  so a deploy can tell which stores an upgrade migrates without opening
+  them. `REQ-DEP-012 integration`
+
 ## Development
 
 `iron dev` is the default mode plus the simulator plus hot reload

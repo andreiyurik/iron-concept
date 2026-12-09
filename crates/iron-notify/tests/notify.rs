@@ -1,8 +1,8 @@
 mod common;
 
 use common::{
-    closed_port, telegram, timeouts, CountingPing, FakeTelegram, Reply, Request, Site, TempDir, HOUR, MINUTE, NOTIFICATIONS, SECOND, T0,
-    TOKEN,
+    closed_port, telegram, timeouts, CountingPing, FakeTelegram, Reply, Request, Site, TempDir, DB, HOUR, MINUTE, NOTIFICATIONS, SECOND,
+    T0, TOKEN,
 };
 use iron_domain::alarm_state::Action;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
@@ -606,7 +606,7 @@ fn req_ntf_001_without_configuration_nothing_is_sent() {
     let checked = iron_core::check(&files);
     assert!(checked.project.notifications.is_none());
     let dir = TempDir::new("unconfigured");
-    let mut dispatch = Dispatch::open(&dir.db(), &checked.project, vec![telegram(&tg.base())], None, Settings::default()).unwrap();
+    let mut dispatch = Dispatch::open(&dir.join(DB), &checked.project, vec![telegram(&tg.base())], None, Settings::default()).unwrap();
     let mut journal = iron_server::AlarmJournal::open_in_memory(&checked.project).unwrap();
     let message = iron_domain::transport::DataMessage::Alarm(iron_domain::transport::AlarmEvent {
         tag: "zone_1.temp".into(),
@@ -693,7 +693,7 @@ fn req_ntf_023_entries_survive_a_failed_store_commit() {
     let tg = FakeTelegram::start();
     let settings = Settings { busy_timeout_ms: 10, ..Settings::default() };
     let mut site = Site::new("busy", NOTIFICATIONS, telegram(&tg.base()), settings);
-    let blocker = rusqlite::Connection::open(site.dir.db()).unwrap();
+    let blocker = rusqlite::Connection::open(site.dir.join(DB)).unwrap();
     blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
     site.active("high", T0);
     assert!(site.dispatch.pump(T0).is_err(), "the queue is locked");

@@ -2,14 +2,15 @@ use crate::storage::{Error, Maintained, Storage, Written};
 use iron_domain::history::{Bucket, History, InForce, Item, Lost, Retention, Stored, Width};
 use iron_domain::transport::{area, AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
 use iron_domain::{Quality, Value};
+use iron_sqlite::{Migration, Profile};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior};
 use std::collections::HashMap;
 use std::path::Path;
-use std::time::Duration;
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const MIGRATIONS: &[Migration] = &[Migration { version: 1, sql: V1 }];
+pub const SCHEMA_VERSION: i64 = iron_sqlite::latest(MIGRATIONS);
 
-const SCHEMA: &str = "
+const V1: &str = "
 CREATE TABLE tags (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, area TEXT NOT NULL);
 CREATE INDEX tags_by_area ON tags (area);
 CREATE TABLE samples (
@@ -43,6 +44,12 @@ const MARK_STALE: &str =
     "INSERT INTO stale (tag_id, since) VALUES (?1, ?2) ON CONFLICT (tag_id) DO UPDATE SET since = min(since, excluded.since)";
 const MARK_AREA_STALE: &str = "INSERT INTO stale (tag_id, since) SELECT id, ?2 FROM tags WHERE area = ?1 \
      ON CONFLICT (tag_id) DO UPDATE SET since = min(since, excluded.since)";
+
+impl From<iron_sqlite::Error> for Error {
+    fn from(e: iron_sqlite::Error) -> Error {
+        Error::Open(e)
+    }
+}
 
 impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Error {
@@ -221,31 +228,7 @@ fn read_bucket(r: &rusqlite::Row<'_>) -> rusqlite::Result<Bucket> {
 
 impl SqliteHistorian {
     pub fn open(path: &Path, retention: Retention, in_force: InForce) -> Result<SqliteHistorian, Error> {
-        let mut conn = Connection::open(path)?;
-        conn.busy_timeout(Duration::from_secs(5))?;
-        let found: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if found > SCHEMA_VERSION {
-            return Err(Error::NewerSchema { found, known: SCHEMA_VERSION });
-        }
-        let mode: String = conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
-        if !mode.eq_ignore_ascii_case("wal") {
-            return Err(Error::NotDurable { setting: "journal_mode", found: mode });
-        }
-        conn.pragma_update(None, "synchronous", "FULL")?;
-        let synchronous: i64 = conn.pragma_query_value(None, "synchronous", |r| r.get(0))?;
-        if synchronous != 2 {
-            return Err(Error::NotDurable { setting: "synchronous", found: synchronous.to_string() });
-        }
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let found: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if found > SCHEMA_VERSION {
-            return Err(Error::NewerSchema { found, known: SCHEMA_VERSION });
-        }
-        if found == 0 {
-            tx.execute_batch(SCHEMA)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-        }
-        tx.commit()?;
+        let conn = iron_sqlite::open(path, Profile::RECORD, MIGRATIONS)?;
         Ok(SqliteHistorian { conn, retention, in_force, limits: Limits::default(), tag_ids: HashMap::new() })
     }
 

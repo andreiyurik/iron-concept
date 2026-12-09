@@ -1,8 +1,6 @@
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use iron_core::model::Project;
@@ -12,8 +10,6 @@ use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker
 use iron_domain::{Quality, Value};
 use iron_server::{Actor, AlarmJournal, AlarmView, Entry, Notifier, Server, Store, TagState};
 use iron_transport::{in_process, Bus, Config, Delivery, EdgeSession, Hello, Lane, ManualClock, PROTOCOL_VERSION};
-
-pub const T0: i64 = 1_700_000_000_000;
 
 pub const TAGS: &str = r#"
 zone_1:
@@ -167,32 +163,10 @@ impl Store for MemoryStore {
     }
 }
 
-pub struct TempDir(PathBuf);
+pub use iron_testkit::dir::TempDir;
+pub use iron_testkit::time::T0;
 
-impl TempDir {
-    pub fn new() -> TempDir {
-        static COUNTER: AtomicU64 = AtomicU64::new(0);
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().subsec_nanos();
-        let name = format!("iron-server-{}-{}-{nanos}", std::process::id(), COUNTER.fetch_add(1, Ordering::SeqCst));
-        let path = std::env::temp_dir().join(name);
-        std::fs::create_dir_all(&path).unwrap();
-        TempDir(path)
-    }
-
-    pub fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-
-    pub fn db(&self) -> PathBuf {
-        self.0.join("alarms.db")
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+pub const DB: &str = "alarms.db";
 
 pub struct Harness {
     pub clock: Arc<ManualClock>,

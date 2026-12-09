@@ -172,7 +172,7 @@ async fn req_dep_005_stopping_the_intake_first_stores_and_acknowledges_what_the_
 fn req_eng_008_013_the_historian_commit_gates_the_ack_and_a_lapse_is_published() {
     use iron_domain::history::{Item, Retention};
     use iron_historian::{SqliteHistorian, Storage};
-    let dir = TempDir::new();
+    let dir = TempDir::new("server");
     let project = project();
     let historian = SqliteHistorian::open(&dir.path().join("historian.db"), Retention::default(), project.in_force(60_000)).unwrap();
     let reader = SqliteHistorian::open(&dir.path().join("historian.db"), Retention::default(), project.in_force(60_000)).unwrap();
@@ -261,7 +261,7 @@ fn req_eng_010_his_007_a_historian_that_stays_busy_stops_the_intake_unacknowledg
 fn req_eng_014_a_write_lock_held_briefly_by_another_connection_only_delays_the_intake() {
     use iron_domain::history::Retention;
     use iron_historian::SqliteHistorian;
-    let dir = TempDir::new();
+    let dir = TempDir::new("server");
     let db = dir.path().join("historian.db");
     let project = project();
     let historian = SqliteHistorian::open(&db, Retention::default(), project.in_force(60_000)).unwrap();

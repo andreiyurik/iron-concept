@@ -1,7 +1,7 @@
 #![allow(dead_code, unused_imports)]
 
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -12,10 +12,7 @@ use iron_domain::{Quality, Value};
 use iron_notify::{Channel, Dispatch, Hook, Ping, Settings, Telegram, Timeouts};
 use iron_server::{Actor, AlarmJournal, Entry, Notifier, TagState};
 
-pub const T0: i64 = 1_700_000_000_000;
-pub const SECOND: i64 = 1_000;
-pub const MINUTE: i64 = 60_000;
-pub const HOUR: i64 = 3_600_000;
+pub use iron_testkit::time::{HOUR, MINUTE, SECOND, T0};
 pub const TOKEN: &str = "123456789:AAHsecret-token-VALUE_xyz";
 
 pub const TAGS: &str = "zone_1:
@@ -54,37 +51,9 @@ pub fn project(notifications: &str) -> Project {
     checked.project
 }
 
-static DIRS: AtomicU64 = AtomicU64::new(0);
+pub use iron_testkit::dir::TempDir;
 
-pub struct TempDir(pub PathBuf);
-
-impl TempDir {
-    pub fn new(name: &str) -> TempDir {
-        let n = DIRS.fetch_add(1, Ordering::SeqCst);
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or_default();
-        let dir = std::env::temp_dir().join(format!("iron-notify-{name}-{}-{n}-{nanos}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        TempDir(dir)
-    }
-
-    pub fn db(&self) -> PathBuf {
-        self.0.join("notify.db")
-    }
-
-    pub fn bytes(&self) -> Vec<u8> {
-        let mut all = Vec::new();
-        for entry in std::fs::read_dir(&self.0).unwrap() {
-            all.extend(std::fs::read(entry.unwrap().path()).unwrap_or_default());
-        }
-        all
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+pub const DB: &str = "notify.db";
 
 pub use iron_testkit::telegram::{closed_port, FakeTelegram, Reply, Request};
 
@@ -135,14 +104,14 @@ impl Site {
     pub fn with_ping(name: &str, notifications: &str, channel: Box<dyn Channel>, ping: Option<Box<dyn Ping>>, settings: Settings) -> Site {
         let dir = TempDir::new(name);
         let project = project(notifications);
-        let journal = AlarmJournal::open(&dir.0.join("journal.db"), &project).unwrap();
-        let dispatch = Dispatch::open(&dir.db(), &project, vec![channel], ping, settings).unwrap();
+        let journal = AlarmJournal::open(&dir.join("journal.db"), &project).unwrap();
+        let dispatch = Dispatch::open(&dir.join(DB), &project, vec![channel], ping, settings).unwrap();
         let hook = dispatch.hook();
         Site { dir, project, journal, dispatch, hook, settings }
     }
 
     pub fn reopen(&mut self, channel: Box<dyn Channel>) {
-        self.dispatch = Dispatch::open(&self.dir.db(), &self.project, vec![channel], None, self.settings).unwrap();
+        self.dispatch = Dispatch::open(&self.dir.join(DB), &self.project, vec![channel], None, self.settings).unwrap();
         self.hook = self.dispatch.hook();
     }
 

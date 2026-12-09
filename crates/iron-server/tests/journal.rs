@@ -23,10 +23,10 @@ fn kinds(h: &Harness) -> Vec<String> {
 
 #[test]
 fn req_alm_010_021_trn_003_dedup_and_state_survive_a_restart() {
-    let dir = TempDir::new();
+    let dir = TempDir::new("server");
     let project = project();
     {
-        let mut h = Harness::new(&project, AlarmJournal::open(&dir.db(), &project).unwrap());
+        let mut h = Harness::new(&project, AlarmJournal::open(&dir.join(DB), &project).unwrap());
         h.ingest("edge_1", vec![alarm("zone_1.temp", "high", Active, T0)]);
         h.ingest("edge_1", vec![alarm("zone_1.temp", "high", Active, T0)]);
         assert_eq!(h.server.journal().counts().duplicates, 1);
@@ -41,7 +41,7 @@ fn req_alm_010_021_trn_003_dedup_and_state_survive_a_restart() {
             .unwrap();
         assert_eq!(state(&h, "zone_1.temp", "high"), Lifecycle::AckActive);
     }
-    let mut h = Harness::new(&project, AlarmJournal::open(&dir.db(), &project).unwrap());
+    let mut h = Harness::new(&project, AlarmJournal::open(&dir.join(DB), &project).unwrap());
     let view = h.server.journal().alarm("zone_1.temp", "high").unwrap();
     assert_eq!(view.lifecycle(), Lifecycle::AckActive);
     assert_eq!(view.state.shelved_until, Some(T0 + 3_600_000));
@@ -161,14 +161,14 @@ fn req_alm_018_suppression_is_evaluated_from_current_tags_and_fails_toward_annun
 
 #[test]
 fn req_alm_018_after_a_restart_every_alarm_starts_unsuppressed() {
-    let dir = TempDir::new();
+    let dir = TempDir::new("server");
     let project = project();
     {
-        let mut h = Harness::new(&project, AlarmJournal::open(&dir.db(), &project).unwrap());
+        let mut h = Harness::new(&project, AlarmJournal::open(&dir.join(DB), &project).unwrap());
         h.ingest("edge_1", vec![flag("zone_1.pump_running", false, T0)]);
         assert!(h.server.journal().alarm("zone_1.flow", "low").unwrap().state.suppressed);
     }
-    let mut h = Harness::new(&project, AlarmJournal::open(&dir.db(), &project).unwrap());
+    let mut h = Harness::new(&project, AlarmJournal::open(&dir.join(DB), &project).unwrap());
     h.server.tick().unwrap();
     assert!(!h.server.journal().alarm("zone_1.flow", "low").unwrap().state.suppressed);
     assert_eq!(kinds(&h), vec!["unsuppressed"]);
@@ -222,10 +222,10 @@ fn req_alm_022_an_area_in_flood_is_journaled_and_published() {
 
 #[test]
 fn req_alm_021_a_journal_write_waits_for_another_writer_instead_of_failing() {
-    let dir = TempDir::new();
+    let dir = TempDir::new("server");
     let project = project();
-    let mut journal = AlarmJournal::open(&dir.db(), &project).unwrap();
-    let holder = rusqlite::Connection::open(dir.db()).unwrap();
+    let mut journal = AlarmJournal::open(&dir.join(DB), &project).unwrap();
+    let holder = rusqlite::Connection::open(dir.join(DB)).unwrap();
     holder.execute_batch("BEGIN IMMEDIATE; INSERT INTO alarms VALUES ('zone_9.x', 'high', 0, NULL, 0, NULL, 0, 0);").unwrap();
     let releaser = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(300));
