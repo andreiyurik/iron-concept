@@ -169,7 +169,7 @@ component guaranteed to be alive next to the process:
 - During a network outage the agent MUST continue evaluating alarms and MUST
   be able to deliver critical notifications through a configurable local
   channel (GSM modem, local relay/sounder output, SMTP on the OT network) —
-  so a plant that loses its server does not lose its alarms. `REQ-EDG-007 unit`
+  so a plant that loses its server does not lose its alarms. `REQ-EDG-007 unit pending`
 - An agent MAY be started knowing which of its alarms the server's journal
   holds active; in the single-process role it always is. Detection of
   each such alarm MUST then start active, so a restart or a configuration
@@ -191,7 +191,7 @@ returns, the agent replays it.
 - Replayed samples carry their original acquisition timestamps; the historian
   MUST accept out-of-order inserts ([historian.md](historian.md)). `REQ-EDG-008 unit`
 - Delivery is at-least-once, so duplicates are possible. Sample identity is
-  `(tag, timestamp)`; consumers MUST deduplicate on it. `REQ-EDG-009 unit`
+  `(tag, timestamp)`; consumers MUST deduplicate on it. `REQ-EDG-009 unit untested`
 - A message leaves the buffer only when the transport has acknowledged it,
   and replaying a backlog MUST NOT delay current samples or alarm events
   ([transport.md](transport.md)). `REQ-EDG-010 unit`
@@ -375,7 +375,7 @@ learns of the end at its next heartbeat or send.
 The command executor is a distinct module that alone holds the drivers'
 write handles and accepts input only from the Command Service
 ([read-write-separation.md](read-write-separation.md)). For each received
-command it MUST: `REQ-EDG-011 unit`
+command it MUST: `REQ-EDG-011 unit pending`
 
 1. Reject a duplicate `id`, an expired TTL, or a `config_hash` that differs
    from its own

@@ -7,3 +7,4 @@ fuzz/coverage/
 ui/e2e-artifacts/
 ui/test-results/
 ui/playwright-report/
+__pycache__/

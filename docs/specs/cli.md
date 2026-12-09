@@ -282,7 +282,7 @@ iron diff --target edge_01 --pull     # write adjustments into the spec files fo
 - `iron diff` MUST detect any divergence between the committed spec and the
   effective running config on every target, and MUST distinguish the two
   kinds: journaled **adjustments** (attributed, expected) and unexplained
-  drift (an error). `REQ-CLI-001 integration`
+  drift (an error). `REQ-CLI-001 integration pending`
 - `--pull` writes adjustments back into the working tree; it never commits.
 - CI SHOULD run `iron diff` against production nightly and alarm on drift.
 

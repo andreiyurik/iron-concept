@@ -133,7 +133,7 @@ limit stated in the table above.) A compromise of the `ui` role then
 yields read access to plant data — serious, and exactly the incident the
 READ/WRITE separation is designed to bound — but no ability to write to a
 machine. Citadel egress: the `core` role never initiates connections toward
-the DMZ. `REQ-SEC-001 integration`
+the DMZ. `REQ-SEC-001 integration pending`
 
 ## Authentication and authorization
 

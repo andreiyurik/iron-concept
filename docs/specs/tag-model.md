@@ -42,7 +42,7 @@ reactor_01:
 > notifies humans; it MUST NOT trigger commands. Automatic protective reactions
 > (trips, interlocks, emergency shutdown) belong in the PLC or the safety system,
 > where no network or broker sits between cause and effect.
-> See [alarm-engine.md](alarm-engine.md) and [command-path.md](command-path.md). `REQ-TAG-001 unit`
+> See [alarm-engine.md](alarm-engine.md) and [command-path.md](command-path.md). `REQ-TAG-001 unit untested`
 
 ## Fields
 
@@ -126,7 +126,7 @@ Every published tag value carries:
 
 Consumers MUST treat `quality` as part of the value. A dashboard rendering a
 `BAD` value as if it were `GOOD` is a bug. Historian semantics for sparse
-(report-by-exception) data are defined in [historian.md](historian.md). `REQ-TAG-008 unit`
+(report-by-exception) data are defined in [historian.md](historian.md). `REQ-TAG-008 unit untested`
 
 ## Scaling
 
@@ -185,7 +185,7 @@ zone_1:
 Normative rules:
 
 - A derived tag MUST be re-evaluated whenever one of its inputs produces a
-  new sample. It has no scan rate of its own. `REQ-TAG-013 unit`
+  new sample. It has no scan rate of its own. `REQ-TAG-013 unit untested`
 - A derived expression MUST reference at least one tag: one without inputs
   would never be evaluated, and a constant is not a measurement.
   `iron validate` rejects it. `REQ-TAG-015 unit`
@@ -203,7 +203,7 @@ Normative rules:
   samples it receives. `iron explain` shows which.
 - Alarms on a server-evaluated derived tag depend on the server and on the
   link. `iron validate` MUST warn when such a tag carries a priority-1
-  alarm. `REQ-TAG-010 unit`
+  alarm. `REQ-TAG-010 unit pending`
 
 This is how display logic stays out of the UI: if a number deserves to be
 shown, it deserves to be a tag ([visual-system.md](visual-system.md)).

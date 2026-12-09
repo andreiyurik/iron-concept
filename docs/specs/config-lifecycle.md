@@ -72,7 +72,7 @@ pretending it will not happen.
 ### What can be adjusted
 
 An adjustment MUST be limited to exactly these alarm fields, and nothing
-else: `REQ-CFG-004 integration`
+else: `REQ-CFG-004 integration pending`
 
 | Field | Why it is adjustable |
 |---|---|
@@ -144,7 +144,7 @@ A closed set, implemented once in `iron-core`:
   result that fails validation; it returns the diagnostics instead. `REQ-CFG-008 integration`
 - Edit operations write to a project working tree. They never commit, and
   they MUST NOT run against the configuration of a deployed target: a
-  running site changes only by deploy or by adjustment. `REQ-CFG-009 integration`
+  running site changes only by deploy or by adjustment. `REQ-CFG-009 integration pending`
 - Every program that changes configuration — `iron diff --pull`,
   `iron generate`, `iron upgrade`, and any future form, binding tool, or
   agent tool — MUST do so through these operations. `REQ-CFG-010 integration`
@@ -186,7 +186,7 @@ iron diff --target plant --pull
   that the commit being deployed does not contain, and MUST name them. The
   operator either pulls them first or passes `--discard-adjustments`, which
   is itself journaled. A tuning change is never lost silently, in either
-  direction. `REQ-CFG-002 integration`
+  direction. `REQ-CFG-002 integration pending`
 
 ## Phasing
 

@@ -70,10 +70,10 @@ These hold in the default single-process deployment and in plant mode alike.
 - Tags (READ) live in `config/tags/`. Commands (WRITE) live in
   `config/commands/`. A tag definition MUST NOT contain a writable target. `REQ-RWS-002 integration`
 - A control widget MUST reference a command definition; binding one to a tag
-  is a validation error ([visual-system.md](visual-system.md)). `REQ-RWS-003 integration`
+  is a validation error ([visual-system.md](visual-system.md)). `REQ-RWS-003 integration pending`
 - The alarm engine is a READ-path consumer. An alarm MUST NOT trigger a
   command — see [alarm-engine.md](alarm-engine.md) for why, and for what to
-  do instead. `REQ-RWS-004 integration`
+  do instead. `REQ-RWS-004 integration untested`
 - No expression context exists on the WRITE path
   ([expressions.md](expressions.md)), and no plugin or adjustment schema has
   a field that can name a command.
@@ -101,7 +101,7 @@ reactor_01:
 
 - The command executor validates every command against its own copy of
   `config/commands/` and MUST refuse anything not declared there, whatever the
-  server says. `REQ-RWS-008 integration`
+  server says. `REQ-RWS-008 integration pending`
 - The local fallback page is served by code with no path to the command
   executor ([edge-agent.md](edge-agent.md)).
 
@@ -115,12 +115,12 @@ also a property of transport authorization, not only of code:
 - Each edge's credentials allow it to **publish only** its own data, alarm,
   result, and session (`edge.`) subjects and **subscribe only** to its own command subjects. An
   edge's credentials MUST NOT permit publishing on `cmd.>` — a compromised
-  edge device cannot inject commands into another area. `REQ-RWS-005 integration`
+  edge device cannot inject commands into another area. `REQ-RWS-005 integration pending`
 - Only the Command Service identity may publish on `cmd.>`. No other
   component — not the dashboard, not the alarm engine, not the historian,
   not a plugin — holds publish rights there.
 - All broker connections MUST use TLS; edge credentials SHOULD be per-device
-  keys (mTLS or NATS NKeys), individually revocable. `REQ-RWS-006 integration`
+  keys (mTLS or NATS NKeys), individually revocable. `REQ-RWS-006 integration pending`
 
 The per-identity permission table is in [security.md](security.md).
 

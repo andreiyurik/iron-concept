@@ -4,6 +4,8 @@ import os
 import re
 import sys
 
+import traceability
+
 SPECS = {
     "agent-interface": ("AGT", "integration"),
     "api": ("API", "integration"),
@@ -33,12 +35,11 @@ SPECS = {
 SKIP = {"plc-runtime"}
 LEVELS = {"unit", "integration", "sim", "field", "ci", "review"}
 INDEX = "docs/requirements.md"
-MARK = re.compile(r"`(REQ-([A-Z]{3})-(\d{3})) ([a-z]+)`")
+MARK = re.compile(r"`(REQ-([A-Z]{3})-(\d{3})) ([a-z]+)(?: (pending|untested))?`")
 MUST = re.compile(r"\bMUST\b")
 ITEM = re.compile(r"^\s*([-*]|\d+\.)\s")
 
 def blocks(lines):
-    """Yield (first, last) line indexes of each prose block outside code."""
     start, fenced, front = None, False, False
     for i, line in enumerate(lines + [""]):
         s = line.strip()
@@ -95,12 +96,15 @@ def process(name, write):
         clean = re.sub(r"\s+", " ", clean.replace("|", "/")).strip()
         if len(clean) > 150:
             clean = clean[:147].rstrip() + "…"
-        rows.append((m.group(1), m.group(4), name, clean))
+        rows.append((m.group(1), m.group(4), name, clean, m.group(5) or ""))
     if write:
         open(path, "w", encoding="utf-8").write("\n".join(lines))
     return rows, missing
 
-def render(rows):
+def render(rows, status):
+    counts = {}
+    for state, _ in status.values():
+        counts[state] = counts.get(state, 0) + 1
     out = [
         "# Requirements Index",
         "",
@@ -109,20 +113,31 @@ def render(rows):
         "> inline. This page exists so a requirement can be found by identifier",
         "> and so a test can name what it proves.",
         "",
-        f"{len(rows)} requirements. Test levels are defined in",
-        "[specs/testing.md](specs/testing.md); `ci` is a static check, `review`",
-        "is not automatically testable.",
+        f"{len(rows)} requirements: {counts.get(traceability.IMPLEMENTED, 0)} implemented, "
+        f"{counts.get(traceability.PENDING, 0)} pending, {counts.get(traceability.UNTESTED, 0)} untested, "
+        f"{counts.get(traceability.EXEMPT, 0)} review-only.",
+        "Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a",
+        "static check, `review` is not automatically testable. A requirement is",
+        "implemented when a test names it; `pending` (not built yet) and",
+        "`untested` (built, no test names it yet) are written in its spec marker",
+        "([ADR 0027](decisions/0027-requirement-traceability-and-one-check.md)).",
         "",
-        "| Identifier | Level | Spec | Requirement |",
-        "|---|---|---|---|",
+        "| Identifier | Level | Status | Spec | Requirement | Named by |",
+        "|---|---|---|---|---|---|",
     ]
-    for rid, level, name, text in sorted(rows):
-        out.append(f"| `{rid}` | {level} | [{name}](specs/{name}.md) | {text} |")
+    for rid, level, name, text, _ in sorted(rows):
+        state, tests = status[rid]
+        named = ", ".join(f"`{t}`" for t in tests)
+        out.append(f"| `{rid}` | {level} | {state} | [{name}](specs/{name}.md) | {text} | {named} |")
     return "\n".join(out) + "\n"
 
-def main():
-    check = "--check" in sys.argv
-    errors, rows = [], []
+
+def prefixes():
+    return {prefix for prefix, _ in SPECS.values()}
+
+
+def collect_rows(write, errors):
+    rows = []
     for path in sorted(glob.glob("docs/specs/*.md")):
         name = os.path.basename(path)[:-3]
         if name in SKIP:
@@ -130,19 +145,32 @@ def main():
         if name not in SPECS:
             errors.append(f"{path}: no prefix in scripts/requirements.py")
             continue
-        r, missing = process(name, write=not check)
+        r, missing = process(name, write=write)
         rows += r
-        if check and missing:
+        if not write and missing:
             errors.append(f"{path}: {missing} MUST block(s) without an identifier")
+    return rows
+
+
+def all_rows():
+    return collect_rows(write=False, errors=[])
+
+
+def main():
+    check = "--check" in sys.argv
+    errors = []
+    rows = collect_rows(write=not check, errors=errors)
     ids = [r[0] for r in rows]
     for rid in {i for i in ids if ids.count(i) > 1}:
         errors.append(f"duplicate identifier {rid}")
-    for rid, level, name, _ in rows:
+    for rid, level, name, _, _ in rows:
         if level not in LEVELS:
             errors.append(f"{rid}: unknown test level '{level}'")
         if rid.split("-")[1] != SPECS[name][0]:
             errors.append(f"{rid}: wrong prefix for {name}.md")
-    index = render(rows)
+    reqs = [traceability.Requirement(rid, level, marker) for rid, level, _, _, marker in rows]
+    status, _ = traceability.trace(reqs, prefixes())
+    index = render(rows, status)
     if check:
         current = open(INDEX, encoding="utf-8").read() if os.path.exists(INDEX) else ""
         if current != index:
@@ -161,6 +189,7 @@ def main():
             print("  " + e)
         sys.exit(1)
     print(f"✅ {len(rows)} requirements, all identified" + ("" if check else f"; wrote {INDEX}"))
+
 
 if __name__ == "__main__":
     main()

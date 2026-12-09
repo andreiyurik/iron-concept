@@ -90,7 +90,7 @@ for f in glob.glob("crates/*/Cargo.toml") + ["Cargo.toml", "fuzz/Cargo.toml", "d
         if re.match(r"\s*#(?!\[)", line):
             errors.append(f"{f}:{i}: comment in code (code carries no comments)")
 
-for f in glob.glob("scripts/*.py"):
+for f in glob.glob("scripts/**/*.py", recursive=True) + ["scripts/check"]:
     with open(f, "rb") as source:
         for token in tokenize.tokenize(source.readline):
             if token.type == tokenize.COMMENT and not (token.start[0] == 1 and token.string.startswith("#!")):
