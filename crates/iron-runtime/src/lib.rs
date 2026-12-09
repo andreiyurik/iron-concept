@@ -591,30 +591,38 @@ async fn operate(parts: Parts, stopping: watch::Receiver<Option<u16>>) -> Result
     }
 }
 
-async fn interrupted() {
-    let name = signal().await;
-    log::info!("shutdown requested signal={name}");
+fn interrupted() -> impl Future<Output = ()> {
+    let signal = listen_for_signals();
+    async move {
+        let name = signal.await;
+        log::info!("shutdown requested signal={name}");
+    }
 }
 
-async fn signal() -> &'static str {
-    #[cfg(unix)]
-    {
-        use tokio::signal::unix::{signal, SignalKind};
-        match signal(SignalKind::terminate()) {
-            Ok(mut terminate) => {
+#[cfg(unix)]
+fn listen_for_signals() -> impl Future<Output = &'static str> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let interrupt = signal(SignalKind::interrupt());
+    let terminate = signal(SignalKind::terminate());
+    async move {
+        match (interrupt, terminate) {
+            (Ok(mut interrupt), Ok(mut terminate)) => {
                 tokio::select! {
-                    _ = tokio::signal::ctrl_c() => "SIGINT",
+                    _ = interrupt.recv() => "SIGINT",
                     _ = terminate.recv() => "SIGTERM",
                 }
             }
-            Err(_) => {
+            _ => {
                 let _ = tokio::signal::ctrl_c().await;
                 "SIGINT"
             }
         }
     }
-    #[cfg(not(unix))]
-    {
+}
+
+#[cfg(not(unix))]
+fn listen_for_signals() -> impl Future<Output = &'static str> {
+    async {
         let _ = tokio::signal::ctrl_c().await;
         "Ctrl-C"
     }
@@ -627,7 +635,8 @@ pub fn run(options: Options, ready: impl FnOnce(&Site)) -> Result<(), Error> {
         .map_err(|e| Error::Refused(format!("cannot start the async runtime: {e}")))?;
     runtime.block_on(async move {
         let site = start(options).await?;
+        let stop = interrupted();
         ready(&site);
-        site.until(interrupted()).await
+        site.until(stop).await
     })
 }
