@@ -113,7 +113,9 @@ async fn req_api_011_a_subscription_gets_a_snapshot_then_every_change() {
     let last = *seen.last().unwrap();
     let history = get(a, &format!("/api/v1/history?tag=plant.temperature&from={first}&to={}", last + 1)).await.json();
     let stored: Vec<i64> = history["items"].as_array().unwrap().iter().map(|i| i["ts"].as_i64().unwrap()).collect();
-    assert_eq!(seen, stored, "every sample after the snapshot arrives, none lost and none repeated");
+    assert!(seen.windows(2).all(|w| w[0] < w[1]), "each change is newer than the one before: {seen:?}");
+    assert!(seen.iter().all(|ts| stored.contains(ts)), "every change is a committed sample: {seen:?} vs {stored:?}");
+    assert_eq!(stored.last(), seen.last(), "the latest committed state was delivered");
     subscribe(&mut ws, &["plant.temperature", "plant.nothing"], false).await;
     let mut refused = None;
     for _ in 0..20 {

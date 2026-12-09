@@ -166,6 +166,9 @@ server → client   {"type": "error", "code": "unknown_tag", "message": "…", "
   true, every alarm view and the areas in flood, taken between commits as
   `REQ-ENG-009` defines; then the changes after it, each in its own
   message, with none lost between the snapshot and the first change. A
+  change is a committed change of current state: when one intake batch
+  carries several samples of a tag, the feed shows the latest and the
+  historian keeps them all. A
   later `subscribe` replaces the subscription and gets its own snapshot. A
   `subscribe` naming a tag that is neither configured nor a system tag the
   server has received is answered with an `error` of code `unknown_tag`
