@@ -1,5 +1,6 @@
 use iron_config::diag::Report;
 use iron_config::model::Project;
+use iron_config::schema::SCENARIOS_DIR;
 use iron_config::yaml::{self, Node};
 use iron_config::{check, Files};
 use iron_domain::alarm::{AlarmDef, AlarmKey, Detector};
@@ -22,7 +23,7 @@ pub fn test(files: &Files) -> Result<Vec<Outcome>, Report> {
     if !checked.report.is_valid() {
         return Err(checked.report);
     }
-    let scenarios = files.iter().filter(|(file, _)| file.starts_with("test/sim/scenarios/"));
+    let scenarios = files.iter().filter(|(file, _)| file.starts_with(SCENARIOS_DIR));
     Ok(scenarios.map(|(file, src)| run(file, src, &checked.project)).collect())
 }
 

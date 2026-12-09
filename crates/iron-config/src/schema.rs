@@ -2,6 +2,7 @@ use iron_domain::history::Retention;
 use Shape::{Bool, Mapping, Named, Number, Steps, Text, Texts};
 
 pub const CONFIG_DIR: &str = "config/";
+pub const SCENARIOS_DIR: &str = "test/sim/scenarios/";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {

@@ -3,7 +3,10 @@ mod common;
 use common::{expected_refusals, files, refusals};
 use iron_config::yaml::{Kind, Node};
 use iron_core::io_list::{document_name, guess_all, import, map_arg, parse_map, sheet, Cell, Options};
+use iron_core::ops;
+use iron_testkit::dir::TempDir;
 use iron_testkit::repo;
+use serde_json::json;
 
 fn cell(n: &Node) -> Cell {
     match &n.kind {
@@ -98,4 +101,19 @@ fn req_typ_006_a_file_outside_the_project_is_cited_by_its_name_never_its_path() 
     assert_eq!(document_name(&root, "../elsewhere/IO list.xlsx"), "IO list.xlsx");
     assert_eq!(document_name(&root, "/home/someone/Downloads/IO list.xlsx"), "IO list.xlsx");
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn req_typ_006_generate_cites_an_io_list_given_by_its_absolute_path_by_its_project_path() {
+    let dir = TempDir::new("core-generate-evidence");
+    std::fs::create_dir_all(dir.join("config/tags")).unwrap();
+    let io_list = dir.copy_in(&repo::path("crates/iron-cli/tests/fixtures/io-list.xlsx"), "io-list.xlsx");
+    let map = "Tag No=name, Description=description, Address=source, Range Min=range.0, Range Max=range.1, Unit=unit";
+    let args = json!({ "what": "from-io-list", "file": io_list.to_str().unwrap(), "area": "boiler", "connection": "plc_01", "map": map });
+    let context = ops::Context::new(ops::Scope::Cli(dir.path()), None);
+    let outcome = ops::run(ops::find("generate").unwrap(), &context, args.as_object().unwrap()).unwrap();
+    assert!(outcome.ok, "{}", outcome.text);
+    let written = std::fs::read_to_string(dir.join("config/tags/boiler.yaml")).unwrap();
+    assert!(written.contains("document: io-list.xlsx"), "{written}");
+    assert!(!written.contains(dir.path().to_str().unwrap()), "{written}");
 }

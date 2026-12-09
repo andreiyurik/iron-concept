@@ -242,9 +242,9 @@ systemctl status iron                                    # Status: "site greenho
 
 A configuration change is a `git pull` in the project and `sudo systemctl
 restart iron` ([config-lifecycle.md](config-lifecycle.md)). The listener
-stays on loopback until authentication exists
-([security.md](security.md#until-authentication-exists)); other options go
-in a drop-in, `sudo systemctl edit iron`. Commands that act on the data
+is on loopback by default; `--listen` off loopback serves HTTPS only
+([security.md](security.md#the-listener-and-tls)). Options go in a
+drop-in, `sudo systemctl edit iron`. Commands that act on the data
 directory run as its owner: `sudo -u iron IRON_DATA_DIR=/var/lib/iron iron …`.
 
 ## Upgrades and rollback

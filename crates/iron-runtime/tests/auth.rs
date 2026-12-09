@@ -21,7 +21,8 @@ async fn req_sec_010_011_013_015_nothing_but_health_login_and_the_ui_is_served_w
     let a = site.address;
     let first = post(a, "/api/v1/login", &credentials("admin", "admin")).await;
     assert_eq!((first.status, first.json()["error"]["code"].clone()), (401, json!("no_users")), "no default account");
-    assert!(first.json()["error"]["message"].as_str().unwrap().contains("iron user add NAME --role admin"));
+    let hint = format!("iron user add NAME --role admin --data-dir {}", f.data.display());
+    assert!(first.json()["error"]["message"].as_str().unwrap().contains(&hint), "{}", first.body);
     for path in ["/api/v1/tags", "/api/v1/current", "/api/v1/alarms", "/api/v1/commands", "/api/v1/session", "/api/v1/ws"] {
         let refused = get(a, path).await;
         assert_eq!((refused.status, refused.json()["error"]["code"].clone()), (401, json!("unauthenticated")), "{path}");

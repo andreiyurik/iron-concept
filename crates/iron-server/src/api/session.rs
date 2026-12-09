@@ -6,7 +6,7 @@ use axum::http::header::{COOKIE, RETRY_AFTER, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use iron_auth::{first_user_hint, source_key, Attempt, Auth, Refused, Token};
+use iron_auth::{source_key, Attempt, Auth, Refused, Token};
 use iron_domain::auth::{retry_after_secs, Actor, LIFETIME};
 use iron_transport::Clock;
 use serde_json::{json, Value as JsonValue};
@@ -27,13 +27,14 @@ pub struct Access {
     pub auth: Arc<Auth>,
     pub local: bool,
     pub tls: Option<TlsAcceptor>,
+    pub first_user_hint: String,
     pub(super) hashing: Arc<Semaphore>,
 }
 
 impl Access {
     #[must_use]
-    pub fn new(auth: Arc<Auth>, local: bool, tls: Option<TlsAcceptor>) -> Access {
-        Access { auth, local, tls, hashing: Arc::new(Semaphore::new(MAX_HASHING)) }
+    pub fn new(auth: Arc<Auth>, local: bool, tls: Option<TlsAcceptor>, first_user_hint: String) -> Access {
+        Access { auth, local, tls, first_user_hint, hashing: Arc::new(Semaphore::new(MAX_HASHING)) }
     }
 
     fn cookie(&self) -> &'static str {
@@ -172,7 +173,7 @@ pub(super) async fn login(State(api): State<Arc<Api>>, Extension(peer): Extensio
             response
         }
         Err(Refused::NoUsers) => {
-            refuse(StatusCode::UNAUTHORIZED, "no_users", &format!("this server has no user yet; {}", first_user_hint(None)))
+            refuse(StatusCode::UNAUTHORIZED, "no_users", &format!("this server has no user yet; {}", api.access.first_user_hint))
         }
         Err(Refused::Failed) => refuse(StatusCode::UNAUTHORIZED, "login_failed", "the user name or the password is wrong"),
         Err(Refused::Throttled(wait)) => {

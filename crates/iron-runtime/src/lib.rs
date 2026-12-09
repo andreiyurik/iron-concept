@@ -456,11 +456,12 @@ fn access(options: &Options, address: SocketAddr, dir: &Path, auth: Arc<Auth>) -
         );
     }
     let local = options.sim && loopback;
+    let hint = first_user_hint_for(dir);
     if !local && !auth.has_users().map_err(|e| Error::Refused(e.to_string()))? {
-        log::warn!("no user can log in yet; {}", first_user_hint_for(dir));
+        log::warn!("no user can log in yet; {hint}");
     }
     let fingerprint = tls.as_ref().map(|t| t.fingerprint.clone());
-    Ok((Access::new(auth, local, tls.map(|t| t.acceptor)), fingerprint))
+    Ok((Access::new(auth, local, tls.map(|t| t.acceptor), hint), fingerprint))
 }
 
 fn first_user_hint_for(dir: &Path) -> String {

@@ -240,8 +240,9 @@ Users are managed on the host with `iron user`, never over HTTP, so
   of that pair is refused with 429 `login_throttled` and `Retry-After`,
   without the password being checked, until 30 seconds after the last
   failure, doubling with each further failure up to 15 minutes; a
-  success resets the pair. A refused login is no failure: it neither
-  counts nor extends the wait. Failures from one address therefore never
+  success resets the pair. A refused login — 429 `login_throttled`, or
+  503 `login_busy` (`REQ-SEC-011`) — is no failure: it neither counts nor
+  extends the wait. Failures from one address therefore never
   delay a login from another, and an unknown name is throttled as a user
   is (`REQ-SEC-011`). The counts are kept in `auth.db`, so a restart does
   not reset them, at most 10,000 pairs, the least recently failed
