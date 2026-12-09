@@ -1,7 +1,7 @@
 use std::fmt;
 use std::path::Path;
 
-use iron_domain::command::{may_have_happened, Recorded, ISSUED, OUTCOME_UNKNOWN};
+use iron_domain::command::{may_have_happened, Recorded, ISSUED, OUTCOME_UNKNOWN, READBACK_FAILED};
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::CommandState;
 use iron_domain::Value;
@@ -156,6 +156,13 @@ impl Entry {
     }
 
     #[must_use]
+    pub fn verified(&self) -> bool {
+        let state = self.state();
+        let unverified = self.events.iter().any(|e| e.reason.as_deref() == Some(READBACK_FAILED));
+        state == CommandState::Confirmed.name() || (state == CommandState::Executed.name() && !unverified)
+    }
+
+    #[must_use]
     pub fn corrections(&self) -> Vec<&Event> {
         self.events.iter().filter(|e| e.kind == Recorded::Correction.name()).collect()
     }
@@ -181,6 +188,7 @@ impl Entry {
             "final": done.is_some(),
             "reason": done.and_then(|e| e.reason.clone()),
             "outcome_unknown": self.outcome_unknown(),
+            "verified": self.verified(),
             "corrections": self.corrections().len(),
             "events": self.events.iter().map(|e| json!({
                 "state": e.state,

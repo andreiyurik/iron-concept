@@ -152,8 +152,10 @@ The command endpoint belongs to the Command Service
 ([command-path.md](command-path.md#the-command-service)). A **command
 record** is `{"id", "request_id", "command", "value", "previous",
 "issued_at", "ttl", "deadline", "awaits_feedback", "identity", "role",
-"confirmed", "state", "final", "reason", "outcome_unknown", "corrections",
-"events"}`: `state` is the latest of `ISSUED`, `DELIVERED`, `EXECUTED`,
+"confirmed", "state", "final", "reason", "outcome_unknown", "verified",
+"corrections", "events"}`: `verified` is true only for `CONFIRMED`, or an
+`EXECUTED` whose read-back matched, so an in-flight `EXECUTED` with
+`readback_failed` is never mistaken for proof; `state` is the latest of `ISSUED`, `DELIVERED`, `EXECUTED`,
 `CONFIRMED`, `REJECTED`, `FAILED`, `EXPIRED`; `previous` is the feedback
 tag's value when the command was issued; `events` lists every journal
 entry `{"state", "kind", "reason", "observed", "detail", "ts"}` with `kind`

@@ -436,6 +436,9 @@ async fn req_cmd_004_007_008_009_010_011_014_015_018_every_lifecycle_case_ends_a
             entry = site.entry(&id).await;
         }
         assert_eq!(entry.state(), expect["state"].as_str().unwrap(), "{name}: {:#?}", entry.events);
+        if let Some(verified) = expect["verified"].as_bool() {
+            assert_eq!(entry.verified(), verified, "{name}");
+        }
         if let Some(unknown) = expect["outcome_unknown"].as_bool() {
             assert_eq!(entry.outcome_unknown(), unknown, "{name}");
         }
