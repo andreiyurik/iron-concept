@@ -386,7 +386,7 @@ fn req_tag_014_durations_are_exact_and_have_one_syntax() {
         }
     }
     let shown: Vec<String> = [0, 250, 1_000, 1_500, 60_000, 90_000, 3_600_000, 86_400_000].map(iron_domain::duration_text).to_vec();
-    assert_eq!(shown, ["0ms", "250ms", "1s", "1500ms", "1m", "90s", "1h", "1d"]);
+    assert_eq!(shown, ["0s", "250ms", "1s", "1500ms", "1m", "90s", "1h", "1d"]);
 }
 
 fn table(j: &J) -> Table {

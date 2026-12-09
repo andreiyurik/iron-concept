@@ -1,14 +1,16 @@
 use crate::diag::{self, Diagnostic, Location, Report, Rule};
 use crate::files::Files;
 use crate::model::{
-    AlarmInfo, Connection, Declaration, Defaulted, Liveness, Notifications, Position, Project, Recipient, Source, Step, Tag,
-    DEFAULT_ADJUSTABLE, DEFAULT_DEADBAND, DEFAULT_SCAN_RATE_MS, NOTIFICATIONS_FILE, POLICY_NAMES,
+    AlarmInfo, Connection, Declaration, Field, Liveness, Misplaced, Notifications, Position, Project, Recipient, Setting, Source, Step,
+    Tag, BOOL_DEADBAND, DEFAULT_ADJUSTABLE, DEFAULT_ALARM_DEADBAND, DEFAULT_DEADBAND, DEFAULT_OFF_DELAY_MS, DEFAULT_ON_DELAY_MS,
+    DEFAULT_SCAN_RATE_MS, MAX_PORT, NOTIFICATIONS_FILE, POLICY_NAMES,
 };
 use crate::yaml::{self, Entry, Node, Span, Value};
 use iron_domain::alarm::{AlarmDef, Condition, LEVELS};
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::{self, ErrorKind, Expr, Type};
 use iron_domain::history::{Keep, Retention};
+use iron_domain::poll::MAX_REGISTERS;
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::{parse_sim, Generator, GRAMMAR as SIM_GRAMMAR};
 use iron_domain::source::{host_segment, parse_modbus, SourceError, Table};
@@ -87,7 +89,7 @@ struct ModbusUse {
     width: Option<usize>,
 }
 
-type Alarms = (Vec<(String, AlarmDef)>, BTreeMap<String, AlarmInfo>, Vec<Defaulted>);
+type Alarms = (Vec<(String, AlarmDef)>, BTreeMap<String, AlarmInfo>, Vec<Setting>);
 
 pub struct Checked {
     pub report: Report,
@@ -181,11 +183,20 @@ impl<'a> Validator<'a> {
         });
     }
 
-    fn declaration(&self, file: &str, entry: &Entry, defaults: Vec<Defaulted>) -> Declaration {
+    fn declaration(&mut self, file: &str, entry: &Entry, defaults: Vec<Setting>, overrides: Vec<Setting>) -> Option<Declaration> {
         let src = self.files.get(file).map_or("", String::as_str);
         let (line, col) = yaml::line_col(src, entry.key_span.start);
         let written = entry.value.entries().unwrap_or_default().iter().map(|e| (e.key.clone(), e.value.to_value())).collect();
-        Declaration { at: Position { file: file.into(), line, col }, written, defaults }
+        match Declaration::new(Position { file: file.into(), line, col }, written, defaults, overrides) {
+            Ok(declaration) => Some(declaration),
+            Err(Misplaced::NoParent(field) | Misplaced::NotWritten(field) | Misplaced::AlreadyWritten(field)) => {
+                let path = format!("{}.{}", entry.key, field.dotted());
+                let message = format!("`{}` has no place for the value the model holds", field.dotted());
+                let hint = "Write the enclosing entry as a mapping.";
+                self.report(diag::BAD_VALUE, file, &path, entry.key_span, &message, hint);
+                None
+            }
+        }
     }
 
     fn read(&mut self, file: &str, src: &str) -> Option<Node> {
@@ -375,13 +386,22 @@ impl<'a> Validator<'a> {
                     .or_else(|_| parse_sim(uri).map(Source::Sim))
                     .unwrap_or_else(|_| Source::Unsupported(uri.to_string()))
             });
-            let scan_rate_ms = node.get("scan_rate").and_then(Node::as_ms).unwrap_or(DEFAULT_SCAN_RATE_MS);
-            if node.get("source").is_some() && node.get("scan_rate").is_none() {
-                defaults.push(Defaulted { field: vec!["scan_rate".into()], value: Value::Raw(iron_domain::duration_text(scan_rate_ms)) });
+            let scan_rate_ms = node.get("source").map(|_| node.get("scan_rate").and_then(Node::as_ms).unwrap_or(DEFAULT_SCAN_RATE_MS));
+            if let (Some(ms), None) = (scan_rate_ms, node.get("scan_rate")) {
+                defaults.push(Setting { field: Field::Direct("scan_rate"), value: Value::Raw(iron_domain::duration_text(ms)) });
             }
-            let deadband = node.get("deadband").and_then(Node::as_f64).unwrap_or(DEFAULT_DEADBAND);
-            if node.get("deadband").is_none() {
-                defaults.push(Defaulted { field: vec!["deadband".into()], value: Value::Raw(deadband.to_string()) });
+            let mut overrides = Vec::new();
+            let written_deadband = node.get("deadband").and_then(Node::as_f64);
+            let deadband = if ty == TagType::Bool { BOOL_DEADBAND } else { written_deadband.unwrap_or(DEFAULT_DEADBAND) };
+            match (node.get("deadband"), written_deadband) {
+                (None, _) => defaults.push(Setting { field: Field::Direct("deadband"), value: Value::Raw(deadband.to_string()) }),
+                (Some(n), Some(written)) if ty == TagType::Bool && written != BOOL_DEADBAND => {
+                    let message = format!("`deadband` {written} does not apply to a bool tag; it publishes on every change");
+                    let hint = "Remove `deadband:` from this tag.";
+                    self.report(diag::BOOL_DEADBAND, file, &at("deadband"), n.span, &message, hint);
+                    overrides.push(Setting { field: Field::Direct("deadband"), value: Value::Raw(deadband.to_string()) });
+                }
+                _ => {}
             }
             let text = |key: &str| node.get(key).and_then(Node::as_str).map(str::to_string);
             let (unit, description, signal) = (text("unit"), text("description"), text("signal"));
@@ -401,8 +421,9 @@ impl<'a> Validator<'a> {
                 alarm_info,
             };
             self.project.tags.insert(path.into(), tag);
-            let declaration = self.declaration(file, entry, defaults);
-            self.project.declared.tags.insert(path.into(), declaration);
+            if let Some(declaration) = self.declaration(file, entry, defaults, overrides) {
+                self.project.declared.tags.insert(path.into(), declaration);
+            }
         }
     }
 
@@ -620,9 +641,21 @@ impl<'a> Validator<'a> {
             }
             let text = |key: &str| get(key).and_then(Node::as_str).map(str::to_string);
             let adjustable = get("adjustable").and_then(Node::as_bool).unwrap_or(DEFAULT_ADJUSTABLE);
-            if get("adjustable").is_none() {
-                let field = vec!["alarms".into(), a.key.clone(), "adjustable".into()];
-                defaults.push(Defaulted { field, value: Value::Raw(adjustable.to_string()) });
+            let on_delay_ms = get("on_delay").and_then(Node::as_ms).unwrap_or(DEFAULT_ON_DELAY_MS);
+            let off_delay_ms = get("off_delay").and_then(Node::as_ms).unwrap_or(DEFAULT_OFF_DELAY_MS);
+            let alarm_deadband = get("deadband").and_then(Node::as_f64).unwrap_or(DEFAULT_ALARM_DEADBAND);
+            if a.value.entries().is_some() {
+                let mut default = |field: &'static str, value: String| {
+                    if get(field).is_none() {
+                        defaults.push(Setting { field: Field::InAlarm { alarm: a.key.clone(), field }, value: Value::Raw(value) });
+                    }
+                };
+                default("adjustable", adjustable.to_string());
+                default("on_delay", iron_domain::duration_text(on_delay_ms));
+                default("off_delay", iron_domain::duration_text(off_delay_ms));
+                if !is_bool {
+                    default("deadband", alarm_deadband.to_string());
+                }
             }
             let priority = get("priority").and_then(Node::as_f64).filter(|p| p.fract() == 0.0 && (1.0..=4.0).contains(p));
             if let (Some(_), Some(priority)) = (&condition, priority) {
@@ -638,9 +671,7 @@ impl<'a> Validator<'a> {
                 infos.insert(a.key.clone(), info);
             }
             if let Some(condition) = condition {
-                let ms = |key: &str| get(key).and_then(Node::as_ms).unwrap_or(0);
-                let deadband = get("deadband").and_then(Node::as_f64).unwrap_or(0.0);
-                let def = AlarmDef { condition, deadband, on_delay_ms: ms("on_delay"), off_delay_ms: ms("off_delay") };
+                let def = AlarmDef { condition, deadband: alarm_deadband, on_delay_ms, off_delay_ms };
                 defs.push((a.key.clone(), def));
             }
         }
@@ -667,8 +698,9 @@ impl<'a> Validator<'a> {
                     continue;
                 }
                 self.fields(file, &path, fields, &COMMAND_FIELDS, None);
-                let declaration = self.declaration(file, cmd, Vec::new());
-                self.project.declared.commands.insert(path.clone(), declaration);
+                if let Some(declaration) = self.declaration(file, cmd, Vec::new(), Vec::new()) {
+                    self.project.declared.commands.insert(path.clone(), declaration);
+                }
                 let get = |name: &str| cmd.value.get(name);
                 let ty = self.tag_type(diag::COMMAND, file, &path, cmd);
                 match get("target") {
@@ -700,11 +732,11 @@ impl<'a> Validator<'a> {
 
     fn connections(&mut self, file: &str, root: &Node) {
         const WHOLE: [(&str, (f64, f64)); 6] = [
-            ("port", (1.0, 65_535.0)),
+            ("port", (1.0, MAX_PORT as f64)),
             ("unit", (0.0, 255.0)),
             ("retries", (0.0, 100.0)),
-            ("max_block", (1.0, 125.0)),
-            ("max_gap", (0.0, 125.0)),
+            ("max_block", (1.0, MAX_REGISTERS as f64)),
+            ("max_gap", (0.0, MAX_REGISTERS as f64)),
             ("concurrency", (1.0, 64.0)),
         ];
         for c in root.entries().unwrap_or_default() {
@@ -731,7 +763,7 @@ impl<'a> Validator<'a> {
                     "Write a timeout such as 1s.",
                 );
             }
-            let max_block = c.value.get("max_block").map(|m| m.as_f64().filter(|n| (1.0..=125.0).contains(n)));
+            let max_block = c.value.get("max_block").map(|m| m.as_f64().filter(|n| (1.0..=f64::from(MAX_REGISTERS)).contains(n)));
             self.max_blocks.insert(c.key.clone(), max_block);
             let host = c.value.get("host").and_then(Node::as_str).unwrap_or(&c.key);
             let defaults = Connection::literal(host);
@@ -746,9 +778,26 @@ impl<'a> Validator<'a> {
                 max_gap: whole("max_gap").and_then(|n| u16::try_from(n as u64).ok()).unwrap_or(defaults.max_gap),
                 ..defaults
             };
+            let written = |key: &str| c.value.get(key).is_some();
+            let candidates = [
+                ("host", connection.host.clone()),
+                ("port", connection.port.to_string()),
+                ("unit", connection.unit.to_string()),
+                ("order", connection.order.name().to_string()),
+                ("timeout", iron_domain::duration_text(connection.timeout_ms)),
+                ("retries", connection.retries.to_string()),
+                ("max_block", connection.max_block.to_string()),
+                ("max_gap", connection.max_gap.to_string()),
+            ];
+            let defaults = candidates
+                .into_iter()
+                .filter(|(key, _)| !written(key))
+                .map(|(key, value)| Setting { field: Field::Direct(key), value: Value::Raw(value) })
+                .collect();
             self.project.connections.insert(c.key.clone(), connection);
-            let declaration = self.declaration(file, c, Vec::new());
-            self.project.declared.connections.insert(c.key.clone(), declaration);
+            if let Some(declaration) = self.declaration(file, c, defaults, Vec::new()) {
+                self.project.declared.connections.insert(c.key.clone(), declaration);
+            }
             for (key, range) in WHOLE {
                 self.numbers(diag::CONNECTION, file, &c.key, &c.value, &[key], range, true);
             }
@@ -1129,7 +1178,7 @@ impl<'a> Validator<'a> {
         let mut segments: BTreeMap<String, String> = BTreeMap::new();
         for u in &self.modbus {
             if let Some(max_block) = self.max_blocks.get(&u.host) {
-                let Some(limit) = max_block.unwrap_or(Some(f64::from(iron_domain::poll::MAX_REGISTERS))) else { continue };
+                let Some(limit) = max_block.unwrap_or(Some(f64::from(MAX_REGISTERS))) else { continue };
                 if let Some(width) = u.width.filter(|w| *w as f64 > limit) {
                     let message =
                         format!("this value needs {width} registers in one request, but connection `{}` has max_block {limit}", u.host);

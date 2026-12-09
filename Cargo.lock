@@ -555,7 +555,10 @@ version = "0.0.0"
 dependencies = [
  "iron-config",
  "iron-core",
+ "iron-domain",
+ "iron-edge",
  "iron-runtime",
+ "iron-server",
  "serde_json",
 ]
 

@@ -93,7 +93,7 @@ cases:
             referenced_by: [pump.pressure.alarms.low.suppressed_when]
             feedback_for: [pump.start]
 
-  - name: an alarm without adjustable takes the specified default
+  - name: an alarm takes the specified defaults for adjustable, its delays, and its deadband
     requirement: REQ-AGT-006
     files:
       config/tags/a.yaml: |
@@ -112,11 +112,19 @@ cases:
       json:
         tags:
           tank.level:
-            defaults: [alarms.high.adjustable, scan_rate]
+            defaults:
+              - alarms.high.adjustable
+              - alarms.high.deadband
+              - alarms.high.off_delay
+              - alarms.high.on_delay
+              - alarms.low.deadband
+              - alarms.low.off_delay
+              - alarms.low.on_delay
+              - scan_rate
             config:
               alarms:
-                high: { limit: 90, priority: 2, message: Tank high, adjustable: true }
-                low: { limit: 10, priority: 2, message: Tank low, adjustable: false }
+                high: { limit: 90, priority: 2, message: Tank high, adjustable: true, on_delay: 0s, off_delay: 0s, deadband: 0 }
+                low: { limit: 10, priority: 2, message: Tank low, adjustable: false, on_delay: 0s, off_delay: 0s, deadband: 0 }
 
   - name: a command entry carries its area, owner, declaration, and fields as written
     requirement: REQ-AGT-007
@@ -367,6 +375,36 @@ cases:
           plc_01: { used_by: { tags: [boiler.pump], commands: [boiler.pump] } }
         tags:
           boiler.pump: { feedback_for: [boiler.pump] }
+
+  - name: a connection entry shows every field with its default applied, and which took one
+    requirement: REQ-AGT-007
+    files:
+      config/tags/a.yaml: |
+        boiler:
+          pump: { source: "modbus://plc_01/coil/0x0001", type: bool }
+      config/connections.yaml: |
+        plc_01:
+          host: 10.0.0.1
+          timeout: 2s
+    query: manifest
+    expect:
+      json:
+        connections:
+          plc_01:
+            config: { host: 10.0.0.1, timeout: 2s, port: 502, unit: 1, order: ABCD, retries: 1, max_block: 125, max_gap: 0 }
+            defaults: [max_block, max_gap, order, port, retries, unit]
+
+  - name: a bool tag shows the deadband it runs with, zero, whatever was written
+    requirement: REQ-AGT-006
+    files:
+      config/tags/a.yaml: |
+        boiler:
+          pump: { source: "modbus://plc_01/coil/0x0001", type: bool, deadband: 0.5 }
+    query: { ref: boiler.pump }
+    expect:
+      json:
+        tags:
+          boiler.pump: { config: { deadband: 0 }, defaults: [scan_rate] }
 
   - name: an area pack says who each of its alarms notifies, and when
     requirement: REQ-AGT-002

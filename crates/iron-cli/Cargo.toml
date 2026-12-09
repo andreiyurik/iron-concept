@@ -19,3 +19,8 @@ iron-config = { path = "../iron-config" }
 iron-core = { path = "../iron-core" }
 iron-runtime = { path = "../iron-runtime" }
 serde_json = "1"
+
+[dev-dependencies]
+iron-domain = { path = "../iron-domain" }
+iron-edge = { path = "../iron-edge" }
+iron-server = { path = "../iron-server" }

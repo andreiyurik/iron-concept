@@ -54,6 +54,8 @@ zone_1:
 - Fields: `source`, `simulate`, `derived`, `type`, `unit`, `description`,
   `scan_rate`, `deadband`, `range`, `scaling`, `signal`, `alarms`. Anything
   else is an error.
+- `deadband` does not apply to a `bool` tag (it publishes on every change);
+  writing one is a warning. `scan_rate` is for sourced tags only.
 - Modbus addresses are zero-based offsets (`holding/0x0000`), not datasheet
   numbers (`40001`).
 - No implicit scaling: a raw value becomes an engineering value only through

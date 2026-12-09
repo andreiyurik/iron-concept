@@ -54,7 +54,7 @@ reactor_01:
 | `type` | yes | `bool`, `int16`, `int32`, `uint16`, `uint32`, `float32`, `float64` |
 | `unit` | recommended for analog | Engineering unit string, display only. A numeric tag without one is a warning, not an error |
 | `scan_rate` | no (default `1s`) | Polling interval, or the requested sampling interval for subscribed protocols ([protocol-drivers.md](protocol-drivers.md)). Not allowed on derived tags |
-| `deadband` | no (default `0`) | Minimum change that triggers a publish — see [edge-agent.md](edge-agent.md) |
+| `deadband` | no (default `0`) | Minimum change that triggers a publish — see [edge-agent.md](edge-agent.md). Does not apply to a `bool` tag: its deadband is `0`, and a non-zero one written on it is a warning (IRON-W003) |
 | `range` | for analog | `[min, max]` in engineering units: the values the tag can legitimately take |
 | `scaling` | no | Raw→engineering conversion — see [Scaling](#scaling) |
 | `signal` | no | The physical signal (`4-20mA`, `0-10V`, `pt100`, `dry-contact`, …); documentation that also selects the [field verification](field-verification.md) protocol |

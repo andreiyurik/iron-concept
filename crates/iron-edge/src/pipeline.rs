@@ -5,7 +5,7 @@ use iron_domain::poll::{Outcome, QualityTracker};
 use iron_domain::publish::PublishFilter;
 use iron_domain::scaling::convert;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, SampleMessage};
-use iron_domain::{Quality, Sample, TagType, Value};
+use iron_domain::{Quality, Sample, Value};
 
 use crate::plan::{Plan, TagSpec};
 
@@ -44,14 +44,6 @@ fn alarm_limits(spec: &TagSpec) -> Vec<f64> {
         .collect()
 }
 
-fn deadband(spec: &TagSpec) -> f64 {
-    if spec.ty == TagType::Bool {
-        0.0
-    } else {
-        spec.deadband
-    }
-}
-
 impl Pipeline {
     #[must_use]
     pub fn new(plan: Plan, heartbeat_ms: i64, clock_suspect: bool) -> Pipeline {
@@ -63,7 +55,7 @@ impl Pipeline {
                 acquired: None,
                 current: None,
                 detectors: vec![Detector::default(); spec.alarms.len()],
-                filter: PublishFilter::new(deadband(spec), heartbeat_ms, alarm_limits(spec)),
+                filter: PublishFilter::new(spec.deadband, heartbeat_ms, alarm_limits(spec)),
             })
             .collect();
         Pipeline { plan, states, system: BTreeMap::new(), heartbeat_ms, clock_suspect }

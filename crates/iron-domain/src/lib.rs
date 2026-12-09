@@ -136,7 +136,10 @@ pub fn duration_ms(text: &str) -> Option<i64> {
 #[must_use]
 pub fn duration_text(ms: i64) -> String {
     let units = [("d", 86_400_000), ("h", 3_600_000), ("m", 60_000), ("s", 1_000)];
-    match units.iter().find(|(_, scale)| ms != 0 && ms % scale == 0) {
+    if ms == 0 {
+        return "0s".to_string();
+    }
+    match units.iter().find(|(_, scale)| ms % scale == 0) {
         Some((unit, scale)) => format!("{}{unit}", ms / scale),
         None => format!("{ms}ms"),
     }

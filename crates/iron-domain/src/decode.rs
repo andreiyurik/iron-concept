@@ -22,6 +22,16 @@ impl ByteOrder {
             _ => return None,
         })
     }
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            ByteOrder::Abcd => "ABCD",
+            ByteOrder::Cdab => "CDAB",
+            ByteOrder::Badc => "BADC",
+            ByteOrder::Dcba => "DCBA",
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

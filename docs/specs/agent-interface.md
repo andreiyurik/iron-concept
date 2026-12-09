@@ -233,8 +233,10 @@ what exists now:
   manifest. There is no manifest of an invalid project. `REQ-AGT-005 integration`
 - Every tag entry MUST record its area, its owner, the file and line that
   declare it, every field with the specified defaults applied (`scan_rate`
-  `1s` on a sourced tag, `deadband` `0`, alarm `adjustable` `true`) and the
-  list of fields that took a default; the tags its own expressions read
+  `1s` on a sourced tag, `deadband` `0`, alarm `adjustable` `true`,
+  `on_delay` and `off_delay` `0s`, and, on a numeric tag, alarm `deadband`
+  `0`) and the list of fields that took a default; the values are the ones
+  the runtime runs, so a `bool` tag shows `deadband` `0`; the tags its own expressions read
   (derived and alarm suppression); for a derived tag, its inputs and where
   it is evaluated, by the rule in [tag-model.md](tag-model.md) (Derived
   tags), following derived inputs to the measured tags beneath them; and
@@ -242,7 +244,11 @@ what exists now:
   feedback. `REQ-AGT-006 integration`
 - Every command entry MUST record its area, its owner, the file and line
   that declare it, and its fields as written. A connection entry records
-  the tags and the commands that use it, separately. `REQ-AGT-007 integration`
+  the file and line that declare it, every field with the defaults applied
+  (`host` the alias, `port` `502`, `unit` `1`, `order` `ABCD`, `timeout`
+  `1s`, `retries` `1`, `max_block` `125`, `max_gap` `0`) and the list of
+  fields that took a default, and the tags and the commands that use it,
+  separately. `REQ-AGT-007 integration`
 - Field values keep the type the schema gives them: numbers and booleans
   only in numeric and boolean fields; every other field — `unit`,
   `description`, `message`, … — is text exactly as written.
