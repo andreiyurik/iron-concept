@@ -5,13 +5,8 @@ use iron_domain::transport::AlarmTransition;
 fn at(j: &J) -> Timestamp {
     Timestamp::from_epoch_ms(j.as_i64().unwrap())
 }
+use iron_testkit::repo::vector;
 use serde_json::Value as J;
-
-fn load(name: &str) -> J {
-    let path = format!("{}/../../conformance/{name}", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    oneyaml::from_str(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
 
 fn transition(j: &J) -> AlarmTransition {
     match j.as_str() {
@@ -62,7 +57,7 @@ fn check_entry(label: &str, got: &Applied, want: &J) {
 
 #[test]
 fn req_alm_002_011_012_016_to_019_alarm_journal_vectors() {
-    let doc = load("alarm-journal.yaml");
+    let doc = vector("alarm-journal.yaml");
     for case in doc["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let priority = u8::try_from(case["priority"].as_u64().unwrap()).unwrap();
@@ -106,7 +101,7 @@ fn req_alm_002_011_012_016_to_019_alarm_journal_vectors() {
 
 #[test]
 fn req_alm_022_flood_vectors() {
-    let doc = load("alarm-journal.yaml");
+    let doc = vector("alarm-journal.yaml");
     for case in doc["flood"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let mut window = FloodWindow::default();

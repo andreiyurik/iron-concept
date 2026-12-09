@@ -8,13 +8,8 @@ use iron_domain::{Quality, Value};
 fn at(j: &J) -> Timestamp {
     Timestamp::from_epoch_ms(j.as_i64().unwrap_or_default())
 }
+use iron_testkit::repo::vector;
 use serde_json::Value as J;
-
-fn load() -> J {
-    let path = format!("{}/../../conformance/transport.yaml", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    oneyaml::from_str(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
 
 fn text(j: &J, key: &str) -> String {
     j[key].as_str().unwrap_or_default().to_string()
@@ -81,7 +76,7 @@ fn identity(j: &J) -> Identity {
 
 #[test]
 fn req_trn_003_message_identity_vectors() {
-    let doc = load();
+    let doc = vector("transport.yaml");
     let cases = doc["identity"].as_array().unwrap();
     assert!(cases.len() >= 13);
     for case in cases {
@@ -92,7 +87,7 @@ fn req_trn_003_message_identity_vectors() {
 
 #[test]
 fn req_trn_006_007_version_negotiation_vectors() {
-    let doc = load();
+    let doc = vector("transport.yaml");
     for case in doc["versions"].as_array().unwrap() {
         let server = u32::try_from(case["server"].as_u64().unwrap()).unwrap();
         let offered = u32::try_from(case["offered"].as_u64().unwrap()).unwrap();
@@ -111,7 +106,7 @@ fn req_trn_006_007_version_negotiation_vectors() {
 
 #[test]
 fn req_trn_011_area_ownership_vectors() {
-    let doc = load();
+    let doc = vector("transport.yaml");
     let own = &doc["ownership"];
     let edge = EdgeId::parse(own["edge"].as_str().unwrap()).unwrap();
     let areas: Vec<AreaName> = own["areas"].as_array().unwrap().iter().map(|a| AreaName::parse(a.as_str().unwrap()).unwrap()).collect();
@@ -131,7 +126,7 @@ fn req_trn_011_area_ownership_vectors() {
 
 #[test]
 fn req_trn_018_edge_id_vectors() {
-    let doc = load();
+    let doc = vector("transport.yaml");
     let cases = doc["edge_ids"].as_array().unwrap();
     assert!(cases.len() >= 9);
     for case in cases {
@@ -142,7 +137,7 @@ fn req_trn_018_edge_id_vectors() {
 
 #[test]
 fn req_trn_015_clock_offset_vectors() {
-    let doc = load();
+    let doc = vector("transport.yaml");
     for case in doc["clock_offset"].as_array().unwrap() {
         let t = |k: &str| at(&case[k]);
         let exchange = HeartbeatExchange { t0: t("t0"), t1: t("t1"), t2: t("t2"), t3: t("t3") };
@@ -152,7 +147,7 @@ fn req_trn_015_clock_offset_vectors() {
 
 #[test]
 fn req_cmd_008_final_state_vectors() {
-    let doc = load();
+    let doc = vector("transport.yaml");
     let cases = doc["final_states"].as_array().unwrap();
     assert!(cases.len() >= 12);
     for case in cases {

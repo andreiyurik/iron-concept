@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-333 requirements: 283 implemented, 36 pending, 8 untested, 5 review-only, 1 retired.
+334 requirements: 284 implemented, 36 pending, 8 untested, 5 review-only, 1 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -283,6 +283,7 @@ stays here and is never assigned again.
 | `REQ-OPS-016` | ci | implemented | [operations](specs/operations.md) | Dependencies MUST be pinned by a committed lockfile and checked in CI for known advisories and license compatibility (testing.md). A new dependency… | `test_req_ops_016_tst_006_lockfiles_are_committed_and_cargo_deny_runs_on_both` |
 | `REQ-OPS-017` | review | review | [operations](specs/operations.md) | An API of a third-party library MUST be verified against that library's current documentation for the pinned version. A model's memory of an API is… |  |
 | `REQ-OPS-018` | ci | pending | [operations](specs/operations.md) | Release artifacts MUST be reproducible from a tagged commit and published with checksums, signatures, and a software bill of materials. |  |
+| `REQ-OPS-019` | ci | implemented | [operations](specs/operations.md) | CI MUST fail on a window of 8 consecutive lines of Rust under `crates/`, blank lines and lines of only brackets and separators not counted, that ap… | `test_req_ops_019_a_new_repeated_window_fails_and_the_baseline_only_shrinks` |
 | `REQ-RWS-001` | ci | implemented | [read-write-separation](specs/read-write-separation.md) | The Command Service is a distinct crate. READ-path crates — tag engine, alarm engine, historian, real-time fan-out, fallback page, plugin port — MU… | `test_req_rws_001_004_the_crates_hosting_alarms_never_reach_the_write_path`, `test_req_rws_001_runtime_crates_never_reach_the_agent_interface` |
 | `REQ-RWS-002` | integration | implemented | [read-write-separation](specs/read-write-separation.md) | Tags (READ) live in `config/tags/`. Commands (WRITE) live in `config/commands/`. A tag definition MUST NOT contain a writable target. | `conformance/validate.yaml`, `req_alm_004_cfg_012_013_cmd_012_drv_014_028_exp_001_002_005_rws_002_tag_002_to_007_015_validate_vectors` |
 | `REQ-RWS-003` | integration | pending | [read-write-separation](specs/read-write-separation.md) | A control widget MUST reference a command definition; binding one to a tag is a validation error (visual-system.md). |  |

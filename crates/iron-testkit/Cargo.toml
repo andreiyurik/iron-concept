@@ -1,6 +1,6 @@
 [package]
 name = "iron-testkit"
-description = "Test-only fixtures shared by IRON's crates: an in-process Modbus TCP device, a fake Telegram Bot API on loopback, self-removing temporary directories, and fixed test times. Never a runtime dependency."
+description = "Test-only fixtures shared by IRON's crates: an in-process Modbus TCP device, a fake Telegram Bot API on loopback, self-removing temporary directories, fixed test times, the conformance vectors, a JSON subset matcher, and store schema checks. Never a runtime dependency."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -13,5 +13,8 @@ workspace = true
 
 [dependencies]
 iron-domain = { path = "../iron-domain" }
+iron-sqlite = { path = "../iron-sqlite" }
+oneyaml = "1.2.0"
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
 serde_json = "1"
 tokio = { version = "1.54.1", default-features = false, features = ["io-util", "net", "rt", "sync", "time"] }

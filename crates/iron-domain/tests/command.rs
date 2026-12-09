@@ -7,13 +7,8 @@ use iron_domain::path::{CommandPath, TagPath};
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{Command, CommandState, Issuer};
 use iron_domain::{Quality, Sample, TagType, Value};
+use iron_testkit::repo::vector;
 use serde_json::Value as J;
-
-fn load(name: &str) -> J {
-    let path = format!("{}/../../conformance/{name}", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    oneyaml::from_str(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
 
 fn value(j: &J) -> Value {
     match j {
@@ -66,7 +61,7 @@ fn definition(j: &J) -> CommandDef {
 
 #[test]
 fn req_cmd_001_005_006_req_rws_008_the_edge_admits_only_a_fresh_declared_matching_command() {
-    let doc = load("commands.yaml");
+    let doc = vector("commands.yaml");
     let base = &doc["edge"]["state"];
     let cases = doc["edge"]["cases"].as_array().unwrap();
     assert!(cases.len() >= 6);
@@ -128,7 +123,7 @@ fn req_cmd_005_a_command_issued_before_the_executor_started_is_a_possible_duplic
 
 #[test]
 fn req_cmd_013_the_command_service_checks_every_request_before_issuing_it() {
-    let doc = load("commands.yaml");
+    let doc = vector("commands.yaml");
     let base = &doc["request"]["definition"];
     let cases = doc["request"]["cases"].as_array().unwrap();
     assert!(cases.len() >= 15);
@@ -155,7 +150,7 @@ fn req_cmd_013_the_command_service_checks_every_request_before_issuing_it() {
 
 #[test]
 fn req_cmd_016_feedback_confirms_within_the_tolerance_and_only_when_good() {
-    let doc = load("commands.yaml");
+    let doc = vector("commands.yaml");
     let cases = doc["feedback"].as_array().unwrap();
     assert!(cases.len() >= 6);
     for case in cases {

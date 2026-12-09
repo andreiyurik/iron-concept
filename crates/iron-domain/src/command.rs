@@ -115,18 +115,6 @@ impl Refusal {
     }
 }
 
-fn type_name(ty: TagType) -> &'static str {
-    match ty {
-        TagType::Bool => "bool",
-        TagType::Int16 => "int16",
-        TagType::Int32 => "int32",
-        TagType::Uint16 => "uint16",
-        TagType::Uint32 => "uint32",
-        TagType::Float32 => "float32",
-        TagType::Float64 => "float64",
-    }
-}
-
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -140,10 +128,10 @@ impl fmt::Display for Refusal {
             Refusal::Cooldown { remaining } => {
                 write!(f, "this command was issued moments ago; it can be issued again in {}", remaining.text())
             }
-            Refusal::Kind { ty } => write!(f, "the value does not fit the command's type {}", type_name(*ty)),
+            Refusal::Kind { ty } => write!(f, "the value does not fit the command's type {}", ty.name()),
             Refusal::NotFinite => write!(f, "the value must be a finite number"),
-            Refusal::NotWhole { ty } => write!(f, "the command's type {} takes whole numbers only", type_name(*ty)),
-            Refusal::OutOfType { ty } => write!(f, "the value does not fit in the command's type {}", type_name(*ty)),
+            Refusal::NotWhole { ty } => write!(f, "the command's type {} takes whole numbers only", ty.name()),
+            Refusal::OutOfType { ty } => write!(f, "the value does not fit in the command's type {}", ty.name()),
             Refusal::OutOfLimits { low, high } => write!(f, "the value is outside the command's limits [{low}, {high}]"),
             Refusal::FeedbackUnknown { tag } => write!(
                 f,

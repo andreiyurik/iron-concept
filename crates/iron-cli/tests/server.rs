@@ -1,19 +1,10 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::time::Duration;
 
-static COUNTER: AtomicU32 = AtomicU32::new(0);
-
-fn scratch(what: &str) -> PathBuf {
-    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("iron-cli-server-{what}-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use iron_testkit::dir::TempDir;
 
 fn iron(args: &[&str]) -> (i32, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_iron")).args(args).output().unwrap();
@@ -30,8 +21,8 @@ fn blank(root: &std::path::Path) -> String {
 #[cfg(unix)]
 #[test]
 fn req_dep_005_sigterm_stops_the_server_cleanly_with_status_zero() {
-    let root = scratch("sigterm");
-    let project = blank(&root);
+    let root = TempDir::new("cli-server-sigterm");
+    let project = blank(root.path());
     let data = root.join("data");
     let mut child = Command::new(env!("CARGO_BIN_EXE_iron"))
         .args(["server", "--role", "all", "--project", &project, "--listen", "127.0.0.1:0", "--data-dir", data.to_str().unwrap()])
@@ -63,13 +54,12 @@ fn req_dep_005_sigterm_stops_the_server_cleanly_with_status_zero() {
     assert!(data.join("historian.db").is_file());
     assert!(!data.join("historian.db-wal").exists(), "the historian was closed");
     assert!(!data.join("alarms.db-wal").exists(), "the alarm journal was closed");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn req_sec_002_req_cli_006_the_server_refuses_with_status_two() {
-    let root = scratch("refuse");
-    let project = blank(&root);
+    let root = TempDir::new("cli-server-refuse");
+    let project = blank(root.path());
     let data = root.join("data");
     let data = data.to_str().unwrap();
     for (args, expect) in [
@@ -88,12 +78,11 @@ fn req_sec_002_req_cli_006_the_server_refuses_with_status_two() {
         assert!(err.contains(expect), "{args:?}: {err}");
         assert!(!std::path::Path::new(data).exists(), "{args:?}: nothing started");
     }
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn an_invalid_project_exits_one_and_starts_nothing() {
-    let root = scratch("invalid");
+    let root = TempDir::new("cli-server-invalid");
     std::fs::create_dir_all(root.join("p/config/tags")).unwrap();
     std::fs::write(root.join("p/config/tags/a.yaml"), "a:\n  t:\n    type: float64\n").unwrap();
     let data = root.join("data");
@@ -102,14 +91,13 @@ fn an_invalid_project_exits_one_and_starts_nothing() {
     assert_eq!(code, 1, "{out}{err}");
     assert!(err.contains("nothing started"), "{err}");
     assert!(!data.exists());
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[cfg(unix)]
 #[test]
 fn req_cli_007_dev_keeps_everything_under_dot_iron_and_reads_neither_iron_data_dir_nor_iron_buffer_path() {
-    let root = scratch("dev-env");
-    let project = blank(&root);
+    let root = TempDir::new("cli-server-dev-env");
+    let project = blank(root.path());
     let elsewhere = root.join("production");
     let mut child = Command::new(env!("CARGO_BIN_EXE_iron"))
         .args(["dev", "--project", &project, "--port", "0"])
@@ -134,13 +122,12 @@ fn req_cli_007_dev_keeps_everything_under_dot_iron_and_reads_neither_iron_data_d
         assert!(dot_iron.join(file).is_file(), "{file} is under .iron/");
     }
     assert!(!elsewhere.exists(), "nothing was written where the environment pointed");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn req_cli_010_dev_refuses_scenario_and_plant_with_a_hint_and_starts_nothing() {
-    let root = scratch("dev-refused");
-    let project = blank(&root);
+    let root = TempDir::new("cli-server-dev-refused");
+    let project = blank(root.path());
     let data = root.join("data");
     for (flags, says) in [(vec!["--scenario", "morning_startup"], "iron test --sim"), (vec!["--plant"], "not implemented")] {
         let mut args = vec!["dev", "--project", &project, "--port", "0", "--data-dir", data.to_str().unwrap()];
@@ -156,5 +143,4 @@ fn req_cli_010_dev_refuses_scenario_and_plant_with_a_hint_and_starts_nothing() {
     let (code, _, err) = iron(&["dev", "--project", &project, "--port", "1", "--listen", "127.0.0.1:2"]);
     assert_eq!(code, 2);
     assert!(err.contains("not both"), "{err}");
-    let _ = std::fs::remove_dir_all(&root);
 }

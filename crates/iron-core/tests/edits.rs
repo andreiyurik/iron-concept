@@ -1,8 +1,9 @@
+mod common;
+
+use common::{expected_refusals, files, refusals};
 use iron_config::yaml::{Kind, Node};
 use iron_core::edit::{apply, path, Edit, Member, Value};
-use iron_core::{Files, Severity};
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+use iron_testkit::repo;
 
 fn value(n: &Node) -> Value {
     match &n.kind {
@@ -11,10 +12,6 @@ fn value(n: &Node) -> Value {
         Kind::Seq(items) => Value::Seq(items.iter().map(value).collect()),
         Kind::Map(entries) => Value::Map(entries.iter().map(|e| Member::new(e.key.clone(), value(&e.value))).collect()),
     }
-}
-
-fn files(n: Option<&Node>) -> Files {
-    n.and_then(Node::entries).unwrap_or_default().iter().map(|e| (e.key.clone(), e.value.as_str().unwrap().to_string())).collect()
 }
 
 fn edit(n: &Node) -> Edit {
@@ -30,7 +27,7 @@ fn edit(n: &Node) -> Edit {
 
 #[test]
 fn req_cfg_006_007_008_edit_vectors() {
-    let src = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/edits.yaml")).unwrap();
+    let src = std::fs::read_to_string(repo::path("conformance/edits.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
     let root = root.unwrap();
@@ -49,22 +46,7 @@ fn req_cfg_006_007_008_edit_vectors() {
                 assert_eq!(changed.keys().collect::<Vec<_>>(), want.keys().collect::<Vec<_>>(), "case '{name}'");
             }
             (Err(report), Some(want)) => {
-                let got: BTreeSet<(String, String)> = report
-                    .diagnostics
-                    .iter()
-                    .filter(|d| d.severity == Severity::Error)
-                    .map(|d| (d.location.path.clone(), d.requirement.unwrap_or("-").to_string()))
-                    .collect();
-                let want: BTreeSet<(String, String)> = want
-                    .items()
-                    .unwrap()
-                    .iter()
-                    .map(|d| {
-                        let field = |k: &str| d.get(k).and_then(Node::as_str).unwrap_or("-").to_string();
-                        (field("path"), field("requirement"))
-                    })
-                    .collect();
-                assert_eq!(got, want, "case '{name}':\n{:#?}", report.diagnostics);
+                assert_eq!(refusals(&report), expected_refusals(want), "case '{name}':\n{:#?}", report.diagnostics);
             }
             (Ok(changed), Some(_)) => panic!("case '{name}': expected a refusal, got {changed:#?}"),
             (Err(report), None) => panic!("case '{name}': refused:\n{:#?}", report.diagnostics),

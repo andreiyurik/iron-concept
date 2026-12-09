@@ -85,6 +85,19 @@ impl TagType {
     }
 
     #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            TagType::Bool => "bool",
+            TagType::Int16 => "int16",
+            TagType::Int32 => "int32",
+            TagType::Uint16 => "uint16",
+            TagType::Uint32 => "uint32",
+            TagType::Float32 => "float32",
+            TagType::Float64 => "float64",
+        }
+    }
+
+    #[must_use]
     pub fn hold(self, value: Value) -> Value {
         let Value::Number(n) = value else { return value };
         let bounds = match self {

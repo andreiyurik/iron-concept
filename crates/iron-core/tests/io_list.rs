@@ -1,8 +1,9 @@
+mod common;
+
+use common::{expected_refusals, files, refusals};
 use iron_config::yaml::{Kind, Node};
 use iron_core::io_list::{document_name, guess_all, import, map_arg, parse_map, sheet, Cell, Options};
-use iron_core::{Files, Severity};
-use std::collections::BTreeSet;
-use std::path::PathBuf;
+use iron_testkit::repo;
 
 fn cell(n: &Node) -> Cell {
     match &n.kind {
@@ -13,17 +14,13 @@ fn cell(n: &Node) -> Cell {
     }
 }
 
-fn files(n: Option<&Node>) -> Files {
-    n.and_then(Node::entries).unwrap_or_default().iter().map(|e| (e.key.clone(), e.value.as_str().unwrap().to_string())).collect()
-}
-
 fn rows(n: Option<&Node>) -> Vec<usize> {
     n.and_then(Node::items).unwrap_or_default().iter().map(|r| r.as_f64().unwrap() as usize).collect()
 }
 
 #[test]
 fn req_typ_002_to_006_io_list_vectors() {
-    let src = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/io-list.yaml")).unwrap();
+    let src = std::fs::read_to_string(repo::path("conformance/io-list.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
     let root = root.unwrap();
@@ -69,22 +66,7 @@ fn req_typ_002_to_006_io_list_vectors() {
                 }
             }
             (Err(report), Some(want)) => {
-                let got: BTreeSet<(String, String)> = report
-                    .diagnostics
-                    .iter()
-                    .filter(|d| d.severity == Severity::Error)
-                    .map(|d| (d.location.path.clone(), d.requirement.unwrap_or("-").to_string()))
-                    .collect();
-                let want: BTreeSet<(String, String)> = want
-                    .items()
-                    .unwrap()
-                    .iter()
-                    .map(|d| {
-                        let field = |k: &str| d.get(k).and_then(Node::as_str).unwrap_or("-").to_string();
-                        (field("path"), field("requirement"))
-                    })
-                    .collect();
-                assert_eq!(got, want, "case '{name}'");
+                assert_eq!(refusals(&report), expected_refusals(want), "case '{name}'");
             }
             (Ok(done), Some(_)) => panic!("case '{name}': expected a refusal, got {:#?}", done.changed),
             (Err(report), None) => panic!("case '{name}': refused:\n{:#?}", report.diagnostics),

@@ -1,36 +1,15 @@
 use iron_config::model::{Project, Source};
-use iron_config::yaml::Node;
 use iron_config::{check, Files};
 use iron_core::manifest::{self, Evaluated, Manifest};
 use iron_domain::alarm::Condition;
 use iron_domain::decode::ByteOrder;
 use iron_domain::time::Millis;
+use iron_testkit::repo;
 use serde_json::Value as Json;
-use std::path::PathBuf;
-
-fn repo(rel: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..").join(rel)
-}
 
 fn projects() -> Vec<(String, Files)> {
-    let mut out = vec![("examples/greenhouse".to_string(), iron_config::load(&repo("examples/greenhouse")).unwrap())];
-    let mut vectors: Vec<PathBuf> = std::fs::read_dir(repo("conformance"))
-        .unwrap()
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|e| e == "yaml"))
-        .collect();
-    vectors.sort();
-    for vector in vectors {
-        let src = std::fs::read_to_string(&vector).unwrap();
-        let Some(root) = iron_config::yaml::parse(&src).0 else { continue };
-        for case in root.get("cases").and_then(Node::items).unwrap_or_default() {
-            let Some(entries) = case.get("files").and_then(Node::entries) else { continue };
-            let files: Option<Files> = entries.iter().map(|e| Some((e.key.clone(), e.value.as_str()?.to_string()))).collect();
-            let name = format!("{}: {}", vector.display(), case.get("name").and_then(Node::as_str).unwrap_or("?"));
-            out.extend(files.map(|f| (name, f)));
-        }
-    }
-    out
+    let greenhouse = ("examples/greenhouse".to_string(), iron_config::load(&repo::path("examples/greenhouse")).unwrap());
+    std::iter::once(greenhouse).chain(repo::vector_projects()).collect()
 }
 
 fn number(v: &Json) -> f64 {
@@ -157,7 +136,7 @@ fn req_agt_006_the_manifest_shows_what_the_runtime_runs() {
 
 #[test]
 fn req_agt_006_a_model_value_the_manifest_does_not_show_is_found() {
-    let files = iron_config::load(&repo("examples/greenhouse")).unwrap();
+    let files = iron_config::load(&repo::path("examples/greenhouse")).unwrap();
     let mut project = check(&files).project;
     let m = manifest::derive(&project);
     assert_eq!(disagreements(&project, &m), Vec::<String>::new());

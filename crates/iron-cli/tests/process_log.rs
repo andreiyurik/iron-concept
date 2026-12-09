@@ -3,20 +3,10 @@
 use std::io::{BufRead, BufReader, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-static COUNTER: AtomicU32 = AtomicU32::new(0);
-
-fn scratch(what: &str) -> PathBuf {
-    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("iron-cli-log-{what}-{}-{n}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use iron_testkit::dir::TempDir;
 
 fn iron(args: &[&str], env: &[(&str, &str)]) -> (i32, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_iron")).args(args).env_remove("IRON_LOG").envs(env.iter().copied()).output().unwrap();
@@ -62,8 +52,8 @@ fn run_and_stop(args: &[&str], stderr: Stderr) -> String {
 
 #[test]
 fn req_dep_013_under_journald_every_line_carries_its_syslog_priority_and_elsewhere_none() {
-    let root = scratch("journal");
-    let project = blank(&root);
+    let root = TempDir::new("cli-log-journal");
+    let project = blank(root.path());
     let data = root.join("data");
     let args = ["server", "--project", &project, "--listen", "127.0.0.1:0", "--data-dir", data.to_str().unwrap()];
     let journal = run_and_stop(&args, Stderr::Journal);
@@ -78,13 +68,12 @@ fn req_dep_013_under_journald_every_line_carries_its_syslog_priority_and_elsewhe
         "{plain}"
     );
     assert!(plain.lines().all(|l| !l.starts_with('<')), "{plain}");
-    let _ = std::fs::remove_dir_all(&root);
 }
 
 #[test]
 fn req_dep_014_the_level_comes_from_log_else_iron_log_else_the_commands_default() {
-    let root = scratch("level");
-    let project = blank(&root);
+    let root = TempDir::new("cli-log-level");
+    let project = blank(root.path());
     let data = root.join("data");
     let data = data.to_str().unwrap();
     let (code, _, err) = iron(&["server", "--project", &project, "--data-dir", data, "--log", "loud"], &[]);
@@ -102,5 +91,4 @@ fn req_dep_014_the_level_comes_from_log_else_iron_log_else_the_commands_default(
     let chatty = run_and_stop(&["dev", "--project", &project, "--port", "0", "--log", "debug"], Stderr::Pipe);
     assert!(chatty.contains("debug runtime: process log installed level=debug"), "{chatty}");
     assert!(chatty.contains("info runtime: site started"), "{chatty}");
-    let _ = std::fs::remove_dir_all(&root);
 }

@@ -9,136 +9,84 @@ type: decision
 
 IRON's code is written mostly by language models, so a rule holds only if
 a gate enforces it ([operations.md](../specs/operations.md#engineering-gates)).
-Two rules were held by discipline alone.
-
-`REQ-OPS-011` asks that a pull request implementing a requirement add a
-test naming it, and that CI report requirements no test names.
-`scripts/requirements.py` assigned identifiers and wrote the index, but
-nothing read the test names: a requirement could be implemented without a
-test, or a test could name an identifier that does not exist, and nothing
-failed. Nothing recorded which requirements are not built yet, so "no test
-names it" could not tell a gap from a plan.
-
-The commit gates were a list of five commands in `AGENTS.md`, repeated as
-a different list in `.github/workflows/rust.yml` and `docs.yml`. The two
-lists drifted (CI ran `crate-graph.py` and `lint-docs.py` in separate
-workflows, the local list had no `--locked`), and an agent had to read
-pages of cargo output to find the one failing line.
+`REQ-OPS-011` asks that an implemented requirement be named by a test, but
+nothing read test names: a requirement could ship untested, a test could
+name an identifier that does not exist, and "no test names it" could not
+tell a gap from a plan. The commit gates were two lists, in `AGENTS.md` and
+the workflows, that had drifted, and an agent had to read pages of cargo
+output to find the failing line.
 
 ## Decision
 
 1. **A requirement is implemented if and only if a real test names it.**
-   The names are read from:
-   - Rust test functions in `crates/` and `fuzz/`: a `fn req_…` counts only
-     when the attribute block directly above it holds a test attribute
-     (`#[test]`, `#[tokio::test]`, any `…::test`) and no `#[ignore]`.
-     Comments and string literals are removed before matching. A `fn req_…`
-     that is not a test, or is ignored, fails the check as misleading;
-   - Playwright titles in `ui/e2e/*.spec.ts`, after comments are removed:
-     a `test(…)` title, a `test.step(…)` title inside a test, and a
-     `describe` title only when the describe holds at least one live test.
-     A test skipped by `test.skip`, `test.fixme`, a `describe.skip`, or a
-     `test.skip()` call in its body counts for nothing;
-   - a conformance vector, only through a Rust test that reads the vector
-     file and whose own name carries the requirement's identifier. The
-     vector then appears beside that test in the index; it never proves a
-     requirement the reading test does not name. (The looser form, a
-     reader named for any identifier of the same spec, was rejected: one
-     renamed reader would have silently covered a whole spec);
-   - for a requirement of level `ci` only, a unit test in `scripts/tests/`
-     named `test_req_…` that asserts the gate exists — the workflow step
-     runs the command, the policy file holds the setting, the lockfile is
-     tracked. A mention of an identifier in a workflow, a script, or a
-     comment counts for nothing, and a script test that names a requirement
-     of another level fails.
+   Names are read from:
+   - Rust `fn req_…` in `crates/` and `fuzz/`, only with a test attribute
+     (`#[test]`, any `…::test`) directly above and no `#[ignore]`;
+     comments and strings are removed first; a `req_` function that is not
+     a live test fails as misleading;
+   - Playwright titles in `ui/e2e/*.spec.ts`: `test(…)`, `test.step(…)`
+     inside a test, and a `describe` holding a live test; anything skipped
+     (`test.skip`, `test.fixme`, `describe.skip`, a `test.skip()` call)
+     counts for nothing;
+   - a conformance vector, only through a Rust test that reads the file and
+     names the identifier itself — never through a reader named for some
+     other identifier of the same spec;
+   - for level `ci` only, a `test_req_…` in `scripts/tests/` asserting the
+     gate exists; a mention in a workflow, script, or comment counts for
+     nothing, and a script test naming another level fails.
 2. **A test name lists identifiers, then describes.** After `req_`, a
-   three-letter prefix is followed by three-digit numbers; `_to_` between
-   two numbers is an inclusive range; a new prefix, with or without another
-   `req_`, switches spec: `req_alm_005_to_008_…`, `req_ntf_014_017_…`,
-   `req_api_009_req_sec_003_…`, `req_alm_009_eng_007_…`. The first token
-   that is not part of an identifier starts the description. A range spans
-   at most eight identifiers and stays within one spec; a wider one, or an
-   e2e title range across two prefixes, fails.
-3. **What is not implemented is marked in the spec, beside its
-   identifier.** `REQ-CMD-012 integration pending` means not built yet;
-   `REQ-TAG-013 unit untested` means built, but no test names it yet — a
-   debt that stays visible in the index. A requirement of level `review` or
-   `field` is exempt. The index (`docs/requirements.md`) shows each
-   requirement's status and everything that names it; it stays generated by
-   `scripts/requirements.py`, so there is one table, not two. A
-   requirement that cannot be tested automatically (a design note) has
-   level `review`, never `untested`.
-4. **`untested` is a ratchet.** `scripts/untested-baseline.txt` lists every
-   requirement marked `untested`. A marker not in the list fails, and so
-   does a listed identifier that is no longer marked, so the list only
-   shrinks: new work names its requirement in a test, it cannot park it.
-5. **`scripts/traceability.py` fails** when a requirement is neither named
-   nor marked, when a marked requirement is named (the marker is stale), and
-   when a test name or title names an identifier no spec defines, an unknown
-   prefix, or a malformed identifier. It prints one summary line and only
-   the failures.
-6. **One entry point, `scripts/check`, a Python script.** It runs, in
-   order and stopping at the first failure: `requirements.py`, the
-   traceability check, `lint-docs.py`, `crate-graph.py`, the scripts' own tests
-   (`scripts/tests/`), `cargo fmt --check`, `cargo clippy --all-targets --
-   -D warnings`, and `cargo test`. It prints one
-   line per step with its duration, then the failing step's output tail
-   with cargo's progress lines removed. `--fast` skips `cargo test`,
-   `--fuzz` adds `cargo check` of the fuzz workspace, and `--ci` verifies
-   the index instead of rewriting it and builds with `--locked`. The CI
+   three-letter prefix, then three-digit numbers; `_to_` is an inclusive
+   range; a new prefix, with or without another `req_`, switches spec
+   (`req_alm_005_to_008_…`, `req_ntf_014_017_…`, `req_api_009_req_sec_003_…`).
+   The first other token starts the description. A range spans at most
+   eight identifiers within one spec.
+3. **What is not implemented is marked beside its identifier:** `pending`
+   (not built) or `untested` (built, test owed). `review` and `field`
+   requirements are exempt; a design note is `review`, never `untested`.
+   The generated index (`docs/requirements.md`) shows each status and
+   everything that names it — one table.
+4. **`untested` is a ratchet:** `scripts/untested-baseline.txt` lists the
+   markers; an unlisted marker fails, and so does a listed identifier no
+   longer marked, so the list only shrinks.
+5. **`scripts/traceability.py` fails** on a requirement neither named nor
+   marked, a marked one that is named, and a name with an unknown,
+   undefined, or malformed identifier. It prints one summary line and the
+   failures.
+6. **One entry point, `scripts/check`, in Python.** It runs every gate in
+   order, stops at the first failure, prints one line per step with its
+   time, then the failing step's tail without cargo's progress lines.
+   `--fast` skips `cargo test`, `--fuzz` adds the fuzz workspace, `--ci`
+   verifies the index instead of rewriting it and builds `--locked`. The CI
    check job runs `scripts/check --ci` and nothing else; the parallel jobs
-   (aarch64, diagslave, dependencies, fuzz, e2e) stay as they are.
+   (aarch64, diagslave, dependencies, fuzz, e2e) stay.
 
 ## Alternatives
 
-- **`cargo xtask check`.** Rejected: it needs a new crate that exists only
-  to run other commands, has to compile before the first check runs, and
-  the checks it would run are mostly Python already. Python 3 is already a
-  requirement of every gate.
-- **A POSIX shell script.** Rejected: timing each step, filtering cargo's
-  output, and printing a tail portably is more code in shell than in Python,
-  and harder for the next reader to change.
-- **Status derived only from tests, no marker.** Rejected: CI could not
-  fail on an unimplemented requirement without failing on every planned
-  one, so the check would only report, and a report nobody must act on is
-  the discipline this replaces.
-- **A separate generated traceability file.** Rejected: two generated
-  tables keyed by the same identifiers drift in review; one index with a
-  status column is the one place.
-- **Only `pending`, no `untested`.** Rejected: eight requirements are
-  built but named by no test today. Marking them `pending` would say
-  something false; leaving them unmarked would keep CI red. `untested`
-  states the debt and fails the moment a test names the requirement, so it
-  cannot outlive its fix.
+- **`cargo xtask check`** — a crate that only runs commands, mostly Python ones, and must compile first.
+- **A POSIX shell script** — timing, filtering, and tails are more code and harder to change in shell.
+- **Status from tests only, no marker** — CI could not fail on an unbuilt requirement without failing on every planned one.
+- **A separate traceability file** — two generated tables keyed by the same identifiers drift.
+- **Only `pending`** — eight built but untested requirements would be marked falsely or keep CI red.
 
 ## Trade-offs
 
-- Test names carry identifiers by convention, and the parser accepts only
-  the convention: a test that proves a requirement under another name does
-  not count until it is renamed.
-- A reading test's name carries every requirement its vector file proves,
-  so a runner over a wide file gets a long name
-  (`req_alm_004_drv_014_028_…_validate_vectors`); the name is the price of
-  the proof being visible. A reader that skips cases would still hide
-  that; the vector runners today assert every case.
-- A `ci` requirement's script test reads workflow files as text, not as
-  a GitHub Actions model: it proves the step and its command are there,
-  not that GitHub runs them as written.
-- The scanners are regular expressions over source with comments and
-  strings removed, not compilers; an unusual test macro or a test title
-  built from a variable is not seen, and must be written plainly.
-- The index changes whenever a test naming a requirement is added or
-  renamed, so parallel pull requests regenerate it on rebase.
-- Marking today's tree was a judgment per requirement; the markers are
-  reviewed like any spec edit.
+- Only the naming convention counts: a test proving a requirement under
+  another name does not count until renamed.
+- A vector runner's name carries every requirement its file proves, so it
+  can be long; a runner that skipped cases would still hide that, and
+  today's runners assert every case.
+- A `ci` script test reads workflows as text: it proves the step is there,
+  not that GitHub runs it as written.
+- The scanners are regular expressions, not compilers: an unusual test
+  macro or a computed title is not seen.
+- The index changes with every renamed test, so parallel PRs regenerate it
+  on rebase; the initial markers were a reviewed judgment per requirement.
 
 ## Revisit when
 
-- The baseline of `untested` requirements does not shrink over several
-  releases: then the debt is a parking lot, and the check should fail on
+- The `untested` baseline does not shrink over several releases: fail on
   every `untested` marker instead.
-- A second test language appears (UI unit tests, a plugin SDK): its naming
-  form is added to the scanner and to this record.
-- `scripts/check` grows steps that need a build matrix or caching it
-  cannot express; then the CI split is reconsidered, not the local entry
-  point.
+- A second test language appears: add its naming form to the scanner and
+  this record.
+- `scripts/check` needs a build matrix or caching: reconsider the CI split,
+  not the local entry point.

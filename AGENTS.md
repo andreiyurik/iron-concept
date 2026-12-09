@@ -124,6 +124,11 @@ these are the rules everything else follows.
   routing and escalation, the persistent outbound queue, the Telegram
   channel, and the liveness signal; it is a READ-path crate and holds no
   handle that writes.
+  `crates/iron-testkit` is test-only: the conformance vectors and repo
+  paths, temporary directories, a JSON subset matcher, store schema
+  checks, a Modbus device, and a fake Telegram. A helper two test files
+  need lives there (or in the crate's `tests/common`), never copied —
+  `scripts/duplicates.py` fails on a new repeated 8-line window (`REQ-OPS-019`).
 - Diagnostic codes live in `crates/iron-config/src/diag.rs`. A code is
   assigned once and never reused or renumbered. Crates are added when a
   feature needs them, not ahead of it.
