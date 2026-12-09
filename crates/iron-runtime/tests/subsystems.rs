@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use common::{plant, start, Captured};
 use iron_runtime::subsystem::{Failure, Outcome, Stop, Subsystem, Subsystems, ENDED_UNASKED};
+use tokio::sync::oneshot::error::TryRecvError;
 use tokio::sync::{oneshot, watch};
 
 const BOUND: Duration = Duration::from_secs(1);
@@ -111,7 +112,7 @@ async fn req_dep_018_subsystems_stop_one_at_a_time_in_the_reverse_of_their_start
 #[tokio::test]
 async fn req_dep_018_a_subsystem_still_running_after_its_bound_is_cut_off_with_a_warning() {
     log();
-    let (held, released) = oneshot::channel::<()>();
+    let (held, mut released) = oneshot::channel::<()>();
     let mut subsystems = Subsystems::default();
     subsystems.start(Subsystem::spawn("stubborn", Duration::from_millis(100), move |_: Stop| async move {
         let _held = held;
@@ -119,7 +120,7 @@ async fn req_dep_018_a_subsystem_still_running_after_its_bound_is_cut_off_with_a
     }));
     let stopped = tokio::time::timeout(NEVER_ENDS, subsystems.run_until(ready(()))).await.expect("the bound ends the stop");
     assert_eq!(stopped, Ok(()));
-    assert!(tokio::time::timeout(BOUND, released).await.expect("the cut-off task is dropped").is_err());
+    assert_eq!(released.try_recv(), Err(TryRecvError::Closed), "the cut-off task released what it held before the stop returned");
     logged("warn runtime: subsystem did not stop within its grace and was cut off subsystem=stubborn grace_ms=100");
 }
 

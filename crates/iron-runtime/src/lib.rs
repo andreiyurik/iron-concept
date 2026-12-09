@@ -558,17 +558,23 @@ fn intake(server: Arc<Server>, mut data: DataReceiver) -> Subsystem {
     Subsystem::spawn("intake", DRAIN_GRACE, move |stop| async move {
         iron_server::run_until(&mut data, server, MAX_BATCH, stop.asked()).await.map_err(|e| e.to_string())
     })
+    .returning_unasked_means("the transport closed")
 }
 
 fn edge(mut running: iron_edge::Running) -> Subsystem {
-    Subsystem::spawn("edge", DRAIN_GRACE, move |stop| async move {
-        tokio::select! {
-            () = stop.asked() => {
-                running.shutdown().await;
-                Ok(())
-            }
-            reason = running.ended() => Err(reason),
+    Subsystem::spawn("edge", DRAIN_GRACE + CLOSE_GRACE, move |stop| async move {
+        let unasked = tokio::select! {
+            () = stop.asked() => None,
+            reason = running.ended() => Some(reason),
+        };
+        if let Some(reason) = unasked {
+            running.kill().await;
+            return Err(reason);
         }
+        if !running.shutdown_within(DRAIN_GRACE).await {
+            subsystem::cut_off("edge", DRAIN_GRACE);
+        }
+        Ok(())
     })
 }
 
@@ -581,23 +587,18 @@ struct Http {
 }
 
 fn http(http: Http) -> Subsystem {
-    Subsystem::spawn("http", CLOSE_GRACE + CLOSE_GRACE, move |stop| async move {
+    Subsystem::spawn("http", CLOSE_GRACE * 3, move |stop| async move {
         let Http { listener, api, beside, closer, stopping } = http;
         let (quit, quitting) = watch::channel(false);
         let serving = api::serve_with(listener, api, beside, raised(quitting));
         tokio::pin!(serving);
-        let ended_unasked = tokio::select! {
-            () = stop.asked() => None,
-            served = &mut serving => Some(served),
-        };
-        let served = match ended_unasked {
-            Some(served) => served,
-            None => {
-                closer.close_with(stopping.borrow().unwrap_or(api::GOING_AWAY));
-                quit.send_replace(true);
-                serving.await
-            }
-        };
+        tokio::select! {
+            () = stop.asked() => {}
+            served = &mut serving => return served.map_err(|e| e.to_string()),
+        }
+        closer.close_with(stopping.borrow().unwrap_or(api::GOING_AWAY));
+        quit.send_replace(true);
+        let served = serving.await;
         let _ = tokio::time::timeout(CLOSE_GRACE, closer.closed()).await;
         served.map_err(|e| e.to_string())
     })
@@ -674,4 +675,25 @@ pub fn run(options: Options, ready: impl FnOnce(&Site)) -> Result<(), Error> {
         ready(&site);
         site.until(stop).await
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::future::pending;
+
+    use super::*;
+    use crate::subsystem::Failure;
+
+    #[tokio::test]
+    async fn req_dep_019_the_intake_wiring_fails_the_site_by_name_when_the_transport_closes() {
+        let project = Project::default();
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let Bus { data, .. } = in_process(Config::new("site", "h", Vec::new()), clock.clone()).unwrap();
+        let journal = AlarmJournal::open_in_memory(&project).unwrap();
+        let server = Arc::new(Server::new(&project, &[], DEFAULT_PUBLISH_HEARTBEAT, journal, clock));
+        let mut subsystems = Subsystems::default();
+        subsystems.start(intake(server, data));
+        let stopped = tokio::time::timeout(CLOSE_GRACE, subsystems.run_until(pending())).await.expect("a closed transport stops the site");
+        assert_eq!(stopped, Err(Failure { subsystem: "intake", reason: "the transport closed".to_string() }));
+    }
 }

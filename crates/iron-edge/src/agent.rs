@@ -85,11 +85,35 @@ pub enum BufferStore {
     Unavailable(String),
 }
 
+struct Task(Option<JoinHandle<()>>);
+
+impl Task {
+    async fn ended(&mut self) -> Result<(), tokio::task::JoinError> {
+        let Some(handle) = &mut self.0 else { return std::future::pending().await };
+        let ended = handle.await;
+        self.0 = None;
+        ended
+    }
+
+    fn abort(&self) {
+        if let Some(handle) = &self.0 {
+            handle.abort();
+        }
+    }
+
+    async fn cancel(&mut self) {
+        if let Some(handle) = self.0.take() {
+            handle.abort();
+            let _ = handle.await;
+        }
+    }
+}
+
 pub struct Running {
-    task: JoinHandle<()>,
+    task: Task,
     shutdown: mpsc::Sender<()>,
     buffer_store: BufferStore,
-    executor: Option<JoinHandle<()>>,
+    executor: Task,
     _actuations: Option<Actuations>,
 }
 
@@ -100,35 +124,33 @@ impl Running {
     }
 
     pub async fn ended(&mut self) -> String {
-        let (task, executor) = (&mut self.task, &mut self.executor);
-        let executor = async move {
-            match executor {
-                Some(executor) => executor.await,
-                None => std::future::pending().await,
-            }
-        };
         tokio::select! {
-            ended = task => ending("the edge agent", ended),
-            ended = executor => ending("the command executor", ended),
+            ended = self.task.ended() => ending("the edge agent", ended),
+            ended = self.executor.ended() => ending("the command executor", ended),
         }
     }
 
-    fn stop_executor(&self) {
-        if let Some(executor) = &self.executor {
-            executor.abort();
+    async fn drain(&mut self) {
+        if self.shutdown.send(()).await.is_ok() {
+            let _ = self.task.ended().await;
         }
     }
 
     pub async fn shutdown(mut self) {
-        self.stop_executor();
-        if self.shutdown.send(()).await.is_ok() {
-            let _ = (&mut self.task).await;
-        }
+        self.executor.cancel().await;
+        self.drain().await;
+    }
+
+    pub async fn shutdown_within(mut self, bound: Duration) -> bool {
+        self.executor.cancel().await;
+        let drained = tokio::time::timeout(bound, self.drain()).await.is_ok();
+        self.task.cancel().await;
+        drained
     }
 
     pub async fn kill(mut self) {
-        self.task.abort();
-        let _ = (&mut self.task).await;
+        self.executor.cancel().await;
+        self.task.cancel().await;
     }
 }
 
@@ -141,7 +163,7 @@ fn ending(what: &str, ended: Result<(), tokio::task::JoinError>) -> String {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        self.stop_executor();
+        self.executor.abort();
         self.task.abort();
     }
 }
@@ -218,7 +240,7 @@ where
     let (sink, sessions) = mpsc::unbounded_channel();
     let hooks = Hooks { writes, actuations: actuations.clone(), feedback: Some(Watched { tags, sender }) };
     let mut running = launch(plan, config, clock, dial, uplink, Some(sink), hooks)?;
-    running.executor = Some(tokio::spawn(executor.run(sessions)));
+    running.executor = Task(Some(tokio::spawn(executor.run(sessions))));
     running._actuations = actuations;
     Ok(running)
 }
@@ -290,7 +312,13 @@ where
         stepped_back: false,
         report,
     };
-    Ok(Running { task: tokio::spawn(agent.run(events, shutdown_rx)), shutdown, buffer_store, executor: None, _actuations: None })
+    Ok(Running {
+        task: Task(Some(tokio::spawn(agent.run(events, shutdown_rx)))),
+        shutdown,
+        buffer_store,
+        executor: Task(None),
+        _actuations: None,
+    })
 }
 
 fn downtime(config: &EdgeConfig, recovered: &Recovered, now: Timestamp) -> Option<GapMarker> {

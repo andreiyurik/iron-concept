@@ -26,7 +26,7 @@ pub struct Failure {
 
 impl fmt::Display for Failure {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} {}", self.subsystem, self.reason)
+        write!(f, "{}: {}", self.subsystem, self.reason)
     }
 }
 
@@ -35,6 +35,7 @@ pub const ENDED_UNASKED: &str = "ended without being asked to stop";
 pub struct Subsystem {
     name: &'static str,
     grace: Duration,
+    returned_unasked: &'static str,
     stop: watch::Sender<bool>,
     task: JoinHandle<Outcome>,
 }
@@ -46,7 +47,13 @@ impl Subsystem {
         F: Future<Output = Outcome> + Send + 'static,
     {
         let (stop, asked) = watch::channel(false);
-        Subsystem { name, grace, stop, task: tokio::spawn(run(Stop(asked))) }
+        Subsystem { name, grace, returned_unasked: ENDED_UNASKED, stop, task: tokio::spawn(run(Stop(asked))) }
+    }
+
+    #[must_use]
+    pub fn returning_unasked_means(mut self, reason: &'static str) -> Subsystem {
+        self.returned_unasked = reason;
+        self
     }
 
     async fn stop(mut self) -> Option<Failure> {
@@ -55,15 +62,16 @@ impl Subsystem {
             Ok(ended) => failed_reason(ended).map(|reason| Failure { subsystem: self.name, reason }),
             Err(_) => {
                 self.task.abort();
-                log::warn!(
-                    "subsystem did not stop within its grace and was cut off subsystem={} grace_ms={}",
-                    self.name,
-                    self.grace.as_millis()
-                );
+                let _ = self.task.await;
+                cut_off(self.name, self.grace);
                 None
             }
         }
     }
+}
+
+pub fn cut_off(subsystem: &str, grace: Duration) {
+    log::warn!("subsystem did not stop within its grace and was cut off subsystem={subsystem} grace_ms={}", grace.as_millis());
 }
 
 fn failed_reason(ended: Result<Outcome, JoinError>) -> Option<String> {
@@ -74,8 +82,8 @@ fn failed_reason(ended: Result<Outcome, JoinError>) -> Option<String> {
     }
 }
 
-fn unasked_reason(ended: Result<Outcome, JoinError>) -> String {
-    failed_reason(ended).unwrap_or_else(|| ENDED_UNASKED.to_string())
+fn unasked_reason(ended: Result<Outcome, JoinError>, returned: &str) -> String {
+    failed_reason(ended).unwrap_or_else(|| returned.to_string())
 }
 
 pub struct Subsystems {
@@ -118,7 +126,7 @@ impl Subsystems {
         })
         .await;
         let ended_one = self.started.remove(index);
-        let failure = Failure { subsystem: ended_one.name, reason: unasked_reason(ended) };
+        let failure = Failure { subsystem: ended_one.name, reason: unasked_reason(ended, ended_one.returned_unasked) };
         log::error!("subsystem stopped unasked; stopping the site subsystem={} reason={}", failure.subsystem, quoted(&failure.reason));
         failure
     }

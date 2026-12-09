@@ -29,12 +29,13 @@ pub const CORRECTION_TAG_PREFIX: &str = "_iron.server.commands";
 
 fn command_service(mut task: JoinHandle<()>) -> Subsystem {
     Subsystem::spawn("commands", CLOSE_GRACE, move |stop| async move {
-        let ended = tokio::select! {
-            () = stop.asked() => Ok(()),
-            ended = &mut task => ended,
-        };
+        tokio::select! {
+            () = stop.asked() => {}
+            ended = &mut task => return ended.map_err(|e| e.to_string()),
+        }
         task.abort();
-        ended.map_err(|e| e.to_string())
+        let _ = task.await;
+        Ok(())
     })
 }
 
