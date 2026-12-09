@@ -4,10 +4,14 @@ set -eu
 case "$1" in
     configure|abort-upgrade|abort-remove|abort-deconfigure)
         systemd-sysusers iron.conf
-        systemctl enable iron.service
+        if deb-systemd-helper --quiet was-enabled iron.service; then
+            deb-systemd-helper enable iron.service
+        else
+            deb-systemd-helper update-state iron.service
+        fi
         if [ -d /run/systemd/system ]; then
             systemctl daemon-reload
-            systemctl restart iron.service
+            deb-systemd-invoke restart iron.service
         fi
         ;;
 esac

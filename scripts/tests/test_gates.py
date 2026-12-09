@@ -289,6 +289,7 @@ class TestDebPackage(unittest.TestCase):
                 "StateDirectoryMode=0700",
                 "ExecStart=/usr/bin/iron server --project /etc/iron/project",
                 "ConditionPathIsDirectory=/etc/iron/project/config",
+                "StartLimitIntervalSec=0",
                 "WatchdogSec=30s",
                 "Restart=on-failure",
                 "RestartSec=5s",
@@ -298,7 +299,119 @@ class TestDebPackage(unittest.TestCase):
         )
 
 
+DPKG_COMPARE_VERSIONS = """[ "$2" = "$4" ] && exit 1
+low=$(printf '%s\\n%s\\n' "$2" "$4" | sort -V | head -n 1)
+case "$3" in lt) [ "$low" = "$2" ] ;; gt) [ "$low" = "$4" ] ;; *) exit 2 ;; esac"""
+NO_FREE_SPACE = "printf 'Filesystem 1024-blocks Used Available Capacity Mounted on\\nfull 100 100 0 100%% /\\n'"
+OPERATOR_DISABLED = '[ "$2" = was-enabled ] && exit 1; exit 0'
+
+
+class TestMaintainerScripts(unittest.TestCase):
+    def setUp(self):
+        self.scratch = tempfile.TemporaryDirectory(prefix="iron-maintainer-test-")
+        self.root = self.scratch.name
+        self.data = os.path.join(self.root, "data")
+        self.backups = os.path.join(self.root, "backups")
+        self.systemd = os.path.join(self.root, "run-systemd")
+        self.stubs = os.path.join(self.root, "bin")
+        self.calls = os.path.join(self.root, "calls")
+        os.makedirs(self.stubs)
+        for name in ("systemctl", "deb-systemd-helper", "deb-systemd-invoke", "systemd-sysusers"):
+            self.stub(name)
+        self.stub("dpkg", DPKG_COMPARE_VERSIONS)
+        self.write(os.path.join(self.data, "historian.db"))
+        self.write(os.path.join(self.backups, "0.9", "copied-at"))
+        os.makedirs(os.path.join(self.backups, "discarded-1.5-20260101T000000Z"))
+
+    def tearDown(self):
+        self.scratch.cleanup()
+
+    def write(self, path, content=""):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as target:
+            target.write(content)
+
+    def stub(self, name, body="exit 0"):
+        path = os.path.join(self.stubs, name)
+        self.write(path, f'#!/bin/sh\necho "{name} $*" >> "$CALLS"\n{body}\n')
+        os.chmod(path, 0o755)
+
+    def under_systemd(self):
+        os.makedirs(self.systemd, exist_ok=True)
+
+    def run_script(self, name, *args):
+        source = text(f"packaging/deb/{name}").replace(package_deb.VERSION_PLACEHOLDER, "2.0")
+        for real, scratch in (("/var/lib/iron", self.data), ("/var/backups/iron", self.backups), ("/run/systemd/system", self.systemd)):
+            source = source.replace(real, scratch)
+        script = os.path.join(self.root, name)
+        self.write(script, source)
+        environment = {"PATH": f"{self.stubs}:/usr/bin:/bin", "CALLS": self.calls}
+        return subprocess.run(["sh", script, *args], env=environment, capture_output=True, text=True)
+
+    def called(self):
+        if not os.path.exists(self.calls):
+            return []
+        with open(self.calls, encoding="utf-8") as calls:
+            return calls.read().splitlines()
+
+    def test_req_dep_010_the_new_copy_replaces_older_ones_only_once_it_is_in_place(self):
+        done = self.run_script("preinst", "upgrade", "1.0")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(sorted(os.listdir(self.backups)), ["1.0", "discarded-1.5-20260101T000000Z"])
+        self.assertTrue(os.path.exists(os.path.join(self.backups, "1.0", "iron", "historian.db")))
+        self.assertTrue(os.path.exists(os.path.join(self.backups, "1.0", "copied-at")))
+
+    def test_req_dep_010_when_the_copy_cannot_be_put_in_place_the_older_copy_stays(self):
+        self.stub("mv", "exit 1")
+        done = self.run_script("preinst", "upgrade", "1.0")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertTrue(os.path.exists(os.path.join(self.backups, "0.9", "copied-at")))
+
+    def test_req_dep_010_without_room_for_the_copy_the_upgrade_is_refused_before_the_service_stops(self):
+        self.under_systemd()
+        self.stub("df", NO_FREE_SPACE)
+        done = self.run_script("preinst", "upgrade", "1.0")
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("the upgrade to 2.0 is refused and 1.0 stays installed", done.stderr)
+        self.assertNotIn("systemctl stop iron.service", self.called())
+        self.assertEqual(sorted(os.listdir(self.backups)), ["0.9", "discarded-1.5-20260101T000000Z"])
+
+    def test_req_dep_023_install_enables_the_unit_without_a_running_systemd(self):
+        done = self.run_script("postinst", "configure", "")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("deb-systemd-helper enable iron.service", self.called())
+        self.assertEqual([c for c in self.called() if c.startswith("systemctl")], [])
+
+    def test_req_dep_023_an_upgrade_keeps_a_unit_the_operator_disabled(self):
+        self.stub("deb-systemd-helper", OPERATOR_DISABLED)
+        self.under_systemd()
+        done = self.run_script("postinst", "configure", "1.0")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertNotIn("deb-systemd-helper enable iron.service", self.called())
+        self.assertNotIn("systemctl enable iron.service", self.called())
+        self.assertIn("deb-systemd-invoke restart iron.service", self.called())
+
+    def test_req_dep_023_removal_goes_on_without_systemd_or_when_the_stop_fails(self):
+        self.assertEqual(self.run_script("prerm", "remove").returncode, 0)
+        self.assertEqual(self.called(), [])
+        self.under_systemd()
+        self.stub("systemctl", "exit 1")
+        done = self.run_script("prerm", "remove")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("systemctl stop iron.service", self.called())
+
+    def test_req_dep_023_purge_forgets_the_enablement_and_keeps_the_data(self):
+        done = self.run_script("postrm", "purge")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.called(), ["deb-systemd-helper purge iron.service"])
+        self.assertTrue(os.path.exists(os.path.join(self.data, "historian.db")))
+
+
 class TestPackageDeb(unittest.TestCase):
+    def test_a_cargo_pre_release_sorts_before_its_release(self):
+        self.assertEqual(package_deb.debian_upstream_version("0.2.0-rc.1"), "0.2.0~rc.1")
+        self.assertEqual(package_deb.debian_upstream_version("0.2.0"), "0.2.0")
+
     def test_the_glibc_floor_is_the_newest_symbol_version_the_binary_needs(self):
         objdump = "0 DF *UND* 0 (GLIBC_2.2.5) memcpy\n0 DF *UND* 0 (GLIBC_2.34) pthread_create\n0 DF *UND* 0 GLIBC_2.17 x\n"
         self.assertEqual(package_deb.glibc_floor(objdump), "2.34")
