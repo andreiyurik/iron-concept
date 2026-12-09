@@ -131,3 +131,55 @@ async fn req_cli_006_set_replaces_a_source_and_refuses_what_validate_would() {
         assert!(!f.data.exists(), "{set}: nothing started");
     }
 }
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn req_dep_004_an_existing_data_directory_is_checked_never_changed() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let set = |p: &std::path::Path, m: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(m)).unwrap();
+    for (existing, starts, warns) in
+        [(0o700, true, false), (0o755, true, true), (0o750, true, true), (0o775, false, false), (0o757, false, false)]
+    {
+        let f = plant("existing");
+        std::fs::create_dir_all(&f.data).unwrap();
+        std::fs::write(f.data.join("notes.txt"), "kept").unwrap();
+        set(&f.data, existing);
+        let started = iron_runtime::start(options(&f)).await;
+        assert_eq!(mode(&f.data), existing, "{existing:o}: an existing directory's mode is never changed");
+        match started {
+            Ok(site) => {
+                assert!(starts, "{existing:o} should have been refused");
+                assert_eq!(!site.warnings.is_empty(), warns, "{existing:o}: {:?}", site.warnings);
+                if warns {
+                    assert!(site.warnings[0].contains("readable by group or others"), "{:?}", site.warnings);
+                }
+                site.shutdown().await.unwrap();
+                assert_eq!(mode(&f.data.join("historian.db")), 0o600, "a database file the server creates is its owner's only");
+            }
+            Err(Error::Refused(message)) => {
+                assert!(!starts, "{existing:o} should have started: {message}");
+                assert!(message.contains("writable by group or others"), "{message}");
+                assert!(!f.data.join("historian.db").exists(), "nothing was created in a refused directory");
+            }
+            Err(other) => panic!("{other:?}"),
+        }
+        assert_eq!(std::fs::read_to_string(f.data.join("notes.txt")).unwrap(), "kept");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn req_dep_004_a_data_directory_owned_by_another_user_is_refused() {
+    use std::os::unix::fs::MetadataExt;
+    let f = plant("foreign");
+    let mine = std::fs::metadata(&f.root).unwrap().uid();
+    let foreign = std::path::Path::new("/");
+    if std::fs::metadata(foreign).unwrap().uid() == mine {
+        return;
+    }
+    let mut o = options(&f);
+    o.data_dir = Some(foreign.to_path_buf());
+    let message = refused(iron_runtime::start(o).await);
+    assert!(message.contains("not owned by the user running iron"), "{message}");
+}

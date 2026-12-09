@@ -159,3 +159,23 @@ async fn req_api_014_every_error_carries_the_json_envelope() {
     assert_eq!((large.status, large.json()["error"]["code"].clone()), (413, json!("too_large")), "{}", large.body);
     site.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_api_013_a_body_that_does_not_arrive_is_answered_408_and_the_connection_freed() {
+    let f = plant("slowbody");
+    let site = start(&f).await;
+    let mut stream = TcpStream::connect(site.address).await.unwrap();
+    let head = format!(
+        "POST /api/v1/alarms/plant.level/high/acknowledge HTTP/1.1\r\nHost: {}\r\nContent-Type: application/json\r\nContent-Length: 100\r\n\r\n{{",
+        site.address
+    );
+    stream.write_all(head.as_bytes()).await.unwrap();
+    let began = Instant::now();
+    let mut answer = Vec::new();
+    tokio::time::timeout(Duration::from_secs(20), stream.read_to_end(&mut answer)).await.expect("the server answers and closes").unwrap();
+    let answer = String::from_utf8_lossy(&answer);
+    assert!(answer.starts_with("HTTP/1.1 408"), "{answer}");
+    assert!(answer.contains(r#""code":"timeout""#), "{answer}");
+    assert!(began.elapsed() >= iron_server::api::BODY_READ_TIMEOUT - Duration::from_millis(500));
+    site.shutdown().await.unwrap();
+}

@@ -82,10 +82,13 @@ defaults that let it run with no configuration beyond `config/tags/`:
   and the edge buffer in `buffer.db` unless `IRON_BUFFER_PATH` names
   another file ([edge-agent.md](edge-agent.md#persistence)) —
   creating the directory when it is missing, and MUST refuse to start,
-  with a message naming the directory, when it cannot. On Unix the
-  directory is made accessible to its owner only (`0700`) and every
-  database file readable and writable by its owner only (`0600`),
-  whatever the umask: history and alarm state are plant data. `REQ-DEP-004 integration`
+  with a message naming the directory, when it cannot. On Unix a
+  directory the process creates is made accessible to its owner only
+  (`0700`), and every database file it creates readable and writable by
+  its owner only (`0600`), whatever the umask: history and alarm state
+  are plant data. An existing directory's permissions are never changed:
+  the process refuses to start when group or others can write to it or
+  when another user owns it, and warns when group or others can read it. `REQ-DEP-004 integration`
 - The site id is the name of the project directory.
 - The server's clock work runs on a schedule: the alarm journal and the
   lapse of current values (`REQ-ALM-017`, `REQ-ENG-013`) are brought up to

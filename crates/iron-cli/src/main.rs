@@ -260,6 +260,9 @@ fn server(args: &Args) -> ExitCode {
         if !iron_runtime::has_ui() {
             println!("⚠️  built without the dashboard (ui/dist was missing at compile time); the API is served");
         }
+        for warning in &site.warnings {
+            println!("⚠️  {warning}");
+        }
         match &site.buffer {
             iron_runtime::BufferStore::Opened => {}
             iron_runtime::BufferStore::Memory => println!("⚠️  the edge buffer is in memory only"),

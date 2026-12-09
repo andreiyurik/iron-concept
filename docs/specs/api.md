@@ -180,7 +180,9 @@ server → client   {"type": "error", "code": "unknown_tag", "message": "…", "
   connection, so a stalled client's backlog is the coalesced pending set,
   not seconds of stale frames held in the kernel. `REQ-API-012 integration`
 - The server MUST bound what clients can make it hold: a client that has
-  not sent a complete request header within 5 s is disconnected; at most
+  not sent a complete request header within 5 s is disconnected; a
+  request body that has not fully arrived within 10 s is answered with 408
+  and code `timeout`, and one over 64 KiB with 413; at most
   128 HTTP connections and 32 WebSockets are open at once, and one more is
   answered with 503 and code `busy`; a WebSocket message or frame larger
   than 1 MiB closes the connection with code 1009. These are fixed
