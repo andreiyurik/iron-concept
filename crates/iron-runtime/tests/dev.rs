@@ -3,7 +3,7 @@ mod common;
 use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{connections, eventually, fixture, get, known, now_ms, post, Fixture, TAGS};
 use futures_util::{SinkExt, StreamExt};
@@ -16,7 +16,7 @@ use iron_domain::{Quality, Value as DomainValue};
 use iron_edge::buffer::Changes;
 use iron_edge::store::{Batch, Store};
 use iron_historian::{SqliteHistorian, Storage};
-use iron_runtime::dev::{self, Dev, Event, Events, Launch};
+use iron_runtime::dev::{self, Debounce, Dev, Event, Events, Launch};
 use iron_runtime::Options;
 use iron_server::{Actor, AlarmJournal, Entry, Record};
 use serde_json::{json, Value};
@@ -168,7 +168,6 @@ async fn req_cli_008_req_cfg_001_a_valid_save_is_applied_in_process_once_per_bur
 
     for step in ["Draft one", "Draft two", "Edited live"] {
         write(&f, &described(TAGS, step));
-        tokio::time::sleep(Duration::from_millis(200)).await;
     }
     assert_eq!(close_code(&mut ws).await, 1012, "a reload closes the live feed with 1012");
     let now = status_until(a, "generation 2", |s| s["generation"] == 2).await;
@@ -187,6 +186,25 @@ async fn req_cli_008_req_cfg_001_a_valid_save_is_applied_in_process_once_per_bur
     assert_eq!(message(&mut ws).await["type"], "hello");
     assert_eq!(message(&mut ws).await["generation"], 2, "a new client sees the running generation");
     dev.shutdown().await.unwrap();
+}
+
+#[test]
+fn req_cli_008_a_snapshot_is_acted_on_only_when_a_full_poll_interval_separates_two_reads_that_agree() {
+    let origin = Instant::now();
+    let at = |ms: u64| origin + Duration::from_millis(ms);
+    let mut debounce = Debounce::settled_on("generation 1");
+    assert!(!debounce.settles("draft one".to_string(), at(0), at(5)), "a changed fingerprint is a change, not a settled one");
+    assert!(
+        !debounce.settles("draft one".to_string(), at(60), at(65)),
+        "a late tick that reads again 55 ms after the last read has not seen the files quiet for a poll interval"
+    );
+    assert!(!debounce.settles("draft two".to_string(), at(200), at(205)), "the editor was still writing");
+    assert!(!debounce.settles("draft two".to_string(), at(450), at(455)), "245 ms of quiet is less than a poll interval");
+    assert!(debounce.settles("draft two".to_string(), at(460), at(470)), "the snapshot read after 255 ms of quiet is acted on");
+    assert_eq!(debounce.seen(), "draft two");
+    assert!(!debounce.settles("draft two".to_string(), at(720), at(725)), "a settled snapshot is acted on once");
+    assert!(!debounce.settles("draft three".to_string(), at(980), at(985)));
+    assert!(debounce.settles("draft three".to_string(), at(1_240), at(1_245)));
 }
 
 #[tokio::test(flavor = "multi_thread")]

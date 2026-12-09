@@ -2,14 +2,16 @@ mod common;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
-use common::{project, run_for, site, start_edge, Options, Server, Site, TempDir, EDGE, T0};
+use common::{project, run_for, site, start_edge, InMemory, Options, PausedClock, Server, Site, TempDir, EDGE, T0};
 use iron_domain::transport::{DataMessage, GapMarker, SampleMessage};
 use iron_domain::Value;
 use iron_edge::store::Store;
-use iron_edge::{BufferStore, EdgeConfig};
-use iron_transport::Lane;
+use iron_edge::{BufferStore, EdgeConfig, ModbusPlan, Plan};
+use iron_transport::{Clock, Lane};
 
 const ZONE: &str = r#"
 zone:
@@ -221,4 +223,40 @@ async fn req_edg_022_029_the_store_holds_no_more_than_the_capacity_and_keeps_the
     let gap = recovered.image.pending_gap.expect("the overflow's gap marker is stored");
     assert_eq!(gap.areas, ["zone"]);
     assert!(gap.from >= T0 + 500 && gap.to <= T0 + 6_500, "{gap:?}");
+}
+
+struct SlowFirstReading {
+    clock: Arc<PausedClock>,
+    read: AtomicBool,
+}
+
+impl Clock for SlowFirstReading {
+    fn now_ms(&self) -> i64 {
+        if !self.read.swap(true, Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        self.clock.now_ms()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn req_edg_031_032_nothing_is_acquired_before_the_store_is_open_so_no_fresh_sample_falls_inside_the_downtime_gap() {
+    let dir = TempDir::new("acquired-after-open");
+    let path = dir.join("buffer.db");
+    let project = project(&[("config/tags/zone.yaml", ZONE)]);
+    let Site { server, switch, edge, clock, .. } = persistent_site(&path, 1_000);
+    run_for(1_500).await;
+    edge.shutdown().await;
+    run_for(300).await;
+    let slow_open = Arc::new(SlowFirstReading { clock, read: AtomicBool::new(false) });
+    let config = config(&path, 1_000);
+    let plan = Plan::new(&project, &config).unwrap();
+    let dial = |m: &ModbusPlan| -> InMemory { panic!("no device for {}", m.config.alias) };
+    let edge = iron_edge::start(plan, config, slow_open, dial, switch.clone(), None).unwrap();
+    run_for(1_500).await;
+    let (_, gap) = the_gap(&server);
+    let fresh: Vec<i64> = samples_of(&server, "zone.fast", None).into_iter().map(|(_, _, s)| s.ts).filter(|ts| *ts >= gap.from).collect();
+    assert!(!fresh.is_empty(), "the restarted edge acquires");
+    assert!(fresh.iter().all(|ts| *ts >= gap.to), "a sample acquired by the new run lies inside its downtime gap {gap:?}: {fresh:?}");
+    edge.kill().await;
 }
