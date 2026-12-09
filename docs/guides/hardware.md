@@ -80,8 +80,8 @@ relay ~$80, RS-485 ~$60.
 2× RS-485 in one DIN-rail box; exposes I/O via Modbus TCP, so iron-edge needs
 no custom driver. The Patron line (eMMC, no SD card) is the production pick.
 
-**Deployment packaging:** Docker + Kamal is the default
-([deployment](../specs/deployment.md)); an immutable firmware image (A/B
+**Deployment packaging:** a Debian package with a systemd unit is the default
+([deployment](../specs/deployment.md#the-package)); an immutable firmware image (A/B
 rollback, Yocto/Buildroot + RAUC/Mender-style OTA) is the advanced option for
 harsh environments.
 

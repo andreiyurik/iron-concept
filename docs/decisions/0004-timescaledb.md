@@ -5,6 +5,10 @@ type: decision
 
 # ADR 0004 — TimescaleDB as the Single Database
 
+> **Not built.** This is the plant tier's decision; a farm site runs the
+> in-process transport and SQLite. It returns with the plant tier's trigger
+> in [deferred.md](../business/deferred.md).
+
 ## Context
 
 A SCADA platform needs configuration storage, a time-series historian, alarm

@@ -54,11 +54,11 @@ binary do with a store it did not write".
    `REQ-DEP-009`): `iron-sqlite` reports the case (`Error::unreadable`);
    the owning crate refuses (a store of record) or quarantines (the edge
    buffer, `REQ-EDG-033`).
-6. **Rollback restores the copy** (`REQ-DEP-010` to `REQ-DEP-012`, pending
-   `iron deploy`): a migrated store is refused by the previous binary on
-   purpose, so `iron deploy` copies each store the new binary will migrate
-   and a rollback restores binary and copies together, saying what it
-   discards. A binary reports the schema version it knows per store.
+6. **Rollback restores the copy** (`REQ-DEP-010`, `REQ-DEP-011`): a
+   migrated store is refused by the previous binary on purpose, so an
+   upgrade copies the stores first and a rollback restores binary and
+   copy together, saying what it sets aside. The package does this
+   ([ADR 0038](0038-debian-package-and-systemd.md)).
 
 `iron-sqlite` depends on `rusqlite` only and is shared by both paths in
 `scripts/crate-graph.py`.
@@ -101,5 +101,5 @@ at `6902db1` and comparing tables, not bytes.
 - Measured start-up shows `quick_check` slow on another store: move it to
   `HeaderAndSchema`.
 - A migration needs code, not SQL: give `Migration` a function variant.
-- `iron deploy` is built: it implements `REQ-DEP-010` to `REQ-DEP-012`,
-  and this ADR is revisited against what it learned.
+- A copy of every store at every upgrade is too slow or too large
+  ([ADR 0038](0038-debian-package-and-systemd.md)).

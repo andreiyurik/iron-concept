@@ -1,0 +1,58 @@
+#!/bin/sh
+set -eu
+
+VERSION='@VERSION@'
+DATA=/var/lib/iron
+BACKUPS=/var/backups/iron
+
+stop_service() {
+    if [ -d /run/systemd/system ] && systemctl is-active --quiet iron.service; then
+        systemctl stop iron.service
+    fi
+}
+
+copy_before_upgrade() {
+    previous="$1"
+    partial="$BACKUPS/.partial"
+    stop_service
+    mkdir -p "$BACKUPS"
+    chmod 0700 "$BACKUPS"
+    rm -rf "$partial"
+    mkdir "$partial"
+    if [ -d "$DATA" ] && ! cp -a "$DATA" "$partial/iron"; then
+        rm -rf "$partial"
+        echo "iron: cannot copy $DATA into $BACKUPS; the upgrade to $VERSION is refused and $previous stays installed" >&2
+        exit 1
+    fi
+    date -u '+%Y-%m-%dT%H:%M:%SZ' > "$partial/copied-at"
+    find "$BACKUPS" -mindepth 1 -maxdepth 1 ! -name .partial ! -name 'discarded-*' -exec rm -rf {} +
+    mv "$partial" "$BACKUPS/$previous"
+    echo "iron: copied $DATA to $BACKUPS/$previous before the upgrade from $previous to $VERSION"
+}
+
+restore_before_downgrade() {
+    newer="$1"
+    copy="$BACKUPS/$VERSION"
+    if [ ! -f "$copy/copied-at" ]; then
+        echo "iron: no copy of $DATA was taken before the upgrade from $VERSION to $newer ($copy is missing); $newer may have migrated the stores, which $VERSION would refuse, so the rollback is refused and $newer stays installed" >&2
+        exit 1
+    fi
+    aside="$BACKUPS/discarded-$newer-$(date -u '+%Y%m%dT%H%M%SZ')"
+    echo "iron: rolling back to $VERSION restores $DATA as copied at $(cat "$copy/copied-at"); what $newer wrote since then is moved to $aside and not used"
+    stop_service
+    if [ -d "$DATA" ]; then
+        mv "$DATA" "$aside"
+    fi
+    if [ -d "$copy/iron" ]; then
+        mv "$copy/iron" "$DATA"
+    fi
+    rm -rf "$copy"
+}
+
+if [ "$1" = upgrade ] && [ -n "${2:-}" ]; then
+    if dpkg --compare-versions "$2" lt "$VERSION"; then
+        copy_before_upgrade "$2"
+    elif dpkg --compare-versions "$2" gt "$VERSION"; then
+        restore_before_downgrade "$2"
+    fi
+fi

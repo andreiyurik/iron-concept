@@ -1,9 +1,15 @@
 ---
-status: accepted
+status: superseded
 type: decision
+superseded-by: 0038
 ---
 
 # ADR 0006 — Kamal 2 for Deployment
+
+> **Superseded by [ADR 0038](0038-debian-package-and-systemd.md)** for the
+> farm tier: a Debian package and a systemd unit. Kamal 2 remains the
+> candidate for the plant tier, which is not built
+> ([deferred.md](../business/deferred.md)).
 
 ## Context
 

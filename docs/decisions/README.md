@@ -9,10 +9,10 @@ support are in [../specs/](../specs/).
 |---|---|---|
 | [0001](0001-rust-for-edge.md) | Rust for the edge agent | Accepted |
 | [0002](0002-elixir-phoenix-liveview.md) | Elixir / Phoenix LiveView for the server | Superseded by 0009 |
-| [0003](0003-nats-jetstream.md) | NATS JetStream as the message bus | Accepted |
-| [0004](0004-timescaledb.md) | TimescaleDB as the single database | Accepted |
+| [0003](0003-nats-jetstream.md) | NATS JetStream as the message bus | Accepted, not built (plant tier) |
+| [0004](0004-timescaledb.md) | TimescaleDB as the single database | Accepted, not built (plant tier) |
 | [0005](0005-apache-2-license.md) | Apache 2.0 license | Accepted |
-| [0006](0006-kamal-for-deployment.md) | Kamal 2 for deployment | Accepted |
+| [0006](0006-kamal-for-deployment.md) | Kamal 2 for deployment | Superseded by 0038 |
 | [0007](0007-codesys-today-iron-plc-later.md) | Integrate CODESYS today, explore own runtime later | Accepted |
 | [0008](0008-extensions-beyond-elixir.md) | Extensions don't require the core language (plugins + WASM modules) | Accepted |
 | [0009](0009-rust-for-the-server.md) | Rust for the server — one runtime language | Accepted |
@@ -44,6 +44,7 @@ support are in [../specs/](../specs/).
 | [0035](0035-authentication-for-a-farm-site.md) | Authentication for a farm site: local users on the host, cookie sessions, TLS off loopback | Proposed |
 | [0036](0036-one-schema-for-config-files.md) | One schema for the configuration files and their fields | Proposed |
 | [0037](0037-commissioning-probe.md) | A read-only probe beside the driver, reached by the registry through an injected function | Proposed |
+| [0038](0038-debian-package-and-systemd.md) | A Debian package and a systemd unit for a farm site | Proposed |
 
 ## Proposing a decision
 

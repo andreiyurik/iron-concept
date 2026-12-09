@@ -1,10 +1,12 @@
 import argparse
+import ast
 import glob
 import importlib.machinery
 import importlib.util
 import os
 import re
 import subprocess
+import tempfile
 import tomllib
 import unittest
 
@@ -27,6 +29,8 @@ def load(name, path):
 check = load("check_entry_point", "scripts/check")
 crate_graph = load("crate_graph", "scripts/crate-graph.py")
 duplicates = load("duplicates", "scripts/duplicates.py")
+package_deb = load("package_deb", "scripts/package-deb.py")
+deb_smoke = load("deb_smoke", "scripts/deb-smoke.py")
 
 
 def text(path):
@@ -239,6 +243,86 @@ class TestDuplicates(unittest.TestCase):
         stale = duplicates.evaluate({}, set(found))
         self.assertEqual(len(stale), 1)
         self.assertIn("no longer duplicated", stale[0])
+
+def unit_settings():
+    return {line.strip() for line in text("packaging/deb/iron.service").splitlines() if "=" in line}
+
+
+class TestDebPackage(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.source = workflow(".github/workflows/deb.yml")
+        cls.package = flat(job(cls.source, "package"))
+
+    def test_req_dep_022_ci_builds_the_deb_for_amd64_and_arm64_and_installs_the_amd64_one(self):
+        runs_on_every_pull_request_and_push_to_main(self, self.source)
+        self.assertIn("- arch: amd64 runner: ubuntu-22.04 - arch: arm64 runner: ubuntu-22.04-arm", self.package)
+        self.assertIn("run: npm ci && npm run build", self.package)
+        self.assertIn("run: cargo build --release --locked -p iron-cli", self.package)
+        self.assertIn("scripts/package-deb.py --binary target/release/iron --arch ${{ matrix.arch }}", self.package)
+        self.assertIn("if: matrix.arch == 'amd64' run: sudo python3 scripts/deb-smoke.py dist/iron_*_amd64.deb", self.package)
+        self.assertIn("name: iron-deb-${{ matrix.arch }} path: dist/*.deb if-no-files-found: error", self.package)
+
+    def test_req_dep_010_011_023_the_smoke_test_installs_restarts_upgrades_rolls_back_and_purges(self):
+        main = next(f for f in ast.walk(ast.parse(text("scripts/deb-smoke.py"))) if isinstance(f, ast.FunctionDef) and f.name == "main")
+        called = [c.func.id for c in ast.walk(main) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name)]
+        steps = [
+            "install_and_start",
+            "watchdog_restarts_a_hung_process",
+            "upgrade_copies_the_stores",
+            "rollback_restores_the_copy",
+            "rollback_without_a_copy_is_refused",
+            "remove_keeps_the_data",
+        ]
+        self.assertEqual([name for name in called if name in steps], steps)
+        for name in steps:
+            self.assertTrue(callable(getattr(deb_smoke, name)), name)
+
+    def test_req_dep_023_the_unit_is_supervised_by_the_watchdog_as_the_iron_user(self):
+        self.assertLessEqual(
+            {
+                "Type=notify",
+                "NotifyAccess=main",
+                "User=iron",
+                "Environment=IRON_DATA_DIR=/var/lib/iron",
+                "StateDirectory=iron",
+                "StateDirectoryMode=0700",
+                "ExecStart=/usr/bin/iron server --project /etc/iron/project",
+                "ConditionPathIsDirectory=/etc/iron/project/config",
+                "WatchdogSec=30s",
+                "Restart=on-failure",
+                "RestartSec=5s",
+                "TimeoutStopSec=90s",
+            },
+            unit_settings(),
+        )
+
+
+class TestPackageDeb(unittest.TestCase):
+    def test_the_glibc_floor_is_the_newest_symbol_version_the_binary_needs(self):
+        objdump = "0 DF *UND* 0 (GLIBC_2.2.5) memcpy\n0 DF *UND* 0 (GLIBC_2.34) pthread_create\n0 DF *UND* 0 GLIBC_2.17 x\n"
+        self.assertEqual(package_deb.glibc_floor(objdump), "2.34")
+        self.assertIsNone(package_deb.glibc_floor("statically linked"))
+        self.assertEqual(package_deb.depends("2.34"), "libc6 (>= 2.34), libgcc-s1, systemd")
+
+    def test_staging_lays_out_the_files_and_bakes_the_version_into_preinst(self):
+        with tempfile.TemporaryDirectory(prefix="iron-deb-test-") as root:
+            binary = os.path.join(root, "iron")
+            with open(binary, "wb") as fake:
+                fake.write(b"binary")
+            tree = os.path.join(root, "tree")
+            package_deb.stage(tree, binary, "1.2.3+4.gabc")
+            for path in ("usr/bin/iron", "usr/lib/systemd/system/iron.service", "usr/lib/sysusers.d/iron.conf", "etc/iron"):
+                self.assertTrue(os.path.exists(os.path.join(tree, path)), path)
+            self.assertEqual(os.stat(os.path.join(tree, "usr/bin/iron")).st_mode & 0o777, 0o755)
+            with open(os.path.join(tree, "DEBIAN", "preinst"), encoding="utf-8") as preinst:
+                self.assertIn("VERSION='1.2.3+4.gabc'", preinst.read())
+            for name in package_deb.MAINTAINER_SCRIPTS:
+                self.assertEqual(os.stat(os.path.join(tree, "DEBIAN", name)).st_mode & 0o777, 0o755, name)
+        control = package_deb.control("1.2.3", "arm64", "2.35", 9000)
+        self.assertIn("Version: 1.2.3\nArchitecture: arm64\n", control)
+        self.assertIn("Depends: libc6 (>= 2.35), libgcc-s1, systemd\n", control)
+
 
 if __name__ == "__main__":
     unittest.main()
