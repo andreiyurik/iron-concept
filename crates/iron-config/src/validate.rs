@@ -1,12 +1,15 @@
 use crate::diag::{self, Diagnostic, Location, Report, Rule};
 use crate::files::Files;
 use crate::model::{
-    AlarmInfo, Connection, Declaration, Field, Liveness, Misplaced, Notifications, Position, Project, Recipient, Setting, Source, Step,
-    Tag, BOOL_DEADBAND, DEFAULT_ADJUSTABLE, DEFAULT_ALARM_DEADBAND, DEFAULT_DEADBAND, DEFAULT_OFF_DELAY, DEFAULT_ON_DELAY,
-    DEFAULT_SCAN_RATE, MAX_PORT, NOTIFICATIONS_FILE, POLICY_NAMES,
+    AlarmInfo, Command, Connection, Declaration, Field, Liveness, Misplaced, Notifications, Position, Project, Recipient, Setting, Source,
+    Step, Tag, BOOL_DEADBAND, COMMAND_TTL, DEFAULT_ADJUSTABLE, DEFAULT_ALARM_DEADBAND, DEFAULT_DEADBAND, DEFAULT_FEEDBACK_TIMEOUT,
+    DEFAULT_OFF_DELAY, DEFAULT_ON_DELAY, DEFAULT_REQUIRES_CONFIRM, DEFAULT_REQUIRES_ROLE, DEFAULT_SCAN_RATE, MAX_PORT, NOTIFICATIONS_FILE,
+    POLICY_NAMES,
 };
 use crate::yaml::{self, Entry, Member, Node, Span, Value};
 use iron_domain::alarm::{AlarmDef, Condition, NamedAlarm, LEVELS};
+use iron_domain::alarm_state::Role;
+use iron_domain::command::{hold_value, CommandDef};
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::{self, ErrorKind, Expr, Type};
 use iron_domain::history::{Keep, Retention};
@@ -16,7 +19,7 @@ use iron_domain::scaling::Scaling;
 use iron_domain::sim::{parse_sim, Generator, GRAMMAR as SIM_GRAMMAR};
 use iron_domain::source::{parse_modbus, SourceError, Table};
 use iron_domain::time::Millis;
-use iron_domain::TagType;
+use iron_domain::{TagType, Value as DomainValue};
 use std::collections::{BTreeMap, BTreeSet};
 
 const SCHEMES: [&str; 10] = ["modbus", "modbus+rtu", "opcua", "s7", "mqtt", "i2c", "gpio", "1wire", "spi", "sim"];
@@ -36,7 +39,7 @@ const ALARM_FIELDS: [&str; 12] = [
     "consequence",
     "operator_action",
 ];
-const COMMAND_FIELDS: [&str; 11] = [
+const COMMAND_FIELDS: [&str; 12] = [
     "target",
     "type",
     "unit",
@@ -48,6 +51,7 @@ const COMMAND_FIELDS: [&str; 11] = [
     "max_step",
     "feedback_tag",
     "feedback_timeout",
+    "feedback_tolerance",
 ];
 const CONNECTION_FIELDS: [&str; 10] =
     ["host", "port", "unit", "order", "timeout", "retries", "max_block", "max_gap", "concurrency", "serial"];
@@ -85,6 +89,7 @@ struct FeedbackRef {
     path: String,
     span: Span,
     tag: String,
+    ty: Option<TagType>,
 }
 
 struct ModbusUse {
@@ -697,18 +702,19 @@ impl<'a> Validator<'a> {
                     continue;
                 }
                 self.fields(file, &path, fields, &COMMAND_FIELDS, None);
-                if let (Some(declaration), Ok(command)) = (self.declaration(file, cmd, Vec::new(), Vec::new()), CommandPath::parse(&path)) {
-                    self.project.declared.commands.insert(command, declaration);
-                }
                 let get = |name: &str| cmd.value.get(name);
                 let ty = self.tag_type(diag::COMMAND, file, &path, cmd);
-                match get("target") {
-                    Some(t) => self.source(file, &at("target"), t, ty, true),
+                let target = match get("target") {
+                    Some(t) => {
+                        self.source(file, &at("target"), t, ty, true);
+                        self.command_target(file, &at("target"), t)
+                    }
                     None => {
                         let hint = "Add `target:` with the writable address.";
                         self.report(diag::COMMAND, file, &path, cmd.key_span, "a command needs `target`", hint);
+                        None
                     }
-                }
+                };
                 if let Some(r) = get("requires_role").filter(|r| !r.as_str().is_some_and(|s| ROLES.contains(&s))) {
                     let hint = "Use viewer, operator, engineer, or admin.";
                     self.report(diag::COMMAND, file, &at("requires_role"), r.span, "unknown role", hint);
@@ -718,15 +724,104 @@ impl<'a> Validator<'a> {
                     self.report(diag::COMMAND, file, &at("requires_confirm"), c.span, message, "Write true or false.");
                 }
                 self.durations(file, &path, &cmd.value, &["cooldown", "feedback_timeout"]);
-                if let Some(l) = get("limits") {
-                    self.pair(file, &at("limits"), l, true);
-                }
+                let limits = get("limits").and_then(|l| self.pair(file, &at("limits"), l, true));
                 self.numbers(diag::COMMAND, file, &path, &cmd.value, &["max_step"], (f64::MIN_POSITIVE, f64::INFINITY), false);
+                self.numbers(diag::COMMAND_FEEDBACK, file, &path, &cmd.value, &["feedback_tolerance"], (0.0, f64::INFINITY), false);
                 if let Some(f) = get("feedback_tag") {
                     let tag = f.as_str().unwrap_or_default().into();
-                    self.feedback.push(FeedbackRef { file: file.into(), path: at("feedback_tag"), span: f.span, tag });
+                    self.feedback.push(FeedbackRef { file: file.into(), path: at("feedback_tag"), span: f.span, tag, ty });
+                }
+                self.command_shape(file, &path, &cmd.value, ty, limits);
+                let text = |key: &str| get(key).and_then(Node::as_str).map(str::to_string);
+                let mut def = ty.map(CommandDef::new);
+                if let Some(def) = &mut def {
+                    def.requires_role = text("requires_role").as_deref().and_then(Role::parse).unwrap_or(DEFAULT_REQUIRES_ROLE);
+                    def.requires_confirm = get("requires_confirm").and_then(Node::as_bool).unwrap_or(DEFAULT_REQUIRES_CONFIRM);
+                    def.cooldown = get("cooldown").and_then(Node::as_millis);
+                    def.limits = limits;
+                    def.max_step = get("max_step").and_then(Node::as_f64);
+                    def.feedback_tag = text("feedback_tag").and_then(|t| TagPath::parse(&t).ok());
+                    def.feedback_timeout = get("feedback_timeout").and_then(Node::as_millis).unwrap_or(DEFAULT_FEEDBACK_TIMEOUT);
+                    def.feedback_tolerance = get("feedback_tolerance").and_then(Node::as_f64);
+                    def.ttl = COMMAND_TTL;
+                }
+                let defaults = def.as_ref().map(|d| command_defaults(d, &|key| get(key).is_some())).unwrap_or_default();
+                let declaration = self.declaration(file, cmd, defaults, Vec::new());
+                let Ok(command_path) = CommandPath::parse(&path) else { continue };
+                if let Some(declaration) = declaration {
+                    self.project.declared.commands.insert(command_path.clone(), declaration);
+                }
+                let (Some(def), Some(target)) = (def, target) else { continue };
+                let command = Command { def, target, unit: text("unit"), description: text("description") };
+                self.project.commands.insert(command_path, command);
+            }
+        }
+    }
+
+    fn command_target(&mut self, file: &str, path: &str, node: &Node) -> Option<Source> {
+        let uri = node.as_str()?;
+        let (scheme, _) = uri.split_once("://")?;
+        if !SCHEMES.contains(&scheme) {
+            return None;
+        }
+        if scheme != "modbus" {
+            let message = format!("no driver writes {scheme}:// targets yet");
+            let hint = if scheme == "sim" {
+                "A command writes a device. Give the device's modbus:// address; under --sim and iron dev the simulator stands in for it."
+            } else {
+                "Write commands to modbus:// targets; the other drivers read only for now."
+            };
+            self.report(diag::COMMAND_TARGET, file, path, node.span, &message, hint);
+            return None;
+        }
+        let source = parse_modbus(uri).ok()?;
+        if source.bit.is_some() {
+            let hint = "Write a coil, or a whole holding register. IRON never read-modify-writes a register, because the device may change the other bits in between.";
+            self.report(diag::COMMAND_TARGET, file, path, node.span, "a command cannot write one bit of a register", hint);
+            return None;
+        }
+        Some(Source::Modbus(source))
+    }
+
+    fn command_shape(&mut self, file: &str, path: &str, node: &Node, ty: Option<TagType>, limits: Option<(f64, f64)>) {
+        let at = |field: &str| format!("{path}.{field}");
+        let span = |field: &str| node.get(field).map(|n| n.span);
+        if ty == Some(TagType::Bool) {
+            for field in ["limits", "max_step", "feedback_tolerance"] {
+                if let Some(s) = span(field) {
+                    let message = format!("`{field}` applies to numeric commands; this one writes a bool");
+                    self.report(
+                        diag::COMMAND_LIMITS,
+                        file,
+                        &at(field),
+                        s,
+                        &message,
+                        "Remove the field; a bool command writes true or false.",
+                    );
                 }
             }
+        }
+        if let (Some(ty), Some((low, high)), Some(s)) = (ty.filter(|t| *t != TagType::Bool), limits, span("limits")) {
+            let fits = |n: f64| hold_value(ty, DomainValue::Number(n)).is_ok_and(|held| held == DomainValue::Number(n));
+            if !fits(low) || !fits(high) {
+                let message = "a limit cannot be written as the command's type";
+                let hint = "Give limits the type can hold exactly: whole numbers inside the integer type's range.";
+                self.report(diag::COMMAND_LIMITS, file, &at("limits"), s, message, hint);
+            }
+        }
+        let feedback = node.get("feedback_tag").is_some();
+        if let (Some(s), false) = (span("max_step"), feedback) {
+            let message = "`max_step` needs `feedback_tag`: a step is measured from the process's current value";
+            let hint = "Add feedback_tag: naming the tag that reads back what this command sets, or remove max_step.";
+            self.report(diag::COMMAND_FEEDBACK, file, &at("max_step"), s, message, hint);
+        }
+        if let (Some(s), false) = (span("feedback_tolerance"), feedback) {
+            let hint = "Add feedback_tag:, or remove feedback_tolerance.";
+            self.report(diag::COMMAND_FEEDBACK, file, &at("feedback_tolerance"), s, "`feedback_tolerance` needs `feedback_tag`", hint);
+        }
+        if let Some(n) = node.get("feedback_timeout").filter(|n| n.as_millis() == Some(Millis::ZERO)) {
+            let hint = "Give the time the process needs to reach the new state, such as 30s.";
+            self.report(diag::COMMAND_FEEDBACK, file, &at("feedback_timeout"), n.span, "`feedback_timeout` must be longer than zero", hint);
         }
     }
 
@@ -1209,12 +1304,43 @@ impl<'a> Validator<'a> {
     }
 
     fn check_feedback(&mut self) {
-        let missing: Vec<FeedbackRef> = self.feedback.iter().filter(|f| !self.project.tags.contains_key(f.tag.as_str())).cloned().collect();
-        for f in missing {
-            let hint = "Name an existing tag by its full path.";
-            self.report(diag::COMMAND, &f.file, &f.path, f.span, &format!("feedback tag '{}' does not exist", f.tag), hint);
+        let mut found = Vec::new();
+        for f in &self.feedback {
+            match (self.project.tags.get(f.tag.as_str()), f.ty) {
+                (None, _) => {
+                    let hint = "Name an existing tag by its full path.";
+                    found.push((diag::COMMAND, f.clone(), format!("feedback tag '{}' does not exist", f.tag), hint));
+                }
+                (Some(t), Some(ty)) if t.ty.expr_type() != ty.expr_type() => {
+                    let kind = |t: TagType| if t == TagType::Bool { "a bool" } else { "a number" };
+                    let message = format!("feedback tag '{}' reads {} but the command writes {}", f.tag, kind(t.ty), kind(ty));
+                    found.push((diag::COMMAND_FEEDBACK, f.clone(), message, "Name the tag that reads back what this command sets."));
+                }
+                _ => {}
+            }
+        }
+        for (rule, f, message, hint) in found {
+            self.report(rule, &f.file, &f.path, f.span, &message, hint);
         }
     }
+}
+
+fn command_defaults(def: &CommandDef, written: &dyn Fn(&str) -> bool) -> Vec<Setting> {
+    let mut defaults = Vec::new();
+    let mut default = |field: &'static str, value: String| {
+        if !written(field) {
+            defaults.push(Setting { field: Field::Direct(field), value: Value::Raw(value) });
+        }
+    };
+    default("requires_role", DEFAULT_REQUIRES_ROLE.name().to_string());
+    default("requires_confirm", DEFAULT_REQUIRES_CONFIRM.to_string());
+    if def.awaits_feedback() {
+        default("feedback_timeout", DEFAULT_FEEDBACK_TIMEOUT.text());
+        if def.ty != TagType::Bool {
+            default("feedback_tolerance", def.tolerance().to_string());
+        }
+    }
+    defaults
 }
 
 const SECRET_FIELD: &str = "token";

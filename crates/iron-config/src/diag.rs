@@ -83,6 +83,9 @@ rules! {
     ALARM_ACTION     = "IRON-E043", Some("REQ-ALM-001"), "specs/alarm-engine.md";
     ALARM_NAME       = "IRON-E044", Some("REQ-ALM-004"), "specs/alarm-engine.md";
     COMMAND          = "IRON-E050", None, "specs/command-path.md";
+    COMMAND_TARGET   = "IRON-E051", Some("REQ-CMD-012"), "specs/command-path.md";
+    COMMAND_FEEDBACK = "IRON-E052", Some("REQ-CMD-012"), "specs/command-path.md";
+    COMMAND_LIMITS   = "IRON-E053", Some("REQ-CMD-012"), "specs/command-path.md";
     CONNECTION       = "IRON-E060", None, "specs/protocol-drivers.md";
     CONNECTION_BLOCK = "IRON-E061", Some("REQ-DRV-020"), "specs/protocol-drivers.md";
     HOST_SEGMENT     = "IRON-E062", Some("REQ-DRV-019"), "specs/protocol-drivers.md";

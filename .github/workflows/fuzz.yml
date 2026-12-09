@@ -18,7 +18,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [modbus_frame, modbus_client, yaml, project, expression, source, domain]
+        target: [modbus_frame, modbus_client, yaml, project, expression, source, domain, command_request]
     env:
       NIGHTLY: nightly-2026-12-01
       CARGO_FUZZ_URL: https://github.com/rust-fuzz/cargo-fuzz/releases/download/0.13.2/cargo-fuzz-0.13.2-x86_64-unknown-linux-musl.tar.gz

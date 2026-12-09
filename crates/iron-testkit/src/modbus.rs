@@ -36,8 +36,20 @@ pub struct Device {
     pub close_on_request: Option<usize>,
     pub refuse_connects: usize,
     pub panic_connects: usize,
+    pub discard_writes: bool,
+    pub hang_writes: bool,
+    pub close_on_write: bool,
     pub requests: Vec<Request>,
+    pub writes: Vec<Write>,
     pub connects: Vec<Instant>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Write {
+    pub function: u8,
+    pub start: u16,
+    pub values: Vec<u16>,
+    pub at: Instant,
 }
 
 pub type Shared = Arc<Mutex<Device>>;
@@ -58,7 +70,11 @@ pub fn device() -> Shared {
         close_on_request: None,
         refuse_connects: 0,
         panic_connects: 0,
+        discard_writes: false,
+        hang_writes: false,
+        close_on_write: false,
         requests: Vec::new(),
+        writes: Vec::new(),
         connects: Vec::new(),
     }))
 }
@@ -119,6 +135,56 @@ fn answer(device: &Device, function: u8, start: u16, count: u16) -> Vec<u8> {
     }
 }
 
+pub const WRITE_COIL: u8 = 5;
+pub const WRITE_REGISTER: u8 = 6;
+pub const WRITE_REGISTERS: u8 = 16;
+
+pub fn writes(device: &Shared) -> Vec<(u8, u16, Vec<u16>)> {
+    device.lock().unwrap().writes.iter().map(|w| (w.function, w.start, w.values.clone())).collect()
+}
+
+fn write(device: &mut Device, pdu: &[u8]) -> Vec<u8> {
+    let function = pdu[0];
+    let exception = |code: u8| vec![function | 0x80, code];
+    let start = u16::from_be_bytes([pdu[1], pdu[2]]);
+    let (table, values): (Table, Vec<u16>) = match function {
+        WRITE_COIL => match u16::from_be_bytes([pdu[3], pdu[4]]) {
+            0xFF00 => (Table::Coil, vec![1]),
+            0x0000 => (Table::Coil, vec![0]),
+            _ => return exception(ILLEGAL_DATA_VALUE),
+        },
+        WRITE_REGISTER => (Table::Holding, vec![u16::from_be_bytes([pdu[3], pdu[4]])]),
+        _ => {
+            let count = usize::from(u16::from_be_bytes([pdu[3], pdu[4]]));
+            let bytes = pdu.get(5).map_or(0, |b| usize::from(*b));
+            if !(1..=123).contains(&count) || bytes != count * 2 || pdu.len() != 6 + bytes {
+                return exception(ILLEGAL_DATA_VALUE);
+            }
+            (Table::Holding, pdu[6..].as_chunks::<2>().0.iter().map(|w| u16::from_be_bytes(*w)).collect())
+        }
+    };
+    let end = usize::from(start) + values.len();
+    if end > 0x1_0000
+        || device.exceptions.iter().any(|(t, a)| *t == table && usize::from(*a) >= usize::from(start) && usize::from(*a) < end)
+    {
+        return exception(device.exception_code);
+    }
+    device.writes.push(Write { function, start, values: values.clone(), at: Instant::now() });
+    if !device.discard_writes {
+        for (i, v) in values.iter().enumerate() {
+            match table {
+                Table::Coil => device.coils[usize::from(start) + i] = *v != 0,
+                _ => device.holding[usize::from(start) + i] = *v,
+            }
+        }
+    }
+    if function == WRITE_REGISTERS {
+        pdu[..5].to_vec()
+    } else {
+        pdu.to_vec()
+    }
+}
+
 pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, device: Shared) {
     let mut served = 0usize;
     loop {
@@ -128,13 +194,17 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, device: Sha
         }
         let length = usize::from(u16::from_be_bytes([header[4], header[5]]));
         let mut pdu = vec![0u8; length.saturating_sub(1)];
-        if stream.read_exact(&mut pdu).await.is_err() || pdu.len() != 5 {
+        if stream.read_exact(&mut pdu).await.is_err() || pdu.len() < 5 {
             return;
         }
         let transaction = u16::from_be_bytes([header[0], header[1]]);
         let function = pdu[0];
         let start = u16::from_be_bytes([pdu[1], pdu[2]]);
         let count = u16::from_be_bytes([pdu[3], pdu[4]]);
+        let writing = matches!(function, WRITE_COIL | WRITE_REGISTER | WRITE_REGISTERS);
+        if !writing && pdu.len() != 5 {
+            return;
+        }
         served += 1;
         let (reply, unit, delay, hang, stale, corrupt, close) = {
             let mut d = device.lock().unwrap();
@@ -143,7 +213,16 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, device: Sha
             if corrupt {
                 d.corrupt_next -= 1;
             }
-            (answer(&d, function, start, count), d.unit, d.delay, d.hang, d.stale_first, corrupt, d.close_on_request == Some(served))
+            if writing && d.close_on_write {
+                d.writes.push(Write { function, start, values: Vec::new(), at: Instant::now() });
+                return;
+            }
+            let hang = d.hang || (writing && d.hang_writes);
+            if writing && hang {
+                d.writes.push(Write { function, start, values: Vec::new(), at: Instant::now() });
+            }
+            let reply = if writing && !hang { write(&mut d, &pdu) } else { answer(&d, function, start, count) };
+            (reply, d.unit, d.delay, hang, d.stale_first, corrupt, d.close_on_request == Some(served))
         };
         if close {
             return;

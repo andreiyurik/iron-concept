@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Live } from './lib/live.svelte';
   import AlarmList from './lib/AlarmList.svelte';
+  import CommandPanel from './lib/CommandPanel.svelte';
   import DevOverlay from './lib/DevOverlay.svelte';
   import TagCard from './lib/TagCard.svelte';
   import type { TagInfo } from './lib/types';
@@ -65,6 +66,8 @@
   {/if}
 
   <AlarmList alarms={Object.values(live.alarms)} flood={live.flood} onacknowledge={(a) => live.act(a, 'acknowledge')} />
+
+  <CommandPanel states={live.states} />
 
   {#each areas as area (area.name)}
     <section class="area" aria-labelledby="area-{area.name}" data-testid="area-{area.name}">

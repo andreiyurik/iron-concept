@@ -17,6 +17,8 @@ unsafe_code = "forbid"
 
 [dependencies]
 libfuzzer-sys = "0.4.13"
+serde_json = "1"
+iron-command = { path = "../crates/iron-command" }
 iron-config = { path = "../crates/iron-config" }
 iron-core = { path = "../crates/iron-core" }
 iron-domain = { path = "../crates/iron-domain" }
@@ -68,6 +70,13 @@ bench = false
 [[bin]]
 name = "domain"
 path = "fuzz_targets/domain.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "command_request"
+path = "fuzz_targets/command_request.rs"
 test = false
 doc = false
 bench = false

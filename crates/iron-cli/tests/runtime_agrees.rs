@@ -147,9 +147,72 @@ fn server_differs(project: &Project, m: &Manifest) -> Vec<String> {
     found
 }
 
+fn commands_differ(project: &Project, m: &Manifest) -> Vec<String> {
+    let mut found = Vec::new();
+    let service = iron_runtime::commands::definitions(project);
+    let edge = iron_edge::Commands::from_project(project, &EdgeConfig::new(&EdgeId::from(EDGE), project.areas(), "hash"), false);
+    for (path, command) in &project.commands {
+        let def = &command.def;
+        let Some(entry) = m.commands.get(path.as_str()) else {
+            found.push(format!("{path}: in the model but not in the manifest"));
+            continue;
+        };
+        let c = entry.to_json()["config"].clone();
+        let shown_limits = c["limits"].as_array().map(|l| (number(&l[0]).unwrap_or(f64::NAN), number(&l[1]).unwrap_or(f64::NAN)));
+        let shown = (
+            c["requires_role"].as_str().map(str::to_string),
+            c["requires_confirm"].as_bool(),
+            shown_limits,
+            number(&c["max_step"]),
+            c["feedback_tag"].as_str().map(str::to_string),
+        );
+        let run = (
+            Some(def.requires_role.name().to_string()),
+            Some(def.requires_confirm),
+            def.limits,
+            def.max_step,
+            def.feedback_tag.as_ref().map(ToString::to_string),
+        );
+        if shown != run {
+            found.push(format!("{path}: shown {shown:?}, the model holds {run:?}"));
+        }
+        if def.awaits_feedback() {
+            let timeout = duration(&c["feedback_timeout"]);
+            if timeout != Some(def.feedback_timeout.to_duration()) {
+                found.push(format!("{path}: feedback_timeout shown {timeout:?}, run {:?}", def.feedback_timeout));
+            }
+            if def.ty != iron_domain::TagType::Bool && number(&c["feedback_tolerance"]) != Some(def.tolerance()) {
+                found.push(format!("{path}: feedback_tolerance shown {}, run {}", c["feedback_tolerance"], def.tolerance()));
+            }
+            let tag = def.feedback_tag.as_ref().map(ToString::to_string).unwrap_or_default();
+            if !m.tags.get(&tag).is_some_and(|t| t.feedback_for.contains(&path.to_string())) {
+                found.push(format!("{path}: its feedback tag {tag} does not list it in feedback_for"));
+            }
+        }
+        if service.get(path).map(|d| &d.def) != Some(def) {
+            found.push(format!("{path}: the Command Service runs another definition"));
+        }
+        if edge.specs.get(path).map(|s| &s.def) != Some(def) {
+            found.push(format!("{path}: the edge executor runs another definition"));
+        }
+    }
+    for (name, connection) in &m.connections {
+        for path in &connection.commands {
+            let targets = project
+                .commands
+                .get(path.as_str())
+                .is_some_and(|c| matches!(&c.target, iron_config::model::Source::Modbus(t) if t.host == *name));
+            if !targets {
+                found.push(format!("connection {name} lists {path}, which does not target it"));
+            }
+        }
+    }
+    found
+}
+
 #[test]
-fn req_agt_006_007_the_runtime_runs_the_values_the_manifest_shows() {
-    let (mut on_edge, mut on_server) = (0, 0);
+fn req_agt_006_007_req_cmd_012_the_runtime_runs_the_values_the_manifest_shows() {
+    let (mut on_edge, mut on_server, mut on_commands) = (0, 0, 0);
     for (name, files) in projects() {
         let checked = check(&files);
         if !checked.report.is_valid() {
@@ -163,6 +226,10 @@ fn req_agt_006_007_the_runtime_runs_the_values_the_manifest_shows() {
         let found = server_differs(&checked.project, &m);
         assert!(found.is_empty(), "{name}:\n{}", found.join("\n"));
         on_server += 1;
+        let found = commands_differ(&checked.project, &m);
+        assert!(found.is_empty(), "{name}:\n{}", found.join("\n"));
+        on_commands += checked.project.commands.len();
     }
     assert!(on_edge >= 20 && on_server >= 20, "only {on_edge} edge plans and {on_server} server engines compared");
+    assert!(on_commands >= 3, "only {on_commands} commands compared");
 }

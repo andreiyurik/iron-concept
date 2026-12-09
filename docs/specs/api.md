@@ -15,9 +15,11 @@ exactly this API and nothing else. The HTTP stack is chosen in
 
 > **Status:** served by `iron server --role all` ([cli.md](cli.md#iron-server)).
 > There is no authentication yet, so the API listens on loopback only
-> ([security.md](security.md#until-authentication-exists)). There is no
-> command endpoint: the Command Service is a later step, and nothing here
-> can reach the WRITE path ([read-write-separation.md](read-write-separation.md)).
+> ([security.md](security.md#until-authentication-exists)). The command
+> endpoint is the Command Service's, served beside this API under the same
+> refusals; outside `--sim` and `iron dev` it refuses every command
+> ([security.md](security.md#until-authentication-exists)). Nothing else
+> here can reach the WRITE path ([read-write-separation.md](read-write-separation.md)).
 
 ## Conventions
 
@@ -78,6 +80,9 @@ operator's browser opens, so two browser attacks are refused at the door:
 | `POST /api/v1/alarms/{tag}/{alarm}/{action}` | an operator action on one alarm |
 | `GET /api/v1/ws` | the WebSocket |
 | `GET /api/v1/dev` | the `iron dev` status; 404 `not_found` from a server that is not `iron dev` |
+| `GET /api/v1/commands` | the declared commands and the latest journal records |
+| `POST /api/v1/commands` | a command request to the Command Service |
+| `GET /api/v1/commands/{id}` | one command's journal record |
 
 ### Tags
 
@@ -140,6 +145,44 @@ default), `1m`, `5m`, `1h`, or `1d`.
 An operator action changes alarm state, never machine state; it is not a
 command and does not pass the WRITE path
 ([alarm-engine.md](alarm-engine.md#alarm-state-machine-isa-182)).
+
+### Commands
+
+The command endpoint belongs to the Command Service
+([command-path.md](command-path.md#the-command-service)). A **command
+record** is `{"id", "request_id", "command", "value", "previous",
+"issued_at", "ttl", "deadline", "awaits_feedback", "identity", "role",
+"confirmed", "state", "final", "reason", "outcome_unknown", "corrections",
+"events"}`: `state` is the latest of `ISSUED`, `DELIVERED`, `EXECUTED`,
+`CONFIRMED`, `REJECTED`, `FAILED`, `EXPIRED`; `previous` is the feedback
+tag's value when the command was issued; `events` lists every journal
+entry `{"state", "kind", "reason", "observed", "detail", "ts"}` with `kind`
+one of `issued`, `transition`, `final`, `correction`, `ignored`.
+
+- `POST /api/v1/commands` with the JSON body `{"command", "value",
+  "request_id", "confirmed"}` — `value` a number or a boolean,
+  `request_id` 1–64 letters, digits, `-` or `_`, `confirmed` optional and
+  `false` by default, no other field — MUST answer only after the journal
+  committed the request: 202 with `{"command": record, "duplicate": false}`
+  when it was issued, whatever its first state; 200 with `"duplicate":
+  true` and the first record for a `request_id` already used for the same
+  command and value; 409 `request_id_reused` for one used for another;
+  422 with the refusal's code (`out_of_limits`, `max_step`, `role`, …) and
+  the journaled record when the Command Service refuses it; 404
+  `unknown_command` for a command not declared; 400 `bad_body` or
+  `request_id` for a body that does not fit; 503 `journal` when the
+  request could not be journaled, in which case nothing was sent; and 403
+  `commands_disabled` where commands are refused
+  ([security.md](security.md#until-authentication-exists)). The body
+  parser is fuzzed (`fuzz/fuzz_targets/command_request.rs`). `REQ-API-016 integration`
+- `GET /api/v1/commands` MUST answer `{"enabled", "reason",
+  "definitions", "commands", "attention"}`: whether commands are served
+  and, when not, why; every declared command with its effective
+  definition; the 50 latest records, newest first; and the ids among them
+  that carry a correction. `GET /api/v1/commands/{id}` MUST answer
+  `{"command": record}`, or 404 `unknown_command_id`. The live state of a
+  command is read here, never from the WebSocket, which stays read-only
+  (`REQ-RWS-007`). `REQ-API-017 integration`
 
 ## The WebSocket
 
@@ -221,8 +264,7 @@ last valid one was started again — explained in `message`, with a hint).
 
 ## What the API does not have yet
 
-Authentication and per-object roles ([security.md](security.md)), the
-Command Service endpoint ([command-path.md](command-path.md)), browsing the
+Authentication and per-object roles ([security.md](security.md)), browsing the
 alarm journal, runtime adjustments
 ([config-lifecycle.md](config-lifecycle.md)), and generated client types
 ([ADR 0010](../decisions/0010-svelte-for-the-ui.md)). Each arrives with the

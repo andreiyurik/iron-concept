@@ -406,3 +406,60 @@ cases:
     expect:
       - { severity: error, path: token, requirement: REQ-NTF-002 }
       - { severity: error, path: recipients.shift_operator.token, requirement: REQ-NTF-002 }
+
+  - name: a command cannot write one bit of a register
+    files:
+      config/commands/c.yaml: |
+        site:
+          flag: { target: "modbus://plc/holding/0x0010?bit=3", type: bool }
+    expect:
+      - { severity: error, path: site.flag.target, requirement: REQ-CMD-012 }
+
+  - name: no driver writes a non-Modbus target
+    files:
+      config/commands/c.yaml: |
+        site:
+          valve: { target: "opcua://plc/ns=2;s=Valve", type: bool }
+    expect:
+      - { severity: error, path: site.valve.target, requirement: REQ-CMD-012 }
+
+  - name: max_step and feedback_tolerance need a feedback tag
+    files:
+      config/commands/c.yaml: |
+        site:
+          setpoint: { target: "modbus://plc/holding/0x0010", type: float32, limits: [0, 100], max_step: 10, feedback_tolerance: 1 }
+    expect:
+      - { severity: error, path: site.setpoint.feedback_tolerance, requirement: REQ-CMD-012 }
+      - { severity: error, path: site.setpoint.max_step, requirement: REQ-CMD-012 }
+
+  - name: a bool feedback tag for a numeric command
+    files:
+      config/tags/t.yaml: |
+        site:
+          running: { source: "modbus://plc/coil/0x0001", type: bool }
+      config/commands/c.yaml: |
+        site:
+          setpoint: { target: "modbus://plc/holding/0x0010", type: float32, feedback_tag: site.running }
+    expect:
+      - { severity: error, path: site.setpoint.feedback_tag, requirement: REQ-CMD-012 }
+
+  - name: limits on a bool command and limits an integer type cannot hold
+    files:
+      config/commands/c.yaml: |
+        site:
+          pump: { target: "modbus://plc/coil/0x0001", type: bool, limits: [0, 1] }
+          speed: { target: "modbus://plc/holding/0x0020", type: uint16, limits: [-5, 70000] }
+    expect:
+      - { severity: error, path: site.pump.limits, requirement: REQ-CMD-012 }
+      - { severity: error, path: site.speed.limits, requirement: REQ-CMD-012 }
+
+  - name: a zero feedback timeout
+    files:
+      config/tags/t.yaml: |
+        site:
+          position: { source: "modbus://plc/holding/0x000E", type: float32, unit: "%", range: [0, 100] }
+      config/commands/c.yaml: |
+        site:
+          setpoint: { target: "modbus://plc/holding/0x0010", type: float32, feedback_tag: site.position, feedback_timeout: 0s }
+    expect:
+      - { severity: error, path: site.setpoint.feedback_timeout, requirement: REQ-CMD-012 }

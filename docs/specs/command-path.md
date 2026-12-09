@@ -44,17 +44,32 @@ reactor_01:
     type: float32
     requires_role: operator
     limits: [20, 150]          # server rejects values outside; PLC enforces its own limits too
-    max_step: 10               # reject changes larger than 10°C at once
+    max_step: 10               # reject changes larger than 10°C from the feedback at once
+    feedback_tag: reactor_01.temperature_setpoint
+    feedback_timeout: 5s
 ```
 
 | Field | Meaning |
 |---|---|
-| `target` | Writable address (same URI schemes as tags) |
-| `requires_role` | Minimum role; object-scoped RBAC applies on top |
-| `requires_confirm` | Explicit confirmation dialog before send |
-| `cooldown` | Minimum interval between sends of this command |
-| `limits` / `max_step` | Server-side sanity bounds for analog writes |
-| `feedback_tag` / `feedback_timeout` | Tag that must reflect the new state; timeout produces a FAILED result |
+| `target` | Writable address. Only `modbus://` targets are written today: a coil (FC05) or a whole holding register value (FC06, FC16) — [protocol-drivers.md](protocol-drivers.md#writes) |
+| `type` | The value's type, as for a tag; required |
+| `requires_role` | Minimum role, default `operator`; object-scoped RBAC applies on top |
+| `requires_confirm` | Explicit confirmation before send, default `false` |
+| `cooldown` | Minimum interval between issues of this command; none by default |
+| `limits` | Server-side bounds `[low, high]` for a numeric write |
+| `max_step` | Largest change from the feedback tag's current value; needs `feedback_tag` |
+| `feedback_tag` / `feedback_timeout` | Tag that must reflect the new state, and how long it may take (default 10s); timeout produces a FAILED result |
+| `feedback_tolerance` | How close a numeric feedback value must come to the written value; default 1 % of the `limits` span, exact without `limits` |
+
+`iron validate` MUST reject a command definition the Command Service could
+not carry out as written, each with a code, the file and line, and a hint:
+a target that no driver writes or that is one bit of a register
+(`IRON-E051`); `max_step` or `feedback_tolerance` without `feedback_tag`, a
+feedback tag whose type is bool where the command writes a number or the
+reverse, and a zero `feedback_timeout` (`IRON-E052`); `limits`, `max_step`,
+or `feedback_tolerance` on a bool command, and limits the command's type
+cannot hold exactly (`IRON-E053`). The choices behind these rules are in
+[ADR 0031](../decisions/0031-the-first-write-path.md). `REQ-CMD-012 unit`
 
 ## The command envelope
 
@@ -100,7 +115,7 @@ The Command Service never reports that a write did not happen when it
 may have. Results travel at-least-once and an edge buffers them across a
 disconnect, so a missing result proves nothing; only an authoritative
 source can say a command was not executed. The Command Service MUST
-apply these rules: `REQ-CMD-009 integration pending`
+apply these rules: `REQ-CMD-009 integration`
 
 - `EXPIRED` is recorded only from an authoritative source: the transport
   refusing the command synchronously at issue (no live session, busy, TTL
@@ -132,13 +147,20 @@ apply these rules: `REQ-CMD-009 integration pending`
 
 A result from the edge that arrives after the Command Service finalized a
 command as `outcome_unknown` MUST be appended to the audit record as a
-**correction** that resolves the unknown outcome, shown beside it in the
-UI, and MUST raise a system alarm naming the command. The same holds for
-any edge result that contradicts an authoritative `EXPIRED` — which would
-mean a binding or edge defect. The alarm is a notification; like every
-alarm it never acts ([read-write-separation.md](read-write-separation.md)).
-A second final state reported by the edge itself after its first is
-journaled as ignored. Nothing is silently dropped. `REQ-CMD-010 integration pending`
+**correction** that resolves the unknown outcome, and shown beside it in
+the UI and in the API's `attention` list. The same holds for any edge
+result that contradicts an authoritative `EXPIRED` — which would mean a
+binding or edge defect. A second final state the edge reports after its
+first is refused back to the edge by the binding (`REQ-TRN-017`) and stays
+in the edge's log; one that reaches the Command Service anyway — after a
+restart, or through a binding without that check — is journaled as
+ignored. Nothing is silently dropped. `REQ-CMD-010 integration`
+
+A correction MUST also raise a system alarm naming the command: alarm
+`correction` on the system tag `_iron.server.commands.<command path>`,
+priority 1, raised and returned at once so that it stands unacknowledged
+until an operator acknowledges it. The alarm is a notification; like every
+alarm it never acts ([read-write-separation.md](read-write-separation.md)). `REQ-CMD-018 integration`
 
 ### Delivery: at most once, never late
 
@@ -154,12 +176,12 @@ them:
   `issued_at + ttl` has not passed, measured in server time using the
   session's clock-offset estimate. An edge with no current estimate MUST
   reject. The TTL does not depend on NTP being configured correctly on a box
-  in a cabinet. `REQ-CMD-001 integration pending`
+  in a cabinet. `REQ-CMD-001 integration`
 - **Duplicate ids MUST be rejected.** The edge remembers the id of every command
   it accepted for at least twice the maximum TTL and rejects a repeat. After
-  a restart it rejects any command issued before it started. `REQ-CMD-005 integration pending`
+  a restart it rejects any command issued before it started. `REQ-CMD-005 integration`
 - **Config must match.** The edge MUST reject a command whose `config_hash`
-  differs from its own: the two sides disagree about what the command means. `REQ-CMD-006 integration pending`
+  differs from its own: the two sides disagree about what the command means. `REQ-CMD-006 integration`
 
 A command the edge refuses produces a result naming the reason; nothing is
 dropped silently. The final state follows the reason: too late, or no clock
@@ -172,25 +194,77 @@ The edge writes, then reads the target back where the protocol allows and
 reports the observed value. A read-back that differs from the written value
 MUST be reported as `FAILED`, not `EXECUTED`. When a `feedback_tag` is declared, `CONFIRMED`
 additionally requires that tag to reach the expected state within
-`feedback_timeout`. `REQ-CMD-007 integration pending`
+`feedback_timeout`. `REQ-CMD-007 integration`
 
 A write that times out, or whose connection closes before the device
 answers, may have executed — and, being re-sent on timeout, may have
 executed twice ([protocol-drivers.md](protocol-drivers.md), Supervision).
 The edge MUST report it as `FAILED` with reason `outcome_unknown`, never
 as a write that did not happen; the journal and the UI then show it as
-unknown, as for a missing result. `REQ-CMD-011 integration pending`
+unknown, as for a missing result. `REQ-CMD-011 integration`
+
+## The Command Service
+
+The Command Service is the one component that issues commands
+([ADR 0031](../decisions/0031-the-first-write-path.md)). It takes a request
+— the command's path, the value, a `request_id`, and whether the operator
+confirmed — from its API endpoint ([api.md](api.md#commands)).
+
+- Before anything is issued, the Command Service MUST check the request
+  against the command's definition and refuse it, naming the reason, when:
+  the requester's role is below `requires_role` (`role`); confirmation is
+  required and not given (`confirmation_required`); the command was issued
+  less than `cooldown` ago (`cooldown`); the value is not of the command's
+  type (`type`, `not_finite`, `not_whole`, `out_of_range`); it lies outside
+  `limits` (`out_of_limits`); or it differs from the feedback tag's current
+  value by more than `max_step` (`max_step`) — and when that value is not
+  `GOOD`, `max_step` cannot be judged and the request is refused
+  (`feedback_unknown`). A float32 value is held as the float32 it will be
+  written as. A refused request is journaled as `REJECTED` with that
+  reason and is never sent. The cases are pinned in
+  [`conformance/commands.yaml`](../../conformance/commands.yaml). `REQ-CMD-013 integration`
+- The journal MUST be append-only — the store itself refuses to change or
+  delete a record — and a command that has no final state when the
+  Command Service starts MUST be journaled as `FAILED` with reason
+  `outcome_unknown` before anything else happens; it is never sent again. `REQ-CMD-014 integration`
+- Every request MUST carry a `request_id`, a key the client makes new for
+  every command it means to send. A request whose `request_id` is already
+  journaled MUST NOT issue anything: with the same command and value it is
+  answered with the first command's record, otherwise it is refused
+  (`request_id_reused`). The key is kept in the journal, so this holds
+  across restarts. A double-click, or an HTTP request sent again, never
+  writes twice. `REQ-CMD-015 integration`
+- The edge MUST report `CONFIRMED` only when the feedback tag's value is
+  `GOOD` and, for a numeric command, within `feedback_tolerance` of the
+  written value, or for a bool equal to it. The cases are pinned in
+  [`conformance/commands.yaml`](../../conformance/commands.yaml). `REQ-CMD-016 unit`
+
+### In simulation
+
+Under `iron server --sim` and `iron dev` the simulator stands in for every
+device a command targets ([cli.md](cli.md#iron-dev)). A command's write
+MUST go to the simulator, which holds the value as the device would and
+reads it back; no device connection is opened (`REQ-CLI-005`). When the
+command's feedback tag is simulated, it MUST stop following its generator
+and move to the written value: a numeric command with `limits` ramps so
+the whole span takes half of `feedback_timeout`; a bool, or a numeric
+command without `limits`, steps after half of `feedback_timeout`, at most
+one second. The whole loop — issue, write, feedback, `CONFIRMED` — is
+visible in development without a device. `REQ-CMD-017 integration`
 
 ## Audit policy — availability over centralized logging
 
 Every command MUST be journaled before it is sent. But "journaled" means a
 **local append-only journal on the iron-server host** (fsync'd file or local
-table), not a synchronous write to the central historian. `REQ-CMD-002 integration pending`
+table), not a synchronous write to the central historian. `REQ-CMD-002 integration`
 
 - Journal append fails (local disk failure) → command is refused. This is the
   only condition that blocks control, and it means the host itself is dying.
+  The journal is `commands.db` in the data directory, written with the
+  record profile ([ADR 0028](../decisions/0028-one-way-to-open-a-store.md)).
 - Historian (TimescaleDB) unavailable → commands still work; the journal
-  syncs to the historian when it returns. **An operator must be able to stop a
+  syncs to the historian when it returns. (The sync is not built yet: the
+  local journal is the whole audit record today.) **An operator must be able to stop a
   pump while the database server is being rebooted.** Loss of central audit
   sync is an alarm-worthy event, not a reason to freeze the plant.
 

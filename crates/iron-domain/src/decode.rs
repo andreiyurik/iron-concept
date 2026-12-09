@@ -80,3 +80,55 @@ pub fn decode(ty: TagType, order: ByteOrder, registers: &[u16], bit: Option<u8>)
         TagType::Bool => unreachable!("handled above"),
     }))
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EncodeError {
+    Kind,
+    NotFinite,
+    OutOfRange,
+    NotWhole,
+}
+
+pub fn encode(ty: TagType, order: ByteOrder, value: Value) -> Result<Vec<u16>, EncodeError> {
+    let n = match (ty, value) {
+        (TagType::Bool, Value::Bool(b)) => return Ok(vec![u16::from(b)]),
+        (TagType::Bool, Value::Number(_)) | (_, Value::Bool(_)) => return Err(EncodeError::Kind),
+        (_, Value::Number(n)) => n,
+    };
+    if !n.is_finite() {
+        return Err(EncodeError::NotFinite);
+    }
+    let whole = |low: f64, high: f64| -> Result<f64, EncodeError> {
+        if n.fract() != 0.0 {
+            return Err(EncodeError::NotWhole);
+        }
+        if n < low || n > high {
+            return Err(EncodeError::OutOfRange);
+        }
+        Ok(n)
+    };
+    let bytes: Vec<u8> = match ty {
+        TagType::Int16 => (whole(f64::from(i16::MIN), f64::from(i16::MAX))? as i16).to_be_bytes().to_vec(),
+        TagType::Uint16 => (whole(0.0, f64::from(u16::MAX))? as u16).to_be_bytes().to_vec(),
+        TagType::Int32 => (whole(f64::from(i32::MIN), f64::from(i32::MAX))? as i32).to_be_bytes().to_vec(),
+        TagType::Uint32 => (whole(0.0, f64::from(u32::MAX))? as u32).to_be_bytes().to_vec(),
+        TagType::Float32 => {
+            if n.abs() > f64::from(f32::MAX) {
+                return Err(EncodeError::OutOfRange);
+            }
+            (n as f32).to_be_bytes().to_vec()
+        }
+        TagType::Float64 => n.to_be_bytes().to_vec(),
+        TagType::Bool => return Err(EncodeError::Kind),
+    };
+    let mut words: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|w| u16::from_be_bytes(*w)).collect();
+    if matches!(order, ByteOrder::Badc | ByteOrder::Dcba) {
+        for w in &mut words {
+            *w = w.swap_bytes();
+        }
+    }
+    if matches!(order, ByteOrder::Cdab | ByteOrder::Dcba) {
+        words.reverse();
+    }
+    Ok(words)
+}

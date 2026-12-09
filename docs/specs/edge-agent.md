@@ -375,7 +375,7 @@ learns of the end at its next heartbeat or send.
 The command executor is a distinct module that alone holds the drivers'
 write handles and accepts input only from the Command Service
 ([read-write-separation.md](read-write-separation.md)). For each received
-command it MUST: `REQ-EDG-011 unit pending`
+command it MUST: `REQ-EDG-011 unit`
 
 1. Reject a duplicate `id`, an expired TTL, or a `config_hash` that differs
    from its own
@@ -391,7 +391,14 @@ command it MUST: `REQ-EDG-011 unit pending`
    the observed value
 6. When the command declares a `feedback_tag`, watch that tag and report
    `CONFIRMED` or `FAILED` (feedback timeout) — the final state rules are
-   in [command-path.md](command-path.md) (`REQ-CMD-007`, `REQ-CMD-008`)
+   in [command-path.md](command-path.md) (`REQ-CMD-007`, `REQ-CMD-008`,
+   `REQ-CMD-016`)
+
+A result the edge cannot hand over because its session has ended is kept
+and sent on the next session, up to 1024 of them, so a result buffered
+across a disconnect still reaches the Command Service as a correction
+(`REQ-CMD-010`). The executor is `iron-edge`'s `executor` module, started
+only where commands are allowed ([security.md](security.md#until-authentication-exists)).
 
 The envelope, the delivery rules, and the full lifecycle are specified in
 [command-path.md](command-path.md).

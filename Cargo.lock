@@ -563,6 +563,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "iron-command"
+version = "0.0.0"
+dependencies = [
+ "axum",
+ "iron-config",
+ "iron-domain",
+ "iron-drivers",
+ "iron-edge",
+ "iron-sqlite",
+ "iron-testkit",
+ "iron-transport",
+ "oneyaml",
+ "rusqlite",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
 name = "iron-config"
 version = "0.0.0"
 dependencies = [
@@ -651,7 +669,9 @@ dependencies = [
 name = "iron-runtime"
 version = "0.0.0"
 dependencies = [
+ "axum",
  "futures-util",
+ "iron-command",
  "iron-config",
  "iron-domain",
  "iron-drivers",
