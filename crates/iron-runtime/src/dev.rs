@@ -291,7 +291,8 @@ pub fn run(options: Options, ready: impl FnOnce(&Dev), events: Events) -> Result
         .map_err(|e| Error::Refused(format!("cannot start the async runtime: {e}")))?;
     runtime.block_on(async move {
         let dev = start(options, events).await?;
+        let stop = interrupted();
         ready(&dev);
-        dev.until(interrupted()).await
+        dev.until(stop).await
     })
 }
