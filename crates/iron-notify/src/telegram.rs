@@ -96,7 +96,7 @@ impl Telegram {
             return Outcome::Delivered;
         }
         let description = parsed["description"].as_str().map_or_else(|| format!("HTTP {status}"), |d| format!("HTTP {status}: {d}"));
-        let mut error = self.hide(&crate::text::shorten(&description, MAX_DESCRIPTION_CHARS));
+        let mut error = crate::text::shorten(&self.hide(&description), MAX_DESCRIPTION_CHARS);
         if let Some(moved) = parsed["parameters"]["migrate_to_chat_id"].as_i64() {
             error.push_str(&format!("; the group is now chat {moved}"));
         }

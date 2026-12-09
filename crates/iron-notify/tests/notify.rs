@@ -717,3 +717,45 @@ fn req_ntf_014_017_a_rejected_combined_message_is_retried_one_by_one() {
     site.pump(T0 + 2 * MINUTE + 1);
     assert_eq!(tg.take().len(), 1, "combining resumes after the rejected batch");
 }
+
+#[test]
+fn req_ntf_014_017_a_rejected_member_sent_with_the_dropped_notice_is_retried_alone() {
+    let tg = FakeTelegram::start();
+    let settings = Settings { queue_limit: 1, ..Settings::default() };
+    let mut site = Site::new("notice_split", NOTIFICATIONS, telegram(&closed_port()), settings);
+    site.active("high", T0);
+    site.active("low", T0 + 1);
+    site.pump(T0 + 1);
+    assert_eq!(site.dispatch.health("telegram").unwrap().dropped, 1);
+    site.reopen(telegram(&tg.base()));
+    tg.reject_containing("P1 ACTIVE");
+    site.pump(T0 + MINUTE);
+    let first = tg.take();
+    assert!(first.len() == 1 && first[0].text().contains("dropped"), "the notice rides with the member");
+    assert_eq!(site.dispatch.health("telegram").unwrap().undeliverable, 0, "the member is not condemned with the notice");
+    site.pump(T0 + MINUTE + SECOND);
+    let alone = tg.take();
+    assert!(alone.len() == 1 && alone[0].text().contains("P1 ACTIVE") && !alone[0].text().contains("dropped"), "{alone:?}");
+    assert_eq!(site.dispatch.health("telegram").unwrap().undeliverable, 1);
+
+    tg.reject_containing("never matches");
+    site.rtn("high", T0 + 2 * MINUTE);
+    site.pump(T0 + 2 * MINUTE);
+    let all: Vec<String> = tg.take().iter().map(Request::text).collect();
+    let text = all[0].clone();
+    assert!(text.starts_with("<b>1 earlier notification") && text.contains("P1 RETURNED TO NORMAL"), "the notice still arrives: {text}");
+}
+
+#[test]
+fn req_ntf_020_a_token_at_the_description_length_limit_is_never_cut_and_leaked() {
+    let tg = FakeTelegram::start();
+    let only_op = "recipients:\n  op:\n    telegram: 42\npolicies:\n  critical:\n    - notify: [op]\n";
+    let mut site = Site::new("straddle", only_op, telegram(&tg.base()), Settings::default());
+    let prefix = "x".repeat(300 - "HTTP 401: ".len() - 10);
+    tg.reply(Reply::Status(401, format!(r#"{{"ok":false,"error_code":401,"description":"{prefix}{TOKEN}"}}"#)));
+    site.active("high", T0);
+    site.pump(T0);
+    let error = site.dispatch.health("telegram").unwrap().last_error.clone().unwrap();
+    assert!(!error.contains(&TOKEN[..10]) && !error.contains("123456789"), "a cut token leaked: {error}");
+    assert!(error.contains("<IRON_TEL"), "{error}");
+}
