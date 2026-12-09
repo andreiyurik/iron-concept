@@ -145,8 +145,10 @@ interactive mapping recognizes without asking twice, are:
   into `config/tags/<area>.yaml`.
 - Every imported tag MUST carry `evidence`
   ([config-lifecycle.md](config-lifecycle.md#evidence-where-a-fact-comes-from)):
-  `document` the file as given to the command, `at`
-  `sheet '<sheet>', row <row>` with the sheet's row number. `REQ-TYP-006 unit`
+  `document` the file's path relative to the project root, or only its
+  name when it lies outside the project, so no local path is committed;
+  `at` `sheet '<sheet>', row <row>` with the sheet's row number. The import
+  report names the file the same way. `REQ-TYP-006 unit`
 
 ### Rules
 

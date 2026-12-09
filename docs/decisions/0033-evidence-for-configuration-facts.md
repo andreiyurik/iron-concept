@@ -40,7 +40,8 @@ or spreadsheets. The rules are in
    that runs or writes can read it. `iron explain <ref>`, `--effective`,
    and `--manifest` show it; the area pack omits it and gives a count,
    because the pack is an agent's default context.
-7. **The IO-list import fills it:** the file as given and
+7. **The IO-list import fills it:** the file's project-relative path, or
+   its name alone when it lies outside the project, and
    `sheet '<name>', row <n>` for each imported tag.
 
 ## Alternatives

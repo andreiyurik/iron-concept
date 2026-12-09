@@ -35,6 +35,12 @@ pub const DEFAULT_REQUIRES_CONFIRM: bool = iron_domain::command::DEFAULT_REQUIRE
 pub const DEFAULT_FEEDBACK_TIMEOUT: Millis = iron_domain::command::DEFAULT_FEEDBACK_TIMEOUT;
 pub const DEFAULT_FEEDBACK_TOLERANCE_SHARE_OF_LIMITS: f64 = iron_domain::command::DEFAULT_TOLERANCE_SHARE_OF_LIMITS;
 pub const COMMAND_TTL: Millis = iron_domain::command::DEFAULT_TTL;
+pub const EVIDENCE: &str = "evidence";
+pub const EVIDENCE_DOCUMENT: &str = "document";
+pub const EVIDENCE_AT: &str = "at";
+pub const EVIDENCE_QUOTE: &str = "quote";
+pub const EVIDENCE_KEYS: [&str; 3] = [EVIDENCE_DOCUMENT, EVIDENCE_AT, EVIDENCE_QUOTE];
+pub const QUOTE_MAX_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {

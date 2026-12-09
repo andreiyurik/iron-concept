@@ -1,5 +1,5 @@
 use iron_config::yaml::{Kind, Node};
-use iron_core::io_list::{guess_all, import, map_arg, parse_map, sheet, Cell, Options};
+use iron_core::io_list::{document_name, guess_all, import, map_arg, parse_map, sheet, Cell, Options};
 use iron_core::{Files, Severity};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -102,4 +102,18 @@ fn a_printed_map_reads_back() {
     assert_eq!(arg, "Tag No=name, \"Range, Min\"=range.0, \"A=B\"=unit");
     assert_eq!(parse_map(&arg, &headers).unwrap(), wanted);
     assert!(parse_map("Tag No=name, Tag No=description", &headers).unwrap_err().contains("both"));
+}
+
+#[test]
+fn req_typ_006_a_file_outside_the_project_is_cited_by_its_name_never_its_path() {
+    let root = std::env::temp_dir().join(format!("iron-evidence-{}", std::process::id()));
+    std::fs::create_dir_all(root.join("docs")).unwrap();
+    std::fs::write(root.join("docs/io.xlsx"), b"").unwrap();
+    let inside = root.join("docs/io.xlsx");
+    assert_eq!(document_name(&root, inside.to_str().unwrap()), "docs/io.xlsx");
+    assert_eq!(document_name(&root, "./docs/io.xlsx"), "docs/io.xlsx");
+    assert_eq!(document_name(&root, "docs/io.xlsx"), "docs/io.xlsx");
+    assert_eq!(document_name(&root, "../elsewhere/IO list.xlsx"), "IO list.xlsx");
+    assert_eq!(document_name(&root, "/home/someone/Downloads/IO list.xlsx"), "IO list.xlsx");
+    std::fs::remove_dir_all(root).unwrap();
 }
