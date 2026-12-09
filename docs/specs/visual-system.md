@@ -46,7 +46,7 @@ panel, grouped by the plant hierarchy. Convention over configuration, applied
 to the screen itself:
 
 - The auto-dashboard MUST require zero configuration and MUST render every
-  tag of the area — nothing silently hidden. `REQ-VIS-001 unit`
+  tag of the area — nothing silently hidden. `REQ-VIS-001 unit untested`
 - A dashboard YAML file *customizes*; it is never *required*. Creating
   `config/dashboards/reactor_01.yaml` replaces the auto-dashboard for that
   area; `iron generate dashboard reactor_01` writes the auto-layout out as a
@@ -77,7 +77,7 @@ running and stays visible beneath it.
   dashboard MUST show every diagnostic with its code, `file:line:col`, tag
   path, message, and `hint`, or the refusal's message, and say that the
   last valid configuration keeps running; when the status returns to `ok`
-  the panel MUST disappear without a page reload. `REQ-VIS-005 integration`
+  the panel MUST disappear without a page reload. `REQ-VIS-005 integration untested`
 
 ### Custom dashboards
 
@@ -125,9 +125,9 @@ Layout:          group · mimic_embed · nav_link
 Normative:
 
 - Display widgets MUST render quality: a `BAD` value is visually distinct,
-  never displayed as a plausible number. `REQ-VIS-002 unit`
+  never displayed as a plausible number. `REQ-VIS-002 unit untested`
 - Control widgets MUST reference a command definition; binding a control
-  widget to a tag is a validation error. `REQ-VIS-003 unit`
+  widget to a tag is a validation error. `REQ-VIS-003 unit pending`
 - Each widget subscribes over the typed WebSocket to exactly its own tags —
   an open screen receives updates for visible tags only.
 - The WebSocket is read-only. A control widget does not send anything on it:
@@ -151,7 +151,7 @@ Normative:
   own pixels and session state (selection, sort order, trend zoom), nothing
   else. This is fat-model/skinny-view for the plant floor: a value computed
   inside a screen exists only on that screen, and two screens will one day
-  compute it differently. `REQ-VIS-004 unit`
+  compute it differently. `REQ-VIS-004 unit untested`
 
 Trend charts are the one non-Svelte runtime dependency (uPlot, 45KB, zero
 deps), fed by the historian's rollups with LOCF semantics

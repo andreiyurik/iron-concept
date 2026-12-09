@@ -100,7 +100,7 @@ The Command Service never reports that a write did not happen when it
 may have. Results travel at-least-once and an edge buffers them across a
 disconnect, so a missing result proves nothing; only an authoritative
 source can say a command was not executed. The Command Service MUST
-apply these rules: `REQ-CMD-009 integration`
+apply these rules: `REQ-CMD-009 integration pending`
 
 - `EXPIRED` is recorded only from an authoritative source: the transport
   refusing the command synchronously at issue (no live session, busy, TTL
@@ -138,7 +138,7 @@ any edge result that contradicts an authoritative `EXPIRED` — which would
 mean a binding or edge defect. The alarm is a notification; like every
 alarm it never acts ([read-write-separation.md](read-write-separation.md)).
 A second final state reported by the edge itself after its first is
-journaled as ignored. Nothing is silently dropped. `REQ-CMD-010 integration`
+journaled as ignored. Nothing is silently dropped. `REQ-CMD-010 integration pending`
 
 ### Delivery: at most once, never late
 
@@ -154,12 +154,12 @@ them:
   `issued_at + ttl` has not passed, measured in server time using the
   session's clock-offset estimate. An edge with no current estimate MUST
   reject. The TTL does not depend on NTP being configured correctly on a box
-  in a cabinet. `REQ-CMD-001 integration`
+  in a cabinet. `REQ-CMD-001 integration pending`
 - **Duplicate ids MUST be rejected.** The edge remembers the id of every command
   it accepted for at least twice the maximum TTL and rejects a repeat. After
-  a restart it rejects any command issued before it started. `REQ-CMD-005 integration`
+  a restart it rejects any command issued before it started. `REQ-CMD-005 integration pending`
 - **Config must match.** The edge MUST reject a command whose `config_hash`
-  differs from its own: the two sides disagree about what the command means. `REQ-CMD-006 integration`
+  differs from its own: the two sides disagree about what the command means. `REQ-CMD-006 integration pending`
 
 A command the edge refuses produces a result naming the reason; nothing is
 dropped silently. The final state follows the reason: too late, or no clock
@@ -172,20 +172,20 @@ The edge writes, then reads the target back where the protocol allows and
 reports the observed value. A read-back that differs from the written value
 MUST be reported as `FAILED`, not `EXECUTED`. When a `feedback_tag` is declared, `CONFIRMED`
 additionally requires that tag to reach the expected state within
-`feedback_timeout`. `REQ-CMD-007 integration`
+`feedback_timeout`. `REQ-CMD-007 integration pending`
 
 A write that times out, or whose connection closes before the device
 answers, may have executed — and, being re-sent on timeout, may have
 executed twice ([protocol-drivers.md](protocol-drivers.md), Supervision).
 The edge MUST report it as `FAILED` with reason `outcome_unknown`, never
 as a write that did not happen; the journal and the UI then show it as
-unknown, as for a missing result. `REQ-CMD-011 integration`
+unknown, as for a missing result. `REQ-CMD-011 integration pending`
 
 ## Audit policy — availability over centralized logging
 
 Every command MUST be journaled before it is sent. But "journaled" means a
 **local append-only journal on the iron-server host** (fsync'd file or local
-table), not a synchronous write to the central historian. `REQ-CMD-002 integration`
+table), not a synchronous write to the central historian. `REQ-CMD-002 integration pending`
 
 - Journal append fails (local disk failure) → command is refused. This is the
   only condition that blocks control, and it means the host itself is dying.
@@ -217,7 +217,7 @@ Confirmation requirements must scale with *consequence*, but never against
 - **Two-factor prompts MUST NOT be configurable on emergency or protective
   commands.** Forcing an operator to find a phone and type a code while a
   reactor overheats is a hazard, not a control. (The deeper truth: a true
-  emergency stop is a hardwired circuit and was never IRON's job — see below.) `REQ-CMD-003 integration`
+  emergency stop is a hardwired circuit and was never IRON's job — see below.) `REQ-CMD-003 integration pending`
 
 ## What the command path is not
 

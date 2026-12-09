@@ -33,6 +33,7 @@ support are in [../specs/](../specs/).
 | [0024](0024-dev-reload-in-process.md) | `iron dev` reloads by restarting the site inside the process, watched by polling | Proposed |
 | [0025](0025-simulation-beside-the-source.md) | A tag's development simulation lives beside its source (`simulate:`) | Proposed |
 | [0026](0026-alarm-state-across-an-apply.md) | Alarm state across an apply: kept, and re-evaluated against the new definition | Proposed |
+| [0027](0027-requirement-traceability-and-one-check.md) | Requirement traceability from test names, and one check command | Proposed |
 
 ## Proposing a decision
 

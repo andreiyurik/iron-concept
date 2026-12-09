@@ -63,7 +63,7 @@ plugin "vibration-ml" (Python):
   and they are first-class:
   quality, historian, alarms. Alarms on plugin-published tags are detected by
   the server, like those of any tag no single edge owns
-  ([alarm-engine.md](alarm-engine.md)). `REQ-EXT-001 integration`
+  ([alarm-engine.md](alarm-engine.md)). `REQ-EXT-001 integration pending`
 - Custom *protocol drivers* are plugins by default (any language, crash in
   isolation); drivers graduate into iron-edge (Rust) when they prove general
   demand.
@@ -167,7 +167,7 @@ Normative rules:
 - Module updates deploy without recompiling or restarting the host
   (`iron module add ./dew_point.wasm`, hot-swapped between scan cycles).
 - The same module binary MUST run unmodified inside `iron test --sim` —
-  modules are testable without hardware, like everything else. `REQ-EXT-002 integration`
+  modules are testable without hardware, like everything else. `REQ-EXT-002 integration pending`
 
 ## What is deliberately NOT extensible
 

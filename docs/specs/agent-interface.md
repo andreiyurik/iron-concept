@@ -120,7 +120,7 @@ Normative rules:
   about it. The format is LSP-compatible by design: a future `iron lsp`
   ([deferred.md](../business/deferred.md)) maps it onto editor diagnostics
   without changing it. Agents get MCP; humans get the editor; both wrap the
-  same core. `REQ-AGT-001 integration`
+  same core. `REQ-AGT-001 integration untested`
 - Codes are stable across releases; a code is never reused for a different
   condition. `requirement` names the requirement the diagnostic enforces
   ([requirements index](../requirements.md)) and `docs` links to its spec;
@@ -269,7 +269,7 @@ The vectors are [conformance/explain.yaml](../../conformance/explain.yaml).
 ## No LLM in the runtime
 
 - IRON MUST NOT call, embed, bundle, or depend on a language model. Agents run
-  in the user's tooling — any IDE, any provider, or none. `REQ-AGT-003 integration`
+  in the user's tooling — any IDE, any provider, or none. `REQ-AGT-003 integration untested`
 - Model-generated content reaches the plant only through `iron validate`.
   There is no "AI mode" that relaxes a check.
 - An LLM is never on the WRITE path. No agent surface submits commands,

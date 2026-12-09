@@ -1,0 +1,6 @@
+name: ci
+jobs:
+  gate:
+    steps:
+      - name: the gate behind REQ-CCC-001, which also mentions REQ-AAA-008
+        run: "true"

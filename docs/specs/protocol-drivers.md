@@ -34,7 +34,7 @@ derived tags, deadband, alarms. For a subscribed point:
   one, with the agent's also kept ([edge-agent.md](edge-agent.md)).
 - The driver MUST detect a dead subscription through the protocol's own
   keep-alive and report it; silence alone is not evidence that a value is
-  unchanged. Quality then follows the same transitions as a failed poll. `REQ-DRV-012 integration`
+  unchanged. Quality then follows the same transitions as a failed poll. `REQ-DRV-012 integration pending`
 - The polling rules below do not apply; the supervision rules do.
 
 - A driver exposes two separate capabilities: a **read handle** used by the
@@ -75,7 +75,7 @@ plc_01:
   device-wide protocol parameters live.
 - `iron validate` MUST reject an alias that is used but not defined when a
   `connections.yaml` exists and the name is not a syntactically valid
-  hostname or IP address. `REQ-DRV-001 integration`
+  hostname or IP address. `REQ-DRV-001 integration pending`
 - An alias MUST be one path segment — a lowercase ASCII letter followed by
   lowercase letters, digits, or `_` (`plc_01`) — because it names the
   connection in system tag paths, which expressions reference by name;
@@ -324,7 +324,7 @@ Each connection runs as an independent supervised task.
   task is restarted with the same backoff, and the agent keeps running. `REQ-DRV-007 integration`
 - Writes share the connection but not the queue: a command write MUST NOT
   wait behind a full scan cycle. The command executor's request is sent
-  ahead of pending reads. `REQ-DRV-008 integration`
+  ahead of pending reads. `REQ-DRV-008 integration pending`
 - A write re-sent after a timeout may already have executed at the device
   on an earlier attempt, so it can execute twice; and a write that times
   out or is cut off by a closed connection may have executed once. The

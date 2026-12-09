@@ -24,7 +24,9 @@ The TDD workflow these levels support is described in
 
 Two things tie the levels to the specs. Every requirement carries an
 identifier and the level that proves it ([requirements index](../requirements.md)),
-and a test names the identifiers it covers. And the language-neutral
+and a test names the identifiers it covers — `req_alm_005_to_008_…` for a
+range, `req_ntf_014_017_…` for several, `req_api_009_req_sec_003_…` across
+specs, or a conformance case's `requirement:` field. And the language-neutral
 [conformance vectors](../../conformance/README.md) — diagnostics, expression
 results, register decoding, publish decisions, command acceptance — run as
 part of Level 1; they are the cases an implementation is written against.
@@ -256,7 +258,7 @@ above test the cases someone thought of; fuzzing tests the rest.
   caused it MUST be kept as a build artifact. `REQ-TST-004 ci`
 - A failure found by fuzzing MUST be fixed together with a regression test
   that replays the input and is named for the violated requirement, and
-  with a conformance vector when the behavior is specified. `REQ-TST-005 ci`
+  with a conformance vector when the behavior is specified. `REQ-TST-005 review`
 
 The corpora are derived, not committed (`fuzz/corpus/` is ignored), so the
 seeds cannot drift from the vectors. The 60 s budget is a **target**: a
