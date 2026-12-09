@@ -122,9 +122,12 @@ these are the rules everything else follows.
 - A test names the requirement it proves in its name: `req_cfg_007_…`,
   `req_alm_005_to_008_…`, `req_ntf_014_017_…`. A requirement no test names
   is marked in its spec: `REQ-CMD-012 integration pending` (not built) or
-  `untested` (built, test owed). Implementing one means naming it in a test
-  and dropping the marker; `scripts/traceability.py` fails on either half
-  missing ([ADR 0027](docs/decisions/0027-requirement-traceability-and-one-check.md)).
+  `untested` (built, test owed; only ids already in
+  `scripts/untested-baseline.txt`, which only shrinks). Only a real,
+  non-ignored test counts; a `ci` requirement is proven by a `test_req_…`
+  in `scripts/tests/` that asserts the gate exists. Implementing one means
+  naming it in a test and dropping the marker; `scripts/traceability.py`
+  fails on either half missing ([ADR 0027](docs/decisions/0027-requirement-traceability-and-one-check.md)).
 - Before using a third-party crate's API, read the pinned version's own
   documentation or source; do not rely on memory of it.
 

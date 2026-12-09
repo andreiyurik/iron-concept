@@ -7,7 +7,7 @@ fn repo() -> PathBuf {
 }
 
 #[test]
-fn validate_vectors() {
+fn req_alm_004_drv_014_028_exp_001_002_005_rws_002_tag_002_to_007_015_validate_vectors() {
     let src = std::fs::read_to_string(repo().join("conformance/validate.yaml")).unwrap();
     let (root, problems) = iron_core::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");

@@ -9,7 +9,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup show   # installs the toolchain pinned in rust-toolchain.toml
-      - name: scripts/check --ci, every gate of REQ-OPS-012 and REQ-OPS-013 in one entry point (ADR 0027)
+      - name: Every gate in one entry point (ADR 0027)
         run: scripts/check --ci
   aarch64:
     # Native 64-bit Arm, the architecture of a Raspberry Pi 4: proves the bundled

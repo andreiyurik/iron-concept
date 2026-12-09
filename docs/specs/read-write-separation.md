@@ -73,7 +73,9 @@ These hold in the default single-process deployment and in plant mode alike.
   is a validation error ([visual-system.md](visual-system.md)). `REQ-RWS-003 integration pending`
 - The alarm engine is a READ-path consumer. An alarm MUST NOT trigger a
   command — see [alarm-engine.md](alarm-engine.md) for why, and for what to
-  do instead. `REQ-RWS-004 integration untested`
+  do instead. The crate-graph check of `REQ-RWS-001` holds it: the crates
+  that host the alarm engine are READ-path or shared, so none can reach a
+  WRITE-path crate or name a command handle. `REQ-RWS-004 ci`
 - No expression context exists on the WRITE path
   ([expressions.md](expressions.md)), and no plugin or adjustment schema has
   a field that can name a command.
