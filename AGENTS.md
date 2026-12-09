@@ -109,7 +109,13 @@ these are the rules everything else follows.
   alarm journal, subscriptions) and the HTTP API, WebSocket, and embedded
   UI ([docs/specs/api.md](docs/specs/api.md)); it never holds a command
   handle, and `scripts/crate-graph.py` keeps every READ-path crate off the
-  WRITE path. `crates/iron-runtime` wires the `iron server` role (edge,
+  WRITE path. `crates/iron-command` is the Command Service — the one WRITE
+  path: request checks, the append-only command journal, the lifecycle —
+  and the edge's command executor is `iron-edge`'s `executor` module, the
+  only holder of the drivers' write handles; only
+  `crates/iron-runtime/src/commands.rs` wires them, and commands are served
+  only under `--sim` until authentication exists (ADR 0031).
+  `crates/iron-runtime` wires the `iron server` role (edge,
   transport, intake, schedules, HTTP, and the notifier when
   `config/notifications.yaml` exists) and is registered there as wiring.
   The browser UI is Svelte in `ui/`; `cargo` never needs Node

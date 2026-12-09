@@ -11,6 +11,8 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+iron-command = { path = "../iron-command" }
 iron-config = { path = "../iron-config" }
 iron-domain = { path = "../iron-domain" }
 iron-drivers = { path = "../iron-drivers" }
@@ -23,6 +25,7 @@ log = { version = "0.4.35", default-features = false }
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 
 [dev-dependencies]
+iron-command = { path = "../iron-command" }
 iron-testkit = { path = "../iron-testkit" }
 futures-util = { version = "0.3.34", default-features = false, features = ["sink", "std"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }

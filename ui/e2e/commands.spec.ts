@@ -1,0 +1,51 @@
+import { expect, test } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+
+const artifacts = process.env.IRON_E2E_ARTIFACTS ?? 'e2e-artifacts';
+const vent = 'site.vent_setpoint';
+
+test('the vent: set to 40 %, confirmed by its feedback, and journaled', async ({ page }) => {
+  mkdirSync(artifacts, { recursive: true });
+  await page.goto('/');
+  await expect(page.getByTestId('connection')).toHaveText('live', { timeout: 20_000 });
+  const control = page.getByTestId(`command-${vent}`);
+  await expect(control).toBeVisible({ timeout: 20_000 });
+  await expect(control.getByTestId('feedback-value')).not.toHaveText('—', { timeout: 20_000 });
+
+  await test.step('a setpoint passes a confirm step before anything is sent', async () => {
+    await control.getByTestId('setpoint-input').fill('40');
+    await control.getByTestId('send-button').click();
+    const confirm = control.getByTestId('confirm-step');
+    await expect(confirm).toContainText('40 %');
+    await expect(confirm).toContainText('max step 50');
+    await control.getByTestId('confirm-button').click();
+    await expect(confirm).toHaveCount(0);
+  });
+
+  await test.step('REQ-CMD-008: the feedback tag reaches the setpoint and the command ends CONFIRMED', async () => {
+    const state = control.getByTestId('command-state');
+    await expect(state).toHaveAttribute('data-state', /^(ISSUED|DELIVERED|EXECUTED|CONFIRMED)$/);
+    await expect(state).toHaveAttribute('data-state', 'CONFIRMED', { timeout: 35_000 });
+    await expect(control.getByTestId('feedback-value')).toHaveText(/^(39|40|41)(\.\d+)? %$/, { timeout: 10_000 });
+  });
+
+  await test.step('REQ-CMD-002: the journal lists the command with its value and final state', async () => {
+    const row = page.locator(`[data-testid="journal-row"][data-command="${vent}"][data-state="CONFIRMED"]`).first();
+    await expect(row).toBeVisible();
+    await expect(row.getByTestId('journal-value')).toHaveText('40');
+    await page.screenshot({ path: `${artifacts}/vent-confirmed.png`, fullPage: true });
+  });
+});
+
+test('a setpoint outside the limits is refused by the Command Service and nothing is sent', async ({ page }) => {
+  await page.goto('/');
+  const control = page.getByTestId(`command-${vent}`);
+  await expect(control).toBeVisible({ timeout: 20_000 });
+  await control.getByTestId('setpoint-input').fill('150');
+  await control.getByTestId('send-button').click();
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-error')).toContainText('out_of_limits');
+  await expect(control.getByTestId('command-state')).toHaveAttribute('data-state', 'REJECTED');
+  const row = page.locator(`[data-testid="journal-row"][data-command="${vent}"][data-state="REJECTED"]`).first();
+  await expect(row).toContainText('out_of_limits');
+});

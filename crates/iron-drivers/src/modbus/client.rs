@@ -4,7 +4,8 @@ use std::time::Duration;
 use iron_domain::source::Table;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
-use super::frame::{parse_reply, read_request, take_frame, Reply};
+use super::frame::{parse_reply, read_request, take_frame, Frame, Reply};
+use super::write::{parse_write_reply, write_request, WriteData};
 
 #[derive(Debug)]
 pub enum ReadError {
@@ -55,10 +56,30 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
         }
     }
 
+    pub async fn write(&mut self, address: u16, data: &WriteData) -> Result<Option<u8>, ReadError> {
+        match tokio::time::timeout(self.timeout, self.write_once(address, data)).await {
+            Ok(result) => result,
+            Err(_) => Err(ReadError::Timeout),
+        }
+    }
+
+    async fn write_once(&mut self, address: u16, data: &WriteData) -> Result<Option<u8>, ReadError> {
+        self.transaction = self.transaction.wrapping_add(1);
+        let transaction = self.transaction;
+        self.stream.write_all(&write_request(transaction, self.unit, address, data)).await.map_err(ReadError::Io)?;
+        let frame = self.answer(transaction).await?;
+        parse_write_reply(&frame, address, data).map_err(ReadError::Invalid)
+    }
+
     async fn attempt(&mut self, table: Table, start: u16, count: u16) -> Result<Reply, ReadError> {
         self.transaction = self.transaction.wrapping_add(1);
         let transaction = self.transaction;
         self.stream.write_all(&read_request(transaction, self.unit, table, start, count)).await.map_err(ReadError::Io)?;
+        let frame = self.answer(transaction).await?;
+        parse_reply(&frame, table, count).map_err(ReadError::Invalid)
+    }
+
+    async fn answer(&mut self, transaction: u16) -> Result<Frame, ReadError> {
         let mut chunk = [0u8; 512];
         loop {
             while let Some(frame) = take_frame(&mut self.buffer).map_err(ReadError::Invalid)? {
@@ -66,7 +87,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
                     if frame.unit != self.unit {
                         self.unit_mismatch = Some(frame.unit);
                     }
-                    return parse_reply(&frame, table, count).map_err(ReadError::Invalid);
+                    return Ok(frame);
                 }
             }
             let n = self.stream.read(&mut chunk).await.map_err(ReadError::Io)?;

@@ -12,7 +12,7 @@ AGENT_INTERFACE = {"iron-core"}
 AGENT_INTERFACE_CLIENTS = {"iron-cli"}
 WIRING = {"iron-cli", "iron-runtime"}
 TEST_SUPPORT = {"iron-testkit"}
-HANDLE_ALLOWLIST = set()
+HANDLE_ALLOWLIST = {("iron-runtime", "crates/iron-runtime/src/commands.rs")}
 WRITE_HANDLES = re.compile(r"\b(CommandSender|EdgeCommands)\b")
 
 
@@ -126,9 +126,10 @@ def main():
         for e in errors:
             print(f"  {e}")
         sys.exit(1)
+    allowed = ", ".join(sorted(path for _, path in HANDLE_ALLOWLIST)) or "no file"
     print(
         f"✅ READ/WRITE crate graph: no WRITE-path crate is reachable from {', '.join(read_path)}, "
-        f"and {', '.join(wiring)} name no command handle (REQ-RWS-001); "
+        f"and {', '.join(wiring)} name a command handle only in {allowed} (REQ-RWS-001); "
         f"{', '.join(sorted(AGENT_INTERFACE))} is reached only from {', '.join(sorted(AGENT_INTERFACE_CLIENTS))} and reaches no WRITE-path crate"
     )
 

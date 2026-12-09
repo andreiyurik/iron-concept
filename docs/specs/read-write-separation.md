@@ -103,7 +103,7 @@ reactor_01:
 
 - The command executor validates every command against its own copy of
   `config/commands/` and MUST refuse anything not declared there, whatever the
-  server says. `REQ-RWS-008 integration pending`
+  server says. `REQ-RWS-008 integration`
 - The local fallback page is served by code with no path to the command
   executor ([edge-agent.md](edge-agent.md)).
 

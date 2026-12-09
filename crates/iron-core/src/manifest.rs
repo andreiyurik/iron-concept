@@ -197,17 +197,12 @@ impl Manifest {
                 c.tags.push(path.to_string());
             }
         }
-        let commands: Vec<(String, Option<String>, Option<String>)> = self
-            .commands
-            .iter()
-            .map(|(path, c)| (path.clone(), text(&c.config, "feedback_tag"), text(&c.config, "target").and_then(|t| host(&t))))
-            .collect();
-        for (path, feedback, target) in commands {
-            if let Some(t) = feedback.and_then(|f| self.tags.get_mut(&f)) {
-                t.feedback_for.push(path.clone());
+        for (path, command) in &project.commands {
+            if let Some(t) = command.def.feedback_tag.as_ref().and_then(|f| self.tags.get_mut(f.as_str())) {
+                t.feedback_for.push(path.to_string());
             }
-            if let Some(c) = target.and_then(|h| self.connections.get_mut(&h)) {
-                c.commands.push(path);
+            if let Some(c) = source_host(&command.target).and_then(|h| self.connections.get_mut(&h)) {
+                c.commands.push(path.to_string());
             }
         }
         for t in self.tags.values_mut() {
@@ -282,7 +277,7 @@ impl Connection {
 }
 
 pub const TAG_TYPED: &[&str] = &["deadband", "range", "scaling", "raw", "engineering", "limit", "state", "priority", "adjustable"];
-pub const COMMAND_TYPED: &[&str] = &["limits", "max_step", "requires_confirm"];
+pub const COMMAND_TYPED: &[&str] = &["limits", "max_step", "requires_confirm", "feedback_tolerance"];
 pub const CONNECTION_TYPED: &[&str] = &["port", "unit", "retries", "max_block", "max_gap", "concurrency"];
 
 #[must_use]
@@ -310,13 +305,6 @@ fn number_json(n: f64) -> Json {
     } else {
         Json::from(n)
     }
-}
-
-fn text(config: &[Member], key: &str) -> Option<String> {
-    config.iter().find(|m| m.key == key).and_then(|m| match &m.value {
-        Value::Raw(t) | Value::Text(t) => Some(t.clone()),
-        _ => None,
-    })
 }
 
 fn host(uri: &str) -> Option<String> {

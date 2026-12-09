@@ -284,6 +284,9 @@ fn tag_text(name: &str, t: &TagEntry) -> String {
     out
 }
 
+pub const COMMANDS_SERVED: &str =
+    "under iron server --sim and iron dev only, to the simulator; refused elsewhere until authentication exists (security.md)";
+
 fn command_text(name: &str, d: &Declared) -> String {
     let get = |k: &str| member(&d.config, k).map(shown);
     let or = |k: &str, none: &str| get(k).unwrap_or_else(|| none.to_string());
@@ -300,8 +303,10 @@ fn command_text(name: &str, d: &Declared) -> String {
     line(&mut out, "limits", &format!("{} · max step {}", or("limits", "not set"), or("max_step", "not set")));
     if let Some(f) = get("feedback_tag") {
         let within = get("feedback_timeout").map_or_else(|| "(no timeout set)".to_string(), |t| format!("within {t}"));
-        line(&mut out, "feedback", &format!("{f} {within}"));
+        let tolerance = get("feedback_tolerance").map(|t| format!(", ±{t}")).unwrap_or_default();
+        line(&mut out, "feedback", &format!("{f} {within}{tolerance}"));
     }
+    line(&mut out, "served", COMMANDS_SERVED);
     line(&mut out, "owned by", &format!("{} (area {})", d.owner, d.area));
     line(&mut out, "declared", &format!("{}:{}", d.file, d.line));
     line(&mut out, "not built", &not_built());

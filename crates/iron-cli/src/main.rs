@@ -19,6 +19,8 @@ const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse]
       on http://127.0.0.1:4000 (loopback only until authentication exists);
       --sim reads only the simulator (sim:// sources and each tag's `simulate:`),
       --set TAG=GENERATOR simulates one more tag;
+      commands (config/commands/) are served only with --sim, to the simulator; without it
+      every command request is refused until authentication exists;
       data goes to --data-dir, else $IRON_DATA_DIR, else /var/iron; stop with Ctrl-C;
       with config/notifications.yaml, alarms also go to Telegram (iron dev too): export
       the bot's token as IRON_TELEGRAM_TOKEN first (and IRON_PING_URL for a dead-man's switch);
@@ -48,6 +50,10 @@ What it does:
   live: the dashboard reconnects and shows the change, history and alarm state are kept.
   A file with errors is not applied: the site keeps the last good configuration and the
   diagnostics (code, file:line, hint) appear in the browser and here.
+  Commands from config/commands/ can be sent from the dashboard: the simulator holds the
+  written value and the command's feedback tag moves to it, so you see the whole loop —
+  sent, executed, confirmed or failed — and every request in the command journal
+  (GET /api/v1/commands). No device is ever written.
 
 Options:
   --project DIR          the project (default: the current directory)

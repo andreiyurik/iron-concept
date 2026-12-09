@@ -324,12 +324,33 @@ Each connection runs as an independent supervised task.
   task is restarted with the same backoff, and the agent keeps running. `REQ-DRV-007 integration`
 - Writes share the connection but not the queue: a command write MUST NOT
   wait behind a full scan cycle. The command executor's request is sent
-  ahead of pending reads. `REQ-DRV-008 integration pending`
-- A write re-sent after a timeout may already have executed at the device
-  on an earlier attempt, so it can execute twice; and a write that times
-  out or is cut off by a closed connection may have executed once. The
-  command path therefore treats such a write as an unknown outcome
-  ([command-path.md](command-path.md#execution)).
+  ahead of pending reads. `REQ-DRV-008 integration`
+- A write that times out or is cut off by a closed connection may have
+  executed, and a write sent again after a timeout may execute twice. A
+  command write MUST therefore be sent once and never again, whatever
+  `retries` says; a timeout or a closed connection is reported as an
+  unknown outcome ([command-path.md](command-path.md#execution)), and the
+  connection is closed and reopened as after a failed read. The read-back
+  is a read and is retried like one. A write to a connection that is not
+  open fails at once and is never held for the reconnect. `REQ-DRV-033 integration`
+
+## Writes
+
+Only the command executor holds a connection's write handle
+([read-write-separation.md](read-write-separation.md)); a driver started
+without one has no way to write.
+
+- A Modbus write MUST use FC05 for a coil, FC06 for a value of one
+  register, and FC16 for a value of two or four registers — always one
+  request, never a multi-register value split across requests — with the
+  registers in the target's byte order (the connection's `order`, or the
+  target's `?order=`). A reply MUST echo the request (FC05, FC06) or its
+  address and count (FC16), or be an exception; anything else is an
+  invalid reply. After an acknowledged write the driver reads the target
+  back and hands the executor the raw registers or bit, which the executor
+  compares with what it wrote. A target with `?bit=` is not written: one
+  bit of a register would need a read-modify-write that the device can
+  race (`IRON-E051`). `REQ-DRV-032 integration`
 
 ### System tags
 

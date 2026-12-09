@@ -13,7 +13,6 @@ import traceability
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PERMISSIVE = {"Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "0BSD", "CC0-1.0"}
-VECTORS_OF_THE_UNBUILT_COMMAND_EXECUTOR = {"commands.yaml"}
 COPYLEFT = re.compile(r"GPL|MPL|EPL|CDDL|EUPL|OSL|SSPL|CC-BY-SA")
 
 
@@ -84,7 +83,7 @@ class TestCheckJob(unittest.TestCase):
             for path in traceability.files(ROOT, traceability.VECTOR_SOURCES)
             if not traceability.reader_tests(sources, os.path.basename(path))
         }
-        self.assertEqual(unread, VECTORS_OF_THE_UNBUILT_COMMAND_EXECUTOR)
+        self.assertEqual(unread, set())
 
     def test_req_ops_013_ci_runs_fmt_clippy_tests_and_the_crate_graph(self):
         self.assert_check_job_runs_the_entry_point()

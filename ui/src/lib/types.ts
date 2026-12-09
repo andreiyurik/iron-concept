@@ -71,6 +71,62 @@ export interface DevStatus {
   message: string | null;
 }
 
+export type CommandStateName = 'ISSUED' | 'DELIVERED' | 'EXECUTED' | 'CONFIRMED' | 'REJECTED' | 'FAILED' | 'EXPIRED';
+
+export interface CommandDefinition {
+  command: string;
+  type: string;
+  unit: string | null;
+  description: string | null;
+  requires_role: string;
+  allowed: boolean;
+  requires_confirm: boolean;
+  cooldown_ms: number | null;
+  limits: [number, number] | null;
+  max_step: number | null;
+  feedback_tag: string | null;
+  feedback_timeout_ms: number | null;
+  feedback_tolerance: number | null;
+  ttl_ms: number;
+}
+
+export interface CommandEvent {
+  state: string;
+  kind: string;
+  reason: string | null;
+  observed: number | boolean | null;
+  detail: string | null;
+  ts: number;
+}
+
+export interface CommandEntry {
+  id: string;
+  request_id: string;
+  command: string;
+  value: number | boolean | null;
+  previous: number | boolean | null;
+  issued_at: number;
+  deadline: number;
+  awaits_feedback: boolean;
+  identity: string;
+  role: string;
+  confirmed: boolean;
+  state: CommandStateName;
+  final: boolean;
+  reason: string | null;
+  outcome_unknown: boolean;
+  corrections: number;
+  events: CommandEvent[];
+}
+
+export interface CommandsView {
+  enabled: boolean;
+  reason: string | null;
+  definitions: CommandDefinition[];
+  commands: CommandEntry[];
+  attention?: string[];
+}
+
 export type ServerMessage =
   | { type: 'hello'; protocol: number; now: number }
   | ({ type: 'dev' } & DevStatus)
