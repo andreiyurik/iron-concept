@@ -212,10 +212,12 @@ file, so an air-gapped site copies it like any other.
   install it on amd64 to run [the smoke test](../../scripts/deb-smoke.py):
   install, start, watchdog restart, upgrade, rollback, and purge. `REQ-DEP-022 ci`
 - Installing the package MUST create the `iron` system user and enable
-  the unit. The unit MUST run `iron server --project /etc/iron/project`
+  the unit the first time, without needing a running systemd; an upgrade
+  or a reinstall keeps a unit the operator disabled. The unit MUST run `iron server --project /etc/iron/project`
   as `iron` with the data directory `/var/lib/iron` (`0700`, owned by
   `iron`), start only when `/etc/iron/project/config` exists, restart
-  5 s after any failure, the watchdog's included, and log to the
+  5 s after any failure, the watchdog's included, with no start limit,
+  so an unattended site recovers once the cause clears, and log to the
   journal (`REQ-DEP-013`). Removing or purging the package MUST keep
   `/var/lib/iron` and `/var/backups/iron`: they hold plant data. `REQ-DEP-023 ci`
 - Under systemd (`NOTIFY_SOCKET` set), `iron server` MUST send `READY=1`
@@ -259,7 +261,9 @@ sudo apt install --allow-downgrades ./iron_<previous>_amd64.deb  # rollback: the
 - Before a package of a higher version is unpacked, the upgrade MUST
   stop the service and copy `/var/lib/iron` whole to
   `/var/backups/iron/<previous version>/`, recording when, and keep only
-  that copy and the directories set aside below. When the copy fails,
+  that copy and the directories set aside below, removing older copies
+  only once the new one is in place. When the copy fails, or the free
+  space is not enough for it, which is checked before the service stops,
   the upgrade MUST be refused and the previous version stays installed
   and running. `REQ-DEP-010 ci`
 - Installing a lower version MUST restore the copy taken before the
@@ -275,7 +279,7 @@ sudo apt install --allow-downgrades ./iron_<previous>_amd64.deb  # rollback: the
 
 Rollback goes back one upgrade and needs the previous `.deb`: keep the
 file you installed. An upgrade needs free space for the copy, about the
-size of `/var/lib/iron`.
+size of `/var/lib/iron`, next to the copy it replaces.
 
 ## Development
 

@@ -4,6 +4,7 @@ Documentation=https://github.com/andreiyurik/iron-concept/blob/main/docs/specs/d
 Wants=network-online.target
 After=network-online.target
 ConditionPathIsDirectory=/etc/iron/project/config
+StartLimitIntervalSec=0
 
 [Service]
 Type=notify

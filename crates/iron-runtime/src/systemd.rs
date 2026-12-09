@@ -36,7 +36,7 @@ pub fn watchdog_timeout(usec: Option<&str>, pid: Option<&str>, own_pid: u32) -> 
     if pid.is_some_and(|pid| pid.trim().parse::<u32>() != Ok(own_pid)) {
         return None;
     }
-    let usec = usec?.trim().parse::<u64>().ok().filter(|usec| *usec > 0)?;
+    let usec = usec?.trim().parse::<u64>().ok().filter(|usec| *usec >= 2)?;
     Some(Duration::from_micros(usec))
 }
 
@@ -151,11 +151,13 @@ mod tests {
     }
 
     #[test]
-    fn req_dep_021_the_watchdog_is_armed_only_for_this_process_and_a_positive_timeout() {
+    fn req_dep_021_the_watchdog_is_armed_only_for_this_process_and_a_timeout_that_halves_above_zero() {
         assert_eq!(watchdog_timeout(Some("30000000"), None, OWN), Some(Duration::from_secs(30)));
         assert_eq!(watchdog_timeout(Some("30000000"), Some("4242"), OWN), Some(Duration::from_secs(30)));
         assert_eq!(watchdog_timeout(Some("30000000"), Some("4243"), OWN), None);
         assert_eq!(watchdog_timeout(Some("0"), None, OWN), None);
+        assert_eq!(watchdog_timeout(Some("1"), None, OWN), None);
+        assert_eq!(watchdog_timeout(Some("2"), None, OWN), Some(Duration::from_micros(2)));
         assert_eq!(watchdog_timeout(Some("soon"), None, OWN), None);
         assert_eq!(watchdog_timeout(None, None, OWN), None);
     }

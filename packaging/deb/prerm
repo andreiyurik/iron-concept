@@ -1,9 +1,6 @@
 #!/bin/sh
 set -eu
 
-if [ "$1" = remove ]; then
-    if [ -d /run/systemd/system ]; then
-        systemctl stop iron.service
-    fi
-    systemctl disable iron.service
+if [ "$1" = remove ] && [ -d /run/systemd/system ]; then
+    systemctl stop iron.service || echo "iron: iron.service did not stop cleanly; the removal goes on" >&2
 fi

@@ -28,6 +28,10 @@ def cargo_version():
     return next(p["version"] for p in json.loads(metadata.stdout)["packages"] if p["name"] == "iron-cli")
 
 
+def debian_upstream_version(cargo):
+    return cargo.replace("-", "~")
+
+
 def git_revision():
     count = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
     commit = subprocess.run(["git", "rev-parse", "--short=12", "HEAD"], cwd=ROOT, check=True, capture_output=True, text=True).stdout.strip()
@@ -115,7 +119,7 @@ def main():
     parser = argparse.ArgumentParser(prog="scripts/package-deb.py", description="Build the iron .deb from a release binary.")
     parser.add_argument("--binary", required=True, help="the release build of iron, e.g. target/release/iron")
     parser.add_argument("--arch", required=True, choices=ARCHITECTURES, help="the Debian architecture the binary was built for")
-    parser.add_argument("--version", help="the package version (default: the version of iron-cli)")
+    parser.add_argument("--version", help="the package version (default: the version of iron-cli, a pre-release such as 0.2.0-rc.1 as 0.2.0~rc.1)")
     parser.add_argument(
         "--git-revision",
         action="store_true",
@@ -123,7 +127,7 @@ def main():
     )
     parser.add_argument("--out", default="dist", help="the directory the .deb is written to (default: dist)")
     args = parser.parse_args()
-    version = (args.version or cargo_version()) + (git_revision() if args.git_revision else "")
+    version = (args.version or debian_upstream_version(cargo_version())) + (git_revision() if args.git_revision else "")
     print(build(args.binary, args.arch, version, args.out))
     return 0
 
