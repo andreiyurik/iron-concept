@@ -1,7 +1,7 @@
 #![no_main]
 
-use iron_core::edit::{edit_text, Edit, Value};
 use iron_config::yaml::{self, Kind, Node};
+use iron_core::edit::{edit_text, Edit, Value};
 use iron_fuzz::{text, Input};
 use libfuzzer_sys::fuzz_target;
 
