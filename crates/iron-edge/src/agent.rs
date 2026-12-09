@@ -132,6 +132,7 @@ where
     D: Fn(&ModbusPlan) -> C,
     U: Uplink,
 {
+    let (buffer, persistence, buffer_store) = open_buffer(&config, clock.as_ref());
     let (events_tx, events) = mpsc::channel(config.event_capacity.max(1));
     let mut drivers = Vec::new();
     for m in &plan.modbus {
@@ -144,7 +145,6 @@ where
         let connection = start(events_tx.clone())?;
         drivers.push(Driver { alias: None, tags: plan.sim_tags.clone(), start, connection, restarts: 0 });
     }
-    let (buffer, persistence, buffer_store) = open_buffer(&config, clock.as_ref());
     let (shutdown, shutdown_rx) = mpsc::channel(1);
     let agent = Agent {
         buffer,

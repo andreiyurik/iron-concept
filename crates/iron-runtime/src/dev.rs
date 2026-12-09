@@ -92,6 +92,39 @@ fn fingerprint(scanned: &Result<Files, String>) -> String {
     }
 }
 
+#[derive(Debug)]
+pub struct Debounce {
+    seen: String,
+    unchanged_since: Option<Instant>,
+}
+
+impl Debounce {
+    #[must_use]
+    pub fn settled_on(fingerprint: &str) -> Self {
+        Debounce { seen: fingerprint.to_string(), unchanged_since: None }
+    }
+
+    #[must_use]
+    pub fn seen(&self) -> &str {
+        &self.seen
+    }
+
+    pub fn settles(&mut self, fingerprint: String, read_began: Instant, read_ended: Instant) -> bool {
+        if fingerprint != self.seen {
+            self.seen = fingerprint;
+            self.unchanged_since = Some(read_ended);
+            return false;
+        }
+        match self.unchanged_since {
+            Some(since) if read_began.saturating_duration_since(since) >= POLL => {
+                self.unchanged_since = None;
+                true
+            }
+            _ => false,
+        }
+    }
+}
+
 fn problem(rejected: &Rejected) -> Problem {
     match rejected {
         Rejected::Invalid(report) => Problem::Invalid(report.clone()),
@@ -157,8 +190,7 @@ struct Supervised {
 
 async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> Result<(), Error> {
     let Supervised { mut site, master, options, status, mut good, mut running, events, launch } = supervised;
-    let mut seen = running.clone();
-    let mut settled = true;
+    let mut debounce = Debounce::settled_on(&running);
     let mut every = tokio::time::interval(POLL);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -168,14 +200,14 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
             _ = every.tick() => {}
         }
         let project = options.project.clone();
-        let scanned = tokio::task::spawn_blocking(move || scan(&project)).await.unwrap_or_else(|e| Err(e.to_string()));
-        let now = fingerprint(&scanned);
-        if now != seen {
-            seen = now;
-            settled = false;
-            continue;
-        }
-        if std::mem::replace(&mut settled, true) {
+        let read = tokio::task::spawn_blocking(move || {
+            let began = Instant::now();
+            let scanned = scan(&project);
+            (scanned, began, Instant::now())
+        })
+        .await;
+        let (scanned, read_began, read_ended) = read.unwrap_or_else(|e| (Err(e.to_string()), Instant::now(), Instant::now()));
+        if !debounce.settles(fingerprint(&scanned), read_began, read_ended) {
             continue;
         }
         let files = match scanned {
@@ -187,7 +219,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
                 continue;
             }
         };
-        if seen == running {
+        if debounce.seen() == running {
             if status.send_if_modified(|s| s.problem.take().is_some()) {
                 events(&Event::Restored);
             }

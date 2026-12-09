@@ -63,8 +63,14 @@ never a mixture ([config-lifecycle.md](../specs/config-lifecycle.md)).
    nothing from the old plan reaches the live view.
 6. **The watcher polls.** Every 250 ms it reads the files `iron validate`
    reads and hashes their contents — the same hash that is the config hash.
-   A change is acted on when two consecutive polls agree, so a burst of
-   writes is one change. It adds no dependency.
+   A change is acted on when two reads agree and a full poll interval lies
+   between the end of the first and the start of the second — measured
+   between the reads themselves, not the timer's ticks, which a slow read
+   or a reload can bunch together — so a burst of writes is one change.
+   The configuration validated and applied is the snapshot whose hash
+   agreed: the bytes are read once, hashed, and parsed. A save that lands
+   during a reload is a new change and is applied by the reload after. It
+   adds no dependency.
 
 ## Alternatives
 
