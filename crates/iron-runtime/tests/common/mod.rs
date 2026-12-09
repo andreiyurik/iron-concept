@@ -1,10 +1,13 @@
 #![allow(dead_code, unused_imports)]
 
 use std::future::Future;
+use std::io::Write;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use iron_runtime::process_log::{self, LevelFilter, Output};
 use iron_runtime::{Options, Site};
 use iron_testkit::dir::TempDir;
 use serde_json::Value;
@@ -184,4 +187,31 @@ pub fn exists(path: &Path) -> bool {
 
 pub fn now_ms() -> i64 {
     i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis()).unwrap()
+}
+
+#[derive(Clone, Default)]
+pub struct Captured(Arc<Mutex<Vec<u8>>>);
+
+impl Write for Captured {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).extend_from_slice(bytes);
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl Captured {
+    pub fn install(secrets: Vec<String>) -> Captured {
+        let captured = Captured::default();
+        process_log::install(LevelFilter::Trace, Output::Writer(Box::new(captured.clone())), secrets).unwrap();
+        captured
+    }
+
+    pub fn text(&self) -> String {
+        process_log::flush();
+        String::from_utf8_lossy(&self.0.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
+    }
 }

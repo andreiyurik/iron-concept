@@ -18,7 +18,8 @@ use iron_server::Server;
 use iron_transport::{Clock, CommandSender, EdgeConnector};
 use tokio::task::JoinHandle;
 
-use crate::{Error, LOCAL_IDENTITY};
+use crate::subsystem::Subsystem;
+use crate::{Error, CLOSE_GRACE, LOCAL_IDENTITY};
 
 pub const COMMAND_JOURNAL_FILE: &str = "commands.db";
 pub const RESULT_RETENTION: Millis = Millis::from_mins(10);
@@ -26,18 +27,21 @@ pub const CORRECTION_ALARM: &str = "correction";
 pub const CORRECTION_PRIORITY: u8 = 1;
 pub const CORRECTION_TAG_PREFIX: &str = "_iron.server.commands";
 
-pub struct Service(JoinHandle<()>);
-
-impl Drop for Service {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
+fn command_service(mut task: JoinHandle<()>) -> Subsystem {
+    Subsystem::spawn("commands", CLOSE_GRACE, move |stop| async move {
+        let ended = tokio::select! {
+            () = stop.asked() => Ok(()),
+            ended = &mut task => ended,
+        };
+        task.abort();
+        ended.map_err(|e| e.to_string())
+    })
 }
 
 pub struct Wired {
     pub edge: iron_edge::Running,
     pub beside: Router,
-    pub service: Option<Service>,
+    pub service: Option<Subsystem>,
     pub recovered: Vec<String>,
 }
 
@@ -151,5 +155,5 @@ pub fn wire(wiring: &Wiring<'_>, plan: Plan, config: EdgeConfig, edges: EdgeConn
     let running = iron_command::start(definitions, journal, sender, wiring.clock.clone(), feedback, notice, settings)
         .map_err(|e| Error::Refused(format!("cannot start the Command Service: {e}")))?;
     let beside = iron_command::router(Endpoint::enabled(running.commander));
-    Ok(Wired { edge, beside, service: Some(Service(running.task)), recovered: running.recovered })
+    Ok(Wired { edge, beside, service: Some(command_service(running.task)), recovered: running.recovered })
 }

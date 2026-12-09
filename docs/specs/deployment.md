@@ -106,6 +106,25 @@ defaults that let it run with no configuration beyond `config/tags/`:
   stays in its buffer and is replayed by the next run (`REQ-EDG-021`).
   No client can hold the shutdown: connections still open after a few
   seconds are dropped. `REQ-DEP-005 integration`
+- The process MUST run as a fixed list of subsystems, started in this
+  order and stopped in the reverse, one at a time: historian maintenance,
+  the schedule (the clock work above), intake, the edge, the Command
+  Service (under `--sim`, [ADR 0031](../decisions/0031-the-first-write-path.md)),
+  the notifier, HTTP. Each stop is bounded — 10 s for HTTP, 20 s for
+  the edge and intake, 5 s for the rest — and a subsystem still running
+  after its bound is cut off with one `warn` line naming it.
+  ([ADR 0034](../decisions/0034-one-subsystem-contract.md)) `REQ-DEP-018 integration`
+- If a subsystem ends while the process was not asked to stop — it
+  returns, fails, or panics — the process MUST log one `error` line
+  naming the subsystem and the reason, stop every other subsystem as
+  above, and exit with status 2, so an unattended site never runs with
+  part of itself dead. A subsystem that fails while stopping is logged
+  the same way and the exit status is 2 too. The notifier's delivery
+  thread is the one exception: its failure keeps the process running and
+  is shown as a standing alarm (`REQ-NTF-029`). `REQ-DEP-019 integration`
+- The process MUST keep one signal, true only while every subsystem runs
+  and no stop has begun — the signal a systemd watchdog, not built yet,
+  is to report. `REQ-DEP-020 integration`
 
 ## Local stores
 

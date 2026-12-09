@@ -5,14 +5,13 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use iron_config::model::Project;
 use iron_config::Files;
 use iron_domain::report::quoted;
 use iron_server::api::{self, DevState, Problem};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::{interrupted, launch, prepare, raised, Error, Options, Rejected, Site, BUFFER_FILE};
+use crate::{interrupted, launch, prepare, raised, Error, Options, Prepared, Rejected, Site, BUFFER_FILE};
 
 pub const POLL: Duration = Duration::from_millis(250);
 pub const DEV_DIR: &str = ".iron";
@@ -33,11 +32,11 @@ pub type Events = Arc<dyn Fn(&Event) + Send + Sync>;
 
 pub type Starting = Pin<Box<dyn Future<Output = Result<Site, Error>> + Send>>;
 
-pub type Launch = Arc<dyn Fn(Options, Project, String, tokio::net::TcpListener, watch::Receiver<DevState>) -> Starting + Send + Sync>;
+pub type Launch = Arc<dyn Fn(Options, Prepared, tokio::net::TcpListener, watch::Receiver<DevState>) -> Starting + Send + Sync>;
 
 #[must_use]
 pub fn site_launcher() -> Launch {
-    Arc::new(|options, project, hash, listener, dev| Box::pin(async move { launch(&options, project, &hash, listener, Some(dev)).await }))
+    Arc::new(|options, prepared, listener, dev| Box::pin(async move { launch(&options, prepared, listener, Some(dev)).await }))
 }
 
 #[must_use]
@@ -154,12 +153,12 @@ pub async fn start_with(mut options: Options, events: Events, launch: Launch) ->
     options.buffer_path = Some(dir.join(BUFFER_FILE));
     options.data_dir = Some(dir);
     let files = scan(&options.project).map_err(Error::Refused)?;
-    let (project, hash) = prepare(&options, &files)?;
+    let prepared = prepare(&options, &files)?;
     let scanned = Ok(files);
     let listener = api::listen(options.listen).await.map_err(|e| Error::Refused(e.to_string()))?;
     let master = listener.into_std().map_err(|e| Error::Refused(format!("cannot keep the listener: {e}")))?;
-    let (status, watching) = watch::channel(DevState::applied(1, &hash));
-    let site = launch(options.clone(), project.clone(), hash.clone(), own(&master)?, watching.clone()).await?;
+    let (status, watching) = watch::channel(DevState::applied(1, &prepared.hash));
+    let site = launch(options.clone(), prepared.clone(), own(&master)?, watching.clone()).await?;
     if chosen {
         ignore_in_git(&site.data_dir);
     }
@@ -173,10 +172,7 @@ pub async fn start_with(mut options: Options, events: Events, launch: Launch) ->
         notifying: site.notifying.clone(),
         status: watching,
         stop,
-        task: tokio::spawn(supervise(
-            Supervised { site, master, options, status, good: project, running: hash, scanned, events, launch },
-            stopping,
-        )),
+        task: tokio::spawn(supervise(Supervised { site, master, options, status, good: prepared, scanned, events, launch }, stopping)),
     };
     Ok(dev)
 }
@@ -190,15 +186,14 @@ struct Supervised {
     master: std::net::TcpListener,
     options: Options,
     status: watch::Sender<DevState>,
-    good: Project,
-    running: String,
+    good: Prepared,
     scanned: Scanned,
     events: Events,
     launch: Launch,
 }
 
 async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> Result<(), Error> {
-    let Supervised { mut site, master, options, status, mut good, mut running, scanned, events, launch } = supervised;
+    let Supervised { mut site, master, options, status, mut good, scanned, events, launch } = supervised;
     let mut debounce = Debounce::settled_on(scanned);
     let mut every = tokio::time::interval(POLL);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -229,7 +224,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
                 continue;
             }
         };
-        let (project, hash) = match prepare(&options, &files) {
+        let prepared = match prepare(&options, &files) {
             Ok(prepared) => prepared,
             Err(rejected) => {
                 log_rejected(&rejected);
@@ -238,8 +233,8 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
                 continue;
             }
         };
-        if hash == running {
-            good = project;
+        if prepared.hash == good.hash {
+            good = prepared;
             if status.send_if_modified(|s| s.problem.take().is_some()) {
                 log::info!("configuration files match the running configuration again");
                 events(&Event::Restored);
@@ -252,26 +247,24 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
         let began = Instant::now();
         let generation = status.borrow().generation;
         let started = match site.stop_with(api::SERVICE_RESTART).await {
-            Ok(()) => launch(options.clone(), project.clone(), hash.clone(), own(&master)?, status.subscribe()).await,
+            Ok(()) => launch(options.clone(), prepared.clone(), own(&master)?, status.subscribe()).await,
             Err(failure) => Err(failure),
         };
         match started {
             Ok(next) => {
                 site = next;
-                good = project;
-                running = hash;
-                status.send_replace(DevState::applied(generation + 1, &running));
+                good = prepared;
+                status.send_replace(DevState::applied(generation + 1, &good.hash));
                 let took = began.elapsed();
                 log::info!("configuration applied generation={} took_ms={}", generation + 1, took.as_millis());
                 events(&Event::Applied { generation: generation + 1, took });
             }
             Err(failure) => {
-                site =
-                    launch(options.clone(), good.clone(), running.clone(), own(&master)?, status.subscribe()).await.map_err(|again| {
-                        Error::Stopped(format!(
-                            "a new configuration did not start ({failure}), and starting the last valid one again failed too: {again}"
-                        ))
-                    })?;
+                site = launch(options.clone(), good.clone(), own(&master)?, status.subscribe()).await.map_err(|again| {
+                    Error::Stopped(format!(
+                        "a new configuration did not start ({failure}), and starting the last valid one again failed too: {again}"
+                    ))
+                })?;
                 log::warn!(
                     "configuration validated but did not start; the last valid one runs again generation={generation} error={}",
                     quoted(&failure.to_string())
