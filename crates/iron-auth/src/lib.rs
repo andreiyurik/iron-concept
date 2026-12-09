@@ -16,7 +16,6 @@ pub use password::Weakness;
 pub const AUTH_FILE: &str = "auth.db";
 pub const MAX_NAME_CHARS: usize = 32;
 pub const MAX_THROTTLED_PAIRS: i64 = 10_000;
-pub const FIRST_USER_HINT: &str = "create the first user on the server's host with `iron user add NAME --role admin`";
 const TOKEN_BYTES: usize = 16;
 
 pub const MIGRATIONS: &[Migration] = &[Migration { version: 1, sql: V1 }];
@@ -75,6 +74,12 @@ impl From<iron_sqlite::Error> for Error {
 pub struct User {
     pub name: String,
     pub role: Role,
+}
+
+#[must_use]
+pub fn first_user_hint(data_dir: Option<&str>) -> String {
+    let at = data_dir.map(|dir| format!(" --data-dir {dir}")).unwrap_or_default();
+    format!("create the first user on the server's host with `iron user add NAME --role admin{at}`")
 }
 
 pub fn check_name(name: &str) -> Result<(), Error> {
@@ -285,7 +290,7 @@ impl Store {
         Ok(Some(Login { token, actor: Actor { identity: attempt.user.clone(), role } }))
     }
 
-    pub fn session(&mut self, token: &Token, now: Timestamp) -> Result<Option<Actor>, Error> {
+    fn live(&mut self, token: &Token, now: Timestamp) -> Result<Option<(Actor, Timestamp)>, Error> {
         let digest = token.digest();
         let found: Option<(String, String, i64, i64)> = self
             .conn
@@ -302,10 +307,19 @@ impl Store {
             self.conn.execute("DELETE FROM sessions WHERE token_hash = ?1", [&digest])?;
             return Ok(None);
         }
+        Ok(Some((Actor { identity, role }, activity)))
+    }
+
+    pub fn valid(&mut self, token: &Token, now: Timestamp) -> Result<Option<Actor>, Error> {
+        Ok(self.live(token, now)?.map(|(actor, _)| actor))
+    }
+
+    pub fn session(&mut self, token: &Token, now: Timestamp) -> Result<Option<Actor>, Error> {
+        let Some((actor, activity)) = self.live(token, now)? else { return Ok(None) };
         if records_activity(activity, now) {
-            self.conn.execute("UPDATE sessions SET activity_at = ?2 WHERE token_hash = ?1", params![digest, now.epoch_ms()])?;
+            self.conn.execute("UPDATE sessions SET activity_at = ?2 WHERE token_hash = ?1", params![token.digest(), now.epoch_ms()])?;
         }
-        Ok(Some(Actor { identity, role }))
+        Ok(Some(actor))
     }
 
     pub fn logout(&mut self, token: &Token) -> Result<(), Error> {
@@ -340,10 +354,10 @@ impl Auth {
             if let Some(wait) = s.throttled(attempt, now)? {
                 return Err(Refused::Throttled(wait));
             }
+            s.fail(attempt, now)?;
             Ok(s.stored_hash(&attempt.user)?)
         })?;
         if !password::verify(&attempt.password, stored.as_deref()) {
-            self.with(|s| s.fail(attempt, now))?;
             return Err(Refused::Failed);
         }
         self.with(|s| s.start_session(attempt, now))?.ok_or(Refused::Failed)
@@ -351,6 +365,10 @@ impl Auth {
 
     pub fn session(&self, token: &Token, now: Timestamp) -> Result<Option<Actor>, Error> {
         self.with(|s| s.session(token, now))
+    }
+
+    pub fn valid(&self, token: &Token, now: Timestamp) -> Result<Option<Actor>, Error> {
+        self.with(|s| s.valid(token, now))
     }
 
     pub fn logout(&self, token: &Token) -> Result<(), Error> {

@@ -59,10 +59,11 @@ pub fn check(name: &str, password: &str) -> Result<(), Weakness> {
     if chars > MAX_CHARS {
         return Err(Weakness::TooLong);
     }
-    if password == name {
+    let lowered = password.to_lowercase();
+    if lowered == name.to_lowercase() {
         return Err(Weakness::EqualsName);
     }
-    if common().contains(password.to_lowercase().as_str()) {
+    if common().contains(lowered.as_str()) {
         return Err(Weakness::Common);
     }
     Ok(())

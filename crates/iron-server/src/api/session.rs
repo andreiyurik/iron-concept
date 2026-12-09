@@ -6,7 +6,7 @@ use axum::http::header::{COOKIE, RETRY_AFTER, SET_COOKIE};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use iron_auth::{source_key, Attempt, Auth, Refused, Token, FIRST_USER_HINT};
+use iron_auth::{first_user_hint, source_key, Attempt, Auth, Refused, Token};
 use iron_domain::auth::{retry_after_secs, Actor, LIFETIME};
 use iron_transport::Clock;
 use serde_json::{json, Value as JsonValue};
@@ -19,6 +19,7 @@ use crate::api::serve::Peer;
 pub const MAX_HASHING: usize = 2;
 pub const SESSION_CHECK: Duration = Duration::from_secs(30);
 pub const MAX_LOGIN_NAME_BYTES: usize = 128;
+const BACKGROUND_HEADER: &str = "iron-background";
 const PLAIN_COOKIE: &str = "iron_session";
 const TLS_COOKIE: &str = "__Host-iron_session";
 
@@ -72,20 +73,34 @@ async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) 
         .map_err(|_| refuse(StatusCode::INTERNAL_SERVER_ERROR, "auth", "the session check did not finish"))
 }
 
-async fn session_at(auth: Arc<Auth>, clock: &Arc<dyn Clock>, token: Token) -> Result<Option<Actor>, Response> {
-    let now = clock.now();
-    blocking(move || auth.session(&token, now)).await?.map_err(|e| refuse(StatusCode::SERVICE_UNAVAILABLE, "auth", &e.to_string()))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asked {
+    ByUser,
+    InBackground,
 }
 
-async fn session_of(api: &Api, token: Token) -> Result<Option<Actor>, Response> {
-    session_at(api.access.auth.clone(), &api.clock, token).await
+fn asked(headers: &HeaderMap) -> Asked {
+    if headers.get(BACKGROUND_HEADER).is_some_and(|v| v == "1") {
+        Asked::InBackground
+    } else {
+        Asked::ByUser
+    }
+}
+
+async fn session_at(auth: Arc<Auth>, clock: &Arc<dyn Clock>, token: Token, asked: Asked) -> Result<Option<Actor>, Response> {
+    let now = clock.now();
+    let checked = blocking(move || match asked {
+        Asked::ByUser => auth.session(&token, now),
+        Asked::InBackground => auth.valid(&token, now),
+    });
+    checked.await?.map_err(|e| refuse(StatusCode::SERVICE_UNAVAILABLE, "auth", &e.to_string()))
 }
 
 pub(super) async fn until_ended(auth: Arc<Auth>, clock: Arc<dyn Clock>, token: Token, every: Duration) {
     let mut checks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
     loop {
         checks.tick().await;
-        if let Ok(None) = session_at(auth.clone(), &clock, token.clone()).await {
+        if let Ok(None) = session_at(auth.clone(), &clock, token.clone(), Asked::InBackground).await {
             return;
         }
     }
@@ -94,7 +109,7 @@ pub(super) async fn until_ended(auth: Arc<Auth>, clock: Arc<dyn Clock>, token: T
 pub(super) async fn admit(api: &Api, request: &mut Request) -> Result<(), Response> {
     let token = api.access.token(request.headers());
     let session = match token.clone() {
-        Some(token) => session_of(api, token).await?,
+        Some(token) => session_at(api.access.auth.clone(), &api.clock, token, asked(request.headers())).await?,
         None => None,
     };
     if let (Some(actor), Some(token)) = (session, token) {
@@ -156,7 +171,9 @@ pub(super) async fn login(State(api): State<Arc<Api>>, Extension(peer): Extensio
             response.headers_mut().insert(SET_COOKIE, api.access.set_cookie(login.token.as_str(), LIFETIME.as_ms() / 1_000));
             response
         }
-        Err(Refused::NoUsers) => refuse(StatusCode::UNAUTHORIZED, "no_users", &format!("this server has no user yet; {FIRST_USER_HINT}")),
+        Err(Refused::NoUsers) => {
+            refuse(StatusCode::UNAUTHORIZED, "no_users", &format!("this server has no user yet; {}", first_user_hint(None)))
+        }
         Err(Refused::Failed) => refuse(StatusCode::UNAUTHORIZED, "login_failed", "the user name or the password is wrong"),
         Err(Refused::Throttled(wait)) => {
             let secs = retry_after_secs(wait);
@@ -188,8 +205,9 @@ pub(super) async fn current(Extension(actor): Extension<Actor>) -> Json<JsonValu
 #[cfg(test)]
 mod tests {
     use iron_auth::Store;
-    use iron_domain::auth::Role;
-    use iron_transport::SystemClock;
+    use iron_domain::auth::{Role, IDLE_LIMIT};
+    use iron_domain::time::{Millis, Timestamp};
+    use iron_transport::{ManualClock, SystemClock};
 
     use super::*;
 
@@ -209,5 +227,27 @@ mod tests {
         assert!(!watching.is_finished(), "a valid session keeps the feed open");
         auth.logout(&token).unwrap();
         tokio::time::timeout(every * 10, watching).await.expect("ended within a few checks").unwrap();
+    }
+
+    #[tokio::test]
+    async fn req_sec_012_013_a_live_feed_never_keeps_an_idle_operator_logged_in() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.add("anna", Role::Operator, PASSWORD).unwrap();
+        let auth = Arc::new(Auth::new(store));
+        let clock = Arc::new(ManualClock::new(Timestamp::from_epoch_ms(1_700_000_000_000)));
+        let attempt = Attempt { user: "anna".into(), password: PASSWORD.into(), source: "192.0.2.7".into() };
+        let token = auth.login(&attempt, clock.now()).unwrap().token;
+        let every = Duration::from_millis(10);
+        let watching = tokio::spawn(until_ended(auth.clone(), clock.clone(), token, every));
+        let hour = Millis::from_hours(1);
+        let mut idle = Millis::ZERO;
+        while idle.saturating_add(hour).as_ms() < IDLE_LIMIT.as_ms() {
+            clock.advance(hour);
+            idle = idle.saturating_add(hour);
+            tokio::time::sleep(every * 5).await;
+            assert!(!watching.is_finished(), "still within the idle limit after {} h", idle.as_ms() / hour.as_ms());
+        }
+        clock.advance(hour);
+        tokio::time::timeout(every * 50, watching).await.expect("the feed's own checks are no activity").unwrap();
     }
 }

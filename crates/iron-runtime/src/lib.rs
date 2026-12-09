@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use iron_auth::{Auth, Store, AUTH_FILE, FIRST_USER_HINT};
+use iron_auth::{first_user_hint, Auth, Store, AUTH_FILE};
 use iron_config::diag::Report;
 use iron_config::model::{Project, Source};
 use iron_config::Files;
@@ -443,7 +443,7 @@ async fn launch(
 
 fn access(options: &Options, address: SocketAddr, dir: &Path, auth: Arc<Auth>) -> Result<(Access, Option<String>), Error> {
     let loopback = address.ip().is_loopback();
-    let tls = if loopback { None } else { Some(tls::prepare(options.tls.clone(), dir)?) };
+    let tls = if loopback { None } else { Some(tls::prepare(options.tls.clone(), dir, address.ip())?) };
     if let Some(tls) = &tls {
         log::info!(
             "tls certificate={} fingerprint_sha256={} cert={}",
@@ -454,10 +454,15 @@ fn access(options: &Options, address: SocketAddr, dir: &Path, auth: Arc<Auth>) -
     }
     let local = options.sim && loopback;
     if !local && !auth.has_users().map_err(|e| Error::Refused(e.to_string()))? {
-        log::warn!("no user can log in yet; {FIRST_USER_HINT}");
+        log::warn!("no user can log in yet; {}", first_user_hint_for(dir));
     }
     let fingerprint = tls.as_ref().map(|t| t.fingerprint.clone());
     Ok((Access::new(auth, local, tls.map(|t| t.acceptor)), fingerprint))
+}
+
+fn first_user_hint_for(dir: &Path) -> String {
+    let named = (dir != data_dir(None)).then(|| quoted(&dir.display().to_string()).into_owned());
+    first_user_hint(named.as_deref())
 }
 
 struct Started<'a> {

@@ -17,6 +17,7 @@ use super::{json as body, Api, DevState, API_VERSION};
 use crate::subscribe::{Delivered, Interest, Subscription, Update};
 
 pub const POLICY_VIOLATION: u16 = 1008;
+pub const SESSION_ENDED: u16 = 4001;
 pub const GOING_AWAY: u16 = 1001;
 pub const SERVICE_RESTART: u16 = 1012;
 pub const TOO_BIG: u16 = 1009;
@@ -156,7 +157,7 @@ async fn session(mut socket: WebSocket, api: Arc<Api>, token: Option<Token>) {
                 return;
             }
             () = &mut ended => {
-                close(&mut socket, POLICY_VIOLATION, "the session ended; log in again").await;
+                close(&mut socket, SESSION_ENDED, "the session ended; log in again").await;
                 return;
             }
             message = dev_changed(dev.as_mut()) => {

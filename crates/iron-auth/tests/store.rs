@@ -174,3 +174,26 @@ fn req_sec_014_an_ipv6_source_counts_by_its_64_and_a_mapped_ipv4_as_ipv4() {
     assert_ne!(source_key("2001:db8:1:2::1".parse().unwrap()), source_key("2001:db8:1:3::1".parse().unwrap()));
     assert_eq!(source_key("::ffff:192.0.2.7".parse().unwrap()), "192.0.2.7");
 }
+
+#[test]
+fn req_sec_014_concurrent_wrong_logins_of_a_pair_get_no_guess_beyond_the_fifth() {
+    let auth = std::sync::Arc::new(with_anna());
+    let now = at(T0);
+    for _ in 1..FREE_FAILURES {
+        assert_eq!(auth.login(&attempt("anna", "wrong-password"), now), Err(Refused::Failed));
+    }
+    let racers = 4;
+    let start = std::sync::Arc::new(std::sync::Barrier::new(racers));
+    let logins: Vec<_> = (0..racers)
+        .map(|_| {
+            let (auth, start) = (auth.clone(), start.clone());
+            std::thread::spawn(move || {
+                start.wait();
+                auth.login(&attempt("anna", "wrong-password"), now)
+            })
+        })
+        .collect();
+    let answers: Vec<_> = logins.into_iter().map(|l| l.join().unwrap()).collect();
+    let checked = answers.iter().filter(|a| **a == Err(Refused::Failed)).count();
+    assert_eq!(checked, 1, "only the fifth guess has its password checked: {answers:?}");
+}

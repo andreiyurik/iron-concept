@@ -66,7 +66,8 @@ Options:
   --project DIR          the project (default: the current directory)
   --port PORT            listen on 127.0.0.1:PORT (default 4000)
   --listen ADDR:PORT     listen on ADDR; off loopback the site is served over HTTPS and every
-                         request needs a login (`iron user add`), as under `iron server`
+                         request needs a login, as under `iron server`; the warning at
+                         start prints the `iron user add` that writes this data directory
   --tls-cert FILE        with --tls-key FILE: the certificate for a listener off loopback
                          (default: a self-signed one made once in the data directory's tls/)
   --data-dir DIR         history and alarm state (default: DIR/.iron, ignored by Git)

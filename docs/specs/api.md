@@ -272,11 +272,14 @@ server → client   {"type": "dev", "generation": 2, "config": "…", "status": 
   request body that has not fully arrived within 10 s is answered with 408
   and code `timeout`, and one over 64 KiB with 413; at most
   128 HTTP connections and 32 WebSockets are open at once, and one more is
-  answered with 503 and code `busy`; a WebSocket message or frame larger
+  answered with 503 and code `busy` (on a TLS listener the 129th
+  connection is closed unanswered, as no handshake is spent on it); a
+  WebSocket message or frame larger
   than 1 MiB closes the connection with code 1009. These are fixed
   limits, sized for one site's operators, not tuning knobs. `REQ-API-013 integration`
 - When the server shuts down it closes every WebSocket with code 1001;
-  when `iron dev` applies a new configuration, with code 1012. A client
+  when `iron dev` applies a new configuration, with code 1012; when its
+  session ends, with code 4001 (`REQ-SEC-013`). A client
   reconnects, reads `/api/v1/tags` again, and subscribes again; the new
   snapshot replaces whatever it showed.
 
