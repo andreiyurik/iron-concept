@@ -300,9 +300,7 @@ Confirmation requirements must scale with *consequence*, but never against
 *urgency*:
 
 - `requires_confirm` — appropriate for any state-changing command.
-- TOTP / second factor (*deferred*, [deferred.md](../business/deferred.md)) — appropriate for rare administrative operations
-  (changing command definitions, role grants), and MAY be configured for
-  high-consequence routine commands.
+- A second factor is deferred ([deferred.md](../business/deferred.md)).
 - **Two-factor prompts MUST NOT be configurable on emergency or protective
   commands.** Forcing an operator to find a phone and type a code while a
   reactor overheats is a hazard, not a control. (The deeper truth: a true

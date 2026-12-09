@@ -52,10 +52,12 @@ exactly this API and nothing else. The HTTP stack is chosen in
 ## Requests the server refuses
 
 Until authentication exists the listener is on loopback only
-(`REQ-SEC-002`). A loopback port is still reachable by every web page the
-operator's browser opens, so two browser attacks are refused at the door:
+(`REQ-SEC-002`); once it is built, a listener off loopback serves TLS
+([security.md](security.md#the-listener-and-tls)). A loopback port is
+still reachable by every web page the operator's browser opens, so two
+browser attacks are refused at the door:
 
-- A request whose `Host` header is not `localhost` or a loopback IP
+- On the plain-HTTP loopback listener, a request whose `Host` header is not `localhost` or a loopback IP
   address — optionally with the port the server listens on, and no other
   port — MUST be refused with status 421 and code `host`, and a request in
   absolute form (`GET http://…/`) with status 400 and code `absolute_uri`,
