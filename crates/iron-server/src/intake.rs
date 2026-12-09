@@ -29,7 +29,7 @@ impl<S: Storage + Send> Store for HistorianStore<S> {
 }
 
 pub trait Notifier: Send {
-    fn notify(&mut self, entry: &Entry, alarm: Option<&AlarmView>);
+    fn notify(&mut self, entry: &Entry, alarm: Option<&AlarmView>, value: Option<&TagState>);
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -223,6 +223,17 @@ impl Server {
                 })
                 .collect()
         };
+        let values: Vec<Option<TagState>> = {
+            let engine = locked(&self.engine);
+            committed
+                .entries
+                .iter()
+                .map(|entry| match &entry.record {
+                    Record::Alarm { tag, .. } => engine.current(tag),
+                    _ => None,
+                })
+                .collect()
+        };
         let mut subscribers = locked(&self.subscribers);
         for (tag, state) in states {
             subscribers.publish(&Update::Tag { tag, state });
@@ -240,9 +251,9 @@ impl Server {
         }
         drop(subscribers);
         let mut notifiers = locked(&self.notifiers);
-        for (entry, view) in committed.entries.iter().zip(&views) {
+        for ((entry, view), value) in committed.entries.iter().zip(&views).zip(&values) {
             for notifier in notifiers.iter_mut() {
-                notifier.notify(entry, view.as_ref());
+                notifier.notify(entry, view.as_ref(), value.as_ref());
             }
         }
     }

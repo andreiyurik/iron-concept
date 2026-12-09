@@ -19,6 +19,7 @@ SPECS = {
     "extensions": ("EXT", "integration"),
     "field-verification": ("FLD", "field"),
     "historian": ("HIS", "integration"),
+    "notifications": ("NTF", "integration"),
     "operations": ("OPS", "ci"),
     "protocol-drivers": ("DRV", "integration"),
     "read-write-separation": ("RWS", "integration"),
