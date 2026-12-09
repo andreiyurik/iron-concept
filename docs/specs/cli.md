@@ -378,7 +378,9 @@ iron server --role all [--project DIR] [--listen 127.0.0.1:4000 | --port 4000] [
 
 > **Status:** `--role all` exists: the edge, the in-process transport, the
 > tag engine, the historian, the alarm journal, the API
-> ([api.md](api.md)), and the auto-dashboard in one process, with the
+> ([api.md](api.md)), the auto-dashboard, and — when
+> `config/notifications.yaml` exists — the notifier
+> ([notifications.md](notifications.md#in-the-server)) in one process, with the
 > defaults of [deployment.md](deployment.md#the-single-process-role).
 > `edge` and `server` need the NATS binding and are refused by name.
 > There is no authentication yet, so the listener is loopback-only

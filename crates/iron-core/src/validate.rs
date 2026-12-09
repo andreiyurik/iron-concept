@@ -1,4 +1,5 @@
 use crate::diag::{self, Diagnostic, Location, Report, Rule};
+use crate::manifest::NOTIFICATIONS_FILE;
 use crate::model::{
     AlarmInfo, Connection, Liveness, Notifications, Project, Recipient, Source, Step, Tag, DEFAULT_SCAN_RATE_MS, POLICY_NAMES,
 };
@@ -99,25 +100,39 @@ pub fn validate(files: &Files) -> Report {
     check(files).report
 }
 
+pub const TELEGRAM_TOKEN_VARIABLE: &str = "IRON_TELEGRAM_TOKEN";
+
+#[must_use]
+pub fn missing_secrets(files: &Files, is_set: impl Fn(&str) -> bool) -> Vec<Diagnostic> {
+    let mut v = Validator::new(files);
+    let file = NOTIFICATIONS_FILE;
+    let telegram = files.get(file).and_then(|src| yaml::parse(src).0).and_then(|root| {
+        let recipients = root.get("recipients")?.entries()?.to_vec();
+        recipients.into_iter().find_map(|r| {
+            let address = r.value.entries()?.iter().find(|a| a.key == "telegram")?.key_span;
+            Some((format!("recipients.{}.telegram", r.key), address))
+        })
+    });
+    if let Some((path, span)) = telegram.filter(|_| !is_set(TELEGRAM_TOKEN_VARIABLE)) {
+        let message = format!("a recipient is reached through Telegram, but {TELEGRAM_TOKEN_VARIABLE} is not set");
+        let hint = format!(
+            "Set the bot's token in the server's environment: `read -rs {TELEGRAM_TOKEN_VARIABLE} && export {TELEGRAM_TOKEN_VARIABLE}` in a shell, or an EnvironmentFile only its owner can read for a service. It never goes in config/. To send nothing, remove {file}."
+        );
+        v.report(diag::MISSING_SECRET, file, &path, span, &message, &hint);
+    }
+    v.diags
+}
+
 #[must_use]
 pub fn check<'a>(files: &'a Files) -> Checked {
-    let mut v = Validator {
-        files,
-        diags: Vec::new(),
-        project: Project::default(),
-        pending: Vec::new(),
-        feedback: Vec::new(),
-        commands: BTreeSet::new(),
-        max_blocks: BTreeMap::new(),
-        modbus: Vec::new(),
-    };
+    let mut v = Validator::new(files);
     for (file, src) in files.iter().filter(|(f, _)| f.ends_with(".yaml") || f.ends_with(".yml")) {
         let handler: fn(&mut Validator<'a>, &str, &Node) = match file.as_str() {
             f if f.starts_with("config/tags/") => Validator::tag_file,
             f if f.starts_with("config/commands/") => Validator::command_file,
             "config/connections.yaml" => Validator::connections,
             "config/historian.yaml" => Validator::historian,
-            "config/notifications.yaml" => Validator::notifications,
+            NOTIFICATIONS_FILE => Validator::notifications,
             f if f.starts_with("config/") => {
                 let hint = "The current build checks tags, commands, connections, the historian, and notifications only.";
                 v.report(diag::NOT_VALIDATED, file, "", Span::default(), "this file is not validated yet", hint);
@@ -138,7 +153,20 @@ pub fn check<'a>(files: &'a Files) -> Checked {
     Checked { report, project: v.project }
 }
 
-impl Validator<'_> {
+impl<'a> Validator<'a> {
+    fn new(files: &'a Files) -> Validator<'a> {
+        Validator {
+            files,
+            diags: Vec::new(),
+            project: Project::default(),
+            pending: Vec::new(),
+            feedback: Vec::new(),
+            commands: BTreeSet::new(),
+            max_blocks: BTreeMap::new(),
+            modbus: Vec::new(),
+        }
+    }
+
     fn report(&mut self, rule: Rule, file: &str, path: &str, span: Span, message: &str, hint: &str) {
         let src = self.files.get(file).map_or("", String::as_str);
         let (line, col) = yaml::line_col(src, span.start);

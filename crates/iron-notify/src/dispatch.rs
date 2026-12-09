@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use iron_core::model::{Notifications, Project};
 use iron_domain::alarm::Condition;
 use iron_domain::alarm_state::{Change, Lifecycle};
+use iron_domain::transport::{area, SYSTEM_AREA};
 use iron_domain::Value;
 use iron_server::journal::{AlarmJournal, AlarmView, Entry, JournalError, Record};
 use iron_server::{Notifier, TagState};
@@ -20,7 +21,7 @@ pub const BACKOFF_FIRST_MS: i64 = 1_000;
 pub const BACKOFF_MAX_MS: i64 = 300_000;
 pub const SYSTEM_PRIORITY: u8 = 1;
 pub const ALIVE_PRIORITY: u8 = 4;
-pub const TAG_PREFIX: &str = "_iron.server.notify";
+pub const TAG_PREFIX: &str = iron_core::manifest::NOTIFY_TAG_PREFIX;
 
 type Key = (String, String);
 
@@ -427,6 +428,7 @@ impl Dispatch {
                 let text = message::flood(area, *started, entry.at, entry.seq, link.as_deref());
                 plan.push(Action::Queue { names: self.first_steps(), priority: SYSTEM_PRIORITY, text });
             }
+            Record::Alarm { tag, .. } if area(tag) == SYSTEM_AREA => {}
             Record::Alarm { tag, alarm, change, actor, state, .. } => {
                 let key = (tag.clone(), alarm.clone());
                 let Some(facts) = self.facts.get(&key).cloned() else {

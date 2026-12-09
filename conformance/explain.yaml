@@ -423,4 +423,13 @@ cases:
           recipients: { op: { channel: telegram } }
           policies: { high: [{ after_ms: 0, notify: [op] }] }
           liveness: { every_ms: 86400000, notify: [op], ping_every_ms: 300000 }
+          environment: { IRON_TELEGRAM_TOKEN: required, IRON_PING_URL: optional }
+          health:
+            tags:
+              - _iron.server.notify.telegram.failing
+              - _iron.server.notify.telegram.queued
+              - _iron.server.notify.telegram.dropped
+              - _iron.server.notify.telegram.undeliverable
+              - _iron.server.notify.ping.failing
+            alarms: [_iron.server.notify.telegram.failing.alarms.delivery]
       absent: ["4242"]

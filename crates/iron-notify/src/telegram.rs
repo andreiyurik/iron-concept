@@ -7,8 +7,8 @@ use ureq::Agent;
 
 use crate::channel::{Channel, Outcome, Ping};
 
-pub const TOKEN_VARIABLE: &str = "IRON_TELEGRAM_TOKEN";
-pub const PING_VARIABLE: &str = "IRON_PING_URL";
+pub const TOKEN_VARIABLE: &str = iron_core::TELEGRAM_TOKEN_VARIABLE;
+pub const PING_VARIABLE: &str = iron_core::manifest::PING_URL_VARIABLE;
 pub const API_BASE: &str = "https://api.telegram.org";
 pub const PRIVATE_CHAT_INTERVAL_MS: i64 = 1_000;
 pub const GROUP_CHAT_INTERVAL_MS: i64 = 3_000;

@@ -18,7 +18,9 @@ const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse]
       on http://127.0.0.1:4000 (loopback only until authentication exists);
       --sim reads only the simulator (sim:// sources and each tag's `simulate:`),
       --set TAG=GENERATOR simulates one more tag;
-      data goes to --data-dir, else $IRON_DATA_DIR, else /var/iron; stop with Ctrl-C
+      data goes to --data-dir, else $IRON_DATA_DIR, else /var/iron; stop with Ctrl-C;
+      with config/notifications.yaml, alarms also go to Telegram (iron dev too): export
+      the bot's token as IRON_TELEGRAM_TOKEN first (and IRON_PING_URL for a dead-man's switch)
   iron agent mcp [DIR]
       serve validate, explain, and generate as MCP tools over stdio
   iron agent skill
@@ -295,7 +297,9 @@ fn server(args: &Args) -> ExitCode {
         Err(message) => return failed(message, 2),
     };
     options.sim = args.has("--sim");
-    let ready = |site: &iron_runtime::Site| started(&site.site, site.address, &site.data_dir, &site.warnings, &site.buffer);
+    let ready = |site: &iron_runtime::Site| {
+        started(&site.site, site.address, &site.data_dir, &site.warnings, &site.buffer, site.notifying.as_deref())
+    };
     stopped(iron_runtime::run(options, ready))
 }
 
@@ -318,10 +322,20 @@ fn site_options(args: &Args) -> Result<iron_runtime::Options, String> {
     Ok(options)
 }
 
-fn started(site: &str, address: std::net::SocketAddr, data_dir: &Path, warnings: &[String], buffer: &iron_runtime::BufferStore) {
+fn started(
+    site: &str,
+    address: std::net::SocketAddr,
+    data_dir: &Path,
+    warnings: &[String],
+    buffer: &iron_runtime::BufferStore,
+    notifying: Option<&str>,
+) {
     println!("✅ {site} serving http://{address} — data in {}", data_dir.display());
     if !iron_runtime::has_ui() {
         println!("⚠️  built without the dashboard (ui/dist was missing at compile time); the API is served");
+    }
+    if let Some(notifying) = notifying {
+        println!("📨 {notifying}; the queue is {}", data_dir.join(iron_runtime::NOTIFY_FILE).display());
     }
     for warning in warnings {
         println!("⚠️  {warning}");
@@ -355,7 +369,7 @@ fn dev(args: &Args) -> ExitCode {
         Err(message) => return failed(&message),
     };
     let ready = |dev: &iron_runtime::dev::Dev| {
-        started(&dev.site, dev.address, &dev.data_dir, &dev.warnings, &dev.buffer);
+        started(&dev.site, dev.address, &dev.data_dir, &dev.warnings, &dev.buffer, dev.notifying.as_deref());
         println!("watching config/ — save a file to apply it; stop with Ctrl-C");
     };
     let events: iron_runtime::dev::Events = std::sync::Arc::new(|event: &iron_runtime::dev::Event| match event {

@@ -3,20 +3,19 @@ status: draft
 type: guide
 ---
 
-# Telegram Notifications: a Smoke Test with Your Own Bot
+# Telegram Notifications: from Zero to a Message on Your Phone
 
-How to check, by hand, that IRON's notifier delivers to a real Telegram
-chat. The automated tests never contact Telegram — they run against a fake
-server on `127.0.0.1` — so this is the only step that touches the real API,
-and it is run by a person with their own bot, never by CI. What is being
-tested is specified in [notifications.md](../specs/notifications.md); how
-it is built, in [ADR 0023](../decisions/0023-notification-delivery.md).
+How to make `iron server --role all` send alarms to your Telegram, and how
+to check that it really does. The automated tests never contact Telegram —
+they run against a fake server on `127.0.0.1` — so this is the only step
+that touches the real API, and it is run by a person with their own bot,
+never by CI. What IRON promises is specified in
+[notifications.md](../specs/notifications.md); how it is built, in
+[ADR 0023](../decisions/0023-notification-delivery.md).
 
-Until the notifier is wired into `iron server`, the smoke test is a small
-program in the repository, `crates/iron-notify/examples/telegram_smoke.rs`.
-It raises one priority-1 alarm on a simulated tag, sends it and a liveness
-message to one chat, acknowledges the alarm, sends the follow-up, and
-prints every delivery event.
+You need the `iron` binary, a phone with Telegram, and a project. If you
+have none yet, `iron new farm && cd farm` makes one with a simulated
+temperature.
 
 ## 1. Create a bot
 
@@ -44,45 +43,148 @@ A bot can write only to a chat that has written to it first.
    result is empty, send the bot another message and repeat; if the bot
    has a webhook set, `getUpdates` returns an error instead.
 
-## 3. Run the smoke test
+## 3. Say who is told about what
 
-From the repository root, with the token still exported:
+Give a tag an alarm, if none has one yet — `config/tags/site.yaml`:
 
-```bash
-IRON_SMOKE_CHAT=<your chat id> cargo run -p iron-notify --example telegram_smoke
+```yaml
+site:
+  temperature:
+    source: sim://sine:15:25:60s
+    type: float32
+    unit: °C
+    range: [0, 40]
+    alarms:
+      high: { limit: 30, priority: 1, message: "Greenhouse too hot" }
 ```
 
-Optionally, also set `IRON_PING_URL` to the ping URL of a dead-man's-switch
-service you use (for example a check at healthchecks.io); the program pings
-it once.
+Create `config/notifications.yaml` with your chat id:
 
-Expected, within a few seconds:
+```yaml
+recipients:
+  me:
+    telegram: 123456789        # your chat id from step 2
+policies:
+  critical:                    # alarms of priority 1
+    - notify: [me]
+liveness:
+  notify: [me]                 # an "IRON is running" message, at once and then daily
+```
 
-- In Telegram, an **IRON is running** message with the time the next one is
-  due, a **P1 ACTIVE** message for `smoke.temperature  high` whose text
-  shows `<not markup> & no action needed` literally (proof that escaping
-  works), and a **P1 ACKNOWLEDGED by smoke-test** message. The first two
-  may arrive combined into one message.
-- In the terminal, `telegram: delivered … queued notification(s)` lines
-  and `done: … message(s) delivered`.
-- The process exits with status 0.
+The chat id is not a secret, but it names a person; the token never goes
+in this file (a `token:` field is an error). Check the project and see the
+routing:
 
-## 4. Check the failure paths
+```bash
+iron validate
+iron explain --area site       # "## Notifications" says who each alarm reaches
+```
 
-- **Wrong token:** export a token with one character changed and run again.
-  The terminal shows `delivery failed (HTTP 401: Unauthorized)` (or 404)
-  with retries, the token itself never appears in the output, and after
-  two minutes the program exits non-zero naming the last error.
-- **Wrong chat:** set `IRON_SMOKE_CHAT` to a chat that never wrote to the
-  bot. The terminal shows `cannot be delivered and were removed
-  (HTTP 400: Bad Request: chat not found)` or `HTTP 403: Forbidden: …`.
-- **No link:** disconnect the network and run. Deliveries fail and are
-  retried with backoff; reconnect within two minutes and they arrive.
+## 4. Give the server the token
 
-## 5. Clean up
+The server reads the token only from its environment, never from
+`config/` — configuration lives in Git, and a secret in Git is published.
+
+- **In a terminal**, as in step 2: `read -rs IRON_TELEGRAM_TOKEN && export IRON_TELEGRAM_TOKEN`.
+- **As a service**, keep it in a file outside the project that only the
+  service's user can read, and point the unit at it:
+
+  ```bash
+  sudo install -d -m 0700 /etc/iron
+  sudo install -m 0600 /dev/null /etc/iron/secrets.env
+  sudoedit /etc/iron/secrets.env     # IRON_TELEGRAM_TOKEN=123456789:AA…
+  ```
+
+  and in the systemd unit, `EnvironmentFile=/etc/iron/secrets.env`.
+
+Without the token the server refuses to start and says where and why:
+
+```
+iron: ❌ config/notifications.yaml:3:5  recipients.me.telegram
+   a recipient is reached through Telegram, but IRON_TELEGRAM_TOKEN is not set  [IRON-E092 · REQ-NTF-024]
+   hint: Set the bot's token in the server's environment: …
+```
+
+## 5. Start the server and raise an alarm
+
+With the token exported, start the site with the simulator, forcing the
+temperature over its limit twenty seconds after start:
+
+```bash
+iron server --role all --sim --data-dir ./data --set site.temperature=step:20:35:20s
+```
+
+Expected:
+
+- The terminal shows `📨 alarms are sent over telegram to 1 recipient; the
+  queue is ./data/notify.db` under the `✅ … serving` line.
+- Within a few seconds your phone shows **IRON is running**, with the time
+  the next one is due — the first start sends one at once.
+- About twenty seconds after start, **P1 ACTIVE** for
+  `site.temperature  high` with "Greenhouse too hot", the value, the
+  limit, the time in UTC, and the journal number (`#…`).
+- The terminal prints `iron: notifications: telegram: delivered …
+  queued notification(s)` for each delivery.
+
+Acknowledge the alarm on the dashboard (`http://127.0.0.1:4000`): the
+phone receives **P1 ACKNOWLEDGED by local**. Stop with Ctrl-C; a message
+still waiting is kept in `notify.db` and sent by the next start.
+
+## 6. See whether delivery works
+
+The server publishes the notifier's health as system tags, readable like
+any tag and kept in history:
+
+```bash
+curl -s 'http://127.0.0.1:4000/api/v1/current?tag=_iron.server.notify.telegram.failing&tag=_iron.server.notify.telegram.queued'
+```
+
+| Tag | Meaning |
+|---|---|
+| `_iron.server.notify.telegram.failing` | the last attempt failed and nothing succeeded since |
+| `_iron.server.notify.telegram.queued` | messages waiting to be sent |
+| `_iron.server.notify.telegram.dropped` | messages dropped because the queue was full |
+| `_iron.server.notify.telegram.undeliverable` | messages Telegram refused for good |
+| `_iron.server.notify.ping.failing` | the last dead-man's-switch ping failed |
+
+When delivery has failed for ten minutes, the dashboard's alarm list shows
+the priority-1 alarm `delivery` on `_iron.server.notify.telegram.failing`,
+and the terminal prints it as an error. It is never sent over Telegram —
+that is what is broken — and it returns to normal by itself once a
+message gets through; acknowledge it like any alarm.
+
+## 7. Check the failure paths
+
+- **Wrong token:** start with a token that has one character changed. The
+  terminal shows `delivery failed (HTTP 401: Unauthorized)` (or 404) with
+  growing retry intervals, the token itself never appears, `failing` turns
+  `true`, and after ten minutes the `delivery` alarm is raised. Restart
+  with the right token: the waiting messages arrive.
+- **Wrong chat:** set the recipient to a chat that never wrote to the bot.
+  The terminal shows `cannot be delivered and were removed (HTTP 400:
+  Bad Request: chat not found)` or `HTTP 403: Forbidden: …`, and
+  `undeliverable` counts them.
+- **No link:** disconnect the network. Deliveries fail and are retried
+  with backoff up to five minutes apart; reconnect and they arrive, in
+  order, combined into as few messages as fit.
+
+## 8. Know when IRON itself is silent
+
+A quiet phone cannot tell a calm farm from a dead server. The daily
+**IRON is running** message is one answer; a dead-man's-switch service is
+the other. Create a check at a service you trust (for example
+healthchecks.io), put its ping URL in the same secrets file as
+`IRON_PING_URL`, and set how often IRON pings it with
+`liveness.ping_every` (default `5m`). The service alerts you through its
+own channels when the pings stop. The ping URL is a secret too.
+
+## 9. Clean up
 
 Revoke or regenerate the token in @BotFather (`/revoke`) if it was ever
-pasted anywhere but your own terminal, and `unset IRON_TELEGRAM_TOKEN`.
+pasted anywhere but your own terminal or the secrets file, and
+`unset IRON_TELEGRAM_TOKEN`. Remove `./data` if it was only a trial.
 
-The program writes its queue to a fresh directory under the system's
-temporary directory and removes it on success.
+Without the server, `crates/iron-notify/examples/telegram_smoke.rs` checks
+the notifier library alone: `IRON_SMOKE_CHAT=<chat id> cargo run -p
+iron-notify --example telegram_smoke` sends one alarm, a liveness message,
+and an acknowledgment to the chat, and exits 0.

@@ -172,6 +172,11 @@ async fn req_api_007_history_refuses_unbounded_or_malformed_queries() {
     }
     let day = get(a, &format!("/api/v1/history?tag=plant.level&from={}&to={now}", now - 86_400_000)).await;
     assert_eq!(day.status, 200, "exactly one day is allowed");
+    known(a, "_iron.local.link.online").await;
+    let system = get(a, &format!("/api/v1/history?tag=_iron.local.link.online&from={}&to={}", now - 60_000, now_ms() + 1_000)).await;
+    assert_eq!(system.status, 200, "a system tag the server received is readable: {}", system.body);
+    let unseen = get(a, &format!("/api/v1/history?tag=_iron.local.nothing&from={}&to={now}", now - 1)).await;
+    assert_eq!(unseen.status, 404, "a system tag never received is unknown");
     site.shutdown().await.unwrap();
 }
 

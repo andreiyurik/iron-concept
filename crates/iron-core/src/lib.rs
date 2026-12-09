@@ -13,4 +13,4 @@ pub mod validate;
 pub mod yaml;
 
 pub use diag::{Diagnostic, Report, Severity};
-pub use validate::{check, validate, Checked, Files};
+pub use validate::{check, missing_secrets, validate, Checked, Files, TELEGRAM_TOKEN_VARIABLE};

@@ -206,17 +206,7 @@ impl AlarmJournal {
             let mut stmt = conn.prepare(
                 "SELECT tag, alarm, active, condition_ts, unacknowledged, shelved_until, out_of_service, suppressed FROM alarms",
             )?;
-            let rows = stmt.query_map([], |r| {
-                let state = AlarmState {
-                    active: r.get(2)?,
-                    condition_ts: r.get(3)?,
-                    unacknowledged: r.get(4)?,
-                    shelved_until: r.get(5)?,
-                    out_of_service: r.get(6)?,
-                    suppressed: r.get(7)?,
-                };
-                Ok(((r.get::<_, String>(0)?, r.get::<_, String>(1)?), state))
-            })?;
+            let rows = stmt.query_map([], |r| Ok(((r.get::<_, String>(0)?, r.get::<_, String>(1)?), stored_state(r, 2)?)))?;
             for row in rows {
                 let (key, state) = row?;
                 if let Some(slot) = slots.get_mut(&key) {
@@ -225,6 +215,21 @@ impl AlarmJournal {
             }
         }
         Ok(AlarmJournal { conn, slots, floods: BTreeMap::new(), counts: JournalCounts::default(), recheck_all: true, failed: false })
+    }
+
+    pub fn add_system_alarm(&mut self, tag: &str, alarm: &str, info: AlarmInfo) -> Result<(), JournalError> {
+        let key = (tag.to_string(), alarm.to_string());
+        let state = self
+            .conn
+            .query_row(
+                "SELECT active, condition_ts, unacknowledged, shelved_until, out_of_service, suppressed FROM alarms WHERE tag = ?1 AND alarm = ?2",
+                params![key.0, key.1],
+                |r| stored_state(r, 0),
+            )
+            .optional()?
+            .unwrap_or_default();
+        self.slots.insert(key, Slot { info, state });
+        Ok(())
     }
 
     #[must_use]
@@ -386,6 +391,17 @@ impl AlarmJournal {
         pending.extend(floods);
         commit(tx, &self.slots, &touched, pending)
     }
+}
+
+fn stored_state(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<AlarmState> {
+    Ok(AlarmState {
+        active: r.get(first)?,
+        condition_ts: r.get(first + 1)?,
+        unacknowledged: r.get(first + 2)?,
+        shelved_until: r.get(first + 3)?,
+        out_of_service: r.get(first + 4)?,
+        suppressed: r.get(first + 5)?,
+    })
 }
 
 fn view(key: &Key, slot: &Slot) -> AlarmView {

@@ -79,8 +79,10 @@ defaults that let it run with no configuration beyond `config/tags/`:
   else — the historian in `historian.db`
   ([ADR 0018](../decisions/0018-sqlite-historian.md)), the alarm journal
   in `alarms.db` ([ADR 0019](../decisions/0019-alarm-journal-store.md)),
-  and the edge buffer in `buffer.db` unless `IRON_BUFFER_PATH` names
-  another file ([edge-agent.md](edge-agent.md#persistence)) —
+  the edge buffer in `buffer.db` unless `IRON_BUFFER_PATH` names
+  another file ([edge-agent.md](edge-agent.md#persistence)), and, when
+  notifications are configured, their outbound queue in `notify.db`
+  ([notifications.md](notifications.md#delivery)) —
   creating the directory when it is missing, and MUST refuse to start,
   with a message naming the directory, when it cannot. On Unix a
   directory the process creates is made accessible to its owner only

@@ -23,10 +23,12 @@ pub use iron_edge::agent::BufferStore;
 pub use iron_server::api::has_ui;
 use iron_server::{Actor, AlarmJournal, HistorianStore, IntakeError, Server};
 use iron_transport::{in_process, Bus, Clock, Config, DataReceiver, SystemClock};
+pub use notify::{delivery_alarm_tag, NotifyOptions, Secret, DELIVERY_ALARM, NOTIFY_FILE};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub mod dev;
+mod notify;
 
 pub const EDGE_ID: &str = "local";
 pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 4000);
@@ -53,12 +55,21 @@ pub struct Options {
     pub sim: bool,
     pub sets: Vec<String>,
     pub buffer_path: Option<PathBuf>,
+    pub notify: NotifyOptions,
 }
 
 impl Options {
     #[must_use]
     pub fn new(project: &Path) -> Options {
-        Options { project: project.to_path_buf(), listen: DEFAULT_LISTEN, data_dir: None, sim: false, sets: Vec::new(), buffer_path: None }
+        Options {
+            project: project.to_path_buf(),
+            listen: DEFAULT_LISTEN,
+            data_dir: None,
+            sim: false,
+            sets: Vec::new(),
+            buffer_path: None,
+            notify: NotifyOptions::from_env(),
+        }
     }
 }
 
@@ -192,6 +203,14 @@ pub fn prepare(options: &Options, files: &Files) -> Result<(Project, String), Re
     if !checked.report.is_valid() {
         return Err(Rejected::Invalid(checked.report));
     }
+    let mut report = checked.report;
+    report.diagnostics.extend(iron_core::missing_secrets(files, |name| match name {
+        iron_core::TELEGRAM_TOKEN_VARIABLE => options.notify.telegram_token.is_some(),
+        _ => false,
+    }));
+    if !report.is_valid() {
+        return Err(Rejected::Invalid(report));
+    }
     let mut project = checked.project;
     if options.sim {
         declared_simulations(&mut project);
@@ -230,7 +249,7 @@ fn restrict(_: &Path, _: u32) -> std::io::Result<()> {
     Ok(())
 }
 
-fn owner_only_file(path: &Path) -> std::io::Result<()> {
+pub(crate) fn owner_only_file(path: &Path) -> std::io::Result<()> {
     if path.exists() {
         return Ok(());
     }
@@ -323,6 +342,7 @@ pub struct Site {
     pub site: String,
     pub buffer: BufferStore,
     pub warnings: Vec<String>,
+    pub notifying: Option<String>,
     stop: watch::Sender<Option<u16>>,
     task: JoinHandle<Result<(), Error>>,
 }
@@ -371,6 +391,8 @@ async fn launch(
         in_process(Config::new(&site, hash, owners.clone()), clock.clone()).map_err(|e| Error::Refused(format!("{e:?}")))?;
     let server = Arc::new(Server::new(&project, &owners, DEFAULT_PUBLISH_HEARTBEAT_MS, stores.journal, clock.clone()));
     server.add_store(Box::new(HistorianStore(stores.writer)));
+    let notifications = notify::attach(&project, &options.notify, &dir, &server, clock.clone())?;
+    let notifying = notifications.as_ref().map(|n| n.summary.clone());
     let mut config = EdgeConfig::new(EDGE_ID, owners[0].1.clone(), hash);
     config.buffer_path = Some(buffer_file);
     config.standing_alarms =
@@ -390,9 +412,9 @@ async fn launch(
     let (api, closer) = Api::new(server.clone(), Arc::new(project), &site, stores.reader.clone(), actor, clock.clone(), address.port());
     let api = Arc::new(api.with_dev(dev));
     let (stop, stopping) = watch::channel(None);
-    let parts = Parts { server, history: stores.reader, api, closer, edge, data, listener, clock };
+    let parts = Parts { server, history: stores.reader, api, closer, edge, data, listener, clock, notifications };
     let task = tokio::spawn(operate(parts, stopping));
-    Ok(Site { address, data_dir: dir, site, buffer, warnings, stop, task })
+    Ok(Site { address, data_dir: dir, site, buffer, warnings, notifying, stop, task })
 }
 
 struct Parts {
@@ -404,6 +426,7 @@ struct Parts {
     data: DataReceiver,
     listener: tokio::net::TcpListener,
     clock: Arc<dyn Clock>,
+    notifications: Option<notify::Notifications>,
 }
 
 async fn raised(mut flag: watch::Receiver<bool>) {
@@ -441,7 +464,7 @@ async fn stopped(mut stop: watch::Receiver<Option<u16>>) -> u16 {
 }
 
 async fn operate(parts: Parts, stopping: watch::Receiver<Option<u16>>) -> Result<(), Error> {
-    let Parts { server, history, api, closer, edge, mut data, listener, clock } = parts;
+    let Parts { server, history, api, closer, edge, mut data, listener, clock, notifications } = parts;
     let (quit, quitting) = watch::channel(false);
     let mut http = tokio::spawn(api::serve(listener, api, raised(quitting)));
     let (drain, draining) = watch::channel(false);
@@ -470,6 +493,7 @@ async fn operate(parts: Parts, stopping: watch::Receiver<Option<u16>>) -> Result
     }
     quit.send_replace(true);
     closer.close_with(code);
+    let notifications = notifications.map(|n| n.stop(CLOSE_GRACE));
     edge.shutdown().await;
     if failure.is_none() {
         drain.send_replace(true);
@@ -488,6 +512,9 @@ async fn operate(parts: Parts, stopping: watch::Receiver<Option<u16>>) -> Result
         let _ = http.await;
     }
     let _ = tokio::time::timeout(CLOSE_GRACE, closer.closed()).await;
+    if let Some(n) = notifications {
+        n.finished().await;
+    }
     drop(history);
     drop(server);
     match failure {

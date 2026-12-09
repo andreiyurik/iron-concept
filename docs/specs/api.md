@@ -116,14 +116,16 @@ default), `1m`, `5m`, `1h`, or `1d`.
   stores a `bool` tag as 0 or 1. `REQ-API-006 integration`
 - The server MUST refuse with 400 a query whose `from` is not before `to`,
   a raw query longer than one day, and a rollup query of more than 10,000
-  buckets, and with 404 a tag that is not configured. Bounded queries keep
+  buckets, and with 404 a tag that is neither configured nor a system tag
+  the server has received a sample for. Bounded queries keep
   one request from holding the historian's read connection for long. `REQ-API-007 integration`
 
 ### Alarms
 
 - `GET /api/v1/alarms` MUST answer `{"alarms": [...], "flood": [...]}`:
-  the alarm view of every configured alarm, ordered by tag and alarm
-  name, and the areas in flood (`REQ-ALM-022`). `REQ-API-008 integration`
+  the alarm view of every configured alarm and of the server's own system
+  alarms (the delivery alarm, [notifications.md](notifications.md#in-the-server)),
+  ordered by tag and alarm name, and the areas in flood (`REQ-ALM-022`). `REQ-API-008 integration`
 - `POST /api/v1/alarms/{tag}/{alarm}/{action}`, with `action` one of
   `acknowledge`, `shelve`, `unshelve`, `remove-from-service`, and
   `return-to-service`, and a JSON object body — `{"duration_ms", "reason"}`
