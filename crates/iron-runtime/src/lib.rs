@@ -136,18 +136,6 @@ fn site_id(project: &Path) -> String {
     name.filter(|n| !n.is_empty()).unwrap_or_else(|| "site".to_string())
 }
 
-#[must_use]
-pub fn files_hash(files: &Files) -> String {
-    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
-    for (path, text) in files {
-        for byte in path.bytes().chain([0]).chain(text.bytes()).chain([0]) {
-            hash ^= u64::from(byte);
-            hash = hash.wrapping_mul(0x0100_0000_01b3);
-        }
-    }
-    format!("{hash:016x}")
-}
-
 fn generator_error(e: &SourceError) -> String {
     match e {
         SourceError::Syntax(message) => message.clone(),
@@ -214,12 +202,12 @@ pub fn prepare(options: &Options, files: &Files) -> Result<(Project, String), Re
     if !report.is_valid() {
         return Err(Rejected::Invalid(report));
     }
+    let hash = iron_config::config_hash(&checked.project);
     let mut project = checked.project;
     if options.sim {
         declared_simulations(&mut project);
     }
     simulate(&mut project, &options.sets).map_err(Rejected::Refused)?;
-    let hash = files_hash(files);
     let local = ownership(&project);
     Plan::new(&project, &EdgeConfig::new(&local.edge, local.areas, &hash))
         .map_err(|errors| Rejected::Refused(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")))?;

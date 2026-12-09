@@ -369,3 +369,28 @@ fn req_cfg_013_evidence_changes_nothing_the_runtime_is_built_from() {
     );
     assert_eq!(cited, project("", ""));
 }
+
+fn files_of(node: &iron_config::yaml::Node) -> Files {
+    node.entries().unwrap().iter().map(|e| (e.key.clone(), e.value.as_str().unwrap().to_string())).collect()
+}
+
+fn hash_of_valid(name: &str, files: &Files) -> String {
+    let checked = iron_config::check(files);
+    assert!(checked.report.is_valid(), "case '{name}' is not a valid project: {:#?}", checked.report.diagnostics);
+    iron_config::config_hash(&checked.project)
+}
+
+#[test]
+fn req_cfg_014_015_cosmetic_edits_keep_the_config_hash_and_meaningful_edits_change_it() {
+    let src = std::fs::read_to_string(repo().join("conformance/config-hash.yaml")).unwrap();
+    let (root, problems) = iron_config::yaml::parse(&src);
+    assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
+    let cases = root.as_ref().and_then(|r| r.get("cases")).and_then(|c| c.items()).unwrap();
+    assert!(cases.len() >= 10, "expected at least 10 cases, found {}", cases.len());
+    for case in cases {
+        let name = case.get("name").unwrap().as_str().unwrap();
+        let same = case.get("same").unwrap().as_str() == Some("true");
+        let (a, b) = (hash_of_valid(name, &files_of(case.get("a").unwrap())), hash_of_valid(name, &files_of(case.get("b").unwrap())));
+        assert_eq!(a == b, same, "case '{name}': {a} and {b}");
+    }
+}

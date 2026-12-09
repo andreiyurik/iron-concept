@@ -12,7 +12,7 @@ use iron_server::api::{self, DevState, Problem};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::{files_hash, interrupted, launch, prepare, raised, Error, Options, Rejected, Site, BUFFER_FILE};
+use crate::{interrupted, launch, prepare, raised, Error, Options, Rejected, Site, BUFFER_FILE};
 
 pub const POLL: Duration = Duration::from_millis(250);
 pub const DEV_DIR: &str = ".iron";
@@ -82,37 +82,27 @@ pub fn default_data_dir(project: &Path) -> PathBuf {
     project.join(DEV_DIR)
 }
 
-fn scan(project: &Path) -> Result<Files, String> {
+type Scanned = Result<Files, String>;
+
+fn scan(project: &Path) -> Scanned {
     iron_config::load(project).map_err(|e| e.to_string())
 }
 
-fn fingerprint(scanned: &Result<Files, String>) -> String {
-    match scanned {
-        Ok(files) => files_hash(files),
-        Err(message) => format!("unreadable: {message}"),
-    }
-}
-
 #[derive(Debug)]
-pub struct Debounce {
-    seen: String,
+pub struct Debounce<T> {
+    seen: T,
     unchanged_since: Option<Instant>,
 }
 
-impl Debounce {
+impl<T: PartialEq + Clone> Debounce<T> {
     #[must_use]
-    pub fn settled_on(fingerprint: &str) -> Self {
-        Debounce { seen: fingerprint.to_string(), unchanged_since: None }
+    pub fn settled_on(snapshot: T) -> Self {
+        Debounce { seen: snapshot, unchanged_since: None }
     }
 
-    #[must_use]
-    pub fn seen(&self) -> &str {
-        &self.seen
-    }
-
-    pub fn settles(&mut self, fingerprint: String, read_began: Instant, read_ended: Instant) -> bool {
-        if fingerprint != self.seen {
-            self.seen = fingerprint;
+    pub fn settles(&mut self, snapshot: &T, read_began: Instant, read_ended: Instant) -> bool {
+        if *snapshot != self.seen {
+            self.seen = snapshot.clone();
             self.unchanged_since = Some(read_ended);
             return false;
         }
@@ -164,6 +154,7 @@ pub async fn start_with(mut options: Options, events: Events, launch: Launch) ->
     options.data_dir = Some(dir);
     let files = scan(&options.project).map_err(Error::Refused)?;
     let (project, hash) = prepare(&options, &files)?;
+    let scanned = Ok(files);
     let listener = api::listen(options.listen).await.map_err(|e| Error::Refused(e.to_string()))?;
     let master = listener.into_std().map_err(|e| Error::Refused(format!("cannot keep the listener: {e}")))?;
     let (status, watching) = watch::channel(DevState::applied(1, &hash));
@@ -181,7 +172,10 @@ pub async fn start_with(mut options: Options, events: Events, launch: Launch) ->
         notifying: site.notifying.clone(),
         status: watching,
         stop,
-        task: tokio::spawn(supervise(Supervised { site, master, options, status, good: project, running: hash, events, launch }, stopping)),
+        task: tokio::spawn(supervise(
+            Supervised { site, master, options, status, good: project, running: hash, scanned, events, launch },
+            stopping,
+        )),
     };
     Ok(dev)
 }
@@ -197,13 +191,14 @@ struct Supervised {
     status: watch::Sender<DevState>,
     good: Project,
     running: String,
+    scanned: Scanned,
     events: Events,
     launch: Launch,
 }
 
 async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> Result<(), Error> {
-    let Supervised { mut site, master, options, status, mut good, mut running, events, launch } = supervised;
-    let mut debounce = Debounce::settled_on(&running);
+    let Supervised { mut site, master, options, status, mut good, mut running, scanned, events, launch } = supervised;
+    let mut debounce = Debounce::settled_on(scanned);
     let mut every = tokio::time::interval(POLL);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -220,7 +215,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
         })
         .await;
         let (scanned, read_began, read_ended) = read.unwrap_or_else(|e| (Err(e.to_string()), Instant::now(), Instant::now()));
-        if !debounce.settles(fingerprint(&scanned), read_began, read_ended) {
+        if !debounce.settles(&scanned, read_began, read_ended) {
             continue;
         }
         let files = match scanned {
@@ -233,13 +228,6 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
                 continue;
             }
         };
-        if debounce.seen() == running {
-            if status.send_if_modified(|s| s.problem.take().is_some()) {
-                log::info!("configuration files match the running configuration again");
-                events(&Event::Restored);
-            }
-            continue;
-        }
         let (project, hash) = match prepare(&options, &files) {
             Ok(prepared) => prepared,
             Err(rejected) => {
@@ -249,6 +237,13 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
                 continue;
             }
         };
+        if hash == running {
+            if status.send_if_modified(|s| s.problem.take().is_some()) {
+                log::info!("configuration files match the running configuration again");
+                events(&Event::Restored);
+            }
+            continue;
+        }
         let began = Instant::now();
         let generation = status.borrow().generation;
         let started = match site.stop_with(api::SERVICE_RESTART).await {
