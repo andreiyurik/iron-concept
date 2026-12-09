@@ -1,6 +1,6 @@
 use iron_config::diag::Report;
 use iron_config::model::{
-    channel_variable, delivery_alarm_tag, notify_health_tags, policy_name, Declaration, Notifications, Project, Source, Step,
+    channel_variable, delivery_alarm_tag, notify_health_tags, policy_name, Declaration, Field, Notifications, Project, Source, Step,
     DELIVERY_ALARM, NOTIFICATIONS_FILE, PING_URL_VARIABLE,
 };
 use iron_config::yaml::{self, Value};
@@ -55,6 +55,7 @@ pub struct Connection {
     pub file: String,
     pub line: usize,
     pub config: Vec<(String, Value)>,
+    pub defaults: Vec<String>,
     pub tags: Vec<String>,
     pub commands: Vec<String>,
 }
@@ -123,11 +124,9 @@ pub fn derive(project: &Project) -> Manifest {
             }
         }
         let evaluated = tag.derived.as_ref().map(|_| if evaluated_on_edge.contains(path) { Evaluated::Edge } else { Evaluated::Server });
-        let mut defaults: Vec<String> = declaration.defaults.iter().map(|d| d.field.join(".")).collect();
-        defaults.sort();
         let entry = TagEntry {
             at: declared(path, declaration),
-            defaults,
+            defaults: defaulted(declaration),
             inputs,
             reads,
             evaluated,
@@ -141,9 +140,10 @@ pub fn derive(project: &Project) -> Manifest {
     }
     for (name, declaration) in &project.declared.connections {
         let connection = Connection {
-            file: declaration.at.file.clone(),
-            line: declaration.at.line,
-            config: declaration.effective(),
+            file: declaration.at().file.clone(),
+            line: declaration.at().line,
+            config: declaration.effective().clone(),
+            defaults: defaulted(declaration),
             tags: Vec::new(),
             commands: Vec::new(),
         };
@@ -157,10 +157,16 @@ fn declared(path: &str, declaration: &Declaration) -> Declared {
     Declared {
         area: area(path).to_string(),
         owner: OWNER,
-        file: declaration.at.file.clone(),
-        line: declaration.at.line,
-        config: declaration.effective(),
+        file: declaration.at().file.clone(),
+        line: declaration.at().line,
+        config: declaration.effective().clone(),
     }
+}
+
+fn defaulted(declaration: &Declaration) -> Vec<String> {
+    let mut defaults: Vec<String> = declaration.defaulted().iter().map(Field::dotted).collect();
+    defaults.sort();
+    defaults
 }
 
 fn suppressions(tag: &iron_config::model::Tag) -> impl Iterator<Item = (&String, &iron_domain::expr::Expr)> {
@@ -270,7 +276,8 @@ impl Connection {
     #[must_use]
     pub fn to_json(&self) -> Json {
         let used_by = json!({ "tags": self.tags, "commands": self.commands });
-        json!({ "file": self.file, "line": self.line, "config": typed_map(&self.config, CONNECTION_TYPED), "used_by": used_by })
+        let config = typed_map(&self.config, CONNECTION_TYPED);
+        json!({ "file": self.file, "line": self.line, "config": config, "defaults": self.defaults, "used_by": used_by })
     }
 }
 

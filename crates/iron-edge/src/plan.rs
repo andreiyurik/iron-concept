@@ -105,8 +105,8 @@ impl Plan {
         let mut plan = Plan { edge: config.edge.clone(), ..Plan::default() };
         let mut modbus: BTreeMap<String, ModbusPlan> = BTreeMap::new();
         for (path, tag) in project.tags.iter().filter(|(p, _)| owned(p)) {
-            let Some(source) = &tag.source else { continue };
-            let scan_rate = Duration::from_millis(u64::try_from(tag.scan_rate_ms).unwrap_or(0));
+            let (Some(source), Some(scan_rate_ms)) = (&tag.source, tag.scan_rate_ms) else { continue };
+            let scan_rate = Duration::from_millis(u64::try_from(scan_rate_ms).unwrap_or(0));
             if scan_rate.is_zero() {
                 errors.push(PlanError::ZeroScanRate { tag: path.clone() });
                 continue;

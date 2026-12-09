@@ -193,35 +193,91 @@ fn req_ntf_001_002_notification_configuration_becomes_the_model_and_refuses_secr
 
 #[test]
 fn req_agt_006_a_declaration_carries_its_position_its_fields_as_written_and_the_defaults_it_took() {
-    use iron_config::model::{Defaulted, Position};
+    use iron_config::model::{Field, Position};
     use iron_config::yaml::Value;
     let mut files = Files::new();
     files.insert(
         "config/tags/a.yaml".into(),
-        "# header\na:\n  t:\n    source: \"modbus://h/holding/0\"\n    type: float32\n    unit: C\n    range: [0, 9]\n    signal: TT-101\n    alarms:\n      high: { limit: 5, priority: 1, message: m }\n".into(),
+        "# header\na:\n  t:\n    source: \"modbus://h/holding/0\"\n    type: float32\n    unit: C\n    range: [0, 9]\n    signal: TT-101\n    alarms:\n      high: { limit: 5, priority: 1, message: m, on_delay: 2s }\n  d:\n    derived: \"a.t * 2\"\n    type: float32\n    unit: C\n    range: [0, 18]\n".into(),
     );
-    let project = iron_config::check(&files).project;
+    files.insert("config/connections.yaml".into(), "h:\n  host: 10.0.0.5\n  timeout: 2s\n".into());
+    let checked = iron_config::check(&files);
+    assert!(checked.report.is_valid(), "{}", checked.report.text());
+    let project = checked.project;
     let tag = &project.tags["a.t"];
-    assert_eq!((tag.scan_rate_ms, tag.deadband, tag.signal.as_deref()), (1_000, 0.0, Some("TT-101")));
+    assert_eq!((tag.scan_rate_ms, tag.deadband, tag.signal.as_deref()), (Some(1_000), 0.0, Some("TT-101")));
+    assert_eq!(project.tags["a.d"].scan_rate_ms, None);
     assert!(tag.alarm_info["high"].adjustable);
+    assert_eq!((tag.alarms[0].1.on_delay_ms, tag.alarms[0].1.off_delay_ms, tag.alarms[0].1.deadband), (2_000, 0, 0.0));
     let declared = &project.declared.tags["a.t"];
-    assert_eq!(declared.at, Position { file: "config/tags/a.yaml".into(), line: 3, col: 3 });
-    let keys: Vec<&str> = declared.written.iter().map(|(k, _)| k.as_str()).collect();
+    assert_eq!(declared.at(), &Position { file: "config/tags/a.yaml".into(), line: 3, col: 3 });
+    let keys: Vec<&str> = declared.written().iter().map(|(k, _)| k.as_str()).collect();
     assert_eq!(keys, ["source", "type", "unit", "range", "signal", "alarms"]);
     let raw = |t: &str| Value::Raw(t.into());
-    let field = |f: &str| f.split('.').map(str::to_string).collect::<Vec<_>>();
+    let in_high = |field| Field::InAlarm { alarm: "high".into(), field };
     assert_eq!(
-        declared.defaults,
-        vec![
-            Defaulted { field: field("alarms.high.adjustable"), value: raw("true") },
-            Defaulted { field: field("scan_rate"), value: raw("1s") },
-            Defaulted { field: field("deadband"), value: raw("0") },
-        ]
+        declared.defaulted(),
+        [in_high("adjustable"), in_high("off_delay"), in_high("deadband"), Field::Direct("scan_rate"), Field::Direct("deadband")]
     );
     let effective = declared.effective();
     let alarms = effective.iter().find(|(k, _)| k == "alarms").map(|(_, v)| v.clone());
     let Some(Value::Map(alarms)) = alarms else { panic!("{effective:?}") };
     let Value::Map(high) = &alarms[0].1 else { panic!("{alarms:?}") };
-    assert_eq!(high.last(), Some(&("adjustable".to_string(), raw("true"))));
+    let tail: Vec<(String, Value)> =
+        [("adjustable", "true"), ("off_delay", "0s"), ("deadband", "0")].map(|(k, v)| (k.to_string(), raw(v))).to_vec();
+    assert_eq!(high[high.len() - 3..], tail[..]);
     assert_eq!(effective[effective.len() - 2..], [("scan_rate".to_string(), raw("1s")), ("deadband".to_string(), raw("0"))]);
+    let derived = &project.declared.tags["a.d"];
+    assert_eq!(derived.defaulted(), [Field::Direct("deadband")]);
+    let connection = &project.declared.connections["h"];
+    let names: Vec<String> = connection.defaulted().iter().map(Field::dotted).collect();
+    assert_eq!(names, ["port", "unit", "order", "retries", "max_block", "max_gap"]);
+    let shown: Vec<(String, Value)> = connection.effective()[2..].to_vec();
+    let want: Vec<(String, Value)> =
+        [("port", "502"), ("unit", "1"), ("order", "ABCD"), ("retries", "1"), ("max_block", "125"), ("max_gap", "0")]
+            .map(|(k, v)| (k.to_string(), raw(v)))
+            .to_vec();
+    assert_eq!(shown, want);
+    let c = &project.connections["h"];
+    assert_eq!((c.host.as_str(), c.port, c.unit, c.timeout_ms, c.retries), ("10.0.0.5", 502, 1, 2_000, 1));
+}
+
+#[test]
+fn req_agt_006_a_value_that_cannot_be_placed_is_refused_never_dropped() {
+    use iron_config::model::{Declaration, Field, Misplaced, Position, Setting};
+    use iron_config::yaml::Value;
+    let at = Position { file: "config/tags/a.yaml".into(), line: 2, col: 3 };
+    let raw = |t: &str| Value::Raw(t.into());
+    let in_high = Field::InAlarm { alarm: "high".into(), field: "adjustable" };
+    let default = |field: &Field| vec![Setting { field: field.clone(), value: raw("true") }];
+    let no_alarms = vec![("type".to_string(), raw("bool"))];
+    assert_eq!(Declaration::new(at.clone(), no_alarms, default(&in_high), vec![]), Err(Misplaced::NoParent(in_high.clone())));
+    let scalar_alarm = vec![("alarms".to_string(), Value::Map(vec![("high".to_string(), raw("5"))]))];
+    assert_eq!(Declaration::new(at.clone(), scalar_alarm, default(&in_high), vec![]), Err(Misplaced::NoParent(in_high.clone())));
+    let written = vec![("deadband".to_string(), raw("1"))];
+    let deadband = Field::Direct("deadband");
+    assert_eq!(Declaration::new(at.clone(), written.clone(), default(&deadband), vec![]), Err(Misplaced::AlreadyWritten(deadband.clone())));
+    let scan_rate = Field::Direct("scan_rate");
+    assert_eq!(Declaration::new(at.clone(), written.clone(), vec![], default(&scan_rate)), Err(Misplaced::NotWritten(scan_rate)));
+    let placed = Declaration::new(at, written, vec![], vec![Setting { field: deadband, value: raw("0") }]).unwrap();
+    assert_eq!(placed.effective(), &vec![("deadband".to_string(), raw("0"))]);
+    assert_eq!(placed.written(), &vec![("deadband".to_string(), raw("1"))]);
+}
+
+#[test]
+fn req_edg_019_a_bool_tag_runs_with_deadband_zero_and_a_written_one_is_iron_w003() {
+    let mut files = Files::new();
+    files.insert(
+        "config/tags/a.yaml".into(),
+        "a:\n  b:\n    source: \"modbus://h/coil/0\"\n    type: bool\n    deadband: 0.5\n  z:\n    source: \"modbus://h/coil/1\"\n    type: bool\n    deadband: 0\n".into(),
+    );
+    let checked = iron_config::check(&files);
+    assert!(checked.report.is_valid(), "{}", checked.report.text());
+    let codes: Vec<(&str, &str)> = checked.report.diagnostics.iter().map(|d| (d.code, d.location.path.as_str())).collect();
+    assert_eq!(codes, [("IRON-W003", "a.b.deadband")]);
+    assert_eq!(checked.report.diagnostics[0].severity, Severity::Warning);
+    assert!(checked.report.diagnostics[0].hint.contains("Remove"));
+    assert_eq!((checked.project.tags["a.b"].deadband, checked.project.tags["a.z"].deadband), (0.0, 0.0));
+    let effective = checked.project.declared.tags["a.b"].effective();
+    assert!(effective.contains(&("deadband".to_string(), iron_config::yaml::Value::Raw("0".into()))), "{effective:?}");
 }

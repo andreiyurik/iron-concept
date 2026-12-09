@@ -3,6 +3,7 @@ use iron_domain::alarm::AlarmDef;
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::Expr;
 use iron_domain::history::{in_force_for, InForce, Retention};
+use iron_domain::poll::MAX_REGISTERS;
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::Generator;
 use iron_domain::source::ModbusSource;
@@ -12,6 +13,19 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const DEFAULT_SCAN_RATE_MS: i64 = 1_000;
 pub const DEFAULT_DEADBAND: f64 = 0.0;
+pub const BOOL_DEADBAND: f64 = 0.0;
+pub const DEFAULT_ADJUSTABLE: bool = true;
+pub const DEFAULT_ON_DELAY_MS: i64 = 0;
+pub const DEFAULT_OFF_DELAY_MS: i64 = 0;
+pub const DEFAULT_ALARM_DEADBAND: f64 = 0.0;
+pub const DEFAULT_PORT: u16 = 502;
+pub const MAX_PORT: u16 = u16::MAX;
+pub const DEFAULT_UNIT: u8 = 1;
+pub const DEFAULT_ORDER: ByteOrder = ByteOrder::Abcd;
+pub const DEFAULT_TIMEOUT_MS: i64 = 1_000;
+pub const DEFAULT_RETRIES: u32 = 1;
+pub const DEFAULT_MAX_BLOCK: u16 = MAX_REGISTERS;
+pub const DEFAULT_MAX_GAP: u16 = 0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {
@@ -29,7 +43,7 @@ pub struct Tag {
     pub source: Option<Source>,
     pub simulate: Option<Generator>,
     pub derived: Option<Expr>,
-    pub scan_rate_ms: i64,
+    pub scan_rate_ms: Option<i64>,
     pub deadband: f64,
     pub range: Option<(f64, f64)>,
     pub scaling: Option<Scaling>,
@@ -48,8 +62,6 @@ pub struct AlarmInfo {
     pub adjustable: bool,
 }
 
-pub const DEFAULT_ADJUSTABLE: bool = true;
-
 #[derive(Debug, Clone, PartialEq)]
 pub struct Connection {
     pub host: String,
@@ -67,13 +79,13 @@ impl Connection {
     pub fn literal(host: &str) -> Connection {
         Connection {
             host: host.to_string(),
-            port: 502,
-            unit: 1,
-            order: ByteOrder::Abcd,
-            timeout_ms: 1_000,
-            retries: 1,
-            max_block: iron_domain::poll::MAX_REGISTERS,
-            max_gap: 0,
+            port: DEFAULT_PORT,
+            unit: DEFAULT_UNIT,
+            order: DEFAULT_ORDER,
+            timeout_ms: DEFAULT_TIMEOUT_MS,
+            retries: DEFAULT_RETRIES,
+            max_block: DEFAULT_MAX_BLOCK,
+            max_gap: DEFAULT_MAX_GAP,
         }
     }
 }
@@ -141,37 +153,108 @@ pub struct Position {
 
 pub type Fields = Vec<(String, Value)>;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Field {
+    Direct(&'static str),
+    InAlarm { alarm: String, field: &'static str },
+}
+
+impl Field {
+    #[must_use]
+    pub fn dotted(&self) -> String {
+        match self {
+            Field::Direct(field) => (*field).to_string(),
+            Field::InAlarm { alarm, field } => format!("alarms.{alarm}.{field}"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
-pub struct Defaulted {
-    pub field: Vec<String>,
+pub struct Setting {
+    pub field: Field,
     pub value: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Misplaced {
+    NoParent(Field),
+    NotWritten(Field),
+    AlreadyWritten(Field),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Declaration {
-    pub at: Position,
-    pub written: Fields,
-    pub defaults: Vec<Defaulted>,
+    at: Position,
+    written: Fields,
+    defaulted: Vec<Field>,
+    effective: Fields,
 }
 
 impl Declaration {
-    #[must_use]
-    pub fn effective(&self) -> Fields {
-        let mut fields = self.written.clone();
-        for d in &self.defaults {
-            fill(&mut fields, &d.field, &d.value);
+    pub fn new(at: Position, written: Fields, defaults: Vec<Setting>, overrides: Vec<Setting>) -> Result<Declaration, Misplaced> {
+        let mut effective = written.clone();
+        let mut defaulted = Vec::with_capacity(defaults.len());
+        for d in defaults {
+            place(&mut effective, &d.field, d.value, Placement::Default)?;
+            defaulted.push(d.field);
         }
-        fields
+        for o in overrides {
+            place(&mut effective, &o.field, o.value, Placement::Override)?;
+        }
+        Ok(Declaration { at, written, defaulted, effective })
+    }
+
+    #[must_use]
+    pub fn at(&self) -> &Position {
+        &self.at
+    }
+
+    #[must_use]
+    pub fn written(&self) -> &Fields {
+        &self.written
+    }
+
+    #[must_use]
+    pub fn defaulted(&self) -> &[Field] {
+        &self.defaulted
+    }
+
+    #[must_use]
+    pub fn effective(&self) -> &Fields {
+        &self.effective
     }
 }
 
-fn fill(fields: &mut Fields, path: &[String], value: &Value) {
-    let Some((key, rest)) = path.split_first() else { return };
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Placement {
+    Default,
+    Override,
+}
+
+fn place(fields: &mut Fields, field: &Field, value: Value, placement: Placement) -> Result<(), Misplaced> {
+    let target = match field {
+        Field::Direct(_) => fields,
+        Field::InAlarm { alarm, .. } => {
+            let alarms = map_in(fields, "alarms").ok_or_else(|| Misplaced::NoParent(field.clone()))?;
+            map_in(alarms, alarm).ok_or_else(|| Misplaced::NoParent(field.clone()))?
+        }
+    };
+    let key = match field {
+        Field::Direct(key) | Field::InAlarm { field: key, .. } => *key,
+    };
+    match (target.iter_mut().find(|(k, _)| k == key), placement) {
+        (None, Placement::Default) => target.push((key.to_string(), value)),
+        (Some((_, existing)), Placement::Override) => *existing = value,
+        (Some(_), Placement::Default) => return Err(Misplaced::AlreadyWritten(field.clone())),
+        (None, Placement::Override) => return Err(Misplaced::NotWritten(field.clone())),
+    }
+    Ok(())
+}
+
+fn map_in<'a>(fields: &'a mut Fields, key: &str) -> Option<&'a mut Fields> {
     match fields.iter_mut().find(|(k, _)| k == key) {
-        Some((_, Value::Map(inner))) if !rest.is_empty() => fill(inner, rest, value),
-        Some(_) => {}
-        None if rest.is_empty() => fields.push((key.clone(), value.clone())),
-        None => {}
+        Some((_, Value::Map(inner))) => Some(inner),
+        _ => None,
     }
 }
 
@@ -185,10 +268,13 @@ pub struct Declarations {
 impl Project {
     #[must_use]
     pub fn in_force(&self, heartbeat_ms: i64) -> InForce {
-        InForce {
-            default_ms: in_force_for(heartbeat_ms, 0),
-            tags: self.tags.iter().map(|(path, tag)| (path.clone(), in_force_for(heartbeat_ms, tag.scan_rate_ms))).collect(),
-        }
+        let default_ms = in_force_for(heartbeat_ms, 0);
+        let tags = self
+            .tags
+            .iter()
+            .map(|(path, tag)| (path.clone(), tag.scan_rate_ms.map_or(default_ms, |scan_rate_ms| in_force_for(heartbeat_ms, scan_rate_ms))))
+            .collect();
+        InForce { default_ms, tags }
     }
 
     #[must_use]

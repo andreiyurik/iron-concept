@@ -3,6 +3,7 @@ use iron_config::yaml::Node;
 use iron_config::{check, Files};
 use iron_core::manifest::{self, Evaluated, Manifest};
 use iron_domain::alarm::Condition;
+use iron_domain::decode::ByteOrder;
 use serde_json::Value as Json;
 use std::path::PathBuf;
 
@@ -46,11 +47,9 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
         let Some(entry) = m.tags.get(path) else { continue };
         let doc = entry.to_json();
         let config = &doc["config"];
-        if tag.source.is_some() {
-            let shown = config["scan_rate"].as_str().and_then(iron_domain::duration_ms);
-            if shown != Some(tag.scan_rate_ms) {
-                differ(format!("{path}: scan_rate shown {shown:?}, run {}", tag.scan_rate_ms));
-            }
+        let shown = config["scan_rate"].as_str().and_then(iron_domain::duration_ms);
+        if shown != tag.scan_rate_ms {
+            differ(format!("{path}: scan_rate shown {shown:?}, run {:?}", tag.scan_rate_ms));
         }
         if number(&config["deadband"]) != tag.deadband {
             differ(format!("{path}: deadband shown {}, run {}", config["deadband"], tag.deadband));
@@ -76,9 +75,13 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
                 differ(format!("{path}.alarms.{name}: priority differs"));
             }
             if let Condition::High(limit) | Condition::Low(limit) = def.condition {
-                if number(&shown["limit"]) != limit {
-                    differ(format!("{path}.alarms.{name}: limit differs"));
+                if number(&shown["limit"]) != limit || number(&shown["deadband"]) != def.deadband {
+                    differ(format!("{path}.alarms.{name}: limit or deadband differs"));
                 }
+            }
+            let delay = |key: &str| shown[key].as_str().and_then(iron_domain::duration_ms);
+            if (delay("on_delay"), delay("off_delay")) != (Some(def.on_delay_ms), Some(def.off_delay_ms)) {
+                differ(format!("{path}.alarms.{name}: delays differ"));
             }
         }
         let inputs: Vec<String> = tag.derived.iter().flat_map(|e| e.refs()).map(str::to_string).collect();
@@ -87,12 +90,39 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
             differ(format!("{path}: inputs or evaluation differ"));
         }
         let declared = &project.declared.tags[path];
-        if (entry.at.file.as_str(), entry.at.line) != (declared.at.file.as_str(), declared.at.line) {
+        if (entry.at.file.as_str(), entry.at.line) != (declared.at().file.as_str(), declared.at().line) {
             differ(format!("{path}: declared at a different place"));
         }
     }
     if m.connections.keys().ne(project.declared.connections.keys()) {
         differ("the manifest lists other connections than the project".into());
+    }
+    for (name, connection) in &project.connections {
+        let Some(entry) = m.connections.get(name) else { continue };
+        let config = &entry.to_json()["config"];
+        let shown = (
+            config["host"].as_str(),
+            number(&config["port"]),
+            number(&config["unit"]),
+            config["order"].as_str().and_then(ByteOrder::parse),
+            config["timeout"].as_str().and_then(iron_domain::duration_ms),
+            number(&config["retries"]),
+            number(&config["max_block"]),
+            number(&config["max_gap"]),
+        );
+        let run = (
+            Some(connection.host.as_str()),
+            f64::from(connection.port),
+            f64::from(connection.unit),
+            Some(connection.order),
+            Some(connection.timeout_ms),
+            f64::from(connection.retries),
+            f64::from(connection.max_block),
+            f64::from(connection.max_gap),
+        );
+        if shown != run {
+            differ(format!("connection {name}: shown {shown:?}, run {run:?}"));
+        }
     }
     for (path, tag) in &project.tags {
         if let Some(Source::Modbus(source)) = &tag.source {
@@ -131,7 +161,7 @@ fn req_agt_006_a_model_value_the_manifest_does_not_show_is_found() {
     assert_eq!(disagreements(&project, &m), Vec::<String>::new());
     let tag = project.tags.values_mut().find(|t| t.source.is_some()).unwrap();
     tag.deadband += 0.25;
-    tag.scan_rate_ms += 1;
+    tag.scan_rate_ms = tag.scan_rate_ms.map(|ms| ms + 1);
     let alarm = tag.alarm_info.values_mut().next();
     if let Some(info) = alarm {
         info.adjustable = !info.adjustable;

@@ -7,7 +7,7 @@ use iron_domain::history::InForce;
 use iron_domain::publish::PublishFilter;
 use iron_domain::scaling::convert;
 use iron_domain::transport::{area, AlarmEvent, AlarmTransition, DataMessage, SampleMessage, SYSTEM_AREA};
-use iron_domain::{Quality, Sample, TagType, Value};
+use iron_domain::{Quality, Sample, Value};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TagState {
@@ -86,12 +86,11 @@ impl TagEngine {
             .filter_map(|path| {
                 let tag = project.tags.get(&path)?;
                 let expr = tag.derived.clone()?;
-                let deadband = if tag.ty == TagType::Bool { 0.0 } else { tag.deadband };
                 Some(DerivedTag {
                     expr,
                     range: tag.range,
                     detectors: vec![Detector::default(); tag.alarms.len()],
-                    filter: PublishFilter::new(deadband, heartbeat_ms, alarm_limits(&tag.alarms)),
+                    filter: PublishFilter::new(tag.deadband, heartbeat_ms, alarm_limits(&tag.alarms)),
                     alarms: tag.alarms.clone(),
                     last_ts: None,
                     path,
@@ -125,6 +124,11 @@ impl TagEngine {
     #[must_use]
     pub fn server_derived(&self) -> Vec<&str> {
         self.derived.iter().map(|d| d.path.as_str()).collect()
+    }
+
+    #[must_use]
+    pub fn derived_publishing(&self, path: &str) -> Option<(&PublishFilter, &[(String, AlarmDef)])> {
+        self.derived.iter().find(|d| d.path == path).map(|d| (&d.filter, d.alarms.as_slice()))
     }
 
     #[must_use]

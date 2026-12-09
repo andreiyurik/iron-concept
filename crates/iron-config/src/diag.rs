@@ -97,6 +97,7 @@ rules! {
     NOT_IMPLEMENTED  = "IRON-E900", None, "business/roadmap.md";
     MISSING_UNIT     = "IRON-W001", None, "specs/tag-model.md";
     RETENTION_ORDER  = "IRON-W002", Some("REQ-HIS-014"), "specs/historian.md";
+    BOOL_DEADBAND    = "IRON-W003", None, "specs/tag-model.md";
     NOT_VALIDATED    = "IRON-W900", None, "business/roadmap.md";
 }
 

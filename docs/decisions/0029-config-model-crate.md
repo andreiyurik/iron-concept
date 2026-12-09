@@ -61,15 +61,49 @@ says the same; the code did it by re-reading the sources.
 5. **The manifest is a pure function of `Project`** (`manifest::derive`).
    The validator records, for every tag, command, and connection, its
    *declaration*: where it is declared (file, line, column), its fields as
-   written, and the defaults it took, each with the value the model holds,
-   rendered from the same variable the typed field is set from. Every
-   default lives in one place — the model's constants, applied once by the
-   validator — and the manifest neither parses YAML nor knows a default.
+   written, the defaults it took, and any value the model holds in place
+   of the written one, each rendered from the same variable the typed
+   field is set from. Every default lives in one place — a named constant
+   in `iron_config::model` (`DEFAULT_SCAN_RATE_MS`, `DEFAULT_DEADBAND`,
+   `DEFAULT_ADJUSTABLE`, `DEFAULT_ON_DELAY_MS`, `DEFAULT_OFF_DELAY_MS`,
+   `DEFAULT_ALARM_DEADBAND`, `DEFAULT_PORT`, `DEFAULT_UNIT`,
+   `DEFAULT_ORDER`, `DEFAULT_TIMEOUT_MS`, `DEFAULT_RETRIES`,
+   `DEFAULT_MAX_BLOCK`, `DEFAULT_MAX_GAP`), applied once by the validator.
+   The manifest parses no YAML and holds no default value; it renders the
+   effective fields the declaration carries. A declaration is built by
+   `Declaration::new`, which refuses (`Misplaced`) a default whose parent
+   entry is absent or not a mapping, a default for a field that is
+   written, and a replacement for one that is not; the validator reports a
+   refusal as a diagnostic, so a value is never dropped silently.
    Inputs, reads, where a derived tag is evaluated, and which tags use a
    connection come from the typed model, through the same functions the
    runtime calls (`Project::derived_evaluated_by`, `Project::areas`).
-   A test compares the manifest against the model the runtime receives for
-   the greenhouse example and every valid project in `conformance/`.
+   Two tests hold it: one compares the manifest with the model for the
+   greenhouse example and every valid project in `conformance/`; one, in
+   `iron-cli` where both sides are visible, compares it with what the edge
+   `Plan` and the server's `TagEngine` are built with — scan rate,
+   deadband, alarm limits, delays, and deadband, and connection host,
+   port, unit, timeout, and retries.
+   Rules that change a value belong to the model, not to a runtime crate:
+   a `bool` tag's deadband is `0` (edge-agent.md, `REQ-EDG-019`), so the
+   validator stores `0`, a non-zero written one is the warning IRON-W003,
+   and the manifest shows `0`; the edge pipeline and the server engine read
+   `Tag.deadband` with no rule of their own.
+   A derived tag has no scan rate: `Tag.scan_rate_ms` is `None` for it,
+   because tag-model.md forbids `scan_rate` on a derived tag and the
+   historian's in-force period (historian.md, `REQ-HIS-009`) is twice the
+   larger of the heartbeat and the tag's `scan_rate`, so for a derived tag
+   it is the heartbeat alone. The manifest shows `scan_rate` only where the
+   model holds one.
+   Still derived from text, and pending: a command entry's fields, its
+   feedback tag (`feedback_for`), and the connection it targets
+   (`used_by.commands`) are read from the command's declaration because
+   commands have no typed model yet; when the Command Service adds typed
+   `Project.commands`, the manifest derives them from it. The tag and
+   connection `config` maps are the declaration's rendered fields, not a
+   rendering of the typed values; the declarative schema moves them onto
+   the typed model. A connection's `concurrency` has no model field yet and
+   so no recorded default.
 6. **The operations registry takes a context, and an operation's effects
    are one value.** `ops::run` receives a `Context` (today only the scope:
    CLI or the project an MCP server serves), and an `Operation` carries an
@@ -105,7 +139,12 @@ says the same; the code did it by re-reading the sources.
   construction, but a later change to the typed field in place (nothing
   does this) would not be reflected; the comparison test covers it.
 - Commands have a declaration but no typed model yet; the Command Service
-  adds one, and its defaults are recorded on the declaration the same way.
+  adds one, its defaults are recorded on the declaration the same way, and
+  the manifest's command fields are derived from it.
+- Showing every default changes what `iron explain` prints: alarm delays
+  and deadband, and every connection field, now appear with their
+  defaults, and connection entries carry a `defaults` list. The
+  conformance vectors change with it.
 
 ## Revisit when
 
