@@ -40,6 +40,12 @@ fn agent(timeouts: Timeouts, proxy_from_env: bool) -> Agent {
     builder.build().new_agent()
 }
 
+pub fn keep_http_client_logs_below_trace() {
+    if log::max_level() > log::LevelFilter::Debug {
+        log::set_max_level(log::LevelFilter::Debug);
+    }
+}
+
 fn redact(text: &str, secret: &str, name: &str) -> String {
     if secret.is_empty() {
         text.to_string()
@@ -134,6 +140,7 @@ impl Channel for Telegram {
             "link_preview_options": { "is_disabled": true },
         });
         let url = format!("{}/bot{token}/sendMessage", self.base);
+        keep_http_client_logs_below_trace();
         let response = self.agent.post(&url).header("Content-Type", "application/json").send(body.to_string());
         match response {
             Ok(mut response) => {
@@ -180,6 +187,7 @@ impl HttpPing {
 
 impl Ping for HttpPing {
     fn ping(&mut self) -> Result<(), String> {
+        keep_http_client_logs_below_trace();
         match self.agent.get(&self.url).call() {
             Ok(response) if response.status().is_success() => Ok(()),
             Ok(response) => Err(format!("HTTP {}", response.status().as_u16())),

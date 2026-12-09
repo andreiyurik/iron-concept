@@ -1,17 +1,19 @@
 mod common;
 
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::{current, eventually, fixture, get, now_ms, Fixture};
-use iron_notify::Timeouts;
-use iron_runtime::{Error, Options, Secret, Site, DELIVERY_ALARM, NOTIFY_FILE};
+use iron_notify::{Channel, Outcome, Timeouts};
+use iron_runtime::{ChannelFactory, Error, Options, Secret, Site, DELIVERY_ALARM, NOTIFY_FILE};
 use iron_testkit::telegram::{FakeTelegram, Reply, Request};
 use serde_json::Value;
 
 const TOKEN: &str = "123456789:AAH-runtime-test-TOKEN_value";
 const FAILING: &str = "_iron.server.notify.telegram.failing";
 const QUEUED: &str = "_iron.server.notify.telegram.queued";
+const SETTLE: Duration = Duration::from_millis(1_500);
 
 const TAGS: &str = r#"
 plant:
@@ -165,7 +167,8 @@ async fn req_ntf_012_025_a_message_queued_while_the_bot_failed_is_delivered_once
     let site = iron_runtime::start(o).await.unwrap();
     let a = site.address;
     tag_is(a, QUEUED, Value::from(0.0)).await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
+    eventually("the queued message at the bot", || async { (bot.count() >= 1).then_some(()) }).await;
+    tokio::time::sleep(SETTLE).await;
     let delivered = bot.take();
     assert_eq!(activations(&delivered), 1, "the queued alarm arrived exactly once: {delivered:#?}");
     site.shutdown().await.unwrap();
@@ -184,11 +187,14 @@ async fn req_ntf_019_027_a_down_bot_raises_the_delivery_alarm_which_survives_a_r
     assert!(alarm["operator_action"].as_str().unwrap_or_default().contains("_iron.server.notify.telegram"), "{alarm}");
     assert!(current(a, QUEUED).await["value"].as_f64().unwrap_or_default() >= 1.0);
     site.shutdown().await.unwrap();
+    bot.take();
     let mut o = options(&f, &bot);
     o.notify.settings.failing_alarm_after_ms = 60_000;
     let site = iron_runtime::start(o).await.unwrap();
     let a = site.address;
-    for _ in 0..15 {
+    eventually("a failed attempt after the restart", || async { (bot.count() > 0).then_some(()) }).await;
+    let watched_until = Instant::now() + SETTLE;
+    while Instant::now() < watched_until {
         let alarm = delivery_alarm(a).await.unwrap();
         assert_eq!(alarm["active"], true, "a restart while delivery still fails keeps the alarm: {alarm}");
         tokio::time::sleep(Duration::from_millis(100)).await;
@@ -219,5 +225,44 @@ async fn req_ntf_028_shutdown_does_not_wait_for_a_hung_bot() {
     let began = Instant::now();
     site.shutdown().await.unwrap();
     let took = began.elapsed();
-    assert!(took < iron_runtime::CLOSE_GRACE + Duration::from_secs(2), "shutdown took {took:?}");
+    let request_timeout = Timeouts::default().total;
+    assert!(took < request_timeout - Duration::from_secs(5), "shutdown waited for the hung request: {took:?}");
+}
+
+struct Panicking;
+
+impl Channel for Panicking {
+    fn name(&self) -> &'static str {
+        "telegram"
+    }
+
+    fn ready(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn send(&mut self, _: &str, _: &str) -> Outcome {
+        panic!("injected failure in the telegram channel")
+    }
+
+    fn min_interval_ms(&self, _: &str) -> i64 {
+        1_000
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_ntf_029_a_failed_delivery_thread_raises_the_delivery_alarm_and_marks_the_health_tags_bad() {
+    let f = site_files();
+    let bot = FakeTelegram::start();
+    let mut o = options(&f, &bot);
+    o.notify.telegram_override = Some(ChannelFactory(Arc::new(|| Box::new(Panicking) as Box<dyn Channel>)));
+    o.notify.settings.failing_alarm_after_ms = 3_600_000;
+    let site = iron_runtime::start(o).await.unwrap();
+    let a = site.address;
+    let alarm = eventually("the delivery alarm", || async { delivery_alarm(a).await.filter(|d| d["active"] == true) }).await;
+    assert_eq!(alarm["state"], "UNACK_ACTIVE");
+    let failing = eventually("failing to turn BAD", || async { Some(current(a, FAILING).await).filter(|s| s["quality"] == "BAD") }).await;
+    assert_eq!(failing["value"], true);
+    assert_eq!(current(a, QUEUED).await["quality"], "BAD");
+    common::known(a, "plant.level").await;
+    site.shutdown().await.unwrap();
 }

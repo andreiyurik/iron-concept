@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::time::Duration;
@@ -7,10 +8,10 @@ use std::time::Duration;
 use iron_core::model::{AlarmInfo, Project};
 use iron_domain::publish::{PublishFilter, DEFAULT_PUBLISH_HEARTBEAT_MS};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, SampleMessage};
-use iron_domain::Quality;
+use iron_domain::{Quality, Value};
 use iron_notify::dispatch::{SYSTEM_PRIORITY, TAG_PREFIX};
 use iron_notify::telegram::{API_BASE, PING_VARIABLE, TOKEN_VARIABLE};
-use iron_notify::{Channel, Dispatch, Event, Hook, HttpPing, Ping, Settings, Telegram, Timeouts};
+use iron_notify::{Channel, Dispatch, Event, Hook, HttpPing, Outcome, Ping, Settings, Telegram, Timeouts};
 use iron_server::journal::{AlarmView, Entry};
 use iron_server::{Notifier, Server, TagState};
 use iron_transport::Clock;
@@ -18,7 +19,7 @@ use tokio::sync::oneshot;
 
 use crate::{owner_only_file, Error};
 
-pub use iron_core::manifest::{delivery_alarm_tag, DELIVERY_ALARM};
+pub use iron_core::manifest::{delivery_alarm_tag, notify_health_tags, DELIVERY_ALARM};
 
 pub const NOTIFY_FILE: &str = "notify.db";
 pub const SAMPLE_EVERY: Duration = Duration::from_secs(1);
@@ -49,8 +50,26 @@ impl fmt::Debug for Secret {
     }
 }
 
+#[derive(Clone)]
+pub struct ChannelFactory(pub Arc<dyn Fn() -> Box<dyn Channel> + Send + Sync>);
+
+impl fmt::Debug for ChannelFactory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ChannelFactory")
+    }
+}
+
+impl PartialEq for ChannelFactory {
+    fn eq(&self, other: &ChannelFactory) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for ChannelFactory {}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotifyOptions {
+    pub telegram_override: Option<ChannelFactory>,
     pub telegram_token: Option<Secret>,
     pub ping_url: Option<Secret>,
     pub telegram_api: String,
@@ -63,6 +82,7 @@ impl NotifyOptions {
     #[must_use]
     pub fn from_env() -> NotifyOptions {
         NotifyOptions {
+            telegram_override: None,
             telegram_token: Secret::from_variable(TOKEN_VARIABLE),
             ping_url: Secret::from_variable(PING_VARIABLE),
             telegram_api: API_BASE.to_string(),
@@ -108,6 +128,10 @@ impl Signal {
         self.changed.notify_all();
     }
 
+    fn stopping(&self) -> bool {
+        self.flags().stopping
+    }
+
     fn stop(&self) {
         self.flags().stopping = true;
         self.changed.notify_all();
@@ -119,6 +143,43 @@ impl Signal {
             self.changed.wait_timeout_while(flags, longest, |f| !f.woken && !f.stopping).unwrap_or_else(PoisonError::into_inner);
         flags.woken = false;
         !flags.stopping
+    }
+}
+
+const STOPPING: &str = "the server is stopping";
+
+struct UntilStopped<T> {
+    inner: T,
+    signal: Arc<Signal>,
+}
+
+impl Channel for UntilStopped<Box<dyn Channel>> {
+    fn name(&self) -> &'static str {
+        self.inner.name()
+    }
+
+    fn ready(&self) -> Result<(), String> {
+        self.inner.ready()
+    }
+
+    fn send(&mut self, address: &str, html: &str) -> Outcome {
+        if self.signal.stopping() {
+            return Outcome::Transient(STOPPING.to_string());
+        }
+        self.inner.send(address, html)
+    }
+
+    fn min_interval_ms(&self, address: &str) -> i64 {
+        self.inner.min_interval_ms(address)
+    }
+}
+
+impl Ping for UntilStopped<Box<dyn Ping>> {
+    fn ping(&mut self) -> Result<(), String> {
+        if self.signal.stopping() {
+            return Err(STOPPING.to_string());
+        }
+        self.inner.ping()
     }
 }
 
@@ -176,13 +237,19 @@ pub fn attach(
     let path = dir.join(NOTIFY_FILE);
     let refused = |e: &dyn fmt::Display| Error::Refused(format!("cannot open {}: {e}", path.display()));
     owner_only_file(&path).map_err(|e| Error::Refused(format!("cannot create {}: {e}", path.display())))?;
-    let token = options.telegram_token.as_ref().map(|t| t.reveal().to_string());
-    let telegram = Telegram::new(&options.telegram_api, token, options.timeouts, options.proxy_from_env);
-    let channels: Vec<Box<dyn Channel>> = vec![Box::new(telegram)];
-    let ping = options
-        .ping_url
-        .as_ref()
-        .map(|url| Box::new(HttpPing::new(url.reveal(), options.timeouts, options.proxy_from_env)) as Box<dyn Ping>);
+    let signal = Arc::new(Signal::default());
+    let telegram: Box<dyn Channel> = match &options.telegram_override {
+        Some(factory) => (factory.0)(),
+        None => {
+            let token = options.telegram_token.as_ref().map(|t| t.reveal().to_string());
+            Box::new(Telegram::new(&options.telegram_api, token, options.timeouts, options.proxy_from_env))
+        }
+    };
+    let channels: Vec<Box<dyn Channel>> = vec![Box::new(UntilStopped { inner: telegram, signal: signal.clone() })];
+    let ping = options.ping_url.as_ref().map(|url| {
+        let inner: Box<dyn Ping> = Box::new(HttpPing::new(url.reveal(), options.timeouts, options.proxy_from_env));
+        Box::new(UntilStopped { inner, signal: signal.clone() }) as Box<dyn Ping>
+    });
     let mut dispatch = Dispatch::open(&path, project, channels, ping, options.settings).map_err(|e| refused(&e))?;
     let used = channels_in_use(project);
     {
@@ -193,15 +260,18 @@ pub fn attach(
                 .map_err(|e| refused(&e))?;
         }
     }
-    let signal = Arc::new(Signal::default());
     server.add_notifier(Box::new(Waking { hook: dispatch.hook(), signal: signal.clone() }));
     dispatch.catch_up(&server.journal()).map_err(|e| refused(&e))?;
     let (finished, done) = oneshot::channel();
+    let tags = project.notifications.as_ref().map(notify_health_tags).unwrap_or_default();
+    let fallback = Fallback { server: Arc::downgrade(server), clock: clock.clone(), used: used.clone(), tags };
     let worker = Worker { dispatch, server: Arc::downgrade(server), clock, signal: signal.clone(), used, filters: BTreeMap::new() };
     std::thread::Builder::new()
         .name("iron-notify".to_string())
         .spawn(move || {
-            worker.run();
+            if std::panic::catch_unwind(AssertUnwindSafe(|| worker.run())).is_err() {
+                fallback.worker_failed();
+            }
             let _ = finished.send(());
         })
         .map_err(|e| Error::Refused(format!("cannot start the notification thread: {e}")))?;
@@ -221,6 +291,44 @@ fn report(event: &Event) {
         eprintln!("iron: notifications: error: {event}");
     } else {
         eprintln!("iron: notifications: {event}");
+    }
+}
+
+struct Fallback {
+    server: Weak<Server>,
+    clock: Arc<dyn Clock>,
+    used: BTreeSet<String>,
+    tags: Vec<String>,
+}
+
+impl Fallback {
+    fn worker_failed(&self) {
+        eprintln!(
+            "iron: notifications: error: the notification thread failed and stopped; no notification is sent until the server restarts, the delivery alarm is raised, and the {TAG_PREFIX}.* tags are BAD"
+        );
+        let Some(server) = self.server.upgrade() else { return };
+        let now = self.clock.now_ms();
+        let mut messages: Vec<DataMessage> = self
+            .tags
+            .iter()
+            .map(|tag| {
+                let value = tag.ends_with(".failing").then_some(Value::Bool(true));
+                DataMessage::Sample(SampleMessage { tag: tag.clone(), value, quality: Quality::Bad, ts: now, clock_suspect: false })
+            })
+            .collect();
+        {
+            let journal = server.journal();
+            for channel in &self.used {
+                let tag = delivery_alarm_tag(channel);
+                if !journal.alarm(&tag, DELIVERY_ALARM).is_some_and(|view| view.state.active) {
+                    let transition = AlarmTransition::Active;
+                    messages.push(DataMessage::Alarm(AlarmEvent { tag, alarm: DELIVERY_ALARM.to_string(), transition, ts: now }));
+                }
+            }
+        }
+        if let Err(e) = server.ingest_own(&messages) {
+            eprintln!("iron: notifications: error: the delivery alarm could not be recorded: {e}");
+        }
     }
 }
 
@@ -262,6 +370,9 @@ impl Worker {
             self.dispatch.catch_up(&server.journal()).map_err(|e| e.to_string())?;
         }
         let pumped = self.dispatch.pump(now).map_err(|e| e.to_string());
+        if self.signal.stopping() {
+            return Ok(());
+        }
         for event in self.dispatch.take_events() {
             report(&event);
         }
