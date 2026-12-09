@@ -13,10 +13,10 @@ the gates every change passes before it ships.
 
 ## Observability
 
-- What every role writes to its process log, where, in which format, and
-  how often is in [deployment.md](deployment.md#the-process-log)
-  ([ADR 0032](../decisions/0032-process-log.md)); the identifier
-  `REQ-OPS-001`, which asked for JSON on stdout, is retired.
+- Retired: every role writing JSON objects to stdout. What every role
+  writes to its process log, where, in which format, and how often is in
+  [deployment.md](deployment.md#the-process-log)
+  ([ADR 0032](../decisions/0032-process-log.md)). `REQ-OPS-001 ci retired`
 - Every role MUST serve `GET /healthz` (the process is alive) and
   `GET /readyz` (it can do its job: configuration applied, storage writable,
   transport session up). Deploy health gates use `/readyz`. `REQ-OPS-002 ci pending`

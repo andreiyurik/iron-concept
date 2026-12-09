@@ -11,6 +11,7 @@ use iron_testkit::telegram::FakeTelegram;
 
 const TOKEN: &str = "123456789:AAHprocess-log-token_VALUE";
 const PING_SECRET: &str = "ping-check-3c9d7e41-secret";
+const CONFIGURED_SECRET: &str = "987654321:AAHconfigured-secret";
 
 #[derive(Clone, Default)]
 struct Captured(Arc<Mutex<Vec<u8>>>);
@@ -28,6 +29,7 @@ impl Write for Captured {
 
 impl Captured {
     fn text(&self) -> String {
+        process_log::flush();
         String::from_utf8_lossy(&self.0.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
     }
 }
@@ -36,7 +38,7 @@ fn captured() -> &'static Captured {
     static LOG: OnceLock<Captured> = OnceLock::new();
     LOG.get_or_init(|| {
         let captured = Captured::default();
-        process_log::install(LevelFilter::Trace, Output::Writer(Box::new(captured.clone()))).unwrap();
+        process_log::install(LevelFilter::Trace, Output::Writer(Box::new(captured.clone())), vec![CONFIGURED_SECRET.to_string()]).unwrap();
         captured
     })
 }
@@ -67,14 +69,18 @@ fn req_dep_017_req_ntf_020_the_installed_process_log_at_trace_never_prints_the_t
 }
 
 #[test]
-fn req_dep_015_a_panic_is_one_error_line_with_thread_and_location() {
+fn req_dep_015_req_dep_017_a_panic_is_one_error_line_with_thread_and_location_and_no_configured_secret() {
     let log = captured();
-    let worker = std::thread::Builder::new().name("doomed-worker".into()).spawn(|| panic!("the probe panicked on purpose")).unwrap();
+    let worker = std::thread::Builder::new()
+        .name("doomed-worker".into())
+        .spawn(|| panic!("the probe panicked on purpose with {CONFIGURED_SECRET}"))
+        .unwrap();
     assert!(worker.join().is_err());
     let text = log.text();
     let line = text.lines().find(|l| l.contains("thread=doomed-worker")).unwrap_or_else(|| panic!("no panic line:\n{text}"));
     assert!(line.starts_with("error runtime: panic thread=doomed-worker at="), "{line}");
-    assert!(line.contains("process_log.rs:") && line.contains("message=\"the probe panicked on purpose\""), "{line}");
+    assert!(line.contains("process_log.rs:") && line.contains("message=\"the probe panicked on purpose with <secret>\""), "{line}");
+    assert!(!text.contains(CONFIGURED_SECRET), "{text}");
 }
 
 #[tokio::test(flavor = "multi_thread")]

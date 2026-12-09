@@ -104,6 +104,17 @@ impl Report {
         }
     }
 
+    pub fn shutdown(&mut self) {
+        for (alias, link) in &mut self.links {
+            if let Some(change) = link.transitions.flush() {
+                link_line(alias, link, &change);
+            }
+        }
+        if let Some(change) = self.buffer.flush() {
+            buffer_line(&change, &self.buffer_error);
+        }
+    }
+
     pub fn tick(&mut self, now: Instant) {
         for (alias, link) in &mut self.links {
             if let Some(change) = link.transitions.due(now) {
