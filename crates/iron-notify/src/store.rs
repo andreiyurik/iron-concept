@@ -10,7 +10,7 @@ pub const SCHEMA_VERSION: i64 = 1;
 
 const SCHEMA: &str = "
 CREATE TABLE outbox (
-  seq INTEGER PRIMARY KEY, channel TEXT NOT NULL, address TEXT NOT NULL, priority INTEGER NOT NULL,
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, address TEXT NOT NULL, priority INTEGER NOT NULL,
   html TEXT NOT NULL, units INTEGER NOT NULL, queued_at INTEGER NOT NULL
 );
 CREATE INDEX outbox_lane ON outbox (channel, address, seq);
