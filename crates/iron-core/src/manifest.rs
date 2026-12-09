@@ -65,6 +65,29 @@ pub struct Manifest {
 }
 
 pub const NOTIFICATIONS_FILE: &str = "config/notifications.yaml";
+pub const NOTIFY_TAG_PREFIX: &str = "_iron.server.notify";
+pub const NOTIFY_CHANNEL_TAGS: [&str; 4] = ["failing", "queued", "dropped", "undeliverable"];
+pub const DELIVERY_ALARM: &str = "delivery";
+pub const PING_URL_VARIABLE: &str = "IRON_PING_URL";
+
+#[must_use]
+pub fn channel_variable(channel: &str) -> Option<&'static str> {
+    (channel == "telegram").then_some(crate::validate::TELEGRAM_TOKEN_VARIABLE)
+}
+
+#[must_use]
+pub fn delivery_alarm_tag(channel: &str) -> String {
+    format!("{NOTIFY_TAG_PREFIX}.{channel}.failing")
+}
+
+#[must_use]
+pub fn notify_health_tags(n: &Notifications) -> Vec<String> {
+    let channels: BTreeSet<&str> = n.recipients.values().map(|r| r.channel.as_str()).collect();
+    let mut tags: Vec<String> =
+        channels.iter().flat_map(|c| NOTIFY_CHANNEL_TAGS.iter().map(move |t| format!("{NOTIFY_TAG_PREFIX}.{c}.{t}"))).collect();
+    tags.push(format!("{NOTIFY_TAG_PREFIX}.ping.failing"));
+    tags
+}
 
 #[must_use]
 pub fn policy_name(priority: u8) -> Option<&'static str> {
@@ -77,7 +100,16 @@ pub fn steps_json(steps: &[Step]) -> Json {
 }
 
 #[must_use]
+pub fn notify_environment(n: &Notifications) -> Map<String, Json> {
+    let mut environment: Map<String, Json> =
+        n.recipients.values().filter_map(|r| channel_variable(&r.channel)).map(|v| (v.to_string(), json!("required"))).collect();
+    environment.insert(PING_URL_VARIABLE.to_string(), json!("optional"));
+    environment
+}
+
+#[must_use]
 pub fn notifications_json(n: &Notifications) -> Json {
+    let channels: BTreeSet<&str> = n.recipients.values().map(|r| r.channel.as_str()).collect();
     let policies: Map<String, Json> =
         n.policies.iter().filter_map(|(priority, steps)| Some((policy_name(*priority)?.to_string(), steps_json(steps)))).collect();
     json!({
@@ -86,6 +118,11 @@ pub fn notifications_json(n: &Notifications) -> Json {
         "policies": policies,
         "liveness": { "every_ms": n.liveness.every_ms, "notify": n.liveness.notify, "ping_every_ms": n.liveness.ping_every_ms },
         "link": n.link,
+        "environment": notify_environment(n),
+        "health": {
+            "tags": notify_health_tags(n),
+            "alarms": channels.iter().map(|c| format!("{}.alarms.{DELIVERY_ALARM}", delivery_alarm_tag(c))).collect::<Vec<_>>(),
+        },
     })
 }
 

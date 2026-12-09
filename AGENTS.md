@@ -97,7 +97,8 @@ these are the rules everything else follows.
   UI ([docs/specs/api.md](docs/specs/api.md)); it never holds a command
   handle, and `scripts/crate-graph.py` keeps every READ-path crate off the
   WRITE path. `crates/iron-runtime` wires the `iron server` role (edge,
-  transport, intake, schedules, HTTP) and is registered there as wiring.
+  transport, intake, schedules, HTTP, and the notifier when
+  `config/notifications.yaml` exists) and is registered there as wiring.
   The browser UI is Svelte in `ui/`; `cargo` never needs Node
   ([ADR 0022](docs/decisions/0022-ui-build-and-embedding.md)).
   `crates/iron-notify` is alarm notification behind the journal's hook:

@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-297 requirements. Test levels are defined in
+302 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -53,7 +53,7 @@ is not automatically testable.
 | `REQ-API-005` | integration | [api](specs/api.md) | `GET /api/v1/current` MUST answer `{"now": …, "tags": {path: state}}` with the tag engine's current state of each tag named by a `tag` query parame… |
 | `REQ-API-006` | integration | [api](specs/api.md) | With `width=raw` the answer MUST be `{"tag", "from", "to", "width", "items": [...]}` holding exactly the items of the raw range query (`REQ-HIS-010… |
 | `REQ-API-007` | integration | [api](specs/api.md) | The server MUST refuse with 400 a query whose `from` is not before `to`, a raw query longer than one day, and a rollup query of more than 10,000 bu… |
-| `REQ-API-008` | integration | [api](specs/api.md) | `GET /api/v1/alarms` MUST answer `{"alarms": [...], "flood": [...]}`: the alarm view of every configured alarm, ordered by tag and alarm name, and… |
+| `REQ-API-008` | integration | [api](specs/api.md) | `GET /api/v1/alarms` MUST answer `{"alarms": [...], "flood": [...]}`: the alarm view of every configured alarm and of the server's own system alarm… |
 | `REQ-API-009` | integration | [api](specs/api.md) | `POST /api/v1/alarms/{tag}/{alarm}/{action}`, with `action` one of `acknowledge`, `shelve`, `unshelve`, `remove-from-service`, and `return-to-servi… |
 | `REQ-API-010` | integration | [api](specs/api.md) | The server MUST send `hello` first. The only message a client may send is `subscribe`; on any other message, a frame that is not a JSON `subscribe`… |
 | `REQ-API-011` | integration | [api](specs/api.md) | A `subscribe` MUST be answered with one `snapshot` holding the state of every tag it names (`null` for an unknown tag) and, when `alarms` is true,… |
@@ -226,6 +226,11 @@ is not automatically testable.
 | `REQ-NTF-021` | integration | [notifications](specs/notifications.md) | With `liveness.notify` set, the notifier MUST queue an "IRON is running" message to those recipients whenever none was queued within the last `live… |
 | `REQ-NTF-022` | integration | [notifications](specs/notifications.md) | With `IRON_PING_URL` set, the notifier MUST send an HTTP `GET` to it every `liveness.ping_every` while no delivery alarm is raised. The URL belongs… |
 | `REQ-NTF-023` | integration | [notifications](specs/notifications.md) | The hook MUST hold at most a bounded number of told entries (default 10 000) and never grow beyond it: when it is full it keeps no further entry, r… |
+| `REQ-NTF-024` | integration | [notifications](specs/notifications.md) | `iron server` MUST refuse to start — exit 1, nothing started — when `config/notifications.yaml` names a Telegram recipient and `IRON_TELEGRAM_TOKEN… |
+| `REQ-NTF-025` | integration | [notifications](specs/notifications.md) | The server MUST register the notifier's hook with the alarm journal before the first batch is taken in, catch up from the journal at start and when… |
+| `REQ-NTF-026` | integration | [notifications](specs/notifications.md) | The server MUST sample the system tags above once per second and take them in as it takes in an edge's (`REQ-EDG-024`): they pass the publish filte… |
+| `REQ-NTF-027` | integration | [notifications](specs/notifications.md) | The delivery alarm (`REQ-NTF-019`) MUST be the alarm `delivery` of the tag `_iron.server.notify.<channel>.failing`, held by the alarm journal like… |
+| `REQ-NTF-028` | integration | [notifications](specs/notifications.md) | Shutdown MUST NOT wait for a request in flight longer than the server's close grace (deployment.md): the request is abandoned and its message stays… |
 | `REQ-OPS-001` | ci | [operations](specs/operations.md) | Every role MUST write structured logs (one JSON object per line: time, level, component, message, fields) to stdout. Secrets and command values bey… |
 | `REQ-OPS-002` | ci | [operations](specs/operations.md) | Every role MUST serve `GET /healthz` (the process is alive) and `GET /readyz` (it can do its job: configuration applied, storage writable, transpor… |
 | `REQ-OPS-003` | ci | [operations](specs/operations.md) | Every role MUST serve `GET /metrics` in Prometheus text format, bound to localhost unless configured otherwise. The minimum set: samples received a… |

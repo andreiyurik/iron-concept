@@ -620,6 +620,7 @@ dependencies = [
  "iron-core",
  "iron-domain",
  "iron-server",
+ "iron-testkit",
  "oneyaml",
  "rusqlite",
  "serde_json",
@@ -636,7 +637,9 @@ dependencies = [
  "iron-drivers",
  "iron-edge",
  "iron-historian",
+ "iron-notify",
  "iron-server",
+ "iron-testkit",
  "iron-transport",
  "serde_json",
  "tokio",
@@ -665,6 +668,7 @@ name = "iron-testkit"
 version = "0.0.0"
 dependencies = [
  "iron-domain",
+ "serde_json",
  "tokio",
 ]
 

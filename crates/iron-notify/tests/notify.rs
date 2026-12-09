@@ -5,6 +5,7 @@ use common::{
     TOKEN,
 };
 use iron_domain::alarm_state::Action;
+use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
 use iron_domain::Value;
 use iron_notify::{Channel, Dispatch, Event, HttpPing, Outcome, Ping, Settings, Telegram};
 use serde_json::Value as Json;
@@ -465,6 +466,44 @@ fn req_ntf_018_019_failing_delivery_is_visible_and_raises_the_local_delivery_ala
     assert_eq!(tg.count(), 0);
     site.pump(T0 + 10 * MINUTE);
     assert!(site.dispatch.health("telegram").unwrap().delivery_alarm);
+}
+
+#[test]
+fn req_ntf_019_a_system_alarm_of_the_server_is_never_routed_to_a_channel() {
+    let tg = FakeTelegram::start();
+    let mut site = Site::new("system", NOTIFICATIONS, telegram(&tg.base()), Settings::default());
+    let tag = iron_core::manifest::delivery_alarm_tag("telegram");
+    let info = iron_core::model::AlarmInfo {
+        priority: 1,
+        message: "delivery fails".into(),
+        suppressed_when: None,
+        cause: None,
+        consequence: None,
+        operator_action: None,
+    };
+    site.journal.add_system_alarm(&tag, iron_core::manifest::DELIVERY_ALARM, info).unwrap();
+    let raised = DataMessage::Alarm(AlarmEvent {
+        tag,
+        alarm: iron_core::manifest::DELIVERY_ALARM.into(),
+        transition: AlarmTransition::Active,
+        ts: T0,
+    });
+    let entries = site.journal.apply(&[raised], &[], T0).unwrap();
+    assert!(entries.iter().any(|e| e.annunciate), "the system alarm is annunciated in the journal");
+    site.tell(&entries, None);
+    site.pump(T0);
+    site.pump(T0 + MINUTE);
+    assert_eq!(tg.count(), 0);
+    assert!(site.dispatch.take_events().iter().all(|e| !matches!(e, Event::Unrouted { .. })));
+    assert_eq!(site.dispatch.health("telegram").unwrap().queued, 0);
+}
+
+#[test]
+fn req_ntf_018_the_published_health_tags_are_the_ones_the_manifest_names() {
+    let site = Site::new("names", NOTIFICATIONS, telegram(&closed_port()), Settings::default());
+    let published: Vec<String> = site.dispatch.system_tags().into_iter().map(|(tag, _)| tag).collect();
+    let named = iron_core::manifest::notify_health_tags(site.project.notifications.as_ref().unwrap());
+    assert_eq!(published, named);
 }
 
 #[test]

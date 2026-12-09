@@ -126,8 +126,8 @@ Constraints that decide it:
     it. Supporting that means adding the platform verifier or extra roots
     as an option, which is a revisit trigger below.
 - At `trace` log level `ureq` prints request paths, which carry the token.
-  The runtime's log setup must keep `ureq` below `trace` (`REQ-NTF-020`); this belongs
-  to the follow-up that wires the notifier into `iron server`.
+  `iron server` installs no `log` backend, so `ureq`'s records go nowhere;
+  a log setup added later must keep `ureq` below `trace` (`REQ-NTF-020`).
 - A blocking request holds its thread for up to the total timeout (30 s).
   With one request in flight per recipient and a handful of recipients,
   that is one thread; a site with many recipients would want requests in

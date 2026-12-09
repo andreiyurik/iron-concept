@@ -76,6 +76,13 @@ is annunciated in the UI and sent to no one.
   token comes only from `IRON_TELEGRAM_TOKEN` and the ping URL only from
   `IRON_PING_URL` ([deployment.md](deployment.md#environment-variables)),
   because configuration lives in Git and a secret in Git is published. `REQ-NTF-002 integration`
+- `iron server` MUST refuse to start — exit 1, nothing started — when
+  `config/notifications.yaml` names a Telegram recipient and
+  `IRON_TELEGRAM_TOKEN` is unset or empty, with a diagnostic at that
+  recipient whose hint names the variable. A site that says whom to wake
+  but cannot reach them is a commissioning error, found at start rather
+  than ten minutes into an outage. `iron validate` does not check it: the
+  environment of the machine that validates is not the server's. `REQ-NTF-024 integration`
 
 A chat id is not a secret — it is useless without the token — but it names
 a person; treat the repository accordingly. A person must open a chat with
@@ -239,7 +246,7 @@ health API next to them:
 
 | Tag | Type | Meaning |
 |---|---|---|
-| `_iron.server.notify.<channel>.failing` | bool | The channel's last attempt to some recipient failed and that recipient has had no success since, or recipients use the channel and it is not configured (no token) |
+| `_iron.server.notify.<channel>.failing` | bool | The channel's last attempt to some recipient failed and that recipient has had no success since, or recipients use the channel and it is not configured (no token; `iron server` refuses to start that way) |
 | `_iron.server.notify.<channel>.queued` | uint32 | Messages waiting in the queue for the channel |
 | `_iron.server.notify.<channel>.dropped` | uint32 | Messages dropped on overflow since the server started |
 | `_iron.server.notify.<channel>.undeliverable` | uint32 | Messages the channel refused for good since the server started |
@@ -264,6 +271,33 @@ edge's own system tags even for an edge named `server`.
   which can quote the URL in any normalized form; a description in a
   Telegram response has the token replaced. The HTTP client's own trace
   logging, which prints request paths, is never enabled. `REQ-NTF-020 integration`
+
+## In the server
+
+`iron server --role all` runs the notifier when `config/notifications.yaml`
+exists, and only then: without the file there is no queue file, no
+thread, and no `notify.…` tag.
+
+- The server MUST register the notifier's hook with the alarm journal
+  before the first batch is taken in, catch up from the journal at start
+  and whenever the hook reports itself behind (`REQ-NTF-008`,
+  `REQ-NTF-023`), and run delivery on a thread of its own, never on the
+  threads that take in data or serve HTTP: a request to Telegram may block
+  for its whole timeout. `REQ-NTF-025 integration`
+- The server MUST sample the system tags above once per second and take
+  them in as it takes in an edge's (`REQ-EDG-024`): they pass the publish
+  filter with `deadband: 0`, are held by the tag engine, stored by the
+  historian, and readable through the API like any system tag. `REQ-NTF-026 integration`
+- The delivery alarm (`REQ-NTF-019`) MUST be the alarm `delivery` of the
+  tag `_iron.server.notify.<channel>.failing`, held by the alarm journal
+  like a configured alarm — listed, acknowledged, shelved, and kept across
+  a restart — and MUST return to normal only when the channel stops
+  failing, so a restart while delivery still fails does not clear it. It
+  informs; it never acts. `REQ-NTF-027 integration`
+- Shutdown MUST NOT wait for a request in flight longer than the server's
+  close grace ([deployment.md](deployment.md#the-single-process-role)):
+  the request is abandoned and its message stays queued, to be sent by
+  the next run (`REQ-NTF-012`). `REQ-NTF-028 integration`
 
 ## Liveness: silence is not "all clear"
 
