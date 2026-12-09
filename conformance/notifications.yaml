@@ -1,0 +1,34 @@
+# Notification text and delivery timing (docs/specs/notifications.md).
+#
+# escape:   configured or data text -> what is sent in Telegram's HTML parse mode
+# shorten:  text and a character budget -> the text as it appears before escaping
+# utc:      server time in ms since the epoch -> the time a message shows
+# backoff:  failed attempts in a row -> wait before the next attempt, in ms
+escape:
+  - { requirement: REQ-NTF-010, text: "plain text", sent: "plain text" }
+  - { requirement: REQ-NTF-010, text: "<b>bold</b>", sent: "&lt;b&gt;bold&lt;/b&gt;" }
+  - { requirement: REQ-NTF-010, text: "Tom & Jerry", sent: "Tom &amp; Jerry" }
+  - { requirement: REQ-NTF-010, text: "&amp; stays literal", sent: "&amp;amp; stays literal" }
+  - { requirement: REQ-NTF-010, text: "say \"hi\"", sent: "say &quot;hi&quot;" }
+  - { requirement: REQ-NTF-010, text: "T > 180 °C", sent: "T &gt; 180 °C" }
+  - { requirement: REQ-NTF-010, text: "*_[]()~`#+-=|{}.!", sent: "*_[]()~`#+-=|{}.!" }
+
+shorten:
+  - { requirement: REQ-NTF-011, text: "short", max: 10, shown: "short" }
+  - { requirement: REQ-NTF-011, text: "exactly10!", max: 10, shown: "exactly10!" }
+  - { requirement: REQ-NTF-011, text: "eleven char", max: 10, shown: "eleven ch…" }
+  - { requirement: REQ-NTF-011, text: "°°°°°°", max: 4, shown: "°°°…" }
+
+utc:
+  - { ms: 0, shown: "1970-01-01 00:00:00 UTC" }
+  - { ms: 1700000000000, shown: "2023-11-14 22:13:20 UTC" }
+  - { ms: 1709251199999, shown: "2024-02-29 23:59:59 UTC" }
+  - { ms: 4102444800000, shown: "2100-01-01 00:00:00 UTC" }
+
+backoff:
+  - { requirement: REQ-NTF-017, failures: 1, wait_ms: 1000 }
+  - { requirement: REQ-NTF-017, failures: 2, wait_ms: 2000 }
+  - { requirement: REQ-NTF-017, failures: 3, wait_ms: 4000 }
+  - { requirement: REQ-NTF-017, failures: 9, wait_ms: 256000 }
+  - { requirement: REQ-NTF-017, failures: 10, wait_ms: 300000 }
+  - { requirement: REQ-NTF-017, failures: 1000, wait_ms: 300000 }

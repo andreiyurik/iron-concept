@@ -100,6 +100,10 @@ these are the rules everything else follows.
   transport, intake, schedules, HTTP) and is registered there as wiring.
   The browser UI is Svelte in `ui/`; `cargo` never needs Node
   ([ADR 0022](docs/decisions/0022-ui-build-and-embedding.md)).
+  `crates/iron-notify` is alarm notification behind the journal's hook:
+  routing and escalation, the persistent outbound queue, the Telegram
+  channel, and the liveness signal; it is a READ-path crate and holds no
+  handle that writes.
 - Diagnostic codes live in `crates/iron-core/src/diag.rs`. A code is
   assigned once and never reused or renumbered. Crates are added when a
   feature needs them, not ahead of it.

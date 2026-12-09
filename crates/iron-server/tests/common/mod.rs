@@ -10,7 +10,7 @@ use iron_core::validate::{check, Files};
 use iron_domain::alarm_state::Role;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
 use iron_domain::{Quality, Value};
-use iron_server::{Actor, AlarmJournal, AlarmView, Entry, Notifier, Server, Store};
+use iron_server::{Actor, AlarmJournal, AlarmView, Entry, Notifier, Server, Store, TagState};
 use iron_transport::{in_process, Bus, Config, Delivery, EdgeSession, Hello, Lane, ManualClock, PROTOCOL_VERSION};
 
 pub const T0: i64 = 1_700_000_000_000;
@@ -132,7 +132,7 @@ pub fn actor(identity: &str, role: Role) -> Actor {
     Actor { identity: identity.into(), role }
 }
 
-pub type Notified = (Entry, Option<AlarmView>);
+pub type Notified = (Entry, Option<AlarmView>, Option<TagState>);
 
 #[derive(Clone, Default)]
 pub struct Recorder {
@@ -140,8 +140,8 @@ pub struct Recorder {
 }
 
 impl Notifier for Recorder {
-    fn notify(&mut self, entry: &Entry, alarm: Option<&AlarmView>) {
-        self.entries.lock().unwrap().push((entry.clone(), alarm.cloned()));
+    fn notify(&mut self, entry: &Entry, alarm: Option<&AlarmView>, value: Option<&TagState>) {
+        self.entries.lock().unwrap().push((entry.clone(), alarm.cloned(), value.copied()));
     }
 }
 

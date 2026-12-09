@@ -5,10 +5,11 @@ unsound = "all"
 ignore = []
 
 [licenses]
-allow = ["Apache-2.0", "MIT", "BSD-3-Clause", "Unicode-3.0", "Zlib"]
+allow = ["Apache-2.0", "MIT", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib"]
 confidence-threshold = 0.8
 exceptions = [
     { crate = "libfuzzer-sys", allow = ["NCSA"] },
+    { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
 ]
 unused-license-exception = "allow"
 

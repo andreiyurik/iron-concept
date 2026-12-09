@@ -71,12 +71,57 @@ impl Connection {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Recipient {
+    pub channel: String,
+    pub address: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Step {
+    pub after_ms: i64,
+    pub notify: Vec<String>,
+}
+
+pub const DEFAULT_ALIVE_EVERY_MS: i64 = 24 * 3_600_000;
+pub const DEFAULT_PING_EVERY_MS: i64 = 5 * 60_000;
+pub const POLICY_NAMES: [&str; 4] = ["critical", "high", "medium", "low"];
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Liveness {
+    pub every_ms: i64,
+    pub notify: Vec<String>,
+    pub ping_every_ms: i64,
+}
+
+impl Default for Liveness {
+    fn default() -> Liveness {
+        Liveness { every_ms: DEFAULT_ALIVE_EVERY_MS, notify: Vec::new(), ping_every_ms: DEFAULT_PING_EVERY_MS }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Notifications {
+    pub recipients: BTreeMap<String, Recipient>,
+    pub policies: BTreeMap<u8, Vec<Step>>,
+    pub liveness: Liveness,
+    pub link: Option<String>,
+}
+
+impl Notifications {
+    #[must_use]
+    pub fn priority_of(policy: &str) -> Option<u8> {
+        POLICY_NAMES.iter().position(|p| *p == policy).and_then(|i| u8::try_from(i + 1).ok())
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Project {
     pub tags: BTreeMap<String, Tag>,
     pub derived_order: Vec<String>,
     pub connections: BTreeMap<String, Connection>,
     pub historian: Retention,
+    pub notifications: Option<Notifications>,
 }
 
 impl Project {
