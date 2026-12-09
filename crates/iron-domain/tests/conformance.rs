@@ -79,7 +79,7 @@ fn expressions_runtime() {
 }
 
 #[test]
-fn expressions_suppression() {
+fn req_exp_008_suppression_vectors() {
     let doc = load("expressions.yaml");
     for case in doc["suppression"].as_array().unwrap() {
         let expr = parse(case["expr"].as_str().unwrap()).unwrap();
@@ -138,7 +138,7 @@ fn decode_modbus() {
 }
 
 #[test]
-fn scaling() {
+fn req_tag_009_011_012_scaling_vectors() {
     let doc = load("decode.yaml");
     let pair = |j: &J| (j[0].as_f64().unwrap(), j[1].as_f64().unwrap());
     for case in doc["scaling"].as_array().unwrap() {

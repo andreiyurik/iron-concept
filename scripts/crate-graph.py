@@ -21,6 +21,7 @@ def is_write_path(name):
 def metadata():
     out = subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--all-features", "--locked"],
+        cwd=os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
         check=True,
         capture_output=True,
         text=True,
@@ -75,20 +76,23 @@ def handle_uses(manifest_path):
     return found
 
 
-def main():
-    meta = metadata()
+def classify(members):
+    return sorted(n for n in members if not is_write_path(n) and n not in SHARED | WIRING | TEST_SUPPORT)
+
+
+def violations(meta, uses=handle_uses):
     graph = runtime_graph(meta)
     members = {p["name"]: p["manifest_path"] for p in meta["packages"] if p["id"] in meta["workspace_members"]}
-    read_path = sorted(n for n in members if not is_write_path(n) and n not in SHARED | WIRING | TEST_SUPPORT)
+    read_path = classify(members)
     errors = []
     for name in read_path:
         deps, via = reachable(graph, name)
         for dep in sorted(d for d in deps if is_write_path(d)):
             errors.append(f"{name} is a READ-path crate but depends on the WRITE-path crate {dep}: {path_to(via, dep)}")
-        for where in handle_uses(members[name]):
+        for where in uses(members[name]):
             errors.append(f"{where}: READ-path crate {name} names a command handle (CommandSender or EdgeCommands)")
     for name in sorted(WIRING & set(members)):
-        for where in handle_uses(members[name]):
+        for where in uses(members[name]):
             path = where.rsplit(":", 1)[0]
             if (name, path) not in HANDLE_ALLOWLIST:
                 errors.append(
@@ -99,15 +103,19 @@ def main():
         deps, via = reachable(graph, name)
         for dep in sorted(d for d in deps if is_write_path(d)):
             errors.append(f"{name} is shared by both paths but depends on the WRITE-path crate {dep}: {path_to(via, dep)}")
+    return errors, read_path, sorted(WIRING & set(members))
+
+
+def main():
+    errors, read_path, wiring = violations(metadata())
     if errors:
         print("❌ READ/WRITE crate graph (REQ-RWS-001):")
         for e in errors:
             print(f"  {e}")
         sys.exit(1)
-    wiring = ", ".join(sorted(WIRING & set(members)))
     print(
         f"✅ READ/WRITE crate graph: no WRITE-path crate is reachable from {', '.join(read_path)}, "
-        f"and {wiring} name no command handle (REQ-RWS-001)"
+        f"and {', '.join(wiring)} name no command handle (REQ-RWS-001)"
     )
 
 

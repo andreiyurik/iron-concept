@@ -46,7 +46,7 @@ panel, grouped by the plant hierarchy. Convention over configuration, applied
 to the screen itself:
 
 - The auto-dashboard MUST require zero configuration and MUST render every
-  tag of the area — nothing silently hidden. `REQ-VIS-001 unit untested`
+  tag of the area — nothing silently hidden. `REQ-VIS-001 unit`
 - A dashboard YAML file *customizes*; it is never *required*. Creating
   `config/dashboards/reactor_01.yaml` replaces the auto-dashboard for that
   area; `iron generate dashboard reactor_01` writes the auto-layout out as a
@@ -77,7 +77,7 @@ running and stays visible beneath it.
   dashboard MUST show every diagnostic with its code, `file:line:col`, tag
   path, message, and `hint`, or the refusal's message, and say that the
   last valid configuration keeps running; when the status returns to `ok`
-  the panel MUST disappear without a page reload. `REQ-VIS-005 integration untested`
+  the panel MUST disappear without a page reload. `REQ-VIS-005 integration`
 
 ### Custom dashboards
 

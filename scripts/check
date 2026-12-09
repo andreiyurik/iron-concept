@@ -20,6 +20,7 @@ def steps(args):
     python = sys.executable
     locked = ["--locked"] if args.ci else []
     yield "requirements", [python, "scripts/requirements.py"] + (["--check"] if args.ci else [])
+    yield "traceability", [python, "scripts/traceability.py"]
     yield "lint-docs", [python, "scripts/lint-docs.py"]
     yield "crate-graph", [python, "scripts/crate-graph.py"]
     yield "script-tests", [python, "-m", "unittest", "discover", "-q", "-s", "scripts/tests", "-t", "scripts"]
@@ -28,7 +29,6 @@ def steps(args):
     yield "test", None if args.fast else ["cargo", "test", *locked]
     if args.fuzz:
         yield "fuzz-check", ["cargo", "check", "--manifest-path", "fuzz/Cargo.toml", "--bins", *locked]
-    yield "traceability", [python, "scripts/traceability.py"]
 
 
 def relevant_tail(output):

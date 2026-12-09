@@ -94,7 +94,7 @@ a change must pass. These gates are requirements on the repository.
   guarantee ([read-write-separation.md](read-write-separation.md)). `REQ-OPS-013 ci`
 - Every crate MUST forbid `unsafe` code. An exception — a driver that needs
   a foreign library — is a named crate, listed in the repository, with its
-  own review. `REQ-OPS-014 ci untested`
+  own review. `REQ-OPS-014 ci`
 - `iron-domain` and every parser of untrusted input MUST be fuzzed
   ([testing.md](testing.md#fuzzing)), and `iron-domain` held to a
   line-coverage floor of 90%, a **target** until the first measurement. `REQ-OPS-015 ci pending`
