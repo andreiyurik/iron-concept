@@ -14,7 +14,7 @@ use iron_historian::{write_retrying, Storage};
 use iron_transport::{Clock, DataReceiver, Delivery};
 
 use crate::engine::{TagEngine, TagState};
-use crate::history::HistoryHealth;
+use crate::history::{FullSignal, WatchedStore};
 use crate::journal::{ActError, AlarmJournal, AlarmView, Condition, Entry, JournalError, Record, Suppression};
 use crate::subscribe::{Interest, Subscribers, Subscription, Update};
 use iron_domain::auth::Actor;
@@ -79,13 +79,13 @@ struct Observed {
 pub struct Server {
     clock: Arc<dyn Clock>,
     owners: Vec<Ownership>,
-    history: Mutex<HistoryHealth>,
+    full_signal: Mutex<FullSignal>,
     conditions: Vec<Condition>,
     first_batch: AtomicBool,
     commits: Mutex<()>,
     engine: Mutex<TagEngine>,
     journal: Mutex<AlarmJournal>,
-    stores: Mutex<Vec<Box<dyn Store>>>,
+    stores: Mutex<Vec<WatchedStore>>,
     notifiers: Mutex<Vec<Box<dyn Notifier>>>,
     subscribers: Mutex<Subscribers>,
     stopped: AtomicBool,
@@ -101,7 +101,7 @@ impl Server {
         Server {
             clock,
             owners: ownership.to_vec(),
-            history: Mutex::new(HistoryHealth::new()),
+            full_signal: Mutex::new(FullSignal::new()),
             conditions: journal.conditions(),
             first_batch: AtomicBool::new(true),
             commits: Mutex::new(()),
@@ -115,7 +115,7 @@ impl Server {
     }
 
     pub fn add_store(&self, store: Box<dyn Store>) {
-        locked(&self.stores).push(store);
+        locked(&self.stores).push(WatchedStore::new(store));
     }
 
     pub fn add_notifier(&self, notifier: Box<dyn Notifier>) {
@@ -181,13 +181,13 @@ impl Server {
         Ok(())
     }
 
-    fn observe(&self, received: &[DataMessage], now: Timestamp) -> Observed {
+    fn observe(&self, received: Vec<DataMessage>, now: Timestamp) -> Observed {
         let mut engine = locked(&self.engine);
-        let mut applied = engine.apply(received, now);
+        let mut applied = engine.apply(&received, now);
         let ticked = engine.tick(now);
         applied.changed.retain(|tag| !ticked.became_unknown.contains(tag));
         applied.became_unknown.extend(ticked.became_unknown);
-        let mut messages = received.to_vec();
+        let mut messages = received;
         messages.extend(applied.produced);
         messages.extend(ticked.produced);
         let every = self.first_batch.swap(false, Ordering::SeqCst);
@@ -207,9 +207,9 @@ impl Server {
             return Err(IntakeError::Stopped);
         }
         let now = self.clock.now();
-        let mut received = received.to_vec();
-        received.extend(self.history_signal(now));
-        let observed = self.observe(&received, now);
+        let mut batch = received.to_vec();
+        batch.extend(self.history_signal(now));
+        let observed = self.observe(batch, now);
         let result = self.write(&observed, now);
         if result.is_err() {
             self.stopped.store(true, Ordering::SeqCst);
@@ -219,12 +219,13 @@ impl Server {
 
     #[must_use]
     pub fn history_full(&self) -> bool {
-        locked(&self.history).full()
+        locked(&self.stores).iter().any(WatchedStore::full)
     }
 
     fn history_signal(&self, now: Timestamp) -> Vec<DataMessage> {
         let active = locked(&self.journal).alarm(&historian_full_tag(), HISTORIAN_FULL_ALARM).is_some_and(|view| view.state.active);
-        locked(&self.history).signal(now, active)
+        let full = self.history_full();
+        locked(&self.full_signal).signal(now, full, active)
     }
 
     fn write(&self, observed: &Observed, now: Timestamp) -> Result<Vec<Entry>, IntakeError> {
@@ -233,23 +234,9 @@ impl Server {
     }
 
     fn store(&self, messages: &[DataMessage], now: Timestamp) -> Result<(), IntakeError> {
-        let mut history = locked(&self.history);
-        let mut batch = history.gaps(&self.owners, now);
-        batch.extend_from_slice(messages);
-        if batch.is_empty() {
-            return Ok(());
-        }
         for store in locked(&self.stores).iter_mut() {
-            match store.write(&batch) {
-                Ok(()) => {}
-                Err(StoreError::Full(why)) => {
-                    history.refused(messages, now, &why);
-                    return Ok(());
-                }
-                Err(StoreError::Failed(e)) => return Err(IntakeError::Store(e)),
-            }
+            store.write(messages, &self.owners, now).map_err(IntakeError::Store)?;
         }
-        history.stored();
         Ok(())
     }
 

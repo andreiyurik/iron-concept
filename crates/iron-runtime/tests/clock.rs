@@ -2,14 +2,18 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use iron_runtime::clock::{keep_checking, ntp_answer, set_from_rtc, trust, CHECK_EVERY};
+use iron_runtime::clock::{keep_checking, ntp_answer, set_from_rtc, trust, CHECK_EVERY, RTC_PLAUSIBLE_FROM_UNIX_SECS};
 use iron_testkit::dir::TempDir;
 use iron_transport::{CheckedClock, Clock};
 
-fn rtc_class(devices: &[(&str, Option<&str>)]) -> TempDir {
+const KEPT: u64 = RTC_PLAUSIBLE_FROM_UNIX_SECS;
+const LOST: u64 = 42;
+
+fn rtc_class(devices: &[(&str, Option<&str>, u64)]) -> TempDir {
     let dir = TempDir::new("rtc");
-    for (name, hctosys) in devices {
+    for (name, hctosys, since_epoch) in devices {
         std::fs::create_dir_all(dir.join(name)).unwrap();
+        std::fs::write(dir.join(name).join("since_epoch"), format!("{since_epoch}\n")).unwrap();
         if let Some(text) = hctosys {
             std::fs::write(dir.join(name).join("hctosys"), text).unwrap();
         }
@@ -27,11 +31,21 @@ fn req_dep_024_timedatectl_answers_yes_no_or_nothing_known() {
 
 #[test]
 fn req_dep_024_an_rtc_that_set_the_clock_at_boot_is_found_among_the_devices() {
-    assert_eq!(set_from_rtc(rtc_class(&[("rtc0", Some("0\n")), ("rtc1", Some("1\n"))]).path()), Some(true));
-    assert_eq!(set_from_rtc(rtc_class(&[("rtc0", Some("0\n"))]).path()), Some(false));
-    assert_eq!(set_from_rtc(rtc_class(&[("rtc0", None)]).path()), None, "a device without hctosys answers nothing");
+    assert_eq!(set_from_rtc(rtc_class(&[("rtc0", Some("0\n"), KEPT), ("rtc1", Some("1\n"), KEPT)]).path()), Some(true));
+    assert_eq!(set_from_rtc(rtc_class(&[("rtc0", Some("0\n"), KEPT)]).path()), Some(false));
+    assert_eq!(set_from_rtc(rtc_class(&[("rtc0", None, KEPT)]).path()), None, "a device without hctosys answers nothing");
     assert_eq!(set_from_rtc(rtc_class(&[]).path()), None);
     assert_eq!(set_from_rtc(&TempDir::new("no-rtc").join("missing")), None);
+}
+
+#[test]
+fn req_dep_024_an_rtc_that_lost_its_time_does_not_trust_the_clock_while_ntp_is_unsynchronized() {
+    let lost = rtc_class(&[("rtc0", Some("1\n"), LOST)]);
+    assert_eq!(trust(Some(false), set_from_rtc(lost.path())), Some(false));
+    let unreadable = rtc_class(&[("rtc0", Some("1\n"), KEPT)]);
+    std::fs::write(unreadable.join("rtc0").join("since_epoch"), "").unwrap();
+    assert_eq!(trust(Some(false), set_from_rtc(unreadable.path())), Some(false));
+    assert_eq!(trust(Some(false), set_from_rtc(rtc_class(&[("rtc0", Some("1\n"), KEPT)]).path())), Some(true));
 }
 
 #[test]
@@ -60,7 +74,7 @@ async fn req_dep_024_the_clock_is_checked_again_until_trusted_and_then_stays_tru
     assert_eq!(CHECK_EVERY, Duration::from_secs(10));
     let every = Duration::from_millis(200);
     let clock = Arc::new(CheckedClock::default());
-    keep_checking(&clock, scripted, every);
+    keep_checking(&clock, scripted, every).await;
     assert_eq!(clock.trusted(), Some(false));
     NTP.store(1, Ordering::SeqCst);
     assert_eq!(clock.trusted(), Some(false), "not before the next check");

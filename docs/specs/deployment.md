@@ -104,7 +104,10 @@ answer ([guides/hardware.md](../guides/hardware.md); why:
   `timedatectl show --property=NTPSynchronized --value` prints `yes` —
   the kernel's synchronized flag, which systemd-timesyncd and chrony both
   set — or once a `/sys/class/rtc/rtc*/hctosys` file reads `1`, the
-  kernel having set the clock from that RTC at boot. It checks at start
+  kernel having set the clock from that RTC at boot, and the same
+  device's `since_epoch` reads 2026-01-01 or later: an RTC without its
+  battery restarts near 1970 at power-on, so `hctosys` alone does not
+  say the RTC kept its time. It checks at start
   and every 10 s until the clock is trusted, then keeps it trusted for
   the run. Where neither check can run — no `timedatectl`, not Linux —
   the clock's trust is unknown (`REQ-EDG-012`). `REQ-DEP-024 unit`

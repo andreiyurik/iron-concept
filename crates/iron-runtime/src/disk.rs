@@ -22,8 +22,11 @@ pub fn reserve(total: u64) -> u64 {
 #[must_use]
 pub fn data_disk(dir: &Path) -> Option<Disk> {
     let stat = nix::sys::statvfs::statvfs(dir).ok()?;
-    let fragment = stat.fragment_size();
-    Some(Disk { available: stat.blocks_available().saturating_mul(fragment), total: stat.blocks().saturating_mul(fragment) })
+    let fragment = stat.fragment_size() as u64;
+    Some(Disk {
+        available: (stat.blocks_available() as u64).saturating_mul(fragment),
+        total: (stat.blocks() as u64).saturating_mul(fragment),
+    })
 }
 
 #[cfg(not(target_os = "linux"))]
