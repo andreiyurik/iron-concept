@@ -5,6 +5,10 @@ type: decision
 
 # ADR 0003 — NATS JetStream as the Message Bus
 
+> **Not built.** This is the plant tier's decision; a farm site runs the
+> in-process transport and SQLite. It returns with the plant tier's trigger
+> in [deferred.md](../business/deferred.md).
+
 ## Context
 
 iron-edge (Rust, OT side) and iron-server (Rust, IT side) need a transport that

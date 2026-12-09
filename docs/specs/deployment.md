@@ -6,66 +6,19 @@ depends-on: [architecture, cli, security, transport, config-lifecycle]
 
 # Deployment
 
-IRON runs on your hardware, in your network, under your control. Cloud is
-optional — not the default. And the default is **one binary, no services**:
+IRON runs on your hardware, in your network, under your control. A site is
+**one binary and no services**: `iron server` runs acquisition, history,
+alarms, and the dashboard in one process with SQLite stores and the
+in-process transport. On a farm it is installed as a Debian package and
+supervised by systemd ([ADR 0038](../decisions/0038-debian-package-and-systemd.md)).
 
 ```
-Default    iron new && iron dev / iron server      one binary · SQLite · in-process bus · no Docker, no NATS, no Postgres
-Plant      iron deploy --target plant              same binary + NATS JetStream + TimescaleDB · Kamal 2 · LAN server
-Edge       iron deploy --target edge_01            the edge role on a Pi / mini-PC in the OT zone · Kamal 2
-Cloud      iron deploy --target cloud              optional VPS · Kamal 2
+Development   iron new && iron dev                the simulator, hot reload, the dashboard on :4000
+Farm          apt install ./iron_<v>_<arch>.deb   iron server under systemd · Debian/Ubuntu · amd64, arm64
+Plant, cloud  not built                           NATS JetStream + TimescaleDB on several hosts (deferred)
 ```
 
-The single binary is not a "lite edition" — it is IRON. Plant mode is the
-same binary told where the broker and the database are, for when a site
-outgrows one box. Rails ships SQLite by default and Postgres when you need
-it; IRON does the same ([ADR 0009](../decisions/0009-rust-for-the-server.md)).
-
-## Default — one binary, zero services
-
-A greenhouse, a workshop, a pump station, and a developer's laptop all get the
-same thing: one installable artifact and zero operational surface.
-
-```bash
-iron new greenhouse && cd greenhouse
-iron dev                     # simulator on, hot reload, dashboard on :4000
-iron server                  # the same thing on the Pi, pointed at real hardware
-```
-
-What changes when a site moves to plant mode — and what deliberately does not:
-
-| | default (one binary) | plant |
-|---|---|---|
-| Transport binding | In-process channel | NATS JetStream |
-| Storage engine | SQLite | TimescaleDB |
-| Processes | `iron server --role all`: edge + server + UI in one process | `--role edge` on OT hosts, `--role server` on the LAN |
-| Tag specs, commands, alarms, UI, CLI | **identical** | **identical** |
-| Scope ceiling (target, unmeasured) | ~2,000 tags, one host | plant scale, several hosts |
-
-Transport and storage are **independent choices** behind two contracts —
-[transport.md](transport.md) and the storage contract in
-[historian.md](historian.md). "Default" and "plant" are the two conventional
-combinations, not the only legal ones: a site with one remote edge may run
-NATS and keep SQLite. The first remote edge does not force a database
-migration.
-
-Normative rules:
-
-- The configuration format is byte-identical between modes. `iron validate`
-  output for a project MUST NOT depend on the mode. `REQ-DEP-001 integration pending`
-- `iron deploy --target plant` from a single-binary site migrates in place:
-  same YAML, history exported into TimescaleDB, nothing relearned. The
-  default is a starting point, never a trap.
-- The default mode preserves the architectural invariants that matter at any
-  size: READ/WRITE separation (in-process, the command executor remains a
-  distinct module behind the same Command Service API), quality semantics,
-  append-only command journal, LOCF history semantics.
-- The default intentionally trades the "one database" principle
-  ([ADR 0004](../decisions/0004-timescaledb.md)) for the "five minutes to
-  first dashboard" principle — at 40 sensors, operational simplicity
-  outranks engine uniformity.
-
-### The single-process role
+## The single-process role
 
 What `iron server --role all` ([cli.md](cli.md#iron-server)) runs, and the
 defaults that let it run with no configuration beyond `config/tags/`:
@@ -133,8 +86,9 @@ defaults that let it run with no configuration beyond `config/tags/`:
   thread is the one exception: its failure keeps the process running and
   is shown as a standing alarm (`REQ-NTF-029`). `REQ-DEP-019 integration`
 - The process MUST keep one signal, true only while every subsystem runs
-  and no stop has begun — the signal a systemd watchdog, not built yet,
-  is to report. `REQ-DEP-020 integration`
+  and no stop has begun — the signal the systemd watchdog reports
+  (`REQ-DEP-021`). `REQ-DEP-020 integration`
+
 
 ## Local stores
 
@@ -238,45 +192,99 @@ record. How to read the log on a site:
   sample's value, a poll's result, a request or response body, a secret,
   or an alarm transition. `REQ-DEP-017 integration`
 
+## The package
+
+The package is built for amd64 and arm64 from the same source and
+installs on Debian 12 or later and Ubuntu 22.04 or later
+([ADR 0038](../decisions/0038-debian-package-and-systemd.md)). It is one
+file, so an air-gapped site copies it like any other.
+
+| Path | What | Owner |
+|---|---|---|
+| `/usr/bin/iron` | the binary — `iron server`, the CLI, `iron agent mcp` | package |
+| `/usr/lib/systemd/system/iron.service` | the unit; change it with `systemctl edit iron` | package |
+| `/usr/lib/sysusers.d/iron.conf` | the `iron` system user | package |
+| `/etc/iron/project` | the project: a link to (or the) directory holding `config/` | operator |
+| `/var/lib/iron` | the data directory: every store, `auth.db`, `tls/` | `iron`, `0700` |
+| `/var/backups/iron` | the copy taken before the last upgrade | root, `0700` |
+
+- CI MUST build the package for amd64 and arm64 on every change, and
+  install it on amd64 to run [the smoke test](../../scripts/deb-smoke.py):
+  install, start, watchdog restart, upgrade, rollback, and purge. `REQ-DEP-022 ci`
+- Installing the package MUST create the `iron` system user and enable
+  the unit. The unit MUST run `iron server --project /etc/iron/project`
+  as `iron` with the data directory `/var/lib/iron` (`0700`, owned by
+  `iron`), start only when `/etc/iron/project/config` exists, restart
+  5 s after any failure, the watchdog's included, and log to the
+  journal (`REQ-DEP-013`). Removing or purging the package MUST keep
+  `/var/lib/iron` and `/var/backups/iron`: they hold plant data. `REQ-DEP-023 ci`
+- Under systemd (`NOTIFY_SOCKET` set), `iron server` MUST send `READY=1`
+  once the site has started, with `STATUS=site <site> version <version>
+  config <first 8 of the configuration hash> listening on <address>` —
+  what `systemctl status iron` shows — and, when `WATCHDOG_USEC` is set
+  for its process, `WATCHDOG=1` every half of that interval only while
+  `REQ-DEP-020`'s signal holds, then `STOPPING=1` once it drops, so a
+  hung process is killed and restarted and an ordered stop is bounded by
+  `TimeoutStopSec` (90 s, above the 85 s of `REQ-DEP-018`), not by the
+  watchdog. Without `NOTIFY_SOCKET` it sends nothing. `REQ-DEP-021 unit`
+
+Installing a site:
+
+```bash
+sudo apt install ./iron_<version>_amd64.deb
+sudo git clone <your project> /srv/iron/greenhouse      # the directory name is the site id
+sudo ln -s /srv/iron/greenhouse /etc/iron/project
+sudo systemctl start iron
+systemctl status iron                                    # Status: "site greenhouse version … config 1a2b3c4d …"
+```
+
+A configuration change is a `git pull` in the project and `sudo systemctl
+restart iron` ([config-lifecycle.md](config-lifecycle.md)). The listener
+stays on loopback until authentication exists
+([security.md](security.md#until-authentication-exists)); other options go
+in a drop-in, `sudo systemctl edit iron`. Commands that act on the data
+directory run as its owner: `sudo -u iron IRON_DATA_DIR=/var/lib/iron iron …`.
+
 ## Upgrades and rollback
 
 A binary that migrates a store forward leaves a file the previous binary
 refuses (`REQ-DEP-008`). Rolling the binary back alone therefore cannot
 work; rolling it back together with the stores it migrated does.
 
-**Not built yet.** `REQ-DEP-010` to `REQ-DEP-012` wait for `iron deploy`;
-nothing implements or tests them today, and until then the refusal's
-hint states the rollback in words.
+```bash
+sudo apt install ./iron_<new>_amd64.deb                          # stops iron, copies /var/lib/iron, starts the new one
+sudo apt install --allow-downgrades ./iron_<previous>_amd64.deb  # rollback: the previous package and its copy
+```
 
-- Before `iron deploy` starts a binary whose schema version for any local
-  store is higher than the version of that store on the target, it MUST
-  take a consistent copy of each such store — with the previous binary
-  stopped, or through SQLite's online backup — and record it with the
-  previous binary's version. A deploy that cannot take the copy MUST NOT
-  start the new binary. `REQ-DEP-010 integration pending`
-- Rolling back MUST restore the previous binary together with the copies
-  taken before its upgrade, and MUST NOT start the previous binary on a
-  store a newer binary migrated. It states before it acts what the
-  restore discards: everything the newer binary wrote to those stores
-  since the copy. `REQ-DEP-011 integration pending`
-- A binary MUST report the schema version it knows for each local store,
-  so a deploy can tell which stores an upgrade migrates without opening
-  them. `REQ-DEP-012 integration pending`
+- Before a package of a higher version is unpacked, the upgrade MUST
+  stop the service and copy `/var/lib/iron` whole to
+  `/var/backups/iron/<previous version>/`, recording when, and keep only
+  that copy and the directories set aside below. When the copy fails,
+  the upgrade MUST be refused and the previous version stays installed
+  and running. `REQ-DEP-010 ci`
+- Installing a lower version MUST restore the copy taken before the
+  upgrade from that version, and MUST be refused, the newer version
+  staying installed and running, when there is none: the previous
+  binary never starts on a store a newer binary migrated. Before it acts
+  it states when the copy was taken; what the newer version wrote since
+  is moved to `/var/backups/iron/discarded-<newer version>-<time>/`,
+  never deleted. `REQ-DEP-011 ci`
+- A binary was to report the schema version of each store, so that a
+  deploy copied only the stores an upgrade migrates. The package copies
+  every store at every upgrade instead, so nothing needs the report. `REQ-DEP-012 integration retired`
+
+Rollback goes back one upgrade and needs the previous `.deb`: keep the
+file you installed. An upgrade needs free space for the copy, about the
+size of `/var/lib/iron`.
 
 ## Development
 
-`iron dev` is the default mode plus the simulator plus hot reload
+`iron dev` is the single-process role plus the simulator plus hot reload
 ([cli.md](cli.md)). It needs nothing installed but the `iron` binary — no
 Docker, no Windows-vs-Linux difference, no services. This is the five-minute
 path and it is the acceptance test of every release. Its history and alarm
 state go to `.iron/` inside the project, never to the production data
 directory (`REQ-CLI-007`).
-
-`iron dev --plant` (not implemented yet) starts the generated Compose stack (`iron server --role
-server`, `iron server --role edge` with simulated sources, `timescaledb`,
-`nats -js`) for developers
-who need to exercise the plant topology locally. It is the exception, not
-the entry point.
 
 ## Why local-first
 
@@ -286,67 +294,25 @@ the entry point.
 - A $150 mini-PC or an existing office PC is a fully capable IRON server for
   most plants (sizing: [guides/hardware.md](../guides/hardware.md))
 
-## Plant — LAN server with NATS and TimescaleDB
+## Plant and cloud tiers (not built)
 
-Deploy to any Linux machine on the plant network when a site outgrows one
-box: more than one host, or more than ~2,000 tags.
+A site that outgrows one host — remote edges in the OT zone, more than
+~2,000 tags (a **target**, unmeasured) — would run the same binary with
+NATS JetStream ([ADR 0003](../decisions/0003-nats-jetstream.md)) and
+TimescaleDB ([ADR 0004](../decisions/0004-timescaledb.md)) behind the
+[transport](transport.md) and [storage](historian.md) contracts, deployed
+by Kamal 2 or the package; a cloud instance would be a read-only view of
+it. None of it is built: it is deferred with its trigger, as are split
+roles and firmware images, in [business/deferred.md](../business/deferred.md).
 
-```yaml
-# config/deploy.yml
-service: iron
-image: ghcr.io/getiron/iron
-servers:
-  web: ["192.168.1.100"]
-proxy:
-  host: iron.local
-  ssl: false                  # LAN; enable with a domain + cert
-registry: { server: ghcr.io, username: you, password: [KAMAL_REGISTRY_PASSWORD] }
-env:
-  clear: { IRON_HOST: iron.local, NATS_URL: "nats://nats:4222" }
-  secret: [IRON_SECRET_KEY, DATABASE_URL]
-accessories:
-  db:
-    image: timescale/timescaledb:latest-pg16
-    host: 192.168.1.100
-    port: "127.0.0.1:5432:5432"
-    volumes: ["/var/lib/iron/postgres:/var/lib/postgresql/data"]
-  nats:
-    image: nats:latest
-    host: 192.168.1.100
-    port: "127.0.0.1:4222:4222"
-    cmd: "-js --store_dir /data"
-    volumes: ["/var/lib/iron/nats:/data"]
-```
+- The configuration format is byte-identical between modes. `iron validate`
+  output for a project MUST NOT depend on the mode. `REQ-DEP-001 integration pending`
+- Migrations were to be backwards-compatible with the running version, so
+  that a container swap could run the old and the new side by side.
+  Migrations are forward-only and an upgrade is undone by restoring the
+  copy (`REQ-DEP-010`, `REQ-DEP-011`). `REQ-DEP-002 integration retired`
 
-Secrets live in `.kamal/secrets` (gitignored). Then:
-
-```bash
-kamal setup                  # first time: installs Docker, starts everything
-iron deploy --target plant   # subsequent: zero-downtime
-kamal app logs --since 1h
-kamal rollback               # instant rollback
-```
-
-Deploy contract:
-
-- The old container keeps running until the new one passes health checks; a
-  failed health check aborts the deploy with the old version untouched.
-- Database migrations run before the new container starts and MUST be
-  backwards-compatible with the running version; `iron deploy` refuses
-  migrations not flagged as such. `REQ-DEP-002 integration pending`
-- Every deploy records the Git commit and the config hash on the target —
-  this is what `iron diff` checks against. How configuration is applied,
-  what survives an apply, and why a deploy refuses to overwrite un-pulled
-  adjustments are specified in [config-lifecycle.md](config-lifecycle.md).
-
-### Split roles (deferred)
-
-The same binary can later run as `iron server --role ui` in a DMZ with no
-command credentials and `--role core` in the protected zone — a stronger form
-of the contour rule in [security.md](security.md). Deferred, with its
-trigger, in [business/deferred.md](../business/deferred.md).
-
-### When the server dies
+## When the server dies
 
 > **Status: not designed yet.** IRON has no high-availability specification.
 > What follows is what the architecture already gives a site, and what it
@@ -375,65 +341,6 @@ command journal move with it. Automatic failover is *deferred* with its
 trigger in [business/deferred.md](../business/deferred.md) and will get its
 own spec rather than a paragraph here.
 
-## Cloud (optional)
-
-Same config, public IP, `ssl: true` (automatic Let's Encrypt). Use for remote
-dashboards, multi-site management, or integrator-managed service. A cloud
-instance can run as a read-only view against the plant's NATS/TimescaleDB —
-it stores nothing.
-
-Reference: Hetzner AX41 (€38/mo).
-
-## Edge — the edge role in the OT zone
-
-```yaml
-servers:
-  edge:
-    hosts: ["192.168.10.5"]          # device in the OT/IT boundary
-    cmd: iron server --role edge
-    options: { network: host }       # direct OT network access
-    areas: [reactor_01]                  # the areas this edge owns
-    env:
-      clear:
-        IRON_EDGE_ID: edge_01
-        NATS_URL: nats://192.168.1.100:4222
-        IRON_CONFIG: /app/config
-        IRON_BUFFER_PATH: /var/iron/buffer.db
-```
-
-Every area is owned by exactly one edge ([transport.md](transport.md)); the
-edge polls the tags of its areas and executes their commands, and its broker
-credentials are scoped to them ([security.md](security.md)).
-
-```bash
-iron deploy --target edge_01
-# multi-arch image (ARM64 handled automatically) · restart in seconds (target)
-# SQLite buffer preserved across restarts: a clean stop loses nothing, a power
-# cut at most one sync interval, reported as a gap (edge-agent.md, Persistence)
-```
-
-For harsh environments, an alternative packaging — *deferred*
-([business/deferred.md](../business/deferred.md)) — is an immutable firmware
-image with A/B partition rollback (Yocto/Buildroot + RAUC or Mender-style
-OTA) — see [guides/hardware.md](../guides/hardware.md). The `iron` binary is
-static and has no runtime dependencies, which is what makes that packaging
-cheap.
-
-## Air-gapped installation
-
-Many OT networks have no internet. The procedure is `docker save` → USB/SCP →
-`docker load`; Kamal detects present images and skips the pull:
-
-```bash
-# machine with internet:
-docker pull ghcr.io/getiron/iron:0.3.0 --platform linux/arm64
-docker save ghcr.io/getiron/iron:0.3.0 | gzip > iron-arm64.tar.gz
-# transfer, then on the device:
-docker load < iron-arm64.tar.gz
-```
-
-There is one image, because there is one binary; the role is chosen by the
-command line.
 
 ## Storage wear
 
@@ -452,7 +359,7 @@ what follows is what drives the writes and which settings change them.
 | Alarm journal ([ADR 0019](../decisions/0019-alarm-journal-store.md)) | Durable, with the intake batch that carries its entries | Alarm events and operator actions; append-only, nothing deleted in v1 |
 | Notification queue ([notifications.md](notifications.md#delivery)) | Durable, once per notifier step that queued, sent, or escalated something | Annunciated alarms × recipients; rows are deleted once delivered |
 | Edge buffer ([edge-agent.md](edge-agent.md#persistence)) | At most one per sync interval (`IRON_BUFFER_SYNC`, default 1s) | Messages not acknowledged within one interval — during an outage, every message, once in and once out |
-| Process log ([above](#the-process-log)) | Wherever stderr goes (journald, the container runtime); journald batches its own writes | State changes, not samples: lines grow with connection changes and failures, bounded by the rate limit (`REQ-DEP-016`) |
+| Process log ([above](#the-process-log)) | Wherever stderr goes — the journal under the unit; journald batches its own writes | State changes, not samples: lines grow with connection changes and failures, bounded by the rate limit (`REQ-DEP-016`) |
 
 **Messages published** are the volume driver for the historian: for each
 tag, at most one sample per `scan_rate`, at least one per publish heartbeat
@@ -494,43 +401,25 @@ Guidance:
 
 ## Environment variables
 
-`iron dev` needs none of these. Setting `NATS_URL` selects the NATS transport
-binding; setting `DATABASE_URL` selects TimescaleDB. Unset, the process uses
-in-process transport and SQLite.
+`iron dev` needs none of these; the unit sets `IRON_DATA_DIR`.
 
-### Roles `all` and `server`
+| Variable | Description |
+|---|---|
+| `IRON_DATA_DIR` | The data directory when `--data-dir` is not given (default `/var/iron`; `/var/lib/iron` under the unit) |
+| `IRON_BUFFER_PATH` | The edge buffer (default `buffer.db` in the data directory) |
+| `IRON_BUFFER_SYNC` | Edge buffer sync interval (default `1s`) — see [Storage wear](#storage-wear) |
+| `IRON_TELEGRAM_TOKEN` | Alarm notification bot token ([notifications.md](notifications.md)); a secret, never in configuration |
+| `IRON_PING_URL` | Dead-man's-switch URL pinged while IRON runs ([notifications.md](notifications.md#liveness-silence-is-not-all-clear)); a secret |
+| `IRON_LOG` | Process log level when `--log` is not given: `off`/`error`/`warn`/`info`/`debug`/`trace` ([The process log](#the-process-log)) |
 
-| Variable | Required | Description |
-|---|---|---|
-| `IRON_SECRET_KEY` | when serving beyond localhost | Session/token signing secret — any long random string |
-| `IRON_HOST` | when serving beyond localhost | Hostname for cookie security |
-| `DATABASE_URL` | plant mode | PostgreSQL connection string; unset = SQLite in `IRON_DATA_DIR` |
-| `NATS_URL` | plant mode | NATS server; unset = in-process transport |
-| `IRON_CONFIG` | — | Path to the `config/` directory (default `./config`) |
-| `IRON_DATA_DIR` | — | SQLite database, journal, buffer (default `/var/iron`) |
-| `IRON_BUFFER_PATH` | — | Role `all`: the edge buffer (default `buffer.db` in the data directory) |
-| `IRON_BUFFER_SYNC` | — | Edge buffer sync interval (default `1s`) — see [Storage wear](#storage-wear) |
-| `IRON_TELEGRAM_TOKEN` | — | Alarm notification bot token ([notifications.md](notifications.md)); a secret, never in configuration |
-| `IRON_PING_URL` | — | Dead-man's-switch URL pinged while IRON runs ([notifications.md](notifications.md#liveness-silence-is-not-all-clear)); a secret |
-| `IRON_ADMIN_EMAIL` | — | Initial admin account on first boot |
-| `IRON_LOG` | — | Process log level when `--log` is not given: `off`/`error`/`warn`/`info`/`debug`/`trace` ([The process log](#the-process-log)) |
-
-### Role `edge`
-
-| Variable | Required | Description |
-|---|---|---|
-| `IRON_EDGE_ID` | ✅ | This edge's identity; must match a target in `deploy.yml` |
-| `NATS_URL` | ✅ | NATS server to connect to |
-| `IRON_CONFIG` | — | Path to the `config/` directory (default `./config`) |
-| `IRON_BUFFER_PATH` | — | SQLite buffer (default `/var/iron/buffer.db`) |
-| `IRON_BUFFER_SYNC` | — | Buffer sync interval (default `1s`) — see [Storage wear](#storage-wear) |
-| `IRON_LOG` | — | Process log level ([The process log](#the-process-log)) |
+A secret goes in a drop-in, never in the project: `sudo systemctl edit
+iron`, then `Environment=IRON_TELEGRAM_TOKEN=…` under `[Service]`.
 
 ## Troubleshooting
 
 ```bash
-kamal app logs --since 10m                      # container won't start
-kamal accessory logs db --since 30m             # database issues
-kamal app exec --host 192.168.10.5 "iron validate"     # source reachability from the edge: PLC answering? firewall?
-kamal proxy logs                                # SSL: DNS pointing here? port 80 open?
+systemctl status iron                       # running? which version and configuration? the last lines of the log
+journalctl -u iron --since -1h              # the process log (guides/reading-the-logs.md)
+journalctl -u iron -g 'Watchdog|stopped'    # restarts: by the watchdog, or a subsystem that ended
+sudo -u iron iron validate /etc/iron/project
 ```

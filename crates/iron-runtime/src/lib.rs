@@ -37,6 +37,8 @@ mod notify;
 pub mod probe;
 pub mod process_log;
 pub mod subsystem;
+#[cfg(unix)]
+pub mod systemd;
 pub mod tls;
 pub mod users;
 
@@ -339,6 +341,7 @@ pub struct Site {
     pub address: SocketAddr,
     pub data_dir: PathBuf,
     pub site: String,
+    pub config_hash: String,
     pub buffer: BufferStore,
     pub warnings: Vec<String>,
     pub notifying: Option<String>,
@@ -438,7 +441,7 @@ async fn launch(
     let started = Started { site: &site, hash, address, data_dir: &dir, sim: options.sim, notifying: notifying.as_deref() };
     log_started(&started, &summary);
     log_store_warnings(&warnings, &buffer);
-    Ok(Site { address, data_dir: dir, site, buffer, warnings, notifying, fingerprint, stop, alive, task })
+    Ok(Site { address, data_dir: dir, site, config_hash: hash.to_string(), buffer, warnings, notifying, fingerprint, stop, alive, task })
 }
 
 fn access(options: &Options, address: SocketAddr, dir: &Path, auth: Arc<Auth>) -> Result<(Access, Option<String>), Error> {
@@ -486,9 +489,14 @@ pub fn counts(project: &Project) -> Counts {
     Counts { tags: project.tags.len(), connections: project.connections.len(), alarms: project.tags.values().map(|t| t.alarms.len()).sum() }
 }
 
+#[must_use]
+fn short_hash(hash: &str) -> &str {
+    hash.get(..8).unwrap_or(hash)
+}
+
 fn log_started(started: &Started<'_>, counts: &Counts) {
     let data_dir = started.data_dir.display().to_string();
-    let config = started.hash.get(..8).unwrap_or(started.hash);
+    let config = short_hash(started.hash);
     log::info!(
         "site started site={} version={} config={config} tags={} connections={} alarms={} sources={} data_dir={} listen={} notifications={}",
         quoted(started.site),
@@ -713,8 +721,37 @@ pub fn run(options: Options, ready: impl FnOnce(&Site)) -> Result<(), Error> {
         let site = start(options).await?;
         let stop = interrupted();
         ready(&site);
-        site.until(stop).await
+        let supervised = supervise(&site);
+        let ran = site.until(stop).await;
+        if let Some(supervised) = supervised {
+            let _ = supervised.await;
+        }
+        ran
     })
+}
+
+#[cfg(unix)]
+#[must_use]
+fn service_status(site: &Site) -> String {
+    format!(
+        "site {} version {} config {} listening on {}",
+        site.site,
+        env!("CARGO_PKG_VERSION"),
+        short_hash(&site.config_hash),
+        site.address
+    )
+}
+
+#[cfg(unix)]
+fn supervise(site: &Site) -> Option<JoinHandle<()>> {
+    let mut manager = systemd::ServiceManager::connect(&systemd::Environment::read(), std::process::id())?;
+    manager.ready(&service_status(site));
+    Some(tokio::spawn(manager.keep_alive(site.alive())))
+}
+
+#[cfg(not(unix))]
+fn supervise(_: &Site) -> Option<JoinHandle<()>> {
+    None
 }
 
 #[cfg(test)]

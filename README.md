@@ -154,7 +154,7 @@ bet is architecture and ownership, not out-maturing a thirty-year platform.
 | Agent surface | **MCP with CLI parity** | Same core, same schemas, same diagnostics; no LLM in the runtime — [ADR 0011](docs/decisions/0011-ai-native-surface.md) |
 | Message bus (plant mode) | **NATS JetStream** | One binding of a [bus-independent contract](docs/specs/transport.md); 15MB binary, subject-level auth, replay, unified namespace — [ADR 0003](docs/decisions/0003-nats-jetstream.md) |
 | Historian | **SQLite** by default, **TimescaleDB** in plant mode | One storage contract, two engines. TimescaleDB is PostgreSQL — full SQL, compression, continuous aggregates, one backup — [ADR 0004](docs/decisions/0004-timescaledb.md) |
-| Deployment | **Kamal 2** | One command, health-gated, air-gap friendly, no Kubernetes required — [ADR 0006](docs/decisions/0006-kamal-for-deployment.md) |
+| Deployment | **Debian package + systemd** | One file, installs offline, watchdog restart, rollback with the copy of the stores — [ADR 0038](docs/decisions/0038-debian-package-and-systemd.md) |
 
 Runs on a Raspberry Pi, a $150 fanless mini-PC, or your existing servers.
 A server failure does not stop the plant or lose data — control stays in the

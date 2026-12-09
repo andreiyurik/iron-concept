@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+
+if [ -d /run/systemd/system ] && { [ "$1" = remove ] || [ "$1" = purge ]; }; then
+    systemctl daemon-reload
+fi
