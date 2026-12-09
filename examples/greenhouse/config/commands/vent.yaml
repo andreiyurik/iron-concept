@@ -10,3 +10,16 @@ site:
     max_step: 50               # no slamming from 0 to 100 in one write
     feedback_tag: site.vent_position
     feedback_timeout: 30s      # vent motor is slow; no echo in 30s → FAILED
+    protection: "Vent motor end-stops and thermal relay in node 1's cabinet"
+    # The automatic operator (docs/specs/command-path.md, "Rules"): open the
+    # vent halfway when zone 1 is hot, close it once it has cooled. The two
+    # thresholds are the hysteresis; the delays ride out a passing cloud.
+    # Put it in manual from the UI to take over by hand.
+    rules:
+      zone_1_hot:
+        when: "zone_1.air_temperature > 28"
+        until: "zone_1.air_temperature < 26"
+        on_delay: 30s
+        off_delay: 60s
+        value: 50
+        release: 0

@@ -31,6 +31,7 @@ use subsystem::{Subsystem, Subsystems};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+mod automation;
 pub mod commands;
 pub mod dev;
 mod notify;

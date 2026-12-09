@@ -5,6 +5,8 @@ use crate::journal::MAX_COMMAND_NAME;
 
 pub const MAX_REQUEST_ID: usize = 64;
 pub const FIELDS: [&str; 4] = ["command", "value", "request_id", "confirmed"];
+pub const MANUAL_FIELDS: [&str; 3] = ["scope", "manual", "reason"];
+pub const MAX_REASON_CHARS: usize = 200;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubmitRequest {
@@ -12,6 +14,13 @@ pub struct SubmitRequest {
     pub value: Value,
     pub request_id: String,
     pub confirmed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManualRequest {
+    pub scope: String,
+    pub manual: bool,
+    pub reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,14 +41,40 @@ fn field<'a>(body: &'a Map<String, JsonValue>, key: &str) -> Option<&'a JsonValu
     body.get(key)
 }
 
-pub fn parse(bytes: &[u8]) -> Result<SubmitRequest, ParseError> {
+fn object(bytes: &[u8], fields: &[&str]) -> Result<Map<String, JsonValue>, ParseError> {
     let body: Map<String, JsonValue> = match serde_json::from_slice(bytes) {
         Ok(JsonValue::Object(map)) => map,
-        _ => return Err(bad("the body must be a JSON object: {\"command\", \"value\", \"request_id\", \"confirmed\"}")),
+        _ => return Err(bad(format!("the body must be a JSON object with the fields {}", fields.join(", ")))),
     };
-    if let Some(unknown) = body.keys().find(|k| !FIELDS.contains(&k.as_str())) {
-        return Err(bad(format!("unknown field '{}'; the fields are {}", unknown.chars().take(64).collect::<String>(), FIELDS.join(", "))));
+    if let Some(unknown) = body.keys().find(|k| !fields.contains(&k.as_str())) {
+        return Err(bad(format!("unknown field '{}'; the fields are {}", unknown.chars().take(64).collect::<String>(), fields.join(", "))));
     }
+    Ok(body)
+}
+
+pub fn parse_manual(bytes: &[u8]) -> Result<ManualRequest, ParseError> {
+    let body = object(bytes, &MANUAL_FIELDS)?;
+    let scope = match field(&body, "scope") {
+        Some(JsonValue::String(s)) if (1..=MAX_COMMAND_NAME).contains(&s.len()) => s.clone(),
+        _ => {
+            return Err(bad(format!(
+                "give `scope` as the path of a rule, or of its command or its area, a string of 1 to {MAX_COMMAND_NAME} bytes"
+            )))
+        }
+    };
+    let Some(JsonValue::Bool(manual)) = field(&body, "manual") else {
+        return Err(bad("give `manual` as true or false"));
+    };
+    let reason = match field(&body, "reason") {
+        None | Some(JsonValue::Null) => None,
+        Some(JsonValue::String(r)) if r.chars().count() <= MAX_REASON_CHARS => Some(r.clone()),
+        Some(_) => return Err(bad(format!("`reason` must be text of at most {MAX_REASON_CHARS} characters"))),
+    };
+    Ok(ManualRequest { scope, manual: *manual, reason })
+}
+
+pub fn parse(bytes: &[u8]) -> Result<SubmitRequest, ParseError> {
+    let body = object(bytes, &FIELDS)?;
     let command = match field(&body, "command") {
         Some(JsonValue::String(c)) if (1..=MAX_COMMAND_NAME).contains(&c.len()) => c.clone(),
         _ => return Err(bad(format!("give `command` as the command's path, a string of 1 to {MAX_COMMAND_NAME} bytes"))),

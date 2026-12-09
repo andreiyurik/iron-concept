@@ -107,7 +107,16 @@ pub const TAG_FIELDS: [FieldSpec; 13] = [
     EVIDENCE,
 ];
 
-pub const COMMAND_FIELDS: [FieldSpec; 13] = [
+pub const RULE_FIELDS: [FieldSpec; 6] = [
+    field("when", Text),
+    field("until", Text),
+    field("on_delay", Text),
+    field("off_delay", Text),
+    field("value", Number),
+    field("release", Number),
+];
+
+pub const COMMAND_FIELDS: [FieldSpec; 15] = [
     field("target", Text),
     field("type", Text),
     field("unit", Text),
@@ -120,6 +129,8 @@ pub const COMMAND_FIELDS: [FieldSpec; 13] = [
     field("feedback_tag", Text),
     field("feedback_timeout", Text),
     field("feedback_tolerance", Number),
+    field("protection", Text),
+    field("rules", Named(&RULE_FIELDS)),
     EVIDENCE,
 ];
 

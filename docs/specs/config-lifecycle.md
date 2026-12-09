@@ -137,7 +137,8 @@ through Git.
   refused — there is no pending state to forget about.
 - Adjustments change the config hash.
 - Acknowledging and shelving are alarm *state*, not configuration, and are
-  unaffected by this section ([alarm-engine.md](alarm-engine.md)).
+  unaffected by this section ([alarm-engine.md](alarm-engine.md)); so is a
+  rule's manual mode ([command-path.md](command-path.md#rules-the-automatic-operator)).
 
 ## Editing configuration
 

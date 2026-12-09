@@ -39,6 +39,17 @@ impl AlarmDef {
             _ => Some(Condition::High(limit)),
         }
     }
+
+    #[must_use]
+    pub fn delays(&self) -> Delays {
+        Delays { on: self.on_delay, off: self.off_delay }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Delays {
+    pub on: Millis,
+    pub off: Millis,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -60,12 +71,16 @@ impl Detector {
     }
 
     pub fn update(&mut self, def: &AlarmDef, at: Timestamp, value: Value, quality: Quality) -> [Option<Transition>; 2] {
-        let done = self.poll(def, at);
         let unreadable = quality == Quality::Bad || matches!(value, Value::Number(n) if !n.is_finite());
-        match self.wanted(def, value).filter(|_| !unreadable) {
+        self.settle(def.delays(), at, |active| Detector::wanted(active, def, value).filter(|_| !unreadable))
+    }
+
+    pub fn settle(&mut self, delays: Delays, at: Timestamp, wanted: impl FnOnce(bool) -> Option<bool>) -> [Option<Transition>; 2] {
+        let done = self.lapse(delays, at);
+        match wanted(self.active) {
             Some(wanted) if wanted != self.active => {
                 self.pending_since.get_or_insert(at);
-                [done, self.poll(def, at)]
+                [done, self.lapse(delays, at)]
             }
             _ => {
                 self.pending_since = None;
@@ -75,8 +90,12 @@ impl Detector {
     }
 
     pub fn poll(&mut self, def: &AlarmDef, at: Timestamp) -> Option<Transition> {
+        self.lapse(def.delays(), at)
+    }
+
+    fn lapse(&mut self, delays: Delays, at: Timestamp) -> Option<Transition> {
         let since = self.pending_since?;
-        let delay = if self.active { def.off_delay } else { def.on_delay };
+        let delay = if self.active { delays.off } else { delays.on };
         if at.saturating_since(since) < delay {
             return None;
         }
@@ -85,12 +104,12 @@ impl Detector {
         Some(Transition { active: self.active, at: since.saturating_add(delay) })
     }
 
-    fn wanted(&self, def: &AlarmDef, value: Value) -> Option<bool> {
+    fn wanted(active: bool, def: &AlarmDef, value: Value) -> Option<bool> {
         let band = def.deadband;
         Some(match (def.condition, value) {
-            (Condition::High(limit), Value::Number(v)) if self.active && band > 0.0 => v > limit - band,
+            (Condition::High(limit), Value::Number(v)) if active && band > 0.0 => v > limit - band,
             (Condition::High(limit), Value::Number(v)) => v >= limit,
-            (Condition::Low(limit), Value::Number(v)) if self.active && band > 0.0 => v < limit + band,
+            (Condition::Low(limit), Value::Number(v)) if active && band > 0.0 => v < limit + band,
             (Condition::Low(limit), Value::Number(v)) => v <= limit,
             (Condition::State(state), Value::Bool(b)) => b == state,
             _ => return None,

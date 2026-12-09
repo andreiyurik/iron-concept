@@ -52,15 +52,14 @@ Siemens setup starts around $5,000). Direct sensor connection without Modbus
 works too — `i2c://`, `gpio://`, `1wire://`, `spi://` sources via
 `linux-embedded-hal` (see [tag model](../specs/tag-model.md)).
 
-**IRON does not control the greenhouse.** It monitors, records, alarms, and
-lets a person change a setpoint; it never decides to open a vent
-([command-path](../specs/command-path.md)). Something next to the process
-must: firmware on the ESP32 node, or OpenPLC. A site whose only "controller"
-would be IRON reading sensors directly over `i2c://` or `gpio://` gets a
-dashboard and alarms, not automation — and for a site that wants rules
-without a controller, Home Assistant or Node-RED is the honest
-recommendation today. Supervisory automation in IRON is deferred with its
-trigger in [deferred](../business/deferred.md).
+**IRON is not the greenhouse's controller.** It monitors, records, alarms,
+and lets a person change a setpoint. For a site whose nodes run no logic
+of their own, a rule can act as an automatic operator — "open the vent to
+50 % above 28 °C" — sending a declared command through the same checks as
+a person ([command-path](../specs/command-path.md#rules-the-automatic-operator)).
+It is not closed-loop control and not protection: end-stops, thermal
+relays, and float switches still stop the equipment when a write is wrong,
+and anything faster than a few seconds belongs in firmware or OpenPLC.
 
 **Limitation:** this level is not production-grade — step up to Level 2 when
 the greenhouse becomes a business.

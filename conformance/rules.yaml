@@ -1,0 +1,99 @@
+# Rule evaluation: the automatic operator. Each step gives the inputs at
+# time `t` (seconds; `t` alone with no inputs is the passage of time, the
+# last inputs still in force); `active` is the rule's state after it and
+# `sends` the value it sends at that step, absent when it sends nothing.
+# Quality defaults to GOOD. Spec: docs/specs/command-path.md, "Rules".
+cases:
+  - name: sends once when it becomes active, and nothing while it stays
+    requirement: REQ-CMD-019
+    rule: { when: "t.temp > 28", value: 50 }
+    steps:
+      - { t: 0, inputs: { t.temp: 27 }, active: false }
+      - { t: 1, inputs: { t.temp: 29 }, active: true, sends: 50 }
+      - { t: 2, inputs: { t.temp: 30 }, active: true }
+      - { t: 3, inputs: { t.temp: 31 }, active: true }
+
+  - name: without until, it is released when when stops holding, and sends release
+    requirement: REQ-CMD-019
+    rule: { when: "t.temp > 28", value: 50, release: 0 }
+    steps:
+      - { t: 0, inputs: { t.temp: 29 }, active: true, sends: 50 }
+      - { t: 1, inputs: { t.temp: 28 }, active: false, sends: 0 }
+      - { t: 2, inputs: { t.temp: 27 }, active: false }
+
+  - name: release sends nothing when the rule has no release value
+    requirement: REQ-CMD-019
+    rule: { when: "t.temp > 28", value: 50 }
+    steps:
+      - { t: 0, inputs: { t.temp: 29 }, active: true, sends: 50 }
+      - { t: 1, inputs: { t.temp: 20 }, active: false }
+
+  - name: hysteresis — a value between the thresholds changes nothing either way
+    requirement: REQ-CMD-019
+    rule: { when: "t.temp > 28", until: "t.temp < 26", value: 50, release: 0 }
+    steps:
+      - { t: 0, inputs: { t.temp: 27 }, active: false }
+      - { t: 1, inputs: { t.temp: 28.5 }, active: true, sends: 50 }
+      - { t: 2, inputs: { t.temp: 27.9 }, active: true }
+      - { t: 3, inputs: { t.temp: 28.1 }, active: true }
+      - { t: 4, inputs: { t.temp: 26 }, active: true }
+      - { t: 5, inputs: { t.temp: 25.9 }, active: false, sends: 0 }
+      - { t: 6, inputs: { t.temp: 27.9 }, active: false }
+      - { t: 7, inputs: { t.temp: 26.1 }, active: false }
+
+  - name: until wins when both conditions hold, so the rule cannot chatter
+    requirement: REQ-CMD-019
+    rule: { when: "t.temp > 20", until: "t.temp > 25", value: true, release: false }
+    steps:
+      - { t: 0, inputs: { t.temp: 30 }, active: false }
+      - { t: 1, inputs: { t.temp: 30 }, active: false }
+      - { t: 2, inputs: { t.temp: 22 }, active: true, sends: true }
+      - { t: 3, inputs: { t.temp: 30 }, active: false, sends: false }
+      - { t: 4, inputs: { t.temp: 30 }, active: false }
+
+  - name: on_delay — the condition must hold throughout, and a lapse starts over
+    requirement: REQ-CMD-019
+    rule: { when: "t.temp > 28", value: 50, on_delay: 30 }
+    steps:
+      - { t: 0, inputs: { t.temp: 29 }, active: false }
+      - { t: 20, inputs: { t.temp: 27 }, active: false }
+      - { t: 25, inputs: { t.temp: 29 }, active: false }
+      - { t: 54, active: false }
+      - { t: 55, active: true, sends: 50 }
+
+  - name: off_delay holds the rule active until it ran out
+    requirement: REQ-CMD-019
+    rule: { when: "t.temp > 28", until: "t.temp < 26", value: 50, release: 0, off_delay: 60 }
+    steps:
+      - { t: 0, inputs: { t.temp: 29 }, active: true, sends: 50 }
+      - { t: 10, inputs: { t.temp: 25 }, active: true }
+      - { t: 69, active: true }
+      - { t: 70, active: false, sends: 0 }
+
+  - name: a condition over a tag that is not GOOD neither activates nor releases
+    requirement: REQ-CMD-019
+    rule: { when: "t.temp > 28", until: "t.temp < 26", value: 50, release: 0 }
+    steps:
+      - { t: 0, inputs: { t.temp: { value: 35, quality: BAD } }, active: false }
+      - { t: 1, inputs: { t.temp: { value: 35, quality: UNCERTAIN } }, active: false }
+      - { t: 2, inputs: { t.temp: 35 }, active: true, sends: 50 }
+      - { t: 3, inputs: { t.temp: { value: 10, quality: BAD } }, active: true }
+      - { t: 4, inputs: {}, active: true }
+      - { t: 5, inputs: { t.temp: 10 }, active: false, sends: 0 }
+
+  - name: an unreadable input restarts a pending delay
+    requirement: REQ-CMD-019
+    rule: { when: "t.temp > 28", value: 50, on_delay: 10 }
+    steps:
+      - { t: 0, inputs: { t.temp: 29 }, active: false }
+      - { t: 5, inputs: { t.temp: { value: 29, quality: BAD } }, active: false }
+      - { t: 6, inputs: { t.temp: 29 }, active: false }
+      - { t: 15, active: false }
+      - { t: 16, active: true, sends: 50 }
+
+  - name: a condition may combine tags
+    requirement: REQ-CMD-019
+    rule: { when: "t.temp > 28 && t.power_ok", value: true }
+    steps:
+      - { t: 0, inputs: { t.temp: 30, t.power_ok: false }, active: false }
+      - { t: 1, inputs: { t.temp: 30, t.power_ok: true }, active: true, sends: true }

@@ -454,6 +454,73 @@ cases:
     expect:
       - { severity: error, path: site.pump.requires_role, requirement: REQ-SEC-006 }
 
+  - name: a rule on a command, with hysteresis and delays
+    files:
+      config/tags/t.yaml: |
+        site:
+          temp: { source: "modbus://plc/holding/0x0000", type: float32, unit: "C", range: [-10, 60] }
+      config/commands/c.yaml: |
+        site:
+          vent:
+            target: "modbus://plc/holding/0x0010"
+            type: float32
+            limits: [0, 100]
+            protection: "end-stops"
+            rules:
+              hot: { when: "site.temp > 28", until: "site.temp < 26", on_delay: 30s, off_delay: 1m, value: 50, release: 0 }
+    expect: []
+
+  - name: a rule needs when and value, a bool condition over known tags, and values the command accepts
+    files:
+      config/tags/t.yaml: |
+        site:
+          temp: { source: "modbus://plc/holding/0x0000", type: float32, unit: "C", range: [-10, 60] }
+      config/commands/c.yaml: |
+        site:
+          vent:
+            target: "modbus://plc/holding/0x0010"
+            type: float32
+            limits: [0, 100]
+            protection: "end-stops"
+            rules:
+              empty: { on_delay: 1s }
+              numeric: { when: "site.temp + 1", value: 50 }
+              unknown: { when: "site.missing > 1", value: 50 }
+              outside: { when: "site.temp > 28", value: 150, release: true }
+              late: { when: "site.temp > 28", value: 50, off_delay: soon }
+    expect:
+      - { severity: error, path: site.vent.rules.empty, requirement: REQ-CMD-022 }
+      - { severity: error, path: site.vent.rules.numeric.when, requirement: REQ-EXP-002 }
+      - { severity: error, path: site.vent.rules.unknown.when, requirement: REQ-EXP-005 }
+      - { severity: error, path: site.vent.rules.outside.value, requirement: REQ-CMD-022 }
+      - { severity: error, path: site.vent.rules.outside.release, requirement: REQ-CMD-022 }
+      - { severity: error, path: site.vent.rules.late.off_delay, requirement: REQ-TAG-014 }
+
+  - name: a rule cannot drive a command declared for a person
+    files:
+      config/tags/t.yaml: |
+        site:
+          temp: { source: "modbus://plc/holding/0x0000", type: float32, unit: "C", range: [-10, 60] }
+      config/commands/c.yaml: |
+        site:
+          pump:
+            target: "modbus://plc/coil/0x0001"
+            type: bool
+            requires_confirm: true
+            protection: "thermal relay"
+            rules:
+              hot: { when: "site.temp > 28", value: true }
+          heater:
+            target: "modbus://plc/coil/0x0002"
+            type: bool
+            requires_role: engineer
+            protection: "thermostat"
+            rules:
+              cold: { when: "site.temp < 5", value: true }
+    expect:
+      - { severity: error, path: site.pump.rules, requirement: REQ-CMD-022 }
+      - { severity: error, path: site.heater.rules, requirement: REQ-CMD-022 }
+
   - name: no driver writes a non-Modbus target
     files:
       config/commands/c.yaml: |

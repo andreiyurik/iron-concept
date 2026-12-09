@@ -88,6 +88,27 @@ export interface CommandDefinition {
   feedback_timeout_ms: number | null;
   feedback_tolerance: number | null;
   ttl_ms: number;
+  protection: string | null;
+  rules: RuleDefinition[];
+}
+
+export interface RuleDefinition {
+  rule: string;
+  when: string;
+  until: string | null;
+  on_delay_ms: number;
+  off_delay_ms: number;
+  value: number | boolean;
+  release: number | boolean | null;
+  manual: boolean;
+}
+
+export interface ManualScope {
+  scope: string;
+  identity: string;
+  role: string;
+  reason: string | null;
+  ts: number;
 }
 
 export interface CommandEvent {
@@ -125,6 +146,7 @@ export interface CommandsView {
   definitions: CommandDefinition[];
   commands: CommandEntry[];
   attention?: string[];
+  manual: ManualScope[];
 }
 
 export type ServerMessage =
