@@ -87,19 +87,19 @@ fn unasked_reason(ended: Result<Outcome, JoinError>, returned: &str) -> String {
 }
 
 pub struct Subsystems {
-    started: Vec<Subsystem>,
+    registered: Vec<Subsystem>,
     alive: watch::Sender<bool>,
 }
 
 impl Default for Subsystems {
     fn default() -> Self {
-        Subsystems { started: Vec::new(), alive: watch::channel(true).0 }
+        Subsystems { registered: Vec::new(), alive: watch::channel(true).0 }
     }
 }
 
 impl Subsystems {
-    pub fn start(&mut self, subsystem: Subsystem) {
-        self.started.push(subsystem);
+    pub fn register(&mut self, subsystem: Subsystem) {
+        self.registered.push(subsystem);
     }
 
     #[must_use]
@@ -118,14 +118,14 @@ impl Subsystems {
 
     async fn ended_unasked(&mut self) -> Failure {
         let (index, ended) = poll_fn(|cx| {
-            let ready = self.started.iter_mut().enumerate().find_map(|(index, s)| match Pin::new(&mut s.task).poll(cx) {
+            let ready = self.registered.iter_mut().enumerate().find_map(|(index, s)| match Pin::new(&mut s.task).poll(cx) {
                 Poll::Ready(ended) => Some((index, ended)),
                 Poll::Pending => None,
             });
             ready.map_or(Poll::Pending, Poll::Ready)
         })
         .await;
-        let ended_one = self.started.remove(index);
+        let ended_one = self.registered.remove(index);
         let failure = Failure { subsystem: ended_one.name, reason: unasked_reason(ended, ended_one.returned_unasked) };
         log::error!("subsystem stopped unasked; stopping the site subsystem={} reason={}", failure.subsystem, quoted(&failure.reason));
         failure
@@ -134,7 +134,7 @@ impl Subsystems {
     async fn stop(self) -> Vec<Failure> {
         self.alive.send_replace(false);
         let mut failures = Vec::new();
-        for subsystem in self.started.into_iter().rev() {
+        for subsystem in self.registered.into_iter().rev() {
             if let Some(failure) = subsystem.stop().await {
                 log::error!("subsystem failed while stopping subsystem={} reason={}", failure.subsystem, quoted(&failure.reason));
                 failures.push(failure);

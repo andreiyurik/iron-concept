@@ -11,7 +11,7 @@ use iron_domain::time::Timestamp;
 use iron_domain::transport::{DataMessage, GapMarker, SampleMessage};
 use iron_domain::Value;
 use iron_edge::store::Store;
-use iron_edge::{BufferStore, EdgeConfig, ModbusPlan, Plan};
+use iron_edge::{BufferStore, EdgeConfig, ModbusPlan, Plan, Stopped};
 use iron_transport::{Clock, Lane};
 
 const ZONE: &str = r#"
@@ -227,13 +227,13 @@ async fn req_edg_022_029_the_store_holds_no_more_than_the_capacity_and_keeps_the
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_dep_018_an_edge_cut_off_at_its_bound_has_released_its_buffer_when_the_stop_returns() {
+async fn req_dep_018_an_edge_drain_cut_off_at_its_bound_is_reported_and_its_buffer_reopens_clean() {
     let dir = TempDir::new("cut-off");
     let path = dir.join("buffer.db");
     let site = persistent_site(&path, 1_000);
     run_for(1_500).await;
-    assert!(!site.edge.shutdown_within(Duration::ZERO).await, "a zero bound cuts the drain off");
-    let reopened = Store::open(&path, at(T0 + 1_500)).expect("the buffer is free the moment the stop returns");
+    assert_eq!(site.edge.run_until(std::future::ready(()), Duration::ZERO).await, Stopped::CutOff, "a zero bound cuts the drain off");
+    let reopened = Store::open(&path, at(T0 + 1_500)).expect("the buffer reopens after a cut-off");
     assert!(reopened.quarantined.is_none());
 }
 

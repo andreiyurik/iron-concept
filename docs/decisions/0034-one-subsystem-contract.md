@@ -20,8 +20,8 @@ would not notice. The stop order was held only by line order.
 - One contract in `iron-runtime` (`subsystem.rs`): a subsystem is a
   task with a name and a stop bound. It is given one `Stop`; when asked,
   it stops in its own way and returns. The site keeps the subsystems in
-  a list in start order, which is the one place the stop order is
-  declared: it is the reverse.
+  a list in registration order, which is the one place the stop order
+  is declared: it is the reverse.
 - The site waits for either a stop request or the first subsystem to
   end. A subsystem that ends unasked — returning, failing, or
   panicking — stops the others and fails the site with its name
@@ -59,8 +59,9 @@ would not notice. The stop order was held only by line order.
 - Stopping is sequential, so slow stops add up; the sum of the bounds
   ([deployment.md](../specs/deployment.md#the-single-process-role)) must
   stay under systemd's default stop timeout of 90 s.
-- The Command Service stops after the edge, so the edge's command
-  executor never runs without the service that journals its outcomes.
+- The Command Service stops after the edge and runs until asked, not
+  until HTTP drops its submission handle, so a result the edge reports
+  while it stops still reaches the service that journals it.
 - A cut-off subsystem's tasks are ended, not the work they handed to a
   thread; joining every blocking store write would need machinery in
   each store for a case the busy timeout already covers.
