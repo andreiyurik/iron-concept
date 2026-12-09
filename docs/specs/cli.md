@@ -172,8 +172,10 @@ implementation.
   the same `--project`, `--listen`, `--port`, `--data-dir`, and `--set`,
   so `REQ-CLI-005` and `REQ-CLI-006` hold for it. Its data directory
   defaults to `.iron/` inside the project, which holds a `.gitignore`
-  that ignores the directory; `IRON_DATA_DIR` is not read, so a
-  development run never writes into a production data directory. `REQ-CLI-007 integration`
+  that ignores the directory. The historian, the alarm journal, and the
+  edge buffer all live in the data directory: neither `IRON_DATA_DIR` nor
+  `IRON_BUFFER_PATH` is read, so a development run never writes into a
+  production data directory. `REQ-CLI-007 integration`
 - `iron dev` MUST watch the files `iron validate` reads (`config/` and
   `test/sim/scenarios/`) and act once they have stopped changing for one
   poll interval (250 ms), so an editor's burst of writes is one change.
@@ -182,7 +184,13 @@ implementation.
   WebSocket is closed with code 1012 so its client reconnects and
   resubscribes, and the historian, the alarm journal, and the edge buffer
   carry over as a restart with `REQ-DEP-005` would carry them — nothing
-  acknowledged before the reload is lost (`REQ-CFG-001`). `REQ-CLI-008 integration`
+  acknowledged before the reload is lost (`REQ-CFG-001`). A configuration
+  that validates but does not start — a failure of the environment, such
+  as an unusable data directory — MUST NOT end `iron dev`: the last valid
+  configuration is started again on the same listener, the failure is
+  published like a refusal below, and the dev status keeps reporting the
+  generation that runs. Only when that restart fails too does `iron dev`
+  exit, with status 2 and both errors. `REQ-CLI-008 integration`
 - A change that does not validate, or that `--set` cannot apply to, MUST
   NOT be applied: the site keeps running the last configuration that did,
   and its diagnostics — the format of `iron validate --json`, with code,

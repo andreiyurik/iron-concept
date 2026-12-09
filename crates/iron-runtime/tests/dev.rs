@@ -7,8 +7,18 @@ use std::time::Duration;
 
 use common::{connections, eventually, fixture, get, known, now_ms, post, Fixture, TAGS};
 use futures_util::{SinkExt, StreamExt};
-use iron_runtime::dev::{self, Dev, Event, Events};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use iron_domain::alarm_state::{Action, Change, Role};
+use iron_domain::history::{InForce, Item, Retention};
+use iron_domain::transport::{AlarmTransition, DataMessage, SampleMessage};
+use iron_domain::{Quality, Value as DomainValue};
+use iron_edge::buffer::Changes;
+use iron_edge::store::{Batch, Store};
+use iron_historian::{SqliteHistorian, Storage};
+use iron_runtime::dev::{self, Dev, Event, Events, Launch};
 use iron_runtime::Options;
+use iron_server::{Actor, AlarmJournal, Entry, Record};
 use serde_json::{json, Value};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
@@ -292,4 +302,228 @@ async fn req_api_015_the_dev_status_is_served_under_iron_dev_only() {
     assert_eq!(keys, ["config", "diagnostics", "generation", "message", "status"]);
     assert_eq!(body["config"].as_str().unwrap(), dev.status().config);
     dev.shutdown().await.unwrap();
+}
+
+fn failing_from(call: usize, until: usize, f: &Fixture) -> (Launch, Arc<AtomicUsize>) {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = calls.clone();
+    let blocked = f.root.join("not-a-directory");
+    std::fs::write(&blocked, "a file where a directory is needed").unwrap();
+    let real = dev::site_launcher();
+    let launch: Launch = Arc::new(move |mut options: Options, project, hash, listener, status| {
+        let n = counted.fetch_add(1, Ordering::SeqCst) + 1;
+        if (call..=until).contains(&n) {
+            options.data_dir = Some(blocked.join("data"));
+        }
+        real(options, project, hash, listener, status)
+    });
+    (launch, calls)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cli_008_a_save_that_validates_but_does_not_start_brings_the_last_valid_configuration_back() {
+    let f = fixture("dev-launch-fails", &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))]);
+    let (launch, calls) = failing_from(2, 2, &f);
+    let (events, seen) = recorder();
+    let dev = dev::start_with(options(&f), events, launch).await.unwrap();
+    let a = dev.address;
+    known(a, "plant.temperature").await;
+
+    write(&f, &described(TAGS, "Never started"));
+    let refused = status_until(a, "the refusal", |s| s["status"] == "refused").await;
+    assert_eq!(refused["generation"], 1, "the running generation is the last valid one");
+    let message = refused["message"].as_str().unwrap();
+    assert!(message.contains("did not start") && message.contains("started again") && message.contains("hint:"), "{message}");
+    assert_eq!(calls.load(Ordering::SeqCst), 3, "the initial start, the failed one, and the relaunch");
+    assert!(seen.lock().unwrap().iter().any(|e| matches!(e, Event::Rejected(iron_runtime::Rejected::Refused(_)))));
+    known(a, "plant.temperature").await;
+    let tags = get(a, "/api/v1/tags").await.json();
+    let temperature = tags["tags"].as_array().unwrap().iter().find(|t| t["path"] == "plant.temperature").unwrap().clone();
+    assert_eq!(temperature["description"], "Reactor temperature", "the last valid configuration serves on the same address");
+
+    write(&f, &described(TAGS, "Started at last"));
+    let applied_now = status_until(a, "the next save", |s| s["generation"] == 2).await;
+    assert_eq!(applied_now["status"], "ok");
+    dev.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cli_008_when_the_last_valid_configuration_cannot_start_again_iron_dev_exits_with_the_error() {
+    let f = fixture("dev-relaunch-fails", &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))]);
+    let (launch, _) = failing_from(2, usize::MAX, &f);
+    let (events, _) = recorder();
+    let dev = dev::start_with(options(&f), events, launch).await.unwrap();
+    known(dev.address, "plant.temperature").await;
+    write(&f, &described(TAGS, "Never started"));
+    let ended = tokio::time::timeout(Duration::from_secs(20), dev.until(std::future::pending())).await.expect("iron dev ends");
+    let error = ended.expect_err("iron dev exits with the error");
+    assert_eq!(error.exit_code(), 2);
+    assert!(error.to_string().contains("starting the last valid one again failed"), "{error}");
+}
+
+fn journal(f: &Fixture) -> Vec<Entry> {
+    let files = iron_core::project::load(&f.project).unwrap();
+    let project = iron_core::check(&files).project;
+    AlarmJournal::open(&f.data.join(iron_runtime::JOURNAL_FILE), &project).unwrap().entries(0, 10_000).unwrap()
+}
+
+fn events_of(entries: &[Entry], wanted: AlarmTransition) -> usize {
+    entries
+        .iter()
+        .filter(|e| matches!(&e.record, Record::Alarm { change: Change::Event { transition, .. }, .. } if *transition == wanted))
+        .count()
+}
+
+async fn view(a: SocketAddr) -> Value {
+    get(a, "/api/v1/alarms").await.json()["alarms"][0].clone()
+}
+
+async fn until_view(a: SocketAddr, what: &str, wanted: impl Fn(&Value) -> bool) -> Value {
+    eventually(what, || async {
+        let now = view(a).await;
+        wanted(&now).then_some(now)
+    })
+    .await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cfg_011_req_edg_034_a_shelved_alarm_stays_shelved_and_unannunciated_across_reloads_then_returns_to_normal() {
+    let f = fixture("dev-shelved", &[("config/tags/plant.yaml", STANDING), ("config/connections.yaml", &connections(9))]);
+    let (dev, _) = start(&f).await;
+    let a = dev.address;
+    acknowledged_active(a).await;
+    let answer = post(a, "/api/v1/alarms/plant.level/high/shelve", r#"{"duration_ms": 600000, "reason": "tuning"}"#).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    let shelved = view(a).await["shelved_until"].clone();
+    assert!(shelved.is_i64());
+
+    reload(&f, a, &STANDING.replace("unit: \"°C\"", "unit: \"K\""), 2).await;
+    let kept = view(a).await;
+    assert_eq!((kept["state"].clone(), kept["shelved_until"].clone()), (json!("ACK_ACTIVE"), shelved.clone()));
+
+    reload(&f, a, &STANDING.replace("limit: 80", "limit: 95"), 3).await;
+    let cleared = until_view(a, "RTN while shelved", |v| v["active"] == false).await;
+    assert_eq!((cleared["state"].clone(), cleared["shelved_until"].clone()), (json!("NORMAL"), shelved));
+    dev.shutdown().await.unwrap();
+    let entries = journal(&f);
+    assert_eq!((events_of(&entries, AlarmTransition::Active), events_of(&entries, AlarmTransition::Rtn)), (1, 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cfg_011_req_edg_034_an_out_of_service_alarm_stays_out_of_service_across_a_restart_and_reloads() {
+    let f = fixture("dev-oos", &[("config/tags/plant.yaml", STANDING), ("config/connections.yaml", &connections(9))]);
+    let (dev, _) = start(&f).await;
+    acknowledged_active(dev.address).await;
+    dev.shutdown().await.unwrap();
+    {
+        let files = iron_core::project::load(&f.project).unwrap();
+        let project = iron_core::check(&files).project;
+        let mut journal = AlarmJournal::open(&f.data.join(iron_runtime::JOURNAL_FILE), &project).unwrap();
+        let engineer = Actor { identity: "test".to_string(), role: Role::Engineer };
+        let action = Action::RemoveFromService { reason: "sensor replaced".to_string() };
+        journal.act("plant.level", "high", &action, &engineer, now_ms()).unwrap();
+    }
+
+    let (dev, _) = start(&f).await;
+    let a = dev.address;
+    known(a, "plant.level").await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let restarted = view(a).await;
+    assert_eq!((restarted["state"].clone(), restarted["out_of_service"].clone()), (json!("ACK_ACTIVE"), json!(true)));
+
+    reload(&f, a, &STANDING.replace("unit: \"°C\"", "unit: \"K\""), 2).await;
+    let kept = view(a).await;
+    assert_eq!((kept["state"].clone(), kept["out_of_service"].clone()), (json!("ACK_ACTIVE"), json!(true)));
+
+    reload(&f, a, &STANDING.replace("limit: 80", "limit: 95"), 3).await;
+    let cleared = until_view(a, "RTN while out of service", |v| v["active"] == false).await;
+    assert_eq!((cleared["state"].clone(), cleared["out_of_service"].clone()), (json!("NORMAL"), json!(true)));
+    dev.shutdown().await.unwrap();
+    let entries = journal(&f);
+    assert_eq!((events_of(&entries, AlarmTransition::Active), events_of(&entries, AlarmTransition::Rtn)), (1, 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cfg_003_req_cfg_011_an_acknowledged_active_alarm_is_never_annunciated_again_across_reloads() {
+    let f = fixture("dev-ack", &[("config/tags/plant.yaml", STANDING), ("config/connections.yaml", &connections(9))]);
+    let (dev, _) = start(&f).await;
+    let a = dev.address;
+    acknowledged_active(a).await;
+    reload(&f, a, &STANDING.replace("unit: \"°C\"", "unit: \"K\""), 2).await;
+    reload(&f, a, &STANDING.replace("limit: 80", "limit: 85"), 3).await;
+    let kept = view(a).await;
+    assert_eq!((kept["state"].clone(), kept["unacknowledged"].clone()), (json!("ACK_ACTIVE"), json!(false)));
+    dev.shutdown().await.unwrap();
+    let entries = journal(&f);
+    assert_eq!((events_of(&entries, AlarmTransition::Active), events_of(&entries, AlarmTransition::Rtn)), (1, 0));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cfg_011_an_unacknowledged_returned_alarm_keeps_waiting_for_its_acknowledgment_across_a_reload() {
+    let returning = STANDING.replace("simulate: \"step:90:90:1s\"", "simulate: \"step:90:10:500ms\"");
+    let f = fixture("dev-unack-rtn", &[("config/tags/plant.yaml", &returning), ("config/connections.yaml", &connections(9))]);
+    let (dev, _) = start(&f).await;
+    let a = dev.address;
+    until_view(a, "UNACK_RTN", |v| v["state"] == "UNACK_RTN").await;
+
+    let quiet = returning.replace("simulate: \"step:90:10:500ms\"", "simulate: \"step:10:10:1s\"");
+    reload(&f, a, &quiet, 2).await;
+    let kept = view(a).await;
+    assert_eq!((kept["state"].clone(), kept["active"].clone()), (json!("UNACK_RTN"), json!(false)));
+    let answer = post(a, "/api/v1/alarms/plant.level/high/acknowledge", "{}").await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(view(a).await["state"], "NORMAL", "acknowledging a returned alarm closes it");
+    dev.shutdown().await.unwrap();
+    let entries = journal(&f);
+    assert_eq!((events_of(&entries, AlarmTransition::Active), events_of(&entries, AlarmTransition::Rtn)), (1, 1));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_edg_021_a_replayed_sample_of_a_tag_the_reload_removed_is_history_under_its_old_name_and_not_live() {
+    let f = fixture("dev-replay", &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))]);
+    std::fs::create_dir_all(&f.data).unwrap();
+    let ts = now_ms() - 3_000;
+    let sample = |tag: &str| {
+        DataMessage::Sample(SampleMessage {
+            tag: tag.to_string(),
+            value: Some(DomainValue::Number(7.0)),
+            quality: Quality::Good,
+            ts,
+            clock_suspect: false,
+        })
+    };
+    {
+        let mut store = Store::open(&f.data.join(iron_runtime::BUFFER_FILE), ts).unwrap().store;
+        let puts = [(1, sample("plant.gone")), (2, sample("old.gone"))].into_iter().collect();
+        let batch = Batch { changes: Changes { puts, removes: Default::default() }, pending_gap: None, covered_until: ts, clean: true };
+        store.write(&batch).unwrap();
+    }
+    let (dev, _) = start(&f).await;
+    let a = dev.address;
+    known(a, "plant.temperature").await;
+    assert_eq!(get(a, "/api/v1/current?tag=plant.gone").await.status, 404, "a removed tag is not live");
+    let refused = eventually("the refusal counted", || async {
+        let now = current_system(a, "_iron.local.link.refused").await;
+        now.filter(|v| v.as_f64().unwrap_or(0.0) >= 1.0)
+    })
+    .await;
+    assert_eq!(refused, json!(1.0), "a sample of an area the configuration no longer has is refused and counted");
+    dev.shutdown().await.unwrap();
+    let reader = SqliteHistorian::open(
+        &f.data.join(iron_runtime::HISTORIAN_FILE),
+        Retention::default(),
+        InForce { default_ms: 120_000, tags: Default::default() },
+    )
+    .unwrap();
+    let kept = reader.raw("plant.gone", ts - 1, ts + 1).unwrap();
+    assert!(
+        matches!(kept.as_slice(), [Item::Value { sample, .. }] if sample.value == Some(7.0)),
+        "the replayed sample is history under its old name: {kept:?}"
+    );
+    assert!(reader.raw("old.gone", ts - 1, ts + 1).unwrap().is_empty(), "a refused sample is not stored");
+}
+
+async fn current_system(a: SocketAddr, tag: &str) -> Option<Value> {
+    let answer = get(a, &format!("/api/v1/current?tag={tag}")).await;
+    (answer.status == 200).then(|| answer.json()["tags"][tag]["value"].clone()).filter(|v| !v.is_null())
 }

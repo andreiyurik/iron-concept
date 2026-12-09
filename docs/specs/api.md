@@ -208,7 +208,8 @@ process started, from 1; `config` is the running configuration's hash;
 `status` is `ok`, `invalid` (the saved files have errors, listed in
 `diagnostics` in the format of `iron validate --json`), or `refused` (the
 files validate but cannot be applied — a `--set` names a tag that is gone,
-or the files cannot be read — explained in `message`).
+the files cannot be read, or the new configuration did not start and the
+last valid one was started again — explained in `message`, with a hint).
 
 - Under `iron dev`, `GET /api/v1/dev` MUST answer the dev status, and
   every WebSocket MUST receive it as a `dev` message right after `hello`
