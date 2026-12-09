@@ -610,6 +610,7 @@ dependencies = [
  "iron-sqlite",
  "iron-testkit",
  "iron-transport",
+ "log",
  "oneyaml",
  "rusqlite",
  "serde_json",
@@ -660,6 +661,7 @@ dependencies = [
  "iron-server",
  "iron-testkit",
  "iron-transport",
+ "log",
  "serde_json",
  "tokio",
  "tokio-tungstenite",
@@ -688,7 +690,9 @@ dependencies = [
 name = "iron-sqlite"
 version = "0.0.0"
 dependencies = [
+ "iron-domain",
  "iron-testkit",
+ "log",
  "rusqlite",
 ]
 

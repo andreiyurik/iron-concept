@@ -37,6 +37,7 @@ support are in [../specs/](../specs/).
 | [0028](0028-one-way-to-open-a-store.md) | One way to open a local store: iron-sqlite, numbered migrations, and rollback by restoring the copy | Proposed |
 | [0029](0029-config-model-crate.md) | The configuration model in its own crate, iron-config, and the manifest derived from it | Proposed |
 | [0030](0030-newtypes-for-time-and-names.md) | Newtypes for time and names: `Millis`, `Timestamp`, `TagPath`, `EdgeId`, `Alias`, and named structs instead of tuples | Proposed |
+| [0032](0032-process-log.md) | The process log: the `log` facade, an own stderr logger, one line per change of state | Proposed |
 
 ## Proposing a decision
 

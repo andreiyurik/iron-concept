@@ -129,4 +129,6 @@ iron explain --effective [REF]   tags and commands with every default filled in,
 iron generate from-io-list FILE --map "…"   import an IO list into config/tags/
 iron agent mcp           the same validate, explain, generate as MCP tools over stdio
 iron server --sim --data-dir DIR   the same site without the watcher, as a service runs it
+journalctl -u iron -p warning      what went wrong on a running site: one line per change
+                         of state on stderr; --log debug (or IRON_LOG) for more
 ```

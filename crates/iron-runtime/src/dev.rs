@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use iron_config::model::Project;
 use iron_config::Files;
+use iron_domain::report::quoted;
 use iron_server::api::{self, DevState, Problem};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -125,6 +126,18 @@ impl Debounce {
     }
 }
 
+fn log_rejected(rejected: &Rejected) {
+    match rejected {
+        Rejected::Invalid(report) => {
+            let errors = report.errors();
+            log::info!("configuration not applied errors={errors}; the site keeps the last valid configuration");
+        }
+        Rejected::Refused(message) => {
+            log::info!("configuration not applied error={}; the site keeps the last valid configuration", quoted(message));
+        }
+    }
+}
+
 fn problem(rejected: &Rejected) -> Problem {
     match rejected {
         Rejected::Invalid(report) => Problem::Invalid(report.clone()),
@@ -214,6 +227,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
             Ok(files) => files,
             Err(message) => {
                 let rejected = Rejected::Refused(message);
+                log_rejected(&rejected);
                 status.send_modify(|s| s.problem = Some(problem(&rejected)));
                 events(&Event::Rejected(rejected));
                 continue;
@@ -221,6 +235,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
         };
         if debounce.seen() == running {
             if status.send_if_modified(|s| s.problem.take().is_some()) {
+                log::info!("configuration files match the running configuration again");
                 events(&Event::Restored);
             }
             continue;
@@ -228,6 +243,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
         let (project, hash) = match prepare(&options, &files) {
             Ok(prepared) => prepared,
             Err(rejected) => {
+                log_rejected(&rejected);
                 status.send_modify(|s| s.problem = Some(problem(&rejected)));
                 events(&Event::Rejected(rejected));
                 continue;
@@ -245,7 +261,9 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
                 good = project;
                 running = hash;
                 status.send_replace(DevState::applied(generation + 1, &running));
-                events(&Event::Applied { generation: generation + 1, took: began.elapsed() });
+                let took = began.elapsed();
+                log::info!("configuration applied generation={} took_ms={}", generation + 1, took.as_millis());
+                events(&Event::Applied { generation: generation + 1, took });
             }
             Err(failure) => {
                 site =
@@ -254,6 +272,10 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
                             "a new configuration did not start ({failure}), and starting the last valid one again failed too: {again}"
                         ))
                     })?;
+                log::warn!(
+                    "configuration validated but did not start; the last valid one runs again generation={generation} error={}",
+                    quoted(&failure.to_string())
+                );
                 let rejected = Rejected::Refused(launch_failed(&failure, generation));
                 status.send_modify(|s| s.problem = Some(problem(&rejected)));
                 events(&Event::Rejected(rejected));

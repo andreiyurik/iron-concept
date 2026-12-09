@@ -13,9 +13,10 @@ the gates every change passes before it ships.
 
 ## Observability
 
-- Every role MUST write structured logs (one JSON object per line: time,
-  level, component, message, fields) to stdout. Secrets and command values
-  beyond the audit journal's own content MUST NOT appear in logs. `REQ-OPS-001 ci pending`
+- What every role writes to its process log, where, in which format, and
+  how often is in [deployment.md](deployment.md#the-process-log)
+  ([ADR 0032](../decisions/0032-process-log.md)); the identifier
+  `REQ-OPS-001`, which asked for JSON on stdout, is retired.
 - Every role MUST serve `GET /healthz` (the process is alive) and
   `GET /readyz` (it can do its job: configuration applied, storage writable,
   transport session up). Deploy health gates use `/readyz`. `REQ-OPS-002 ci pending`

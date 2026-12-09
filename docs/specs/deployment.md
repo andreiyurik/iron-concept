@@ -148,6 +148,65 @@ opened the same way ([ADR 0028](../decisions/0028-one-way-to-open-a-store.md)):
   rule bounds, is quarantined and the agent keeps acquiring
   (`REQ-EDG-033`). `REQ-DEP-009 integration`
 
+## The process log
+
+A running site answers three questions in three places
+([ADR 0032](../decisions/0032-process-log.md)): how healthy the plant and
+IRON are now and were yesterday — the `_iron.*` system tags, on the
+dashboard and in history; what went wrong, when, and why — the process
+log, read with `journalctl -u iron`; and who did what — the alarm journal
+([ADR 0019](../decisions/0019-alarm-journal-store.md)) and the command
+journal ([command-path.md](command-path.md)). An operator's action is
+recorded in its journal; the log may mention it but is never its only
+record. How to read the log on a site:
+[guides/reading-the-logs.md](../guides/reading-the-logs.md).
+
+- `iron server` and `iron dev` MUST write their process log to stderr —
+  stdout stays the command's own output — one event per line:
+  `<level> <subsystem>: <event>` followed by `key=value` fields, a value
+  with spaces or quotes in double quotes, the subsystem being the crate
+  that logged without `iron_` (`edge`, `runtime`, `sqlite`). A line
+  carries no timestamp and never an ANSI escape; a message of several
+  lines is written as several lines. When stderr is the systemd journal —
+  `JOURNAL_STREAM` names the device and inode of the process's stderr —
+  every line MUST start with its syslog priority: `<3>` error, `<4>`
+  warn, `<6>` info, `<7>` debug. `REQ-DEP-013 integration`
+- The level MUST be `--log LEVEL`, else `IRON_LOG`, else `info` for `iron
+  server` and `warn` for `iron dev`, whose stdout already narrates its
+  start and every reload. A level is one of `off`, `error`, `warn`,
+  `info`, `debug`, `trace`; any other word refuses to start — exit 2,
+  nothing started — naming the six. `REQ-DEP-014 integration`
+- At `info`, the process MUST log: its start, with the site, version,
+  configuration hash, the number of tags, connections, and alarms, the
+  sources (devices or simulator), the data directory, the listen
+  address, and the notifications; each store created, and each store
+  migrated with both schema versions (`REQ-DEP-007`); an edge buffer
+  store quarantined or unavailable (`warn`, `error`); each device
+  connection coming up, and going down (`warn`) with its cause
+  (`unreachable`: no TCP connection; `no-answer`: connected, no reply);
+  a device exception, an undecodable value, and a unit id mismatch
+  (`warn`); each `iron dev` reload applied or not applied; a shutdown
+  request with its signal, and the completed stop; a panic, as one `error`
+  line with the thread and the source location; and for a subsystem that
+  keeps running while it fails — the notifier, the edge buffer store's
+  writes, historian maintenance, a connection task that was restarted —
+  its first failure (`warn` or `error`) and its recovery. `REQ-DEP-015 integration`
+- Repeated events MUST NOT flood the log. A line is written when a state
+  changes, not per attempt: a connection that stays down through any
+  number of reconnect attempts is one line. A connection writes at most
+  3 lines per 60 s; a change beyond that is held, and once the 60 s
+  pass one line gives the current state and the number of changes it
+  covers (`changes=N`), so the last state is always logged. The same
+  failure repeated under the same key — one device exception on every
+  poll — is one line per 60 s, which counts the repeats it held back
+  (`suppressed=N`). `REQ-DEP-016 unit`
+- The log MUST print only IRON's own records: a record of a third-party
+  library is dropped at every level, so no HTTP client, TLS, or SQLite
+  library can print a request path, a header, or a secret into it
+  (`REQ-NTF-020`, [security.md](security.md)). The log MUST NOT contain a
+  sample's value, a poll's result, a request or response body, a secret,
+  or an alarm transition. `REQ-DEP-017 integration`
+
 ## Upgrades and rollback
 
 A binary that migrates a store forward leaves a file the previous binary
@@ -362,7 +421,7 @@ what follows is what drives the writes and which settings change them.
 | Alarm journal ([ADR 0019](../decisions/0019-alarm-journal-store.md)) | Durable, with the intake batch that carries its entries | Alarm events and operator actions; append-only, nothing deleted in v1 |
 | Notification queue ([notifications.md](notifications.md#delivery)) | Durable, once per notifier step that queued, sent, or escalated something | Annunciated alarms × recipients; rows are deleted once delivered |
 | Edge buffer ([edge-agent.md](edge-agent.md#persistence)) | At most one per sync interval (`IRON_BUFFER_SYNC`, default 1s) | Messages not acknowledged within one interval — during an outage, every message, once in and once out |
-| Logs | Wherever stdout goes (journald, the container runtime) | Log level |
+| Process log ([above](#the-process-log)) | Wherever stderr goes (journald, the container runtime); journald batches its own writes | State changes, not samples: lines grow with connection changes and failures, bounded by the rate limit (`REQ-DEP-016`) |
 
 **Messages published** are the volume driver for the historian: for each
 tag, at most one sample per `scan_rate`, at least one per publish heartbeat
@@ -423,6 +482,7 @@ in-process transport and SQLite.
 | `IRON_TELEGRAM_TOKEN` | — | Alarm notification bot token ([notifications.md](notifications.md)); a secret, never in configuration |
 | `IRON_PING_URL` | — | Dead-man's-switch URL pinged while IRON runs ([notifications.md](notifications.md#liveness-silence-is-not-all-clear)); a secret |
 | `IRON_ADMIN_EMAIL` | — | Initial admin account on first boot |
+| `IRON_LOG` | — | Process log level when `--log` is not given: `off`/`error`/`warn`/`info`/`debug`/`trace` ([The process log](#the-process-log)) |
 
 ### Role `edge`
 
@@ -433,7 +493,7 @@ in-process transport and SQLite.
 | `IRON_CONFIG` | — | Path to the `config/` directory (default `./config`) |
 | `IRON_BUFFER_PATH` | — | SQLite buffer (default `/var/iron/buffer.db`) |
 | `IRON_BUFFER_SYNC` | — | Buffer sync interval (default `1s`) — see [Storage wear](#storage-wear) |
-| `LOG_LEVEL` | — | `debug`/`info`/`warn`/`error` |
+| `IRON_LOG` | — | Process log level ([The process log](#the-process-log)) |
 
 ## Troubleshooting
 
