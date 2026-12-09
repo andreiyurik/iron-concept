@@ -17,7 +17,7 @@ iron new        scaffold a project from a template
 iron dev        run it locally: simulator on, hot reload, dashboard on :4000 — nothing else installed
 iron validate   check every spec against its invariants
 iron test       run tests (--sim for simulation scenarios)
-iron deploy     ship to a target (plant · edge_01 · cloud) via Kamal 2
+iron deploy     install the package on a target over SSH (not built yet)
 iron field      field verification workflow (commissioning)
 iron diff       show drift between Git config and what is running
 ```
@@ -117,7 +117,7 @@ myplant/
     dashboards/      # widget layouts
     mimics/          # SVG mnemonics
     connections.yaml # host aliases and protocol parameters (optional)
-    deploy.yml       # Kamal targets (used only when you deploy)
+    deploy.yml       # deploy targets and their areas (used only by iron deploy)
   test/
     sim/scenarios/
 ```
@@ -251,19 +251,12 @@ evidence a community driver brings to be `verified`
 
 ## iron deploy
 
-Thin wrapper over Kamal 2 ([decisions/0006-kamal-for-deployment.md](../decisions/0006-kamal-for-deployment.md)):
-configures the container layout for the chosen target, handles ARM64
-cross-builds for edge devices, enforces backwards-compatible migrations.
-
-```bash
-iron deploy --target plant     # LAN server with NATS + TimescaleDB; migrates history from a single-binary site
-iron deploy --target edge_01   # the edge role on a Raspberry Pi / mini-PC in the OT zone
-iron deploy --target cloud     # optional VPS
-```
-
-Zero-downtime: the old container keeps running until the new one passes health
-checks; failed deploys roll back automatically. Modes and air-gapped
-installation: [deployment.md](deployment.md).
+Not built yet. It will copy the Debian package to a target over SSH and
+install it, so its upgrade, copy of the stores, and rollback are the
+package's ([deployment.md](deployment.md#upgrades-and-rollback),
+[ADR 0038](../decisions/0038-debian-package-and-systemd.md)). Until then,
+copy the `.deb` and `apt install` it. Plant and cloud targets wait for the
+plant tier ([deferred.md](../business/deferred.md)).
 
 ## iron field
 

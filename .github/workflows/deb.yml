@@ -1,0 +1,54 @@
+name: deb
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  package:
+    # Built on Ubuntu 22.04 so the binary needs no glibc newer than 2.35 and installs
+    # on Debian 12 and 13 and Ubuntu 22.04 and later (ADR 0038). The arm64 package is
+    # built natively; only the amd64 one is installed here.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-22.04
+          - arch: arm64
+            runner: ubuntu-22.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.23.4
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Install rustup if the image lacks it
+        run: |
+          if ! command -v rustup >/dev/null; then
+            curl -sSf --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+      - run: rustup show
+      - name: Build the UI into ui/dist
+        working-directory: ui
+        run: npm ci && npm run build
+      - name: Build the release binary with the UI embedded
+        run: cargo build --release --locked -p iron-cli
+      - name: Package
+        run: python3 scripts/package-deb.py --binary target/release/iron --arch ${{ matrix.arch }} --git-revision --out dist
+      - name: Install, watchdog restart, upgrade, and roll back on this runner
+        if: matrix.arch == 'amd64'
+        run: sudo python3 scripts/deb-smoke.py dist/iron_*_amd64.deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iron-deb-${{ matrix.arch }}
+          path: dist/*.deb
+          if-no-files-found: error

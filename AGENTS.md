@@ -129,6 +129,9 @@ these are the rules everything else follows.
   `config/notifications.yaml` exists) and is registered there as wiring.
   The browser UI is Svelte in `ui/`; `cargo` never needs Node
   ([ADR 0022](docs/decisions/0022-ui-build-and-embedding.md)).
+  `packaging/deb/` holds the systemd unit and the package's maintainer
+  scripts, built into a `.deb` by `scripts/package-deb.py`
+  ([ADR 0038](docs/decisions/0038-debian-package-and-systemd.md)).
   `crates/iron-notify` is alarm notification behind the journal's hook:
   routing and escalation, the persistent outbound queue, the Telegram
   channel, and the liveness signal; it is a READ-path crate and holds no

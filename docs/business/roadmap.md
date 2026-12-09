@@ -110,7 +110,7 @@ The vertical slice, deliberately narrow:
   a liveness message, a dead-man's-switch ping, and a delivery alarm;
   tested against a fake Bot API on loopback only — the real-bot check is
   the [manual procedure](../guides/telegram-notifications.md)
-- Runs on a Raspberry Pi 4; deploys via Kamal to any Linux box
+- Runs on a Raspberry Pi 4; installs as a Debian package with a systemd unit (amd64, arm64)
 - `iron validate` for the implemented subset
 - `iron generate from-io-list` — the Excel sheet the engineer already has
   becomes a validated project and a live auto-dashboard without a line of
@@ -156,7 +156,7 @@ becomes the reference case that shortens every later sale.
   ([config-lifecycle.md](../specs/config-lifecycle.md)) — the first night
   on a real plant is when this is needed
 - Self-hosted installation guide: under 30 minutes on commodity hardware
-- Plant mode — NATS + TimescaleDB + Kamal for the first site that outgrows
+- Plant mode — NATS + TimescaleDB on several hosts for the first site that outgrows
   one box, with in-place history migration from the single-binary default
   ([deployment.md](../specs/deployment.md))
 - First production plant: an IndustrialPROFI client first (trusted

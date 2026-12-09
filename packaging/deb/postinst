@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+
+case "$1" in
+    configure|abort-upgrade|abort-remove|abort-deconfigure)
+        systemd-sysusers iron.conf
+        systemctl enable iron.service
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload
+            systemctl restart iron.service
+        fi
+        ;;
+esac

@@ -1,0 +1,27 @@
+[Unit]
+Description=IRON supervisory SCADA
+Documentation=https://github.com/andreiyurik/iron-concept/blob/main/docs/specs/deployment.md
+Wants=network-online.target
+After=network-online.target
+ConditionPathIsDirectory=/etc/iron/project/config
+
+[Service]
+Type=notify
+NotifyAccess=main
+User=iron
+Group=iron
+Environment=IRON_DATA_DIR=/var/lib/iron
+StateDirectory=iron
+StateDirectoryMode=0700
+ExecStart=/usr/bin/iron server --project /etc/iron/project
+WatchdogSec=30s
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=90s
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target
