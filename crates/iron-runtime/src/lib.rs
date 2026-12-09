@@ -310,7 +310,7 @@ fn open_stores(dir: &Path, project: &Project) -> Result<Stores, Error> {
     let historian = dir.join(HISTORIAN_FILE);
     let refused = |what: &Path, e: &dyn fmt::Display| Error::Refused(format!("cannot open {}: {e}", what.display()));
     let writer = SqliteHistorian::open(&historian, project.historian, in_force.clone()).map_err(|e| refused(&historian, &e))?;
-    let reader = SqliteHistorian::open(&historian, project.historian, in_force).map_err(|e| refused(&historian, &e))?;
+    let reader = SqliteHistorian::open_again(&historian, project.historian, in_force).map_err(|e| refused(&historian, &e))?;
     let journal_path = dir.join(JOURNAL_FILE);
     let journal = AlarmJournal::open(&journal_path, project).map_err(|e| refused(&journal_path, &e))?;
     let reader: Box<dyn Storage + Send> = Box::new(reader);

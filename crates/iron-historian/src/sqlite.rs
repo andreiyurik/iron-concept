@@ -2,7 +2,7 @@ use crate::storage::{Error, Maintained, Storage, Written};
 use iron_domain::history::{Bucket, History, InForce, Item, Lost, Retention, Stored, Width};
 use iron_domain::transport::{area, AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
 use iron_domain::{Quality, Value};
-use iron_sqlite::{Migration, Profile};
+use iron_sqlite::{Integrity, Migration, Profile};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior};
 use std::collections::HashMap;
 use std::path::Path;
@@ -228,7 +228,15 @@ fn read_bucket(r: &rusqlite::Row<'_>) -> rusqlite::Result<Bucket> {
 
 impl SqliteHistorian {
     pub fn open(path: &Path, retention: Retention, in_force: InForce) -> Result<SqliteHistorian, Error> {
-        let conn = iron_sqlite::open(path, Profile::RECORD, MIGRATIONS)?;
+        SqliteHistorian::with_integrity(path, retention, in_force, Integrity::HeaderAndSchema)
+    }
+
+    pub fn open_again(path: &Path, retention: Retention, in_force: InForce) -> Result<SqliteHistorian, Error> {
+        SqliteHistorian::with_integrity(path, retention, in_force, Integrity::CheckedThisRun)
+    }
+
+    fn with_integrity(path: &Path, retention: Retention, in_force: InForce, integrity: Integrity) -> Result<SqliteHistorian, Error> {
+        let conn = iron_sqlite::open(path, Profile::RECORD.with_integrity(integrity), MIGRATIONS)?;
         Ok(SqliteHistorian { conn, retention, in_force, limits: Limits::default(), tag_ids: HashMap::new() })
     }
 

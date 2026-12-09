@@ -95,7 +95,7 @@ these are the rules everything else follows.
   `crates/iron-sqlite` is the one way a local SQLite store is opened —
   owner-only creation, durability profile, `quick_check`, numbered
   migrations, refusal of a newer schema
-  ([ADR 0027](docs/decisions/0027-one-way-to-open-a-store.md)); every
+  ([ADR 0028](docs/decisions/0028-one-way-to-open-a-store.md)); every
   store opens through it and declares its schema as migrations.
   `crates/iron-server` is the server's READ core (tag engine, intake,
   alarm journal, subscriptions) and the HTTP API, WebSocket, and embedded
