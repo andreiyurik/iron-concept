@@ -87,6 +87,13 @@ mod tests {
     }
 
     #[test]
+    fn req_api_016_a_number_is_the_nearest_double_to_what_was_sent() {
+        let sent = "4055555575555555555555555555555555001";
+        let parsed = parse(format!(r#"{{"command":"a.b","value":{sent},"request_id":"x"}}"#).as_bytes()).unwrap();
+        assert_eq!(parsed.value, Value::Number(sent.parse::<f64>().unwrap()));
+    }
+
+    #[test]
     fn req_api_016_anything_else_is_refused_with_a_reason() {
         let refused = |body: &str| parse(body.as_bytes()).unwrap_err().code;
         assert_eq!(refused("[]"), "bad_body");

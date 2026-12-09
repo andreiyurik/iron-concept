@@ -17,7 +17,7 @@ iron-sqlite = { path = "../iron-sqlite" }
 iron-transport = { path = "../iron-transport" }
 log = { version = "0.4.35", default-features = false }
 rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]

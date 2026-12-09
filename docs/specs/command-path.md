@@ -110,7 +110,11 @@ and exists only for a command with a `feedback_tag`. `EXECUTED` is final for
 a command without a `feedback_tag` — it means the write succeeded and, where
 the protocol allows, read back as written; it never claims a confirmation
 that was not asked for. For a command with a `feedback_tag`, `EXECUTED` is
-an intermediate state, followed by `CONFIRMED` or `FAILED`. The envelope's
+an intermediate state, followed by `CONFIRMED` or `FAILED`; it may carry
+`readback_failed` — the device acknowledged the write but it was not read
+back — so only `CONFIRMED` proves the state, and a command whose feedback
+then times out ends `FAILED` with `readback_failed`, an unknown outcome,
+because the write may or may not have taken effect. The envelope's
 `awaits_feedback` tells every party which case applies. `REQ-CMD-008 integration`
 
 The Command Service never reports that a write did not happen when it

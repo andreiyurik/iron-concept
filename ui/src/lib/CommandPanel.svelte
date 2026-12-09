@@ -19,14 +19,16 @@
   let timer: ReturnType<typeof setTimeout> | null = null;
   let stopped = false;
 
-  async function load(): Promise<void> {
+  async function load(): Promise<boolean> {
     try {
       const answer = await fetch('/api/v1/commands');
       if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
       view = (await answer.json()) as CommandsView;
       problem = '';
+      return true;
     } catch (e) {
       problem = `Cannot read the command journal (${String(e)}); retrying.`;
+      return false;
     }
   }
 
@@ -122,7 +124,9 @@
       if (body.command) latest[def.command] = body.command.id;
       refusals[def.command] = body.error ? `${body.error.code}: ${body.error.message}` : '';
       confirming = null;
-      await load();
+      if (!(await load()) && body.command) {
+        refusals[def.command] = 'Sent; refreshing the journal failed — it retries, and the record will appear below.';
+      }
     } catch (e) {
       refusals[def.command] = `No answer from the server (${String(e)}): the outcome is unknown. Check the command journal below before sending again; Confirm repeats this same request and never writes twice.`;
     } finally {
