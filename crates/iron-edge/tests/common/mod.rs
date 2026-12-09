@@ -16,7 +16,7 @@ use iron_edge::{EdgeConfig, ModbusPlan, Plan, Running, Uplink};
 use iron_testkit::modbus::{connect_in_memory, Shared};
 use iron_transport::{
     in_process, AlarmEvent, Bus, Clock, Config, DataReceiver, EdgeCommands, EdgeConnector, EdgeSession, Hello, Lane, SessionError,
-    Sessions, PROTOCOL_VERSION,
+    Sessions, Trust, PROTOCOL_VERSION,
 };
 use tokio::io::DuplexStream;
 use tokio::sync::{mpsc, watch};
@@ -37,11 +37,12 @@ pub struct PausedClock {
     epoch: i64,
     start: Instant,
     step: AtomicI64,
+    pub trust: Trust,
 }
 
 impl PausedClock {
     pub fn new() -> Arc<PausedClock> {
-        Arc::new(PausedClock { epoch: T0, start: Instant::now(), step: AtomicI64::new(0) })
+        Arc::new(PausedClock { epoch: T0, start: Instant::now(), step: AtomicI64::new(0), trust: Trust::default() })
     }
 
     pub fn step(&self, ms: i64) {
@@ -52,6 +53,10 @@ impl PausedClock {
 impl Clock for PausedClock {
     fn now(&self) -> Timestamp {
         at(self.epoch + i64::try_from((Instant::now() - self.start).as_millis()).unwrap() + self.step.load(Ordering::SeqCst))
+    }
+
+    fn trusted(&self) -> Option<bool> {
+        self.trust.get()
     }
 }
 

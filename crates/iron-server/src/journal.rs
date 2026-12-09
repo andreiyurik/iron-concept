@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::path::Path;
 
-use iron_config::model::{AlarmInfo, Project};
+use iron_config::model::{historian_full_alarm, historian_full_tag, AlarmInfo, Project, HISTORIAN_FULL_ALARM};
 use iron_domain::alarm::AlarmKey;
 use iron_domain::alarm_state::{Action, AlarmState, Applied, Change, FloodWindow, Lifecycle, Refusal};
 use iron_domain::auth::{Actor, Role};
@@ -204,6 +204,8 @@ impl AlarmJournal {
 
     fn with(conn: Connection, project: &Project) -> Result<AlarmJournal, JournalError> {
         let mut slots = BTreeMap::new();
+        let full = AlarmKey { tag: historian_full_tag(), alarm: HISTORIAN_FULL_ALARM.to_string() };
+        slots.insert(full, Slot { info: historian_full_alarm(), state: AlarmState::default() });
         for (path, tag) in &project.tags {
             for (name, info) in &tag.alarm_info {
                 let key = AlarmKey { tag: path.clone(), alarm: name.clone() };

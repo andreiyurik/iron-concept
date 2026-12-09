@@ -5,13 +5,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::*;
+use iron_config::model::{historian_full_tag, HISTORIAN_FULL_ALARM};
 use iron_domain::alarm_state::Lifecycle;
 use iron_domain::path::TagPath;
 use iron_domain::time::Timestamp;
 use iron_domain::transport::AlarmTransition::{Active, Rtn};
 use iron_domain::transport::DataMessage;
 use iron_domain::Value;
-use iron_server::{run, run_until, IntakeError, Interest, Update};
+use iron_server::{run, run_until, IntakeError, Interest, Record, StoreError, Update};
+
+const HISTORIAN_FULL: &str = "_iron.server.historian.full";
 
 fn tags(names: &[&str]) -> Interest {
     Interest { tags: names.iter().map(|n| path(n)).collect::<BTreeSet<_>>(), alarms: false }
@@ -37,14 +40,14 @@ fn req_eng_008_alm_009_acknowledged_only_after_every_store_and_the_journal_commi
 fn req_eng_009_010_a_failed_write_acknowledges_nothing_tells_no_one_and_stops_the_intake() {
     let mut h = Harness::in_memory();
     let sub = h.server.subscribe(tags(&["zone_1.temp"]));
-    *h.store.fail.lock().unwrap() = true;
+    h.store.fail_with(Some(StoreError::Failed("disk broken".into())));
     let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 30.0, T0), alarm("zone_1.temp", "high", Active, T0)]);
     assert!(matches!(h.server.ingest(&batch), Err(IntakeError::Store(_))));
     assert!(h.acks("edge_1").is_empty());
     assert!(sub.try_next().is_none());
     assert!(h.recorder.take().is_empty());
     assert!(h.server.journal().entries(0, 10).unwrap().is_empty());
-    *h.store.fail.lock().unwrap() = false;
+    h.store.fail_with(None);
     let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 31.0, T0 + 1)]);
     assert_eq!(h.server.ingest(&batch), Err(IntakeError::Stopped));
     assert_eq!(h.server.tick(), Err(IntakeError::Stopped));
@@ -92,9 +95,9 @@ fn req_eng_011_a_subscription_starts_with_the_current_state() {
     let first: Vec<Update> = std::iter::from_fn(|| sub.try_next()).map(|d| d.update).collect();
     assert!(matches!(&first[0], Update::Tag { tag, .. } if tag == "zone_1.temp"));
     let alarms: Vec<_> = first[1..].iter().filter_map(|u| if let Update::Alarm(v) = u { Some(v) } else { None }).collect();
-    assert_eq!(alarms.len(), 4, "every configured alarm");
+    assert_eq!(alarms.len(), 5, "every configured alarm and the historian's own");
     assert_eq!(alarms.iter().find(|v| v.tag == "zone_1.temp" && v.alarm == "high").unwrap().lifecycle(), Lifecycle::UnackActive);
-    assert_eq!(first.len(), 5, "no state for a tag that never reported");
+    assert_eq!(first.len(), 6, "no state for a tag that never reported");
 }
 
 #[test]
@@ -143,7 +146,7 @@ async fn req_eng_008_010_the_intake_loop_acknowledges_batches_and_ends_on_a_fail
     let ran = tokio::time::timeout(Duration::from_millis(200), run(&mut data, server.clone(), 2)).await;
     assert!(ran.is_err(), "the loop keeps running while the transport is open");
     assert_eq!(std::iter::from_fn(|| session.data.try_ack()).count(), 5);
-    *store.fail.lock().unwrap() = true;
+    store.fail_with(Some(StoreError::Failed("disk broken".into())));
     session.data.try_send(iron_transport::Lane::Live, sample("zone_1.temp", 31.0, T0 + 10)).unwrap();
     let ended = tokio::time::timeout(Duration::from_secs(5), run(&mut data, server.clone(), 2)).await.unwrap();
     assert!(matches!(ended, Err(IntakeError::Store(_))));
@@ -320,9 +323,9 @@ struct Gate {
 }
 
 impl iron_server::Store for Gate {
-    fn write(&mut self, _: &[DataMessage]) -> Result<(), String> {
+    fn write(&mut self, _: &[DataMessage]) -> Result<(), StoreError> {
         self.entered.send(()).unwrap();
-        self.release.recv_timeout(Duration::from_secs(5)).map_err(|e| e.to_string())
+        self.release.recv_timeout(Duration::from_secs(5)).map_err(|e| StoreError::Failed(e.to_string()))
     }
 }
 
@@ -355,4 +358,72 @@ fn req_eng_009_a_subscription_never_snapshots_a_commit_in_progress_nor_misses_it
         matches!(updates.as_slice(), [Update::Tag { tag, state }] if tag == "zone_1.temp" && state.value == Some(Value::Number(31.0))),
         "{updates:?}"
     );
+}
+
+fn full() -> StoreError {
+    StoreError::Full("room 10 bytes is below the reserve of 20 bytes".into())
+}
+
+fn historian_full_alarm_active(h: &Harness) -> bool {
+    h.server.journal().alarm(&historian_full_tag(), HISTORIAN_FULL_ALARM).unwrap().state.active
+}
+
+fn notified_alarms(h: &Harness) -> Vec<(String, String)> {
+    h.recorder
+        .take()
+        .into_iter()
+        .filter_map(|(entry, _, _)| match entry.record {
+            Record::Alarm { tag, alarm, .. } => Some((tag.to_string(), alarm)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn req_his_017_018_a_full_disk_keeps_alarms_the_journal_and_notifications_and_raises_the_full_alarm() {
+    let mut h = Harness::in_memory();
+    h.store.fail_with(Some(full()));
+    let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 30.0, T0), alarm("zone_1.temp", "high", Active, T0)]);
+    h.server.ingest(&batch).unwrap();
+    assert_eq!(h.acks("edge_1").len(), 2, "acknowledged though not stored");
+    assert!(h.store.written.lock().unwrap().is_empty());
+    assert_eq!(h.server.journal().alarm(&path("zone_1.temp"), "high").unwrap().lifecycle(), Lifecycle::UnackActive);
+    assert_eq!(notified_alarms(&h), [("zone_1.temp".to_string(), "high".to_string())], "the notifier is told");
+    assert!(h.server.history_full());
+    h.clock.advance(ms(1_000));
+    h.server.tick().unwrap();
+    assert!(historian_full_alarm_active(&h));
+    assert_eq!(h.server.current(HISTORIAN_FULL).unwrap().value, Some(Value::Bool(true)));
+    assert_eq!(notified_alarms(&h), [(HISTORIAN_FULL.to_string(), HISTORIAN_FULL_ALARM.to_string())]);
+    h.ingest("edge_1", vec![alarm("zone_1.temp", "high", Rtn, T0 + 2_000)]);
+    assert_eq!(h.server.journal().alarm(&path("zone_1.temp"), "high").unwrap().lifecycle(), Lifecycle::UnackRtn);
+    assert!(h.store.written.lock().unwrap().is_empty());
+}
+
+#[test]
+fn req_his_018_019_history_resumes_with_a_gap_over_what_was_not_stored_and_the_alarm_returns() {
+    let mut h = Harness::in_memory();
+    h.server.tick().unwrap();
+    h.store.written.lock().unwrap().clear();
+    h.clock.advance(ms(1_000));
+    h.store.fail_with(Some(full()));
+    h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0 - 500)]);
+    h.clock.advance(ms(4_000));
+    h.ingest("edge_2", vec![sample("zone_2.temp", 20.0, T0 + 6_000)]);
+    assert!(historian_full_alarm_active(&h));
+    h.store.fail_with(None);
+    h.clock.advance(ms(5_000));
+    h.ingest("edge_1", vec![sample("zone_1.temp", 31.0, T0 + 10_000)]);
+    let written = h.store.written.lock().unwrap().clone();
+    let gaps: Vec<_> = written.iter().filter_map(|m| if let DataMessage::Gap(g) = m { Some(g.clone()) } else { None }).collect();
+    let expected = |edge: &str, zone: &str| gap(edge, &[zone, "_iron"], T0 - 500, T0 + 9_999, false);
+    assert_eq!(gaps.into_iter().map(DataMessage::Gap).collect::<Vec<_>>(), [expected("edge_1", "zone_1"), expected("edge_2", "zone_2")]);
+    assert!(written.iter().any(|m| matches!(m, DataMessage::Sample(s) if s.tag == "zone_1.temp" && s.ts == at(T0 + 10_000))));
+    assert!(!h.server.history_full());
+    h.store.written.lock().unwrap().clear();
+    h.clock.advance(ms(1_000));
+    h.server.tick().unwrap();
+    assert!(!historian_full_alarm_active(&h));
+    assert_eq!(h.server.current(HISTORIAN_FULL).unwrap().value, Some(Value::Bool(false)));
+    assert!(!h.store.written.lock().unwrap().iter().any(|m| matches!(m, DataMessage::Gap(_))), "the gap is stored once");
 }

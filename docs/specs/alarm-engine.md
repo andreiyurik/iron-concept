@@ -157,6 +157,11 @@ given. Roles are ordered viewer < operator < engineer < admin.
   happens: the journal adds an expiry entry timestamped with the expiry
   time, not the time it noticed, and a state read at or after the expiry
   never reports the alarm shelved. `REQ-ALM-017 unit`
+- The expiry is a wall-clock time. A clock stepped forward ends a shelve
+  early, which shows the alarm sooner; a clock stepped back lengthens it
+  by the step, which the 8 h bound does not cover. A site whose clock
+  can step back by more than a shelve is one without NTP or an RTC
+  ([deployment.md](deployment.md#the-clock)).
 
 ### Suppression at the server
 

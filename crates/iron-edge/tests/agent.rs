@@ -80,14 +80,23 @@ async fn req_edg_004_a_stable_value_is_republished_at_the_heartbeat_interval() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_edg_012_samples_are_marked_when_the_clock_is_suspect() {
-    let mut options = Options::new(&["a"]);
-    options.config = Box::new(|c| c.clock_suspect = true);
-    let site = site(&project(&[("config/tags/a.yaml", SIM)]), options);
+async fn req_edg_012_samples_are_marked_until_the_clock_is_trusted() {
+    let site = site(&project(&[("config/tags/a.yaml", SIM)]), Options::new(&["a"]));
+    let trusted = "_iron.edge_01.clock.trusted";
     run_for(1_500).await;
-    let samples = site.server.sample_messages();
-    assert!(samples.len() > 5);
-    assert!(samples.iter().all(|s| s.clock_suspect));
+    assert!(site.server.sample_messages().iter().all(|s| !s.clock_suspect), "an unknown trust marks nothing");
+    assert!(site.server.samples(trusted).is_empty(), "and publishes no clock.trusted");
+    site.clock.trust.set(Some(false));
+    run_for(2_000).await;
+    let untrusted: Vec<_> = site.server.sample_messages().into_iter().filter(|s| s.ts > at(T0 + 1_500)).collect();
+    assert!(untrusted.len() > 5 && untrusted.iter().all(|s| s.clock_suspect), "{untrusted:?}");
+    assert!(untrusted.iter().any(|s| s.tag.is_system()));
+    site.clock.trust.set(Some(true));
+    run_for(2_000).await;
+    let trusted_since: Vec<_> = site.server.sample_messages().into_iter().filter(|s| s.ts > at(T0 + 3_600)).collect();
+    assert!(!trusted_since.is_empty() && trusted_since.iter().all(|s| !s.clock_suspect), "{trusted_since:?}");
+    let published: Vec<_> = site.server.samples(trusted).into_iter().map(|(_, value, _)| value).collect();
+    assert_eq!(published, [B(false), B(true)]);
 }
 
 const DERIVED: &str = r#"

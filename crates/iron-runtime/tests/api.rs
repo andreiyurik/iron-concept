@@ -1,6 +1,6 @@
 mod common;
 
-use common::{eventually, get, known, now_ms, plant, post, request, start};
+use common::{eventually, get, known, now_ms, plant, plant_alarms, post, request, start};
 use iron_domain::history::Width;
 use iron_domain::path::TagPath;
 use iron_historian::{SqliteHistorian, Storage};
@@ -37,7 +37,7 @@ async fn req_api_003_a_post_needs_json_and_a_foreign_origin_is_refused() {
     let a = site.address;
     eventually("the level alarm", || async {
         let listed = get(a, "/api/v1/alarms").await.json();
-        (listed["alarms"][0]["state"] == "UNACK_ACTIVE").then_some(())
+        (plant_alarms(&listed)[0]["state"] == "UNACK_ACTIVE").then_some(())
     })
     .await;
     let path = "/api/v1/alarms/plant.level/high/acknowledge";
@@ -61,7 +61,7 @@ async fn req_api_003_a_post_needs_json_and_a_foreign_origin_is_refused() {
     .await;
     assert_eq!(upgrade.status, 403);
     let alarms = get(a, "/api/v1/alarms").await.json();
-    assert_eq!(alarms["alarms"][0]["unacknowledged"], true, "a refused request changed nothing");
+    assert_eq!(plant_alarms(&alarms)[0]["unacknowledged"], true, "a refused request changed nothing");
     let own = format!("http://{a}");
     let same = request(a, "POST", path, &[("Content-Type", "application/json"), ("Origin", &own)], Some("{}")).await;
     assert_eq!(same.status, 200, "{}", same.body);
@@ -193,14 +193,15 @@ async fn req_api_008_alarms_lists_every_configured_alarm_with_its_state() {
     let a = site.address;
     let listed = get(a, "/api/v1/alarms").await.json();
     assert_eq!(listed["flood"], json!([]));
-    let alarms = listed["alarms"].as_array().unwrap();
-    assert_eq!(alarms.len(), 1);
+    let alarms = plant_alarms(&listed);
+    assert_eq!(alarms.as_array().unwrap().len(), 1);
+    assert!(listed["alarms"].as_array().unwrap().iter().any(|a| a["tag"] == "_iron.server.historian.full" && a["alarm"] == "full"));
     assert_eq!(alarms[0]["tag"], "plant.level");
     assert_eq!(alarms[0]["alarm"], "high");
     assert_eq!(alarms[0]["message"], "Level high");
     let active = eventually("the level alarm", || async {
         let listed = get(a, "/api/v1/alarms").await.json();
-        Some(listed["alarms"][0].clone()).filter(|v| v["active"] == true)
+        Some(plant_alarms(&listed)[0].clone()).filter(|v| v["active"] == true)
     })
     .await;
     assert_eq!(active["state"], "UNACK_ACTIVE");
@@ -216,7 +217,7 @@ async fn req_api_009_req_sec_019_without_a_session_alarm_actions_go_to_the_journ
     let a = site.address;
     eventually("the level alarm", || async {
         let listed = get(a, "/api/v1/alarms").await.json();
-        (listed["alarms"][0]["state"] == "UNACK_ACTIVE").then_some(())
+        (plant_alarms(&listed)[0]["state"] == "UNACK_ACTIVE").then_some(())
     })
     .await;
     let base = "/api/v1/alarms/plant.level/high";

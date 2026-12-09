@@ -16,6 +16,7 @@ fn options(f: &Fixture, bot: &FakeTelegram) -> Options {
     let mut o = Options::new(&f.project);
     o.listen = "127.0.0.1:0".parse().unwrap();
     o.data_dir = Some(f.data.clone());
+    o.clock_check = || None;
     o.notify.telegram_token = Secret::new(TOKEN);
     o.notify.ping_url = None;
     o.notify.telegram_api = bot.base();

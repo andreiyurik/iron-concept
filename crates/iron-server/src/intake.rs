@@ -5,7 +5,7 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use iron_config::model::Project;
+use iron_config::model::{historian_full_tag, Project, HISTORIAN_FULL_ALARM};
 use iron_domain::alarm_state::Action;
 use iron_domain::path::TagPath;
 use iron_domain::time::{Millis, Timestamp};
@@ -14,19 +14,29 @@ use iron_historian::{write_retrying, Storage};
 use iron_transport::{Clock, DataReceiver, Delivery};
 
 use crate::engine::{TagEngine, TagState};
+use crate::history::HistoryHealth;
 use crate::journal::{ActError, AlarmJournal, AlarmView, Condition, Entry, JournalError, Record, Suppression};
 use crate::subscribe::{Interest, Subscribers, Subscription, Update};
 use iron_domain::auth::Actor;
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreError {
+    Full(String),
+    Failed(String),
+}
+
 pub trait Store: Send {
-    fn write(&mut self, messages: &[DataMessage]) -> Result<(), String>;
+    fn write(&mut self, messages: &[DataMessage]) -> Result<(), StoreError>;
 }
 
 pub struct HistorianStore<S>(pub S);
 
 impl<S: Storage + Send> Store for HistorianStore<S> {
-    fn write(&mut self, messages: &[DataMessage]) -> Result<(), String> {
-        write_retrying(&mut self.0, messages).map(|_| ()).map_err(|e| e.to_string())
+    fn write(&mut self, messages: &[DataMessage]) -> Result<(), StoreError> {
+        write_retrying(&mut self.0, messages).map(|_| ()).map_err(|e| match e {
+            iron_historian::Error::Full(_) => StoreError::Full(e.to_string()),
+            _ => StoreError::Failed(e.to_string()),
+        })
     }
 }
 
@@ -68,6 +78,8 @@ struct Observed {
 
 pub struct Server {
     clock: Arc<dyn Clock>,
+    owners: Vec<Ownership>,
+    history: Mutex<HistoryHealth>,
     conditions: Vec<Condition>,
     first_batch: AtomicBool,
     commits: Mutex<()>,
@@ -88,6 +100,8 @@ impl Server {
     pub fn new(project: &Project, ownership: &[Ownership], heartbeat: Millis, journal: AlarmJournal, clock: Arc<dyn Clock>) -> Server {
         Server {
             clock,
+            owners: ownership.to_vec(),
+            history: Mutex::new(HistoryHealth::new()),
             conditions: journal.conditions(),
             first_batch: AtomicBool::new(true),
             commits: Mutex::new(()),
@@ -193,7 +207,9 @@ impl Server {
             return Err(IntakeError::Stopped);
         }
         let now = self.clock.now();
-        let observed = self.observe(received, now);
+        let mut received = received.to_vec();
+        received.extend(self.history_signal(now));
+        let observed = self.observe(&received, now);
         let result = self.write(&observed, now);
         if result.is_err() {
             self.stopped.store(true, Ordering::SeqCst);
@@ -201,13 +217,40 @@ impl Server {
         Ok(Committed { changed: observed.changed, unknown: observed.unknown, entries: result? })
     }
 
+    #[must_use]
+    pub fn history_full(&self) -> bool {
+        locked(&self.history).full()
+    }
+
+    fn history_signal(&self, now: Timestamp) -> Vec<DataMessage> {
+        let active = locked(&self.journal).alarm(&historian_full_tag(), HISTORIAN_FULL_ALARM).is_some_and(|view| view.state.active);
+        locked(&self.history).signal(now, active)
+    }
+
     fn write(&self, observed: &Observed, now: Timestamp) -> Result<Vec<Entry>, IntakeError> {
-        if !observed.messages.is_empty() {
-            for store in locked(&self.stores).iter_mut() {
-                store.write(&observed.messages).map_err(IntakeError::Store)?;
+        self.store(&observed.messages, now)?;
+        locked(&self.journal).apply(&observed.messages, &observed.suppression, now).map_err(IntakeError::Journal)
+    }
+
+    fn store(&self, messages: &[DataMessage], now: Timestamp) -> Result<(), IntakeError> {
+        let mut history = locked(&self.history);
+        let mut batch = history.gaps(&self.owners, now);
+        batch.extend_from_slice(messages);
+        if batch.is_empty() {
+            return Ok(());
+        }
+        for store in locked(&self.stores).iter_mut() {
+            match store.write(&batch) {
+                Ok(()) => {}
+                Err(StoreError::Full(why)) => {
+                    history.refused(messages, now, &why);
+                    return Ok(());
+                }
+                Err(StoreError::Failed(e)) => return Err(IntakeError::Store(e)),
             }
         }
-        locked(&self.journal).apply(&observed.messages, &observed.suppression, now).map_err(IntakeError::Journal)
+        history.stored();
+        Ok(())
     }
 
     fn tell(&self, committed: Committed) {

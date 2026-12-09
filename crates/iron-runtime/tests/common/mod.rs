@@ -95,6 +95,7 @@ pub fn options(f: &Fixture) -> Options {
     options.listen = "127.0.0.1:0".parse().unwrap();
     options.data_dir = Some(f.data.clone());
     options.sim = true;
+    options.clock_check = || None;
     options
 }
 
@@ -265,4 +266,10 @@ pub async fn get_as(address: SocketAddr, cookie: &str, path: &str) -> Answer {
 
 pub async fn post_as(address: SocketAddr, cookie: &str, path: &str, body: &str) -> Answer {
     request(address, "POST", path, &[("Content-Type", "application/json"), ("Cookie", cookie)], Some(body)).await
+}
+
+pub fn plant_alarms(listed: &Value) -> Value {
+    let configured =
+        listed["alarms"].as_array().into_iter().flatten().filter(|a| !a["tag"].as_str().is_some_and(|t| t.starts_with("_iron.")));
+    Value::Array(configured.cloned().collect())
 }

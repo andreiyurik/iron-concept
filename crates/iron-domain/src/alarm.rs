@@ -62,12 +62,13 @@ pub struct Transition {
 pub struct Detector {
     pub active: bool,
     pending_since: Option<Timestamp>,
+    last_transition: Option<Timestamp>,
 }
 
 impl Detector {
     #[must_use]
-    pub fn standing() -> Detector {
-        Detector { active: true, pending_since: None }
+    pub fn resumed(active: bool, last_transition: Option<Timestamp>) -> Detector {
+        Detector { active, pending_since: None, last_transition }
     }
 
     pub fn update(&mut self, def: &AlarmDef, at: Timestamp, value: Value, quality: Quality) -> [Option<Transition>; 2] {
@@ -101,7 +102,16 @@ impl Detector {
         }
         self.active = !self.active;
         self.pending_since = None;
-        Some(Transition { active: self.active, at: since.saturating_add(delay) })
+        let at = self.after_last_transition(since.saturating_add(delay));
+        self.last_transition = Some(at);
+        Some(Transition { active: self.active, at })
+    }
+
+    fn after_last_transition(&self, at: Timestamp) -> Timestamp {
+        match self.last_transition {
+            Some(last) if at <= last => last.saturating_add(Millis::ONE),
+            _ => at,
+        }
     }
 
     fn wanted(active: bool, def: &AlarmDef, value: Value) -> Option<bool> {

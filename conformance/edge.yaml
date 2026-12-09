@@ -7,7 +7,9 @@
 # (a raw number or bool, as the driver decoded it) or one of `timeout`,
 # `exception`, `unreachable`, `undecodable`. An expected sample has `ts` = t
 # unless it says otherwise; a sample with no `value` carries none, and
-# `clock_suspect` is false unless it says otherwise.
+# `clock_suspect` is false unless it says otherwise. `standing` lists alarms
+# the journal holds active; `journaled` lists [tag, alarm, active, time of
+# the condition] as the journal holds them (REQ-EDG-034, REQ-EDG-035).
 #
 # `buffer`: a store-and-forward buffer of `capacity` messages, a sequence of
 # steps, and what it then holds. `push` adds a message; `hand_over: n` hands
@@ -108,6 +110,36 @@ pipeline:
           - { sample: oven.door, value: false, quality: GOOD }
           - { alarm: oven.door, name: open, transition: RTN }
       - { t: 2000, outcomes: { oven.temperature: 70 }, expect: [{ sample: oven.temperature, value: 70, quality: GOOD }, { alarm: oven.temperature, name: high, transition: RTN }] }
+
+  - name: a clock behind the journal stamps each transition after the alarm's last one
+    requirement: REQ-EDG-035
+    journaled: [[oven.temperature, high, false, 5000]]
+    files:
+      config/tags/oven.yaml: |
+        oven:
+          temperature:
+            source: modbus://plc_01/holding/0
+            type: float32
+            unit: "°C"
+            range: [0, 200]
+            alarms:
+              high: { limit: 80, priority: 2, message: "Hot" }
+    batches:
+      - t: 1000
+        outcomes: { oven.temperature: 90 }
+        expect:
+          - { sample: oven.temperature, value: 90, quality: GOOD }
+          - { alarm: oven.temperature, name: high, transition: ACTIVE, ts: 5001 }
+      - t: 2000
+        outcomes: { oven.temperature: 70 }
+        expect:
+          - { sample: oven.temperature, value: 70, quality: GOOD }
+          - { alarm: oven.temperature, name: high, transition: RTN, ts: 5002 }
+      - t: 6000
+        outcomes: { oven.temperature: 85 }
+        expect:
+          - { sample: oven.temperature, value: 85, quality: GOOD }
+          - { alarm: oven.temperature, name: high, transition: ACTIVE }
 
   - name: a BAD result neither raises nor clears an alarm, and cancels its delay
     requirement: REQ-EDG-014

@@ -1,8 +1,8 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use iron_domain::alarm::AlarmKey;
+use iron_domain::alarm::{AlarmKey, Detector};
 use iron_domain::path::{AreaName, EdgeId};
 use iron_domain::time::Millis;
 use iron_domain::transport::DEFAULT_HEARTBEAT_INTERVAL;
@@ -23,11 +23,10 @@ pub struct EdgeConfig {
     pub buffer_capacity: usize,
     pub buffer_path: Option<PathBuf>,
     pub buffer_sync: Millis,
-    pub clock_suspect: bool,
     pub reconnect_initial: Duration,
     pub reconnect_cap: Duration,
     pub event_capacity: usize,
-    pub standing_alarms: BTreeSet<AlarmKey>,
+    pub journaled_alarms: BTreeMap<AlarmKey, Detector>,
 }
 
 impl EdgeConfig {
@@ -42,11 +41,10 @@ impl EdgeConfig {
             buffer_capacity: DEFAULT_BUFFER_CAPACITY,
             buffer_path: None,
             buffer_sync: DEFAULT_BUFFER_SYNC,
-            clock_suspect: false,
             reconnect_initial: iron_drivers::backoff::INITIAL,
             reconnect_cap: iron_drivers::backoff::CAP,
             event_capacity: 1024,
-            standing_alarms: BTreeSet::new(),
+            journaled_alarms: BTreeMap::new(),
         }
     }
 }

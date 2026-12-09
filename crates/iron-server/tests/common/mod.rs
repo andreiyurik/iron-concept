@@ -9,7 +9,7 @@ use iron_domain::auth::{Actor, Role};
 use iron_domain::path::{AreaName, EdgeId, TagPath};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, Ownership, SampleMessage};
 use iron_domain::{Quality, Value};
-use iron_server::{AlarmJournal, AlarmView, Entry, Notifier, Server, Store, TagState};
+use iron_server::{AlarmJournal, AlarmView, Entry, Notifier, Server, Store, StoreError, TagState};
 use iron_transport::{in_process, Bus, Config, Delivery, EdgeSession, Hello, Lane, ManualClock, PROTOCOL_VERSION};
 
 pub const TAGS: &str = r#"
@@ -172,13 +172,19 @@ impl Recorder {
 #[derive(Clone, Default)]
 pub struct MemoryStore {
     pub written: Arc<Mutex<Vec<DataMessage>>>,
-    pub fail: Arc<Mutex<bool>>,
+    pub fail: Arc<Mutex<Option<StoreError>>>,
+}
+
+impl MemoryStore {
+    pub fn fail_with(&self, error: Option<StoreError>) {
+        *self.fail.lock().unwrap() = error;
+    }
 }
 
 impl Store for MemoryStore {
-    fn write(&mut self, messages: &[DataMessage]) -> Result<(), String> {
-        if *self.fail.lock().unwrap() {
-            return Err("disk full".into());
+    fn write(&mut self, messages: &[DataMessage]) -> Result<(), StoreError> {
+        if let Some(error) = self.fail.lock().unwrap().clone() {
+            return Err(error);
         }
         self.written.lock().unwrap().extend_from_slice(messages);
         Ok(())
