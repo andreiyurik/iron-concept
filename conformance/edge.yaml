@@ -141,6 +141,27 @@ pipeline:
           - { sample: oven.temperature, value: 85, quality: GOOD }
           - { alarm: oven.temperature, name: high, transition: ACTIVE }
 
+  - name: two transitions of one alarm in one scan are stamped one millisecond apart
+    requirement: REQ-EDG-035
+    files:
+      config/tags/oven.yaml: |
+        oven:
+          temperature:
+            source: modbus://plc_01/holding/0
+            type: float32
+            unit: "°C"
+            range: [0, 200]
+            alarms:
+              high: { limit: 80, priority: 2, message: "Hot", on_delay: 1s }
+    batches:
+      - { t: 1000, outcomes: { oven.temperature: 90 }, expect: [{ sample: oven.temperature, value: 90, quality: GOOD }] }
+      - t: 2000
+        outcomes: { oven.temperature: 70 }
+        expect:
+          - { sample: oven.temperature, value: 70, quality: GOOD }
+          - { alarm: oven.temperature, name: high, transition: ACTIVE }
+          - { alarm: oven.temperature, name: high, transition: RTN, ts: 2001 }
+
   - name: a BAD result neither raises nor clears an alarm, and cancels its delay
     requirement: REQ-EDG-014
     files:

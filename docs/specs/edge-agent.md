@@ -430,7 +430,7 @@ are plugins — separate programs with their own credentials
   published. `REQ-EDG-012 unit`
 - Per alarm, the agent MUST stamp each transition later than the
   alarm's previous one — one millisecond after it when the clock reads
-  earlier — starting from the time the server's journal holds for the
+  no later, as for two transitions in one scan — starting from the time the server's journal holds for the
   alarm's condition when it is started knowing it (`REQ-EDG-034`), so a
   clock stepped back, within a run or across a restart, never makes an
   alarm event late in the journal (`REQ-ALM-011`) and its condition
