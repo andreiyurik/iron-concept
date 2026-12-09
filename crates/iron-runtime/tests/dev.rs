@@ -357,12 +357,12 @@ fn failing_from(call: usize, until: usize, f: &Fixture) -> (Launch, Arc<AtomicUs
     let blocked = f.root.join("not-a-directory");
     std::fs::write(&blocked, "a file where a directory is needed").unwrap();
     let real = dev::site_launcher();
-    let launch: Launch = Arc::new(move |mut options: Options, project, hash, listener, status| {
+    let launch: Launch = Arc::new(move |mut options: Options, prepared, listener, status| {
         let n = counted.fetch_add(1, Ordering::SeqCst) + 1;
         if (call..=until).contains(&n) {
             options.data_dir = Some(blocked.join("data"));
         }
-        real(options, project, hash, listener, status)
+        real(options, prepared, listener, status)
     });
     (launch, calls)
 }

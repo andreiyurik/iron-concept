@@ -1,3 +1,4 @@
+use std::convert::Infallible;
 use std::fmt;
 use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -26,6 +27,7 @@ pub use iron_server::api::has_ui;
 use iron_server::{Actor, AlarmJournal, HistorianStore, IntakeError, Server};
 use iron_transport::{in_process, Bus, Clock, Config, DataReceiver, SystemClock};
 pub use notify::{delivery_alarm_tag, ChannelFactory, NotifyOptions, Secret, DELIVERY_ALARM, NOTIFY_FILE};
+use subsystem::{Subsystem, Subsystems};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -33,6 +35,7 @@ pub mod commands;
 pub mod dev;
 mod notify;
 pub mod process_log;
+pub mod subsystem;
 
 pub const EDGE_ID: Segment = Segment::new("local");
 pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 4000);
@@ -49,6 +52,7 @@ pub const TICK: Duration = Duration::from_secs(1);
 pub const MAINTENANCE: Duration = Duration::from_secs(60);
 pub const MAX_BATCH: usize = 512;
 pub const CLOSE_GRACE: Duration = Duration::from_secs(5);
+pub const DRAIN_GRACE: Duration = Duration::from_secs(20);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Options {
@@ -186,7 +190,14 @@ impl From<Rejected> for Error {
     }
 }
 
-pub fn prepare(options: &Options, files: &Files) -> Result<(Project, String), Rejected> {
+#[derive(Debug, Clone)]
+pub struct Prepared {
+    pub project: Project,
+    pub hash: String,
+    pub plan: Plan,
+}
+
+pub fn prepare(options: &Options, files: &Files) -> Result<Prepared, Rejected> {
     if !options.sim && !options.sets.is_empty() {
         return Err(Rejected::Refused("--set replaces a source with the simulator and needs --sim".to_string()));
     }
@@ -209,12 +220,15 @@ pub fn prepare(options: &Options, files: &Files) -> Result<(Project, String), Re
     }
     simulate(&mut project, &options.sets).map_err(Rejected::Refused)?;
     let local = ownership(&project);
-    Plan::new(&project, &EdgeConfig::new(&local.edge, local.areas, &hash))
+    let mut plan = Plan::new(&project, &EdgeConfig::new(&local.edge, local.areas, &hash))
         .map_err(|errors| Rejected::Refused(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")))?;
-    Ok((project, hash))
+    if options.sim {
+        plan.modbus.clear();
+    }
+    Ok(Prepared { project, hash, plan })
 }
 
-fn load(options: &Options) -> Result<(Project, String), Error> {
+fn load(options: &Options) -> Result<Prepared, Error> {
     let files = iron_config::load(&options.project).map_err(|e| Error::Refused(e.to_string()))?;
     Ok(prepare(options, &files)?)
 }
@@ -317,10 +331,16 @@ pub struct Site {
     pub warnings: Vec<String>,
     pub notifying: Option<String>,
     stop: watch::Sender<Option<u16>>,
+    alive: watch::Receiver<bool>,
     task: JoinHandle<Result<(), Error>>,
 }
 
 impl Site {
+    #[must_use]
+    pub fn alive(&self) -> watch::Receiver<bool> {
+        self.alive.clone()
+    }
+
     pub async fn shutdown(self) -> Result<(), Error> {
         self.stop_with(api::GOING_AWAY).await
     }
@@ -339,18 +359,19 @@ impl Site {
 }
 
 pub async fn start(options: Options) -> Result<Site, Error> {
-    let (project, hash) = load(&options)?;
+    let prepared = load(&options)?;
     let listener = api::listen(options.listen).await.map_err(|e| Error::Refused(e.to_string()))?;
-    launch(&options, project, &hash, listener, None).await
+    launch(&options, prepared, listener, None).await
 }
 
 async fn launch(
     options: &Options,
-    project: Project,
-    hash: &str,
+    prepared: Prepared,
     listener: tokio::net::TcpListener,
     dev: Option<watch::Receiver<DevState>>,
 ) -> Result<Site, Error> {
+    let Prepared { project, hash, plan } = prepared;
+    let hash = hash.as_str();
     let dir = data_dir(options.data_dir.as_deref());
     let sync = buffer_sync()?;
     let site = site_id(&options.project);
@@ -368,7 +389,7 @@ async fn launch(
     let server = Arc::new(Server::new(&project, &owners, DEFAULT_PUBLISH_HEARTBEAT, stores.journal, clock.clone()));
     server.add_store(Box::new(HistorianStore(stores.writer)));
     let notifications = notify::attach(&project, &options.notify, &dir, &server, clock.clone())?;
-    let notifying = notifications.as_ref().map(|n| n.summary.clone());
+    let (notifying, notifications) = notifications.map(|n| (n.summary, n.subsystem)).unzip();
     let mut config = EdgeConfig::new(&local.edge, local.areas, hash);
     config.buffer_path = Some(buffer_file);
     config.standing_alarms = server
@@ -380,11 +401,6 @@ async fn launch(
         .collect();
     if let Some(span) = sync {
         config.buffer_sync = span;
-    }
-    let mut plan = Plan::new(&project, &config)
-        .map_err(|errors| Error::Refused(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")))?;
-    if options.sim {
-        plan.modbus.clear();
     }
     let wiring = commands::Wiring { simulated: options.sim, project: &project, hash, dir: &dir, server: &server, clock: clock.clone() };
     let commands::Wired { edge, beside, service, recovered } = commands::wire(&wiring, plan, config, edges, sender)?;
@@ -401,12 +417,15 @@ async fn launch(
     let (api, closer) = Api::new(server.clone(), Arc::new(project), &site, stores.reader.clone(), actor, clock.clone(), address.port());
     let api = Arc::new(api.with_dev(dev));
     let (stop, stopping) = watch::channel(None);
-    let parts = Parts { server, history: stores.reader, api, beside, closer, edge, data, listener, clock, notifications, service };
-    let task = tokio::spawn(operate(parts, stopping));
+    let http = Http { listener, api, beside, closer, stopping: stopping.clone() };
+    let parts = Parts { server, history: stores.reader, http, edge, data, clock, notifications, service };
+    let subsystems = start_subsystems(parts);
+    let alive = subsystems.alive();
+    let task = tokio::spawn(operate(subsystems, stopping));
     let started = Started { site: &site, hash, address, data_dir: &dir, sim: options.sim, notifying: notifying.as_deref() };
     log_started(&started, &summary);
     log_store_warnings(&warnings, &buffer);
-    Ok(Site { address, data_dir: dir, site, buffer, warnings, notifying, stop, task })
+    Ok(Site { address, data_dir: dir, site, buffer, warnings, notifying, stop, alive, task })
 }
 
 struct Started<'a> {
@@ -463,15 +482,12 @@ fn log_store_warnings(warnings: &[String], buffer: &BufferStore) {
 struct Parts {
     server: Arc<Server>,
     history: History,
-    api: Arc<Api>,
-    beside: axum::Router,
-    closer: api::Closer,
+    http: Http,
     edge: iron_edge::Running,
     data: DataReceiver,
-    listener: tokio::net::TcpListener,
     clock: Arc<dyn Clock>,
-    notifications: Option<notify::Notifications>,
-    service: Option<commands::Service>,
+    notifications: Option<Subsystem>,
+    service: Option<Subsystem>,
 }
 
 async fn raised(mut flag: watch::Receiver<bool>) {
@@ -491,7 +507,7 @@ async fn tick(server: Arc<Server>) -> IntakeError {
     }
 }
 
-async fn maintain(history: History, clock: Arc<dyn Clock>) {
+async fn maintain(history: History, clock: Arc<dyn Clock>) -> Infallible {
     let mut failures = Throttle::new(QUIET);
     let key = "historian maintenance";
     loop {
@@ -520,75 +536,94 @@ async fn maintain(history: History, clock: Arc<dyn Clock>) {
     }
 }
 
-async fn stopped(mut stop: watch::Receiver<Option<u16>>) -> u16 {
-    stop.wait_for(Option::is_some).await.ok().and_then(|code| *code).unwrap_or(api::GOING_AWAY)
+fn maintainer(history: History, clock: Arc<dyn Clock>) -> Subsystem {
+    Subsystem::spawn("historian maintenance", CLOSE_GRACE, move |stop| async move {
+        tokio::select! {
+            () = stop.asked() => Ok(()),
+            never = maintain(history, clock) => match never {},
+        }
+    })
 }
 
-async fn operate(parts: Parts, stopping: watch::Receiver<Option<u16>>) -> Result<(), Error> {
-    let Parts { server, history, api, beside, closer, edge, mut data, listener, clock, notifications, service } = parts;
-    let (quit, quitting) = watch::channel(false);
-    let mut http = tokio::spawn(api::serve_with(listener, api, beside, raised(quitting)));
-    let (drain, draining) = watch::channel(false);
-    let intake_server = server.clone();
-    let mut intake = tokio::spawn(async move {
-        let outcome = iron_server::run_until(&mut data, intake_server, MAX_BATCH, raised(draining)).await;
-        (outcome, data)
-    });
-    let ticker = tokio::spawn(tick(server.clone()));
-    let maintainer = tokio::spawn(maintain(history.clone(), clock));
-    let mut failure = None;
-    let mut ticker = ticker;
-    let mut code = api::GOING_AWAY;
-    tokio::select! {
-        asked = stopped(stopping) => {
-            code = asked;
-            log::info!("site stopping reason={}", if code == api::SERVICE_RESTART { "reload" } else { "shutdown" });
+fn ticker(server: Arc<Server>) -> Subsystem {
+    Subsystem::spawn("schedule", CLOSE_GRACE, move |stop| async move {
+        tokio::select! {
+            () = stop.asked() => Ok(()),
+            failed = tick(server) => Err(failed.to_string()),
         }
-        finished = &mut intake => {
-            failure = Some(match finished {
-                Ok((Err(e), _)) => e.to_string(),
-                Ok((Ok(()), _)) => "the transport closed".to_string(),
-                Err(e) => e.to_string(),
-            });
+    })
+}
+
+fn intake(server: Arc<Server>, mut data: DataReceiver) -> Subsystem {
+    Subsystem::spawn("intake", DRAIN_GRACE, move |stop| async move {
+        iron_server::run_until(&mut data, server, MAX_BATCH, stop.asked()).await.map_err(|e| e.to_string())
+    })
+}
+
+fn edge(mut running: iron_edge::Running) -> Subsystem {
+    Subsystem::spawn("edge", DRAIN_GRACE, move |stop| async move {
+        tokio::select! {
+            () = stop.asked() => {
+                running.shutdown().await;
+                Ok(())
+            }
+            reason = running.ended() => Err(reason),
         }
-        ticked = &mut ticker => {
-            failure = Some(ticked.map_or_else(|e| e.to_string(), |e| e.to_string()));
-        }
-    }
-    quit.send_replace(true);
-    closer.close_with(code);
-    let notifications = notifications.map(|n| n.stop(CLOSE_GRACE));
-    edge.shutdown().await;
-    drop(service);
-    if failure.is_none() {
-        drain.send_replace(true);
-        match intake.await {
-            Ok((Err(e), _)) => failure = Some(e.to_string()),
-            Ok((Ok(()), _)) => {}
-            Err(e) => failure = Some(e.to_string()),
-        }
-    }
-    ticker.abort();
-    maintainer.abort();
-    let _ = ticker.await;
-    let _ = maintainer.await;
-    if tokio::time::timeout(CLOSE_GRACE + CLOSE_GRACE, &mut http).await.is_err() {
-        http.abort();
-        let _ = http.await;
-    }
-    let _ = tokio::time::timeout(CLOSE_GRACE, closer.closed()).await;
-    if let Some(n) = notifications {
-        n.finished().await;
-    }
-    drop(history);
-    drop(server);
-    match failure {
-        None => {
-            log::info!("site stopped; stores closed");
-            Ok(())
-        }
-        Some(message) => Err(Error::Stopped(message)),
-    }
+    })
+}
+
+struct Http {
+    listener: tokio::net::TcpListener,
+    api: Arc<Api>,
+    beside: axum::Router,
+    closer: api::Closer,
+    stopping: watch::Receiver<Option<u16>>,
+}
+
+fn http(http: Http) -> Subsystem {
+    Subsystem::spawn("http", CLOSE_GRACE + CLOSE_GRACE, move |stop| async move {
+        let Http { listener, api, beside, closer, stopping } = http;
+        let (quit, quitting) = watch::channel(false);
+        let serving = api::serve_with(listener, api, beside, raised(quitting));
+        tokio::pin!(serving);
+        let ended_unasked = tokio::select! {
+            () = stop.asked() => None,
+            served = &mut serving => Some(served),
+        };
+        let served = match ended_unasked {
+            Some(served) => served,
+            None => {
+                closer.close_with(stopping.borrow().unwrap_or(api::GOING_AWAY));
+                quit.send_replace(true);
+                serving.await
+            }
+        };
+        let _ = tokio::time::timeout(CLOSE_GRACE, closer.closed()).await;
+        served.map_err(|e| e.to_string())
+    })
+}
+
+fn start_subsystems(parts: Parts) -> Subsystems {
+    let Parts { server, history, http: served, edge: running, data, clock, notifications, service } = parts;
+    let mut subsystems = Subsystems::default();
+    subsystems.start(maintainer(history, clock));
+    subsystems.start(ticker(server.clone()));
+    subsystems.start(intake(server, data));
+    subsystems.start(edge(running));
+    service.into_iter().chain(notifications).for_each(|s| subsystems.start(s));
+    subsystems.start(http(served));
+    subsystems
+}
+
+async fn stopped(mut stop: watch::Receiver<Option<u16>>) {
+    let code = stop.wait_for(Option::is_some).await.ok().and_then(|code| *code).unwrap_or(api::GOING_AWAY);
+    log::info!("site stopping reason={}", if code == api::SERVICE_RESTART { "reload" } else { "shutdown" });
+}
+
+async fn operate(subsystems: Subsystems, stopping: watch::Receiver<Option<u16>>) -> Result<(), Error> {
+    subsystems.run_until(stopped(stopping)).await.map_err(|failure| Error::Stopped(failure.to_string()))?;
+    log::info!("site stopped; stores closed");
+    Ok(())
 }
 
 fn interrupted() -> impl Future<Output = ()> {

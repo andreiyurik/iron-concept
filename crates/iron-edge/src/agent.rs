@@ -99,14 +99,18 @@ impl Running {
         &self.buffer_store
     }
 
-    #[must_use]
-    pub fn is_finished(&self) -> bool {
-        self.task.is_finished()
-    }
-
-    pub fn stop(&self) {
-        self.stop_executor();
-        self.task.abort();
+    pub async fn ended(&mut self) -> String {
+        let (task, executor) = (&mut self.task, &mut self.executor);
+        let executor = async move {
+            match executor {
+                Some(executor) => executor.await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            ended = task => ending("the edge agent", ended),
+            ended = executor => ending("the command executor", ended),
+        }
     }
 
     fn stop_executor(&self) {
@@ -125,6 +129,13 @@ impl Running {
     pub async fn kill(mut self) {
         self.task.abort();
         let _ = (&mut self.task).await;
+    }
+}
+
+fn ending(what: &str, ended: Result<(), tokio::task::JoinError>) -> String {
+    match ended {
+        Ok(()) => format!("{what} ended"),
+        Err(e) => format!("{what} ended: {e}"),
     }
 }
 

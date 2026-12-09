@@ -70,18 +70,25 @@ impl TagType {
         }
     }
 
+    pub const ALL: [TagType; 7] =
+        [TagType::Bool, TagType::Int16, TagType::Int32, TagType::Uint16, TagType::Uint32, TagType::Float32, TagType::Float64];
+
     #[must_use]
     pub fn parse(s: &str) -> Option<TagType> {
-        Some(match s {
-            "bool" => TagType::Bool,
-            "int16" => TagType::Int16,
-            "int32" => TagType::Int32,
-            "uint16" => TagType::Uint16,
-            "uint32" => TagType::Uint32,
-            "float32" => TagType::Float32,
-            "float64" => TagType::Float64,
-            _ => return None,
-        })
+        TagType::ALL.into_iter().find(|ty| ty.name() == s)
+    }
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            TagType::Bool => "bool",
+            TagType::Int16 => "int16",
+            TagType::Int32 => "int32",
+            TagType::Uint16 => "uint16",
+            TagType::Uint32 => "uint32",
+            TagType::Float32 => "float32",
+            TagType::Float64 => "float64",
+        }
     }
 
     #[must_use]
