@@ -290,7 +290,7 @@ pub fn typed_entries(areas: &[Member], fields: &'static [FieldSpec]) -> Json {
 
 fn typed_json(v: &Value, shape: Option<Shape>) -> Json {
     match (v, shape) {
-        (Value::Raw(t), Some(Shape::Number | Shape::Bool)) => match t.as_str() {
+        (Value::Raw(t), Some(Shape::Number | Shape::Bool | Shape::Literal)) => match t.as_str() {
             "true" => json!(true),
             "false" => json!(false),
             _ => yaml::number(t).map_or_else(|| json!(t), number_json),

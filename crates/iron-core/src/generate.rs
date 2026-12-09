@@ -1,6 +1,6 @@
 use crate::edit::{self, Edit, Member, Value};
 use iron_config::diag::Report;
-use iron_config::schema::{self, FieldSpec, Location, Shape, ALARM_FIELDS, COMMANDS, CONNECTIONS, TAGS};
+use iron_config::schema::{self, FieldSpec, Location, Shape, ALARM_FIELDS, COMMANDS, CONNECTIONS, RULE_FIELDS, TAGS};
 use iron_config::yaml::{self, Node};
 use iron_config::{validate, Files};
 use iron_domain::path::{is_path_segment, PathError};
@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
     Area(Location),
-    UnderTag,
+    Under { location: Location, field: &'static str },
     TopLevel(Location),
 }
 
@@ -22,10 +22,21 @@ pub struct Primitive {
     pub place: Place,
 }
 
-pub const PRIMITIVES: [Primitive; 4] = [
+pub const PRIMITIVES: [Primitive; 5] = [
     Primitive { name: "tag", form: "AREA.TAG", fields: TAGS.fields, place: Place::Area(TAGS.location) },
-    Primitive { name: "alarm", form: "AREA.TAG.ALARM", fields: &ALARM_FIELDS, place: Place::UnderTag },
+    Primitive {
+        name: "alarm",
+        form: "AREA.TAG.ALARM",
+        fields: &ALARM_FIELDS,
+        place: Place::Under { location: TAGS.location, field: "alarms" },
+    },
     Primitive { name: "command", form: "AREA.COMMAND", fields: COMMANDS.fields, place: Place::Area(COMMANDS.location) },
+    Primitive {
+        name: "rule",
+        form: "AREA.COMMAND.RULE",
+        fields: &RULE_FIELDS,
+        place: Place::Under { location: COMMANDS.location, field: "rules" },
+    },
     Primitive { name: "connection", form: "NAME", fields: CONNECTIONS.fields, place: Place::TopLevel(CONNECTIONS.location) },
 ];
 
@@ -39,7 +50,7 @@ impl Primitive {
     }
 
     pub fn arguments(&self) -> impl Iterator<Item = &'static str> + '_ {
-        self.fields.iter().filter(|f| matches!(f.shape, Shape::Text | Shape::Number | Shape::Bool)).map(|f| f.name)
+        self.fields.iter().filter(|f| matches!(f.shape, Shape::Text | Shape::Number | Shape::Bool | Shape::Literal)).map(|f| f.name)
     }
 
     fn takes_host(&self) -> bool {
@@ -130,6 +141,9 @@ fn value(field: &FieldSpec, text: &str) -> Result<Value, String> {
     let (fits, expected) = match field.shape {
         Shape::Number => (node.is_some_and(is_number_or_numbers), "is not a number or a list of numbers; hint: write 8 or \"[0, 100]\""),
         Shape::Bool => (node.and_then(Node::as_bool).is_some(), "is not true or false; hint: write true or false"),
+        Shape::Literal => {
+            (node.is_some_and(|n| n.as_bool().is_some() || n.as_f64().is_some()), "is not a number, true, or false; hint: write 50 or true")
+        }
         _ => return Ok(Value::Text(text.into())),
     };
     match node {
@@ -157,7 +171,7 @@ pub fn generate(files: &Files, request: &Request) -> Result<Generated, Report> {
     let (area, key) = (&request.path[0], request.path[request.path.len() - 1].clone());
     let edit = match request.primitive.place {
         Place::Area(location) => add_to_area(&mut homes(files, location), location, area, &key, entry),
-        Place::UnderTag => add_alarm(files, &request.path, entry),
+        Place::Under { location, field } => add_under(files, location, field, &request.path, entry),
         Place::TopLevel(location) => Edit::Add { file: location.path().into(), path: vec![], key, value: entry },
     };
     let changed = edit::apply(files, std::slice::from_ref(&edit))?;
@@ -166,17 +180,17 @@ pub fn generate(files: &Files, request: &Request) -> Result<Generated, Report> {
     Ok(Generated { file: edit.file().to_string(), changed, report: validate(&after) })
 }
 
-fn add_alarm(files: &Files, path: &[String], alarm: Value) -> Edit {
-    let (tag, key) = (&path[..2], path[2].clone());
-    let alarms: Vec<String> = tag.iter().cloned().chain(["alarms".into()]).collect();
-    match holder(files, TAGS.location, tag) {
-        Some((file, node)) if node.get("alarms").is_none() => {
-            Edit::Add { file, path: tag.to_vec(), key: "alarms".into(), value: Value::Map(vec![Member::new(key, alarm)]) }
+fn add_under(files: &Files, location: Location, field: &str, path: &[String], entry: Value) -> Edit {
+    let (owner, key) = (&path[..2], path[2].clone());
+    let under: Vec<String> = owner.iter().cloned().chain([field.into()]).collect();
+    match holder(files, location, owner) {
+        Some((file, node)) if node.get(field).is_none() => {
+            Edit::Add { file, path: owner.to_vec(), key: field.into(), value: Value::Map(vec![Member::new(key, entry)]) }
         }
-        Some((file, _)) => Edit::Add { file, path: alarms, key, value: alarm },
+        Some((file, _)) => Edit::Add { file, path: under, key, value: entry },
         None => {
-            let file = homes(files, TAGS.location).remove(&tag[0]).unwrap_or_else(|| format!("{}{}.yaml", TAGS.location.path(), tag[0]));
-            Edit::Add { file, path: alarms, key, value: alarm }
+            let file = homes(files, location).remove(&owner[0]).unwrap_or_else(|| format!("{}{}.yaml", location.path(), owner[0]));
+            Edit::Add { file, path: under, key, value: entry }
         }
     }
 }

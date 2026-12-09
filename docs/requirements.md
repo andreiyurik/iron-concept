@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-379 requirements: 320 implemented, 40 pending, 8 untested, 5 review-only, 6 retired.
+385 requirements: 326 implemented, 40 pending, 8 untested, 5 review-only, 6 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -101,7 +101,7 @@ stays here and is never assigned again.
 | `REQ-CLI-011` | integration | implemented | [cli](specs/cli.md) | Every tag of a template MUST have a value under `iron dev` with no device attached: a device tag carries `simulate:`, every other tag is `sim://` o… | `req_cli_011_every_tag_of_every_site_template_is_live_under_dev` |
 | `REQ-CLI-012` | integration | implemented | [cli](specs/cli.md) | The flags of a kind MUST be the text, number, and bool fields the configuration schema lists for it (ADR 0036), as `--scan-rate` for `scan_rate`, a… | `conformance/generate.yaml`, `req_cli_012_017_a_field_value_or_name_of_the_wrong_kind_is_an_argument_error`, `req_cli_012_every_primitive_is_a_choice_of_generate`, `req_cli_012_the_generate_tool_takes_the_schema_fields_and_answers_as_the_cli`, `req_cli_012_to_017_generate_vectors` |
 | `REQ-CLI-013` | integration | implemented | [cli](specs/cli.md) | A generator MUST add exactly one entry through the edit operations (config-lifecycle.md) where the conventions put it — a tag or command into the f… | `conformance/generate.yaml`, `req_cli_012_to_017_generate_vectors`, `req_cli_013_014_every_help_example_runs_on_a_new_project_once_and_it_validates` |
-| `REQ-CLI-014` | integration | implemented | [cli](specs/cli.md) | A generator MUST write nothing, and exit 1 with the diagnostics, when the entry already exists, when an alarm's tag does not, or when the project w… | `conformance/generate.yaml`, `req_cli_012_to_017_generate_vectors`, `req_cli_013_014_every_help_example_runs_on_a_new_project_once_and_it_validates` |
+| `REQ-CLI-014` | integration | implemented | [cli](specs/cli.md) | A generator MUST write nothing, and exit 1 with the diagnostics, when the entry already exists, when an alarm's tag or a rule's command does not, o… | `conformance/generate.yaml`, `req_cli_012_to_017_generate_vectors`, `req_cli_013_014_every_help_example_runs_on_a_new_project_once_and_it_validates` |
 | `REQ-CLI-015` | integration | implemented | [cli](specs/cli.md) | `--dry-run`, on every generator and on `from-io-list`, MUST write nothing and print the change as a unified diff with three lines of context, which… | `req_cli_012_to_017_generate_vectors`, `req_cli_015_a_diff_is_one_unified_hunk_with_three_lines_of_context`, `req_cli_015_dry_run_prints_the_diff_and_writes_nothing` |
 | `REQ-CLI-016` | integration | implemented | [cli](specs/cli.md) | A tag's datasheet `--source` (`40012`) with `--connection HOST` MUST become the zero-based `modbus://HOST/holding/11`, and a Modbus tag without `--… | `conformance/generate.yaml`, `req_cli_012_to_017_generate_vectors` |
 | `REQ-CLI-017` | integration | implemented | [cli](specs/cli.md) | Every part of the name MUST be one path segment, as a connection alias is (protocol-drivers.md), before any file is named from it: `a/b` or `../x`… | `conformance/generate.yaml`, `req_cli_012_017_a_field_value_or_name_of_the_wrong_kind_is_an_argument_error`, `req_cli_012_to_017_generate_vectors` |
