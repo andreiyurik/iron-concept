@@ -1,6 +1,11 @@
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
+use iron_domain::path::{Alias, EdgeId, Leaf, TagPath};
 use iron_domain::{TagType, Value};
+
+const CONNECTIONS: Leaf = Leaf::new("connections");
+const ONLINE: Leaf = Leaf::new("online");
+const OVERRUNS: Leaf = Leaf::new("overruns");
 
 #[derive(Debug, Default)]
 pub struct Health {
@@ -44,16 +49,16 @@ impl Health {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SystemTag {
-    pub path: String,
+    pub path: TagPath,
     pub ty: TagType,
     pub value: Value,
 }
 
 #[must_use]
-pub fn system_tags(edge: &str, alias: &str, health: &Health) -> [SystemTag; 2] {
-    let path = |leaf: &str| format!("_iron.{edge}.connections.{alias}.{leaf}");
+pub fn system_tags(edge: &EdgeId, alias: &Alias, health: &Health) -> [SystemTag; 2] {
+    let connection = TagPath::system(edge).leaf(CONNECTIONS).segment(alias);
     [
-        SystemTag { path: path("online"), ty: TagType::Bool, value: Value::Bool(health.online()) },
-        SystemTag { path: path("overruns"), ty: TagType::Uint32, value: Value::Number(f64::from(health.overruns())) },
+        SystemTag { path: connection.leaf(ONLINE), ty: TagType::Bool, value: Value::Bool(health.online()) },
+        SystemTag { path: connection.leaf(OVERRUNS), ty: TagType::Uint32, value: Value::Number(f64::from(health.overruns())) },
     ]
 }

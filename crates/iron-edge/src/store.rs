@@ -1,9 +1,12 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use iron_domain::path::{AreaName, EdgeId, TagPath};
+use iron_domain::time::Timestamp;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
 use iron_domain::{Quality, Value};
 use iron_sqlite::{Migration, Profile};
+use rusqlite::types::Type;
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Row, TransactionBehavior};
 
 use crate::buffer::{Changes, Image};
@@ -67,7 +70,7 @@ impl From<rusqlite::Error> for StoreError {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Recovered {
     pub image: Image,
-    pub covered_until: Option<i64>,
+    pub covered_until: Option<Timestamp>,
     pub clean: bool,
 }
 
@@ -75,7 +78,7 @@ pub struct Recovered {
 pub struct Batch {
     pub changes: Changes,
     pub pending_gap: Option<GapMarker>,
-    pub covered_until: i64,
+    pub covered_until: Timestamp,
     pub clean: bool,
 }
 
@@ -96,12 +99,12 @@ fn sidecar(path: &Path, suffix: &str) -> PathBuf {
 }
 
 #[must_use]
-pub fn quarantine_path(path: &Path, now_ms: i64) -> PathBuf {
-    sidecar(path, &format!(".quarantined-{now_ms}"))
+pub fn quarantine_path(path: &Path, now: Timestamp) -> PathBuf {
+    sidecar(path, &format!(".quarantined-{}", now.epoch_ms()))
 }
 
-fn quarantine(path: &Path, now_ms: i64) -> Result<PathBuf, StoreError> {
-    let target = quarantine_path(path, now_ms);
+fn quarantine(path: &Path, now: Timestamp) -> Result<PathBuf, StoreError> {
+    let target = quarantine_path(path, now);
     for suffix in ["-wal", "-shm", "-journal"] {
         let from = sidecar(path, suffix);
         if from.exists() {
@@ -163,18 +166,18 @@ fn value_of(kind: Option<i64>, bits: Option<i64>) -> Option<Option<Value>> {
 }
 
 #[must_use]
-pub fn join_areas(areas: &[String]) -> String {
-    areas.iter().map(|a| format!("{}:{a}", a.len())).collect()
+pub fn join_areas(areas: &[AreaName]) -> String {
+    areas.iter().map(|a| format!("{}:{a}", a.as_str().len())).collect()
 }
 
 #[must_use]
-pub fn split_areas(mut encoded: &str) -> Option<Vec<String>> {
+pub fn split_areas(mut encoded: &str) -> Option<Vec<AreaName>> {
     let mut areas = Vec::new();
     while !encoded.is_empty() {
         let (length, rest) = encoded.split_once(':')?;
         let length: usize = length.parse().ok()?;
         let area = rest.get(..length)?;
-        areas.push(area.to_string());
+        areas.push(AreaName::parse(area).ok()?);
         encoded = &rest[length..];
     }
     Some(areas)
@@ -184,6 +187,18 @@ fn unreadable(what: &str, id: i64) -> StoreError {
     StoreError::Unreadable(format!("message {id}: {what}"))
 }
 
+fn text_as<T, E>(row: &Row<'_>, column: usize, parse: fn(&str) -> Result<T, E>) -> rusqlite::Result<T>
+where
+    E: std::error::Error + Send + Sync + 'static,
+{
+    let text: String = row.get(column)?;
+    parse(&text).map_err(|e| rusqlite::Error::FromSqlConversionFailure(column, Type::Text, Box::new(e)))
+}
+
+fn at(row: &Row<'_>, column: usize) -> rusqlite::Result<Timestamp> {
+    row.get(column).map(Timestamp::from_epoch_ms)
+}
+
 fn decode(row: &Row<'_>) -> Result<(i64, DataMessage), StoreError> {
     let id: i64 = row.get(0)?;
     let kind: i64 = row.get(1)?;
@@ -191,19 +206,20 @@ fn decode(row: &Row<'_>) -> Result<(i64, DataMessage), StoreError> {
         SAMPLE => {
             let value = value_of(row.get(5)?, row.get(6)?).ok_or_else(|| unreadable("value", id))?;
             let quality = quality_of(row.get(7)?).ok_or_else(|| unreadable("quality", id))?;
-            DataMessage::Sample(SampleMessage { tag: row.get(2)?, value, quality, ts: row.get(8)?, clock_suspect: row.get(9)? })
+            let tag = text_as(row, 2, TagPath::parse)?;
+            DataMessage::Sample(SampleMessage { tag, value, quality, ts: at(row, 8)?, clock_suspect: row.get(9)? })
         }
         ALARM => {
             let transition = transition_of(row.get(4)?).ok_or_else(|| unreadable("transition", id))?;
-            DataMessage::Alarm(AlarmEvent { tag: row.get(2)?, alarm: row.get(3)?, transition, ts: row.get(8)? })
+            DataMessage::Alarm(AlarmEvent { tag: text_as(row, 2, TagPath::parse)?, alarm: row.get(3)?, transition, ts: at(row, 8)? })
         }
         GAP => {
             let areas: String = row.get(11)?;
             DataMessage::Gap(GapMarker {
-                edge: row.get(10)?,
+                edge: text_as(row, 10, EdgeId::parse)?,
                 areas: split_areas(&areas).ok_or_else(|| unreadable("areas", id))?,
-                from: row.get(12)?,
-                to: row.get(13)?,
+                from: at(row, 12)?,
+                to: at(row, 13)?,
                 alarm_events_lost: row.get(14)?,
             })
         }
@@ -222,11 +238,11 @@ fn decode_error(e: rusqlite::Error) -> StoreError {
 }
 
 impl Store {
-    pub fn open(path: &Path, now_ms: i64) -> Result<Opened, StoreError> {
+    pub fn open(path: &Path, now: Timestamp) -> Result<Opened, StoreError> {
         match Store::open_existing(path) {
             Ok((store, recovered)) => Ok(Opened { store, recovered, quarantined: None }),
             Err(StoreError::Unreadable(_)) => {
-                let quarantined = quarantine(path, now_ms)?;
+                let quarantined = quarantine(path, now)?;
                 let (store, recovered) = Store::open_existing(path)?;
                 Ok(Opened { store, recovered, quarantined: Some(quarantined) })
             }
@@ -251,9 +267,10 @@ impl Store {
                 |r| {
                     let gap = match r.get::<_, Option<String>>(2)? {
                         None => None,
-                        Some(edge) => Some((edge, r.get::<_, String>(3)?, r.get(4)?, r.get(5)?, r.get(6)?)),
+                        Some(_) => Some((text_as(r, 2, EdgeId::parse)?, r.get::<_, String>(3)?, at(r, 4)?, at(r, 5)?, r.get(6)?)),
                     };
-                    Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, bool>(1)?, gap))
+                    let covered_until = r.get::<_, Option<i64>>(0)?.map(Timestamp::from_epoch_ms);
+                    Ok((covered_until, r.get::<_, bool>(1)?, gap))
                 },
             )
             .optional()
@@ -307,13 +324,13 @@ impl Store {
                         insert.execute(params![
                             id,
                             SAMPLE,
-                            s.tag,
+                            s.tag.as_str(),
                             None::<String>,
                             None::<i64>,
                             kind,
                             bits,
                             quality_code(s.quality),
-                            s.ts,
+                            s.ts.epoch_ms(),
                             s.clock_suspect,
                             None::<String>,
                             None::<String>,
@@ -326,13 +343,13 @@ impl Store {
                         insert.execute(params![
                             id,
                             ALARM,
-                            a.tag,
+                            a.tag.as_str(),
                             a.alarm,
                             transition_code(a.transition),
                             None::<i64>,
                             None::<i64>,
                             None::<i64>,
-                            a.ts,
+                            a.ts.epoch_ms(),
                             None::<bool>,
                             None::<String>,
                             None::<String>,
@@ -353,10 +370,10 @@ impl Store {
                             None::<i64>,
                             None::<i64>,
                             None::<bool>,
-                            g.edge,
+                            g.edge.as_str(),
                             join_areas(&g.areas),
-                            g.from,
-                            g.to,
+                            g.from.epoch_ms(),
+                            g.to.epoch_ms(),
                             g.alarm_events_lost
                         ])?;
                     }
@@ -367,12 +384,12 @@ impl Store {
                 "UPDATE state SET covered_until = ?1, clean = ?2, gap_edge = ?3, gap_areas = ?4, gap_from = ?5, gap_to = ?6, \
                  gap_alarm_events_lost = ?7 WHERE id = 1",
                 params![
-                    batch.covered_until,
+                    batch.covered_until.epoch_ms(),
                     batch.clean,
-                    gap.map(|g| g.edge.clone()),
+                    gap.map(|g| g.edge.as_str()),
                     gap.map(|g| join_areas(&g.areas)),
-                    gap.map(|g| g.from),
-                    gap.map(|g| g.to),
+                    gap.map(|g| g.from.epoch_ms()),
+                    gap.map(|g| g.to.epoch_ms()),
                     gap.map(|g| g.alarm_events_lost)
                 ],
             )?;

@@ -78,11 +78,12 @@ async fn req_dep_005_shutdown_stores_what_was_handed_over_and_closes_the_databas
     let reader = iron_historian::SqliteHistorian::open(
         &f.data.join("historian.db"),
         iron_domain::history::Retention::default(),
-        iron_domain::history::InForce { default_ms: 120_000, tags: Default::default() },
+        iron_domain::history::InForce { default: iron_testkit::time::ms(120_000), tags: Default::default() },
     )
     .unwrap();
     use iron_historian::Storage;
-    let stored = reader.raw("plant.temperature", last, last + 60_000).unwrap();
+    let tag = iron_domain::path::TagPath::parse("plant.temperature").unwrap();
+    let stored = reader.raw(&tag, iron_testkit::time::at(last), iron_testkit::time::at(last + 60_000)).unwrap();
     assert!(stored.len() >= 3, "samples after the last one read were stored: {}", stored.len());
 }
 

@@ -1,11 +1,13 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use iron_domain::alarm::Detector;
+use iron_domain::alarm::{AlarmKey, Detector};
+use iron_domain::path::TagPath;
 use iron_domain::poll::{Outcome, QualityTracker};
 use iron_domain::publish::PublishFilter;
 use iron_domain::scaling::convert;
+use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, SampleMessage};
-use iron_domain::{Quality, Sample, Value};
+use iron_domain::{Quality, Sample, TagValue, Value};
 
 use crate::plan::{Plan, TagSpec};
 
@@ -28,8 +30,8 @@ struct TagState {
 pub struct Pipeline {
     plan: Plan,
     states: Vec<TagState>,
-    system: BTreeMap<String, PublishFilter>,
-    heartbeat_ms: i64,
+    system: BTreeMap<TagPath, PublishFilter>,
+    heartbeat: Millis,
     clock_suspect: bool,
 }
 
@@ -37,7 +39,7 @@ fn alarm_limits(spec: &TagSpec) -> Vec<f64> {
     use iron_domain::alarm::Condition;
     spec.alarms
         .iter()
-        .filter_map(|(_, def)| match def.condition {
+        .filter_map(|alarm| match alarm.def.condition {
             Condition::High(l) | Condition::Low(l) => Some(l),
             Condition::State(_) => None,
         })
@@ -46,7 +48,7 @@ fn alarm_limits(spec: &TagSpec) -> Vec<f64> {
 
 impl Pipeline {
     #[must_use]
-    pub fn new(plan: Plan, heartbeat_ms: i64, clock_suspect: bool) -> Pipeline {
+    pub fn new(plan: Plan, heartbeat: Millis, clock_suspect: bool) -> Pipeline {
         let states = plan
             .tags
             .iter()
@@ -55,17 +57,17 @@ impl Pipeline {
                 acquired: None,
                 current: None,
                 detectors: vec![Detector::default(); spec.alarms.len()],
-                filter: PublishFilter::new(spec.deadband, heartbeat_ms, alarm_limits(spec)),
+                filter: PublishFilter::new(spec.deadband, heartbeat, alarm_limits(spec)),
             })
             .collect();
-        Pipeline { plan, states, system: BTreeMap::new(), heartbeat_ms, clock_suspect }
+        Pipeline { plan, states, system: BTreeMap::new(), heartbeat, clock_suspect }
     }
 
     #[must_use]
-    pub fn standing(mut self, alarms: &BTreeSet<(String, String)>) -> Pipeline {
+    pub fn standing(mut self, alarms: &BTreeSet<AlarmKey>) -> Pipeline {
         for (spec, state) in self.plan.tags.iter().zip(self.states.iter_mut()) {
-            for ((name, _), detector) in spec.alarms.iter().zip(state.detectors.iter_mut()) {
-                if alarms.contains(&(spec.path.clone(), name.clone())) {
+            for (alarm, detector) in spec.alarms.iter().zip(state.detectors.iter_mut()) {
+                if alarms.contains(&AlarmKey { tag: spec.path.clone(), alarm: alarm.name.clone() }) {
                     *detector = Detector::standing();
                 }
             }
@@ -83,7 +85,7 @@ impl Pipeline {
         self.states[tag].current
     }
 
-    pub fn batch(&mut self, ts: i64, outcomes: &[(usize, Outcome)], suspect: bool) -> Vec<DataMessage> {
+    pub fn batch(&mut self, ts: Timestamp, outcomes: &[(usize, Outcome)], suspect: bool) -> Vec<DataMessage> {
         let mut out = Vec::new();
         let mut touched: HashSet<usize> = HashSet::new();
         for (tag, outcome) in outcomes {
@@ -141,40 +143,40 @@ impl Pipeline {
         }
     }
 
-    fn emit(&mut self, tag: usize, ts: i64, result: TagResult, suspect: bool, out: &mut Vec<DataMessage>) {
+    fn emit(&mut self, tag: usize, ts: Timestamp, result: TagResult, suspect: bool, out: &mut Vec<DataMessage>) {
         let spec = &self.plan.tags[tag];
         let state = &mut self.states[tag];
         state.current = Some(result);
         let probe = result.value.unwrap_or(Value::Number(f64::NAN));
         let quality = if result.value.is_none() { Quality::Bad } else { result.quality };
-        for ((name, def), detector) in spec.alarms.iter().zip(state.detectors.iter_mut()) {
-            for transition in detector.update(def, ts, probe, quality).into_iter().flatten() {
+        for (alarm, detector) in spec.alarms.iter().zip(state.detectors.iter_mut()) {
+            for transition in detector.update(&alarm.def, ts, probe, quality).into_iter().flatten() {
                 out.push(DataMessage::Alarm(AlarmEvent {
                     tag: spec.path.clone(),
-                    alarm: name.clone(),
+                    alarm: alarm.name.clone(),
                     transition: if transition.active { AlarmTransition::Active } else { AlarmTransition::Rtn },
-                    ts: transition.t_ms,
+                    ts: transition.at,
                 }));
             }
         }
         if let Some(stamp) = state.filter.offer(ts, result.value, result.quality) {
-            out.push(self.sample(spec.path.clone(), stamp.t_ms, result, suspect || stamp.restamped));
+            out.push(self.sample(spec.path.clone(), stamp.at, result, suspect || stamp.restamped));
         }
     }
 
-    fn sample(&self, tag: String, ts: i64, result: TagResult, suspect: bool) -> DataMessage {
+    fn sample(&self, tag: TagPath, ts: Timestamp, result: TagResult, suspect: bool) -> DataMessage {
         let clock_suspect = self.clock_suspect || suspect;
         DataMessage::Sample(SampleMessage { tag, value: result.value, quality: result.quality, ts, clock_suspect })
     }
 
-    pub fn system(&mut self, ts: i64, values: Vec<(String, Value)>, suspect: bool) -> Vec<DataMessage> {
+    pub fn system(&mut self, ts: Timestamp, values: Vec<TagValue>, suspect: bool) -> Vec<DataMessage> {
         let mut out = Vec::new();
-        for (path, value) in values {
-            let heartbeat_ms = self.heartbeat_ms;
-            let filter = self.system.entry(path.clone()).or_insert_with(|| PublishFilter::new(0.0, heartbeat_ms, Vec::new()));
+        for TagValue { tag, value } in values {
+            let heartbeat = self.heartbeat;
+            let filter = self.system.entry(tag.clone()).or_insert_with(|| PublishFilter::new(0.0, heartbeat, Vec::new()));
             if let Some(stamp) = filter.offer(ts, Some(value), Quality::Good) {
                 let result = TagResult { value: Some(value), quality: Quality::Good };
-                out.push(self.sample(path, stamp.t_ms, result, suspect || stamp.restamped));
+                out.push(self.sample(tag, stamp.at, result, suspect || stamp.restamped));
             }
         }
         out

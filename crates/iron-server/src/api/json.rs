@@ -1,6 +1,6 @@
 use iron_config::model::{Project, Tag};
 use iron_domain::history::{Bucket, Item, Stored};
-use iron_domain::transport::area;
+use iron_domain::path::{AreaName, TagPath};
 use iron_domain::{Quality, TagType, Value};
 use serde_json::{json, Value as Json};
 
@@ -39,16 +39,16 @@ fn value(v: Option<Value>) -> Json {
 pub fn state(s: Option<&TagState>) -> Json {
     s.map_or(
         Json::Null,
-        |s| json!({ "value": value(s.value), "quality": quality(s.quality), "ts": s.ts, "clock_suspect": s.clock_suspect }),
+        |s| json!({ "value": value(s.value), "quality": quality(s.quality), "ts": s.ts.epoch_ms(), "clock_suspect": s.clock_suspect }),
     )
 }
 
-fn tag(path: &str, tag: &Tag) -> Json {
+fn tag(path: &TagPath, tag: &Tag) -> Json {
     let alarms: Vec<Json> =
         tag.alarm_info.iter().map(|(name, info)| json!({ "name": name, "priority": info.priority, "message": info.message })).collect();
     json!({
-        "path": path,
-        "area": area(path),
+        "path": path.as_str(),
+        "area": path.area().as_str(),
         "type": type_name(tag.ty),
         "unit": tag.unit,
         "description": tag.description,
@@ -66,7 +66,7 @@ pub fn tags(site: &str, project: &Project) -> Json {
 pub fn alarm(view: &AlarmView) -> Json {
     let s = &view.state;
     json!({
-        "tag": view.tag,
+        "tag": view.tag.as_str(),
         "alarm": view.alarm,
         "priority": view.info.priority,
         "message": view.info.message,
@@ -76,7 +76,7 @@ pub fn alarm(view: &AlarmView) -> Json {
         "state": view.lifecycle().name(),
         "active": s.active,
         "unacknowledged": s.unacknowledged,
-        "shelved_until": s.shelved_until,
+        "shelved_until": s.shelved_until.map(|t| t.epoch_ms()),
         "out_of_service": s.out_of_service,
         "suppressed": s.suppressed,
         "annunciated": s.annunciated(),
@@ -86,7 +86,7 @@ pub fn alarm(view: &AlarmView) -> Json {
 fn stored(sample: &Stored, carried: bool) -> Json {
     json!({
         "kind": "value",
-        "ts": sample.ts,
+        "ts": sample.ts.epoch_ms(),
         "value": sample.value,
         "quality": quality(sample.quality),
         "clock_suspect": sample.clock_suspect,
@@ -97,15 +97,15 @@ fn stored(sample: &Stored, carried: bool) -> Json {
 pub fn item(item: &Item) -> Json {
     match item {
         Item::Value { sample, carried } => stored(sample, *carried),
-        Item::Gap(lost) => json!({ "kind": "gap", "from": lost.from, "to": lost.to }),
-        Item::Lapsed(ts) => json!({ "kind": "lapse", "ts": ts }),
+        Item::Gap(lost) => json!({ "kind": "gap", "from": lost.from.epoch_ms(), "to": lost.to.epoch_ms() }),
+        Item::Lapsed(ts) => json!({ "kind": "lapse", "ts": ts.epoch_ms() }),
     }
 }
 
 pub fn bucket(b: &Bucket) -> Json {
     json!({
-        "start": b.start,
-        "covered": b.covered,
+        "start": b.start.epoch_ms(),
+        "covered": b.covered.as_ms(),
         "avg": b.avg,
         "min": b.min,
         "max": b.max,
@@ -118,11 +118,17 @@ pub fn bucket(b: &Bucket) -> Json {
 pub fn update(delivered: &Delivered) -> Json {
     let coalesced = delivered.coalesced;
     match &delivered.update {
-        Update::Tag { tag, state: s } => json!({ "type": "tag", "tag": tag, "state": state(Some(s)), "coalesced": coalesced }),
-        Update::Unknown { tag } => json!({ "type": "unknown", "tag": tag, "coalesced": coalesced }),
+        Update::Tag { tag, state: s } => json!({ "type": "tag", "tag": tag.as_str(), "state": state(Some(s)), "coalesced": coalesced }),
+        Update::Unknown { tag } => json!({ "type": "unknown", "tag": tag.as_str(), "coalesced": coalesced }),
         Update::Alarm(view) => json!({ "type": "alarm", "alarm": alarm(view), "coalesced": coalesced }),
-        Update::Flood { area, in_flood } => json!({ "type": "flood", "area": area, "in_flood": in_flood, "coalesced": coalesced }),
+        Update::Flood { area, in_flood } => {
+            json!({ "type": "flood", "area": area.as_str(), "in_flood": in_flood, "coalesced": coalesced })
+        }
     }
+}
+
+pub fn areas(areas: &[AreaName]) -> Json {
+    json!(areas.iter().map(AreaName::as_str).collect::<Vec<_>>())
 }
 
 pub fn error(code: &str, message: &str) -> Json {

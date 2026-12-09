@@ -1,14 +1,33 @@
 use std::collections::BTreeSet;
 
 use iron_config::{check, Files};
+use iron_domain::alarm::AlarmKey;
+use iron_domain::path::{AreaName, EdgeId, TagPath};
 use iron_domain::poll::Outcome;
+use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
-use iron_domain::{duration_ms, Quality, Value};
+use iron_domain::{Quality, Value};
 use iron_edge::buffer::{Buffer, Flight, Key};
 use iron_edge::{EdgeConfig, Pipeline, Plan};
 use serde_json::Value as J;
 
 const EDGE: &str = "edge_01";
+
+fn edge() -> EdgeId {
+    EdgeId::parse(EDGE).unwrap()
+}
+
+fn path(text: &str) -> TagPath {
+    TagPath::parse(text).unwrap()
+}
+
+fn at(ms: i64) -> Timestamp {
+    Timestamp::from_epoch_ms(ms)
+}
+
+fn areas(names: &[J]) -> Vec<AreaName> {
+    names.iter().map(|a| AreaName::parse(a.as_str().unwrap()).unwrap()).collect()
+}
 
 fn load() -> J {
     let path = format!("{}/../../conformance/edge.yaml", env!("CARGO_MANIFEST_DIR"));
@@ -49,31 +68,29 @@ fn pipeline(case: &J) -> Pipeline {
     let files: Files = case["files"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
     let checked = check(&files);
     assert!(checked.report.is_valid(), "{}: {:?}", case["name"], checked.report.diagnostics);
-    let areas: Vec<String> = match case["areas"].as_array() {
-        Some(a) => a.iter().map(|a| a.as_str().unwrap().to_string()).collect(),
-        None => {
-            checked.project.tags.keys().map(|p| p.split('.').next().unwrap().to_string()).collect::<BTreeSet<_>>().into_iter().collect()
-        }
+    let owned: Vec<AreaName> = match case["areas"].as_array() {
+        Some(a) => areas(a),
+        None => checked.project.tags.keys().map(TagPath::area).collect::<BTreeSet<_>>().into_iter().collect(),
     };
-    let mut config = EdgeConfig::new(EDGE, areas, "h");
+    let mut config = EdgeConfig::new(&edge(), owned, "h");
     if let Some(h) = case["heartbeat"].as_str() {
-        config.publish_heartbeat_ms = duration_ms(h).unwrap();
+        config.publish_heartbeat = Millis::parse(h).unwrap();
     }
     let plan = Plan::new(&checked.project, &config).unwrap();
-    let standing: BTreeSet<(String, String)> = case["standing"]
+    let standing: BTreeSet<AlarmKey> = case["standing"]
         .as_array()
         .into_iter()
         .flatten()
-        .map(|pair| (pair[0].as_str().unwrap().to_string(), pair[1].as_str().unwrap().to_string()))
+        .map(|pair| AlarmKey { tag: path(pair[0].as_str().unwrap()), alarm: pair[1].as_str().unwrap().to_string() })
         .collect();
-    Pipeline::new(plan, config.publish_heartbeat_ms, false).standing(&standing)
+    Pipeline::new(plan, config.publish_heartbeat, false).standing(&standing)
 }
 
 fn expected(step: &J, t: i64) -> DataMessage {
-    let ts = step["ts"].as_i64().unwrap_or(t);
+    let ts = at(step["ts"].as_i64().unwrap_or(t));
     if let Some(tag) = step["sample"].as_str() {
         return DataMessage::Sample(SampleMessage {
-            tag: tag.to_string(),
+            tag: path(tag),
             value: value(&step["value"]),
             quality: quality(&step["quality"]),
             ts,
@@ -86,7 +103,7 @@ fn expected(step: &J, t: i64) -> DataMessage {
         other => panic!("unknown transition {other:?}"),
     };
     DataMessage::Alarm(AlarmEvent {
-        tag: step["alarm"].as_str().unwrap().to_string(),
+        tag: path(step["alarm"].as_str().unwrap()),
         alarm: step["name"].as_str().unwrap().to_string(),
         transition,
         ts,
@@ -120,9 +137,11 @@ fn req_edg_014_to_019_034_pipeline_vectors() {
                 .as_object()
                 .unwrap()
                 .iter()
-                .map(|(tag, o)| (*pipeline.plan().index.get(tag).unwrap_or_else(|| panic!("{name}: {tag} is not acquired")), outcome(o)))
+                .map(|(tag, o)| {
+                    (*pipeline.plan().index.get(tag.as_str()).unwrap_or_else(|| panic!("{name}: {tag} is not acquired")), outcome(o))
+                })
                 .collect();
-            let mut got = pipeline.batch(t, &outcomes, false);
+            let mut got = pipeline.batch(at(t), &outcomes, false);
             for step in batch["expect"].as_array().unwrap() {
                 let want = expected(step, t);
                 let at = got.iter().position(|g| same(g, &want)).unwrap_or_else(|| panic!("{name} at {t}: missing {want:?} in {got:?}"));
@@ -134,8 +153,8 @@ fn req_edg_014_to_019_034_pipeline_vectors() {
 }
 
 fn message(j: &J) -> DataMessage {
-    let tag = j["tag"].as_str().unwrap().to_string();
-    let ts = j["ts"].as_i64().unwrap();
+    let tag = path(j["tag"].as_str().unwrap());
+    let ts = at(j["ts"].as_i64().unwrap());
     match j["kind"].as_str() {
         Some("sample") => {
             DataMessage::Sample(SampleMessage { tag, value: Some(Value::Number(0.0)), quality: Quality::Good, ts, clock_suspect: false })
@@ -147,10 +166,10 @@ fn message(j: &J) -> DataMessage {
 
 fn gap(j: &J) -> GapMarker {
     GapMarker {
-        edge: EDGE.to_string(),
-        areas: j["areas"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect(),
-        from: j["from"].as_i64().unwrap(),
-        to: j["to"].as_i64().unwrap(),
+        edge: edge(),
+        areas: areas(j["areas"].as_array().unwrap()),
+        from: at(j["from"].as_i64().unwrap()),
+        to: at(j["to"].as_i64().unwrap()),
         alarm_events_lost: j["alarm_events_lost"].as_bool().unwrap(),
     }
 }
@@ -162,7 +181,7 @@ fn req_edg_010_020_022_023_028_031_032_buffer_vectors() {
     assert!(cases.len() >= 9);
     for case in cases {
         let name = case["name"].as_str().unwrap();
-        let mut buffer = Buffer::new(EDGE, usize::try_from(case["capacity"].as_u64().unwrap()).unwrap());
+        let mut buffer = Buffer::new(&edge(), usize::try_from(case["capacity"].as_u64().unwrap()).unwrap());
         let mut seq = 0;
         for step in case["steps"].as_array().unwrap() {
             let session = step["session"].as_u64().unwrap_or(1);
@@ -175,7 +194,7 @@ fn req_edg_010_020_022_023_028_031_032_buffer_vectors() {
                     buffer.sent(key, Flight { session, seq });
                 }
             } else if let Some(areas) = step["owned"].as_array() {
-                buffer.set_owned(areas.iter().map(|a| a.as_str().unwrap().to_string()).collect());
+                buffer.set_owned(self::areas(areas));
             } else if let Some(n) = step["refuse"].as_u64() {
                 for _ in 0..n {
                     let (key, _) = buffer.next_waiting().unwrap_or_else(|| panic!("{name}: nothing waiting"));
@@ -185,7 +204,7 @@ fn req_edg_010_020_022_023_028_031_032_buffer_vectors() {
                 let restart = &step["restart"];
                 let capacity = usize::try_from(restart["capacity"].as_u64().unwrap()).unwrap();
                 let downtime = (!restart["downtime"].is_null()).then(|| gap(&restart["downtime"]));
-                buffer = Buffer::recover(EDGE, capacity, buffer.image(), downtime);
+                buffer = Buffer::recover(&edge(), capacity, buffer.image(), downtime);
             } else if let Some(s) = step["ack"].as_u64() {
                 assert!(buffer.ack(Flight { session, seq: s }), "{name}: nothing to acknowledge");
             } else if let Some(s) = step["end_session"].as_u64() {

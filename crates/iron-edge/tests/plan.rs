@@ -1,6 +1,7 @@
 mod common;
 
 use common::project;
+use iron_domain::path::{AreaName, EdgeId, TagPath};
 use iron_edge::{EdgeConfig, Plan, PlanError};
 
 const TAGS: &str = r#"
@@ -29,7 +30,7 @@ south:
 "#;
 
 fn config(edge: &str, areas: &[&str]) -> EdgeConfig {
-    EdgeConfig::new(edge, areas.iter().map(|a| (*a).to_string()).collect(), "h")
+    EdgeConfig::new(&EdgeId::parse(edge).unwrap(), areas.iter().map(|a| AreaName::parse(a).unwrap()).collect(), "h")
 }
 
 #[test]
@@ -38,9 +39,8 @@ fn req_trn_018_an_edge_refuses_an_edge_id_that_is_not_a_path_segment() {
         "config/tags/s.yaml",
         "south:\n  flow:\n    source: sim://step:0:1:1s\n    type: int16\n    unit: \"1\"\n    range: [0, 1]\n",
     )]);
-    let errors = Plan::new(&project, &config("edge-01", &["south"])).unwrap_err();
-    assert_eq!(errors, [PlanError::EdgeId { edge: "edge-01".to_string() }]);
-    assert!(errors[0].to_string().contains("edge_01"));
+    let refused = EdgeId::parse("edge-01").unwrap_err();
+    assert!(refused.to_string().contains("edge_01"));
     assert!(Plan::new(&project, &config("edge_01", &["south"])).is_ok());
 }
 
@@ -48,7 +48,10 @@ fn req_trn_018_an_edge_refuses_an_edge_id_that_is_not_a_path_segment() {
 fn req_edg_026_an_edge_refuses_a_source_it_has_no_driver_for_and_names_the_tag() {
     let project = project(&[("config/tags/t.yaml", TAGS)]);
     let errors = Plan::new(&project, &config("edge_01", &["north"])).unwrap_err();
-    assert_eq!(errors, [PlanError::UnsupportedSource { tag: "north.remote".into(), source: "opcua://plc_02/ns=3;s=Flow".into() }]);
+    assert_eq!(
+        errors,
+        [PlanError::UnsupportedSource { tag: TagPath::parse("north.remote").unwrap(), source: "opcua://plc_02/ns=3;s=Flow".into() }]
+    );
 }
 
 #[test]

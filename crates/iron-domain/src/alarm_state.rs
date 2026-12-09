@@ -1,10 +1,11 @@
 use std::collections::VecDeque;
 use std::fmt;
 
+use crate::time::{Millis, Timestamp};
 use crate::transport::AlarmTransition;
 
-pub const MAX_SHELVE_MS: i64 = 8 * 3_600_000;
-pub const FLOOD_WINDOW_MS: i64 = 10 * 60_000;
+pub const MAX_SHELVE: Millis = Millis::from_hours(8);
+pub const FLOOD_WINDOW: Millis = Millis::from_mins(10);
 pub const FLOOD_THRESHOLD: usize = 10;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -60,7 +61,7 @@ impl Role {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Action {
     Acknowledge,
-    Shelve { duration_ms: i64, reason: String },
+    Shelve { duration: Millis, reason: String },
     Unshelve,
     RemoveFromService { reason: String },
     ReturnToService,
@@ -112,7 +113,7 @@ impl fmt::Display for Refusal {
             Refusal::Role { needed } => write!(f, "this action needs the {} role or higher", needed.name()),
             Refusal::NotUnacknowledged => f.write_str("the alarm has nothing to acknowledge"),
             Refusal::PriorityOne => f.write_str("a priority-1 alarm cannot be shelved"),
-            Refusal::ShelveDuration => write!(f, "a shelve lasts from 1ms to {}ms (8h)", MAX_SHELVE_MS),
+            Refusal::ShelveDuration => write!(f, "a shelve lasts from 1ms to {}ms (8h)", MAX_SHELVE.as_ms()),
             Refusal::ReasonRequired => f.write_str("this action needs a reason"),
             Refusal::NotShelved => f.write_str("the alarm is not shelved"),
             Refusal::OutOfService => f.write_str("the alarm is out of service"),
@@ -124,11 +125,11 @@ impl fmt::Display for Refusal {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
-    Event { transition: AlarmTransition, ts: i64, late: bool },
+    Event { transition: AlarmTransition, ts: Timestamp, late: bool },
     Acknowledged,
-    Shelved { until: i64 },
+    Shelved { until: Timestamp },
     Unshelved,
-    ShelveExpired { at: i64 },
+    ShelveExpired { at: Timestamp },
     RemovedFromService,
     ReturnedToService,
     Suppressed,
@@ -161,9 +162,9 @@ pub struct Applied {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct AlarmState {
     pub active: bool,
-    pub condition_ts: Option<i64>,
+    pub condition_ts: Option<Timestamp>,
     pub unacknowledged: bool,
-    pub shelved_until: Option<i64>,
+    pub shelved_until: Option<Timestamp>,
     pub out_of_service: bool,
     pub suppressed: bool,
 }
@@ -185,14 +186,14 @@ impl AlarmState {
     }
 
     #[must_use]
-    pub fn is_newer(&self, transition: AlarmTransition, ts: i64) -> bool {
+    pub fn is_newer(&self, transition: AlarmTransition, ts: Timestamp) -> bool {
         match self.condition_ts {
             None => true,
             Some(current) => ts > current || (ts == current && transition == AlarmTransition::Active),
         }
     }
 
-    pub fn apply(&mut self, transition: AlarmTransition, ts: i64) -> Applied {
+    pub fn apply(&mut self, transition: AlarmTransition, ts: Timestamp) -> Applied {
         let late = !self.is_newer(transition, ts);
         if !late {
             self.active = transition == AlarmTransition::Active;
@@ -205,7 +206,7 @@ impl AlarmState {
         Applied { change: Change::Event { transition, ts, late }, annunciate: activation && self.annunciated() }
     }
 
-    pub fn act(&mut self, action: &Action, role: Role, priority: u8, now: i64) -> Result<Applied, Refusal> {
+    pub fn act(&mut self, action: &Action, role: Role, priority: u8, now: Timestamp) -> Result<Applied, Refusal> {
         let needed = action.minimum_role();
         if role < needed {
             return Err(Refusal::Role { needed });
@@ -218,20 +219,20 @@ impl AlarmState {
                 self.unacknowledged = false;
                 Change::Acknowledged
             }
-            Action::Shelve { duration_ms, reason } => {
+            Action::Shelve { duration, reason } => {
                 if priority == 1 {
                     return Err(Refusal::PriorityOne);
                 }
                 if self.out_of_service {
                     return Err(Refusal::OutOfService);
                 }
-                if !(1..=MAX_SHELVE_MS).contains(duration_ms) {
+                if !(Millis::ONE..=MAX_SHELVE).contains(duration) {
                     return Err(Refusal::ShelveDuration);
                 }
                 if reason.trim().is_empty() {
                     return Err(Refusal::ReasonRequired);
                 }
-                let until = now.saturating_add(*duration_ms);
+                let until = now.saturating_add(*duration);
                 self.shelved_until = Some(until);
                 Change::Shelved { until }
             }
@@ -267,7 +268,7 @@ impl AlarmState {
         Ok(Applied { change, annunciate: regained && self.demands_attention() })
     }
 
-    pub fn expire(&mut self, now: i64) -> Option<Applied> {
+    pub fn expire(&mut self, now: Timestamp) -> Option<Applied> {
         let until = self.shelved_until.filter(|until| *until <= now)?;
         self.shelved_until = None;
         Some(Applied { change: Change::ShelveExpired { at: until }, annunciate: self.demands_attention() })
@@ -292,18 +293,18 @@ impl AlarmState {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FloodWindow {
-    annunciations: VecDeque<i64>,
+    annunciations: VecDeque<Timestamp>,
     pub in_flood: bool,
 }
 
 impl FloodWindow {
-    pub fn record(&mut self, now: i64) -> Option<bool> {
+    pub fn record(&mut self, now: Timestamp) -> Option<bool> {
         self.annunciations.push_back(now);
         self.tick(now)
     }
 
-    pub fn tick(&mut self, now: i64) -> Option<bool> {
-        while self.annunciations.front().is_some_and(|t| *t <= now.saturating_sub(FLOOD_WINDOW_MS)) {
+    pub fn tick(&mut self, now: Timestamp) -> Option<bool> {
+        while self.annunciations.front().is_some_and(|t| *t <= now.saturating_sub(FLOOD_WINDOW)) {
             self.annunciations.pop_front();
         }
         let flood = self.annunciations.len() > FLOOD_THRESHOLD;

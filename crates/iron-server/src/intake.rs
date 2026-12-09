@@ -7,13 +7,14 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use iron_config::model::Project;
 use iron_domain::alarm_state::Action;
-use iron_domain::expr::Expr;
-use iron_domain::transport::DataMessage;
+use iron_domain::path::TagPath;
+use iron_domain::time::{Millis, Timestamp};
+use iron_domain::transport::{DataMessage, Ownership};
 use iron_historian::{write_retrying, Storage};
 use iron_transport::{Clock, DataReceiver, Delivery};
 
 use crate::engine::{TagEngine, TagState};
-use crate::journal::{ActError, Actor, AlarmJournal, AlarmView, Entry, JournalError, Key, Record};
+use crate::journal::{ActError, Actor, AlarmJournal, AlarmView, Condition, Entry, JournalError, Record, Suppression};
 use crate::subscribe::{Interest, Subscribers, Subscription, Update};
 
 pub trait Store: Send {
@@ -52,21 +53,21 @@ impl fmt::Display for IntakeError {
 impl std::error::Error for IntakeError {}
 
 struct Committed {
-    changed: BTreeSet<String>,
-    unknown: BTreeSet<String>,
+    changed: BTreeSet<TagPath>,
+    unknown: BTreeSet<TagPath>,
     entries: Vec<Entry>,
 }
 
 struct Observed {
     messages: Vec<DataMessage>,
-    changed: BTreeSet<String>,
-    unknown: BTreeSet<String>,
-    suppression: Vec<(Key, bool)>,
+    changed: BTreeSet<TagPath>,
+    unknown: BTreeSet<TagPath>,
+    suppression: Vec<Suppression>,
 }
 
 pub struct Server {
     clock: Arc<dyn Clock>,
-    conditions: Vec<(Key, Expr)>,
+    conditions: Vec<Condition>,
     first_batch: AtomicBool,
     commits: Mutex<()>,
     engine: Mutex<TagEngine>,
@@ -83,19 +84,13 @@ fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Server {
     #[must_use]
-    pub fn new(
-        project: &Project,
-        ownership: &[(String, Vec<String>)],
-        heartbeat_ms: i64,
-        journal: AlarmJournal,
-        clock: Arc<dyn Clock>,
-    ) -> Server {
+    pub fn new(project: &Project, ownership: &[Ownership], heartbeat: Millis, journal: AlarmJournal, clock: Arc<dyn Clock>) -> Server {
         Server {
             clock,
             conditions: journal.conditions(),
             first_batch: AtomicBool::new(true),
             commits: Mutex::new(()),
-            engine: Mutex::new(TagEngine::new(project, ownership, heartbeat_ms)),
+            engine: Mutex::new(TagEngine::new(project, ownership, heartbeat)),
             journal: Mutex::new(journal),
             stores: Mutex::new(Vec::new()),
             notifiers: Mutex::new(Vec::new()),
@@ -129,7 +124,7 @@ impl Server {
         let _turn = locked(&self.commits);
         let mut snapshot: Vec<Update> = {
             let engine = locked(&self.engine);
-            interest.tags.iter().filter_map(|tag| Some(Update::Tag { tag: tag.clone(), state: engine.current(tag)? })).collect()
+            interest.tags.iter().filter_map(|tag| Some(Update::Tag { tag: tag.clone(), state: engine.current(tag.as_str())? })).collect()
         };
         if interest.alarms {
             let journal = locked(&self.journal);
@@ -164,14 +159,14 @@ impl Server {
         Ok(())
     }
 
-    pub fn act(&self, tag: &str, alarm: &str, action: &Action, actor: &Actor) -> Result<(), ActError> {
+    pub fn act(&self, tag: &TagPath, alarm: &str, action: &Action, actor: &Actor) -> Result<(), ActError> {
         let _turn = locked(&self.commits);
-        let entries = locked(&self.journal).act(tag, alarm, action, actor, self.clock.now_ms())?;
+        let entries = locked(&self.journal).act(tag, alarm, action, actor, self.clock.now())?;
         self.tell(Committed { changed: BTreeSet::new(), unknown: BTreeSet::new(), entries });
         Ok(())
     }
 
-    fn observe(&self, received: &[DataMessage], now: i64) -> Observed {
+    fn observe(&self, received: &[DataMessage], now: Timestamp) -> Observed {
         let mut engine = locked(&self.engine);
         let mut applied = engine.apply(received, now);
         let ticked = engine.tick(now);
@@ -184,10 +179,10 @@ impl Server {
         let suppression = self
             .conditions
             .iter()
-            .filter(|(_, condition)| {
-                every || condition.refs().iter().any(|r| applied.changed.contains(*r) || applied.became_unknown.contains(*r))
+            .filter(|c| {
+                every || c.suppressed_when.refs().iter().any(|r| applied.changed.contains(*r) || applied.became_unknown.contains(*r))
             })
-            .map(|(key, condition)| (key.clone(), engine.suppresses(condition)))
+            .map(|c| Suppression { alarm: c.alarm.clone(), suppressed: engine.suppresses(&c.suppressed_when) })
             .collect();
         Observed { messages, changed: applied.changed, unknown: applied.became_unknown, suppression }
     }
@@ -196,7 +191,7 @@ impl Server {
         if self.stopped.load(Ordering::SeqCst) {
             return Err(IntakeError::Stopped);
         }
-        let now = self.clock.now_ms();
+        let now = self.clock.now();
         let observed = self.observe(received, now);
         let result = self.write(&observed, now);
         if result.is_err() {
@@ -205,7 +200,7 @@ impl Server {
         Ok(Committed { changed: observed.changed, unknown: observed.unknown, entries: result? })
     }
 
-    fn write(&self, observed: &Observed, now: i64) -> Result<Vec<Entry>, IntakeError> {
+    fn write(&self, observed: &Observed, now: Timestamp) -> Result<Vec<Entry>, IntakeError> {
         if !observed.messages.is_empty() {
             for store in locked(&self.stores).iter_mut() {
                 store.write(&observed.messages).map_err(IntakeError::Store)?;
@@ -215,9 +210,9 @@ impl Server {
     }
 
     fn tell(&self, committed: Committed) {
-        let states: Vec<(String, TagState)> = {
+        let states: Vec<(TagPath, TagState)> = {
             let engine = locked(&self.engine);
-            committed.changed.iter().filter_map(|tag| Some((tag.clone(), engine.current(tag)?))).collect()
+            committed.changed.iter().filter_map(|tag| Some((tag.clone(), engine.current(tag.as_str())?))).collect()
         };
         let views: Vec<Option<AlarmView>> = {
             let journal = locked(&self.journal);
@@ -236,7 +231,7 @@ impl Server {
                 .entries
                 .iter()
                 .map(|entry| match &entry.record {
-                    Record::Alarm { tag, .. } => engine.current(tag),
+                    Record::Alarm { tag, .. } => engine.current(tag.as_str()),
                     _ => None,
                 })
                 .collect()

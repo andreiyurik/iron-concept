@@ -64,10 +64,10 @@ says the same; the code did it by re-reading the sources.
    written, the defaults it took, and any value the model holds in place
    of the written one, each rendered from the same variable the typed
    field is set from. Every default lives in one place — a named constant
-   in `iron_config::model` (`DEFAULT_SCAN_RATE_MS`, `DEFAULT_DEADBAND`,
-   `DEFAULT_ADJUSTABLE`, `DEFAULT_ON_DELAY_MS`, `DEFAULT_OFF_DELAY_MS`,
+   in `iron_config::model` (`DEFAULT_SCAN_RATE`, `DEFAULT_DEADBAND`,
+   `DEFAULT_ADJUSTABLE`, `DEFAULT_ON_DELAY`, `DEFAULT_OFF_DELAY`,
    `DEFAULT_ALARM_DEADBAND`, `DEFAULT_PORT`, `DEFAULT_UNIT`,
-   `DEFAULT_ORDER`, `DEFAULT_TIMEOUT_MS`, `DEFAULT_RETRIES`,
+   `DEFAULT_ORDER`, `DEFAULT_TIMEOUT`, `DEFAULT_RETRIES`,
    `DEFAULT_MAX_BLOCK`, `DEFAULT_MAX_GAP`), applied once by the validator.
    The manifest parses no YAML and holds no default value; it renders the
    effective fields the declaration carries. A declaration is built by
@@ -89,7 +89,7 @@ says the same; the code did it by re-reading the sources.
    validator stores `0`, a non-zero written one is the warning IRON-W003,
    and the manifest shows `0`; the edge pipeline and the server engine read
    `Tag.deadband` with no rule of their own.
-   A derived tag has no scan rate: `Tag.scan_rate_ms` is `None` for it,
+   A derived tag has no scan rate: `Tag.scan_rate` is `None` for it,
    because tag-model.md forbids `scan_rate` on a derived tag and the
    historian's in-force period (historian.md, `REQ-HIS-009`) is twice the
    larger of the heartbeat and the tag's `scan_rate`, so for a derived tag

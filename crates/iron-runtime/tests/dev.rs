@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use iron_domain::alarm_state::{Action, Change, Role};
 use iron_domain::history::{InForce, Item, Retention};
+use iron_domain::path::TagPath;
 use iron_domain::transport::{AlarmTransition, DataMessage, SampleMessage};
 use iron_domain::{Quality, Value as DomainValue};
 use iron_edge::buffer::Changes;
@@ -19,6 +20,7 @@ use iron_historian::{SqliteHistorian, Storage};
 use iron_runtime::dev::{self, Debounce, Dev, Event, Events, Launch};
 use iron_runtime::Options;
 use iron_server::{Actor, AlarmJournal, Entry, Record};
+use iron_testkit::time::{at, ms};
 use serde_json::{json, Value};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
@@ -439,7 +441,7 @@ async fn req_cfg_011_req_edg_034_an_out_of_service_alarm_stays_out_of_service_ac
         let mut journal = AlarmJournal::open(&f.data.join(iron_runtime::JOURNAL_FILE), &project).unwrap();
         let engineer = Actor { identity: "test".to_string(), role: Role::Engineer };
         let action = Action::RemoveFromService { reason: "sensor replaced".to_string() };
-        journal.act("plant.level", "high", &action, &engineer, now_ms()).unwrap();
+        journal.act(&TagPath::parse("plant.level").unwrap(), "high", &action, &engineer, at(now_ms())).unwrap();
     }
 
     let (dev, _) = start(&f).await;
@@ -503,17 +505,17 @@ async fn req_edg_021_a_replayed_sample_of_a_tag_the_reload_removed_is_history_un
     let ts = now_ms() - 3_000;
     let sample = |tag: &str| {
         DataMessage::Sample(SampleMessage {
-            tag: tag.to_string(),
+            tag: TagPath::parse(tag).unwrap(),
             value: Some(DomainValue::Number(7.0)),
             quality: Quality::Good,
-            ts,
+            ts: at(ts),
             clock_suspect: false,
         })
     };
     {
-        let mut store = Store::open(&f.data.join(iron_runtime::BUFFER_FILE), ts).unwrap().store;
+        let mut store = Store::open(&f.data.join(iron_runtime::BUFFER_FILE), at(ts)).unwrap().store;
         let puts = [(1, sample("plant.gone")), (2, sample("old.gone"))].into_iter().collect();
-        let batch = Batch { changes: Changes { puts, removes: Default::default() }, pending_gap: None, covered_until: ts, clean: true };
+        let batch = Batch { changes: Changes { puts, removes: Default::default() }, pending_gap: None, covered_until: at(ts), clean: true };
         store.write(&batch).unwrap();
     }
     let (dev, _) = start(&f).await;
@@ -530,15 +532,15 @@ async fn req_edg_021_a_replayed_sample_of_a_tag_the_reload_removed_is_history_un
     let reader = SqliteHistorian::open(
         &f.data.join(iron_runtime::HISTORIAN_FILE),
         Retention::default(),
-        InForce { default_ms: 120_000, tags: Default::default() },
+        InForce { default: ms(120_000), tags: Default::default() },
     )
     .unwrap();
-    let kept = reader.raw("plant.gone", ts - 1, ts + 1).unwrap();
+    let kept = reader.raw(&TagPath::parse("plant.gone").unwrap(), at(ts - 1), at(ts + 1)).unwrap();
     assert!(
         matches!(kept.as_slice(), [Item::Value { sample, .. }] if sample.value == Some(7.0)),
         "the replayed sample is history under its old name: {kept:?}"
     );
-    assert!(reader.raw("old.gone", ts - 1, ts + 1).unwrap().is_empty(), "a refused sample is not stored");
+    assert!(reader.raw(&TagPath::parse("old.gone").unwrap(), at(ts - 1), at(ts + 1)).unwrap().is_empty(), "a refused sample is not stored");
 }
 
 async fn current_system(a: SocketAddr, tag: &str) -> Option<Value> {

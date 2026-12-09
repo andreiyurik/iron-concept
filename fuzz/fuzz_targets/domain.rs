@@ -3,6 +3,7 @@
 use iron_domain::alarm::{AlarmDef, Condition, Detector};
 use iron_domain::decode::{decode, ByteOrder};
 use iron_domain::scaling::{convert, Scaling};
+use iron_domain::time::{Millis, Timestamp};
 use iron_domain::{Quality, TagType, Value};
 use iron_fuzz::Input;
 use libfuzzer_sys::fuzz_target;
@@ -60,24 +61,24 @@ fuzz_target!(|data: &[u8]| {
     let def = AlarmDef {
         condition,
         deadband: f64::from(input.u16()) / 16.0,
-        on_delay_ms: i64::from(input.u16()),
-        off_delay_ms: i64::from(input.u16()),
+        on_delay: Millis::from_ms(i64::from(input.u16())),
+        off_delay: Millis::from_ms(i64::from(input.u16())),
     };
     let mut detector = Detector::default();
-    let mut t_ms = 0i64;
-    let mut last = i64::MIN;
+    let mut t = Timestamp::EPOCH;
+    let mut last = Timestamp::MIN;
     while !input.is_empty() {
-        t_ms += i64::from(input.u16());
+        t = t.saturating_add(Millis::from_ms(i64::from(input.u16())));
         let value =
             if input.byte().is_multiple_of(4) { Value::Bool(input.byte().is_multiple_of(2)) } else { Value::Number(number(&mut input)) };
         let quality = QUALITIES[usize::from(input.byte() % 3)];
         let before = detector.active;
         let mut active = before;
-        for transition in detector.update(&def, t_ms, value, quality).into_iter().flatten() {
+        for transition in detector.update(&def, t, value, quality).into_iter().flatten() {
             assert_ne!(transition.active, active, "a transition that changes nothing");
-            assert!(transition.t_ms <= t_ms && transition.t_ms >= last, "transition at {} outside [{last}, {t_ms}]", transition.t_ms);
+            assert!(transition.at <= t && transition.at >= last, "transition at {:?} outside [{last:?}, {t:?}]", transition.at);
             active = transition.active;
-            last = transition.t_ms;
+            last = transition.at;
         }
         assert_eq!(detector.active, active);
     }

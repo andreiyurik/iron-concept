@@ -2,6 +2,8 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use iron_domain::alarm_state::{Action, Role};
+use iron_domain::path::TagPath;
+use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
 use iron_domain::{Quality, Value};
 use iron_notify::{Channel, Dispatch, HttpPing, Ping, Settings, Telegram};
@@ -18,8 +20,12 @@ const TAGS: &str = "smoke:
       high: { limit: 25, priority: 1, message: \"Smoke test: <not markup> & no action needed\" }
 ";
 
-fn now_ms() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+fn now() -> Timestamp {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(Timestamp::EPOCH, Timestamp::from_system)
+}
+
+fn smoke_tag() -> TagPath {
+    TagPath::parse("smoke.temperature").unwrap_or_else(|e| panic!("{e}"))
 }
 
 fn main() -> ExitCode {
@@ -44,7 +50,7 @@ fn main() -> ExitCode {
         eprint!("{}", checked.report.text());
         return ExitCode::from(2);
     }
-    let dir = std::env::temp_dir().join(format!("iron-telegram-smoke-{}-{}", std::process::id(), now_ms()));
+    let dir = std::env::temp_dir().join(format!("iron-telegram-smoke-{}-{}", std::process::id(), now().epoch_ms()));
     if let Err(e) = std::fs::create_dir_all(&dir) {
         eprintln!("{}: {e}", dir.display());
         return ExitCode::FAILURE;
@@ -63,14 +69,9 @@ fn main() -> ExitCode {
         }
     };
     let mut hook = dispatch.hook();
-    let value = TagState { value: Some(Value::Number(27.5)), quality: Quality::Good, ts: now_ms(), clock_suspect: false };
-    let event = DataMessage::Alarm(AlarmEvent {
-        tag: "smoke.temperature".into(),
-        alarm: "high".into(),
-        transition: AlarmTransition::Active,
-        ts: now_ms(),
-    });
-    match journal.apply(&[event], &[], now_ms()) {
+    let value = TagState { value: Some(Value::Number(27.5)), quality: Quality::Good, ts: now(), clock_suspect: false };
+    let event = DataMessage::Alarm(AlarmEvent { tag: smoke_tag(), alarm: "high".into(), transition: AlarmTransition::Active, ts: now() });
+    match journal.apply(&[event], &[], now()) {
         Ok(entries) => entries.iter().for_each(|e| hook.notify(e, None, Some(&value))),
         Err(e) => {
             eprintln!("{e}");
@@ -78,9 +79,9 @@ fn main() -> ExitCode {
         }
     }
     let mut acknowledged = false;
-    let deadline = now_ms() + 120_000;
-    while now_ms() < deadline {
-        if let Err(e) = dispatch.pump(now_ms()) {
+    let deadline = now().saturating_add(Millis::from_mins(2));
+    while now() < deadline {
+        if let Err(e) = dispatch.pump(now()) {
             eprintln!("{e}");
             return ExitCode::FAILURE;
         }
@@ -95,7 +96,7 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             let actor = Actor { identity: "smoke-test".into(), role: Role::Operator };
-            match journal.act("smoke.temperature", "high", &Action::Acknowledge, &actor, now_ms()) {
+            match journal.act(&smoke_tag(), "high", &Action::Acknowledge, &actor, now()) {
                 Ok(entries) => entries.iter().for_each(|e| hook.notify(e, None, None)),
                 Err(e) => {
                     eprintln!("{e}");

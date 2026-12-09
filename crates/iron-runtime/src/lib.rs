@@ -8,10 +8,14 @@ use std::time::Duration;
 use iron_config::diag::Report;
 use iron_config::model::{Project, Source};
 use iron_config::Files;
+use iron_domain::alarm::AlarmKey;
 use iron_domain::alarm_state::Role;
-use iron_domain::publish::DEFAULT_PUBLISH_HEARTBEAT_MS;
+use iron_domain::path::{EdgeId, Segment};
+use iron_domain::publish::DEFAULT_PUBLISH_HEARTBEAT;
 use iron_domain::sim::Generator;
 use iron_domain::source::SourceError;
+use iron_domain::time::Millis;
+use iron_domain::transport::Ownership;
 use iron_drivers::modbus::Tcp;
 use iron_edge::{EdgeConfig, ModbusPlan, Plan};
 use iron_historian::{SqliteHistorian, Storage};
@@ -28,7 +32,7 @@ use tokio::task::JoinHandle;
 pub mod dev;
 mod notify;
 
-pub const EDGE_ID: &str = "local";
+pub const EDGE_ID: Segment = Segment::new("local");
 pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 4000);
 pub const DEFAULT_DATA_DIR: &str = "/var/iron";
 pub const DATA_DIR_VARIABLE: &str = "IRON_DATA_DIR";
@@ -116,11 +120,11 @@ pub fn buffer_path(data_dir: &Path) -> PathBuf {
     variable(BUFFER_PATH_VARIABLE).map_or_else(|| data_dir.join(BUFFER_FILE), PathBuf::from)
 }
 
-pub fn buffer_sync_ms() -> Result<Option<i64>, Error> {
+pub fn buffer_sync() -> Result<Option<Millis>, Error> {
     let Some(text) = variable(BUFFER_SYNC_VARIABLE) else { return Ok(None) };
     let text = text.to_string_lossy();
-    match iron_domain::duration_ms(&text) {
-        Some(ms) if ms > 0 => Ok(Some(ms)),
+    match Millis::parse(&text) {
+        Some(span) if span.is_positive() => Ok(Some(span)),
         _ => Err(Error::Refused(format!("{BUFFER_SYNC_VARIABLE}={text}: write a positive duration such as 1s or 500ms"))),
     }
 }
@@ -214,7 +218,8 @@ pub fn prepare(options: &Options, files: &Files) -> Result<(Project, String), Re
     }
     simulate(&mut project, &options.sets).map_err(Rejected::Refused)?;
     let hash = files_hash(files);
-    Plan::new(&project, &EdgeConfig::new(EDGE_ID, ownership(&project)[0].1.clone(), &hash))
+    let local = ownership(&project);
+    Plan::new(&project, &EdgeConfig::new(&local.edge, local.areas, &hash))
         .map_err(|errors| Rejected::Refused(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")))?;
     Ok((project, hash))
 }
@@ -224,8 +229,8 @@ fn load(options: &Options) -> Result<(Project, String), Error> {
     Ok(prepare(options, &files)?)
 }
 
-fn ownership(project: &Project) -> Vec<(String, Vec<String>)> {
-    vec![(EDGE_ID.to_string(), project.areas())]
+fn ownership(project: &Project) -> Ownership {
+    Ownership { edge: EdgeId::from(EDGE_ID), areas: project.areas() }
 }
 
 struct Stores {
@@ -303,7 +308,7 @@ fn prepare_data_dir(dir: &Path) -> Result<Option<String>, Error> {
 }
 
 fn open_stores(dir: &Path, project: &Project) -> Result<Stores, Error> {
-    let in_force = project.in_force(DEFAULT_PUBLISH_HEARTBEAT_MS);
+    let in_force = project.in_force(DEFAULT_PUBLISH_HEARTBEAT);
     let historian = dir.join(HISTORIAN_FILE);
     let refused = |what: &Path, e: &dyn fmt::Display| Error::Refused(format!("cannot open {}: {e}", what.display()));
     let writer = SqliteHistorian::open(&historian, project.historian, in_force.clone()).map_err(|e| refused(&historian, &e))?;
@@ -357,26 +362,32 @@ async fn launch(
     dev: Option<watch::Receiver<DevState>>,
 ) -> Result<Site, Error> {
     let dir = data_dir(options.data_dir.as_deref());
-    let sync_ms = buffer_sync_ms()?;
+    let sync = buffer_sync()?;
     let site = site_id(&options.project);
     let address = listener.local_addr().map_err(|e| Error::Refused(e.to_string()))?;
     let buffer_file = options.buffer_path.clone().unwrap_or_else(|| buffer_path(&dir));
     let warnings: Vec<String> = prepare_data_dir(&dir)?.into_iter().collect();
     let stores = open_stores(&dir, &project)?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let owners = ownership(&project);
+    let local = ownership(&project);
+    let owners = vec![local.clone()];
     let Bus { data, edges, .. } =
         in_process(Config::new(&site, hash, owners.clone()), clock.clone()).map_err(|e| Error::Refused(format!("{e:?}")))?;
-    let server = Arc::new(Server::new(&project, &owners, DEFAULT_PUBLISH_HEARTBEAT_MS, stores.journal, clock.clone()));
+    let server = Arc::new(Server::new(&project, &owners, DEFAULT_PUBLISH_HEARTBEAT, stores.journal, clock.clone()));
     server.add_store(Box::new(HistorianStore(stores.writer)));
     let notifications = notify::attach(&project, &options.notify, &dir, &server, clock.clone())?;
     let notifying = notifications.as_ref().map(|n| n.summary.clone());
-    let mut config = EdgeConfig::new(EDGE_ID, owners[0].1.clone(), hash);
+    let mut config = EdgeConfig::new(&local.edge, local.areas, hash);
     config.buffer_path = Some(buffer_file);
-    config.standing_alarms =
-        server.journal().alarms().into_iter().filter(|view| view.state.active).map(|view| (view.tag, view.alarm)).collect();
-    if let Some(ms) = sync_ms {
-        config.buffer_sync_ms = ms;
+    config.standing_alarms = server
+        .journal()
+        .alarms()
+        .into_iter()
+        .filter(|view| view.state.active)
+        .map(|view| AlarmKey { tag: view.tag, alarm: view.alarm })
+        .collect();
+    if let Some(span) = sync {
+        config.buffer_sync = span;
     }
     let mut plan = Plan::new(&project, &config)
         .map_err(|errors| Error::Refused(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")))?;
@@ -427,7 +438,7 @@ async fn tick(server: Arc<Server>) -> IntakeError {
 async fn maintain(history: History, clock: Arc<dyn Clock>) {
     loop {
         let history = history.clone();
-        let now = clock.now_ms();
+        let now = clock.now();
         let pending = tokio::task::spawn_blocking(move || {
             history.lock().unwrap_or_else(PoisonError::into_inner).maintain(now).is_ok_and(|m| m.rollups_pending)
         })

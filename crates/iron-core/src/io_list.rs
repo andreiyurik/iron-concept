@@ -1,4 +1,4 @@
-use crate::edit::{self, Edit, Value};
+use crate::edit::{self, Edit, Member, Value};
 use calamine::{Data, Reader};
 use iron_config::diag::Report;
 use iron_config::yaml;
@@ -241,7 +241,7 @@ pub fn import(files: &Files, sheet: &Sheet, mapping: &Mapping, options: &Options
         let get = |field: Field| mapping.iter().find(|(_, f)| **f == field).and_then(|(i, _)| cells.get(*i)).unwrap_or(&Cell::Empty);
         match candidate(*row, &get, options, &mut out) {
             Err(reason) => out.skipped.push((*row, reason)),
-            Ok(c) if before.project.tags.contains_key(&c.name()) => {
+            Ok(c) if before.project.tags.contains_key(c.name().as_str()) => {
                 out.skipped.push((*row, format!("{} already exists; existing tags are never changed", c.name())));
             }
             Ok(c) if candidates.iter().any(|k| k.name() == c.name()) => waiting.entry(c.name()).or_default().push_back(c),
@@ -329,16 +329,16 @@ fn candidate<'c>(row: usize, get: &dyn Fn(Field) -> &'c Cell, options: &Options,
             ty.to_string()
         }
     };
-    let mut fields = vec![("source".to_string(), Value::Text(source)), ("type".to_string(), Value::Raw(ty.clone()))];
+    let mut fields = vec![Member::new("source", Value::Text(source)), Member::new("type", Value::Raw(ty.clone()))];
     for (field, name) in
         [(Field::Description, "description"), (Field::Unit, "unit"), (Field::Signal, "signal"), (Field::ScanRate, "scan_rate")]
     {
         if let Some(text) = get(field).text() {
-            fields.push((name.into(), Value::Text(text)));
+            fields.push(Member::new(name, Value::Text(text)));
         }
     }
     if let Some(n) = get(Field::Deadband).number() {
-        fields.push(("deadband".into(), Value::Raw(n.map_err(|t| format!("deadband '{t}' is not a number"))?)));
+        fields.push(Member::new("deadband", Value::Raw(n.map_err(|t| format!("deadband '{t}' is not a number"))?)));
     }
     if ty != "bool" {
         match (get(Field::RangeMin).number(), get(Field::RangeMax).number()) {
@@ -346,7 +346,7 @@ fn candidate<'c>(row: usize, get: &dyn Fn(Field) -> &'c Cell, options: &Options,
             (Some(lo), Some(hi)) => {
                 let lo = lo.map_err(|t| format!("range min '{t}' is not a number"))?;
                 let hi = hi.map_err(|t| format!("range max '{t}' is not a number"))?;
-                fields.push(("range".into(), Value::Seq(vec![Value::Raw(lo), Value::Raw(hi)])));
+                fields.push(Member::new("range", Value::Seq(vec![Value::Raw(lo), Value::Raw(hi)])));
             }
             _ => return Err("a range needs both min and max".into()),
         }
@@ -371,7 +371,7 @@ fn edits(candidates: &[Candidate], homes: &BTreeMap<String, String>) -> Vec<Edit
     candidates
         .iter()
         .map(|c| {
-            let entry = Value::Map(vec![(c.key.clone(), c.value.clone())]);
+            let entry = Value::Map(vec![Member::new(c.key.clone(), c.value.clone())]);
             match homes.get(&c.area) {
                 Some(file) => Edit::Add { file: file.clone(), path: vec![c.area.clone()], key: c.key.clone(), value: c.value.clone() },
                 None if started.insert(c.area.clone()) => {

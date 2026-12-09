@@ -1,3 +1,5 @@
+use iron_domain::time::{Millis, Timestamp};
+
 pub const TELEGRAM_LIMIT: usize = 4096;
 pub const MAX_UNITS: usize = 4000;
 pub const ELLIPSIS: char = '…';
@@ -72,8 +74,8 @@ pub fn shorten(text: &str, max_chars: usize) -> String {
 }
 
 #[must_use]
-pub fn utc(ms: i64) -> String {
-    let seconds = ms.div_euclid(1000);
+pub fn utc(at: Timestamp) -> String {
+    let seconds = at.epoch_ms().div_euclid(1000);
     let days = seconds.div_euclid(86_400);
     let of_day = seconds.rem_euclid(86_400);
     let (year, month, day) = civil(days);
@@ -94,7 +96,8 @@ fn civil(days: i64) -> (i64, i64, i64) {
 }
 
 #[must_use]
-pub fn duration(ms: i64) -> String {
+pub fn duration(span: Millis) -> String {
+    let ms = span.as_ms();
     let minutes = ms.max(0) / 60_000;
     match (minutes / 1440, minutes % 1440 / 60, minutes % 60) {
         (0, 0, 0) => format!("{} s", ms.max(0) / 1000),

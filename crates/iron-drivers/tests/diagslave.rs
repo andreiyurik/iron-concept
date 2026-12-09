@@ -92,7 +92,7 @@ async fn req_drv_003_010_011_interoperate_with_diagslave() {
         points.push(point(Table::Coil, 300 + u16::try_from(i).unwrap(), TagType::Bool));
         want.push(Outcome::Value(Value::Bool(*c)));
     }
-    let mut cfg = ConnectionConfig::new("diagslave");
+    let mut cfg = ConnectionConfig::new(&iron_domain::path::Alias::parse("diagslave").unwrap());
     cfg.limits.max_block = 20;
     let expected_readings = usize::from(count).div_ceil(20) + 1;
     let (tx, mut rx) = mpsc::channel(64);

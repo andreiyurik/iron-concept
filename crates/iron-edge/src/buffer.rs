@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use iron_domain::transport::{area, DataMessage, GapMarker, SYSTEM_AREA};
+use iron_domain::path::{AreaName, EdgeId};
+use iron_domain::transport::{DataMessage, GapMarker};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Key {
@@ -54,7 +55,7 @@ pub struct Image {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Buffer {
-    edge: String,
+    edge: EdgeId,
     capacity: usize,
     next_id: u64,
     waiting: BTreeMap<u64, DataMessage>,
@@ -63,7 +64,7 @@ pub struct Buffer {
     in_flight: HashMap<Flight, (u64, DataMessage)>,
     in_flight_data: usize,
     pending_gap: Option<GapMarker>,
-    owned: Option<Vec<String>>,
+    owned: Option<Vec<AreaName>>,
     dropped: u64,
     changes: Option<Changes>,
 }
@@ -90,9 +91,9 @@ fn merge(into: &mut Option<GapMarker>, gap: GapMarker) {
 
 impl Buffer {
     #[must_use]
-    pub fn new(edge: &str, capacity: usize) -> Buffer {
+    pub fn new(edge: &EdgeId, capacity: usize) -> Buffer {
         Buffer {
-            edge: edge.to_string(),
+            edge: edge.clone(),
             capacity: capacity.max(1),
             next_id: 0,
             waiting: BTreeMap::new(),
@@ -108,7 +109,7 @@ impl Buffer {
     }
 
     #[must_use]
-    pub fn recover(edge: &str, capacity: usize, image: Image, downtime: Option<GapMarker>) -> Buffer {
+    pub fn recover(edge: &EdgeId, capacity: usize, image: Image, downtime: Option<GapMarker>) -> Buffer {
         let mut buffer = Buffer::new(edge, capacity);
         buffer.changes = Some(Changes::default());
         buffer.pending_gap = image.pending_gap;
@@ -250,11 +251,11 @@ impl Buffer {
         }
     }
 
-    fn owns(&self, area: &str) -> bool {
-        self.owned.as_ref().is_none_or(|owned| owned.iter().any(|a| a == area))
+    fn owns(&self, area: &AreaName) -> bool {
+        self.owned.as_ref().is_none_or(|owned| owned.contains(area))
     }
 
-    pub fn set_owned(&mut self, areas: Vec<String>) {
+    pub fn set_owned(&mut self, areas: Vec<AreaName>) {
         self.owned = Some(areas);
         self.prune_gap();
     }
@@ -271,18 +272,18 @@ impl Buffer {
         let Some(message) = self.release(id) else { return };
         self.dropped += 1;
         let (tag, ts, alarm) = match &message {
-            DataMessage::Sample(s) => (s.tag.as_str(), s.ts, false),
-            DataMessage::Alarm(a) => (a.tag.as_str(), a.ts, true),
+            DataMessage::Sample(s) => (&s.tag, s.ts, false),
+            DataMessage::Alarm(a) => (&a.tag, a.ts, true),
             DataMessage::Gap(g) => {
                 merge(&mut self.pending_gap, g.clone());
                 return;
             }
         };
-        let area = area(tag);
-        if area == SYSTEM_AREA || !self.owns(area) {
+        let area = tag.area();
+        if area.is_system() || !self.owns(&area) {
             return;
         }
-        let lost = GapMarker { edge: self.edge.clone(), areas: vec![area.to_string()], from: ts, to: ts, alarm_events_lost: alarm };
+        let lost = GapMarker { edge: self.edge.clone(), areas: vec![area], from: ts, to: ts, alarm_events_lost: alarm };
         merge(&mut self.pending_gap, lost);
     }
 

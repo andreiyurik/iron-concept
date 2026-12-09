@@ -1,7 +1,9 @@
+use iron_domain::time::Millis;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
     Delivered,
-    RetryAfter { ms: i64, error: String },
+    RetryAfter { after: Millis, error: String },
     Transient(String),
     ChannelDown(String),
     Rejected(String),
@@ -14,7 +16,7 @@ pub trait Channel: Send {
 
     fn send(&mut self, address: &str, html: &str) -> Outcome;
 
-    fn min_interval_ms(&self, address: &str) -> i64;
+    fn min_interval(&self, address: &str) -> Millis;
 }
 
 pub trait Ping: Send {

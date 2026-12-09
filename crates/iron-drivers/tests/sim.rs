@@ -2,11 +2,16 @@ use std::time::Duration;
 
 use iron_domain::poll::Outcome;
 use iron_domain::sim::{seed, Generator};
+use iron_domain::time::Millis;
 use iron_domain::{TagType, Value};
 use iron_drivers::sim::{spawn, SimPoint, ZeroScanRate, CONNECTION};
 use iron_drivers::Event;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
+
+fn span(ms: u64) -> Millis {
+    Millis::from_ms(i64::try_from(ms).unwrap())
+}
 
 fn point(generator: &str, ty: TagType, scan_ms: u64, tag: &str) -> SimPoint {
     SimPoint { generator: Generator::parse(generator).unwrap(), ty, scan_rate: Duration::from_millis(scan_ms), seed: seed(tag) }
@@ -42,10 +47,10 @@ async fn req_drv_015_016_017_edg_014_the_simulator_steps_each_scan_rate_and_hand
     };
     for (k, (ms, outcome)) in at(0).into_iter().enumerate() {
         let k = k as u64;
-        assert_eq!((ms, outcome), (k * 1000, Outcome::Value(walk.value_at(k * 1000, 1000, seed("a.t")))));
+        assert_eq!((ms, outcome), (k * 1000, Outcome::Value(walk.value_at(span(k * 1000), span(1000), seed("a.t")))));
     }
     for (k, (_, outcome)) in at(1).into_iter().enumerate() {
-        let held = TagType::Int16.hold(walk.value_at(k as u64 * 1000, 1000, seed("a.u")));
+        let held = TagType::Int16.hold(walk.value_at(span(k as u64 * 1000), span(1000), seed("a.u")));
         assert_eq!(outcome, Outcome::Value(held));
     }
     let want: Vec<(u64, Outcome)> = [false, false, false, true, true, true, false]
