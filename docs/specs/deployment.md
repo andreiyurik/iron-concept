@@ -136,7 +136,9 @@ defaults that let it run with no configuration beyond `config/tags/`:
 ## Local stores
 
 Every role keeps its durable state in SQLite files: the historian, the
-alarm journal, the notification queue, and the edge buffer. They are all
+alarm journal, the notification queue, and the edge buffer; the user
+store, once built, is one more store of record
+([security.md](security.md#users)). They are all
 opened the same way ([ADR 0028](../decisions/0028-one-way-to-open-a-store.md)):
 
 - Opening a store MUST create its file readable and writable by its owner

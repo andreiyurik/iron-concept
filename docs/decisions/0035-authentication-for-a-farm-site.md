@@ -35,10 +35,12 @@ application. The rules are in
 5. **Sessions persist across restarts**: a power cut does not log out
    the screen in the barn. Idle 12 h for those who act, none for viewers;
    30 days at most.
-6. **Throttle per user with doubling waits capped at 15 minutes**, not a
-   lockout, so an attacker cannot lock the farmer out at night for long.
+6. **Throttle per name and source address with doubling waits capped at
+   15 minutes**, not a lockout: an attacker throttles only their own
+   address, never the farmer's, and unknown names are throttled alike.
 7. **TLS on every non-loopback listener**, self-signed by default with
-   the fingerprint logged; a site certificate when there is one.
+   the fingerprint logged; a site certificate when there is one. It
+   accepts any `Host`, so the farm's IP address works.
 8. **The first admin is made with `iron user add` on the host.** No
    default account, no first-visitor setup page.
 9. **Simulation on loopback acts as `local`/`admin` without a login**,
@@ -60,6 +62,8 @@ application. The rules are in
 - Plain HTTP on a "trusted" LAN: Wi-Fi is not trusted; passwords in the clear.
 - Anonymous read-only kiosk mode: a second access path to audit; a viewer user does it.
 - Account lockout after N failures: a denial of service against the operator.
+- Throttling per user alone: one address keeps the farmer's password refused.
+- A configured list of accepted host names: one more setting, and TLS already stops rebinding.
 - Sessions in memory only: every restart logs out every screen.
 
 ## Trade-offs
@@ -67,7 +71,11 @@ application. The rules are in
 - Adding a user needs a shell on the host.
 - The browser warns once about the self-signed certificate; an active
   attacker on the LAN is stopped only if the user checks the fingerprint.
-- A throttled answer reveals that a user name exists.
+- An attacker with many addresses gets 5 guesses per name per address
+  before the first wait, and one that fails 10,000 other pairs evicts its
+  own count, paying 10,000 hashes for 5 more guesses.
+- A flood of logins from the LAN can keep both hash slots busy, so the
+  farmer's login gets 503 until it stops; an open session is unaffected.
 - A stolen phone with an open viewer session reads data for up to 30 days,
   until `iron user passwd` or `remove`.
 - A dashboard left open counts as activity and never idles out.
