@@ -61,7 +61,7 @@ async fn threads_settle_at(expected: usize) {
 
 async fn reloaded(f: &Fixture, a: SocketAddr, unit: &str, generation: u64) {
     std::fs::write(f.project.join("config/tags/plant.yaml"), TAGS.replace("unit: \"%\"", &format!("unit: \"{unit}\""))).unwrap();
-    eventually("the reload", || async { (get(a, "/api/v1/dev").await.json()["generation"] == generation).then_some(()) }).await;
+    eventually("the reload", || async { (get(a, "/api/v1/dev").await.json_or_dropped()["generation"] == generation).then_some(()) }).await;
     known(a, "plant.level").await;
 }
 

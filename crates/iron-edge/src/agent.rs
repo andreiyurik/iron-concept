@@ -383,6 +383,7 @@ impl Agent {
                 }
                 done = written(&mut self.persistence) => self.written(done),
                 () = shutdown_requested(&mut shutdown) => {
+                    self.report.shutdown();
                     self.flush().await;
                     return;
                 }

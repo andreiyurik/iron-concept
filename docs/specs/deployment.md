@@ -196,7 +196,8 @@ record. How to read the log on a site:
   number of reconnect attempts is one line. A connection writes at most
   3 lines per 60 s; a change beyond that is held, and once the 60 s
   pass one line gives the current state and the number of changes it
-  covers (`changes=N`), so the last state is always logged. The same
+  covers (`changes=N`), and a change still held when the process stops
+  is written as it stops, so the last state is always logged. The same
   failure repeated under the same key — one device exception on every
   poll — is one line per 60 s, which counts the repeats it held back
   (`suppressed=N`). `REQ-DEP-016 unit`

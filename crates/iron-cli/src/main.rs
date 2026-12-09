@@ -284,7 +284,7 @@ fn test(args: &Args) -> Result<bool, String> {
 
 fn start_log(args: &Args, default: process_log::LevelFilter) -> Result<(), String> {
     let level = process_log::level(args.option("--log").as_deref(), default)?;
-    process_log::install(level, process_log::Output::Stderr)
+    process_log::install(level, process_log::Output::Stderr, process_log::secrets_from_env())
 }
 
 fn server(args: &Args) -> ExitCode {
@@ -410,6 +410,7 @@ fn dev(args: &Args) -> ExitCode {
 fn stopped(result: Result<(), iron_runtime::Error>) -> ExitCode {
     match result {
         Ok(()) => {
+            process_log::flush();
             println!("stopped cleanly");
             ExitCode::SUCCESS
         }

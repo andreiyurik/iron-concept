@@ -83,12 +83,40 @@ class TestSpecMarker(unittest.TestCase):
             "`REQ-CMD-012 integration`": "",
             "`REQ-CMD-012 integration pending`": "pending",
             "`REQ-CMD-012 unit untested`": "untested",
+            "`REQ-CMD-012 ci retired`": "retired",
         }
         for text, marker in cases.items():
             m = requirements.MARK.search(text)
             self.assertEqual(m.group(1), "REQ-CMD-012")
             self.assertEqual(m.group(5) or "", marker)
         self.assertIsNone(requirements.MARK.search("`REQ-CMD-012 integration done`"))
+
+
+class TestRetired(unittest.TestCase):
+    SPEC = [
+        "# Spec",
+        "",
+        "- The old way of logging, replaced; see elsewhere. `REQ-OPS-003 ci retired`",
+        "- Every role MUST do the first thing. `REQ-OPS-001 ci`",
+        "- Every role MUST do a new thing.",
+    ]
+
+    def test_a_retired_id_is_never_assigned_again_and_keeps_its_row(self):
+        lines = list(self.SPEC)
+        rows, missing = requirements.number("operations", lines, write=True)
+        self.assertEqual(missing, 1)
+        self.assertIn("`REQ-OPS-004 ci`", lines[4], "the next id is above the retired one")
+        self.assertEqual([(r[0], r[4]) for r in rows], [("REQ-OPS-003", "retired"), ("REQ-OPS-001", ""), ("REQ-OPS-004", "")])
+
+    def test_a_retired_requirement_is_exempt_from_tests(self):
+        status, errors = traceability.evaluate([Requirement("REQ-OPS-003", "ci", "retired")], [])
+        self.assertEqual(status["REQ-OPS-003"], ("retired", []))
+        self.assertEqual(errors, [])
+
+    def test_an_id_that_leaves_the_index_is_reported(self):
+        index = "| `REQ-OPS-001` | ci | retired | x | y |  |\n| `REQ-OPS-002` | ci | pending | x | y |  |\n"
+        self.assertEqual(requirements.vanished(index, ["REQ-OPS-002"]), ["REQ-OPS-001"])
+        self.assertEqual(requirements.vanished(index, ["REQ-OPS-001", "REQ-OPS-002"]), [])
 
 
 class TestTree(unittest.TestCase):

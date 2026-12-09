@@ -17,8 +17,8 @@ VECTOR_SOURCES = ("conformance/**/*.yaml",)
 VECTOR_REQUIREMENT = re.compile(r"\brequirement:\s*(\S+)")
 BASELINE = "scripts/untested-baseline.txt"
 EXEMPT_LEVELS = {"review", "field"}
-IMPLEMENTED, PENDING, UNTESTED, EXEMPT = "implemented", "pending", "untested", "review"
-MARKERS = (PENDING, UNTESTED)
+IMPLEMENTED, PENDING, UNTESTED, EXEMPT, RETIRED = "implemented", "pending", "untested", "review", "retired"
+MARKERS = (PENDING, UNTESTED, RETIRED)
 
 RUST_FN = re.compile(r"\bfn\s+([A-Za-z_]\w*)")
 RUST_ATTRIBUTE_AT_END = re.compile(r"(#\[[^\[\]]*(?:\[[^\[\]]*\][^\[\]]*)*\])\s*$")
@@ -479,7 +479,9 @@ def evaluate(requirements, evidence, baseline=frozenset()):
     status = {}
     for r in requirements:
         tests = sorted(named[r.rid])
-        if r.level in EXEMPT_LEVELS:
+        if r.marker == RETIRED:
+            status[r.rid] = (RETIRED, tests)
+        elif r.level in EXEMPT_LEVELS:
             status[r.rid] = (EXEMPT, tests)
         elif r.marker and tests:
             errors.append(f"{r.rid}: marked {r.marker} but named by {', '.join(tests)}; drop '{r.marker}' from its spec marker")
@@ -501,12 +503,12 @@ def evaluate(requirements, evidence, baseline=frozenset()):
 
 
 def summary(status, errors):
-    counts = {k: 0 for k in (IMPLEMENTED, PENDING, UNTESTED, EXEMPT)}
+    counts = {k: 0 for k in (IMPLEMENTED, PENDING, UNTESTED, EXEMPT, RETIRED)}
     for state, _ in status.values():
         counts[state] += 1
     return (
         f"{len(status)} requirements: {counts[IMPLEMENTED]} implemented, {counts[PENDING]} pending, "
-        f"{counts[UNTESTED]} untested, {counts[EXEMPT]} review-only; {len(errors)} traceability failure(s)"
+        f"{counts[UNTESTED]} untested, {counts[EXEMPT]} review-only, {counts[RETIRED]} retired; {len(errors)} traceability failure(s)"
     )
 
 

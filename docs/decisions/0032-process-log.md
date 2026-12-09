@@ -64,6 +64,15 @@ syslog priority, `<3>` error, `<4>` warn, `<6>` info, `<7>` debug, so
 `journalctl -p warning` works. A multi-line message becomes several
 lines, each with the prefix.
 
+**No caller ever waits on the output.** A logging call formats its line
+and hands it to a bounded queue (1024 lines) that one dedicated thread,
+`iron-log`, writes to stderr. If journald or a pipe stops reading, the
+queue fills and further lines are dropped and counted — the edge's event
+loop and the async workers never block on a write — and once the writer
+moves again it writes `process log output was blocked dropped=N`. An
+explicit flush (a fatal error, a panic, a clean exit) waits for the
+writer, up to one second.
+
 **Levels.** `--log LEVEL` on `iron server` and `iron dev`, else
 `IRON_LOG`, else the command's default: `info` for `iron server`, `warn`
 for `iron dev`, whose stdout already narrates what `info` would say
@@ -81,7 +90,14 @@ can therefore never print — `ureq`'s `trace`, which carries the bot token
 in the request path, cannot reach the output at any level, and `ureq`
 even sees trace as disabled and masks the path. The notifier's cap of the
 process-wide maximum level to `debug` (`REQ-NTF-020`) stays as a second
-fence.
+fence. Every line, including a panic's message, also has the configured
+secrets — `IRON_TELEGRAM_TOKEN` and `IRON_PING_URL` as read from the
+environment at start, when at least 8 characters long — replaced by
+`<secret>`.
+
+**Panics are never silent.** A panic is one `error` line with thread and
+location. When the level is `off`, so `error` is not enabled, the same
+redacted line is written straight to stderr instead of being dropped.
 
 **What is logged** (the list the spec makes normative): start, with a
 configuration summary; each store created or migrated; a quarantined or
@@ -97,8 +113,9 @@ recovery.
 attempt: a PLC that stays unreachable through a hundred reconnect
 attempts is one line. A connection writes at most 3 lines per 60 s; a
 change beyond that is held, and as soon as the 60 s pass one line gives
-the current state and how many changes it covers (`changes=14`), so the
-last state is never lost. A repeated failure with the same key (the
+the current state and how many changes it covers (`changes=14`). A change
+still held when the process shuts down is written as the edge stops, so
+the last state is never lost. A repeated failure with the same key (the
 same device exception on every poll) is one line per 60 s with the
 number held back (`suppressed=599`).
 
@@ -142,6 +159,8 @@ it), an operator's action as its only record.
 - `iron dev` and `iron server` both narrate on stdout and log on stderr:
   under systemd both reach the journal, and the start is told twice — once
   as the CLI's sentence, once as the log's `key=value` summary.
+- Under a blocked output, lines are lost (and counted), never delayed:
+  a log that stalls the plant's polling would be worse than a gap in it.
 - The logger, the panic hook, and the level are process-wide: the second
   `install` in a process fails, so tests that need the real logger run in
   their own test binary.
