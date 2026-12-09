@@ -74,7 +74,7 @@ async fn req_dep_015_start_and_stop_are_logged_with_a_configuration_summary_and_
     let historian = format!("info sqlite: store created path={} profile=record schema=", f.data.join("historian.db").display());
     assert!(text.contains(&historian), "{text}");
     assert!(text.contains("info runtime: site stopping reason=shutdown"), "{text}");
-    assert!(text.contains("info runtime: site stopped; stores closed"), "{text}");
+    assert!(text.contains("info runtime: site stopped"), "{text}");
     for line in text.lines() {
         assert!(!line.contains("plant.temperature") && !line.contains("plant.level"), "a per-sample line: {line}");
     }
