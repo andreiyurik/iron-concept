@@ -22,7 +22,8 @@ cases:
             tools:
               - { name: validate, annotations: { readOnlyHint: true, destructiveHint: false } }
               - { name: explain, annotations: { readOnlyHint: true, destructiveHint: false } }
-              - { name: generate, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }, inputSchema: { type: object, required: [what, file], additionalProperties: false } }
+              - { name: generate, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }, inputSchema: { type: object, required: [what, file], additionalProperties: false } }
+              - { name: probe, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }, inputSchema: { type: object, required: [host], additionalProperties: false } }
       - send: '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"validate","arguments":{}}}'
         expect: { id: 4, result: { isError: false, structuredContent: { status: ok, tags: 15, commands: 1, diagnostics: [] } } }
 

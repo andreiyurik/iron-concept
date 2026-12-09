@@ -43,6 +43,7 @@ support are in [../specs/](../specs/).
 | [0034](0034-one-subsystem-contract.md) | One subsystem contract, and a site that stops whole | Proposed |
 | [0035](0035-authentication-for-a-farm-site.md) | Authentication for a farm site: local users on the host, cookie sessions, TLS off loopback | Proposed |
 | [0036](0036-one-schema-for-config-files.md) | One schema for the configuration files and their fields | Proposed |
+| [0037](0037-commissioning-probe.md) | A read-only probe beside the driver, reached by the registry through an injected function | Proposed |
 
 ## Proposing a decision
 

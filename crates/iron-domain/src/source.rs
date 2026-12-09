@@ -8,6 +8,40 @@ pub enum Table {
     Input,
 }
 
+impl Table {
+    pub const ALL: [Table; 4] = [Table::Coil, Table::Discrete, Table::Holding, Table::Input];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Table::Coil => "coil",
+            Table::Discrete => "discrete",
+            Table::Holding => "holding",
+            Table::Input => "input",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(name: &str) -> Option<Table> {
+        Table::ALL.into_iter().find(|t| t.name() == name)
+    }
+
+    #[must_use]
+    pub fn is_register(self) -> bool {
+        matches!(self, Table::Holding | Table::Input)
+    }
+
+    #[must_use]
+    pub fn read_function(self) -> u8 {
+        match self {
+            Table::Coil => 1,
+            Table::Discrete => 2,
+            Table::Holding => 3,
+            Table::Input => 4,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModbusSource {
     pub host: String,
@@ -37,13 +71,8 @@ pub fn parse_modbus(uri: &str) -> Result<ModbusSource, SourceError> {
     if host.is_empty() {
         return Err(SourceError::Syntax("missing host".into()));
     }
-    let table = match table {
-        "coil" => Table::Coil,
-        "discrete" => Table::Discrete,
-        "holding" => Table::Holding,
-        "input" => Table::Input,
-        other => return Err(SourceError::Syntax(format!("unknown table '{other}': expected coil, discrete, holding, or input"))),
-    };
+    let table = Table::parse(table)
+        .ok_or_else(|| SourceError::Syntax(format!("unknown table '{table}': expected coil, discrete, holding, or input")))?;
     let address = parse_address(table, address)?;
     let (mut bit, mut order) = (None, None);
     for pair in query.into_iter().flat_map(|q| q.split('&')) {
@@ -51,7 +80,7 @@ pub fn parse_modbus(uri: &str) -> Result<ModbusSource, SourceError> {
         match pair.split_once('=') {
             Some(("bit", v)) if bit.is_none() => {
                 let b = v.parse::<u8>().ok().filter(|b| *b <= 15 && v.bytes().all(|c| c.is_ascii_digit()));
-                if !matches!(table, Table::Holding | Table::Input) {
+                if !table.is_register() {
                     return Err(syntax("bit applies to holding or input registers"));
                 }
                 bit = Some(b.ok_or_else(|| syntax("bit must be 0–15"))?);
@@ -65,14 +94,14 @@ pub fn parse_modbus(uri: &str) -> Result<ModbusSource, SourceError> {
     Ok(ModbusSource { host: host.to_string(), table, address, bit, order })
 }
 
-fn parse_address(table: Table, text: &str) -> Result<u16, SourceError> {
+pub fn parse_address(table: Table, text: &str) -> Result<u16, SourceError> {
     let bad = || SourceError::Syntax(format!("address '{text}' is not an integer in 0–65535"));
     let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
     if let Some(hex) = text.strip_prefix("0x") {
         let valid = hex.bytes().all(|b| b.is_ascii_hexdigit());
         return u16::from_str_radix(hex, 16).ok().filter(|_| valid).ok_or_else(bad);
     }
-    if let Some((_, suggested)) = from_datasheet(text).filter(|(t, _)| *t == table && matches!(t, Table::Holding | Table::Input)) {
+    if let Some((_, suggested)) = from_datasheet(text).filter(|(t, _)| *t == table && t.is_register()) {
         return Err(SourceError::DatasheetNotation { suggested });
     }
     if !digits(text) {
@@ -80,6 +109,14 @@ fn parse_address(table: Table, text: &str) -> Result<u16, SourceError> {
     }
     let n: u32 = text.parse().map_err(|_| bad())?;
     u16::try_from(n).map_err(|_| bad())
+}
+
+#[must_use]
+pub fn with_order(uri: &str, order: ByteOrder) -> String {
+    let (path, query) = uri.split_once('?').unwrap_or((uri, ""));
+    let kept = query.split('&').filter(|p| !p.is_empty() && !p.starts_with("order="));
+    let params: Vec<String> = kept.map(str::to_string).chain([format!("order={}", order.name())]).collect();
+    format!("{path}?{}", params.join("&"))
 }
 
 #[must_use]
@@ -120,5 +157,22 @@ mod tests {
         for text in ["40000", "0x0010", "é1234", "°0001", "4x", "1234", "50001"] {
             assert_eq!(from_datasheet(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn req_fld_005_an_order_replaces_the_one_a_source_carries_and_keeps_the_rest() {
+        assert_eq!(with_order("modbus://n/holding/0x000A", ByteOrder::Cdab), "modbus://n/holding/0x000A?order=CDAB");
+        assert_eq!(with_order("modbus://n/holding/4?order=ABCD", ByteOrder::Dcba), "modbus://n/holding/4?order=DCBA");
+        let uri = with_order("modbus://n/input/4?bit=3&order=ABCD", ByteOrder::Badc);
+        assert_eq!(uri, "modbus://n/input/4?bit=3&order=BADC");
+        assert_eq!(parse_modbus(&uri).map(|s| s.order), Ok(Some(ByteOrder::Badc)));
+    }
+
+    #[test]
+    fn a_table_name_round_trips() {
+        for table in Table::ALL {
+            assert_eq!(Table::parse(table.name()), Some(table));
+        }
+        assert_eq!(Table::parse("holdings"), None);
     }
 }

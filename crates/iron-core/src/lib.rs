@@ -4,6 +4,7 @@ pub mod io_list;
 pub mod manifest;
 pub mod mcp;
 pub mod ops;
+pub mod probe;
 pub mod project;
 pub mod scaffold;
 pub mod sim;

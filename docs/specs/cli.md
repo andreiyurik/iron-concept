@@ -22,9 +22,10 @@ iron field      field verification workflow (commissioning)
 iron diff       show drift between Git config and what is running
 ```
 
-Six you reach for less often:
+Seven you reach for less often:
 
 ```
+iron probe      read an unknown Modbus device: which addresses answer, which byte order (read-only)
 iron generate   derive artifacts from specs: tests · scenarios · dashboard · object · from-io-list
 iron explain    answer "where does this go and why" (--effective · --area · --manifest)
 iron console    a live REPL against a running site (READ; WRITE only through the Command Path)
@@ -270,6 +271,15 @@ The commissioning workflow — systematic verification of every physical signal,
 with results in Git instead of Excel. Full specification:
 [field-verification.md](field-verification.md).
 
+```bash
+iron probe HOST[:PORT] [--unit-id N] [--holding A-B] [--input A-B] [--coil A-B] [--discrete A-B] \
+           [--at TABLE/ADDRESS] [--expect [TAG=]VALUE] [--interval MS] [--write] [--json]
+```
+
+`iron probe` is the read-only first look at a device before its tags are
+verified ([field-verification.md](field-verification.md#before-the-checklist-iron-probe));
+`iron probe --help` explains every argument.
+
 ## iron diff
 
 Drift detection — the guarantee that Git is not lying about the plant:
@@ -432,7 +442,7 @@ LEVEL` sets the process log on stderr
 ## iron agent
 
 ```bash
-iron agent mcp [DIR] # serve validate · explain · generate as MCP tools over stdio
+iron agent mcp [DIR] # serve validate · explain · generate · probe as MCP tools over stdio
 iron agent skill     # print the conventions the scaffold ships as AGENTS.md
 ```
 
