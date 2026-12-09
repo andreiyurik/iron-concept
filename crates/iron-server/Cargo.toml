@@ -12,6 +12,9 @@ workspace = true
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio", "ws"] }
+form_urlencoded = "1.2.3"
+hyper = { version = "1.13.1", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["tokio", "service", "server", "http1"] }
 iron-core = { path = "../iron-core" }
 iron-domain = { path = "../iron-domain" }
 iron-historian = { path = "../iron-historian" }

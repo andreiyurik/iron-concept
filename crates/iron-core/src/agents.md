@@ -89,4 +89,5 @@ iron explain TAG         where a tag comes from, what reads it, who owns it
 iron explain --area AREA everything about one area, and only names from others
 iron generate from-io-list FILE --map "…"   import an IO list into config/tags/
 iron agent mcp           the same validate, explain, generate as MCP tools over stdio
+iron server --sim --data-dir DIR   run the site on the simulator: dashboard and API on http://127.0.0.1:4000
 ```

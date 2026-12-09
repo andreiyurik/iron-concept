@@ -11,7 +11,8 @@ async fn req_api_002_a_foreign_host_is_refused_and_loopback_hosts_are_served() {
     let f = plant("host");
     let site = start(&f).await;
     let a = site.address;
-    for host in ["evil.example", "evil.example:4000", "192.168.1.10:4000", "127.0.0.1.evil.example", "localhost:x"] {
+    let wrong_port = format!("127.0.0.1:{}", a.port().wrapping_add(1));
+    for host in ["evil.example", "evil.example:4000", "192.168.1.10:4000", "127.0.0.1.evil.example", "localhost:x", &wrong_port, "[::1]x"] {
         let answer = request(a, "GET", "/api/v1/health", &[("Host", host)], None).await;
         assert_eq!(answer.status, 421, "{host}");
         assert_eq!(answer.json()["error"]["code"], "host", "{host}");
@@ -22,6 +23,8 @@ async fn req_api_002_a_foreign_host_is_refused_and_loopback_hosts_are_served() {
         assert_eq!(answer.status, 200, "{host}");
         assert_eq!(answer.json(), json!({ "status": "ok", "api": 1 }));
     }
+    let absolute = request(a, "GET", &format!("http://{a}/api/v1/health"), &[], None).await;
+    assert_eq!((absolute.status, absolute.json()["error"]["code"].clone()), (400, json!("absolute_uri")));
     site.shutdown().await.unwrap();
 }
 
@@ -101,6 +104,10 @@ async fn req_api_005_current_answers_the_engine_state_and_null_for_unknown() {
     assert_eq!(all["tags"]["plant.pump"], Value::Null, "a tag never acquired is unknown");
     let missing = get(a, "/api/v1/current?tag=plant.nothing").await;
     assert_eq!((missing.status, missing.json()["error"]["code"].clone()), (404, json!("unknown_tag")));
+    let invented = get(a, "/api/v1/current?tag=_iron.local.invented").await;
+    assert_eq!((invented.status, invented.json()["error"]["code"].clone()), (404, json!("unknown_tag")), "only system tags that exist");
+    let encoded = get(a, "/api/v1/current?tag=plant%2Elevel").await.json();
+    assert_eq!(encoded["tags"].as_object().unwrap().keys().collect::<Vec<_>>(), ["plant.level"]);
     site.shutdown().await.unwrap();
 }
 
@@ -156,6 +163,9 @@ async fn req_api_007_history_refuses_unbounded_or_malformed_queries() {
         (format!("tag=plant.level&from={}&to={now}&width=2m", now - 1), 400, "bad_query"),
         (format!("tag=plant.level&to={now}"), 400, "bad_query"),
         (format!("tag=plant.nothing&from={}&to={now}", now - 1), 404, "unknown_tag"),
+        (format!("tag=plant.level&from={}&to={}", i64::MIN, i64::MAX), 400, "range_too_long"),
+        (format!("tag=plant.level&from={}&to={}&width=1d", i64::MIN, i64::MAX), 400, "range_too_long"),
+        (format!("tag=plant.level&from={}&to={}&width=1m", -1, i64::MAX), 400, "range_too_long"),
     ] {
         let answer = get(a, &format!("/api/v1/history?{query}")).await;
         assert_eq!((answer.status, answer.json()["error"]["code"].clone()), (status, json!(code)), "{query}");

@@ -10,6 +10,7 @@ WRITE_PATH_PREFIX = "iron-command"
 SHARED = {"iron-domain", "iron-core", "iron-transport"}
 WIRING = {"iron-cli", "iron-runtime"}
 TEST_SUPPORT = {"iron-testkit"}
+HANDLE_ALLOWLIST = set()
 WRITE_HANDLES = re.compile(r"\b(CommandSender|EdgeCommands)\b")
 
 
@@ -86,6 +87,14 @@ def main():
             errors.append(f"{name} is a READ-path crate but depends on the WRITE-path crate {dep}: {path_to(via, dep)}")
         for where in handle_uses(members[name]):
             errors.append(f"{where}: READ-path crate {name} names a command handle (CommandSender or EdgeCommands)")
+    for name in sorted(WIRING & set(members)):
+        for where in handle_uses(members[name]):
+            path = where.rsplit(":", 1)[0]
+            if (name, path) not in HANDLE_ALLOWLIST:
+                errors.append(
+                    f"{where}: wiring crate {name} names a command handle (CommandSender or EdgeCommands); "
+                    "only the WRITE path's wiring may, listed in HANDLE_ALLOWLIST with its file"
+                )
     for name in sorted(SHARED & set(members)):
         deps, via = reachable(graph, name)
         for dep in sorted(d for d in deps if is_write_path(d)):
@@ -95,7 +104,11 @@ def main():
         for e in errors:
             print(f"  {e}")
         sys.exit(1)
-    print(f"✅ READ/WRITE crate graph: no WRITE-path crate is reachable from {', '.join(read_path)} (REQ-RWS-001)")
+    wiring = ", ".join(sorted(WIRING & set(members)))
+    print(
+        f"✅ READ/WRITE crate graph: no WRITE-path crate is reachable from {', '.join(read_path)}, "
+        f"and {wiring} name no command handle (REQ-RWS-001)"
+    )
 
 
 if __name__ == "__main__":

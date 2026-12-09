@@ -1,15 +1,16 @@
 mod assets;
 mod json;
+mod serve;
 mod ws;
 
 use std::collections::BTreeSet;
 use std::fmt;
 use std::future::Future;
-use std::net::{IpAddr, Ipv6Addr, SocketAddr};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use axum::extract::{Path, RawQuery, Request, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HOST, ORIGIN, UPGRADE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HOST, ORIGIN, UPGRADE};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -23,12 +24,14 @@ use iron_historian::Storage;
 use iron_transport::Clock;
 use serde_json::{json, Value as JsonValue};
 use tokio::net::{TcpListener, TcpSocket};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, Semaphore};
 
 use crate::intake::Server;
 use crate::journal::{ActError, Actor};
 
 pub use assets::has_ui;
+pub use serve::{CLOSE_GRACE, HEADER_READ_TIMEOUT, MAX_CONNECTIONS};
+pub use ws::{MAX_MESSAGE_BYTES, MAX_SOCKETS};
 
 pub const API_VERSION: u32 = 1;
 pub const MAX_RAW_RANGE_MS: i64 = 86_400_000;
@@ -45,8 +48,10 @@ pub struct Api {
     pub history: History,
     pub actor: Actor,
     pub clock: Arc<dyn Clock>,
+    pub port: u16,
     closing: watch::Receiver<bool>,
     live: mpsc::Sender<()>,
+    sockets: Arc<Semaphore>,
 }
 
 pub struct Closer {
@@ -74,15 +79,17 @@ impl Api {
         history: History,
         actor: Actor,
         clock: Arc<dyn Clock>,
+        port: u16,
     ) -> (Arc<Api>, Closer) {
         let (closing_tx, closing) = watch::channel(false);
         let (live, live_rx) = mpsc::channel(1);
-        let api = Api { server, project, site: site.to_string(), history, actor, clock, closing, live };
+        let sockets = Arc::new(Semaphore::new(MAX_SOCKETS));
+        let api = Api { server, project, site: site.to_string(), history, actor, clock, port, closing, live, sockets };
         (Arc::new(api), Closer { closing: closing_tx, live: live_rx })
     }
 
     fn knows(&self, tag: &str) -> bool {
-        self.project.tags.contains_key(tag) || area(tag) == SYSTEM_AREA
+        self.project.tags.contains_key(tag) || (area(tag) == SYSTEM_AREA && self.server.engine().last_received(tag).is_some())
     }
 }
 
@@ -128,7 +135,7 @@ pub fn router(api: Arc<Api>) -> Router {
         .route("/api/v1/alarms/{tag}/{alarm}/{action}", post(act))
         .route("/api/v1/ws", get(ws::upgrade))
         .fallback(assets::serve)
-        .layer(middleware::from_fn(guard))
+        .layer(middleware::from_fn_with_state(api.clone(), guard))
         .with_state(api)
 }
 
@@ -136,25 +143,29 @@ pub async fn serve<F>(listener: TcpListener, api: Arc<Api>, stop: F) -> std::io:
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    axum::serve(listener, router(api)).with_graceful_shutdown(stop).await
+    serve::serve(listener, router(api), stop).await
 }
 
 fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(json::error(code, message))).into_response()
 }
 
-fn loopback_host(host: &str) -> bool {
+fn loopback_host(host: &str, own_port: u16) -> bool {
     let (name, port) = match host.strip_prefix('[') {
         Some(rest) => match rest.split_once(']') {
-            Some((inside, after)) => (inside, after.strip_prefix(':').map_or(after, |p| p)),
+            Some((inside, "")) => (inside, None),
+            Some((inside, after)) => match after.strip_prefix(':') {
+                Some(port) => (inside, Some(port)),
+                None => return false,
+            },
             None => return false,
         },
         None => match host.split_once(':') {
-            Some((name, port)) => (name, port),
-            None => (host, ""),
+            Some((name, port)) => (name, Some(port)),
+            None => (host, None),
         },
     };
-    if !port.chars().all(|c| c.is_ascii_digit()) {
+    if port.is_some_and(|p| !p.bytes().all(|b| b.is_ascii_digit()) || p.parse::<u16>().ok() != Some(own_port)) {
         return false;
     }
     if name.eq_ignore_ascii_case("localhost") {
@@ -163,7 +174,34 @@ fn loopback_host(host: &str) -> bool {
     if host.starts_with('[') {
         return name.parse::<Ipv6Addr>().is_ok_and(|ip| ip.is_loopback());
     }
-    name.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
+    name.parse::<Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
+}
+
+fn error_code(status: StatusCode) -> &'static str {
+    match status {
+        StatusCode::NOT_FOUND => "not_found",
+        StatusCode::METHOD_NOT_ALLOWED => "method_not_allowed",
+        StatusCode::PAYLOAD_TOO_LARGE => "too_large",
+        StatusCode::UNSUPPORTED_MEDIA_TYPE => "content_type",
+        StatusCode::SERVICE_UNAVAILABLE => "busy",
+        s if s.is_server_error() => "internal",
+        _ => "bad_request",
+    }
+}
+
+async fn enveloped(response: Response) -> Response {
+    let status = response.status();
+    let is_json = response.headers().get(CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/json"));
+    if !(status.is_client_error() || status.is_server_error()) || is_json {
+        return response;
+    }
+    let (mut parts, body) = response.into_parts();
+    let text = axum::body::to_bytes(body, 4096).await.map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
+    let message = if text.trim().is_empty() { status.canonical_reason().unwrap_or("error").to_string() } else { text.trim().to_string() };
+    let body = json::error(error_code(status), &message).to_string();
+    parts.headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
+    parts.headers.remove(CONTENT_LENGTH);
+    Response::from_parts(parts, axum::body::Body::from(body))
 }
 
 fn json_body(headers: &HeaderMap) -> bool {
@@ -174,13 +212,16 @@ fn json_body(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
 }
 
-async fn guard(request: Request, next: Next) -> Response {
+async fn guard(State(api): State<Arc<Api>>, request: Request, next: Next) -> Response {
+    if request.uri().scheme().is_some() || request.uri().authority().is_some() {
+        return refuse(StatusCode::BAD_REQUEST, "absolute_uri", "request a path such as /api/v1/health, not an absolute URI");
+    }
     let headers = request.headers();
-    let Some(host) = headers.get(HOST).and_then(|h| h.to_str().ok()).filter(|h| loopback_host(h)).map(str::to_string) else {
+    let Some(host) = headers.get(HOST).and_then(|h| h.to_str().ok()).filter(|h| loopback_host(h, api.port)).map(str::to_string) else {
         return refuse(
             StatusCode::MISDIRECTED_REQUEST,
             "host",
-            "the Host header must name localhost or a loopback address; this server answers loopback requests only",
+            "the Host header must name localhost or a loopback address, with this server's port if any; this server answers loopback requests only",
         );
     };
     let post = request.method() == Method::POST;
@@ -195,7 +236,7 @@ async fn guard(request: Request, next: Next) -> Response {
         return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, "content_type", "a POST must carry Content-Type: application/json");
     }
     let api = request.uri().path().starts_with("/api/");
-    let mut response = next.run(request).await;
+    let mut response = enveloped(next.run(request).await).await;
     let headers = response.headers_mut();
     headers.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
@@ -211,36 +252,8 @@ async fn guard(request: Request, next: Next) -> Response {
     response
 }
 
-fn decode(text: &str) -> String {
-    let bytes = text.as_bytes();
-    let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
-            b'+' => out.push(b' '),
-            b'%' if i + 2 < bytes.len() => match u8::from_str_radix(std::str::from_utf8(&bytes[i + 1..i + 3]).unwrap_or("zz"), 16) {
-                Ok(b) => {
-                    out.push(b);
-                    i += 2;
-                }
-                Err(_) => out.push(b'%'),
-            },
-            b => out.push(b),
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 fn query(raw: Option<&str>) -> Vec<(String, String)> {
-    raw.unwrap_or_default()
-        .split('&')
-        .filter(|p| !p.is_empty())
-        .map(|pair| {
-            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-            (decode(k), decode(v))
-        })
-        .collect()
+    form_urlencoded::parse(raw.unwrap_or_default().as_bytes()).map(|(k, v)| (k.into_owned(), v.into_owned())).collect()
 }
 
 fn one<'a>(params: &'a [(String, String)], key: &str) -> Option<&'a str> {
@@ -295,10 +308,10 @@ async fn history(State(api): State<Arc<Api>>, RawQuery(raw): RawQuery) -> Respon
         },
     };
     match kind {
-        Query::Raw if to - from > MAX_RAW_RANGE_MS => {
+        Query::Raw if to.abs_diff(from) > MAX_RAW_RANGE_MS.unsigned_abs() => {
             return refuse(StatusCode::BAD_REQUEST, "range_too_long", "a raw query covers at most one day; use a rollup width")
         }
-        Query::Rollup(w) if (to - from) / w.ms() > MAX_BUCKETS => {
+        Query::Rollup(w) if to.abs_diff(from) / w.ms().unsigned_abs() > MAX_BUCKETS.unsigned_abs() => {
             return refuse(StatusCode::BAD_REQUEST, "range_too_long", "a rollup query covers at most 10000 buckets; use a wider width")
         }
         _ => {}
