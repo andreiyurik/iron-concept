@@ -151,13 +151,12 @@ fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
     let mut json = false;
     let mut argv = argv.iter();
     while let Some(arg) = argv.next() {
-        let named = op.params.iter().find(|p| matches!(p.cli, Cli::Named(flag) if flag == arg));
-        match (arg.as_str(), named) {
+        match (arg.as_str(), op.named(arg)) {
             ("--json", _) => json = true,
-            (_, Some(p)) if p.kind == Kind::Flag => drop(args.insert(p.name.into(), Json::Bool(true))),
-            (_, Some(p)) => {
+            (_, Some((name, Kind::Flag))) => drop(args.insert(name.into(), Json::Bool(true))),
+            (_, Some((name, Kind::Text))) => {
                 let value = argv.next().ok_or_else(|| format!("{arg} needs a value"))?;
-                args.insert(p.name.into(), Json::String(value.clone()));
+                args.insert(name.into(), Json::String(value.clone()));
             }
             (a, None) if a.starts_with('-') => return Err(format!("unknown option '{a}'; usage: {}", op.usage())),
             _ => positional.push(arg.clone()),

@@ -26,7 +26,7 @@ Seven you reach for less often:
 
 ```
 iron probe      read an unknown Modbus device: which addresses answer, which byte order (read-only)
-iron generate   derive artifacts from specs: tests · scenarios · dashboard · object · from-io-list
+iron generate   add a tag · alarm · command · connection, or import an IO list (from-io-list)
 iron explain    answer "where does this go and why" (--effective · --area · --manifest)
 iron console    a live REPL against a running site (READ; WRITE only through the Command Path)
 iron server     run the IRON process — what a container or a Pi runs (--role all|edge|server)
@@ -308,22 +308,66 @@ replaces "I hope nobody touched it since March".
 
 ## iron generate
 
-Derives artifacts from specs. Generated files are marked and regenerable;
-hand-edited sections survive regeneration or the command refuses.
+Adds configuration the way a person would write it, through the edit
+operations, so an integrator or an agent adds a primitive in one command.
+
+> **Status:** one entry (below) and `from-io-list` exist. Artifacts
+> derived from specs — `tests`, `scenarios`, `dashboard`, and `object
+> --template` — are not built; a dashboard generator waits for a
+> declarative dashboard file, which the UI does not have yet.
+
+### One entry: tag, alarm, command, connection
 
 ```bash
-iron generate tests reactor_01       # Rust test stubs from the tag spec
-iron generate scenarios reactor_01   # simulation scenarios from alarm specs
-iron generate dashboard reactor_01   # default widgets for every tag
-iron generate object reactor_01 --template chemical_reactor  # full vertical slice
-iron generate from-io-list ./IO_List.xlsx
+iron generate connection plc_01 --host 192.168.1.10 --unit 1
+iron generate tag site.pressure --source 40012 --connection plc_01 --unit bar --range "[0, 10]"
+iron generate alarm site.pressure.high --limit 8 --priority 2 --message "Pressure high"
+iron generate command site.pump_speed --target modbus://plc_01/holding/20 --type float32 --limits "[0, 100]"
 ```
 
-A `generate command` entry — a command definition with its feedback tag,
-limits, and `max_step` from one question — waits for the generators work;
-until then a command is written by hand from the example in
-[command-path.md](command-path.md#command-definition) and checked by
-`iron validate`.
+The name is `AREA.TAG`, `AREA.TAG.ALARM`, `AREA.COMMAND`, or a
+connection's name; every other argument is a field. `iron generate --help`
+lists the fields of each kind and these examples. The vectors are in
+[conformance/generate.yaml](../../conformance/generate.yaml).
+
+- The flags of a kind MUST be the text, number, and bool fields the
+  configuration schema lists for it
+  ([ADR 0036](../decisions/0036-one-schema-for-config-files.md)), as
+  `--scan-rate` for `scan_rate`, and the MCP `generate` tool MUST take the
+  same fields by name; a field the kind does not have is refused (exit 2),
+  and so is a value of the wrong shape: a number field takes a number or a
+  list of numbers written `[0, 100]`, a bool field `true` or `false`.
+  `REQ-CLI-012 integration`
+- Every part of the name MUST be one path segment, as a connection alias
+  is ([protocol-drivers.md](protocol-drivers.md)), before any file is
+  named from it: `a/b` or `../x` is refused (exit 2) with that grammar as
+  its hint. `REQ-CLI-017 integration`
+- A generator MUST add exactly one entry through the edit operations
+  ([config-lifecycle.md](config-lifecycle.md#edit-operations)) where the
+  conventions put it — a tag or command into the file that already holds
+  its area, else `config/tags/AREA.yaml` or `config/commands/AREA.yaml`;
+  an alarm under its tag's `alarms`; a connection into
+  `config/connections.yaml` — and leave every other byte of the project,
+  comments included, as it was. `REQ-CLI-013 integration`
+- A generator MUST write nothing, and exit 1 with the diagnostics, when
+  the entry already exists, when an alarm's tag does not, or when the
+  project would not pass `iron validate` afterwards; a second identical
+  run therefore changes nothing. `REQ-CLI-014 integration`
+- `--dry-run`, on every generator and on `from-io-list`, MUST write nothing
+  and print the change as a unified diff with three lines of context,
+  which `patch -p1` applies. `REQ-CLI-015 integration`
+- A tag's datasheet `--source` (`40012`) with `--connection HOST` MUST
+  become the zero-based `modbus://HOST/holding/11`, and a Modbus tag
+  without `--type` MUST get `bool` for a coil or discrete input and
+  `float32` otherwise; the answer MUST name both as notes to check. A
+  datasheet address without `--connection` is refused (exit 2).
+  `REQ-CLI-016 integration`
+
+Alarm `priority` and `message`, a command's `limits`, and a tag's
+`simulate` have no generated default: each is a decision about the plant,
+and the validator names the one missing.
+
+### From an IO list
 
 `from-io-list` turns the project IO list into validated tag specs. Column
 mapping is interactive by default — the command guesses from headers and
