@@ -89,6 +89,13 @@ impl Answer {
         serde_json::from_str(&self.body).unwrap_or_else(|e| panic!("not JSON ({e}): {}", self.body))
     }
 
+    pub fn json_or_dropped(&self) -> Value {
+        if self.status == 0 && self.body.is_empty() {
+            return Value::Null;
+        }
+        self.json()
+    }
+
     pub fn header(&self, name: &str) -> Option<String> {
         self.head.lines().find_map(|line| {
             let (k, v) = line.split_once(':')?;
@@ -144,7 +151,7 @@ where
 }
 
 pub async fn current(address: SocketAddr, tag: &str) -> Value {
-    get(address, &format!("/api/v1/current?tag={tag}")).await.json()["tags"][tag].clone()
+    get(address, &format!("/api/v1/current?tag={tag}")).await.json_or_dropped()["tags"][tag].clone()
 }
 
 pub async fn known(address: SocketAddr, tag: &str) -> Value {

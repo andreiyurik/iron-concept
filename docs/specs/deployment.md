@@ -111,7 +111,7 @@ defaults that let it run with no configuration beyond `config/tags/`:
 
 Every role keeps its durable state in SQLite files: the historian, the
 alarm journal, the notification queue, and the edge buffer. They are all
-opened the same way ([ADR 0027](../decisions/0027-one-way-to-open-a-store.md)):
+opened the same way ([ADR 0028](../decisions/0028-one-way-to-open-a-store.md)):
 
 - Opening a store MUST create its file readable and writable by its owner
   only when the file is missing, and MUST NOT change the permissions of a
@@ -125,13 +125,22 @@ opened the same way ([ADR 0027](../decisions/0027-one-way-to-open-a-store.md)):
   version in the file. A migration that fails leaves the store at the
   version it had. A store written by any earlier release therefore opens,
   with its data, upgraded by the migrations it lacks. `REQ-DEP-007 integration`
-- A store whose schema version is newer than the binary knows MUST NOT be
-  written to. The historian, the alarm journal, and the notification
+- Opening a store whose schema version is newer than the binary knows
+  MUST change neither its schema, its data, nor its journal mode; SQLite
+  may still create its `-wal` and `-shm` side files while the connection
+  is open. The historian, the alarm journal, and the notification
   queue refuse to open it with an error naming both versions and how to
   roll back ([below](#upgrades-and-rollback)); the edge buffer quarantines
   it and keeps acquiring (`REQ-EDG-033`). `REQ-DEP-008 integration`
-- Opening a store MUST run SQLite's `quick_check`. A store that fails it,
-  or that SQLite calls corrupt or not a database, is handled by one rule:
+- Each store MUST be checked once per process start, when it is first
+  opened, and a second connection the same process opens to it MUST NOT
+  check it again. The alarm journal, the notification queue, and the edge
+  buffer run SQLite's `quick_check`, which reads every page. The
+  historian, which grows to gigabytes, is checked by reading its header
+  and parsing its schema only; damage elsewhere in it is found by the
+  first query that reads the damaged page, which fails as damaged. A store
+  that fails its check, or that SQLite calls corrupt or not a database,
+  is handled by one rule:
   a store of record — the historian, the alarm journal, the notification
   queue — refuses to open, with an error that says to restore the last
   copy, because starting on an empty one would hide what was lost; the
@@ -145,20 +154,24 @@ A binary that migrates a store forward leaves a file the previous binary
 refuses (`REQ-DEP-008`). Rolling the binary back alone therefore cannot
 work; rolling it back together with the stores it migrated does.
 
+**Not built yet.** `REQ-DEP-010` to `REQ-DEP-012` wait for `iron deploy`;
+nothing implements or tests them today, and until then the refusal's
+hint states the rollback in words.
+
 - Before `iron deploy` starts a binary whose schema version for any local
   store is higher than the version of that store on the target, it MUST
   take a consistent copy of each such store — with the previous binary
   stopped, or through SQLite's online backup — and record it with the
   previous binary's version. A deploy that cannot take the copy MUST NOT
-  start the new binary. `REQ-DEP-010 integration`
+  start the new binary. `REQ-DEP-010 integration pending`
 - Rolling back MUST restore the previous binary together with the copies
   taken before its upgrade, and MUST NOT start the previous binary on a
   store a newer binary migrated. It states before it acts what the
   restore discards: everything the newer binary wrote to those stores
-  since the copy. `REQ-DEP-011 integration`
+  since the copy. `REQ-DEP-011 integration pending`
 - A binary MUST report the schema version it knows for each local store,
   so a deploy can tell which stores an upgrade migrates without opening
-  them. `REQ-DEP-012 integration`
+  them. `REQ-DEP-012 integration pending`
 
 ## Development
 

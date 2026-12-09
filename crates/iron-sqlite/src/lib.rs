@@ -14,19 +14,34 @@ pub enum Locking {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Integrity {
+    EveryPage,
+    HeaderAndSchema,
+    CheckedThisRun,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Profile {
     pub name: &'static str,
     pub locking: Locking,
     pub busy_timeout: Duration,
+    pub integrity: Integrity,
 }
 
 impl Profile {
-    pub const RECORD: Profile = Profile { name: "record", locking: Locking::Shared, busy_timeout: DEFAULT_BUSY_TIMEOUT };
-    pub const BUFFER: Profile = Profile { name: "buffer", locking: Locking::Exclusive, busy_timeout: DEFAULT_BUSY_TIMEOUT };
+    pub const RECORD: Profile =
+        Profile { name: "record", locking: Locking::Shared, busy_timeout: DEFAULT_BUSY_TIMEOUT, integrity: Integrity::EveryPage };
+    pub const BUFFER: Profile =
+        Profile { name: "buffer", locking: Locking::Exclusive, busy_timeout: DEFAULT_BUSY_TIMEOUT, integrity: Integrity::EveryPage };
 
     #[must_use]
     pub const fn with_busy_timeout(self, busy_timeout: Duration) -> Profile {
         Profile { busy_timeout, ..self }
+    }
+
+    #[must_use]
+    pub const fn with_integrity(self, integrity: Integrity) -> Profile {
+        Profile { integrity, ..self }
     }
 }
 
@@ -122,7 +137,7 @@ pub fn open(path: &Path, profile: Profile, migrations: &[Migration]) -> Result<C
     if synchronous != 2 {
         return Err(Error::NotDurable { setting: "synchronous", found: synchronous.to_string() });
     }
-    check_integrity(&conn)?;
+    check_integrity(&conn, profile.integrity)?;
     migrate(&mut conn, migrations)?;
     Ok(conn)
 }
@@ -157,7 +172,20 @@ fn refuse_newer(conn: &Connection, migrations: &[Migration]) -> Result<i64, Erro
     Ok(found)
 }
 
-fn check_integrity(conn: &Connection) -> Result<(), Error> {
+fn check_integrity(conn: &Connection, integrity: Integrity) -> Result<(), Error> {
+    match integrity {
+        Integrity::EveryPage => check_every_page(conn),
+        Integrity::HeaderAndSchema => check_header_and_schema(conn),
+        Integrity::CheckedThisRun => Ok(()),
+    }
+}
+
+fn check_header_and_schema(conn: &Connection) -> Result<(), Error> {
+    conn.query_row("SELECT count(*) FROM sqlite_master", [], |r| r.get::<_, i64>(0))?;
+    Ok(())
+}
+
+fn check_every_page(conn: &Connection) -> Result<(), Error> {
     let mut problems = Vec::new();
     conn.pragma_query(None, "quick_check", |r| {
         let line: String = r.get(0)?;
@@ -193,22 +221,19 @@ fn create_owner_only(path: &Path) -> Result<(), Error> {
         options.mode(OWNER_ONLY_FILE);
     }
     match options.open(path) {
-        Ok(file) => {
-            drop(file);
-            restrict(path).map_err(|e| Error::Create(format!("{}: {e}", path.display())))
-        }
+        Ok(file) => restrict(&file).map_err(|e| Error::Create(format!("{}: {e}", path.display()))),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
         Err(e) => Err(Error::Create(format!("{}: {e}", path.display()))),
     }
 }
 
 #[cfg(unix)]
-fn restrict(path: &Path) -> std::io::Result<()> {
+fn restrict(file: &std::fs::File) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(OWNER_ONLY_FILE))
+    file.set_permissions(std::fs::Permissions::from_mode(OWNER_ONLY_FILE))
 }
 
 #[cfg(not(unix))]
-fn restrict(_: &Path) -> std::io::Result<()> {
+fn restrict(_: &std::fs::File) -> std::io::Result<()> {
     Ok(())
 }

@@ -1,4 +1,4 @@
-use iron_sqlite::{latest, open, open_in_memory, schema_version, Error, Migration, Profile};
+use iron_sqlite::{latest, open, open_in_memory, schema_version, Error, Integrity, Migration, Profile};
 use iron_testkit::dir::TempDir;
 use rusqlite::Connection;
 
@@ -143,18 +143,38 @@ fn req_dep_009_a_damaged_store_is_reported_as_damaged() {
     assert!(refused.unreadable());
     assert!(refused.to_string().contains("hint: "), "{refused}");
 
-    let torn = dir.join("torn.db");
+    for level in [Integrity::EveryPage, Integrity::HeaderAndSchema, Integrity::CheckedThisRun] {
+        let schema_torn = torn(&dir, &format!("schema-{level:?}.db"), 100..4096);
+        let refused = open(&schema_torn, Profile::RECORD.with_integrity(level), &[V1]).err();
+        assert!(matches!(refused, Some(Error::Damaged(_))), "{level:?}: {refused:?}");
+    }
+}
+
+fn torn(dir: &TempDir, name: &str, range: std::ops::Range<usize>) -> std::path::PathBuf {
+    let path = dir.join(name);
     {
-        let conn = Connection::open(&torn).unwrap();
+        let conn = Connection::open(&path).unwrap();
         conn.execute_batch("PRAGMA page_size = 4096; CREATE TABLE t (x TEXT); CREATE INDEX t_x ON t (x);").unwrap();
         for i in 0..400 {
             conn.execute("INSERT INTO t (x) VALUES (?1)", [format!("row {i:04} padded to spread across pages")]).unwrap();
         }
     }
-    let mut bytes = std::fs::read(&torn).unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
     assert!(bytes.len() > 4 * 4096);
-    bytes[4096..8192].fill(0xa5);
-    std::fs::write(&torn, bytes).unwrap();
-    let refused = open(&torn, Profile::RECORD, &[V1]).err().unwrap();
-    assert!(matches!(refused, Error::Damaged(_)), "{refused:?}");
+    bytes[range].fill(0xa5);
+    std::fs::write(&path, bytes).unwrap();
+    path
+}
+
+#[test]
+fn req_dep_009_only_the_every_page_level_reads_every_page() {
+    let dir = TempDir::new("sqlite-levels");
+    let data_torn =
+        |level: Integrity| open(&torn(&dir, &format!("data-{level:?}.db"), 4096..8192), Profile::RECORD.with_integrity(level), &[V1]);
+    let refused = data_torn(Integrity::EveryPage).err();
+    assert!(matches!(refused, Some(Error::Damaged(_))), "{refused:?}");
+    assert!(data_torn(Integrity::HeaderAndSchema).is_ok(), "the bounded level reads the header and the schema only");
+    assert!(data_torn(Integrity::CheckedThisRun).is_ok(), "a store checked earlier in this run is not checked again");
+    assert_eq!(Profile::RECORD.integrity, Integrity::EveryPage);
+    assert_eq!(Profile::BUFFER.integrity, Integrity::EveryPage);
 }
