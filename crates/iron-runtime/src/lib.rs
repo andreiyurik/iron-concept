@@ -23,7 +23,7 @@ pub use iron_edge::agent::BufferStore;
 pub use iron_server::api::has_ui;
 use iron_server::{Actor, AlarmJournal, HistorianStore, IntakeError, Server};
 use iron_transport::{in_process, Bus, Clock, Config, DataReceiver, SystemClock};
-pub use notify::{delivery_alarm_tag, NotifyOptions, Secret, DELIVERY_ALARM, NOTIFY_FILE};
+pub use notify::{delivery_alarm_tag, ChannelFactory, NotifyOptions, Secret, DELIVERY_ALARM, NOTIFY_FILE};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 

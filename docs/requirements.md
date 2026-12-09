@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-302 requirements. Test levels are defined in
+303 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -231,6 +231,7 @@ is not automatically testable.
 | `REQ-NTF-026` | integration | [notifications](specs/notifications.md) | The server MUST sample the system tags above once per second and take them in as it takes in an edge's (`REQ-EDG-024`): they pass the publish filte… |
 | `REQ-NTF-027` | integration | [notifications](specs/notifications.md) | The delivery alarm (`REQ-NTF-019`) MUST be the alarm `delivery` of the tag `_iron.server.notify.<channel>.failing`, held by the alarm journal like… |
 | `REQ-NTF-028` | integration | [notifications](specs/notifications.md) | Shutdown MUST NOT wait for a request in flight longer than the server's close grace (deployment.md): the request is abandoned and its message stays… |
+| `REQ-NTF-029` | integration | [notifications](specs/notifications.md) | If the delivery thread fails (a panic), the server MUST keep running, raise the delivery alarm of every channel, publish the health tags with quali… |
 | `REQ-OPS-001` | ci | [operations](specs/operations.md) | Every role MUST write structured logs (one JSON object per line: time, level, component, message, fields) to stdout. Secrets and command values bey… |
 | `REQ-OPS-002` | ci | [operations](specs/operations.md) | Every role MUST serve `GET /healthz` (the process is alive) and `GET /readyz` (it can do its job: configuration applied, storage writable, transpor… |
 | `REQ-OPS-003` | ci | [operations](specs/operations.md) | Every role MUST serve `GET /metrics` in Prometheus text format, bound to localhost unless configured otherwise. The minimum set: samples received a… |

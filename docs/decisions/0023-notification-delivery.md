@@ -125,13 +125,22 @@ Constraints that decide it:
     TLS with a corporate proxy certificate cannot reach Telegram through
     it. Supporting that means adding the platform verifier or extra roots
     as an option, which is a revisit trigger below.
-- At `trace` log level `ureq` prints request paths, which carry the token.
-  `iron server` installs no `log` backend, so `ureq`'s records go nowhere;
-  a log setup added later must keep `ureq` below `trace` (`REQ-NTF-020`).
 - A blocking request holds its thread for up to the total timeout (30 s).
   With one request in flight per recipient and a handful of recipients,
   that is one thread; a site with many recipients would want requests in
   parallel.
+- A request in flight at shutdown is abandoned after the close grace;
+  the delivery thread lives on until the request's timeout ends, then
+  exits. It sends nothing more: every later send and ping of that round is
+  refused locally once the stop flag is set. In embedded use — a second
+  server started in the same process right away, as tests and `iron dev`
+  do — its one last write to `notify.db` waits on SQLite's busy timeout
+  like any second connection, and if Telegram accepted the abandoned
+  request, the new server sends that message once more (at least once).
+- `ureq` prints request paths, which carry the token, only at `trace`
+  level. Before every request the notifier lowers the process's maximum
+  log level to `debug` if it is higher; at `debug` `ureq` masks the path.
+  A capturing logger in the tests enforces it.
 - At-least-once delivery: a timeout after Telegram accepted a message
   sends it again. Accepted in the spec; the sequence number in each message
   lets a person recognize the duplicate.
