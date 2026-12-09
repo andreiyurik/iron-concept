@@ -186,14 +186,15 @@ one of `issued`, `transition`, `final`, `correction`, `ignored`.
   ([security.md](security.md#who-acts)). The body
   parser is fuzzed (`fuzz/fuzz_targets/command_request.rs`). `REQ-API-016 integration`
 - `GET /api/v1/commands` MUST answer `{"enabled", "reason",
-  "definitions", "commands", "attention", "manual"}`: whether commands are served
+  "definitions", "commands", "attention", "manual", "manual_allowed"}`: whether commands are served
   and, when not, why; every declared command with its effective
   definition, its `protection`, and its `rules` (`{"rule", "when",
   "until", "on_delay_ms", "off_delay_ms", "value", "release", "manual"}`,
   `manual` true when the rule, its command, or its area is in manual);
   the 50 latest records, newest first; the ids among them
-  that carry a correction; and every scope in manual,
-  `{"scope", "identity", "role", "reason", "ts"}`. `GET /api/v1/commands/{id}` MUST answer
+  that carry a correction; every scope in manual,
+  `{"scope", "identity", "role", "reason", "ts"}`; and whether the
+  caller may change manual mode. `GET /api/v1/commands/{id}` MUST answer
   `{"command": record}`, or 404 `unknown_command_id`. The live state of a
   command is read here, never from the WebSocket, which stays read-only
   (`REQ-RWS-007`). `REQ-API-017 integration`
@@ -204,7 +205,8 @@ one of `issued`, `transition`, `final`, `correction`, `ignored`.
   200 characters — MUST journal the change before it answers
   ([command-path.md](command-path.md#rules-the-automatic-operator)): 200
   with `{"manual": [...]}` as in `GET /api/v1/commands`; 409 `role` below
-  `operator`; 404 `unknown_scope` for a scope no rule falls under; 400
+  `operator`; 404 `unknown_scope` for a scope no rule falls under, except
+  that a scope in manual can always be taken out of it; 400
   `bad_body` for any other body; 503 `journal` when it could not be
   journaled, in which case nothing changed. `REQ-API-021 integration`
 

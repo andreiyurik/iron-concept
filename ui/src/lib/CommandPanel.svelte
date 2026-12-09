@@ -153,10 +153,6 @@
     await load();
   }
 
-  function inManual(scope: string): boolean {
-    return (view?.manual ?? []).some((m) => m.scope === scope);
-  }
-
   function time(ts: number): string {
     return new Date(ts).toLocaleTimeString();
   }
@@ -173,7 +169,9 @@
     {#each view.manual as m (m.scope)}
       <p class="manual" data-testid="manual-scope" data-scope={m.scope}>
         <strong>Manual:</strong> <code>{m.scope}</code> — rules here send nothing · by {m.identity} at {time(m.ts)}{#if m.reason}: {m.reason}{/if}
-        <button type="button" onclick={() => void setManual(m.scope, false)}>Resume automation</button>
+        {#if view.manual_allowed}
+          <button type="button" onclick={() => void setManual(m.scope, false)}>Resume automation</button>
+        {/if}
       </p>
     {/each}
     {#each view.definitions as def (def.command)}
@@ -187,12 +185,12 @@
           <p class="rule" class:held={r.manual} data-testid="rule-{r.rule}">
             <span class="badge">{r.manual ? 'MANUAL' : 'AUTO'}</span>
             <code>{r.rule}</code>: when <code>{r.when}</code> → {shown(r.value, def.unit)}{#if r.release !== null}; {#if r.until}until <code>{r.until}</code>{:else}after{/if} → {shown(r.release, def.unit)}{/if}
-            {#if !inManual(r.rule)}
+            {#if view.manual_allowed && !r.manual}
               <button type="button" onclick={() => void setManual(r.rule, true)}>Disable</button>
             {/if}
           </p>
         {/each}
-        {#if def.rules.length > 0 && !inManual(def.command)}
+        {#if view.manual_allowed && def.rules.some((r) => !r.manual)}
           <button type="button" onclick={() => void setManual(def.command, true)} data-testid="manual-button">Take {def.command} in manual</button>
         {/if}
         {#if !def.allowed}

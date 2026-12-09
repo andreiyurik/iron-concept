@@ -78,14 +78,9 @@ impl RuleState {
         self.detector.active
     }
 
-    pub fn step(&mut self, def: &RuleDef, at: Timestamp, inputs: &dyn Fn(&str) -> Option<Sample>) -> Option<Value> {
-        let before = self.detector.active;
-        self.detector.settle(def.delays(), at, |active| def.wanted(active, inputs));
-        match (before, self.detector.active) {
-            (false, true) => Some(def.value),
-            (true, false) => def.release,
-            _ => None,
-        }
+    pub fn step(&mut self, def: &RuleDef, at: Timestamp, inputs: &dyn Fn(&str) -> Option<Sample>) -> Vec<Value> {
+        let changes = self.detector.settle(def.delays(), at, |active| def.wanted(active, inputs));
+        changes.into_iter().flatten().filter_map(|change| if change.active { Some(def.value) } else { def.release }).collect()
     }
 }
 
