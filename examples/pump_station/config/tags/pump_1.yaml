@@ -1,0 +1,18 @@
+# The duty pump. Its motor starter is wired to the controller's coils.
+pump_1:
+  running:
+    source: modbus://ps_plc/discrete/0x0000
+    simulate: "cycle:10m:true:true:false"
+    type: bool
+    scan_rate: 1s
+
+  fault:
+    source: modbus://ps_plc/discrete/0x0001
+    simulate: "step:false:false:1s"
+    type: bool
+    scan_rate: 1s
+    alarms:
+      trip:
+        state: true
+        priority: 1
+        message: "Pump 1 tripped — motor protection or overload"

@@ -8,29 +8,54 @@ pub const AGENTS_MD: &str = include_str!("agents.md");
 pub enum Template {
     Blank,
     Greenhouse,
+    PumpStation,
+    Boiler,
 }
 
-const GREENHOUSE: [(&str, &str); 6] = [
-    ("config/connections.yaml", include_str!("../../../examples/greenhouse/config/connections.yaml")),
-    ("config/commands/vent.yaml", include_str!("../../../examples/greenhouse/config/commands/vent.yaml")),
-    ("config/tags/site.yaml", include_str!("../../../examples/greenhouse/config/tags/site.yaml")),
-    ("config/tags/zone_1.yaml", include_str!("../../../examples/greenhouse/config/tags/zone_1.yaml")),
-    ("config/tags/zone_2.yaml", include_str!("../../../examples/greenhouse/config/tags/zone_2.yaml")),
-    ("test/sim/scenarios/frost_night.yaml", include_str!("../../../examples/greenhouse/test/sim/scenarios/frost_night.yaml")),
-];
+type ExampleFiles = &'static [(&'static str, &'static str)];
+
+macro_rules! example {
+    ($dir:literal: $($file:literal),+ $(,)?) => {
+        &[$(($file, include_str!(concat!("../../../examples/", $dir, "/", $file)))),+]
+    };
+}
+
+const GREENHOUSE: ExampleFiles = example!("greenhouse":
+    "config/connections.yaml",
+    "config/commands/vent.yaml",
+    "config/tags/site.yaml",
+    "config/tags/zone_1.yaml",
+    "config/tags/zone_2.yaml",
+    "test/sim/scenarios/frost_night.yaml",
+);
+
+const PUMP_STATION: ExampleFiles = example!("pump_station":
+    "config/connections.yaml",
+    "config/commands/pump_1.yaml",
+    "config/tags/pump_1.yaml",
+    "config/tags/station.yaml",
+    "test/sim/scenarios/tank_draining.yaml",
+);
+
+const BOILER: ExampleFiles = example!("boiler":
+    "config/connections.yaml",
+    "config/commands/boiler.yaml",
+    "config/tags/boiler.yaml",
+    "test/sim/scenarios/overheat.yaml",
+);
 
 impl Template {
-    pub const NAMES: [&str; 2] = ["blank", "greenhouse"];
-    const PLANNED: [&str; 2] = ["pump_station", "workshop"];
+    pub const ALL: [Template; 4] = [Template::Blank, Template::Greenhouse, Template::PumpStation, Template::Boiler];
+    pub const NAMES: [&str; 4] = ["blank", "greenhouse", "pump_station", "boiler"];
+    const PLANNED: [&str; 1] = ["workshop"];
 
     pub const DEFAULT: Template = Template::Blank;
 
     pub fn parse(name: &str) -> Result<Template, String> {
-        match name {
-            "blank" => Ok(Template::Blank),
-            "greenhouse" => Ok(Template::Greenhouse),
-            planned if Self::PLANNED.contains(&planned) => Err(format!("the '{planned}' template does not exist yet")),
-            other => Err(format!("unknown template '{other}'; templates: {}", Self::NAMES.join(", "))),
+        match Self::ALL.into_iter().find(|t| t.name() == name) {
+            Some(template) => Ok(template),
+            None if Self::PLANNED.contains(&name) => Err(format!("the '{name}' template does not exist yet")),
+            None => Err(format!("unknown template '{name}'; templates: {}", Self::NAMES.join(", "))),
         }
     }
 
@@ -38,7 +63,7 @@ impl Template {
     pub fn edits(self) -> Vec<Edit> {
         match self {
             Template::Blank => vec![blank_tag()],
-            Template::Greenhouse => Vec::new(),
+            Template::Greenhouse | Template::PumpStation | Template::Boiler => Vec::new(),
         }
     }
 
@@ -47,19 +72,25 @@ impl Template {
         match self {
             Template::Blank => "blank",
             Template::Greenhouse => "greenhouse",
+            Template::PumpStation => "pump_station",
+            Template::Boiler => "boiler",
+        }
+    }
+
+    fn files(self) -> ExampleFiles {
+        match self {
+            Template::Blank => &[],
+            Template::Greenhouse => GREENHOUSE,
+            Template::PumpStation => PUMP_STATION,
+            Template::Boiler => BOILER,
         }
     }
 }
 
 pub fn scaffold(template: Template) -> Result<Files, Report> {
-    let mut files = match template {
-        Template::Blank => edit::apply(&Files::new(), &template.edits())?,
-        Template::Greenhouse => {
-            let copied: Files = GREENHOUSE.iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())).collect();
-            edit::apply(&copied, &[])?;
-            copied
-        }
-    };
+    let mut files: Files = template.files().iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())).collect();
+    let edited = edit::apply(&files, &template.edits())?;
+    files.extend(edited);
     files.insert("AGENTS.md".into(), AGENTS_MD.into());
     Ok(files)
 }

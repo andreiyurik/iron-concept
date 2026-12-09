@@ -81,16 +81,21 @@ The five-minute path, stated falsifiably:
 > the first live value with the machine it ran on; that is the only
 > measurement, and five minutes for a person is still a target.
 
-Templates (`--template greenhouse | pump_station | workshop | blank`) are the
+Templates (`--template blank | greenhouse | pump_station | boiler`) are the
 scaffold-level equivalent of device types: a complete, validated, simulated
 starting point for a kind of site, not an empty directory. `blank` is the
-default: one simulated tag in `config/tags/` and `AGENTS.md`. `greenhouse`
-is [examples/greenhouse](../../examples/greenhouse/README.md), its
-configuration and scenarios. `pump_station` and `workshop` do not exist yet;
-`iron new` refuses them by name.
+default: one simulated tag in `config/tags/` and `AGENTS.md`. Each site
+template is the configuration and scenarios of its example, byte for byte:
+[greenhouse](../../examples/greenhouse/README.md),
+[pump_station](../../examples/pump_station/README.md),
+[boiler](../../examples/boiler/README.md). `workshop` does not exist yet;
+`iron new` refuses it by name.
 
 - Every template, scaffolded, MUST pass `iron validate` with no errors and
   `iron test --sim` with every scenario passing. `REQ-CLI-002 integration`
+- Every tag of a template MUST have a value under `iron dev` with no device
+  attached: a device tag carries `simulate:`, every other tag is `sim://`
+  or derived. `REQ-CLI-011 integration`
 - `iron new` MUST NOT write into a directory that exists and is not empty;
   it refuses and writes nothing. `REQ-CLI-003 integration`
 - The `blank` template MUST contain only files under `config/tags/` and
