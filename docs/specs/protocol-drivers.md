@@ -76,7 +76,7 @@ plc_01:
   device-wide protocol parameters live.
 - `iron validate` MUST reject an alias that is used but not defined when a
   `connections.yaml` exists and the name is not a syntactically valid
-  hostname or IP address. `REQ-DRV-001 integration pending`
+  hostname or IP address (`IRON-E066`). `REQ-DRV-001 unit`
 - An alias MUST be one path segment — a lowercase ASCII letter followed by
   lowercase letters, digits, or `_` (`plc_01`) — because it names the
   connection in system tag paths, which expressions reference by name;
@@ -236,6 +236,9 @@ For polled drivers.
 - Points on the same connection, table, and scan rate form a **scan group**.
 - A driver MUST refuse to start a point whose `scan_rate` is zero, naming
   the point, rather than poll it in a loop. `REQ-DRV-029 integration`
+- `iron validate` MUST reject a `scan_rate` of zero on a tag with a
+  `source` (`IRON-E065`), so the refusal above is found before the edge
+  starts. `REQ-DRV-034 unit`
 - Within a scan group the driver MUST coalesce adjacent addresses into
   blocks of at most `max_block` registers, reading across at most `max_gap`
   unrequested registers. The default `max_gap` is 0 because some devices

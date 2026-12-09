@@ -1,4 +1,4 @@
-use crate::schema::{CONFIG_DIR, TAGS};
+use crate::schema::{CONFIG_DIR, SCENARIOS_DIR, TAGS};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
@@ -12,7 +12,7 @@ pub fn load(root: &Path) -> io::Result<Files> {
     }
     let mut files = Files::new();
     walk(root, &root.join(CONFIG_DIR), &mut files)?;
-    let scenarios = root.join("test/sim/scenarios");
+    let scenarios = root.join(SCENARIOS_DIR);
     if scenarios.is_dir() {
         walk(root, &scenarios, &mut files)?;
     }

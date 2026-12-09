@@ -2,7 +2,7 @@ use super::Validator;
 use crate::diag::{self, Diagnostic};
 use crate::files::Files;
 use crate::model::{Liveness, Notifications, Recipient, Step};
-use crate::schema::{self, CHANNEL_FIELDS, LIVENESS_FIELDS, NOTIFICATIONS, NOTIFICATION_FIELDS, POLICIES, STEP_FIELDS};
+use crate::schema::{self, FieldSpec, CHANNEL_FIELDS, LIVENESS_FIELDS, NOTIFICATIONS, NOTIFICATION_FIELDS, POLICIES, STEP_FIELDS};
 use crate::yaml::{self, Entry, Node, Span};
 use iron_domain::path::is_path_segment;
 use iron_domain::time::Millis;
@@ -41,6 +41,7 @@ impl Validator<'_> {
             return;
         };
         let mut references = Vec::new();
+        self.unknown_fields(file, "", entries, &NOTIFICATION_FIELDS);
         for e in entries.iter().filter(|e| e.key != SECRET_FIELD) {
             match e.key.as_str() {
                 "recipients" => self.recipients(file, e, &mut config),
@@ -53,10 +54,7 @@ impl Validator<'_> {
                         self.report(diag::NOTIFICATIONS, file, "link", e.value.span, "link must be an https:// URL", hint);
                     }
                 },
-                other => {
-                    let hint = schema::known_fields(&NOTIFICATION_FIELDS);
-                    self.report(diag::NOTIFICATIONS, file, other, e.key_span, &format!("unknown field '{other}'"), &hint);
-                }
+                _ => {}
             }
         }
         let declared: BTreeSet<&str> =
@@ -191,10 +189,7 @@ impl Validator<'_> {
             self.report(diag::NOTIFICATIONS, file, at, item.span, "a step must be a mapping", hint);
             return None;
         };
-        for f in fields.iter().filter(|f| f.key != SECRET_FIELD && schema::find(&STEP_FIELDS, &f.key).is_none()) {
-            let message = format!("unknown field '{}'", f.key);
-            self.report(diag::NOTIFICATIONS, file, &format!("{at}.{}", f.key), f.key_span, &message, &schema::known_fields(&STEP_FIELDS));
-        }
+        self.unknown_fields(file, at, fields, &STEP_FIELDS);
         let after = match item.get("after") {
             None => Millis::ZERO,
             Some(n) => {
@@ -235,6 +230,7 @@ impl Validator<'_> {
             return;
         };
         let mut liveness = Liveness::default();
+        self.unknown_fields(file, "liveness", fields, &LIVENESS_FIELDS);
         for f in fields.iter().filter(|f| f.key != SECRET_FIELD) {
             let path = format!("liveness.{}", f.key);
             match f.key.as_str() {
@@ -247,13 +243,17 @@ impl Validator<'_> {
                     }
                 },
                 "notify" => liveness.notify = self.recipient_list(file, &path, &f.value, references),
-                other => {
-                    let hint = schema::known_fields(&LIVENESS_FIELDS);
-                    self.report(diag::NOTIFICATIONS, file, &path, f.key_span, &format!("unknown field '{other}'"), &hint);
-                }
+                _ => {}
             }
         }
         config.liveness = liveness;
+    }
+
+    fn unknown_fields(&mut self, file: &str, base: &str, fields: &[Entry], known: &[FieldSpec]) {
+        for f in fields.iter().filter(|f| f.key != SECRET_FIELD && schema::find(known, &f.key).is_none()) {
+            let path = if base.is_empty() { f.key.clone() } else { format!("{base}.{}", f.key) };
+            self.report(diag::NOTIFICATIONS, file, &path, f.key_span, &format!("unknown field '{}'", f.key), &schema::known_fields(known));
+        }
     }
 }
 

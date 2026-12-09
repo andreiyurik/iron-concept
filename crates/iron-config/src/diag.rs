@@ -93,6 +93,8 @@ rules! {
     HOST_SEGMENT     = "IRON-E062", Some("REQ-DRV-019"), "specs/protocol-drivers.md";
     ZERO_TIMEOUT     = "IRON-E063", Some("REQ-DRV-025"), "specs/protocol-drivers.md";
     ALIAS_NAME       = "IRON-E064", Some("REQ-DRV-028"), "specs/protocol-drivers.md";
+    ZERO_SCAN_RATE   = "IRON-E065", Some("REQ-DRV-034"), "specs/protocol-drivers.md";
+    UNDEFINED_ALIAS  = "IRON-E066", Some("REQ-DRV-001"), "specs/protocol-drivers.md";
     EDIT             = "IRON-E070", None, "specs/config-lifecycle.md";
     HISTORIAN        = "IRON-E080", Some("REQ-HIS-013"), "specs/historian.md";
     RAW_RETENTION    = "IRON-E081", Some("REQ-HIS-014"), "specs/historian.md";
