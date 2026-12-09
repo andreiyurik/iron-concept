@@ -460,6 +460,20 @@ cases:
           position: { source: "modbus://plc/holding/0x000E", type: float32, unit: "%", range: [0, 100] }
       config/commands/c.yaml: |
         site:
-          setpoint: { target: "modbus://plc/holding/0x0010", type: float32, feedback_tag: site.position, feedback_timeout: 0s }
+          setpoint: { target: "modbus://plc/holding/0x0010", type: float32, unit: "%", feedback_tag: site.position, feedback_timeout: 0s }
     expect:
       - { severity: error, path: site.setpoint.feedback_timeout, requirement: REQ-CMD-012 }
+
+  - name: a feedback tag in another unit, or scaled, is never converted implicitly
+    files:
+      config/tags/t.yaml: |
+        site:
+          position: { source: "modbus://plc/holding/0x000E", type: float32, unit: "mm", range: [0, 500] }
+          raw_position: { source: "modbus://plc/holding/0x0012", type: float32, unit: "%", range: [0, 100], scaling: { raw: [0, 27648], engineering: [0, 100] } }
+      config/commands/c.yaml: |
+        site:
+          setpoint: { target: "modbus://plc/holding/0x0010", type: float32, unit: "%", feedback_tag: site.position }
+          scaled: { target: "modbus://plc/holding/0x0014", type: float32, unit: "%", feedback_tag: site.raw_position }
+    expect:
+      - { severity: error, path: site.scaled.feedback_tag, requirement: REQ-CMD-012 }
+      - { severity: error, path: site.setpoint.feedback_tag, requirement: REQ-CMD-012 }

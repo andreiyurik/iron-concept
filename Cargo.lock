@@ -574,6 +574,7 @@ dependencies = [
  "iron-sqlite",
  "iron-testkit",
  "iron-transport",
+ "log",
  "oneyaml",
  "rusqlite",
  "serde_json",

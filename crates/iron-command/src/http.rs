@@ -83,7 +83,8 @@ fn definition_json(path: &CommandPath, d: &Definition) -> JsonValue {
 async fn list(State(endpoint): State<Endpoint>) -> Response {
     let definitions: Vec<JsonValue> = endpoint.definitions.iter().map(|(p, d)| definition_json(p, d)).collect();
     let Some(commander) = &endpoint.commander else {
-        return Json(json!({ "enabled": false, "reason": DISABLED, "definitions": definitions, "commands": [] })).into_response();
+        return Json(json!({ "enabled": false, "reason": DISABLED, "definitions": definitions, "commands": [], "attention": [] }))
+            .into_response();
     };
     match commander.recent(RECENT).await {
         Ok(entries) => {

@@ -153,3 +153,16 @@ async fn req_drv_033_a_write_to_a_stopped_connection_did_not_happen() {
     assert_eq!(writer.write(0x10, WriteData::Registers(vec![40])).await, WriteOutcome::Down);
     assert!(writes(&dev).is_empty());
 }
+
+#[tokio::test]
+async fn req_cmd_007_a_failed_read_back_after_an_acknowledged_write_is_reported_as_such() {
+    let dev = device();
+    dev.lock().unwrap().fail_read_back = true;
+    let (writer, writes_inbox) = write_channel();
+    let (tx, mut rx) = mpsc::channel(64);
+    let _connection = spawn_writable(config(1), vec![polled(Table::Holding, 0)], InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
+    next_reading(&mut rx).await;
+    let _seen = drain(rx);
+    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40])).await, WriteOutcome::ReadBackFailed);
+    assert_eq!(dev.lock().unwrap().holding[0x10], 40, "the device took the write");
+}

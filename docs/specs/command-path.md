@@ -68,7 +68,9 @@ a target that no driver writes or that is one bit of a register
 feedback tag whose type is bool where the command writes a number or the
 reverse, and a zero `feedback_timeout` (`IRON-E052`); `limits`, `max_step`,
 or `feedback_tolerance` on a bool command, and limits the command's type
-cannot hold exactly (`IRON-E053`). The choices behind these rules are in
+cannot hold exactly (`IRON-E053`); a numeric command whose feedback tag has
+a `scaling`, or a `unit` other than the command's, since nothing converts
+between them (`IRON-E054`). The choices behind these rules are in
 [ADR 0031](../decisions/0031-the-first-write-path.md). `REQ-CMD-012 unit`
 
 ## The command envelope
@@ -151,8 +153,8 @@ command as `outcome_unknown` MUST be appended to the audit record as a
 the UI and in the API's `attention` list. The same holds for any edge
 result that contradicts an authoritative `EXPIRED` — which would mean a
 binding or edge defect. A second final state the edge reports after its
-first is refused back to the edge by the binding (`REQ-TRN-017`) and stays
-in the edge's log; one that reaches the Command Service anyway — after a
+first is refused back to the edge by the binding (`REQ-TRN-017`) and is written
+to the edge's process log; one that reaches the Command Service anyway — after a
 restart, or through a binding without that check — is journaled as
 ignored. Nothing is silently dropped. `REQ-CMD-010 integration`
 
@@ -192,16 +194,24 @@ mismatch, or an unknown command is `REJECTED`.
 
 The edge writes, then reads the target back where the protocol allows and
 reports the observed value. A read-back that differs from the written value
-MUST be reported as `FAILED`, not `EXECUTED`. When a `feedback_tag` is declared, `CONFIRMED`
+MUST be reported as `FAILED`, not `EXECUTED`. A read-back that fails after
+the device acknowledged the write MUST be reported with reason
+`readback_failed`, which the journal and the UI show as unknown, like
+`outcome_unknown`: as `EXECUTED` when the command awaits feedback, which
+then decides, and as `FAILED` otherwise. When a `feedback_tag` is declared, `CONFIRMED`
 additionally requires that tag to reach the expected state within
 `feedback_timeout`. `REQ-CMD-007 integration`
 
 A write that times out, or whose connection closes before the device
 answers, may have executed — and, being re-sent on timeout, may have
 executed twice ([protocol-drivers.md](protocol-drivers.md), Supervision).
-The edge MUST report it as `FAILED` with reason `outcome_unknown`, never
-as a write that did not happen; the journal and the UI then show it as
-unknown, as for a missing result. `REQ-CMD-011 integration`
+The same holds for the Modbus exceptions that do not say the request was
+refused (Application Protocol V1.1b3, §7): `0x04` (an unrecoverable error
+occurred while the server attempted the action), `0x05` (accepted, still
+processing), and `0x0B` (a gateway's target did not answer). The edge MUST
+report these as `FAILED` with reason `outcome_unknown`, never as a write
+that did not happen; the journal and the UI then show it as unknown, as for
+a missing result. `REQ-CMD-011 integration`
 
 ## The Command Service
 

@@ -90,6 +90,7 @@ struct FeedbackRef {
     span: Span,
     tag: String,
     ty: Option<TagType>,
+    unit: Option<String>,
 }
 
 struct ModbusUse {
@@ -729,7 +730,8 @@ impl<'a> Validator<'a> {
                 self.numbers(diag::COMMAND_FEEDBACK, file, &path, &cmd.value, &["feedback_tolerance"], (0.0, f64::INFINITY), false);
                 if let Some(f) = get("feedback_tag") {
                     let tag = f.as_str().unwrap_or_default().into();
-                    self.feedback.push(FeedbackRef { file: file.into(), path: at("feedback_tag"), span: f.span, tag, ty });
+                    let unit = get("unit").and_then(Node::as_str).map(str::to_string);
+                    self.feedback.push(FeedbackRef { file: file.into(), path: at("feedback_tag"), span: f.span, tag, ty, unit });
                 }
                 self.command_shape(file, &path, &cmd.value, ty, limits);
                 let text = |key: &str| get(key).and_then(Node::as_str).map(str::to_string);
@@ -1315,6 +1317,20 @@ impl<'a> Validator<'a> {
                     let kind = |t: TagType| if t == TagType::Bool { "a bool" } else { "a number" };
                     let message = format!("feedback tag '{}' reads {} but the command writes {}", f.tag, kind(t.ty), kind(ty));
                     found.push((diag::COMMAND_FEEDBACK, f.clone(), message, "Name the tag that reads back what this command sets."));
+                }
+                (Some(t), Some(ty)) if ty != TagType::Bool && (t.scaling.is_some() || (t.unit.is_some() && t.unit != f.unit)) => {
+                    let message = if t.scaling.is_some() {
+                        format!("feedback tag '{}' is scaled, but a command writes its value unscaled", f.tag)
+                    } else {
+                        format!(
+                            "feedback tag '{}' reads {}, the command writes {}",
+                            f.tag,
+                            t.unit.as_deref().unwrap_or("-"),
+                            f.unit.as_deref().unwrap_or("no unit")
+                        )
+                    };
+                    let hint = "IRON never converts implicitly: give the command the feedback tag's unit, and a feedback tag without scaling that reads the value as the command writes it.";
+                    found.push((diag::COMMAND_UNIT, f.clone(), message, hint));
                 }
                 _ => {}
             }

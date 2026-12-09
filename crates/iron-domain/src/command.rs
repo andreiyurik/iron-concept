@@ -14,6 +14,8 @@ pub const DEFAULT_ROLE: Role = Role::Operator;
 pub const DEFAULT_TOLERANCE_SHARE_OF_LIMITS: f64 = 0.01;
 pub const SEEN_IDS_KEPT_FOR_TTLS: i64 = 2;
 pub const OUTCOME_UNKNOWN: &str = "outcome_unknown";
+pub const READBACK_FAILED: &str = "readback_failed";
+pub const EXCEPTIONS_THAT_MAY_HAVE_EXECUTED: [u8; 3] = [0x04, 0x05, 0x0B];
 pub const ISSUED: &str = "ISSUED";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -251,18 +253,24 @@ pub fn admit(command: &Command, edge: &EdgeCheck<'_>, seen: bool, def: Option<&C
 #[derive(Debug, Clone, PartialEq)]
 pub enum Execution {
     ReadBack { observed: Value, matches: bool },
-    Written,
     Exception(u8),
     Down,
     Unknown,
     ReadBackFailed,
+    Unencodable,
+}
+
+#[must_use]
+pub fn may_have_happened(reason: Option<&str>) -> bool {
+    matches!(reason, Some(OUTCOME_UNKNOWN | READBACK_FAILED))
 }
 
 impl Execution {
     #[must_use]
-    pub fn state(&self) -> CommandState {
+    pub fn state(&self, awaits_feedback: bool) -> CommandState {
         match self {
-            Execution::ReadBack { matches: true, .. } | Execution::Written => CommandState::Executed,
+            Execution::ReadBack { matches: true, .. } => CommandState::Executed,
+            Execution::ReadBackFailed if awaits_feedback => CommandState::Executed,
             _ => CommandState::Failed,
         }
     }
@@ -270,12 +278,14 @@ impl Execution {
     #[must_use]
     pub fn reason(&self) -> Option<String> {
         Some(match self {
-            Execution::ReadBack { matches: true, .. } | Execution::Written => return None,
+            Execution::ReadBack { matches: true, .. } => return None,
             Execution::ReadBack { matches: false, .. } => "readback_mismatch".to_string(),
+            Execution::Exception(code) if EXCEPTIONS_THAT_MAY_HAVE_EXECUTED.contains(code) => OUTCOME_UNKNOWN.to_string(),
             Execution::Exception(code) => format!("exception_{code:02x}"),
             Execution::Down => "connection_down".to_string(),
             Execution::Unknown => OUTCOME_UNKNOWN.to_string(),
-            Execution::ReadBackFailed => "readback_failed".to_string(),
+            Execution::ReadBackFailed => READBACK_FAILED.to_string(),
+            Execution::Unencodable => "unencodable".to_string(),
         })
     }
 
@@ -288,8 +298,8 @@ impl Execution {
     }
 
     #[must_use]
-    pub fn result(&self, id: &str, ts: Timestamp) -> CommandResult {
-        CommandResult { id: id.to_string(), state: self.state(), observed: self.observed(), reason: self.reason(), ts }
+    pub fn result(&self, id: &str, ts: Timestamp, awaits_feedback: bool) -> CommandResult {
+        CommandResult { id: id.to_string(), state: self.state(awaits_feedback), observed: self.observed(), reason: self.reason(), ts }
     }
 }
 
@@ -302,7 +312,7 @@ pub struct Final {
 impl Final {
     #[must_use]
     pub fn unknown(&self) -> bool {
-        self.state == CommandState::Failed && self.reason.as_deref() == Some(OUTCOME_UNKNOWN)
+        self.state == CommandState::Failed && may_have_happened(self.reason.as_deref())
     }
 }
 

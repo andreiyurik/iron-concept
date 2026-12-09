@@ -3,8 +3,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use iron_domain::alarm_state::Role;
-use iron_domain::command::{check, CommandDef, Recorded, Request, Tracker, OUTCOME_UNKNOWN};
+use iron_domain::command::{check, hold_value, CommandDef, Recorded, Request, Tracker, OUTCOME_UNKNOWN};
 use iron_domain::path::CommandPath;
+use iron_domain::report::quoted;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{Command, CommandResult, CommandState, Issuer};
 use iron_domain::{Sample, Value};
@@ -147,8 +148,10 @@ fn event(state: &str, kind: Recorded, reason: Option<String>, observed: Option<V
 }
 
 fn unjournaled(id: &str, what: &str, error: &str) {
-    eprintln!(
-        "iron: commands: error: {what} for {id} could not be journaled ({error}); the record stays open and is closed as outcome unknown at the next start"
+    log::error!(
+        "command event not journaled id={} event={what} error={}; the record stays open and is closed as outcome unknown at the next start",
+        quoted(id),
+        quoted(error)
     );
 }
 
@@ -224,7 +227,8 @@ impl Service {
     async fn submit(&mut self, request: SubmitRequest) -> Result<Submitted, SubmitError> {
         let request_id = request.request_id.clone();
         if let Some(entry) = self.journal(move |j| j.by_request(&request_id)).await.map_err(SubmitError::Journal)? {
-            if entry.request.command == request.command && same(entry.request.value, request.value) {
+            let held = self.definitions.get(request.command.as_str()).and_then(|d| hold_value(d.def.ty, request.value).ok());
+            if entry.request.command == request.command && same(entry.request.value, held.unwrap_or(request.value)) {
                 return Ok(Submitted::Duplicate(entry));
             }
             return Err(SubmitError::RequestReused(Box::new(entry)));
@@ -303,7 +307,9 @@ impl Service {
         }
         let id = result.id.clone();
         let Ok(Some(entry)) = self.journal(move |j| j.entry(&id)).await else { return };
-        let kind = if entry.outcome_unknown() { Recorded::Correction } else { Recorded::Ignored };
+        let expired = entry.final_event().is_some_and(|e| e.state == CommandState::Expired.name());
+        let contradicts = entry.outcome_unknown() || (expired && result.state != CommandState::Expired);
+        let kind = if contradicts { Recorded::Correction } else { Recorded::Ignored };
         self.append(&result.id, &result, kind).await;
     }
 
