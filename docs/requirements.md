@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-337 requirements: 287 implemented, 36 pending, 8 untested, 5 review-only, 1 retired.
+353 requirements: 287 implemented, 52 pending, 8 untested, 5 review-only, 1 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -299,6 +299,22 @@ stays here and is never assigned again.
 | `REQ-SEC-002` | integration | implemented | [security](specs/security.md) | The server MUST refuse to listen on an address that is not a loopback address (`127.0.0.0/8`, `::1`): it reports the refusal and exits before openi… | `req_sec_002_a_non_loopback_listen_address_is_refused_before_anything_opens`, `req_sec_002_req_cli_006_the_server_refuses_with_status_two` |
 | `REQ-SEC-003` | integration | implemented | [security](specs/security.md) | Every alarm operator action through the API MUST be recorded in the journal with the identity `local` and the role `operator` (alarm-engine.md). Th… | `req_api_009_req_sec_003_alarm_actions_go_to_the_journal_as_the_local_operator` |
 | `REQ-SEC-004` | integration | implemented | [security](specs/security.md) | Outside simulation the server MUST refuse every command request with status 403 and code `commands_disabled`, start no command executor, and create… | `req_sec_004_without_sim_every_command_is_refused_and_no_write_path_exists` |
+| `REQ-SEC-005` | unit | pending | [security](specs/security.md) | A request MUST be permitted exactly when the requester's role is at least the action's minimum: `viewer` for every read, the alarm engine's table f… |  |
+| `REQ-SEC-006` | integration | pending | [security](specs/security.md) | `iron validate` MUST reject `requires_role: viewer` on a command: a viewer never writes. |  |
+| `REQ-SEC-007` | integration | pending | [security](specs/security.md) | Users MUST be kept in `auth.db` in the data directory (deployment.md), never in the project, so no secret reaches Git and a project with only `conf… |  |
+| `REQ-SEC-008` | integration | pending | [security](specs/security.md) | Users MUST be changed only by `iron user add NAME --role ROLE`, `iron user passwd NAME`, `iron user role NAME ROLE`, and `iron user remove NAME`, a… |  |
+| `REQ-SEC-009` | unit | pending | [security](specs/security.md) | A new password MUST be refused when it is shorter than 8 or longer than 128 characters, equals the user name, or is in a bundled list of at least t… |  |
+| `REQ-SEC-010` | integration | pending | [security](specs/security.md) | There MUST be no default account and no setup page: the first user is made on the host, `iron user add NAME --role admin`, by whoever runs as the s… |  |
+| `REQ-SEC-011` | integration | pending | [security](specs/security.md) | `POST /api/v1/login` with `{"user", "password"}` MUST, for a correct pair, start a new session — a token of 128 bits from the operating system's ra… |  |
+| `REQ-SEC-012` | unit | pending | [security](specs/security.md) | A session MUST end 12 hours after its last authenticated request for operator and above — a viewer's has no idle limit, so a wall screen stays logg… |  |
+| `REQ-SEC-013` | integration | pending | [security](specs/security.md) | A session MUST also end at `POST /api/v1/logout`, and every session of a user MUST end when the user is removed or the password changed; a role cha… |  |
+| `REQ-SEC-014` | unit | pending | [security](specs/security.md) | After 5 consecutive failed logins of one user, a login for that user MUST be refused with 429 `login_throttled` and `Retry-After`, without the pass… |  |
+| `REQ-SEC-015` | integration | pending | [security](specs/security.md) | Without a valid session every endpoint MUST answer 401 `unauthenticated` and a WebSocket upgrade MUST be refused, except `GET /api/v1/health`, `POS… |  |
+| `REQ-SEC-016` | integration | pending | [security](specs/security.md) | Every `POST` MUST meet `REQ-API-003` — JSON only, a foreign `Origin` refused — with the origin `https://` and the request's own `Host` on a TLS lis… |  |
+| `REQ-SEC-017` | integration | pending | [security](specs/security.md) | A listener on an address that is not loopback MUST serve HTTPS only, TLS 1.2 or 1.3, with the certificate and key of `--tls-cert FILE` and `--tls-k… |  |
+| `REQ-SEC-018` | integration | pending | [security](specs/security.md) | An alarm action or a command request MUST act as the session's user name and role at the time of the request, and the alarm journal (`REQ-ALM-016`)… |  |
+| `REQ-SEC-019` | integration | pending | [security](specs/security.md) | Where simulation and a loopback listener hold together — `iron dev`, `iron server --sim` on loopback — a request without a session MUST act as `loc… |  |
+| `REQ-SEC-020` | integration | pending | [security](specs/security.md) | Outside simulation, commands MUST be served to a user whose role permits them (`REQ-SEC-005`), with the command executor and the drivers' write han… |  |
 | `REQ-TAG-001` | review | review | [tag-model](specs/tag-model.md) | > **Note what is absent.** Alarms carry no `action:` field. An IRON alarm > notifies humans; it MUST NOT trigger commands. Automatic protective rea… |  |
 | `REQ-TAG-002` | unit | implemented | [tag-model](specs/tag-model.md) | A tag MUST have exactly one of `source` and `derived`. | `conformance/validate.yaml`, `req_alm_004_cfg_012_013_cmd_012_drv_014_028_exp_001_002_005_rws_002_tag_002_to_007_015_validate_vectors` |
 | `REQ-TAG-003` | unit | implemented | [tag-model](specs/tag-model.md) | Alarm limits MUST lie within `range`. A `high_high` of 220 with `range: [0, 200]` is a specification error: the alarm could never trigger. | `conformance/validate.yaml`, `req_alm_004_cfg_012_013_cmd_012_drv_014_028_exp_001_002_005_rws_002_tag_002_to_007_015_validate_vectors` |

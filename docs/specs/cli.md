@@ -33,13 +33,15 @@ iron agent      the agent surface: mcp (serve over stdio) · skill (print the sk
 iron version    versions across all targets
 ```
 
-And three for maintaining an installation, specified in
-[operations.md](operations.md):
+And four for maintaining an installation, specified in
+[operations.md](operations.md) and, for `iron user`, in
+[security.md](security.md#users):
 
 ```
 iron backup     snapshot a running site's data directory
 iron restore    restore a snapshot onto a fresh install
 iron upgrade    migrate project files to a newer configuration format
+iron user       add, list, change, and remove the site's users (host only, never MCP)
 ```
 
 That is the whole surface. `iron` is one binary — CLI, server, simulator, and
