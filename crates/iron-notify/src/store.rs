@@ -11,7 +11,7 @@ pub const SCHEMA_VERSION: i64 = 1;
 const SCHEMA: &str = "
 CREATE TABLE outbox (
   seq INTEGER PRIMARY KEY, channel TEXT NOT NULL, address TEXT NOT NULL, priority INTEGER NOT NULL,
-  html TEXT NOT NULL, chars INTEGER NOT NULL, queued_at INTEGER NOT NULL
+  html TEXT NOT NULL, units INTEGER NOT NULL, queued_at INTEGER NOT NULL
 );
 CREATE INDEX outbox_lane ON outbox (channel, address, seq);
 CREATE TABLE dropped (channel TEXT NOT NULL, address TEXT NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (channel, address)) WITHOUT ROWID;
@@ -90,9 +90,9 @@ pub const LAST_SEQ: &str = "last_seq";
 pub const LAST_ALIVE: &str = "last_alive";
 
 impl Store {
-    pub fn open(path: &Path) -> Result<Store, StoreError> {
+    pub fn open(path: &Path, busy_timeout_ms: u64) -> Result<Store, StoreError> {
         let conn = Connection::open(path)?;
-        conn.busy_timeout(Duration::from_secs(5))?;
+        conn.busy_timeout(Duration::from_millis(busy_timeout_ms))?;
         let mode: String = conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
         if !mode.eq_ignore_ascii_case("wal") {
             return Err(StoreError::NotDurable { setting: "journal_mode", found: mode });
@@ -158,14 +158,14 @@ impl Store {
 
     pub fn head(&self, lane: &Lane, limit: usize) -> Result<Vec<Queued>, StoreError> {
         let mut stmt =
-            self.conn.prepare("SELECT seq, priority, html, chars FROM outbox WHERE channel = ?1 AND address = ?2 ORDER BY seq LIMIT ?3")?;
+            self.conn.prepare("SELECT seq, priority, html, units FROM outbox WHERE channel = ?1 AND address = ?2 ORDER BY seq LIMIT ?3")?;
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let rows = stmt.query_map(params![lane.channel, lane.address, limit], |r| {
-            let chars: i64 = r.get(3)?;
+            let units: i64 = r.get(3)?;
             Ok(Queued {
                 seq: r.get(0)?,
                 priority: r.get(1)?,
-                text: Text { html: r.get(2)?, chars: usize::try_from(chars).unwrap_or_default() },
+                text: Text { html: r.get(2)?, units: usize::try_from(units).unwrap_or_default() },
             })
         })?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
@@ -237,8 +237,8 @@ impl Batch<'_> {
 
     pub fn queue(&self, lane: &Lane, priority: u8, text: &Text, now: i64, limit: usize) -> Result<Vec<Drop>, StoreError> {
         self.tx.execute(
-            "INSERT INTO outbox (channel, address, priority, html, chars, queued_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![lane.channel, lane.address, priority, text.html, i64::try_from(text.chars).unwrap_or(i64::MAX), now],
+            "INSERT INTO outbox (channel, address, priority, html, units, queued_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![lane.channel, lane.address, priority, text.html, i64::try_from(text.units).unwrap_or(i64::MAX), now],
         )?;
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut drops = Vec::new();

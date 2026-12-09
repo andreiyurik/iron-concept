@@ -121,6 +121,7 @@ pub struct FakeTelegram {
     pub addr: SocketAddr,
     requests: Arc<Mutex<Vec<Request>>>,
     script: Arc<Mutex<VecDeque<Reply>>>,
+    reject: Arc<Mutex<Option<String>>>,
     stop: Arc<AtomicBool>,
 }
 
@@ -130,19 +131,20 @@ impl FakeTelegram {
         let addr = listener.local_addr().unwrap();
         let requests = Arc::new(Mutex::new(Vec::new()));
         let script = Arc::new(Mutex::new(VecDeque::new()));
+        let reject = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
-        let (r, s, st) = (requests.clone(), script.clone(), stop.clone());
+        let (r, s, rj, st) = (requests.clone(), script.clone(), reject.clone(), stop.clone());
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 if st.load(Ordering::SeqCst) {
                     break;
                 }
                 let Ok(stream) = stream else { continue };
-                let (r, s, st) = (r.clone(), s.clone(), st.clone());
-                std::thread::spawn(move || serve(stream, &r, &s, &st));
+                let (r, s, rj, st) = (r.clone(), s.clone(), rj.clone(), st.clone());
+                std::thread::spawn(move || serve(stream, &r, &s, &rj, &st));
             }
         });
-        FakeTelegram { addr, requests, script, stop }
+        FakeTelegram { addr, requests, script, reject, stop }
     }
 
     pub fn base(&self) -> String {
@@ -151,6 +153,10 @@ impl FakeTelegram {
 
     pub fn reply(&self, reply: Reply) {
         self.script.lock().unwrap().push_back(reply);
+    }
+
+    pub fn reject_containing(&self, text: &str) {
+        *self.reject.lock().unwrap() = Some(text.to_string());
     }
 
     pub fn clear(&self) {
@@ -173,7 +179,13 @@ impl Drop for FakeTelegram {
     }
 }
 
-fn serve(stream: TcpStream, requests: &Mutex<Vec<Request>>, script: &Mutex<VecDeque<Reply>>, stop: &AtomicBool) {
+fn serve(
+    stream: TcpStream,
+    requests: &Mutex<Vec<Request>>,
+    script: &Mutex<VecDeque<Reply>>,
+    reject: &Mutex<Option<String>>,
+    stop: &AtomicBool,
+) {
     let mut writer = stream.try_clone().unwrap();
     let mut reader = BufReader::new(stream);
     loop {
@@ -203,8 +215,13 @@ fn serve(stream: TcpStream, requests: &Mutex<Vec<Request>>, script: &Mutex<VecDe
             return;
         }
         let body: Json = serde_json::from_slice(&body).unwrap_or(Json::Null);
+        let rejected = reject.lock().unwrap().as_ref().is_some_and(|r| body["text"].as_str().unwrap_or_default().contains(r.as_str()));
         requests.lock().unwrap().push(Request { path: path.clone(), body });
-        let reply = script.lock().unwrap().pop_front().unwrap_or(Reply::Ok);
+        let reply = if rejected {
+            Reply::Status(400, "{\"ok\":false,\"error_code\":400,\"description\":\"Bad Request: message is too long\"}".into())
+        } else {
+            script.lock().unwrap().pop_front().unwrap_or(Reply::Ok)
+        };
         let (status, text) = match reply {
             Reply::Ok => (200, r#"{"ok":true,"result":{"message_id":1}}"#.to_string()),
             Reply::Status(status, text) => (status, text),

@@ -70,15 +70,16 @@ Constraints that decide it:
    the last liveness message. A separate file keeps the journal's store
    append-only and its schema the journal's own.
 6. **The hook only appends to memory.** `Hook::notify` pushes the entry and
-   the tag's state onto an in-memory inbox and returns. `pump` routes the
+   the tag's state onto a bounded in-memory inbox and returns. `pump` routes the
    inbox in one transaction that also records the last routed sequence
    number; after a crash, `Dispatch::catch_up` re-reads the journal from
    that number (`REQ-NTF-008`). No disk write happens under the server's
    commit lock.
 7. **Secrets:** the token is read from `IRON_TELEGRAM_TOKEN` and the ping
-   URL from `IRON_PING_URL` by the runtime; every error string from the
-   HTTP client passes through a redaction that replaces them, and the
-   `Debug` forms of the channel and the ping print neither.
+   URL from `IRON_PING_URL` by the runtime. An error from the HTTP client
+   is reported as a fixed description of its kind, never its own text,
+   which can quote the URL; a Telegram error description has the token
+   replaced; the `Debug` forms of the channel and the ping print neither.
 
 ## Alternatives
 
@@ -109,9 +110,21 @@ Constraints that decide it:
 
 - `aws-lc-sys` is a large C build: it lengthens a clean build, and a
   target without pre-generated bindings would need `cmake` or `bindgen`.
-- Bundled roots age with the binary: a site that never upgrades will, in
-  years, fail to verify a renewed Telegram certificate chain. The failure
-  is visible (`REQ-NTF-018`); the remedy is an upgrade.
+- Bundled roots versus the system store, on a Pi with an old CA store.
+  - **System roots** would tie delivery to the host's certificate bundle.
+    A Raspberry Pi OS image that is rarely updated, or a minimal container
+    without `ca-certificates`, fails as soon as Telegram's chain moves to a
+    root the old bundle lacks, and the farmer sees TLS errors that IRON
+    cannot explain or fix.
+  - **Bundled roots** make IRON's trust independent of the host and the
+    same on every site. The cost is that they age with the IRON binary
+    instead: a site that never upgrades IRON will, in years, fail the same
+    way. The failure is visible (`REQ-NTF-018`, the delivery alarm), and
+    the remedy is an IRON upgrade, which IRON controls.
+  - Bundled roots also ignore a site's own CA. A network that intercepts
+    TLS with a corporate proxy certificate cannot reach Telegram through
+    it. Supporting that means adding the platform verifier or extra roots
+    as an option, which is a revisit trigger below.
 - At `trace` log level `ureq` prints request paths, which carry the token.
   The runtime's log setup must keep `ureq` below `trace` (`REQ-NTF-020`); this belongs
   to the follow-up that wires the notifier into `iron server`.
@@ -130,4 +143,6 @@ Constraints that decide it:
 - An async HTTP client enters the workspace for another feature (for
   example the HTTP API of the server role): one client is better than two.
 - A second channel (email, webhook) needs something `ureq` lacks.
+- A site must trust its own CA (a TLS-intercepting proxy): add the system
+  store or configured roots as an option.
 - A site needs to deliver to many recipients in parallel.

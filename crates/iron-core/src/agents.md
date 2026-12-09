@@ -73,6 +73,28 @@ The only path that writes to equipment. A command needs a `target` and a
 agent never issues commands — it may only propose command specs for a human
 to review.
 
+## Notifications (`config/notifications.yaml`, optional)
+
+Who hears about an alarm outside the UI. Without this file nothing is sent.
+
+```yaml
+recipients:
+  shift_operator:
+    telegram: 123456789        # a chat id; a group's is negative
+policies:
+  critical:                    # priority 1; then high, medium, low
+    - notify: [shift_operator]
+    - after: 5m                # still unacknowledged and active
+      notify: [shift_operator]
+liveness:
+  notify: [shift_operator]     # an "IRON is running" message every 24h
+```
+
+Secrets never go here: the bot token is `IRON_TELEGRAM_TOKEN` and a
+dead-man's-switch URL is `IRON_PING_URL`, both set in the environment; a
+`token:` field is an error. `iron explain --area AREA` shows who each alarm
+notifies and when.
+
 ## The file format
 
 Plain YAML, restricted: block and one-line flow mappings and sequences,

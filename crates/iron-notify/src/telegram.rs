@@ -14,6 +14,7 @@ pub const PRIVATE_CHAT_INTERVAL_MS: i64 = 1_000;
 pub const GROUP_CHAT_INTERVAL_MS: i64 = 3_000;
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
 const MAX_DESCRIPTION_CHARS: usize = 300;
+pub const MAX_RETRY_AFTER_MS: i64 = 3_600_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timeouts {
@@ -44,6 +45,20 @@ fn redact(text: &str, secret: &str, name: &str) -> String {
         text.to_string()
     } else {
         text.replace(secret, &format!("<{name}>"))
+    }
+}
+
+#[must_use]
+pub fn transport_error(e: &ureq::Error) -> String {
+    match e {
+        ureq::Error::Timeout(which) => format!("timeout ({which})"),
+        ureq::Error::HostNotFound => "host not found".into(),
+        ureq::Error::ConnectionFailed => "connection failed".into(),
+        ureq::Error::Io(io) => format!("connection error ({})", io.kind()),
+        ureq::Error::BadUri(_) | ureq::Error::Http(_) => "invalid URL".into(),
+        ureq::Error::Tls(_) | ureq::Error::Rustls(_) | ureq::Error::Pem(_) => "TLS error".into(),
+        ureq::Error::Protocol(_) => "HTTP protocol error".into(),
+        _ => "request failed".into(),
     }
 }
 
@@ -126,7 +141,7 @@ impl Channel for Telegram {
                 let text = response.body_mut().with_config().limit(MAX_RESPONSE_BYTES).read_to_string().unwrap_or_default();
                 self.classify(status, &text)
             }
-            Err(e) => Outcome::Transient(self.hide(&e.to_string())),
+            Err(e) => Outcome::Transient(transport_error(&e)),
         }
     }
 
@@ -168,7 +183,7 @@ impl Ping for HttpPing {
         match self.agent.get(&self.url).call() {
             Ok(response) if response.status().is_success() => Ok(()),
             Ok(response) => Err(format!("HTTP {}", response.status().as_u16())),
-            Err(e) => Err(redact(&e.to_string(), &self.url, PING_VARIABLE)),
+            Err(e) => Err(transport_error(&e)),
         }
     }
 }
