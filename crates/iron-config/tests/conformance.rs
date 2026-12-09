@@ -7,7 +7,7 @@ fn repo() -> PathBuf {
 }
 
 #[test]
-fn req_alm_004_drv_014_028_exp_001_002_005_rws_002_tag_002_to_007_015_validate_vectors() {
+fn req_alm_004_cmd_012_drv_014_028_exp_001_002_005_rws_002_tag_002_to_007_015_validate_vectors() {
     let src = std::fs::read_to_string(repo().join("conformance/validate.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
@@ -305,4 +305,42 @@ fn req_tag_006_a_tag_whose_path_has_an_empty_segment_is_refused_and_kept_out_of_
         checked.report.diagnostics.iter().filter(|d| d.severity == Severity::Error).map(|d| (d.code, d.location.path.as_str())).collect();
     assert_eq!(errors, [("IRON-E004", "a.")]);
     assert!(checked.project.tags.is_empty());
+}
+
+#[test]
+fn req_cmd_012_a_command_becomes_a_typed_definition_with_its_defaults_recorded() {
+    use iron_config::model::{Field, Source, COMMAND_TTL, DEFAULT_FEEDBACK_TIMEOUT, DEFAULT_REQUIRES_CONFIRM, DEFAULT_REQUIRES_ROLE};
+    use iron_domain::time::Millis;
+    let mut files = Files::new();
+    files.insert(
+        "config/tags/s.yaml".into(),
+        "site:\n  position: { source: \"modbus://plc/holding/14\", type: float32, unit: \"%\", range: [0, 100] }\n".into(),
+    );
+    files.insert(
+        "config/commands/c.yaml".into(),
+        "site:\n  vent:\n    target: modbus://plc/holding/0x0010?order=CDAB\n    type: float32\n    limits: [0, 100]\n    max_step: 50\n    cooldown: 2s\n    feedback_tag: site.position\n".into(),
+    );
+    let checked = iron_config::check(&files);
+    assert!(checked.report.is_valid(), "{}", checked.report.text());
+    let command = &checked.project.commands["site.vent"];
+    let def = &command.def;
+    assert!(matches!(&command.target, Source::Modbus(m) if m.address == 0x10 && m.order == Some(iron_domain::decode::ByteOrder::Cdab)));
+    assert_eq!((def.requires_role, def.requires_confirm), (DEFAULT_REQUIRES_ROLE, DEFAULT_REQUIRES_CONFIRM));
+    assert_eq!((def.cooldown, def.feedback_timeout, def.ttl), (Some(Millis::from_secs(2)), DEFAULT_FEEDBACK_TIMEOUT, COMMAND_TTL));
+    assert_eq!(
+        (def.limits, def.max_step, def.feedback_tag.as_ref().map(|t| t.as_str())),
+        (Some((0.0, 100.0)), Some(50.0), Some("site.position"))
+    );
+    assert_eq!(def.tolerance(), 1.0);
+    let declared = &checked.project.declared.commands["site.vent"];
+    let defaulted: Vec<String> = declared.defaulted().iter().map(Field::dotted).collect();
+    assert_eq!(defaulted, ["requires_role", "requires_confirm", "feedback_timeout", "feedback_tolerance"]);
+
+    let mut bad = Files::new();
+    bad.insert("config/commands/c.yaml".into(), "site:\n  flag:\n    target: modbus://plc/holding/1?bit=2\n    type: bool\n".into());
+    let report = validate(&bad);
+    let found: Vec<_> = report.diagnostics.iter().map(|d| (d.code, d.location.line, d.requirement)).collect();
+    assert_eq!(found, [("IRON-E051", 3, Some("REQ-CMD-012"))]);
+    assert!(report.diagnostics[0].hint.contains("read-modify-write"));
+    assert!(iron_config::check(&bad).project.commands.is_empty(), "a command that cannot be written stays out of the model");
 }

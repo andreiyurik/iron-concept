@@ -306,6 +306,12 @@ iron generate object reactor_01 --template chemical_reactor  # full vertical sli
 iron generate from-io-list ./IO_List.xlsx
 ```
 
+A `generate command` entry — a command definition with its feedback tag,
+limits, and `max_step` from one question — waits for the generators work;
+until then a command is written by hand from the example in
+[command-path.md](command-path.md#command-definition) and checked by
+`iron validate`.
+
 `from-io-list` turns the project IO list into validated tag specs. Column
 mapping is interactive by default — the command guesses from headers and
 confirms ("column 'Tag No' → name? [Y/n]"); the `--map "Tag No=name, ..."`
@@ -336,7 +342,10 @@ iron explain --manifest > plant.json
 ```
 
 > **Status:** `iron explain` exists for tags, commands, `--area`,
-> `--effective`, and `--manifest`. The example above also shows dashboards,
+> `--effective`, and `--manifest`. A command's answer shows its target,
+> who may issue it (role and confirmation), its limits and `max_step`, its
+> feedback tag and tolerance, and which defaults were applied; the feedback
+> tag's answer names the commands it confirms. The example above also shows dashboards,
 > mimics, plugins, historian retention, and adjustments; none of those is
 > built, so the current output lists them as not implemented instead
 > ([agent-interface.md](agent-interface.md), REQ-AGT-008).
@@ -392,7 +401,12 @@ starting anything; a listener or data directory it cannot use exits 2.
 
 `--sim` makes the simulator the only source: `sim://` sources, and each
 device tag's `simulate` generator
-([protocol-drivers.md](protocol-drivers.md#simulating-a-device-tag)).
+([protocol-drivers.md](protocol-drivers.md#simulating-a-device-tag)). It
+is also the only mode that serves commands: the simulator stands in for
+every device a command targets, and the feedback tag follows the write
+([command-path.md](command-path.md#in-simulation)). Without `--sim` every
+command request is refused until authentication exists
+([security.md](security.md#until-authentication-exists)).
 `iron dev` is `--role all --sim` plus the watcher and the diagnostics
 overlay. `--port PORT` is short for `--listen 127.0.0.1:PORT`. `--log
 LEVEL` sets the process log on stderr

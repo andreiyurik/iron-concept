@@ -76,10 +76,30 @@ zone_1:
 ## Commands (`config/commands/*.yaml`)
 
 The only path that writes to equipment. A command needs a `target` and a
-`type`; it may add `limits`, `max_step`, `requires_role`, and a
-`feedback_tag` that reads back what happened. A tag never has a `target`; a command is never a tag. An
-agent never issues commands — it may only propose command specs for a human
-to review.
+`type`; it may add `limits`, `max_step`, `requires_role`, `requires_confirm`,
+`cooldown`, and a `feedback_tag` that reads back what happened, with
+`feedback_timeout` (10s by default) and `feedback_tolerance` (1 % of the
+limits by default). A tag never has a `target`; a command is never a tag.
+
+```yaml
+site:
+  vent_setpoint:
+    target: modbus://gh_node_1/holding/0x0010   # a coil or whole holding registers; never ?bit=
+    type: float32
+    limits: [0, 100]
+    max_step: 50                                # measured from the feedback tag; needs feedback_tag
+    feedback_tag: site.vent_position
+    feedback_timeout: 30s
+```
+
+`iron validate` names what a command cannot do (IRON-E051 target,
+IRON-E052 feedback, IRON-E053 limits) with a hint. Commands are served only
+under `iron dev` and `iron server --sim`, where the simulator stands in for
+the device and the feedback tag follows the write; elsewhere they are
+refused until authentication exists. Every request and its outcome is in
+the command journal (`GET /api/v1/commands`). An agent never issues
+commands — it may only propose command specs for a human to review. There
+is no `iron generate command` yet: write the definition by hand.
 
 ## Notifications (`config/notifications.yaml`, optional)
 

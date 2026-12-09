@@ -17,6 +17,7 @@ use tokio::time::Instant;
 
 use super::client::Client;
 use super::frame::Reply;
+use super::write::{refuse_queued, refuse_while_down, serve_write, Writes};
 use crate::backoff::Backoff;
 use crate::driver::{Connection, Event};
 use crate::health::Health;
@@ -118,6 +119,7 @@ struct Shared {
     unit_reported: AtomicBool,
     health: Arc<Health>,
     events: mpsc::Sender<Event>,
+    writes: Writes,
 }
 
 enum End {
@@ -133,6 +135,17 @@ pub fn spawn<C: Connector>(
     events: mpsc::Sender<Event>,
     backoff: Backoff,
 ) -> Result<Connection, Vec<ConfigError>> {
+    spawn_writable(config, points, connector, events, backoff, Writes::none())
+}
+
+pub fn spawn_writable<C: Connector>(
+    config: ConnectionConfig,
+    points: Vec<PointConfig>,
+    connector: C,
+    events: mpsc::Sender<Event>,
+    backoff: Backoff,
+    writes: Writes,
+) -> Result<Connection, Vec<ConfigError>> {
     let groups = check(&config, &points)?;
     let health = Arc::new(Health::default());
     let shared = Arc::new(Shared {
@@ -144,6 +157,7 @@ pub fn spawn<C: Connector>(
         groups,
         health: Arc::clone(&health),
         events,
+        writes,
     });
     let task = tokio::spawn(supervise(shared, Arc::new(connector), backoff));
     Ok(Connection::new(health, task))
@@ -219,8 +233,12 @@ async fn supervise<C: Connector>(shared: Arc<Shared>, connector: Arc<C>, mut bac
             Err(e) if e.is_panic() => shared.health.restarted(),
             Err(_) => return,
         }
-        if tokio::time::timeout(backoff.next_delay(), shared.events.closed()).await.is_ok() {
-            return;
+        let mut inbox = shared.writes.requests.lock().await;
+        refuse_queued(&mut inbox);
+        tokio::select! {
+            () = shared.events.closed() => return,
+            () = tokio::time::sleep(backoff.next_delay()) => {}
+            () = refuse_while_down(&mut inbox) => {}
         }
     }
 }
@@ -320,9 +338,14 @@ impl Shared {
 
 async fn session<C: Connector>(shared: Arc<Shared>, connector: Arc<C>) -> End {
     let config = &shared.config;
-    let stream = match tokio::time::timeout(config.timeout, connector.connect()).await {
-        Ok(Ok(stream)) => stream,
-        _ => return End::ConnectFailed,
+    let mut inbox = shared.writes.requests.lock().await;
+    refuse_queued(&mut inbox);
+    let stream = tokio::select! {
+        connected = tokio::time::timeout(config.timeout, connector.connect()) => match connected {
+            Ok(Ok(stream)) => stream,
+            _ => return End::ConnectFailed,
+        },
+        () = refuse_while_down(&mut inbox) => return End::ConnectFailed,
     };
     let mut client = Client::new(stream, config.unit, config.timeout, config.retries);
     let origin = Instant::now();
@@ -331,9 +354,25 @@ async fn session<C: Connector>(shared: Arc<Shared>, connector: Arc<C>) -> End {
     loop {
         let Some(g) = (0..due.len()).min_by_key(|&g| due[g]) else { return End::Closed };
         let group = &shared.groups[g];
-        tokio::time::sleep_until(origin + due[g]).await;
+        loop {
+            tokio::select! {
+                biased;
+                Some(request) = inbox.recv() => {
+                    if !serve_write(&mut client, request).await {
+                        return End::Failed;
+                    }
+                    shared.health.answered();
+                }
+                () = tokio::time::sleep_until(origin + due[g]) => break,
+            }
+        }
         let mut queue: VecDeque<Block> = shared.plan(group).into();
         while let Some(block) = queue.pop_front() {
+            while let Ok(request) = inbox.try_recv() {
+                if !serve_write(&mut client, request).await {
+                    return End::Failed;
+                }
+            }
             let block = &block;
             let Ok(reply) = client.read(block.table, block.start, block.count).await else {
                 for unread in queue.iter().chain(std::iter::once(block)) {

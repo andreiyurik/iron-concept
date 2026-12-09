@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import glob
 import hashlib
+import json
 import os
 import struct
 import sys
@@ -94,7 +95,7 @@ def main():
         with open(p, encoding="utf-8") as f:
             greenhouse[rel] = f.read()
 
-    seeds = {name: set() for name in ["expression", "source", "yaml", "project", "modbus_frame", "modbus_client", "domain"]}
+    seeds = {name: set() for name in ["expression", "source", "yaml", "project", "modbus_frame", "modbus_client", "domain", "command_request"]}
     all_projects = [greenhouse] + [files for data in vectors.values() for files in projects(data)]
     parsed_files = [load_text(text) for files in all_projects for text in files.values()]
 
@@ -132,6 +133,13 @@ def main():
         body = b"".join(struct.pack(">H", r) for r in registers)
         scaling = struct.pack(">dddddd", 4.0, 20.0, 0.0, 200.0, 0.0, 200.0)
         seeds["domain"].add(head + body + scaling + alarm)
+
+    for case in vectors.get("commands.yaml", {}).get("request", {}).get("cases", []):
+        request = {"command": "site.vent_setpoint", "value": case["request"]["value"], "request_id": "seed-1"}
+        if "confirmed" in case["request"]:
+            request["confirmed"] = case["request"]["confirmed"]
+        seeds["command_request"].add(json.dumps(request).encode("utf-8"))
+    seeds["command_request"].add(b'{"command":"site.vent_setpoint","value":40,"request_id":"has space"}')
 
     for name, items in seeds.items():
         directory = os.path.join(CORPUS, name)

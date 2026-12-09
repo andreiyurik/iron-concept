@@ -121,3 +121,45 @@ async fn req_drv_003_010_011_interoperate_with_diagslave() {
         }
     }
 }
+
+#[tokio::test]
+async fn req_drv_032_033_write_and_read_back_against_diagslave() {
+    use iron_drivers::modbus::frame::Reply;
+    use iron_drivers::modbus::{spawn_writable, write_channel, WriteData, WriteOutcome};
+    let Some(binary) = std::env::var_os(SIMULATOR_ENV) else {
+        eprintln!("skipped: set {SIMULATOR_ENV} to a diagslave binary to run this test");
+        return;
+    };
+    let simulator = start(&binary).await;
+    let cfg = ConnectionConfig::new(&iron_domain::path::Alias::parse("diagslave").unwrap());
+    let (writer, writes) = write_channel();
+    let (tx, mut rx) = mpsc::channel(64);
+    let polled = vec![PointConfig { scan_rate: Duration::from_millis(200), ..point(Table::Holding, 0x000E, TagType::Float32) }];
+    let tcp = Tcp { host: simulator.address.ip().to_string(), port: simulator.address.port() };
+    let backoff = Backoff::new(Duration::from_millis(50), Duration::from_millis(200), 3);
+    let connection = spawn_writable(cfg, polled, tcp, tx, backoff, writes).unwrap();
+    next_reading(&mut rx).await;
+    let mut cases: Vec<(u16, WriteData)> = Vec::new();
+    for (i, order) in [ByteOrder::Abcd, ByteOrder::Cdab, ByteOrder::Badc, ByteOrder::Dcba].into_iter().enumerate() {
+        let words = iron_domain::decode::encode(TagType::Float32, order, Value::Number(40.5)).unwrap();
+        cases.push((0x0100 + 2 * u16::try_from(i).unwrap(), WriteData::Registers(words)));
+    }
+    cases.push((0x0200, WriteData::Registers(vec![0x1234])));
+    cases.push((0x0300, WriteData::Coil(true)));
+    cases.push((0x0300, WriteData::Coil(false)));
+    for (address, data) in cases {
+        let want = match &data {
+            WriteData::Registers(words) => Reply::Registers(words.clone()),
+            WriteData::Coil(on) => Reply::Bits(vec![*on]),
+        };
+        assert_eq!(writer.write(address, data).await, WriteOutcome::ReadBack(want), "address 0x{address:04X}");
+    }
+    let mut stream = TcpStream::connect(simulator.address).await.unwrap();
+    stream.write_all(&[0x51, 0x52, 0, 0, 0, 6, 1, 3, 0x01, 0x02, 0, 2]).await.unwrap();
+    let mut reply = [0u8; 13];
+    stream.read_exact(&mut reply).await.unwrap();
+    let cdab = iron_domain::decode::encode(TagType::Float32, ByteOrder::Cdab, Value::Number(40.5)).unwrap();
+    let bytes: Vec<u8> = cdab.iter().flat_map(|w| w.to_be_bytes()).collect();
+    assert_eq!(&reply[9..13], bytes.as_slice(), "an independent read sees what IRON wrote");
+    connection.stop();
+}

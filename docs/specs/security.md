@@ -165,6 +165,15 @@ host it runs on.
 - A loopback port is reachable by every page the local browser opens, so
   the API refuses foreign `Host` and `Origin` headers
   ([api.md](api.md#requests-the-server-refuses)).
+- Outside simulation the server MUST refuse every command request with
+  status 403 and code `commands_disabled`, start no command executor, and
+  create no driver write handle, so that a build without authentication
+  has no network write path to a device at all. Under `iron server --sim`
+  and `iron dev` commands are served and go to the simulator
+  ([command-path.md](command-path.md#in-simulation)); every request acts
+  as identity `local` with role `operator`, as alarm actions do, and a
+  command that needs a higher role is refused. The rule is lifted only by
+  the authentication specification. `REQ-SEC-004 integration`
 
 ### Role-based access control
 

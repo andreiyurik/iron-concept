@@ -154,6 +154,32 @@ impl DataMessage {
 }
 
 impl CommandState {
+    pub const ALL: [CommandState; 6] = [
+        CommandState::Delivered,
+        CommandState::Executed,
+        CommandState::Confirmed,
+        CommandState::Rejected,
+        CommandState::Failed,
+        CommandState::Expired,
+    ];
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            CommandState::Delivered => "DELIVERED",
+            CommandState::Executed => "EXECUTED",
+            CommandState::Confirmed => "CONFIRMED",
+            CommandState::Rejected => "REJECTED",
+            CommandState::Failed => "FAILED",
+            CommandState::Expired => "EXPIRED",
+        }
+    }
+
+    #[must_use]
+    pub fn parse(name: &str) -> Option<CommandState> {
+        CommandState::ALL.into_iter().find(|s| s.name() == name)
+    }
+
     #[must_use]
     pub fn allowed(self, awaits_feedback: bool) -> bool {
         awaits_feedback || self != CommandState::Confirmed

@@ -98,7 +98,143 @@ lifecycle:
     command: { ttl: 10, grace: 9, awaits_feedback: false }
     events: [issue, { result: DELIVERED }, { wait: 19.1 }, { result: EXECUTED }]
     expect: { state: FAILED, reason: outcome_unknown, corrections: [EXECUTED], system_alarm: true }
-  - name: the first final state wins; a second one from the edge is journaled as ignored
+  - name: the first final state wins; a second one from the edge is refused back to it by the binding (REQ-TRN-017)
     requirement: REQ-CMD-010
     events: [issue, { result: DELIVERED }, { result: FAILED }, { result: EXPIRED }]
-    expect: { state: FAILED, ignored: [EXPIRED], system_alarm: false }
+    expect: { state: FAILED, refused_to_edge: [EXPIRED], system_alarm: false }
+  - name: the server stops with a command in flight — journaled as outcome unknown at the next start, never sent again
+    requirement: REQ-CMD-014
+    events: [issue, { server: restart }, { wait: 30 }]
+    expect: { state: FAILED, reason: outcome_unknown, resent: 0 }
+  - name: the same request_id again returns the first command and sends nothing
+    requirement: REQ-CMD-015
+    events: [issue, { resubmit: same }]
+    expect: { state: ISSUED, duplicate: true, sent: 1 }
+  - name: the same request_id with another value is refused and sends nothing
+    requirement: REQ-CMD-015
+    events: [issue, { resubmit: other_value }]
+    expect: { state: ISSUED, refused: request_id_reused, sent: 1 }
+
+# What the Command Service decides about a request before anything is
+# journaled as issued. `definition` fields are those of config/commands/;
+# `feedback` is the feedback tag's current state on the server; `role` is the
+# requester's; `last_issued` and `now` are seconds. A refused request is
+# journaled as REJECTED with the code as its reason and is never sent.
+request:
+  definition:
+    type: float32
+    requires_role: operator
+    limits: [0, 100]
+    max_step: 50
+    feedback_tag: site.vent_position
+  cases:
+    - name: within limits and one step of the feedback
+      requirement: REQ-CMD-013
+      request: { value: 40, role: operator, feedback: { value: 0, quality: GOOD } }
+      expect: { accepted: 40 }
+    - name: a float32 command holds the value as a float32
+      requirement: REQ-CMD-013
+      request: { value: 40.1, role: operator, feedback: { value: 40, quality: GOOD } }
+      expect: { accepted: 40.099998474121094 }
+    - name: above the upper limit
+      requirement: REQ-CMD-013
+      request: { value: 150, role: operator, feedback: { value: 100, quality: GOOD } }
+      expect: { refused: out_of_limits }
+    - name: below the lower limit
+      requirement: REQ-CMD-013
+      request: { value: -1, role: operator, feedback: { value: 0, quality: GOOD } }
+      expect: { refused: out_of_limits }
+    - name: a step larger than max_step from the feedback
+      requirement: REQ-CMD-013
+      request: { value: 100, role: operator, feedback: { value: 40, quality: GOOD } }
+      expect: { refused: max_step }
+    - name: exactly max_step is allowed
+      requirement: REQ-CMD-013
+      request: { value: 90, role: operator, feedback: { value: 40, quality: GOOD } }
+      expect: { accepted: 90 }
+    - name: max_step cannot be judged without a GOOD feedback value
+      requirement: REQ-CMD-013
+      request: { value: 10, role: operator, feedback: { value: 0, quality: UNCERTAIN } }
+      expect: { refused: feedback_unknown }
+    - name: max_step cannot be judged with no feedback at all
+      requirement: REQ-CMD-013
+      request: { value: 10, role: operator }
+      expect: { refused: feedback_unknown }
+    - name: a boolean for a numeric command
+      requirement: REQ-CMD-013
+      request: { value: true, role: operator, feedback: { value: 0, quality: GOOD } }
+      expect: { refused: type }
+    - name: a viewer may not command
+      requirement: REQ-CMD-013
+      request: { value: 40, role: viewer, feedback: { value: 0, quality: GOOD } }
+      expect: { refused: role }
+    - name: a command that needs confirmation is refused without it
+      requirement: REQ-CMD-013
+      definition: { requires_confirm: true }
+      request: { value: 40, role: operator, confirmed: false, feedback: { value: 0, quality: GOOD } }
+      expect: { refused: confirmation_required }
+    - name: confirmed
+      requirement: REQ-CMD-013
+      definition: { requires_confirm: true }
+      request: { value: 40, role: operator, confirmed: true, feedback: { value: 0, quality: GOOD } }
+      expect: { accepted: 40 }
+    - name: within the cooldown of the last issue
+      requirement: REQ-CMD-013
+      definition: { cooldown: 10 }
+      request: { value: 40, role: operator, feedback: { value: 0, quality: GOOD }, last_issued: 995, now: 1000 }
+      expect: { refused: cooldown }
+    - name: after the cooldown
+      requirement: REQ-CMD-013
+      definition: { cooldown: 10 }
+      request: { value: 40, role: operator, feedback: { value: 0, quality: GOOD }, last_issued: 990, now: 1000 }
+      expect: { accepted: 40 }
+    - name: an integer command takes whole numbers only
+      requirement: REQ-CMD-013
+      definition: { type: uint16, limits: [0, 1000], max_step: 1000 }
+      request: { value: 2.5, role: operator, feedback: { value: 0, quality: GOOD } }
+      expect: { refused: not_whole }
+    - name: an integer outside its type
+      requirement: REQ-CMD-013
+      definition: { type: int16, limits: null, max_step: null, feedback_tag: null }
+      request: { value: 40000, role: operator }
+      expect: { refused: out_of_range }
+
+# When the feedback tag confirms a command. Tolerance defaults to 1 % of the
+# limits' span, and is exact without limits; feedback counts only when GOOD.
+feedback:
+  - name: within the default tolerance of the limits' span
+    requirement: REQ-CMD-016
+    definition: { type: float32, limits: [0, 100] }
+    written: 40
+    observed: { value: 39.2, quality: GOOD }
+    expect: { reached: true }
+  - name: outside the default tolerance
+    requirement: REQ-CMD-016
+    definition: { type: float32, limits: [0, 100] }
+    written: 40
+    observed: { value: 38.9, quality: GOOD }
+    expect: { reached: false }
+  - name: an explicit tolerance
+    requirement: REQ-CMD-016
+    definition: { type: float32, limits: [0, 100], feedback_tolerance: 2.5 }
+    written: 40
+    observed: { value: 37.6, quality: GOOD }
+    expect: { reached: true }
+  - name: without limits the feedback must equal the written value
+    requirement: REQ-CMD-016
+    definition: { type: int16 }
+    written: 5
+    observed: { value: 5, quality: GOOD }
+    expect: { reached: true }
+  - name: a value that is not GOOD never confirms
+    requirement: REQ-CMD-016
+    definition: { type: float32, limits: [0, 100] }
+    written: 40
+    observed: { value: 40, quality: UNCERTAIN }
+    expect: { reached: false }
+  - name: a bool confirms by equality
+    requirement: REQ-CMD-016
+    definition: { type: bool }
+    written: true
+    observed: { value: true, quality: GOOD }
+    expect: { reached: true }

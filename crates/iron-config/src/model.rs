@@ -1,5 +1,7 @@
 use crate::yaml::{Member, Value};
 use iron_domain::alarm::NamedAlarm;
+use iron_domain::alarm_state::Role;
+use iron_domain::command::CommandDef;
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::Expr;
 use iron_domain::history::{in_force_for, InForce, Retention};
@@ -28,6 +30,11 @@ pub const DEFAULT_TIMEOUT: Millis = Millis::from_secs(1);
 pub const DEFAULT_RETRIES: u32 = 1;
 pub const DEFAULT_MAX_BLOCK: u16 = MAX_REGISTERS;
 pub const DEFAULT_MAX_GAP: u16 = 0;
+pub const DEFAULT_REQUIRES_ROLE: Role = iron_domain::command::DEFAULT_ROLE;
+pub const DEFAULT_REQUIRES_CONFIRM: bool = iron_domain::command::DEFAULT_REQUIRES_CONFIRM;
+pub const DEFAULT_FEEDBACK_TIMEOUT: Millis = iron_domain::command::DEFAULT_FEEDBACK_TIMEOUT;
+pub const DEFAULT_FEEDBACK_TOLERANCE_SHARE_OF_LIMITS: f64 = iron_domain::command::DEFAULT_TOLERANCE_SHARE_OF_LIMITS;
+pub const COMMAND_TTL: Millis = iron_domain::command::DEFAULT_TTL;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {
@@ -51,6 +58,14 @@ pub struct Tag {
     pub scaling: Option<Scaling>,
     pub alarms: Vec<NamedAlarm>,
     pub alarm_info: BTreeMap<String, AlarmInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Command {
+    pub def: CommandDef,
+    pub target: Source,
+    pub unit: Option<String>,
+    pub description: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -139,6 +154,7 @@ impl Notifications {
 #[derive(Debug, Clone, Default)]
 pub struct Project {
     pub tags: BTreeMap<TagPath, Tag>,
+    pub commands: BTreeMap<CommandPath, Command>,
     pub derived_order: Vec<TagPath>,
     pub connections: BTreeMap<Alias, Connection>,
     pub historian: Retention,

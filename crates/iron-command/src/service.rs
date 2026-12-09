@@ -1,0 +1,324 @@
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
+
+use iron_domain::alarm_state::Role;
+use iron_domain::command::{check, CommandDef, Recorded, Request, Tracker, OUTCOME_UNKNOWN};
+use iron_domain::path::CommandPath;
+use iron_domain::time::{Millis, Timestamp};
+use iron_domain::transport::{Command, CommandResult, CommandState, Issuer};
+use iron_domain::{Sample, Value};
+use iron_transport::{Clock, CommandSender};
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+
+use crate::journal::{Entry, Event, Journal, JournalError, NewCommand};
+use crate::request::SubmitRequest;
+
+pub const TICK: Duration = Duration::from_millis(100);
+pub const RECENT: usize = 50;
+pub const SUBMISSION_QUEUE: usize = 32;
+pub const DEADLINE_DETAIL: &str = "no final result by the deadline (TTL plus the grace window, plus feedback_timeout when the command awaits feedback); the write may or may not have happened — check the process before issuing it again";
+pub const CORRECTION_DETAIL: &str = "this result arrived after the outcome was recorded; it corrects the record — check the process";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Definition {
+    pub def: CommandDef,
+    pub grace: Millis,
+    pub unit: Option<String>,
+    pub description: Option<String>,
+}
+
+pub type FeedbackSource = Arc<dyn Fn(&str) -> Option<Sample> + Send + Sync>;
+pub type CorrectionNotice = Arc<dyn Fn(&Entry) + Send + Sync>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Settings {
+    pub config_hash: String,
+    pub identity: String,
+    pub role: Role,
+    pub retention: Millis,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Submitted {
+    Issued(Entry),
+    Duplicate(Entry),
+    Refused { code: String, message: String, entry: Entry },
+    Unknown(Entry),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum SubmitError {
+    RequestReused(Box<Entry>),
+    Journal(String),
+    Stopped,
+}
+
+struct Submission {
+    request: SubmitRequest,
+    answer: oneshot::Sender<Result<Submitted, SubmitError>>,
+}
+
+pub type Shared = Arc<Mutex<Journal>>;
+
+#[derive(Clone)]
+pub struct Commander {
+    submissions: mpsc::Sender<Submission>,
+    journal: Shared,
+    definitions: Arc<BTreeMap<CommandPath, Definition>>,
+}
+
+async fn blocking<T: Send + 'static>(journal: &Shared, f: impl FnOnce(&mut Journal) -> T + Send + 'static) -> Result<T, String> {
+    let journal = journal.clone();
+    tokio::task::spawn_blocking(move || f(&mut journal.lock().unwrap_or_else(PoisonError::into_inner)))
+        .await
+        .map_err(|e| format!("the command journal task failed: {e}"))
+}
+
+impl Commander {
+    pub async fn submit(&self, request: SubmitRequest) -> Result<Submitted, SubmitError> {
+        let (answer, answered) = oneshot::channel();
+        self.submissions.send(Submission { request, answer }).await.map_err(|_| SubmitError::Stopped)?;
+        answered.await.unwrap_or(Err(SubmitError::Stopped))
+    }
+
+    pub async fn recent(&self, limit: usize) -> Result<Vec<Entry>, String> {
+        blocking(&self.journal, move |j| j.recent(limit).map_err(|e| e.to_string())).await?
+    }
+
+    pub async fn entry(&self, id: &str) -> Result<Option<Entry>, String> {
+        let id = id.to_string();
+        blocking(&self.journal, move |j| j.entry(&id).map_err(|e| e.to_string())).await?
+    }
+
+    #[must_use]
+    pub fn definitions(&self) -> &BTreeMap<CommandPath, Definition> {
+        &self.definitions
+    }
+}
+
+pub struct Running {
+    pub commander: Commander,
+    pub recovered: Vec<String>,
+    pub task: JoinHandle<()>,
+}
+
+pub fn start(
+    definitions: BTreeMap<CommandPath, Definition>,
+    mut journal: Journal,
+    sender: CommandSender,
+    clock: Arc<dyn Clock>,
+    feedback: FeedbackSource,
+    notice: CorrectionNotice,
+    settings: Settings,
+) -> Result<Running, JournalError> {
+    let recovered = journal.recover(clock.now())?;
+    let journal = Arc::new(Mutex::new(journal));
+    let definitions = Arc::new(definitions);
+    let (submissions, inbox) = mpsc::channel(SUBMISSION_QUEUE);
+    let service = Service {
+        definitions: definitions.clone(),
+        journal: journal.clone(),
+        sender,
+        clock,
+        feedback,
+        notice,
+        settings,
+        trackers: HashMap::new(),
+    };
+    let task = tokio::spawn(service.run(inbox));
+    Ok(Running { commander: Commander { submissions, journal, definitions }, recovered, task })
+}
+
+struct Service {
+    definitions: Arc<BTreeMap<CommandPath, Definition>>,
+    journal: Shared,
+    sender: CommandSender,
+    clock: Arc<dyn Clock>,
+    feedback: FeedbackSource,
+    notice: CorrectionNotice,
+    settings: Settings,
+    trackers: HashMap<String, Tracker>,
+}
+
+fn event(state: &str, kind: Recorded, reason: Option<String>, observed: Option<Value>, detail: Option<&str>, ts: Timestamp) -> Event {
+    Event { state: state.to_string(), kind: kind.name().to_string(), reason, observed, detail: detail.map(str::to_string), ts }
+}
+
+fn unjournaled(id: &str, what: &str, error: &str) {
+    eprintln!(
+        "iron: commands: error: {what} for {id} could not be journaled ({error}); the record stays open and is closed as outcome unknown at the next start"
+    );
+}
+
+fn same(a: Value, b: Value) -> bool {
+    match (a, b) {
+        (Value::Number(x), Value::Number(y)) => x == y,
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        _ => false,
+    }
+}
+
+impl Service {
+    async fn run(mut self, mut inbox: mpsc::Receiver<Submission>) {
+        let mut tick = tokio::time::interval(TICK);
+        tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        loop {
+            tokio::select! {
+                biased;
+                submission = inbox.recv() => match submission {
+                    Some(Submission { request, answer }) => {
+                        let outcome = self.submit(request).await;
+                        let _ = answer.send(outcome);
+                    }
+                    None => return,
+                },
+                result = self.sender.next_result() => match result {
+                    Some(result) => self.result(result).await,
+                    None => return,
+                },
+                _ = tick.tick() => self.lapse().await,
+            }
+        }
+    }
+
+    async fn journal<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&mut Journal) -> Result<T, JournalError> + Send + 'static,
+    ) -> Result<T, String> {
+        blocking(&self.journal, move |j| f(j).map_err(|e| e.to_string())).await?
+    }
+
+    async fn fetch(&self, id: String) -> Result<Entry, SubmitError> {
+        match self.journal(move |j| j.entry(&id)).await {
+            Ok(Some(entry)) => Ok(entry),
+            Ok(None) => Err(SubmitError::Journal("a journaled command could not be read back".to_string())),
+            Err(e) => Err(SubmitError::Journal(e)),
+        }
+    }
+
+    fn new_command(&self, request: &SubmitRequest, now: Timestamp) -> NewCommand {
+        NewCommand {
+            request_id: request.request_id.clone(),
+            command: request.command.clone(),
+            value: request.value,
+            previous: None,
+            issued_at: now,
+            ttl: Millis::ZERO,
+            deadline: now,
+            awaits_feedback: false,
+            config_hash: self.settings.config_hash.clone(),
+            identity: self.settings.identity.clone(),
+            role: self.settings.role.name().to_string(),
+            confirmed: request.confirmed,
+        }
+    }
+
+    async fn refuse(&self, new: NewCommand, code: &str, message: &str) -> Result<Entry, SubmitError> {
+        let (code, message) = (code.to_string(), message.to_string());
+        let id = self.journal(move |j| j.refuse(&new, &code, &message)).await.map_err(SubmitError::Journal)?;
+        self.fetch(id).await
+    }
+
+    async fn submit(&mut self, request: SubmitRequest) -> Result<Submitted, SubmitError> {
+        let request_id = request.request_id.clone();
+        if let Some(entry) = self.journal(move |j| j.by_request(&request_id)).await.map_err(SubmitError::Journal)? {
+            if entry.request.command == request.command && same(entry.request.value, request.value) {
+                return Ok(Submitted::Duplicate(entry));
+            }
+            return Err(SubmitError::RequestReused(Box::new(entry)));
+        }
+        let now = self.clock.now();
+        let mut new = self.new_command(&request, now);
+        let found = self.definitions.get_key_value(request.command.as_str()).map(|(path, d)| (path.clone(), d.clone()));
+        let Some((path, definition)) = found else {
+            let message = format!("no command '{}' is declared in config/commands/", request.command);
+            let entry = self.refuse(new, "unknown_command", &message).await?;
+            return Ok(Submitted::Unknown(entry));
+        };
+        let def = &definition.def;
+        let name = request.command.clone();
+        let last_issued_at = self.journal(move |j| j.last_issued_at(&name)).await.map_err(SubmitError::Journal)?;
+        let feedback = def.feedback_tag.as_ref().and_then(|tag| (self.feedback)(tag.as_str()));
+        new.previous = feedback.map(|s| s.value);
+        let checked = check(
+            def,
+            &Request { value: request.value, role: self.settings.role, confirmed: request.confirmed, feedback, last_issued_at, now },
+        );
+        let value = match checked {
+            Ok(value) => value,
+            Err(refusal) => {
+                let (code, message) = (refusal.code().to_string(), refusal.to_string());
+                let entry = self.refuse(new, &code, &message).await?;
+                return Ok(Submitted::Refused { code, message, entry });
+            }
+        };
+        new.value = value;
+        new.ttl = def.ttl;
+        new.awaits_feedback = def.awaits_feedback();
+        new.deadline = now.saturating_add(def.window(definition.grace));
+        let issued = new.clone();
+        let id = self.journal(move |j| j.issue(&issued)).await.map_err(SubmitError::Journal)?;
+        let envelope = Command {
+            id: id.clone(),
+            command: path,
+            value,
+            issued_at: now,
+            ttl: def.ttl,
+            config_hash: self.settings.config_hash.clone(),
+            issuer: Issuer { identity: self.settings.identity.clone(), role: self.settings.role.name().to_string() },
+            awaits_feedback: def.awaits_feedback(),
+        };
+        let mut tracker = Tracker::new(def.awaits_feedback(), new.deadline);
+        if let Err(undelivered) = self.sender.send(envelope) {
+            let result = undelivered.result(self.clock.now());
+            self.record(&mut tracker, &id, &result).await;
+        }
+        self.trackers.insert(id.clone(), tracker);
+        Ok(Submitted::Issued(self.fetch(id).await?))
+    }
+
+    async fn record(&self, tracker: &mut Tracker, id: &str, result: &CommandResult) {
+        let kind = tracker.record(result.state, result.reason.as_deref());
+        self.append(id, result, kind).await;
+    }
+
+    async fn append(&self, id: &str, result: &CommandResult, kind: Recorded) {
+        let detail = (kind == Recorded::Correction).then_some(CORRECTION_DETAIL);
+        let entry = event(result.state.name(), kind, result.reason.clone(), result.observed, detail, self.clock.now());
+        let key = id.to_string();
+        match self.journal(move |j| j.append(&key, &entry).and_then(|()| j.entry(&key))).await {
+            Ok(Some(entry)) if kind == Recorded::Correction => (self.notice)(&entry),
+            Ok(_) => {}
+            Err(e) => unjournaled(id, result.state.name(), &e),
+        }
+    }
+
+    async fn result(&mut self, result: CommandResult) {
+        if let Some(mut tracker) = self.trackers.remove(&result.id) {
+            self.record(&mut tracker, &result.id.clone(), &result).await;
+            self.trackers.insert(result.id, tracker);
+            return;
+        }
+        let id = result.id.clone();
+        let Ok(Some(entry)) = self.journal(move |j| j.entry(&id)).await else { return };
+        let kind = if entry.outcome_unknown() { Recorded::Correction } else { Recorded::Ignored };
+        self.append(&result.id, &result, kind).await;
+    }
+
+    async fn lapse(&mut self) {
+        let now = self.clock.now();
+        let lapsed: Vec<String> = self.trackers.iter_mut().filter_map(|(id, t)| t.lapse(now).then(|| id.clone())).collect();
+        for id in lapsed {
+            let unknown =
+                event(CommandState::Failed.name(), Recorded::Final, Some(OUTCOME_UNKNOWN.to_string()), None, Some(DEADLINE_DETAIL), now);
+            let key = id.clone();
+            if let Err(e) = self.journal(move |j| j.append(&key, &unknown)).await {
+                unjournaled(&id, OUTCOME_UNKNOWN, &e);
+            }
+        }
+        let retention = self.settings.retention;
+        self.trackers.retain(|_, t| t.outcome().is_none() || now <= t.deadline().saturating_add(retention));
+    }
+}

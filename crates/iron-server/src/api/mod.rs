@@ -148,6 +148,10 @@ pub async fn listen(address: SocketAddr) -> Result<TcpListener, ListenError> {
 }
 
 pub fn router(api: Arc<Api>) -> Router {
+    router_with(api, Router::new())
+}
+
+pub fn router_with(api: Arc<Api>, beside: Router) -> Router {
     Router::new()
         .route("/api/v1/health", get(health))
         .route("/api/v1/tags", get(tags))
@@ -158,8 +162,9 @@ pub fn router(api: Arc<Api>) -> Router {
         .route("/api/v1/ws", get(ws::upgrade))
         .route("/api/v1/dev", get(dev::state))
         .fallback(assets::serve)
-        .layer(middleware::from_fn_with_state(api.clone(), guard))
-        .with_state(api)
+        .with_state(api.clone())
+        .merge(beside)
+        .layer(middleware::from_fn_with_state(api, guard))
 }
 
 pub async fn serve<F>(listener: TcpListener, api: Arc<Api>, stop: F) -> std::io::Result<()>
@@ -167,6 +172,13 @@ where
     F: Future<Output = ()> + Send + 'static,
 {
     serve::serve(listener, router(api), stop).await
+}
+
+pub async fn serve_with<F>(listener: TcpListener, api: Arc<Api>, beside: Router, stop: F) -> std::io::Result<()>
+where
+    F: Future<Output = ()> + Send + 'static,
+{
+    serve::serve(listener, router_with(api, beside), stop).await
 }
 
 fn refuse(status: StatusCode, code: &str, message: &str) -> Response {

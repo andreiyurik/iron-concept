@@ -17,8 +17,7 @@ use iron_domain::sim::Generator;
 use iron_domain::source::SourceError;
 use iron_domain::time::Millis;
 use iron_domain::transport::Ownership;
-use iron_drivers::modbus::Tcp;
-use iron_edge::{EdgeConfig, ModbusPlan, Plan};
+use iron_edge::{EdgeConfig, Plan};
 use iron_historian::{SqliteHistorian, Storage};
 use iron_server::api::{self, Api, DevState, History};
 
@@ -30,6 +29,7 @@ pub use notify::{delivery_alarm_tag, ChannelFactory, NotifyOptions, Secret, DELI
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+pub mod commands;
 pub mod dev;
 mod notify;
 pub mod process_log;
@@ -374,8 +374,9 @@ async fn launch(
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let local = ownership(&project);
     let owners = vec![local.clone()];
-    let Bus { data, edges, .. } =
-        in_process(Config::new(&site, hash, owners.clone()), clock.clone()).map_err(|e| Error::Refused(format!("{e:?}")))?;
+    let mut bus = Config::new(&site, hash, owners.clone());
+    bus.longest_command_window = commands::longest_window(&commands::definitions(&project));
+    let Bus { data, edges, commands: sender, .. } = in_process(bus, clock.clone()).map_err(|e| Error::Refused(format!("{e:?}")))?;
     let server = Arc::new(Server::new(&project, &owners, DEFAULT_PUBLISH_HEARTBEAT, stores.journal, clock.clone()));
     server.add_store(Box::new(HistorianStore(stores.writer)));
     let notifications = notify::attach(&project, &options.notify, &dir, &server, clock.clone())?;
@@ -397,14 +398,22 @@ async fn launch(
     if options.sim {
         plan.modbus.clear();
     }
-    let dial = |m: &ModbusPlan| Tcp { host: m.host.clone(), port: m.port };
-    let edge = iron_edge::start(plan, config, clock.clone(), dial, edges, None).map_err(|e| Error::Refused(e.to_string()))?;
+    let wiring = commands::Wiring { simulated: options.sim, project: &project, hash, dir: &dir, server: &server, clock: clock.clone() };
+    let commands::Wired { edge, beside, service, recovered } = commands::wire(&wiring, plan, config, edges, sender)?;
+    let mut warnings = warnings;
+    if !recovered.is_empty() {
+        warnings.push(format!(
+            "{} command(s) had no final state when the server last stopped and are journaled as outcome unknown: {}; check the process",
+            recovered.len(),
+            recovered.join(", ")
+        ));
+    }
     let buffer = edge.buffer_store().clone();
     let actor = Actor { identity: LOCAL_IDENTITY.to_string(), role: Role::Operator };
     let (api, closer) = Api::new(server.clone(), Arc::new(project), &site, stores.reader.clone(), actor, clock.clone(), address.port());
     let api = Arc::new(api.with_dev(dev));
     let (stop, stopping) = watch::channel(None);
-    let parts = Parts { server, history: stores.reader, api, closer, edge, data, listener, clock, notifications };
+    let parts = Parts { server, history: stores.reader, api, beside, closer, edge, data, listener, clock, notifications, service };
     let task = tokio::spawn(operate(parts, stopping));
     let started = Started { site: &site, hash, address, data_dir: &dir, sim: options.sim, notifying: notifying.as_deref() };
     log_started(&started, &summary);
@@ -467,12 +476,14 @@ struct Parts {
     server: Arc<Server>,
     history: History,
     api: Arc<Api>,
+    beside: axum::Router,
     closer: api::Closer,
     edge: iron_edge::Running,
     data: DataReceiver,
     listener: tokio::net::TcpListener,
     clock: Arc<dyn Clock>,
     notifications: Option<notify::Notifications>,
+    service: Option<commands::Service>,
 }
 
 async fn raised(mut flag: watch::Receiver<bool>) {
@@ -526,9 +537,9 @@ async fn stopped(mut stop: watch::Receiver<Option<u16>>) -> u16 {
 }
 
 async fn operate(parts: Parts, stopping: watch::Receiver<Option<u16>>) -> Result<(), Error> {
-    let Parts { server, history, api, closer, edge, mut data, listener, clock, notifications } = parts;
+    let Parts { server, history, api, beside, closer, edge, mut data, listener, clock, notifications, service } = parts;
     let (quit, quitting) = watch::channel(false);
-    let mut http = tokio::spawn(api::serve(listener, api, raised(quitting)));
+    let mut http = tokio::spawn(api::serve_with(listener, api, beside, raised(quitting)));
     let (drain, draining) = watch::channel(false);
     let intake_server = server.clone();
     let mut intake = tokio::spawn(async move {
@@ -560,6 +571,7 @@ async fn operate(parts: Parts, stopping: watch::Receiver<Option<u16>>) -> Result
     closer.close_with(code);
     let notifications = notifications.map(|n| n.stop(CLOSE_GRACE));
     edge.shutdown().await;
+    drop(service);
     if failure.is_none() {
         drain.send_replace(true);
         match intake.await {
