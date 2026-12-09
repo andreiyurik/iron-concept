@@ -1,4 +1,6 @@
 use iron_domain::alarm_state::{Change, Lifecycle};
+use iron_domain::path::{AreaName, EdgeId, TagPath};
+use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::AlarmTransition;
 use iron_domain::{Quality, Value};
 use iron_server::journal::Actor;
@@ -12,7 +14,7 @@ pub const MAX_LINK_CHARS: usize = 300;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Subject<'a> {
-    pub tag: &'a str,
+    pub tag: &'a TagPath,
     pub alarm: &'a str,
     pub priority: u8,
     pub message: &'a str,
@@ -76,11 +78,11 @@ fn what(change: &Change) -> &'static str {
 
 fn heading(text: &mut Text, priority: u8, what: &str, subject: &Subject<'_>) {
     text.bold(&format!("P{priority} {what}")).line();
-    text.plain(&shorten(subject.tag, MAX_NAME_CHARS)).plain("  ").plain(&shorten(subject.alarm, MAX_NAME_CHARS)).line();
+    text.plain(&shorten(subject.tag.as_str(), MAX_NAME_CHARS)).plain("  ").plain(&shorten(subject.alarm, MAX_NAME_CHARS)).line();
     text.plain(&shorten(subject.message, MAX_MESSAGE_CHARS));
 }
 
-fn footer(text: &mut Text, at: i64, seq: Option<i64>, link: Option<&str>) {
+fn footer(text: &mut Text, at: Timestamp, seq: Option<i64>, link: Option<&str>) {
     match seq {
         Some(seq) => text.line().plain(&format!("{}  #{seq}", utc(at))),
         None => text.line().plain(&utc(at)),
@@ -91,7 +93,7 @@ fn footer(text: &mut Text, at: i64, seq: Option<i64>, link: Option<&str>) {
 }
 
 #[must_use]
-pub fn alarm(subject: &Subject<'_>, change: &Change, state: Lifecycle, detail: &str, at: i64, seq: i64, link: Option<&str>) -> Text {
+pub fn alarm(subject: &Subject<'_>, change: &Change, state: Lifecycle, detail: &str, at: Timestamp, seq: i64, link: Option<&str>) -> Text {
     let mut text = Text::default();
     let what = match (change, state) {
         (Change::Event { transition: AlarmTransition::Active, .. }, Lifecycle::UnackRtn) => "ACTIVE, ALREADY RETURNED TO NORMAL",
@@ -106,9 +108,9 @@ pub fn alarm(subject: &Subject<'_>, change: &Change, state: Lifecycle, detail: &
 }
 
 #[must_use]
-pub fn step(subject: &Subject<'_>, open_ms: i64, detail: &str, started_at: i64, seq: i64, link: Option<&str>) -> Text {
+pub fn step(subject: &Subject<'_>, open: Millis, detail: &str, started_at: Timestamp, seq: i64, link: Option<&str>) -> Text {
     let mut text = Text::default();
-    heading(&mut text, subject.priority, &format!("UNACKNOWLEDGED FOR {}", duration(open_ms)), subject);
+    heading(&mut text, subject.priority, &format!("UNACKNOWLEDGED FOR {}", duration(open)), subject);
     if !detail.is_empty() {
         text.line().plain(detail);
     }
@@ -118,7 +120,7 @@ pub fn step(subject: &Subject<'_>, open_ms: i64, detail: &str, started_at: i64, 
 }
 
 #[must_use]
-pub fn follow_up(subject: &Subject<'_>, kind: FollowUp<'_>, at: i64, seq: i64) -> Text {
+pub fn follow_up(subject: &Subject<'_>, kind: FollowUp<'_>, at: Timestamp, seq: i64) -> Text {
     let mut text = Text::default();
     let what = match kind {
         FollowUp::Acknowledged(Some(actor)) => format!("ACKNOWLEDGED by {}", shorten(&actor.identity, MAX_NAME_CHARS)),
@@ -131,12 +133,13 @@ pub fn follow_up(subject: &Subject<'_>, kind: FollowUp<'_>, at: i64, seq: i64) -
 }
 
 #[must_use]
-pub fn events_lost(edge: &str, areas: &[String], from: i64, to: i64, seq: i64, link: Option<&str>) -> Text {
+pub fn events_lost(edge: &EdgeId, areas: &[AreaName], from: Timestamp, to: Timestamp, seq: i64, link: Option<&str>) -> Text {
+    let areas: Vec<&str> = areas.iter().map(AreaName::as_str).collect();
     let mut text = Text::default();
     text.bold("P1 ALARM EVENTS LOST").line();
     text.plain(&format!(
         "Edge {} lost alarm events for {} between {} and {}. Alarm states there may be wrong until their next event.",
-        shorten(edge, MAX_NAME_CHARS),
+        shorten(edge.as_str(), MAX_NAME_CHARS),
         shorten(&areas.join(", "), MAX_MESSAGE_CHARS),
         utc(from),
         utc(to)
@@ -146,9 +149,9 @@ pub fn events_lost(edge: &str, areas: &[String], from: i64, to: i64, seq: i64, l
 }
 
 #[must_use]
-pub fn flood(area: &str, started: bool, at: i64, seq: i64, link: Option<&str>) -> Text {
+pub fn flood(area: &AreaName, started: bool, at: Timestamp, seq: i64, link: Option<&str>) -> Text {
     let mut text = Text::default();
-    let area = shorten(area, MAX_NAME_CHARS);
+    let area = shorten(area.as_str(), MAX_NAME_CHARS);
     if started {
         text.bold("P1 ALARM FLOOD")
             .line()
@@ -161,7 +164,7 @@ pub fn flood(area: &str, started: bool, at: i64, seq: i64, link: Option<&str>) -
 }
 
 #[must_use]
-pub fn alive(now: i64, next_by: i64) -> Text {
+pub fn alive(now: Timestamp, next_by: Timestamp) -> Text {
     let mut text = Text::default();
     text.bold("IRON is running").line();
     text.plain(&format!("Notifications reach you. The next check-in is due by {}; if it does not come, check IRON.", utc(next_by)));

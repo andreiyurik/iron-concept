@@ -1,6 +1,8 @@
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use iron_domain::alarm::AlarmKey;
+use iron_domain::path::{AreaName, TagPath};
 use tokio::sync::Notify;
 
 use crate::engine::TagState;
@@ -8,24 +10,24 @@ use crate::journal::AlarmView;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Update {
-    Tag { tag: String, state: TagState },
-    Unknown { tag: String },
+    Tag { tag: TagPath, state: TagState },
+    Unknown { tag: TagPath },
     Alarm(AlarmView),
-    Flood { area: String, in_flood: bool },
+    Flood { area: AreaName, in_flood: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Key {
-    Tag(String),
-    Alarm(String, String),
-    Flood(String),
+    Tag(TagPath),
+    Alarm(AlarmKey),
+    Flood(AreaName),
 }
 
 impl Update {
     fn key(&self) -> Key {
         match self {
             Update::Tag { tag, .. } | Update::Unknown { tag } => Key::Tag(tag.clone()),
-            Update::Alarm(view) => Key::Alarm(view.tag.clone(), view.alarm.clone()),
+            Update::Alarm(view) => Key::Alarm(AlarmKey { tag: view.tag.clone(), alarm: view.alarm.clone() }),
             Update::Flood { area, .. } => Key::Flood(area.clone()),
         }
     }
@@ -39,7 +41,7 @@ pub struct Delivered {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Interest {
-    pub tags: BTreeSet<String>,
+    pub tags: BTreeSet<TagPath>,
     pub alarms: bool,
 }
 

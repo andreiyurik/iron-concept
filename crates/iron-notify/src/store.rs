@@ -2,7 +2,11 @@ use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
+use iron_domain::alarm::AlarmKey;
+use iron_domain::path::TagPath;
+use iron_domain::time::Timestamp;
 use iron_sqlite::{Migration, Profile};
+use rusqlite::types::Type;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::text::Text;
@@ -70,7 +74,7 @@ pub struct Queued {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Episode {
     pub priority: u8,
-    pub started_at: i64,
+    pub started_at: Timestamp,
     pub opened_seq: i64,
     pub steps_taken: usize,
     pub reached: Vec<String>,
@@ -84,8 +88,6 @@ pub struct Drop {
     pub priority: u8,
 }
 
-pub type EpisodeKey = (String, String);
-
 pub struct Store {
     conn: Connection,
 }
@@ -94,8 +96,8 @@ pub const LAST_SEQ: &str = "last_seq";
 pub const LAST_ALIVE: &str = "last_alive";
 
 impl Store {
-    pub fn open(path: &Path, busy_timeout_ms: u64) -> Result<Store, StoreError> {
-        let profile = Profile::RECORD.with_busy_timeout(Duration::from_millis(busy_timeout_ms));
+    pub fn open(path: &Path, busy_timeout: Duration) -> Result<Store, StoreError> {
+        let profile = Profile::RECORD.with_busy_timeout(busy_timeout);
         Ok(Store { conn: iron_sqlite::open(path, profile, MIGRATIONS)? })
     }
 
@@ -107,18 +109,20 @@ impl Store {
         Ok(self.conn.query_row("SELECT value FROM marks WHERE name = ?1", params![name], |r| r.get(0)).optional()?)
     }
 
-    pub fn episodes(&self) -> Result<Vec<(EpisodeKey, Episode)>, StoreError> {
+    pub fn episodes(&self) -> Result<Vec<(AlarmKey, Episode)>, StoreError> {
         let mut stmt = self
             .conn
             .prepare("SELECT tag, alarm, priority, started_at, opened_seq, steps_taken, reached, detail, suspended FROM episodes ORDER BY tag, alarm")?;
         let rows = stmt.query_map([], |r| {
             let reached: String = r.get(6)?;
             let steps: i64 = r.get(5)?;
+            let text: String = r.get(0)?;
+            let tag = TagPath::parse(&text).map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, Type::Text, Box::new(e)))?;
             Ok((
-                (r.get(0)?, r.get(1)?),
+                AlarmKey { tag, alarm: r.get(1)? },
                 Episode {
                     priority: r.get(2)?,
-                    started_at: r.get(3)?,
+                    started_at: Timestamp::from_epoch_ms(r.get(3)?),
                     opened_seq: r.get(4)?,
                     steps_taken: usize::try_from(steps).unwrap_or_default(),
                     reached: reached.split(',').filter(|n| !n.is_empty()).map(str::to_string).collect(),
@@ -190,16 +194,16 @@ impl Batch<'_> {
         Ok(())
     }
 
-    pub fn put_episode(&self, key: &(String, String), e: &Episode) -> Result<(), StoreError> {
+    pub fn put_episode(&self, key: &AlarmKey, e: &Episode) -> Result<(), StoreError> {
         self.tx.execute(
             "INSERT INTO episodes (tag, alarm, priority, started_at, opened_seq, steps_taken, reached, detail, suspended) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) \
              ON CONFLICT (tag, alarm) DO UPDATE SET priority = excluded.priority, started_at = excluded.started_at, opened_seq = excluded.opened_seq, \
              steps_taken = excluded.steps_taken, reached = excluded.reached, detail = excluded.detail, suspended = excluded.suspended",
             params![
-                key.0,
-                key.1,
+                key.tag.as_str(),
+                key.alarm,
                 e.priority,
-                e.started_at,
+                e.started_at.epoch_ms(),
                 e.opened_seq,
                 i64::try_from(e.steps_taken).unwrap_or(i64::MAX),
                 e.reached.join(","),
@@ -210,15 +214,16 @@ impl Batch<'_> {
         Ok(())
     }
 
-    pub fn close_episode(&self, key: &(String, String)) -> Result<(), StoreError> {
-        self.tx.execute("DELETE FROM episodes WHERE tag = ?1 AND alarm = ?2", params![key.0, key.1])?;
+    pub fn close_episode(&self, key: &AlarmKey) -> Result<(), StoreError> {
+        self.tx.execute("DELETE FROM episodes WHERE tag = ?1 AND alarm = ?2", params![key.tag.as_str(), key.alarm])?;
         Ok(())
     }
 
-    pub fn queue(&self, lane: &Lane, priority: u8, text: &Text, now: i64, limit: usize) -> Result<Vec<Drop>, StoreError> {
+    pub fn queue(&self, lane: &Lane, priority: u8, text: &Text, now: Timestamp, limit: usize) -> Result<Vec<Drop>, StoreError> {
+        let units = i64::try_from(text.units).unwrap_or(i64::MAX);
         self.tx.execute(
             "INSERT INTO outbox (channel, address, priority, html, units, queued_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![lane.channel, lane.address, priority, text.html, i64::try_from(text.units).unwrap_or(i64::MAX), now],
+            params![lane.channel, lane.address, priority, text.html, units, now.epoch_ms()],
         )?;
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
         let mut drops = Vec::new();

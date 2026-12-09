@@ -3,9 +3,9 @@ use iron_config::model::{
     channel_variable, delivery_alarm_tag, notify_health_tags, policy_name, Declaration, Field, Notifications, Project, Source, Step,
     DELIVERY_ALARM, NOTIFICATIONS_FILE, PING_URL_VARIABLE,
 };
-use iron_config::yaml::{self, Value};
+use iron_config::yaml::{self, Member, Value};
 use iron_config::{check, Files};
-use iron_domain::transport::area;
+use iron_domain::path::TagPath;
 use serde_json::{json, Map, Value as Json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -36,7 +36,7 @@ pub struct Declared {
     pub owner: &'static str,
     pub file: String,
     pub line: usize,
-    pub config: Vec<(String, Value)>,
+    pub config: Vec<Member>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -54,7 +54,7 @@ pub struct TagEntry {
 pub struct Connection {
     pub file: String,
     pub line: usize,
-    pub config: Vec<(String, Value)>,
+    pub config: Vec<Member>,
     pub defaults: Vec<String>,
     pub tags: Vec<String>,
     pub commands: Vec<String>,
@@ -70,7 +70,7 @@ pub struct Manifest {
 
 #[must_use]
 pub fn steps_json(steps: &[Step]) -> Json {
-    Json::Array(steps.iter().map(|s| json!({ "after_ms": s.after_ms, "notify": s.notify })).collect())
+    Json::Array(steps.iter().map(|s| json!({ "after_ms": s.after.as_ms(), "notify": s.notify })).collect())
 }
 
 #[must_use]
@@ -90,12 +90,12 @@ pub fn notifications_json(n: &Notifications) -> Json {
         "file": NOTIFICATIONS_FILE,
         "recipients": n.recipients.iter().map(|(name, r)| (name.clone(), json!({ "channel": r.channel }))).collect::<Map<_, _>>(),
         "policies": policies,
-        "liveness": { "every_ms": n.liveness.every_ms, "notify": n.liveness.notify, "ping_every_ms": n.liveness.ping_every_ms },
+        "liveness": { "every_ms": n.liveness.every.as_ms(), "notify": n.liveness.notify, "ping_every_ms": n.liveness.ping_every.as_ms() },
         "link": n.link,
         "environment": notify_environment(n),
         "health": {
-            "tags": notify_health_tags(n),
-            "alarms": channels.iter().map(|c| format!("{}.alarms.{DELIVERY_ALARM}", delivery_alarm_tag(c))).collect::<Vec<_>>(),
+            "tags": notify_health_tags(n).iter().map(TagPath::as_str).collect::<Vec<_>>(),
+            "alarms": channels.iter().filter_map(|c| delivery_alarm_tag(c)).map(|t| format!("{t}.alarms.{DELIVERY_ALARM}")).collect::<Vec<_>>(),
         },
     })
 }
@@ -125,7 +125,7 @@ pub fn derive(project: &Project) -> Manifest {
         }
         let evaluated = tag.derived.as_ref().map(|_| if evaluated_on_edge.contains(path) { Evaluated::Edge } else { Evaluated::Server });
         let entry = TagEntry {
-            at: declared(path, declaration),
+            at: declared(&path.area().into_string(), declaration),
             defaults: defaulted(declaration),
             inputs,
             reads,
@@ -133,10 +133,10 @@ pub fn derive(project: &Project) -> Manifest {
             referenced_by: Vec::new(),
             feedback_for: Vec::new(),
         };
-        m.tags.insert(path.clone(), entry);
+        m.tags.insert(path.to_string(), entry);
     }
     for (path, declaration) in &project.declared.commands {
-        m.commands.insert(path.clone(), declared(path, declaration));
+        m.commands.insert(path.to_string(), declared(&path.area().into_string(), declaration));
     }
     for (name, declaration) in &project.declared.connections {
         let connection = Connection {
@@ -147,15 +147,15 @@ pub fn derive(project: &Project) -> Manifest {
             tags: Vec::new(),
             commands: Vec::new(),
         };
-        m.connections.insert(name.clone(), connection);
+        m.connections.insert(name.to_string(), connection);
     }
     m.link(project);
     m
 }
 
-fn declared(path: &str, declaration: &Declaration) -> Declared {
+fn declared(area: &str, declaration: &Declaration) -> Declared {
     Declared {
-        area: area(path).to_string(),
+        area: area.to_string(),
         owner: OWNER,
         file: declaration.at().file.clone(),
         line: declaration.at().line,
@@ -170,7 +170,7 @@ fn defaulted(declaration: &Declaration) -> Vec<String> {
 }
 
 fn suppressions(tag: &iron_config::model::Tag) -> impl Iterator<Item = (&String, &iron_domain::expr::Expr)> {
-    tag.alarms.iter().filter_map(|(name, _)| Some((name, tag.alarm_info.get(name)?.suppressed_when.as_ref()?)))
+    tag.alarms.iter().filter_map(|a| Some((&a.name, tag.alarm_info.get(&a.name)?.suppressed_when.as_ref()?)))
 }
 
 fn source_host(source: &Source) -> Option<String> {
@@ -194,7 +194,7 @@ impl Manifest {
                 }
             }
             if let Some(c) = tag.source.as_ref().and_then(source_host).and_then(|h| self.connections.get_mut(&h)) {
-                c.tags.push(path.clone());
+                c.tags.push(path.to_string());
             }
         }
         let commands: Vec<(String, Option<String>, Option<String>)> = self
@@ -286,8 +286,8 @@ pub const COMMAND_TYPED: &[&str] = &["limits", "max_step", "requires_confirm"];
 pub const CONNECTION_TYPED: &[&str] = &["port", "unit", "retries", "max_block", "max_gap", "concurrency"];
 
 #[must_use]
-pub fn typed_map(entries: &[(String, Value)], typed: &[&str]) -> Json {
-    Json::Object(entries.iter().map(|(k, v)| (k.clone(), typed_json(v, typed.contains(&k.as_str()), typed))).collect())
+pub fn typed_map(entries: &[Member], typed: &[&str]) -> Json {
+    Json::Object(entries.iter().map(|m| (m.key.clone(), typed_json(&m.value, typed.contains(&m.key.as_str()), typed))).collect())
 }
 
 fn typed_json(v: &Value, typed: bool, keys: &[&str]) -> Json {
@@ -312,8 +312,8 @@ fn number_json(n: f64) -> Json {
     }
 }
 
-fn text(config: &[(String, Value)], key: &str) -> Option<String> {
-    config.iter().find(|(k, _)| k == key).and_then(|(_, v)| match v {
+fn text(config: &[Member], key: &str) -> Option<String> {
+    config.iter().find(|m| m.key == key).and_then(|m| match &m.value {
         Value::Raw(t) | Value::Text(t) => Some(t.clone()),
         _ => None,
     })

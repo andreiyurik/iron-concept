@@ -1,10 +1,12 @@
 use iron_domain::decode::{decode, ByteOrder};
 use iron_domain::expr::{expand, parse, Param, Type};
+use iron_domain::path::Alias;
 use iron_domain::poll::{exception_effect, next_due, plan, Isolation, Limits, Outcome, PlanError, Point, QualityTracker};
 use iron_domain::publish::{PublishFilter, Published, Stamp};
 use iron_domain::scaling::{convert, Scaling};
 use iron_domain::sim::{parse_sim, seed as sim_seed, Generator};
-use iron_domain::source::{host_segment, parse_modbus, SourceError, Table};
+use iron_domain::source::{parse_modbus, SourceError, Table};
+use iron_domain::time::{Millis, Timestamp};
 use iron_domain::{Quality, Sample, TagType, Value};
 use serde_json::Value as J;
 use std::time::Duration;
@@ -162,19 +164,20 @@ fn req_edg_001_to_004_018_019_publish_filter() {
         let cfg = &case["config"];
         let last = &case["last_published"];
         let ms = |j: &J| (j.as_f64().unwrap() * 1000.0).round() as i64;
+        let at = |j: &J| Timestamp::from_epoch_ms(ms(j));
         let mut filter = PublishFilter {
             deadband: cfg["deadband"].as_f64().unwrap(),
-            max_interval_ms: ms(&cfg["max_publish_interval"]),
+            max_interval: Millis::from_ms(ms(&cfg["max_publish_interval"])),
             alarm_limits: cfg["alarm_limits"].as_array().map(|a| a.iter().map(|l| l.as_f64().unwrap()).collect()).unwrap_or_default(),
-            last: Some(Published { t_ms: ms(&last["t"]), value: optional(&last["value"]), quality: quality(&last["quality"]) }),
+            last: Some(Published { at: at(&last["t"]), value: optional(&last["value"]), quality: quality(&last["quality"]) }),
         };
         for step in case["steps"].as_array().unwrap() {
-            let t = ms(&step["t"]);
+            let t = at(&step["t"]);
             let got = filter.offer(t, optional(&step["value"]), quality(&step["quality"]));
             assert_eq!(got.is_some(), step["publish"].as_bool().unwrap(), "{}: step {step}", label(case));
             if let Some(stamp) = got {
-                let want = if step["stamped"].is_null() { t } else { ms(&step["stamped"]) };
-                assert_eq!(stamp, Stamp { t_ms: want, restamped: want != t }, "{}: step {step}", label(case));
+                let want = if step["stamped"].is_null() { t } else { at(&step["stamped"]) };
+                assert_eq!(stamp, Stamp { at: want, restamped: want != t }, "{}: step {step}", label(case));
             }
         }
     }
@@ -216,9 +219,9 @@ fn req_exp_006_a_non_finite_operand_is_no_value() {
 
 #[test]
 fn req_edg_001_to_004_the_first_sample_always_publishes() {
-    let mut f = PublishFilter { deadband: 5.0, max_interval_ms: 60_000, alarm_limits: vec![], last: None };
-    assert!(f.offer(0, Some(Value::Number(1.0)), Quality::Good).is_some());
-    assert!(f.offer(1, Some(Value::Number(1.0)), Quality::Good).is_none());
+    let mut f = PublishFilter { deadband: 5.0, max_interval: Millis::from_mins(1), alarm_limits: vec![], last: None };
+    assert!(f.offer(Timestamp::from_epoch_ms(0), Some(Value::Number(1.0)), Quality::Good).is_some());
+    assert!(f.offer(Timestamp::from_epoch_ms(1), Some(Value::Number(1.0)), Quality::Good).is_none());
 }
 
 #[test]
@@ -282,12 +285,12 @@ fn req_alm_005_to_008_alarm_detection() {
         let def = AlarmDef {
             condition,
             deadband: a["deadband"].as_f64().unwrap_or(0.0),
-            on_delay_ms: ms(&a["on_delay"]),
-            off_delay_ms: ms(&a["off_delay"]),
+            on_delay: Millis::from_ms(ms(&a["on_delay"])),
+            off_delay: Millis::from_ms(ms(&a["off_delay"])),
         };
         let mut detector = Detector::default();
         for step in case["steps"].as_array().unwrap() {
-            let t = ms(&step["t"]);
+            let t = Timestamp::from_epoch_ms(ms(&step["t"]));
             let transitions = if step["poll"].as_bool() == Some(true) {
                 [detector.poll(&def, t), None]
             } else {
@@ -295,15 +298,19 @@ fn req_alm_005_to_008_alarm_detection() {
             };
             assert_eq!(detector.active, step["active"].as_bool().unwrap(), "{name}: step {step}");
             if let Some(want) = step["transitions"].as_array() {
-                let got: Vec<i64> = transitions.iter().flatten().map(|x| x.t_ms).collect();
+                let got: Vec<i64> = transitions.iter().flatten().map(|x| x.at.epoch_ms()).collect();
                 assert_eq!(got, want.iter().map(&ms).collect::<Vec<_>>(), "{name}: step {step}");
             }
         }
     }
 }
 
+fn span(ms: u64) -> Millis {
+    Millis::from_ms(i64::try_from(ms).unwrap())
+}
+
 fn ms(j: &J) -> u64 {
-    u64::try_from(iron_domain::duration_ms(j.as_str().unwrap()).unwrap()).unwrap()
+    u64::try_from(Millis::parse(j.as_str().unwrap()).unwrap().as_ms()).unwrap()
 }
 
 fn same(case: &J, got: Value, want: &J, label: &str) {
@@ -344,21 +351,21 @@ fn req_drv_015_sim_values_are_deterministic() {
         let scan = ms(&case["scan_rate"]);
         for point in case["expect"].as_array().unwrap() {
             let t = ms(&point["t"]);
-            same(case, generator.value_at(t, scan, seed), &point["value"], &format!("{name} at {t}ms"));
+            same(case, generator.value_at(span(t), span(scan), seed), &point["value"], &format!("{name} at {t}ms"));
         }
         let mut points: Vec<&J> = case["expect"].as_array().unwrap().iter().collect();
         points.sort_by_key(|p| ms(&p["t"]));
-        let mut stepper = generator.stepper(scan, seed);
+        let mut stepper = generator.stepper(span(scan), seed);
         for point in points {
             let t = ms(&point["t"]);
             for k in 0..=t / scan.max(1) {
                 let stepped = stepper.value(k);
-                assert_eq!(stepped, generator.value_at(k * scan, scan, seed), "{name}: stepper at sample {k}");
+                assert_eq!(stepped, generator.value_at(span(k * scan), span(scan), seed), "{name}: stepper at sample {k}");
             }
             same(case, stepper.value(t / scan.max(1)), &point["value"], &format!("{name}: stepper at {t}ms"));
         }
         let back = stepper.value(0);
-        assert_eq!(back, generator.value_at(0, scan, seed), "{name}: a stepper moved back starts over");
+        assert_eq!(back, generator.value_at(Millis::ZERO, span(scan), seed), "{name}: a stepper moved back starts over");
     }
 }
 
@@ -380,12 +387,12 @@ fn req_tag_014_durations_are_exact_and_have_one_syntax() {
     assert!(cases.len() >= 20);
     for case in cases {
         let text = case["text"].as_str().unwrap();
-        assert_eq!(iron_domain::duration_ms(text), case["ms"].as_i64(), "{text}");
+        assert_eq!(Millis::parse(text).map(Millis::as_ms), case["ms"].as_i64(), "{text}");
         if let Some(ms) = case["ms"].as_i64() {
-            assert_eq!(iron_domain::duration_ms(&iron_domain::duration_text(ms)), Some(ms), "{text}");
+            assert_eq!(Millis::parse(&Millis::from_ms(ms).text()), Some(Millis::from_ms(ms)), "{text}");
         }
     }
-    let shown: Vec<String> = [0, 250, 1_000, 1_500, 60_000, 90_000, 3_600_000, 86_400_000].map(iron_domain::duration_text).to_vec();
+    let shown: Vec<String> = [0, 250, 1_000, 1_500, 60_000, 90_000, 3_600_000, 86_400_000].map(|ms| Millis::from_ms(ms).text()).to_vec();
     assert_eq!(shown, ["0s", "250ms", "1s", "1500ms", "1m", "90s", "1h", "1d"]);
 }
 
@@ -549,6 +556,6 @@ fn req_drv_019_literal_host_segments() {
     let cases = doc["host_segment"].as_array().unwrap();
     assert!(cases.len() >= 7);
     for case in cases {
-        assert_eq!(host_segment(case["host"].as_str().unwrap()), case["segment"].as_str().unwrap(), "{case}");
+        assert_eq!(Alias::of_host(case["host"].as_str().unwrap()).as_str(), case["segment"].as_str().unwrap(), "{case}");
     }
 }

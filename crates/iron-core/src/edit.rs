@@ -2,7 +2,7 @@ use iron_config::diag::{self, Diagnostic, Location, Report};
 use iron_config::yaml::{self, Entry, Kind, Node, Span};
 use iron_config::{validate, Files};
 
-pub use iron_config::yaml::Value;
+pub use iron_config::yaml::{Member, Value};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Edit {
@@ -291,7 +291,7 @@ fn step(src: &str, root: &Node) -> usize {
 fn block(key: &str, value: &Value, indent: usize, step: usize, nl: &str) -> String {
     match value {
         Value::Map(entries) if !entries.is_empty() => {
-            let body: String = entries.iter().map(|(k, v)| block(k, v, indent + step, step, nl)).collect();
+            let body: String = entries.iter().map(|m| block(&m.key, &m.value, indent + step, step, nl)).collect();
             format!("{:indent$}{key}:{nl}{body}", "")
         }
         _ => format!("{:indent$}{key}: {}{nl}", "", inline(value)),
@@ -299,8 +299,8 @@ fn block(key: &str, value: &Value, indent: usize, step: usize, nl: &str) -> Stri
 }
 
 #[must_use]
-pub fn render(entries: &[(String, Value)]) -> String {
-    entries.iter().map(|(k, v)| block(k, v, 0, 2, "\n")).collect()
+pub fn render(entries: &[Member]) -> String {
+    entries.iter().map(|m| block(&m.key, &m.value, 0, 2, "\n")).collect()
 }
 
 #[must_use]
@@ -312,7 +312,7 @@ pub fn inline(value: &Value) -> String {
         Value::Seq(items) => format!("[{}]", items.iter().map(inline).collect::<Vec<_>>().join(", ")),
         Value::Map(entries) if entries.is_empty() => "{}".into(),
         Value::Map(entries) => {
-            format!("{{ {} }}", entries.iter().map(|(k, v)| format!("{k}: {}", inline(v))).collect::<Vec<_>>().join(", "))
+            format!("{{ {} }}", entries.iter().map(|m| format!("{}: {}", m.key, inline(&m.value))).collect::<Vec<_>>().join(", "))
         }
     }
 }
@@ -339,7 +339,7 @@ fn refuse_value(value: &Value) -> Option<String> {
         }
         Value::Text(_) => None,
         Value::Seq(items) => items.iter().find_map(refuse_value),
-        Value::Map(entries) => entries.iter().find_map(|(k, v)| refuse_key(k).or_else(|| refuse_value(v))),
+        Value::Map(entries) => entries.iter().find_map(|m| refuse_key(&m.key).or_else(|| refuse_value(&m.value))),
     }
 }
 
@@ -383,7 +383,7 @@ mod tests {
         let src = "a:\n  x: 1";
         let edit = Edit::Add { file: String::new(), path: path("a"), key: "y".into(), value: Value::Raw("2".into()) };
         assert_eq!(edit_text(src, &edit).unwrap(), "a:\n  x: 1\n  y: 2\n");
-        let nested = Value::Map(vec![("bad key: x".into(), Value::Raw("1".into()))]);
+        let nested = Value::Map(vec![Member::new("bad key: x", Value::Raw("1".into()))]);
         let edit = Edit::Add { file: String::new(), path: path("a"), key: "y".into(), value: nested };
         assert!(edit_text(src, &edit).unwrap_err().2.contains("cannot be a key"));
         let edit = Edit::Set { file: String::new(), path: path("a.x"), value: Value::Raw("3".into()) };
@@ -400,14 +400,14 @@ mod tests {
         for injected in ["1\n  evil: 2", "1 # x", "a: b", "", "[1"] {
             assert!(edit_text("a:\n  x: 1\n", &set("a.x", raw(injected))).unwrap_err().2.contains("plain scalar"), "{injected:?}");
         }
-        let nested = Value::Map(vec![("p, q".into(), raw("1"))]);
+        let nested = Value::Map(vec![Member::new("p, q", raw("1"))]);
         assert!(edit_text("a:\n  x: 1\n", &set("a.x", nested)).unwrap_err().2.contains("cannot be a key"));
         assert_eq!(
-            edit_text("a:\r\n  x: 1\r\n", &add("a", "y", Value::Map(vec![("k".into(), raw("1"))]))).unwrap(),
+            edit_text("a:\r\n  x: 1\r\n", &add("a", "y", Value::Map(vec![Member::new("k", raw("1"))]))).unwrap(),
             "a:\r\n  x: 1\r\n  y:\r\n    k: 1\r\n"
         );
         assert_eq!(
-            edit_text("version: 1\na:\n    x: 1\n", &add("a", "y", Value::Map(vec![("k".into(), raw("1"))]))).unwrap(),
+            edit_text("version: 1\na:\n    x: 1\n", &add("a", "y", Value::Map(vec![Member::new("k", raw("1"))]))).unwrap(),
             "version: 1\na:\n    x: 1\n    y:\n        k: 1\n"
         );
         let files = Files::new();

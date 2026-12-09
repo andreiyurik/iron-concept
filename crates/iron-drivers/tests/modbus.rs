@@ -5,8 +5,9 @@ use std::time::Duration;
 
 use common::{device, encode, listen, next_event, next_reading, number, point, requests, InMemory, ILLEGAL_DATA_ADDRESS};
 use iron_domain::decode::ByteOrder;
+use iron_domain::path::{Alias, EdgeId};
 use iron_domain::poll::{Limits, Outcome, PlanError};
-use iron_domain::source::{host_segment, Table};
+use iron_domain::source::Table;
 use iron_domain::{TagType, Value};
 use iron_drivers::backoff::Backoff;
 use iron_drivers::health::system_tags;
@@ -14,12 +15,20 @@ use iron_drivers::modbus::{spawn, ConfigError, ConnectionConfig, Event, PointCon
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
+fn alias(name: &str) -> Alias {
+    Alias::parse(name).unwrap()
+}
+
+fn edge(name: &str) -> EdgeId {
+    EdgeId::parse(name).unwrap()
+}
+
 fn quick() -> Backoff {
     Backoff::new(Duration::from_millis(10), Duration::from_millis(40), 7)
 }
 
 fn config() -> ConnectionConfig {
-    let mut config = ConnectionConfig::new("plc_01");
+    let mut config = ConnectionConfig::new(&alias("plc_01"));
     config.timeout = Duration::from_millis(500);
     config
 }
@@ -277,7 +286,7 @@ async fn req_drv_005_024_a_slow_device_overruns_without_queueing_scans() {
     assert_eq!(at, [0, 2000, 4000, 6000, 8000]);
     assert_eq!(connection.health().overruns(), 5);
     assert_eq!(seen.lock().unwrap().len(), 5);
-    let [_, overruns] = system_tags("edge_1", "plc_01", &connection.health());
+    let [_, overruns] = system_tags(&edge("edge_1"), &alias("plc_01"), &connection.health());
     assert_eq!(overruns.value, Value::Number(5.0));
 }
 
@@ -309,7 +318,7 @@ async fn req_drv_006_a_hung_device_does_not_delay_another_connection() {
     let (tx_ok, rx_ok) = mpsc::channel(256);
     let start = Instant::now();
     let a = spawn(cfg.clone(), vec![fast(0), fast(1)], InMemory(hung.clone()), tx_hung, quick()).unwrap();
-    let b = spawn(ConnectionConfig { alias: "plc_02".into(), ..cfg }, vec![fast(0)], InMemory(healthy.clone()), tx_ok, quick()).unwrap();
+    let b = spawn(ConnectionConfig { alias: alias("plc_02"), ..cfg }, vec![fast(0)], InMemory(healthy.clone()), tx_ok, quick()).unwrap();
     let _seen = common::drain(rx_ok);
     let (_, timed_out) = next_reading(&mut rx_hung).await;
     assert_eq!(timed_out, [(0, Outcome::Timeout), (1, Outcome::Timeout)]);
@@ -399,7 +408,7 @@ async fn req_drv_007_a_panic_is_contained_and_the_task_restarts() {
     let start = Instant::now();
     let connection = spawn(config(), vec![point(Table::Holding, 0, TagType::Int16)], InMemory(dev.clone()), tx, quick()).unwrap();
     let neighbour = spawn(
-        ConnectionConfig { alias: "plc_02".into(), ..config() },
+        ConnectionConfig { alias: alias("plc_02"), ..config() },
         vec![point(Table::Holding, 0, TagType::Int16)],
         InMemory(other.clone()),
         tx_other,
@@ -422,7 +431,7 @@ async fn req_drv_019_system_tags_follow_the_connection_health() {
     dev.lock().unwrap().refuse_connects = 1;
     let (tx, mut rx) = mpsc::channel(64);
     let connection = spawn(config(), vec![point(Table::Holding, 0, TagType::Int16)], InMemory(dev.clone()), tx, quick()).unwrap();
-    let [online, overruns] = system_tags("edge_1", "plc_01", &connection.health());
+    let [online, overruns] = system_tags(&edge("edge_1"), &alias("plc_01"), &connection.health());
     assert_eq!(
         (online.path.as_str(), online.ty, online.value),
         ("_iron.edge_1.connections.plc_01.online", TagType::Bool, Value::Bool(false))
@@ -433,10 +442,10 @@ async fn req_drv_019_system_tags_follow_the_connection_health() {
     );
     assert_eq!(next_reading(&mut rx).await.1, [(0, Outcome::Unreachable)]);
     next_reading(&mut rx).await;
-    let [online, _] = system_tags("edge_1", "plc_01", &connection.health());
+    let [online, _] = system_tags(&edge("edge_1"), &alias("plc_01"), &connection.health());
     assert_eq!(online.value, Value::Bool(true));
-    let [literal, _] = system_tags("edge_1", &host_segment("192.168.10.20"), &connection.health());
-    assert_eq!(literal.path, "_iron.edge_1.connections.ip_192_168_10_20.online");
+    let [literal, _] = system_tags(&edge("edge_1"), &Alias::of_host("192.168.10.20"), &connection.health());
+    assert_eq!(literal.path.as_str(), "_iron.edge_1.connections.ip_192_168_10_20.online");
 }
 
 fn every(period_ms: u64, address: u16) -> PointConfig {

@@ -1,4 +1,4 @@
-use crate::edit::{self, Edit, Value};
+use crate::edit::{self, Edit, Member, Value};
 use iron_config::diag::Report;
 use iron_config::Files;
 
@@ -68,15 +68,15 @@ fn blank_tag() -> Edit {
     let text = |t: &str| Value::Text(t.into());
     let raw = |t: &str| Value::Raw(t.into());
     let temperature = Value::Map(vec![
-        ("source".into(), text("sim://sine:15:25:60s")),
-        ("type".into(), raw("float32")),
-        ("unit".into(), text("°C")),
-        ("range".into(), Value::Seq(vec![raw("0"), raw("40")])),
+        Member::new("source", text("sim://sine:15:25:60s")),
+        Member::new("type", raw("float32")),
+        Member::new("unit", text("°C")),
+        Member::new("range", Value::Seq(vec![raw("0"), raw("40")])),
     ]);
     Edit::Add {
         file: "config/tags/site.yaml".into(),
         path: vec![],
         key: "site".into(),
-        value: Value::Map(vec![("temperature".into(), temperature)]),
+        value: Value::Map(vec![Member::new("temperature", temperature)]),
     }
 }

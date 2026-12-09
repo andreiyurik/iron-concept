@@ -1,16 +1,17 @@
 use crate::expr::Type;
 use crate::source::SourceError;
-use crate::{duration_ms, Value};
+use crate::time::Millis;
+use crate::Value;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Generator(Shape);
 
 #[derive(Debug, Clone, PartialEq)]
 enum Shape {
-    Sine { min: f64, max: f64, period_ms: i64 },
+    Sine { min: f64, max: f64, period: Millis },
     Walk { start: f64, step: f64, bounds: Option<(f64, f64)> },
-    Step { before: Value, after: Value, at_ms: i64 },
-    Cycle { dwell_ms: i64, values: Vec<Value> },
+    Step { before: Value, after: Value, at: Millis },
+    Cycle { dwell: Millis, values: Vec<Value> },
 }
 
 pub const GRAMMAR: &str =
@@ -45,12 +46,12 @@ fn number(text: &str) -> Result<f64, SourceError> {
     Ok(n)
 }
 
-fn duration(text: &str, minimum_ms: i64) -> Result<i64, SourceError> {
-    let ms = duration_ms(text).ok_or_else(|| syntax(format!("'{text}' is not a duration (write 500ms, 60s, 1m)")))?;
-    if ms < minimum_ms {
-        return Err(syntax(format!("'{text}' is shorter than {minimum_ms}ms")));
+fn duration(text: &str, minimum: Millis) -> Result<Millis, SourceError> {
+    let span = Millis::parse(text).ok_or_else(|| syntax(format!("'{text}' is not a duration (write 500ms, 60s, 1m)")))?;
+    if span < minimum {
+        return Err(syntax(format!("'{text}' is shorter than {}ms", minimum.as_ms())));
     }
-    Ok(ms)
+    Ok(span)
 }
 
 fn value(text: &str) -> Result<Value, SourceError> {
@@ -84,7 +85,7 @@ impl Generator {
             ("sine", [min, max, period]) => {
                 let (min, max) = (number(min)?, number(max)?);
                 ordered(min, max)?;
-                Shape::Sine { min, max, period_ms: duration(period, 1)? }
+                Shape::Sine { min, max, period: duration(period, Millis::ONE)? }
             }
             ("sine", _) => return Err(syntax("sine takes three parameters: sine:<min>:<max>:<period>")),
             ("walk", [start, step, bounds @ ..]) if matches!(bounds.len(), 0 | 2) => {
@@ -106,11 +107,11 @@ impl Generator {
                 Shape::Walk { start, step, bounds }
             }
             ("walk", _) => return Err(syntax("walk takes two or four parameters: walk:<start>:<step>[:<min>:<max>]")),
-            ("step", [before, after, at]) => Shape::Step { before: value(before)?, after: value(after)?, at_ms: duration(at, 0)? },
+            ("step", [before, after, at]) => Shape::Step { before: value(before)?, after: value(after)?, at: duration(at, Millis::ZERO)? },
             ("step", _) => return Err(syntax("step takes three parameters: step:<before>:<after>:<at>")),
             ("cycle", [dwell, values @ ..]) if values.len() >= 2 => {
-                let dwell_ms = duration(dwell, 1)?;
-                Shape::Cycle { dwell_ms, values: values.iter().map(|v| value(v)).collect::<Result<_, _>>()? }
+                let dwell = duration(dwell, Millis::ONE)?;
+                Shape::Cycle { dwell, values: values.iter().map(|v| value(v)).collect::<Result<_, _>>()? }
             }
             ("cycle", _) => return Err(syntax("cycle takes a dwell and at least two values: cycle:<dwell>:<v1>:<v2>[:<v>…]")),
             (other, _) => return Err(syntax(format!("unknown generator '{other}': expected sine, walk, step, or cycle"))),
@@ -136,14 +137,14 @@ impl Generator {
     }
 
     #[must_use]
-    pub fn value_at(&self, t_ms: u64, scan_ms: u64, seed: u64) -> Value {
-        let scan_ms = scan_ms.max(1);
-        let sample = t_ms / scan_ms;
+    pub fn value_at(&self, elapsed: Millis, scan: Millis, seed: u64) -> Value {
+        let at = |span: Millis| u64::try_from(span.as_ms()).unwrap_or(0);
+        let scan_ms = at(scan).max(1);
+        let sample = at(elapsed) / scan_ms;
         let sample_ms = sample.saturating_mul(scan_ms);
-        let at = |ms: i64| u64::try_from(ms).unwrap_or(0);
         match &self.0 {
-            Shape::Sine { min, max, period_ms } => {
-                let period = at(*period_ms).max(1);
+            Shape::Sine { min, max, period } => {
+                let period = at(*period).max(1);
                 let phase = (sample_ms % period) as f64 / period as f64;
                 Value::Number((min + max) / 2.0 + (max - min) / 2.0 * (std::f64::consts::TAU * phase).sin())
             }
@@ -159,15 +160,15 @@ impl Generator {
                 }
                 Value::Number(v)
             }
-            Shape::Step { before, after, at_ms } => {
-                if sample_ms < at(*at_ms) {
+            Shape::Step { before, after, at: step_at } => {
+                if sample_ms < at(*step_at) {
                     *before
                 } else {
                     *after
                 }
             }
-            Shape::Cycle { dwell_ms, values } => {
-                let index = (sample_ms / at(*dwell_ms).max(1)) % values.len() as u64;
+            Shape::Cycle { dwell, values } => {
+                let index = (sample_ms / at(*dwell).max(1)) % values.len() as u64;
                 values[usize::try_from(index).unwrap_or(0)]
             }
         }
@@ -177,7 +178,7 @@ impl Generator {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stepper {
     generator: Generator,
-    scan_ms: u64,
+    scan: Millis,
     seed: u64,
     sample: u64,
     state: u64,
@@ -186,24 +187,25 @@ pub struct Stepper {
 
 impl Generator {
     #[must_use]
-    pub fn stepper(&self, scan_ms: u64, seed: u64) -> Stepper {
+    pub fn stepper(&self, scan: Millis, seed: u64) -> Stepper {
         let start = match &self.0 {
             Shape::Walk { start, .. } => *start,
             _ => 0.0,
         };
-        Stepper { generator: self.clone(), scan_ms: scan_ms.max(1), seed, sample: 0, state: seed, walked: start }
+        Stepper { generator: self.clone(), scan: scan.max(Millis::ONE), seed, sample: 0, state: seed, walked: start }
     }
 }
 
 impl Stepper {
     #[must_use]
-    pub fn scan_ms(&self) -> u64 {
-        self.scan_ms
+    pub fn scan(&self) -> Millis {
+        self.scan
     }
 
     pub fn value(&mut self, sample: u64) -> Value {
         let Shape::Walk { start, step, bounds } = &self.generator.0 else {
-            return self.generator.value_at(sample.saturating_mul(self.scan_ms), self.scan_ms, self.seed);
+            let elapsed = self.scan.saturating_mul(i64::try_from(sample).unwrap_or(i64::MAX));
+            return self.generator.value_at(elapsed, self.scan, self.seed);
         };
         if sample < self.sample {
             self.sample = 0;

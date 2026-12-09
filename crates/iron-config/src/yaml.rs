@@ -1,3 +1,4 @@
+use iron_domain::time::Millis;
 use yaml_edit::{TextPosition, YamlFile, YamlKind, YamlNode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -31,7 +32,25 @@ pub enum Value {
     Raw(String),
     Text(String),
     Seq(Vec<Value>),
-    Map(Vec<(String, Value)>),
+    Map(Vec<Member>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Member {
+    pub key: String,
+    pub value: Value,
+}
+
+impl Member {
+    #[must_use]
+    pub fn new(key: impl Into<String>, value: Value) -> Member {
+        Member { key: key.into(), value }
+    }
+}
+
+#[must_use]
+pub fn member<'a>(members: &'a [Member], key: &str) -> Option<&'a Value> {
+    members.iter().find(|m| m.key == key).map(|m| &m.value)
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -94,8 +113,8 @@ impl Node {
     }
 
     #[must_use]
-    pub fn as_ms(&self) -> Option<i64> {
-        iron_domain::duration_ms(self.as_str()?)
+    pub fn as_millis(&self) -> Option<Millis> {
+        Millis::parse(self.as_str()?)
     }
 
     #[must_use]
@@ -104,7 +123,7 @@ impl Node {
             Kind::Scalar { text, quoted: true } => Value::Text(text.clone()),
             Kind::Scalar { text, quoted: false } => Value::Raw(text.clone()),
             Kind::Seq(items) => Value::Seq(items.iter().map(Node::to_value).collect()),
-            Kind::Map(entries) => Value::Map(entries.iter().map(|e| (e.key.clone(), e.value.to_value())).collect()),
+            Kind::Map(entries) => Value::Map(entries.iter().map(|e| Member { key: e.key.clone(), value: e.value.to_value() }).collect()),
         }
     }
 
@@ -305,7 +324,7 @@ mod tests {
         let r = a.get("r").unwrap().items().unwrap();
         assert_eq!((r[0].as_f64(), r[1].as_f64()), (Some(0.0), Some(16.0)));
         assert_eq!(a.get("s").unwrap().as_f64(), None, "a quoted number is text");
-        assert_eq!(a.get("é").unwrap().as_ms(), Some(5000));
+        assert_eq!(a.get("é").unwrap().as_millis(), Some(Millis::from_secs(5)));
         assert_eq!(line_col(src, a.get("r").unwrap().span.start), (3, 6));
         assert_eq!(line_col(src, a.get("é").unwrap().span.start), (5, 6), "columns count characters");
     }

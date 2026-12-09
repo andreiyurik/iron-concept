@@ -1,7 +1,9 @@
 use crate::Clock;
+use iron_domain::path::{AreaName, EdgeId};
+use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{
-    heartbeat_dead, negotiate, Command, CommandResult, CommandState, DataMessage, HeartbeatExchange, Hello, UnsupportedVersion, Welcome,
-    DEFAULT_HEARTBEAT_INTERVAL_MS, PROTOCOL_VERSION, SYSTEM_AREA,
+    heartbeat_dead, negotiate, Command, CommandResult, CommandState, DataMessage, HeartbeatExchange, Hello, Ownership, UnsupportedVersion,
+    Welcome, DEFAULT_HEARTBEAT_INTERVAL, PROTOCOL_VERSION, SYSTEM_AREA,
 };
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -15,45 +17,44 @@ use tokio::sync::mpsc;
 pub struct Config {
     pub site: String,
     pub config_hash: String,
-    pub ownership: Vec<(String, Vec<String>)>,
+    pub ownership: Vec<Ownership>,
     pub protocol_version: u32,
-    pub heartbeat_interval_ms: i64,
+    pub heartbeat_interval: Millis,
     pub live_capacity: usize,
     pub replay_capacity: usize,
     pub command_capacity: usize,
     pub outstanding_capacity: usize,
-    pub result_retention_ms: i64,
-    pub longest_command_window_ms: i64,
+    pub result_retention: Millis,
+    pub longest_command_window: Millis,
 }
 
 impl Config {
     #[must_use]
-    pub fn new(site: &str, config_hash: &str, ownership: Vec<(String, Vec<String>)>) -> Config {
+    pub fn new(site: &str, config_hash: &str, ownership: Vec<Ownership>) -> Config {
         Config {
             site: site.to_string(),
             config_hash: config_hash.to_string(),
             ownership,
             protocol_version: PROTOCOL_VERSION,
-            heartbeat_interval_ms: DEFAULT_HEARTBEAT_INTERVAL_MS,
+            heartbeat_interval: DEFAULT_HEARTBEAT_INTERVAL,
             live_capacity: 4096,
             replay_capacity: 1024,
             command_capacity: 16,
             outstanding_capacity: 1024,
-            result_retention_ms: 600_000,
-            longest_command_window_ms: 10_000,
+            result_retention: Millis::from_mins(10),
+            longest_command_window: Millis::from_secs(10),
         }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ConfigError {
-    EdgeListedTwice { edge: String },
-    EdgeIdNotSegment { edge: String },
-    AreaOwnedTwice { area: String, first: String, second: String },
-    ReservedAreaOwned { edge: String },
-    NonPositiveHeartbeatInterval { interval_ms: i64 },
-    NegativeCommandWindow { window_ms: i64 },
-    RetentionTooShort { retention_ms: i64, window_ms: i64 },
+    EdgeListedTwice { edge: EdgeId },
+    AreaOwnedTwice { area: AreaName, first: EdgeId, second: EdgeId },
+    ReservedAreaOwned { edge: EdgeId },
+    NonPositiveHeartbeatInterval { interval: Millis },
+    NegativeCommandWindow { window: Millis },
+    RetentionTooShort { retention: Millis, window: Millis },
     ZeroCapacity,
 }
 
@@ -61,25 +62,23 @@ impl fmt::Display for ConfigError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ConfigError::EdgeListedTwice { edge } => write!(f, "edge '{edge}' is listed twice; list each edge once with all its areas"),
-            ConfigError::EdgeIdNotSegment { edge } => write!(
-                f,
-                "edge id '{edge}' is not a path segment; use a lowercase letter followed by lowercase letters, digits, or '_', such as edge_01"
-            ),
             ConfigError::AreaOwnedTwice { area, first, second } => {
                 write!(f, "area '{area}' is owned by both '{first}' and '{second}'; every area has exactly one owning edge")
             }
             ConfigError::ReservedAreaOwned { edge } => {
                 write!(f, "edge '{edge}' lists the reserved area '{SYSTEM_AREA}'; every edge publishes its own system tags there")
             }
-            ConfigError::NonPositiveHeartbeatInterval { interval_ms } => {
-                write!(f, "heartbeat interval {interval_ms} ms is not a positive number of milliseconds")
+            ConfigError::NonPositiveHeartbeatInterval { interval } => {
+                write!(f, "heartbeat interval {} ms is not a positive number of milliseconds", interval.as_ms())
             }
-            ConfigError::NegativeCommandWindow { window_ms } => {
-                write!(f, "the longest command window {window_ms} ms is negative")
+            ConfigError::NegativeCommandWindow { window } => {
+                write!(f, "the longest command window {} ms is negative", window.as_ms())
             }
-            ConfigError::RetentionTooShort { retention_ms, window_ms } => write!(
+            ConfigError::RetentionTooShort { retention, window } => write!(
                 f,
-                "result retention {retention_ms} ms is shorter than the longest command window: TTL plus grace plus feedback_timeout ({window_ms} ms)"
+                "result retention {} ms is shorter than the longest command window: TTL plus grace plus feedback_timeout ({} ms)",
+                retention.as_ms(),
+                window.as_ms()
             ),
             ConfigError::ZeroCapacity => write!(f, "channel capacities and the outstanding-command bound must be at least 1"),
         }
@@ -96,7 +95,7 @@ pub enum Lane {
 
 #[derive(Debug)]
 pub struct Delivery {
-    pub edge: String,
+    pub edge: EdgeId,
     pub session: u64,
     pub seq: u64,
     pub lane: Lane,
@@ -137,9 +136,9 @@ pub enum ResultError {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionError {
-    UnknownEdge { edge: String },
-    UnsupportedVersion { edge: String, version: UnsupportedVersion },
-    Ended { edge: String },
+    UnknownEdge { edge: EdgeId },
+    UnsupportedVersion { edge: EdgeId, version: UnsupportedVersion },
+    Ended { edge: EdgeId },
 }
 
 impl fmt::Display for SessionError {
@@ -198,7 +197,7 @@ pub struct Undelivered {
 
 impl Undelivered {
     #[must_use]
-    pub fn result(&self, ts: i64) -> CommandResult {
+    pub fn result(&self, ts: Timestamp) -> CommandResult {
         CommandResult {
             id: self.command.id.clone(),
             state: self.reason.state(),
@@ -225,14 +224,14 @@ struct HandedOver {
 }
 
 struct SessionCore {
-    edge: String,
+    edge: EdgeId,
     id: u64,
     config_hash: String,
-    areas: Vec<String>,
+    areas: Vec<AreaName>,
     protocol_version: u32,
     alive: AtomicBool,
     last_heartbeat: AtomicI64,
-    offset: Mutex<Option<i64>>,
+    offset: Mutex<Option<Millis>>,
     next_seq: Mutex<u64>,
     handed: Mutex<HandedOver>,
 }
@@ -244,7 +243,7 @@ enum Slot {
 }
 
 struct Outstanding {
-    issued_at: i64,
+    issued_at: Timestamp,
     awaits_feedback: bool,
     accepted: HashSet<CommandState>,
 }
@@ -255,8 +254,8 @@ struct Hub {
     live: mpsc::Sender<Delivery>,
     replay: mpsc::Sender<Delivery>,
     results: mpsc::UnboundedSender<CommandResult>,
-    slots: Mutex<HashMap<String, Slot>>,
-    outstanding: Mutex<HashMap<String, HashMap<String, Outstanding>>>,
+    slots: Mutex<HashMap<EdgeId, Slot>>,
+    outstanding: Mutex<HashMap<EdgeId, HashMap<String, Outstanding>>>,
     next_session: AtomicU64,
     unknown_hellos: AtomicU64,
 }
@@ -266,21 +265,21 @@ fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Hub {
-    fn now(&self) -> i64 {
-        self.clock.now_ms()
+    fn now(&self) -> Timestamp {
+        self.clock.now()
     }
 
-    fn areas_of(&self, edge: &str) -> Option<&[String]> {
-        self.config.ownership.iter().find(|(e, _)| e == edge).map(|(_, a)| a.as_slice())
+    fn areas_of(&self, edge: &EdgeId) -> Option<&[AreaName]> {
+        self.config.ownership.iter().find(|o| o.edge == *edge).map(|o| o.areas.as_slice())
     }
 
-    fn owner_of(&self, area: &str) -> Option<&str> {
-        self.config.ownership.iter().find(|(_, areas)| areas.iter().any(|a| a == area)).map(|(e, _)| e.as_str())
+    fn owner_of(&self, area: &AreaName) -> Option<&EdgeId> {
+        self.config.ownership.iter().find(|o| o.areas.contains(area)).map(|o| &o.edge)
     }
 
-    fn dead(&self, core: &SessionCore, now: i64) -> bool {
-        !core.alive.load(Ordering::SeqCst)
-            || heartbeat_dead(core.last_heartbeat.load(Ordering::SeqCst), now, self.config.heartbeat_interval_ms)
+    fn dead(&self, core: &SessionCore, now: Timestamp) -> bool {
+        let last_heartbeat = Timestamp::from_epoch_ms(core.last_heartbeat.load(Ordering::SeqCst));
+        !core.alive.load(Ordering::SeqCst) || heartbeat_dead(last_heartbeat, now, self.config.heartbeat_interval)
     }
 
     fn close(&self, core: &SessionCore) {
@@ -320,11 +319,11 @@ impl Hub {
         }
     }
 
-    fn refresh(&self, slots: &mut HashMap<String, Slot>, edge: &str, now: i64) {
+    fn refresh(&self, slots: &mut HashMap<EdgeId, Slot>, edge: &EdgeId, now: Timestamp) {
         if let Some(Slot::Live { core, .. }) = slots.get(edge) {
             if self.dead(core, now) {
                 self.close(core);
-                slots.insert(edge.to_string(), Slot::Ended);
+                slots.insert(edge.clone(), Slot::Ended);
             } else {
                 self.settle(core);
             }
@@ -334,7 +333,7 @@ impl Hub {
     fn sweep(&self) {
         let now = self.now();
         let mut slots = locked(&self.slots);
-        let edges: Vec<String> = slots.keys().cloned().collect();
+        let edges: Vec<EdgeId> = slots.keys().cloned().collect();
         for edge in edges {
             self.refresh(&mut slots, &edge, now);
         }
@@ -392,33 +391,27 @@ fn check(config: &Config) -> Result<(), ConfigError> {
     if [config.live_capacity, config.replay_capacity, config.command_capacity, config.outstanding_capacity].contains(&0) {
         return Err(ConfigError::ZeroCapacity);
     }
-    if config.heartbeat_interval_ms <= 0 {
-        return Err(ConfigError::NonPositiveHeartbeatInterval { interval_ms: config.heartbeat_interval_ms });
+    if !config.heartbeat_interval.is_positive() {
+        return Err(ConfigError::NonPositiveHeartbeatInterval { interval: config.heartbeat_interval });
     }
-    if config.longest_command_window_ms < 0 {
-        return Err(ConfigError::NegativeCommandWindow { window_ms: config.longest_command_window_ms });
+    if config.longest_command_window < Millis::ZERO {
+        return Err(ConfigError::NegativeCommandWindow { window: config.longest_command_window });
     }
-    if config.result_retention_ms < config.longest_command_window_ms {
-        return Err(ConfigError::RetentionTooShort {
-            retention_ms: config.result_retention_ms,
-            window_ms: config.longest_command_window_ms,
-        });
+    if config.result_retention < config.longest_command_window {
+        return Err(ConfigError::RetentionTooShort { retention: config.result_retention, window: config.longest_command_window });
     }
     let mut edges = HashSet::new();
-    let mut owners: HashMap<&str, &str> = HashMap::new();
-    for (edge, areas) in &config.ownership {
-        if !iron_domain::is_path_segment(edge) {
-            return Err(ConfigError::EdgeIdNotSegment { edge: edge.clone() });
-        }
+    let mut owners: HashMap<&AreaName, &EdgeId> = HashMap::new();
+    for Ownership { edge, areas } in &config.ownership {
         if !edges.insert(edge) {
             return Err(ConfigError::EdgeListedTwice { edge: edge.clone() });
         }
         for area in areas {
-            if area == SYSTEM_AREA {
+            if area.is_system() {
                 return Err(ConfigError::ReservedAreaOwned { edge: edge.clone() });
             }
             if let Some(first) = owners.insert(area, edge) {
-                return Err(ConfigError::AreaOwnedTwice { area: area.clone(), first: first.to_string(), second: edge.clone() });
+                return Err(ConfigError::AreaOwnedTwice { area: area.clone(), first: first.clone(), second: edge.clone() });
             }
         }
     }
@@ -485,15 +478,15 @@ impl CommandSender {
         let hub = &self.hub;
         let now = hub.now();
         let fail = |command, reason| Err(Undelivered { command: Box::new(command), reason });
-        let Some(owner) = hub.owner_of(command.area()) else {
+        let Some(owner) = hub.owner_of(&command.area()).cloned() else {
             return fail(command, UndeliveredReason::NoOwner);
         };
         if command.expired_at(now) {
             return fail(command, UndeliveredReason::Ttl);
         }
         let mut slots = locked(&hub.slots);
-        hub.refresh(&mut slots, owner, now);
-        let Some(Slot::Live { core, inbox }) = slots.get(owner) else {
+        hub.refresh(&mut slots, &owner, now);
+        let Some(Slot::Live { core, inbox }) = slots.get(&owner) else {
             return fail(command, UndeliveredReason::EdgeOffline);
         };
         if core.config_hash != command.config_hash {
@@ -507,9 +500,9 @@ impl CommandSender {
             return fail(command, UndeliveredReason::ExecutorOffline);
         }
         let mut outstanding = locked(&hub.outstanding);
-        let entries = outstanding.entry(owner.to_string()).or_default();
-        let retention = hub.config.result_retention_ms;
-        entries.retain(|_, o| now.saturating_sub(o.issued_at) <= retention);
+        let entries = outstanding.entry(owner).or_default();
+        let retention = hub.config.result_retention;
+        entries.retain(|_, o| now.saturating_since(o.issued_at) <= retention);
         if entries.len() >= hub.config.outstanding_capacity {
             return fail(command, UndeliveredReason::EdgeBusy);
         }
@@ -577,8 +570,8 @@ impl EdgeConnector {
             areas: areas.to_vec(),
             protocol_version,
             alive: AtomicBool::new(true),
-            last_heartbeat: AtomicI64::new(now),
-            offset: Mutex::new(Some(HeartbeatExchange { t0: now, t1: now, t2: now, t3: now }.clock_offset_ms())),
+            last_heartbeat: AtomicI64::new(now.epoch_ms()),
+            offset: Mutex::new(Some(HeartbeatExchange { t0: now, t1: now, t2: now, t3: now }.clock_offset())),
             next_seq: Mutex::new(1),
             handed: Mutex::new(HandedOver::default()),
         });
@@ -659,12 +652,12 @@ impl EdgeData {
     }
 
     #[must_use]
-    pub fn edge(&self) -> &str {
+    pub fn edge(&self) -> &EdgeId {
         &self.guard.core.edge
     }
 
     #[must_use]
-    pub fn areas(&self) -> &[String] {
+    pub fn areas(&self) -> &[AreaName] {
         &self.guard.core.areas
     }
 }
@@ -715,7 +708,7 @@ impl EdgeCommands {
         let Some(entry) = entries.get_mut(&result.id) else {
             return Err(ResultError::NotOutstanding(result));
         };
-        if now.saturating_sub(entry.issued_at) > hub.config.result_retention_ms {
+        if now.saturating_since(entry.issued_at) > hub.config.result_retention {
             entries.remove(&result.id);
             return Err(ResultError::NotOutstanding(result));
         }
@@ -733,7 +726,7 @@ impl EdgeCommands {
     }
 
     #[must_use]
-    pub fn clock_offset_ms(&self) -> Option<i64> {
+    pub fn clock_offset(&self) -> Option<Millis> {
         *locked(&self.guard.core.offset)
     }
 }
@@ -750,14 +743,14 @@ pub struct Heartbeat {
 }
 
 impl Heartbeat {
-    pub fn beat(&self) -> Result<i64, SessionError> {
+    pub fn beat(&self) -> Result<Millis, SessionError> {
         let now = self.guard.hub.now();
         if !self.guard.live() {
             return Err(self.guard.ended());
         }
-        self.guard.core.last_heartbeat.store(now, Ordering::SeqCst);
+        self.guard.core.last_heartbeat.store(now.epoch_ms(), Ordering::SeqCst);
         self.guard.hub.settle(&self.guard.core);
-        let offset = HeartbeatExchange { t0: now, t1: now, t2: now, t3: now }.clock_offset_ms();
+        let offset = HeartbeatExchange { t0: now, t1: now, t2: now, t3: now }.clock_offset();
         *locked(&self.guard.core.offset) = Some(offset);
         Ok(offset)
     }
@@ -770,7 +763,7 @@ pub struct Sessions {
 
 impl Sessions {
     #[must_use]
-    pub fn status(&self, edge: &str) -> SessionStatus {
+    pub fn status(&self, edge: &EdgeId) -> SessionStatus {
         let mut slots = locked(&self.hub.slots);
         self.hub.refresh(&mut slots, edge, self.hub.now());
         match slots.get(edge) {

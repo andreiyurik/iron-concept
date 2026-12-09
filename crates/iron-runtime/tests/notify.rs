@@ -46,7 +46,7 @@ fn options(f: &Fixture, bot: &FakeTelegram) -> Options {
     o.notify.telegram_api = bot.base();
     o.notify.proxy_from_env = false;
     o.notify.timeouts = Timeouts { connect: Duration::from_secs(2), total: Duration::from_secs(2) };
-    o.notify.settings.failing_alarm_after_ms = 1_500;
+    o.notify.settings.failing_alarm_after = iron_testkit::time::ms(1_500);
     o
 }
 
@@ -189,7 +189,7 @@ async fn req_ntf_019_027_a_down_bot_raises_the_delivery_alarm_which_survives_a_r
     site.shutdown().await.unwrap();
     bot.take();
     let mut o = options(&f, &bot);
-    o.notify.settings.failing_alarm_after_ms = 60_000;
+    o.notify.settings.failing_alarm_after = iron_testkit::time::ms(60_000);
     let site = iron_runtime::start(o).await.unwrap();
     let a = site.address;
     eventually("a failed attempt after the restart", || async { (bot.count() > 0).then_some(()) }).await;
@@ -244,8 +244,8 @@ impl Channel for Panicking {
         panic!("injected failure in the telegram channel")
     }
 
-    fn min_interval_ms(&self, _: &str) -> i64 {
-        1_000
+    fn min_interval(&self, _: &str) -> iron_domain::time::Millis {
+        iron_testkit::time::ms(1_000)
     }
 }
 
@@ -255,7 +255,7 @@ async fn req_ntf_029_a_failed_delivery_thread_raises_the_delivery_alarm_and_mark
     let bot = FakeTelegram::start();
     let mut o = options(&f, &bot);
     o.notify.telegram_override = Some(ChannelFactory(Arc::new(|| Box::new(Panicking) as Box<dyn Channel>)));
-    o.notify.settings.failing_alarm_after_ms = 3_600_000;
+    o.notify.settings.failing_alarm_after = iron_testkit::time::ms(3_600_000);
     let site = iron_runtime::start(o).await.unwrap();
     let a = site.address;
     let alarm = eventually("the delivery alarm", || async { delivery_alarm(a).await.filter(|d| d["active"] == true) }).await;

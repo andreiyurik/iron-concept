@@ -1,5 +1,10 @@
 use iron_domain::alarm_state::{Action, AlarmState, Applied, Change, FloodWindow, Lifecycle, Role};
+use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::AlarmTransition;
+
+fn at(j: &J) -> Timestamp {
+    Timestamp::from_epoch_ms(j.as_i64().unwrap())
+}
 use serde_json::Value as J;
 
 fn load(name: &str) -> J {
@@ -20,7 +25,7 @@ fn action(j: &J) -> Action {
     let reason = j["reason"].as_str().unwrap_or_default().to_string();
     match j["action"].as_str().unwrap() {
         "acknowledge" => Action::Acknowledge,
-        "shelve" => Action::Shelve { duration_ms: j["duration"].as_i64().unwrap(), reason },
+        "shelve" => Action::Shelve { duration: Millis::from_ms(j["duration"].as_i64().unwrap()), reason },
         "unshelve" => Action::Unshelve,
         "remove" => Action::RemoveFromService { reason },
         "return" => Action::ReturnToService,
@@ -29,10 +34,10 @@ fn action(j: &J) -> Action {
 }
 
 fn step(state: &mut AlarmState, priority: u8, s: &J) -> Result<Vec<Applied>, &'static str> {
-    let now = s["now"].as_i64().unwrap();
+    let now = at(&s["now"]);
     let mut applied: Vec<Applied> = state.expire(now).into_iter().collect();
     if let Some(e) = s.get("event") {
-        applied.push(state.apply(transition(&e["transition"]), e["ts"].as_i64().unwrap()));
+        applied.push(state.apply(transition(&e["transition"]), at(&e["ts"])));
     } else if let Some(a) = s.get("act") {
         let role = Role::parse(a["role"].as_str().unwrap()).unwrap();
         applied.push(state.act(&action(a), role, priority, now).map_err(|r| r.code())?);
@@ -49,8 +54,8 @@ fn check_entry(label: &str, got: &Applied, want: &J) {
     assert_eq!(got.annunciate, want["annunciate"].as_bool().unwrap_or(false), "{label}: annunciate");
     match &got.change {
         Change::Event { late, .. } => assert_eq!(*late, want["late"].as_bool().unwrap_or(false), "{label}: late"),
-        Change::Shelved { until } => assert_eq!(Some(*until), want["until"].as_i64(), "{label}: until"),
-        Change::ShelveExpired { at } => assert_eq!(Some(*at), want["at"].as_i64(), "{label}: at"),
+        Change::Shelved { until } => assert_eq!(Some(until.epoch_ms()), want["until"].as_i64(), "{label}: until"),
+        Change::ShelveExpired { at } => assert_eq!(Some(at.epoch_ms()), want["at"].as_i64(), "{label}: at"),
         _ => {}
     }
 }
@@ -70,7 +75,7 @@ fn req_alm_002_011_012_016_to_019_alarm_journal_vectors() {
                 Err(code) => {
                     assert_eq!(Some(code), expect["refused"].as_str(), "{label}: refused");
                     let mut unchanged = before;
-                    let _ = unchanged.expire(s["now"].as_i64().unwrap());
+                    let _ = unchanged.expire(at(&s["now"]));
                     assert_eq!(state, unchanged, "{label}: a refusal changes nothing");
                 }
                 Ok(applied) => {
@@ -87,7 +92,7 @@ fn req_alm_002_011_012_016_to_019_alarm_journal_vectors() {
                 assert_eq!(state.annunciated(), a.as_bool().unwrap(), "{label}: annunciated");
             }
             if let Some(until) = expect.get("shelved_until") {
-                assert_eq!(state.shelved_until, until.as_i64(), "{label}: shelved_until");
+                assert_eq!(state.shelved_until.map(Timestamp::epoch_ms), until.as_i64(), "{label}: shelved_until");
             }
             if let Some(oos) = expect.get("out_of_service") {
                 assert_eq!(state.out_of_service, oos.as_bool().unwrap(), "{label}: out_of_service");
@@ -107,8 +112,8 @@ fn req_alm_022_flood_vectors() {
         let mut window = FloodWindow::default();
         for (i, s) in case["steps"].as_array().unwrap().iter().enumerate() {
             let changes: Vec<bool> = match s.get("annunciate") {
-                Some(times) => times.as_array().unwrap().iter().filter_map(|t| window.record(t.as_i64().unwrap())).collect(),
-                None => window.tick(s["tick"].as_i64().unwrap()).into_iter().collect(),
+                Some(times) => times.as_array().unwrap().iter().filter_map(|t| window.record(at(t))).collect(),
+                None => window.tick(at(&s["tick"])).into_iter().collect(),
             };
             let in_flood = s["in_flood"].as_bool().unwrap();
             assert_eq!(window.in_flood, in_flood, "{name}, step {i}");

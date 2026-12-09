@@ -1,17 +1,25 @@
+use crate::path::{AreaName, CommandPath, EdgeId, TagPath};
+use crate::time::{Millis, Timestamp};
 use crate::{Quality, Value};
 use std::fmt;
 
 pub const PROTOCOL_VERSION: u32 = 1;
-pub const DEFAULT_HEARTBEAT_INTERVAL_MS: i64 = 2_000;
+pub const DEFAULT_HEARTBEAT_INTERVAL: Millis = Millis::from_secs(2);
 pub const MISSED_HEARTBEATS_UNTIL_DEAD: i64 = 3;
-pub const SYSTEM_AREA: &str = "_iron";
+pub use crate::path::SYSTEM_AREA;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ownership {
+    pub edge: EdgeId,
+    pub areas: Vec<AreaName>,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SampleMessage {
-    pub tag: String,
+    pub tag: TagPath,
     pub value: Option<Value>,
     pub quality: Quality,
-    pub ts: i64,
+    pub ts: Timestamp,
     pub clock_suspect: bool,
 }
 
@@ -23,18 +31,18 @@ pub enum AlarmTransition {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlarmEvent {
-    pub tag: String,
+    pub tag: TagPath,
     pub alarm: String,
     pub transition: AlarmTransition,
-    pub ts: i64,
+    pub ts: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GapMarker {
-    pub edge: String,
-    pub areas: Vec<String>,
-    pub from: i64,
-    pub to: i64,
+    pub edge: EdgeId,
+    pub areas: Vec<AreaName>,
+    pub from: Timestamp,
+    pub to: Timestamp,
     pub alarm_events_lost: bool,
 }
 
@@ -54,10 +62,10 @@ pub struct Issuer {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Command {
     pub id: String,
-    pub command: String,
+    pub command: CommandPath,
     pub value: Value,
-    pub issued_at: i64,
-    pub ttl: i64,
+    pub issued_at: Timestamp,
+    pub ttl: Millis,
     pub config_hash: String,
     pub issuer: Issuer,
     pub awaits_feedback: bool,
@@ -79,12 +87,12 @@ pub struct CommandResult {
     pub state: CommandState,
     pub observed: Option<Value>,
     pub reason: Option<String>,
-    pub ts: i64,
+    pub ts: Timestamp,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Hello {
-    pub edge: String,
+    pub edge: EdgeId,
     pub protocol_version: u32,
     pub config_hash: String,
 }
@@ -98,24 +106,25 @@ pub struct Welcome {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HeartbeatExchange {
-    pub t0: i64,
-    pub t1: i64,
-    pub t2: i64,
-    pub t3: i64,
+    pub t0: Timestamp,
+    pub t1: Timestamp,
+    pub t2: Timestamp,
+    pub t3: Timestamp,
 }
 
 impl HeartbeatExchange {
     #[must_use]
-    pub fn clock_offset_ms(&self) -> i64 {
-        self.t1.saturating_sub(self.t0).saturating_add(self.t2.saturating_sub(self.t3)).div_euclid(2)
+    pub fn clock_offset(&self) -> Millis {
+        let sum = self.t1.saturating_since(self.t0).saturating_add(self.t2.saturating_since(self.t3));
+        Millis::from_ms(sum.as_ms().div_euclid(2))
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Identity {
-    Sample { tag: String, ts: i64 },
-    Alarm { tag: String, alarm: String, transition: AlarmTransition, ts: i64 },
-    Gap { edge: String, areas: Vec<String>, from: i64, to: i64 },
+    Sample { tag: TagPath, ts: Timestamp },
+    Alarm { tag: TagPath, alarm: String, transition: AlarmTransition, ts: Timestamp },
+    Gap { edge: EdgeId, areas: Vec<AreaName>, from: Timestamp, to: Timestamp },
     Result { id: String, state: CommandState },
 }
 
@@ -135,11 +144,11 @@ impl DataMessage {
     }
 
     #[must_use]
-    pub fn sent_by_owner(&self, edge: &str, owned: &[String]) -> bool {
+    pub fn sent_by_owner(&self, edge: &EdgeId, owned: &[AreaName]) -> bool {
         match self {
             DataMessage::Sample(s) => may_publish(edge, owned, &s.tag),
             DataMessage::Alarm(a) => may_publish(edge, owned, &a.tag),
-            DataMessage::Gap(g) => g.edge == edge && g.from <= g.to && !g.areas.is_empty() && g.areas.iter().all(|a| owned.contains(a)),
+            DataMessage::Gap(g) => g.edge == *edge && g.from <= g.to && !g.areas.is_empty() && g.areas.iter().all(|a| owned.contains(a)),
         }
     }
 }
@@ -169,28 +178,22 @@ impl CommandResult {
 
 impl Command {
     #[must_use]
-    pub fn expired_at(&self, now: i64) -> bool {
+    pub fn expired_at(&self, now: Timestamp) -> bool {
         now > self.issued_at.saturating_add(self.ttl)
     }
 
     #[must_use]
-    pub fn area(&self) -> &str {
-        area(&self.command)
+    pub fn area(&self) -> AreaName {
+        self.command.area()
     }
 }
 
 #[must_use]
-pub fn area(path: &str) -> &str {
-    path.split('.').next().unwrap_or(path)
-}
-
-#[must_use]
-pub fn may_publish(edge: &str, owned: &[String], tag: &str) -> bool {
-    let mut segments = tag.split('.');
-    match (segments.next(), segments.next()) {
-        (Some(SYSTEM_AREA), Some(owner)) => owner == edge && segments.next().is_some(),
-        (Some(first), Some(_)) => owned.iter().any(|a| a == first),
-        _ => false,
+pub fn may_publish(edge: &EdgeId, owned: &[AreaName], tag: &TagPath) -> bool {
+    if tag.is_system() {
+        tag.system_owner() == Some(edge.as_str())
+    } else {
+        tag.in_any(owned)
     }
 }
 
@@ -224,6 +227,6 @@ pub fn negotiate(server_current: u32, offered: u32) -> Result<u32, UnsupportedVe
 }
 
 #[must_use]
-pub fn heartbeat_dead(last_heartbeat: i64, now: i64, interval_ms: i64) -> bool {
-    now.saturating_sub(last_heartbeat) > interval_ms.saturating_mul(MISSED_HEARTBEATS_UNTIL_DEAD)
+pub fn heartbeat_dead(last_heartbeat: Timestamp, now: Timestamp, interval: Millis) -> bool {
+    now.saturating_since(last_heartbeat) > interval.saturating_mul(MISSED_HEARTBEATS_UNTIL_DEAD)
 }

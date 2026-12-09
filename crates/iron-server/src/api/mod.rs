@@ -20,7 +20,8 @@ use axum::{Json, Router};
 use iron_config::model::Project;
 use iron_domain::alarm_state::Action;
 use iron_domain::history::Width;
-use iron_domain::transport::{area, SYSTEM_AREA};
+use iron_domain::path::TagPath;
+use iron_domain::time::{Millis, Timestamp};
 use iron_historian::Storage;
 use iron_transport::Clock;
 use serde_json::{json, Value as JsonValue};
@@ -109,7 +110,8 @@ impl Api {
     }
 
     fn knows(&self, tag: &str) -> bool {
-        self.project.tags.contains_key(tag) || (area(tag) == SYSTEM_AREA && self.server.engine().last_received(tag).is_some())
+        self.project.tags.contains_key(tag)
+            || (TagPath::parse(tag).is_ok_and(|t| t.is_system()) && self.server.engine().last_received(tag).is_some())
     }
 }
 
@@ -297,10 +299,10 @@ async fn current(State(api): State<Arc<Api>>, RawQuery(raw): RawQuery) -> Respon
         return refuse(StatusCode::NOT_FOUND, "unknown_tag", &format!("not configured: {}", unknown.join(", ")));
     }
     let tags: BTreeSet<&str> =
-        if named.is_empty() { api.project.tags.keys().map(String::as_str).collect() } else { named.into_iter().collect() };
+        if named.is_empty() { api.project.tags.keys().map(TagPath::as_str).collect() } else { named.into_iter().collect() };
     let states: serde_json::Map<String, JsonValue> =
         tags.into_iter().map(|t| (t.to_string(), json::state(api.server.current(t).as_ref()))).collect();
-    Json(json!({ "now": api.clock.now_ms(), "tags": states })).into_response()
+    Json(json!({ "now": api.clock.now().epoch_ms(), "tags": states })).into_response()
 }
 
 enum Query {
@@ -312,9 +314,9 @@ async fn history(State(api): State<Arc<Api>>, RawQuery(raw): RawQuery) -> Respon
     let params = query(raw.as_deref());
     let bad = |message: &str| refuse(StatusCode::BAD_REQUEST, "bad_query", message);
     let Some(tag) = one(&params, "tag").map(str::to_string) else { return bad("name the tag: ?tag=…") };
-    if !api.knows(&tag) {
+    let Some(path) = Some(&tag).filter(|t| api.knows(t)).and_then(|t| TagPath::parse(t).ok()) else {
         return refuse(StatusCode::NOT_FOUND, "unknown_tag", &format!("not configured: {tag}"));
-    }
+    };
     let time = |key: &str| one(&params, key).and_then(|v| v.parse::<i64>().ok());
     let (Some(from), Some(to)) = (time("from"), time("to")) else { return bad("give from and to as milliseconds since the Unix epoch") };
     if from >= to {
@@ -332,19 +334,19 @@ async fn history(State(api): State<Arc<Api>>, RawQuery(raw): RawQuery) -> Respon
         Query::Raw if to.abs_diff(from) > MAX_RAW_RANGE_MS.unsigned_abs() => {
             return refuse(StatusCode::BAD_REQUEST, "range_too_long", "a raw query covers at most one day; use a rollup width")
         }
-        Query::Rollup(w) if to.abs_diff(from) / w.ms().unsigned_abs() > MAX_BUCKETS.unsigned_abs() => {
+        Query::Rollup(w) if to.abs_diff(from) / w.span().as_ms().unsigned_abs() > MAX_BUCKETS.unsigned_abs() => {
             return refuse(StatusCode::BAD_REQUEST, "range_too_long", "a rollup query covers at most 10000 buckets; use a wider width")
         }
         _ => {}
     }
     let store = api.history.clone();
-    let tag_for_query = tag.clone();
+    let (start, end) = (Timestamp::from_epoch_ms(from), Timestamp::from_epoch_ms(to));
     let answer = tokio::task::spawn_blocking(move || {
         let store = store.lock().unwrap_or_else(PoisonError::into_inner);
         match kind {
-            Query::Raw => store.raw(&tag_for_query, from, to).map(|items| ("items", items.iter().map(json::item).collect::<Vec<_>>())),
+            Query::Raw => store.raw(&path, start, end).map(|items| ("items", items.iter().map(json::item).collect::<Vec<_>>())),
             Query::Rollup(w) => {
-                store.rollups(&tag_for_query, w, from, to).map(|buckets| ("buckets", buckets.iter().map(json::bucket).collect::<Vec<_>>()))
+                store.rollups(&path, w, start, end).map(|buckets| ("buckets", buckets.iter().map(json::bucket).collect::<Vec<_>>()))
             }
         }
     })
@@ -366,7 +368,7 @@ async fn alarms(State(api): State<Arc<Api>>) -> Json<JsonValue> {
         (journal.alarms(), journal.flooded())
     };
     let alarms: Vec<JsonValue> = alarms.iter().map(json::alarm).collect();
-    Json(json!({ "alarms": alarms, "flood": flood }))
+    Json(json!({ "alarms": alarms, "flood": json::areas(&flood) }))
 }
 
 fn action(name: &str, body: &JsonValue) -> Result<Action, String> {
@@ -378,7 +380,7 @@ fn action(name: &str, body: &JsonValue) -> Result<Action, String> {
         "remove-from-service" => Ok(Action::RemoveFromService { reason: reason()? }),
         "shelve" => {
             let duration_ms = body.get("duration_ms").and_then(JsonValue::as_i64).ok_or("give duration_ms as an integer")?;
-            Ok(Action::Shelve { duration_ms, reason: reason()? })
+            Ok(Action::Shelve { duration: Millis::from_ms(duration_ms), reason: reason()? })
         }
         other => Err(format!("unknown action '{other}'; actions: acknowledge, shelve, unshelve, remove-from-service, return-to-service")),
     }
@@ -401,6 +403,9 @@ async fn act(State(api): State<Arc<Api>>, Path((tag, alarm, name)): Path<(String
     let action = match action(&name, &body) {
         Ok(a) => a,
         Err(message) => return refuse(StatusCode::BAD_REQUEST, "bad_action", &message),
+    };
+    let Ok(tag) = TagPath::parse(&tag) else {
+        return refuse(StatusCode::NOT_FOUND, "unknown_alarm", "no such alarm in the configuration");
     };
     let server = api.server.clone();
     let actor = api.actor.clone();

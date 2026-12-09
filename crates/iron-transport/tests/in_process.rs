@@ -1,3 +1,6 @@
+use iron_domain::path::{AreaName, CommandPath, EdgeId, TagPath};
+use iron_domain::time::{Millis, Timestamp};
+use iron_domain::transport::Ownership;
 use iron_domain::{Quality, Value};
 use iron_transport::{
     in_process, AlarmEvent, AlarmTransition, Bus, Command, CommandResult, CommandState, Config, ConfigError, DataMessage, EdgeData,
@@ -11,19 +14,28 @@ use std::time::Duration;
 
 const T0: i64 = 1_750_000_000_000;
 
+fn at(ms: i64) -> Timestamp {
+    Timestamp::from_epoch_ms(ms)
+}
+
+fn ms(n: i64) -> Millis {
+    Millis::from_ms(n)
+}
+
+fn edge_id(id: &str) -> EdgeId {
+    EdgeId::parse(id).unwrap()
+}
+
+fn own(id: &str, areas: &[&str]) -> Ownership {
+    Ownership { edge: edge_id(id), areas: areas.iter().map(|a| AreaName::parse(a).unwrap()).collect() }
+}
+
 fn config() -> Config {
-    Config::new(
-        "greenhouse",
-        "h1",
-        vec![
-            ("edge_01".to_string(), vec!["zone_1".to_string(), "zone_2".to_string()]),
-            ("edge_02".to_string(), vec!["zone_3".to_string()]),
-        ],
-    )
+    Config::new("greenhouse", "h1", vec![own("edge_01", &["zone_1", "zone_2"]), own("edge_02", &["zone_3"])])
 }
 
 fn bus_with(adjust: impl FnOnce(&mut Config)) -> (Bus, Arc<ManualClock>) {
-    let clock = Arc::new(ManualClock::new(T0));
+    let clock = Arc::new(ManualClock::new(at(T0)));
     let mut config = config();
     adjust(&mut config);
     (in_process(config, clock.clone()).unwrap(), clock)
@@ -34,7 +46,7 @@ fn bus() -> (Bus, Arc<ManualClock>) {
 }
 
 fn hello(edge: &str) -> Hello {
-    Hello { edge: edge.to_string(), protocol_version: PROTOCOL_VERSION, config_hash: "h1".to_string() }
+    Hello { edge: EdgeId::parse(edge).unwrap(), protocol_version: PROTOCOL_VERSION, config_hash: "h1".to_string() }
 }
 
 fn connect(bus: &Bus, edge: &str) -> EdgeSession {
@@ -43,10 +55,10 @@ fn connect(bus: &Bus, edge: &str) -> EdgeSession {
 
 fn sample(tag: &str, ts: i64, value: f64) -> DataMessage {
     DataMessage::Sample(SampleMessage {
-        tag: tag.to_string(),
+        tag: TagPath::parse(tag).unwrap(),
         value: Some(Value::Number(value)),
         quality: Quality::Good,
-        ts,
+        ts: at(ts),
         clock_suspect: false,
     })
 }
@@ -54,10 +66,10 @@ fn sample(tag: &str, ts: i64, value: f64) -> DataMessage {
 fn command(id: &str, path: &str, issued_at: i64) -> Command {
     Command {
         id: id.to_string(),
-        command: path.to_string(),
+        command: CommandPath::parse(path).unwrap(),
         value: Value::Number(40.0),
-        issued_at,
-        ttl: 10_000,
+        issued_at: at(issued_at),
+        ttl: ms(10_000),
         config_hash: "h1".to_string(),
         issuer: Issuer { identity: "operator@plant".to_string(), role: "operator".to_string() },
         awaits_feedback: false,
@@ -66,9 +78,9 @@ fn command(id: &str, path: &str, issued_at: i64) -> Command {
 
 fn ts_of(message: &DataMessage) -> i64 {
     match message {
-        DataMessage::Sample(s) => s.ts,
-        DataMessage::Alarm(a) => a.ts,
-        DataMessage::Gap(g) => g.from,
+        DataMessage::Sample(s) => s.ts.epoch_ms(),
+        DataMessage::Alarm(a) => a.ts.epoch_ms(),
+        DataMessage::Gap(g) => g.from.epoch_ms(),
     }
 }
 
@@ -130,10 +142,10 @@ fn req_trn_004_late_and_interleaved_messages_are_all_delivered() {
         (
             Lane::Live,
             DataMessage::Alarm(AlarmEvent {
-                tag: "zone_1.air_temperature".to_string(),
+                tag: TagPath::parse("zone_1.air_temperature").unwrap(),
                 alarm: "high".to_string(),
                 transition: AlarmTransition::Active,
-                ts: T0 - 10,
+                ts: at(T0 - 10),
             }),
         ),
     ];
@@ -197,12 +209,12 @@ fn req_trn_006_an_unsupported_protocol_version_fails_the_session_with_a_diagnost
         assert!(matches!(error, SessionError::UnsupportedVersion { .. }), "{error:?}");
         let diagnostic = error.to_string();
         assert!(diagnostic.contains("edge_01") && diagnostic.contains(&offered.to_string()), "{diagnostic}");
-        assert_eq!(bus.sessions.status("edge_01"), SessionStatus::Refused(diagnostic));
+        assert_eq!(bus.sessions.status(&edge_id("edge_01")), SessionStatus::Refused(diagnostic));
     }
     let _live = connect(&bus, "edge_01");
     assert!(bus.edges.connect(Hello { protocol_version: PROTOCOL_VERSION + 1, ..hello("edge_01") }).is_err());
     assert_eq!(
-        bus.sessions.status("edge_01"),
+        bus.sessions.status(&edge_id("edge_01")),
         SessionStatus::Live { protocol_version: PROTOCOL_VERSION, config_matches: true, accepts_commands: true }
     );
 }
@@ -213,7 +225,7 @@ fn req_trn_007_a_server_accepts_its_current_and_its_previous_protocol_version() 
     let old = upgraded.edges.connect(Hello { protocol_version: 1, ..hello("edge_01") }).unwrap();
     assert_eq!(old.welcome.protocol_version, 1);
     assert_eq!(
-        upgraded.sessions.status("edge_01"),
+        upgraded.sessions.status(&edge_id("edge_01")),
         SessionStatus::Live { protocol_version: 1, config_matches: true, accepts_commands: true }
     );
     let new = upgraded.edges.connect(Hello { protocol_version: 2, ..hello("edge_02") }).unwrap();
@@ -231,11 +243,11 @@ fn req_trn_007_a_server_accepts_its_current_and_its_previous_protocol_version() 
 fn req_trn_010_a_hello_from_an_unknown_edge_fails_with_a_diagnostic_naming_it() {
     let (bus, _) = bus();
     let error = bus.edges.connect(hello("edge_99")).err().unwrap();
-    assert_eq!(error, SessionError::UnknownEdge { edge: "edge_99".to_string() });
+    assert_eq!(error, SessionError::UnknownEdge { edge: edge_id("edge_99") });
     assert!(error.to_string().contains("edge_99"));
-    assert_eq!(bus.sessions.status("edge_99"), SessionStatus::Unknown, "no record is kept per unknown id");
+    assert_eq!(bus.sessions.status(&edge_id("edge_99")), SessionStatus::Unknown, "no record is kept per unknown id");
     for i in 0..100 {
-        assert!(bus.edges.connect(hello(&format!("invented-{i}"))).is_err());
+        assert!(bus.edges.connect(hello(&format!("invented_{i}"))).is_err());
     }
     assert_eq!(bus.sessions.unknown_hellos(), 101);
 }
@@ -266,7 +278,7 @@ fn req_cmd_004_a_command_is_delivered_at_most_once_and_its_results_return() {
     bus.commands.send(sent.clone()).unwrap();
     assert_eq!(edge.commands.try_recv(), Some(sent));
     assert_eq!(edge.commands.try_recv(), None);
-    let delivered = CommandResult { id: "c-0008".to_string(), state: CommandState::Delivered, observed: None, reason: None, ts: T0 };
+    let delivered = CommandResult { id: "c-0008".to_string(), state: CommandState::Delivered, observed: None, reason: None, ts: at(T0) };
     let executed = CommandResult { state: CommandState::Executed, observed: Some(Value::Number(40.0)), ..delivered.clone() };
     edge.commands.send_result(delivered.clone()).unwrap();
     edge.commands.send_result(executed.clone()).unwrap();
@@ -304,32 +316,32 @@ fn req_trn_013_an_undeliverable_command_fails_at_once_with_its_reason() {
 
     let no_owner = reason(&bus, command("c-1", "zone_9.vent_setpoint", T0));
     assert_eq!(no_owner.reason, UndeliveredReason::NoOwner);
-    let r = no_owner.result(T0);
+    let r = no_owner.result(at(T0));
     assert_eq!((r.id.as_str(), r.state, r.reason.as_deref()), ("c-1", CommandState::Rejected, Some("no_owner")));
 
     let offline = reason(&bus, command("c-2", "zone_1.vent_setpoint", T0));
     assert_eq!(offline.reason, UndeliveredReason::EdgeOffline);
-    assert_eq!(offline.result(T0).state, CommandState::Expired);
+    assert_eq!(offline.result(at(T0)).state, CommandState::Expired);
     assert_eq!(offline.command.id, "c-2");
 
     let mut edge = connect(&bus, "edge_01");
     let late = reason(&bus, command("c-3", "zone_1.vent_setpoint", T0 - 10_001));
-    assert_eq!((late.reason, late.result(T0).state), (UndeliveredReason::Ttl, CommandState::Expired));
+    assert_eq!((late.reason, late.result(at(T0)).state), (UndeliveredReason::Ttl, CommandState::Expired));
     bus.commands.send(command("c-4", "zone_1.vent_setpoint", T0 - 10_000)).unwrap();
     bus.commands.send(command("c-5", "zone_1.vent_setpoint", T0)).unwrap();
     let busy = reason(&bus, command("c-6", "zone_1.vent_setpoint", T0));
-    assert_eq!((busy.reason, busy.result(T0).state), (UndeliveredReason::EdgeBusy, CommandState::Expired));
+    assert_eq!((busy.reason, busy.result(at(T0)).state), (UndeliveredReason::EdgeBusy, CommandState::Expired));
     assert_eq!(edge.commands.try_recv().unwrap().id, "c-4");
     assert_eq!(edge.commands.try_recv().unwrap().id, "c-5");
     assert_eq!(edge.commands.try_recv(), None);
 
     let mut mismatched = bus.edges.connect(Hello { config_hash: "h2".to_string(), ..hello("edge_02") }).unwrap();
     assert_eq!(
-        bus.sessions.status("edge_02"),
+        bus.sessions.status(&edge_id("edge_02")),
         SessionStatus::Live { protocol_version: PROTOCOL_VERSION, config_matches: false, accepts_commands: true }
     );
     let refused = reason(&bus, command("c-7", "zone_3.vent_setpoint", T0));
-    assert_eq!((refused.reason, refused.result(T0).state), (UndeliveredReason::ConfigMismatch, CommandState::Rejected));
+    assert_eq!((refused.reason, refused.result(at(T0)).state), (UndeliveredReason::ConfigMismatch, CommandState::Rejected));
     assert_eq!(mismatched.commands.try_recv(), None);
     mismatched.data.try_send(Lane::Live, sample("zone_3.air_temperature", T0, 20.0)).unwrap();
     assert_eq!(bus.data.try_recv().unwrap().edge, "edge_02", "a config mismatch does not stop data");
@@ -339,37 +351,37 @@ fn req_trn_013_an_undeliverable_command_fails_at_once_with_its_reason() {
 fn req_trn_014_a_session_without_a_heartbeat_for_three_intervals_is_dead() {
     let (bus, clock) = bus();
     let mut edge = connect(&bus, "edge_01");
-    clock.advance(6_000);
-    assert!(matches!(bus.sessions.status("edge_01"), SessionStatus::Live { .. }), "three intervals exactly is not yet dead");
+    clock.advance(ms(6_000));
+    assert!(matches!(bus.sessions.status(&edge_id("edge_01")), SessionStatus::Live { .. }), "three intervals exactly is not yet dead");
     edge.heartbeat.beat().unwrap();
-    clock.advance(6_000);
+    clock.advance(ms(6_000));
     bus.commands.send(command("c-1", "zone_1.vent_setpoint", clock_now(&clock))).unwrap();
-    clock.advance(1);
-    assert_eq!(bus.sessions.status("edge_01"), SessionStatus::Offline);
+    clock.advance(ms(1));
+    assert_eq!(bus.sessions.status(&edge_id("edge_01")), SessionStatus::Offline);
     let undelivered = bus.commands.send(command("c-2", "zone_1.vent_setpoint", clock_now(&clock))).unwrap_err();
     assert_eq!(undelivered.reason, UndeliveredReason::EdgeOffline);
     assert_eq!(edge.commands.try_recv(), None, "a command sent before the session died is not handed over after");
     let late = sample("zone_1.air_temperature", T0, 1.0);
     assert_eq!(edge.data.try_send(Lane::Live, late.clone()), Err(SendError::SessionEnded(late)));
-    assert_eq!(edge.heartbeat.beat(), Err(SessionError::Ended { edge: "edge_01".to_string() }));
-    let result = CommandResult { id: "c-1".to_string(), state: CommandState::Delivered, observed: None, reason: None, ts: T0 };
+    assert_eq!(edge.heartbeat.beat(), Err(SessionError::Ended { edge: edge_id("edge_01") }));
+    let result = CommandResult { id: "c-1".to_string(), state: CommandState::Delivered, observed: None, reason: None, ts: at(T0) };
     assert!(edge.commands.send_result(result).is_err());
     let fresh = connect(&bus, "edge_01");
     assert!(fresh.heartbeat.beat().is_ok());
 }
 
 fn clock_now(clock: &ManualClock) -> i64 {
-    iron_transport::Clock::now_ms(clock)
+    iron_transport::Clock::now(clock).epoch_ms()
 }
 
 #[test]
 fn req_trn_015_in_process_clock_offset_is_zero_from_the_hello() {
     let (bus, clock) = bus();
     let edge = connect(&bus, "edge_01");
-    assert_eq!(edge.commands.clock_offset_ms(), Some(0), "known before the first heartbeat");
-    clock.advance(1_234);
-    assert_eq!(edge.heartbeat.beat(), Ok(0));
-    assert_eq!(edge.commands.clock_offset_ms(), Some(0));
+    assert_eq!(edge.commands.clock_offset(), Some(ms(0)), "known before the first heartbeat");
+    clock.advance(ms(1_234));
+    assert_eq!(edge.heartbeat.beat(), Ok(ms(0)));
+    assert_eq!(edge.commands.clock_offset(), Some(ms(0)));
 }
 
 #[test]
@@ -377,26 +389,17 @@ fn req_trn_018_a_bus_refuses_an_ownership_it_cannot_route_by() {
     let refused = |adjust: &dyn Fn(&mut Config)| {
         let mut config = config();
         adjust(&mut config);
-        in_process(config, Arc::new(ManualClock::new(T0))).err().unwrap()
+        in_process(config, Arc::new(ManualClock::new(at(T0)))).err().unwrap()
     };
     assert_eq!(
-        refused(&|c| c.ownership.push(("edge_03".to_string(), vec!["zone_1".to_string()]))),
-        ConfigError::AreaOwnedTwice { area: "zone_1".to_string(), first: "edge_01".to_string(), second: "edge_03".to_string() }
+        refused(&|c| c.ownership.push(own("edge_03", &["zone_1"]))),
+        ConfigError::AreaOwnedTwice { area: AreaName::parse("zone_1").unwrap(), first: edge_id("edge_01"), second: edge_id("edge_03") }
     );
-    assert_eq!(
-        refused(&|c| c.ownership.push(("edge_01".to_string(), vec!["zone_4".to_string()]))),
-        ConfigError::EdgeListedTwice { edge: "edge_01".to_string() }
-    );
-    assert_eq!(
-        refused(&|c| c.ownership.push(("edge_03".to_string(), vec!["_iron".to_string()]))),
-        ConfigError::ReservedAreaOwned { edge: "edge_03".to_string() }
-    );
-    assert_eq!(
-        refused(&|c| c.ownership.push(("edge-03".to_string(), vec!["zone_4".to_string()]))),
-        ConfigError::EdgeIdNotSegment { edge: "edge-03".to_string() }
-    );
-    assert_eq!(refused(&|c| c.heartbeat_interval_ms = 0), ConfigError::NonPositiveHeartbeatInterval { interval_ms: 0 });
-    assert_eq!(refused(&|c| c.heartbeat_interval_ms = -5), ConfigError::NonPositiveHeartbeatInterval { interval_ms: -5 });
+    assert_eq!(refused(&|c| c.ownership.push(own("edge_01", &["zone_4"]))), ConfigError::EdgeListedTwice { edge: edge_id("edge_01") });
+    assert_eq!(refused(&|c| c.ownership.push(own("edge_03", &["_iron"]))), ConfigError::ReservedAreaOwned { edge: edge_id("edge_03") });
+    assert!(EdgeId::parse("edge-03").is_err(), "an edge id that is not a path segment cannot be configured");
+    assert_eq!(refused(&|c| c.heartbeat_interval = ms(0)), ConfigError::NonPositiveHeartbeatInterval { interval: ms(0) });
+    assert_eq!(refused(&|c| c.heartbeat_interval = ms(-5)), ConfigError::NonPositiveHeartbeatInterval { interval: ms(-5) });
     assert_eq!(refused(&|c| c.outstanding_capacity = 0), ConfigError::ZeroCapacity);
 }
 
@@ -404,7 +407,7 @@ fn req_trn_018_a_bus_refuses_an_ownership_it_cannot_route_by() {
 fn req_trn_014_a_command_sent_right_after_a_heartbeat_lapse_fails_without_any_other_check() {
     let (bus, clock) = bus();
     let _edge = connect(&bus, "edge_01");
-    clock.advance(6_001);
+    clock.advance(ms(6_001));
     let undelivered = bus.commands.send(command("c-1", "zone_1.vent_setpoint", clock_now(&clock))).unwrap_err();
     assert_eq!(undelivered.reason, UndeliveredReason::EdgeOffline);
 }
@@ -441,14 +444,14 @@ fn req_trn_016_a_heartbeat_lapse_is_reported_when_results_are_read() {
     let (mut bus, clock) = bus();
     let mut edge = connect(&bus, "edge_01");
     bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
-    clock.advance(6_001);
+    clock.advance(ms(6_001));
     assert_eq!(results(&mut bus), vec![expired("c-1")]);
     assert_eq!(edge.commands.try_recv(), None);
     assert_eq!(results(&mut bus), vec![]);
 }
 
 fn result(id: &str, state: CommandState) -> CommandResult {
-    CommandResult { id: id.to_string(), state, observed: None, reason: None, ts: T0 }
+    CommandResult { id: id.to_string(), state, observed: None, reason: None, ts: at(T0) }
 }
 
 #[test]
@@ -478,8 +481,8 @@ fn req_trn_017_only_the_edge_given_a_command_may_report_its_result() {
 fn req_trn_017_outstanding_commands_are_bounded_and_expire_after_retention() {
     let (bus, clock) = bus_with(|c| {
         c.outstanding_capacity = 2;
-        c.result_retention_ms = 60_000;
-        c.heartbeat_interval_ms = 100_000;
+        c.result_retention = ms(60_000);
+        c.heartbeat_interval = ms(100_000);
     });
     let mut edge = connect(&bus, "edge_01");
     bus.commands.send(command("c-1", "zone_1.vent_setpoint", T0)).unwrap();
@@ -492,7 +495,7 @@ fn req_trn_017_outstanding_commands_are_bounded_and_expire_after_retention() {
     bus.commands.send(command("c-4", "zone_1.vent_setpoint", T0)).unwrap();
     edge.commands.try_recv().unwrap();
 
-    clock.advance(60_001);
+    clock.advance(ms(60_001));
     let stale = result("c-2", CommandState::Executed);
     assert_eq!(edge.commands.send_result(stale.clone()), Err(ResultError::NotOutstanding(stale)));
     bus.commands.send(command("c-5", "zone_1.vent_setpoint", T0 + 60_001)).unwrap();
@@ -541,7 +544,7 @@ async fn req_trn_005_async_send_waits_for_replay_capacity_and_rechecks_the_sessi
     let waiting = edge.data.send(Lane::Replay, blocked.clone());
     tokio::pin!(waiting);
     assert!(futures_poll_once(waiting.as_mut()).await.is_none(), "waits while the lane is full");
-    clock.advance(6_001);
+    clock.advance(ms(6_001));
     assert_eq!(data.try_recv().unwrap().seq, 1);
     assert_eq!(within(waiting).await, Err(SendError::SessionEnded(blocked)));
 }
@@ -589,11 +592,11 @@ fn req_trn_016_dropping_only_the_command_side_expires_its_inbox_and_refuses_late
     assert_eq!(results(&mut bus), vec![executor_offline("c-1"), executor_offline("c-2")]);
     heartbeat.beat().unwrap();
     assert_eq!(
-        bus.sessions.status("edge_01"),
+        bus.sessions.status(&edge_id("edge_01")),
         SessionStatus::Live { protocol_version: PROTOCOL_VERSION, config_matches: true, accepts_commands: false }
     );
     let refused = bus.commands.send(command("c-3", "zone_1.vent_setpoint", T0)).unwrap_err();
-    assert_eq!((refused.reason, refused.result(T0).state), (UndeliveredReason::ExecutorOffline, CommandState::Expired));
+    assert_eq!((refused.reason, refused.result(at(T0)).state), (UndeliveredReason::ExecutorOffline, CommandState::Expired));
     data.try_send(Lane::Live, sample("zone_1.air_temperature", T0, 20.0)).unwrap();
     assert_eq!(bus.data.try_recv().unwrap().edge, "edge_01", "data continues");
     drop((data, heartbeat));
@@ -635,22 +638,22 @@ fn req_cmd_008_trn_017_executed_frees_the_slot_only_when_no_feedback_follows() {
 #[test]
 fn req_trn_017_retention_shorter_than_the_longest_command_window_is_refused() {
     let mut config = config();
-    config.longest_command_window_ms = 70_000;
-    config.result_retention_ms = 69_999;
+    config.longest_command_window = ms(70_000);
+    config.result_retention = ms(69_999);
     assert_eq!(
-        in_process(config.clone(), Arc::new(ManualClock::new(T0))).err(),
-        Some(ConfigError::RetentionTooShort { retention_ms: 69_999, window_ms: 70_000 })
+        in_process(config.clone(), Arc::new(ManualClock::new(at(T0)))).err(),
+        Some(ConfigError::RetentionTooShort { retention: ms(69_999), window: ms(70_000) })
     );
-    config.result_retention_ms = 70_000;
-    assert!(in_process(config, Arc::new(ManualClock::new(T0))).is_ok());
+    config.result_retention = ms(70_000);
+    assert!(in_process(config, Arc::new(ManualClock::new(at(T0)))).is_ok());
 }
 
 #[test]
 fn req_trn_017_stale_entries_are_purged_before_the_outstanding_bound_is_checked() {
     let (bus, clock) = bus_with(|c| {
         c.outstanding_capacity = 2;
-        c.result_retention_ms = 60_000;
-        c.heartbeat_interval_ms = 100_000;
+        c.result_retention = ms(60_000);
+        c.heartbeat_interval = ms(100_000);
     });
     let mut edge = connect(&bus, "edge_01");
     for id in ["c-1", "c-2"] {
@@ -658,7 +661,7 @@ fn req_trn_017_stale_entries_are_purged_before_the_outstanding_bound_is_checked(
         edge.commands.try_recv().unwrap();
     }
     assert_eq!(bus.commands.send(command("c-3", "zone_1.vent_setpoint", T0)).unwrap_err().reason, UndeliveredReason::EdgeBusy);
-    clock.advance(60_001);
+    clock.advance(ms(60_001));
     bus.commands.send(command("c-4", "zone_1.vent_setpoint", T0 + 60_001)).unwrap();
     bus.commands.send(command("c-5", "zone_1.vent_setpoint", T0 + 60_001)).unwrap();
 }
@@ -711,8 +714,8 @@ fn req_trn_016_a_held_heartbeat_keeps_the_session_live_so_a_closed_command_side_
 #[test]
 fn req_trn_017_a_negative_command_window_is_refused() {
     let mut config = config();
-    config.longest_command_window_ms = -1;
-    assert_eq!(in_process(config, Arc::new(ManualClock::new(T0))).err(), Some(ConfigError::NegativeCommandWindow { window_ms: -1 }));
+    config.longest_command_window = ms(-1);
+    assert_eq!(in_process(config, Arc::new(ManualClock::new(at(T0)))).err(), Some(ConfigError::NegativeCommandWindow { window: ms(-1) }));
 }
 
 fn settled_reason(touch: impl FnOnce(&EdgeData, &Heartbeat)) -> Vec<(String, CommandState, Option<String>)> {
@@ -728,7 +731,7 @@ fn settled_reason(touch: impl FnOnce(&EdgeData, &Heartbeat)) -> Vec<(String, Com
 #[test]
 fn req_trn_016_a_heartbeat_after_the_command_side_closed_settles_it_as_executor_offline() {
     let executor_offline = vec![("c-1".to_string(), CommandState::Expired, Some("executor_offline".to_string()))];
-    assert_eq!(settled_reason(|_, h| assert_eq!(h.beat(), Ok(0))), executor_offline);
+    assert_eq!(settled_reason(|_, h| assert_eq!(h.beat(), Ok(ms(0)))), executor_offline);
     assert_eq!(settled_reason(|_, _| {}), vec![expired("c-1")], "untouched, the session's end decides");
 }
 

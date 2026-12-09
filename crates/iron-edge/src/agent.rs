@@ -3,9 +3,11 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use iron_domain::path::{Alias, AreaName, Leaf, TagPath};
 use iron_domain::poll::Outcome;
+use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{DataMessage, GapMarker, Hello, PROTOCOL_VERSION};
-use iron_domain::Value;
+use iron_domain::{TagValue, Value};
 use iron_drivers::backoff::Backoff;
 use iron_drivers::health::{system_tags, Health};
 use iron_drivers::modbus::{self, Connector};
@@ -16,7 +18,16 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::buffer::{Buffer, Flight, Key};
-use crate::config::{EdgeConfig, SYNC_PERIODS_UNTIL_BEHIND, SYSTEM_PERIOD_MS};
+use crate::config::{EdgeConfig, SYNC_PERIODS_UNTIL_BEHIND, SYSTEM_PERIOD};
+
+const LINK_ONLINE: Leaf = Leaf::new("link.online");
+const LINK_REFUSED: Leaf = Leaf::new("link.refused");
+const LINK_AREAS_MATCH: Leaf = Leaf::new("link.areas_match");
+const BUFFER_PENDING: Leaf = Leaf::new("buffer.pending");
+const BUFFER_DROPPED: Leaf = Leaf::new("buffer.dropped");
+const BUFFER_PERSISTENT: Leaf = Leaf::new("buffer.persistent");
+const BUFFER_QUARANTINED: Leaf = Leaf::new("buffer.quarantined");
+const BUFFER_UNAVAILABLE: Leaf = Leaf::new("buffer.unavailable");
 use crate::pipeline::Pipeline;
 use crate::plan::{ModbusPlan, Plan};
 use crate::store::{Batch, Recovered, Store, StoreError};
@@ -33,7 +44,7 @@ impl Uplink for EdgeConnector {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum StartError {
-    Modbus { connection: String, errors: Vec<modbus::ConfigError> },
+    Modbus { connection: Alias, errors: Vec<modbus::ConfigError> },
     Sim { errors: Vec<sim::ZeroScanRate> },
 }
 
@@ -51,7 +62,7 @@ impl std::error::Error for StartError {}
 type Start = Box<dyn Fn(mpsc::Sender<Event>) -> Result<Connection, StartError> + Send>;
 
 struct Driver {
-    alias: Option<String>,
+    alias: Option<Alias>,
     tags: Vec<usize>,
     start: Start,
     connection: Connection,
@@ -151,8 +162,8 @@ where
         persistence,
         quarantined: matches!(buffer_store, BufferStore::Quarantined(_)),
         unavailable: matches!(buffer_store, BufferStore::Unavailable(_)),
-        pipeline: Pipeline::new(plan, config.publish_heartbeat_ms, config.clock_suspect).standing(&config.standing_alarms),
-        backoff: Backoff::new(config.reconnect_initial, config.reconnect_cap, iron_domain::sim::seed(&config.edge)),
+        pipeline: Pipeline::new(plan, config.publish_heartbeat, config.clock_suspect).standing(&config.standing_alarms),
+        backoff: Backoff::new(config.reconnect_initial, config.reconnect_cap, iron_domain::sim::seed(config.edge.as_str())),
         config,
         clock,
         uplink: Box::new(uplink),
@@ -169,9 +180,9 @@ where
     Ok(Running { task: tokio::spawn(agent.run(events, shutdown_rx)), shutdown, buffer_store })
 }
 
-fn downtime(config: &EdgeConfig, recovered: &Recovered, now: i64) -> Option<GapMarker> {
+fn downtime(config: &EdgeConfig, recovered: &Recovered, now: Timestamp) -> Option<GapMarker> {
     let covered = recovered.covered_until?;
-    let from = covered.saturating_add(1);
+    let from = covered.saturating_add(Millis::ONE);
     (from <= now && !config.areas.is_empty()).then(|| GapMarker {
         edge: config.edge.clone(),
         areas: config.areas.clone(),
@@ -184,7 +195,7 @@ fn downtime(config: &EdgeConfig, recovered: &Recovered, now: i64) -> Option<GapM
 fn open_buffer(config: &EdgeConfig, clock: &dyn Clock) -> (Buffer, Option<Persistence>, BufferStore) {
     let memory = || Buffer::new(&config.edge, config.buffer_capacity);
     let Some(path) = &config.buffer_path else { return (memory(), None, BufferStore::Memory) };
-    let now = clock.now_ms();
+    let now = clock.now();
     let opened = match Store::open(path, now) {
         Ok(opened) => opened,
         Err(e) => return (memory(), None, BufferStore::Unavailable(e.to_string())),
@@ -199,7 +210,7 @@ fn open_buffer(config: &EdgeConfig, clock: &dyn Clock) -> (Buffer, Option<Persis
     if !healthy {
         buffer.restore_changes(batch.changes);
     }
-    let persistence = Persistence { store: Some(store), writing: None, covered: now, healthy, period_ms: config.buffer_sync_ms.max(1) };
+    let persistence = Persistence { store: Some(store), writing: None, covered: now, healthy, period: config.buffer_sync.max(Millis::ONE) };
     (buffer, Some(persistence), status)
 }
 
@@ -212,14 +223,14 @@ struct Written {
 struct Persistence {
     store: Option<Store>,
     writing: Option<JoinHandle<Written>>,
-    covered: i64,
+    covered: Timestamp,
     healthy: bool,
-    period_ms: i64,
+    period: Millis,
 }
 
 impl Persistence {
-    fn persistent(&self, now: i64) -> bool {
-        self.healthy && now.saturating_sub(self.covered) <= SYNC_PERIODS_UNTIL_BEHIND.saturating_mul(self.period_ms)
+    fn persistent(&self, now: Timestamp) -> bool {
+        self.healthy && now.saturating_since(self.covered) <= self.period.saturating_mul(SYNC_PERIODS_UNTIL_BEHIND)
     }
 }
 
@@ -271,12 +282,12 @@ struct Agent {
     sessions: u64,
     refused: u64,
     areas_match: Option<bool>,
-    high_water: Option<i64>,
+    high_water: Option<Timestamp>,
     stepped_back: bool,
 }
 
-fn millis(ms: i64) -> Duration {
-    Duration::from_millis(u64::try_from(ms).unwrap_or(0).max(1))
+fn period(span: Millis) -> Duration {
+    span.max(Millis::ONE).to_duration()
 }
 
 fn following(due: Instant, period: Duration, now: Instant) -> Instant {
@@ -296,8 +307,8 @@ async fn next_ack(live: &mut Option<Live>) -> Option<u64> {
 }
 
 impl Agent {
-    fn now_ms(&mut self) -> i64 {
-        let now = self.clock.now_ms();
+    fn now(&mut self) -> Timestamp {
+        let now = self.clock.now();
         match self.high_water {
             Some(high) if now < high => self.stepped_back = true,
             Some(high) if now == high => {}
@@ -309,19 +320,23 @@ impl Agent {
         now
     }
 
-    fn wall(&mut self, at: Instant) -> i64 {
-        let age = i64::try_from(Instant::now().saturating_duration_since(at).as_millis()).unwrap_or(i64::MAX);
-        self.now_ms().saturating_sub(age)
+    fn wall(&mut self, at: Instant) -> Timestamp {
+        let age = Millis::from_duration(Instant::now().saturating_duration_since(at));
+        self.now().saturating_sub(age)
     }
 
     async fn run(mut self, mut events: mpsc::Receiver<Event>, mut shutdown: mpsc::Receiver<()>) {
-        let names: HashMap<String, usize> =
-            self.drivers.iter().enumerate().map(|(i, d)| (d.alias.clone().unwrap_or_else(|| sim::CONNECTION.to_string()), i)).collect();
+        let names: HashMap<String, usize> = self
+            .drivers
+            .iter()
+            .enumerate()
+            .map(|(i, d)| (d.alias.as_ref().map_or(sim::CONNECTION, Alias::as_str).to_string(), i))
+            .collect();
         let origin = Instant::now();
-        let system_period = millis(SYSTEM_PERIOD_MS);
-        let heartbeat_period = millis(self.config.session_heartbeat_ms);
+        let system_period = period(SYSTEM_PERIOD);
+        let heartbeat_period = period(self.config.session_heartbeat);
         let mut next_system = origin;
-        let sync_period = self.persistence.as_ref().map_or(Duration::from_secs(86_400), |p| millis(p.period_ms));
+        let sync_period = self.persistence.as_ref().map_or(Duration::from_secs(86_400), |p| period(p.period));
         let mut next_sync = origin + sync_period;
         let mut next_heartbeat = origin + heartbeat_period;
         let mut reconnect_at = Some(origin);
@@ -372,7 +387,7 @@ impl Agent {
     }
 
     fn sync(&mut self, clean: bool) {
-        let now = self.clock.now_ms();
+        let now = self.clock.now();
         let Some(persistence) = &mut self.persistence else { return };
         let Some(store) = persistence.store.take() else { return };
         let batch =
@@ -416,7 +431,7 @@ impl Agent {
                 self.backoff.reset();
                 self.sessions += 1;
                 let EdgeSession { data, heartbeat, commands, .. } = session;
-                let assigned: BTreeSet<&String> = data.areas().iter().collect();
+                let assigned: BTreeSet<&AreaName> = data.areas().iter().collect();
                 self.areas_match = Some(assigned == self.config.areas.iter().collect());
                 self.buffer.set_owned(data.areas().to_vec());
                 if let Some(sink) = &self.commands {
@@ -448,25 +463,27 @@ impl Agent {
     fn system_tick(&mut self) {
         self.supervise();
         let edge = self.config.edge.clone();
-        let mut values: Vec<(String, Value)> = Vec::new();
+        let mut values: Vec<TagValue> = Vec::new();
         for driver in &self.drivers {
             let Some(alias) = &driver.alias else { continue };
             let health: Arc<Health> = driver.connection.health();
-            values.extend(system_tags(&edge, alias, &health).into_iter().map(|t| (t.path, t.value)));
+            values.extend(system_tags(&edge, alias, &health).into_iter().map(|t| TagValue { tag: t.path, value: t.value }));
         }
+        let system = TagPath::system(&edge);
+        let mut push = |leaf: Leaf, value: Value| values.push(TagValue { tag: system.leaf(leaf), value });
         let count = |n: usize| Value::Number(f64::from(u32::try_from(n).unwrap_or(u32::MAX)));
-        values.push((format!("_iron.{edge}.link.online"), Value::Bool(self.live.is_some())));
-        values.push((format!("_iron.{edge}.buffer.pending"), count(self.buffer.len())));
-        values.push((format!("_iron.{edge}.buffer.dropped"), count(usize::try_from(self.buffer.dropped()).unwrap_or(usize::MAX))));
-        values.push((format!("_iron.{edge}.link.refused"), count(usize::try_from(self.refused).unwrap_or(usize::MAX))));
-        let now = self.clock.now_ms();
-        values.push((format!("_iron.{edge}.buffer.persistent"), Value::Bool(self.persistence.as_ref().is_some_and(|p| p.persistent(now)))));
-        values.push((format!("_iron.{edge}.buffer.quarantined"), Value::Bool(self.quarantined)));
-        values.push((format!("_iron.{edge}.buffer.unavailable"), Value::Bool(self.unavailable)));
+        push(LINK_ONLINE, Value::Bool(self.live.is_some()));
+        push(BUFFER_PENDING, count(self.buffer.len()));
+        push(BUFFER_DROPPED, count(usize::try_from(self.buffer.dropped()).unwrap_or(usize::MAX)));
+        push(LINK_REFUSED, count(usize::try_from(self.refused).unwrap_or(usize::MAX)));
+        let now = self.clock.now();
+        push(BUFFER_PERSISTENT, Value::Bool(self.persistence.as_ref().is_some_and(|p| p.persistent(now))));
+        push(BUFFER_QUARANTINED, Value::Bool(self.quarantined));
+        push(BUFFER_UNAVAILABLE, Value::Bool(self.unavailable));
         if let Some(matches) = self.areas_match {
-            values.push((format!("_iron.{edge}.link.areas_match"), Value::Bool(matches)));
+            push(LINK_AREAS_MATCH, Value::Bool(matches));
         }
-        let ts = self.now_ms();
+        let ts = self.now();
         let messages = self.pipeline.system(ts, values, self.stepped_back);
         self.publish(messages);
     }
@@ -537,9 +554,10 @@ mod tests {
 
     #[test]
     fn req_edg_030_the_buffer_stops_counting_as_persistent_when_its_store_falls_three_intervals_behind_or_fails() {
-        let persistence = |healthy, covered| Persistence { store: None, writing: None, covered, healthy, period_ms: 1_000 };
-        assert!(persistence(true, 10_000).persistent(13_000));
-        assert!(!persistence(true, 10_000).persistent(13_001));
-        assert!(!persistence(false, 10_000).persistent(10_000));
+        let at = Timestamp::from_epoch_ms;
+        let persistence = |healthy, covered| Persistence { store: None, writing: None, covered, healthy, period: Millis::from_secs(1) };
+        assert!(persistence(true, at(10_000)).persistent(at(13_000)));
+        assert!(!persistence(true, at(10_000)).persistent(at(13_001)));
+        assert!(!persistence(false, at(10_000)).persistent(at(10_000)));
     }
 }

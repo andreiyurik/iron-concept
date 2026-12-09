@@ -7,12 +7,13 @@ use std::time::Duration;
 
 use iron_config::model::Project;
 use iron_domain::alarm_state::{Action, Role};
+use iron_domain::path::{AreaName, EdgeId, TagPath};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker};
 use iron_domain::{Quality, Value};
 use iron_notify::{Channel, Dispatch, Hook, Ping, Settings, Telegram, Timeouts};
 use iron_server::{Actor, AlarmJournal, Entry, Notifier, TagState};
 
-pub use iron_testkit::time::{HOUR, MINUTE, SECOND, T0};
+pub use iron_testkit::time::{at, ms, HOUR, MINUTE, SECOND, T0};
 pub const TOKEN: &str = "123456789:AAHsecret-token-VALUE_xyz";
 
 pub const TAGS: &str = "zone_1:
@@ -116,15 +117,15 @@ impl Site {
     }
 
     pub fn tell(&mut self, entries: &[Entry], value: Option<f64>) {
-        let state = value.map(|v| TagState { value: Some(Value::Number(v)), quality: Quality::Good, ts: T0, clock_suspect: false });
+        let state = value.map(|v| TagState { value: Some(Value::Number(v)), quality: Quality::Good, ts: at(T0), clock_suspect: false });
         for entry in entries {
             self.hook.notify(entry, None, state.as_ref());
         }
     }
 
     pub fn event(&mut self, alarm: &str, transition: AlarmTransition, ts: i64, now: i64, value: Option<f64>) -> Vec<Entry> {
-        let message = DataMessage::Alarm(AlarmEvent { tag: "zone_1.temp".into(), alarm: alarm.into(), transition, ts });
-        let entries = self.journal.apply(&[message], &[], now).unwrap();
+        let message = DataMessage::Alarm(AlarmEvent { tag: temp(), alarm: alarm.into(), transition, ts: at(ts) });
+        let entries = self.journal.apply(&[message], &[], at(now)).unwrap();
         self.tell(&entries, value);
         entries
     }
@@ -138,22 +139,35 @@ impl Site {
     }
 
     pub fn act(&mut self, alarm: &str, action: Action, now: i64) -> Vec<Entry> {
-        let entries = self.journal.act("zone_1.temp", alarm, &action, &actor("ana"), now).unwrap();
+        let entries = self.journal.act(&temp(), alarm, &action, &actor("ana"), at(now)).unwrap();
         self.tell(&entries, None);
         entries
     }
 
     pub fn lost(&mut self, now: i64) -> Vec<Entry> {
-        let gap =
-            GapMarker { edge: "edge_1".into(), areas: vec!["zone_1".into()], from: now - MINUTE, to: now - 1, alarm_events_lost: true };
-        let entries = self.journal.apply(&[DataMessage::Gap(gap)], &[], now).unwrap();
+        let gap = GapMarker {
+            edge: EdgeId::parse("edge_1").unwrap(),
+            areas: vec![AreaName::parse("zone_1").unwrap()],
+            from: at(now - MINUTE),
+            to: at(now - 1),
+            alarm_events_lost: true,
+        };
+        let entries = self.journal.apply(&[DataMessage::Gap(gap)], &[], at(now)).unwrap();
         self.tell(&entries, None);
         entries
     }
 
     pub fn pump(&mut self, now: i64) {
-        self.dispatch.pump(now).unwrap();
+        self.dispatch.pump(at(now)).unwrap();
     }
+
+    pub fn next_wake(&self, now: i64) -> Option<i64> {
+        self.dispatch.next_wake(at(now)).map(|t| t.epoch_ms())
+    }
+}
+
+pub fn temp() -> TagPath {
+    TagPath::parse("zone_1.temp").unwrap()
 }
 
 pub fn at_path(path: &Path) -> String {

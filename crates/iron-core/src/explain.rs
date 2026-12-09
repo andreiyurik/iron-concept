@@ -1,7 +1,9 @@
 use crate::edit::{inline, render, Value};
 use crate::manifest::{self, Declared, Manifest, TagEntry, NOT_IMPLEMENTED, OWNER};
 use iron_config::diag::Report;
+use iron_config::yaml::{member, Member};
 use iron_config::{model, Files};
+use iron_domain::time::Millis;
 use serde_json::{json, Map, Value as Json};
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -119,7 +121,7 @@ fn pack(m: &Manifest, area: &str) -> Answer {
             (n, doc)
         })
         .collect();
-    let routes = routes(m, tags.iter().map(|(p, t)| (p.as_str(), &t.at.config)));
+    let routes = routes(m, tags.iter().map(|(p, t)| (p.as_str(), t.at.config.as_slice())));
     let json = json!({
         "status": "ok",
         "manifest": manifest::FORMAT,
@@ -134,18 +136,18 @@ fn pack(m: &Manifest, area: &str) -> Answer {
     });
 
     let mut md = format!("# Area `{area}`\n\nOwner: {OWNER}. {} · {}.\n", count(tags.len(), "tag"), count(commands.len(), "command"));
-    let tree = |entries: Vec<(String, Value)>| format!("```yaml\n{}```\n", render(&[(area.to_string(), Value::Map(entries))]));
+    let tree = |entries: Vec<Member>| format!("```yaml\n{}```\n", render(&[Member::new(area, Value::Map(entries))]));
     md.push_str("\n## Tags — READ path\n\n");
     if tags.is_empty() {
         md.push_str("None.\n");
     } else {
-        md.push_str(&tree(tags.iter().map(|(p, t)| (leaf(p), Value::Map(t.at.config.clone()))).collect()));
+        md.push_str(&tree(tags.iter().map(|(p, t)| Member::new(leaf(p), Value::Map(t.at.config.clone()))).collect()));
     }
     md.push_str("\n## Commands — WRITE path\n\n");
     if commands.is_empty() {
         md.push_str("None.\n");
     } else {
-        md.push_str(&tree(commands.iter().map(|(p, c)| (leaf(p), Value::Map(c.config.clone()))).collect()));
+        md.push_str(&tree(commands.iter().map(|(p, c)| Member::new(leaf(p), Value::Map(c.config.clone()))).collect()));
     }
     let mut facts = String::new();
     for (p, t) in &tags {
@@ -170,7 +172,7 @@ fn pack(m: &Manifest, area: &str) -> Answer {
     if !connections.is_empty() {
         md.push_str("\n## Connections\n\n```yaml\n");
         for (n, _) in &connections {
-            md.push_str(&render(&[((*n).clone(), Value::Map(m.connections[*n].config.clone()))]));
+            md.push_str(&render(&[Member::new((*n).clone(), Value::Map(m.connections[*n].config.clone()))]));
         }
         md.push_str("```\n");
     }
@@ -220,13 +222,13 @@ fn effective(m: &Manifest, scope: Option<&str>) -> Answer {
     Answer { found: true, json, text }
 }
 
-fn group<'a>(entries: impl Iterator<Item = (&'a String, &'a Declared)>) -> Vec<(String, Value)> {
-    let mut areas: Vec<(String, Value)> = Vec::new();
+fn group<'a>(entries: impl Iterator<Item = (&'a String, &'a Declared)>) -> Vec<Member> {
+    let mut areas: Vec<Member> = Vec::new();
     for (path, d) in entries {
-        let item = (leaf(path), Value::Map(d.config.clone()));
-        match areas.iter_mut().find(|(a, _)| *a == d.area) {
-            Some((_, Value::Map(items))) => items.push(item),
-            _ => areas.push((d.area.clone(), Value::Map(vec![item]))),
+        let item = Member::new(leaf(path), Value::Map(d.config.clone()));
+        match areas.iter_mut().find(|a| a.key == d.area).map(|a| &mut a.value) {
+            Some(Value::Map(items)) => items.push(item),
+            _ => areas.push(Member::new(d.area.clone(), Value::Map(vec![item]))),
         }
     }
     areas
@@ -234,7 +236,7 @@ fn group<'a>(entries: impl Iterator<Item = (&'a String, &'a Declared)>) -> Vec<(
 
 fn tag_text(name: &str, t: &TagEntry) -> String {
     let c = &t.at.config;
-    let get = |k: &str| c.iter().find(|(key, _)| key == k).map(|(_, v)| shown(v));
+    let get = |k: &str| member(c, k).map(shown);
     let marked = |k: &str| get(k).map(|v| if t.defaults.iter().any(|d| d == k) { format!("{v} (default)") } else { v }).unwrap_or_default();
     let mut out = format!("{name}  {}{}\n", get("type").unwrap_or_default(), get("unit").map(|u| format!(" {u}")).unwrap_or_default());
     if let Some(d) = get("description") {
@@ -257,16 +259,16 @@ fn tag_text(name: &str, t: &TagEntry) -> String {
         }
     }
     line(&mut out, "owned by", &format!("{} (area {})", t.at.owner, t.at.area));
-    if let Some((_, Value::Map(alarms))) = c.iter().find(|(k, _)| k == "alarms") {
+    if let Some(Value::Map(alarms)) = member(c, "alarms") {
         let shown: Vec<String> = alarms
             .iter()
-            .map(|(name, a)| {
-                let f = |k: &str| match a {
-                    Value::Map(fields) => fields.iter().find(|(key, _)| key == k).map(|(_, v)| shown(v)),
+            .map(|a| {
+                let f = |k: &str| match &a.value {
+                    Value::Map(fields) => member(fields, k).map(shown),
                     _ => None,
                 };
                 let at = f("limit").or_else(|| f("state")).unwrap_or_default();
-                format!("{name} {at} (p{})", f("priority").unwrap_or_default())
+                format!("{} {at} (p{})", a.key, f("priority").unwrap_or_default())
             })
             .collect();
         line(&mut out, "alarms", &shown.join(" · "));
@@ -283,7 +285,7 @@ fn tag_text(name: &str, t: &TagEntry) -> String {
 }
 
 fn command_text(name: &str, d: &Declared) -> String {
-    let get = |k: &str| d.config.iter().find(|(key, _)| key == k).map(|(_, v)| shown(v));
+    let get = |k: &str| member(&d.config, k).map(shown);
     let or = |k: &str, none: &str| get(k).unwrap_or_else(|| none.to_string());
     let mut out =
         format!("{name}  {}{}  (command — WRITE path)\n", or("type", ""), get("unit").map(|u| format!(" {u}")).unwrap_or_default());
@@ -321,8 +323,8 @@ fn not_built() -> String {
     format!("{} — not shown", NOT_IMPLEMENTED.join(", ").replace('_', " "))
 }
 
-fn field(config: &[(String, Value)], key: &str) -> Option<String> {
-    config.iter().find(|(k, _)| k == key).and_then(|(_, v)| match v {
+fn field(config: &[Member], key: &str) -> Option<String> {
+    member(config, key).and_then(|v| match v {
         Value::Raw(t) | Value::Text(t) => Some(t.clone()),
         _ => None,
     })
@@ -347,13 +349,13 @@ struct Route {
     summary: String,
 }
 
-fn routes<'a>(m: &Manifest, tags: impl Iterator<Item = (&'a str, &'a Vec<(String, Value)>)>) -> Vec<Route> {
+fn routes<'a>(m: &Manifest, tags: impl Iterator<Item = (&'a str, &'a [Member])>) -> Vec<Route> {
     let mut out = Vec::new();
     for (path, config) in tags {
-        let Some(Value::Map(alarms)) = config.iter().find(|(k, _)| k == "alarms").map(|(_, v)| v) else { continue };
-        for (name, fields) in alarms {
-            let Value::Map(fields) = fields else { continue };
-            let priority = fields.iter().find(|(k, _)| k == "priority").and_then(|(_, v)| match v {
+        let Some(Value::Map(alarms)) = member(config, "alarms") else { continue };
+        for alarm in alarms {
+            let (name, Value::Map(fields)) = (&alarm.key, &alarm.value) else { continue };
+            let priority = member(fields, "priority").and_then(|v| match v {
                 Value::Raw(t) | Value::Text(t) => t.parse::<u8>().ok(),
                 _ => None,
             });
@@ -365,7 +367,11 @@ fn routes<'a>(m: &Manifest, tags: impl Iterator<Item = (&'a str, &'a Vec<(String
                 (Some(_), Some(steps)) => steps
                     .iter()
                     .map(|s| {
-                        let when = if s.after_ms == 0 { "at once".to_string() } else { format!("after {} ms unacknowledged", s.after_ms) };
+                        let when = if s.after == Millis::ZERO {
+                            "at once".to_string()
+                        } else {
+                            format!("after {} ms unacknowledged", s.after.as_ms())
+                        };
                         format!("{} {when}", s.notify.join(", "))
                     })
                     .collect::<Vec<_>>()

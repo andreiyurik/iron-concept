@@ -1,3 +1,5 @@
+use crate::path::TagPath;
+use crate::time::{Millis, Timestamp};
 use crate::{Quality, Value};
 
 pub const LEVELS: [&str; 4] = ["low_low", "low", "high", "high_high"];
@@ -13,8 +15,20 @@ pub enum Condition {
 pub struct AlarmDef {
     pub condition: Condition,
     pub deadband: f64,
-    pub on_delay_ms: i64,
-    pub off_delay_ms: i64,
+    pub on_delay: Millis,
+    pub off_delay: Millis,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AlarmKey {
+    pub tag: TagPath,
+    pub alarm: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct NamedAlarm {
+    pub name: String,
+    pub def: AlarmDef,
 }
 
 impl AlarmDef {
@@ -30,13 +44,13 @@ impl AlarmDef {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Transition {
     pub active: bool,
-    pub t_ms: i64,
+    pub at: Timestamp,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Detector {
     pub active: bool,
-    pending_since: Option<i64>,
+    pending_since: Option<Timestamp>,
 }
 
 impl Detector {
@@ -45,13 +59,13 @@ impl Detector {
         Detector { active: true, pending_since: None }
     }
 
-    pub fn update(&mut self, def: &AlarmDef, t_ms: i64, value: Value, quality: Quality) -> [Option<Transition>; 2] {
-        let done = self.poll(def, t_ms);
+    pub fn update(&mut self, def: &AlarmDef, at: Timestamp, value: Value, quality: Quality) -> [Option<Transition>; 2] {
+        let done = self.poll(def, at);
         let unreadable = quality == Quality::Bad || matches!(value, Value::Number(n) if !n.is_finite());
         match self.wanted(def, value).filter(|_| !unreadable) {
             Some(wanted) if wanted != self.active => {
-                self.pending_since.get_or_insert(t_ms);
-                [done, self.poll(def, t_ms)]
+                self.pending_since.get_or_insert(at);
+                [done, self.poll(def, at)]
             }
             _ => {
                 self.pending_since = None;
@@ -60,15 +74,15 @@ impl Detector {
         }
     }
 
-    pub fn poll(&mut self, def: &AlarmDef, t_ms: i64) -> Option<Transition> {
+    pub fn poll(&mut self, def: &AlarmDef, at: Timestamp) -> Option<Transition> {
         let since = self.pending_since?;
-        let delay = if self.active { def.off_delay_ms } else { def.on_delay_ms };
-        if t_ms - since < delay {
+        let delay = if self.active { def.off_delay } else { def.on_delay };
+        if at.saturating_since(since) < delay {
             return None;
         }
         self.active = !self.active;
         self.pending_since = None;
-        Some(Transition { active: self.active, t_ms: since + delay })
+        Some(Transition { active: self.active, at: since.saturating_add(delay) })
     }
 
     fn wanted(&self, def: &AlarmDef, value: Value) -> Option<bool> {

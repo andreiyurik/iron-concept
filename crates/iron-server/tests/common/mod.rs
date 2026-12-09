@@ -6,7 +6,8 @@ use std::sync::{Arc, Mutex};
 use iron_config::model::Project;
 use iron_config::{check, Files};
 use iron_domain::alarm_state::Role;
-use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
+use iron_domain::path::{AreaName, EdgeId, TagPath};
+use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, Ownership, SampleMessage};
 use iron_domain::{Quality, Value};
 use iron_server::{Actor, AlarmJournal, AlarmView, Entry, Notifier, Server, Store, TagState};
 use iron_transport::{in_process, Bus, Config, Delivery, EdgeSession, Hello, Lane, ManualClock, PROTOCOL_VERSION};
@@ -78,50 +79,71 @@ pub fn project() -> Project {
     project_of(TAGS)
 }
 
-pub fn ownership() -> Vec<(String, Vec<String>)> {
-    vec![("edge_1".into(), vec!["zone_1".into()]), ("edge_2".into(), vec!["zone_2".into()])]
+pub fn path(tag: &str) -> TagPath {
+    TagPath::parse(tag).unwrap()
+}
+
+pub fn edge_id(edge: &str) -> EdgeId {
+    EdgeId::parse(edge).unwrap()
+}
+
+pub fn area(area: &str) -> AreaName {
+    AreaName::parse(area).unwrap()
+}
+
+pub fn ownership() -> Vec<Ownership> {
+    vec![
+        Ownership { edge: edge_id("edge_1"), areas: vec![area("zone_1")] },
+        Ownership { edge: edge_id("edge_2"), areas: vec![area("zone_2")] },
+    ]
 }
 
 pub fn sample(tag: &str, value: f64, ts: i64) -> DataMessage {
     DataMessage::Sample(SampleMessage {
-        tag: tag.into(),
+        tag: path(tag),
         value: Some(Value::Number(value)),
         quality: Quality::Good,
-        ts,
+        ts: at(ts),
         clock_suspect: false,
     })
 }
 
 pub fn flag(tag: &str, value: bool, ts: i64) -> DataMessage {
     DataMessage::Sample(SampleMessage {
-        tag: tag.into(),
+        tag: path(tag),
         value: Some(Value::Bool(value)),
         quality: Quality::Good,
-        ts,
+        ts: at(ts),
         clock_suspect: false,
     })
 }
 
 pub fn bad(tag: &str, ts: i64) -> DataMessage {
-    DataMessage::Sample(SampleMessage { tag: tag.into(), value: None, quality: Quality::Bad, ts, clock_suspect: false })
+    DataMessage::Sample(SampleMessage { tag: path(tag), value: None, quality: Quality::Bad, ts: at(ts), clock_suspect: false })
 }
 
 pub fn suspect(tag: &str, value: f64, ts: i64) -> DataMessage {
     DataMessage::Sample(SampleMessage {
-        tag: tag.into(),
+        tag: path(tag),
         value: Some(Value::Number(value)),
         quality: Quality::Good,
-        ts,
+        ts: at(ts),
         clock_suspect: true,
     })
 }
 
 pub fn alarm(tag: &str, name: &str, transition: AlarmTransition, ts: i64) -> DataMessage {
-    DataMessage::Alarm(AlarmEvent { tag: tag.into(), alarm: name.into(), transition, ts })
+    DataMessage::Alarm(AlarmEvent { tag: path(tag), alarm: name.into(), transition, ts: at(ts) })
 }
 
 pub fn gap(edge: &str, areas: &[&str], from: i64, to: i64, alarm_events_lost: bool) -> DataMessage {
-    DataMessage::Gap(GapMarker { edge: edge.into(), areas: areas.iter().map(|a| (*a).to_string()).collect(), from, to, alarm_events_lost })
+    DataMessage::Gap(GapMarker {
+        edge: edge_id(edge),
+        areas: areas.iter().map(|a| area(a)).collect(),
+        from: at(from),
+        to: at(to),
+        alarm_events_lost,
+    })
 }
 
 pub fn actor(identity: &str, role: Role) -> Actor {
@@ -164,7 +186,7 @@ impl Store for MemoryStore {
 }
 
 pub use iron_testkit::dir::TempDir;
-pub use iron_testkit::time::T0;
+pub use iron_testkit::time::{at, ms, T0};
 
 pub const DB: &str = "alarms.db";
 
@@ -179,9 +201,9 @@ pub struct Harness {
 
 impl Harness {
     pub fn new(project: &Project, journal: AlarmJournal) -> Harness {
-        let clock = Arc::new(ManualClock::new(T0));
+        let clock = Arc::new(ManualClock::new(at(T0)));
         let bus = in_process(Config::new("site", "hash", ownership()), clock.clone()).unwrap();
-        let server = Server::new(project, &ownership(), 60_000, journal, clock.clone());
+        let server = Server::new(project, &ownership(), ms(60_000), journal, clock.clone());
         let recorder = Recorder::default();
         let store = MemoryStore::default();
         server.add_notifier(Box::new(recorder.clone()));
@@ -198,7 +220,7 @@ impl Harness {
     pub fn deliver(&mut self, edge: &str, messages: Vec<DataMessage>) -> Vec<Delivery> {
         let live = self.sessions.get(edge).is_some_and(|s| s.heartbeat.beat().is_ok());
         if !live {
-            let hello = Hello { edge: edge.into(), protocol_version: PROTOCOL_VERSION, config_hash: "hash".into() };
+            let hello = Hello { edge: edge_id(edge), protocol_version: PROTOCOL_VERSION, config_hash: "hash".into() };
             self.sessions.insert(edge.into(), self.bus.edges.connect(hello).unwrap());
         }
         let session = &self.sessions[edge];
