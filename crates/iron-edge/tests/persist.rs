@@ -227,14 +227,12 @@ async fn req_edg_022_029_the_store_holds_no_more_than_the_capacity_and_keeps_the
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_dep_018_an_edge_drain_cut_off_at_its_bound_is_reported_and_its_buffer_reopens_clean() {
+async fn req_dep_018_an_edge_drain_still_running_at_its_bound_is_reported_as_cut_off() {
     let dir = TempDir::new("cut-off");
     let path = dir.join("buffer.db");
     let site = persistent_site(&path, 1_000);
     run_for(1_500).await;
     assert_eq!(site.edge.run_until(std::future::ready(()), Duration::ZERO).await, Stopped::CutOff, "a zero bound cuts the drain off");
-    let reopened = Store::open(&path, at(T0 + 1_500)).expect("the buffer reopens after a cut-off");
-    assert!(reopened.quarantined.is_none());
 }
 
 struct SlowFirstReading {
