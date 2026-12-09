@@ -216,8 +216,10 @@ Normative rules:
 
 The manifest is built from the files the current build reads — tags,
 commands, `connections.yaml`, `notifications.yaml` — and from nothing else.
-Notification routing appears as recipient names, their channel, and the
-policy steps; chat ids stay in the file
+Notification routing appears as recipient names, their channel, the
+policy steps, the environment variables the server needs to send them, and
+the system tags and alarm that show whether delivery works; chat ids stay
+in the file
 ([notifications.md](notifications.md)), and an area pack says, for each of
 its alarms, who is told and when. Normative rules for
 what exists now:

@@ -98,8 +98,12 @@ liveness:
 
 Secrets never go here: the bot token is `IRON_TELEGRAM_TOKEN` and a
 dead-man's-switch URL is `IRON_PING_URL`, both set in the environment; a
-`token:` field is an error. `iron explain --area AREA` shows who each alarm
-notifies and when.
+`token:` field is an error, and `iron server` refuses to start (IRON-E092)
+when a Telegram recipient exists but the token is not set. `iron explain
+--area AREA` shows who each alarm notifies and when. Whether delivery works
+is in the system tags `_iron.server.notify.telegram.*`; ten minutes of
+failure raise the priority-1 system alarm `delivery` on
+`_iron.server.notify.telegram.failing`.
 
 ## The file format
 

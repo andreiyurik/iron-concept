@@ -1,0 +1,313 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::path::Path;
+use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
+use std::time::Duration;
+
+use iron_core::model::{AlarmInfo, Project};
+use iron_domain::publish::{PublishFilter, DEFAULT_PUBLISH_HEARTBEAT_MS};
+use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, SampleMessage};
+use iron_domain::Quality;
+use iron_notify::dispatch::{SYSTEM_PRIORITY, TAG_PREFIX};
+use iron_notify::telegram::{API_BASE, PING_VARIABLE, TOKEN_VARIABLE};
+use iron_notify::{Channel, Dispatch, Event, Hook, HttpPing, Ping, Settings, Telegram, Timeouts};
+use iron_server::journal::{AlarmView, Entry};
+use iron_server::{Notifier, Server, TagState};
+use iron_transport::Clock;
+use tokio::sync::oneshot;
+
+use crate::{owner_only_file, Error};
+
+pub use iron_core::manifest::{delivery_alarm_tag, DELIVERY_ALARM};
+
+pub const NOTIFY_FILE: &str = "notify.db";
+pub const SAMPLE_EVERY: Duration = Duration::from_secs(1);
+const SHORTEST_WAIT: Duration = Duration::from_millis(10);
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Secret(String);
+
+impl Secret {
+    #[must_use]
+    pub fn new(text: &str) -> Option<Secret> {
+        Some(text.trim()).filter(|t| !t.is_empty()).map(|t| Secret(t.to_string()))
+    }
+
+    fn from_variable(name: &str) -> Option<Secret> {
+        Secret::new(&std::env::var(name).ok()?)
+    }
+
+    #[must_use]
+    pub fn reveal(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("<redacted>")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotifyOptions {
+    pub telegram_token: Option<Secret>,
+    pub ping_url: Option<Secret>,
+    pub telegram_api: String,
+    pub proxy_from_env: bool,
+    pub timeouts: Timeouts,
+    pub settings: Settings,
+}
+
+impl NotifyOptions {
+    #[must_use]
+    pub fn from_env() -> NotifyOptions {
+        NotifyOptions {
+            telegram_token: Secret::from_variable(TOKEN_VARIABLE),
+            ping_url: Secret::from_variable(PING_VARIABLE),
+            telegram_api: API_BASE.to_string(),
+            proxy_from_env: true,
+            timeouts: Timeouts::default(),
+            settings: Settings::default(),
+        }
+    }
+}
+
+fn delivery_alarm_info(channel: &str) -> AlarmInfo {
+    AlarmInfo {
+        priority: SYSTEM_PRIORITY,
+        message: format!("Alarm notifications over {channel} are not getting through"),
+        suppressed_when: None,
+        cause: Some(format!("Every attempt to deliver over {channel} has failed for a while: the internet link is down, the bot token was revoked, or the service is unreachable.")),
+        consequence: Some("Alarms are shown here but nobody away from this screen is told about them. Queued notifications are sent once delivery works again.".to_string()),
+        operator_action: Some(format!(
+            "Check the server's internet link and the bot token; the server's log names the last error, and the {TAG_PREFIX}.{channel}.* tags show the queue."
+        )),
+    }
+}
+
+#[derive(Default)]
+struct Flags {
+    woken: bool,
+    stopping: bool,
+}
+
+#[derive(Default)]
+struct Signal {
+    flags: Mutex<Flags>,
+    changed: Condvar,
+}
+
+impl Signal {
+    fn flags(&self) -> std::sync::MutexGuard<'_, Flags> {
+        self.flags.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn wake(&self) {
+        self.flags().woken = true;
+        self.changed.notify_all();
+    }
+
+    fn stop(&self) {
+        self.flags().stopping = true;
+        self.changed.notify_all();
+    }
+
+    fn keeps_running_after(&self, longest: Duration) -> bool {
+        let flags = self.flags();
+        let (mut flags, _) =
+            self.changed.wait_timeout_while(flags, longest, |f| !f.woken && !f.stopping).unwrap_or_else(PoisonError::into_inner);
+        flags.woken = false;
+        !flags.stopping
+    }
+}
+
+struct Waking {
+    hook: Hook,
+    signal: Arc<Signal>,
+}
+
+impl Notifier for Waking {
+    fn notify(&mut self, entry: &Entry, alarm: Option<&AlarmView>, value: Option<&TagState>) {
+        self.hook.notify(entry, alarm, value);
+        self.signal.wake();
+    }
+}
+
+pub struct Notifications {
+    pub summary: String,
+    signal: Arc<Signal>,
+    done: oneshot::Receiver<()>,
+}
+
+pub struct Stopping {
+    deadline: tokio::time::Instant,
+    done: oneshot::Receiver<()>,
+}
+
+impl Notifications {
+    #[must_use]
+    pub fn stop(self, grace: Duration) -> Stopping {
+        self.signal.stop();
+        Stopping { deadline: tokio::time::Instant::now() + grace, done: self.done }
+    }
+}
+
+impl Stopping {
+    pub async fn finished(self) {
+        let _ = tokio::time::timeout_at(self.deadline, self.done).await;
+    }
+}
+
+fn channels_in_use(project: &Project) -> BTreeSet<String> {
+    project.notifications.iter().flat_map(|n| n.recipients.values().map(|r| r.channel.clone())).collect()
+}
+
+pub fn attach(
+    project: &Project,
+    options: &NotifyOptions,
+    dir: &Path,
+    server: &Arc<Server>,
+    clock: Arc<dyn Clock>,
+) -> Result<Option<Notifications>, Error> {
+    if project.notifications.is_none() {
+        return Ok(None);
+    }
+    let path = dir.join(NOTIFY_FILE);
+    let refused = |e: &dyn fmt::Display| Error::Refused(format!("cannot open {}: {e}", path.display()));
+    owner_only_file(&path).map_err(|e| Error::Refused(format!("cannot create {}: {e}", path.display())))?;
+    let token = options.telegram_token.as_ref().map(|t| t.reveal().to_string());
+    let telegram = Telegram::new(&options.telegram_api, token, options.timeouts, options.proxy_from_env);
+    let channels: Vec<Box<dyn Channel>> = vec![Box::new(telegram)];
+    let ping = options
+        .ping_url
+        .as_ref()
+        .map(|url| Box::new(HttpPing::new(url.reveal(), options.timeouts, options.proxy_from_env)) as Box<dyn Ping>);
+    let mut dispatch = Dispatch::open(&path, project, channels, ping, options.settings).map_err(|e| refused(&e))?;
+    let used = channels_in_use(project);
+    {
+        let mut journal = server.journal();
+        for channel in &used {
+            journal
+                .add_system_alarm(&delivery_alarm_tag(channel), DELIVERY_ALARM, delivery_alarm_info(channel))
+                .map_err(|e| refused(&e))?;
+        }
+    }
+    let signal = Arc::new(Signal::default());
+    server.add_notifier(Box::new(Waking { hook: dispatch.hook(), signal: signal.clone() }));
+    dispatch.catch_up(&server.journal()).map_err(|e| refused(&e))?;
+    let (finished, done) = oneshot::channel();
+    let worker = Worker { dispatch, server: Arc::downgrade(server), clock, signal: signal.clone(), used, filters: BTreeMap::new() };
+    std::thread::Builder::new()
+        .name("iron-notify".to_string())
+        .spawn(move || {
+            worker.run();
+            let _ = finished.send(());
+        })
+        .map_err(|e| Error::Refused(format!("cannot start the notification thread: {e}")))?;
+    Ok(Some(Notifications { summary: summary(project, options), signal, done }))
+}
+
+fn summary(project: &Project, options: &NotifyOptions) -> String {
+    let recipients = project.notifications.as_ref().map_or(0, |n| n.recipients.len());
+    let channels: Vec<String> = channels_in_use(project).into_iter().collect();
+    let ping = if options.ping_url.is_some() { "; dead-man's-switch ping on" } else { "" };
+    let plural = if recipients == 1 { "" } else { "s" };
+    format!("alarms are sent over {} to {recipients} recipient{plural}{ping}", channels.join(", "))
+}
+
+fn report(event: &Event) {
+    if event.is_error() {
+        eprintln!("iron: notifications: error: {event}");
+    } else {
+        eprintln!("iron: notifications: {event}");
+    }
+}
+
+struct Worker {
+    dispatch: Dispatch,
+    server: Weak<Server>,
+    clock: Arc<dyn Clock>,
+    signal: Arc<Signal>,
+    used: BTreeSet<String>,
+    filters: BTreeMap<String, PublishFilter>,
+}
+
+impl Worker {
+    fn run(mut self) {
+        let mut last_problem = None;
+        loop {
+            if self.server.strong_count() == 0 {
+                return;
+            }
+            let now = self.clock.now_ms();
+            let problem = self.round(now).err();
+            if problem.is_some() && problem != last_problem {
+                eprintln!("iron: notifications: error: {}", problem.as_deref().unwrap_or_default());
+            }
+            let wait = match (&problem, self.dispatch.next_wake(now)) {
+                (None, Some(at)) => Duration::from_millis(u64::try_from(at.saturating_sub(now)).unwrap_or(0)).min(SAMPLE_EVERY),
+                _ => SAMPLE_EVERY,
+            };
+            last_problem = problem;
+            if !self.signal.keeps_running_after(wait.max(SHORTEST_WAIT)) {
+                return;
+            }
+        }
+    }
+
+    fn round(&mut self, now: i64) -> Result<(), String> {
+        if self.dispatch.behind() {
+            let server = self.server.upgrade().ok_or("the server stopped")?;
+            self.dispatch.catch_up(&server.journal()).map_err(|e| e.to_string())?;
+        }
+        let pumped = self.dispatch.pump(now).map_err(|e| e.to_string());
+        for event in self.dispatch.take_events() {
+            report(&event);
+        }
+        let server = self.server.upgrade().ok_or("the server stopped")?;
+        let mut messages = self.samples(now);
+        messages.extend(self.delivery_alarms(&server, now));
+        if !messages.is_empty() {
+            server.ingest_own(&messages).map_err(|e| e.to_string())?;
+        }
+        pumped
+    }
+
+    fn samples(&mut self, now: i64) -> Vec<DataMessage> {
+        let mut messages = Vec::new();
+        for (tag, value) in self.dispatch.system_tags() {
+            let filter =
+                self.filters.entry(tag.clone()).or_insert_with(|| PublishFilter::new(0.0, DEFAULT_PUBLISH_HEARTBEAT_MS, Vec::new()));
+            if let Some(stamp) = filter.offer(now, Some(value), Quality::Good) {
+                messages.push(DataMessage::Sample(SampleMessage {
+                    tag,
+                    value: Some(value),
+                    quality: Quality::Good,
+                    ts: stamp.t_ms,
+                    clock_suspect: stamp.restamped,
+                }));
+            }
+        }
+        messages
+    }
+
+    fn delivery_alarms(&self, server: &Server, now: i64) -> Vec<DataMessage> {
+        let journal = server.journal();
+        let mut events = Vec::new();
+        for channel in &self.used {
+            let tag = delivery_alarm_tag(channel);
+            let active = journal.alarm(&tag, DELIVERY_ALARM).is_some_and(|view| view.state.active);
+            let health = self.dispatch.health(channel);
+            let raise = health.is_some_and(|h| h.delivery_alarm);
+            let clear = health.is_none_or(|h| !h.failing);
+            let transition = match (active, raise, clear) {
+                (false, true, _) => AlarmTransition::Active,
+                (true, _, true) => AlarmTransition::Rtn,
+                _ => continue,
+            };
+            events.push(DataMessage::Alarm(AlarmEvent { tag, alarm: DELIVERY_ALARM.to_string(), transition, ts: now }));
+        }
+        events
+    }
+}

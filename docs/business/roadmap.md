@@ -105,6 +105,11 @@ The vertical slice, deliberately narrow:
   and config hash ([config-lifecycle.md](../specs/config-lifecycle.md)), and
   the CI check on the crate graph that backs the READ/WRITE guarantee
 - One threshold alarm → Telegram notification
+  — progress: `iron server --role all` sends alarms to Telegram when
+  `config/notifications.yaml` exists, with escalation, a persistent queue,
+  a liveness message, a dead-man's-switch ping, and a delivery alarm;
+  tested against a fake Bot API on loopback only — the real-bot check is
+  the [manual procedure](../guides/telegram-notifications.md)
 - Runs on a Raspberry Pi 4; deploys via Kamal to any Linux box
 - `iron validate` for the implemented subset
 - `iron generate from-io-list` — the Excel sheet the engineer already has

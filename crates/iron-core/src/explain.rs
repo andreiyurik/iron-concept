@@ -182,6 +182,18 @@ fn pack(m: &Manifest, area: &str) -> Answer {
         for r in &routes {
             let _ = writeln!(md, "- `{}` (priority {}): {}.", r.alarm, r.priority, r.summary);
         }
+        if let Some(n) = &m.notifications {
+            let needs: Vec<String> = manifest::notify_environment(n)
+                .into_iter()
+                .map(|(name, need)| format!("`{name}` ({})", need.as_str().unwrap_or_default()))
+                .collect();
+            let _ = writeln!(
+                md,
+                "\nThe server reads {} from its environment, never from config. Delivery health is in the system tags `{}.*`; a channel failing for 10 minutes raises the system alarm `delivery`.",
+                needs.join(", "),
+                manifest::NOTIFY_TAG_PREFIX
+            );
+        }
     }
     if !outside.is_empty() {
         let _ = write!(md, "\n## Outside this area\n\nNames only: {}.\n", names(&outside.iter().cloned().collect::<Vec<_>>()));

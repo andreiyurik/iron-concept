@@ -150,6 +150,13 @@ impl Server {
         Ok(())
     }
 
+    pub fn ingest_own(&self, messages: &[DataMessage]) -> Result<(), IntakeError> {
+        let _turn = locked(&self.commits);
+        let committed = self.commit(messages)?;
+        self.tell(committed);
+        Ok(())
+    }
+
     pub fn tick(&self) -> Result<(), IntakeError> {
         let _turn = locked(&self.commits);
         let committed = self.commit(&[])?;

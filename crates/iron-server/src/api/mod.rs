@@ -312,7 +312,7 @@ async fn history(State(api): State<Arc<Api>>, RawQuery(raw): RawQuery) -> Respon
     let params = query(raw.as_deref());
     let bad = |message: &str| refuse(StatusCode::BAD_REQUEST, "bad_query", message);
     let Some(tag) = one(&params, "tag").map(str::to_string) else { return bad("name the tag: ?tag=…") };
-    if !api.project.tags.contains_key(&tag) {
+    if !api.knows(&tag) {
         return refuse(StatusCode::NOT_FOUND, "unknown_tag", &format!("not configured: {tag}"));
     }
     let time = |key: &str| one(&params, key).and_then(|v| v.parse::<i64>().ok());
