@@ -86,3 +86,5 @@ warn edge: connection down alias=gh_node_2 target=127.0.0.1:15020 cause=unreacha
 | `store migrated … from=1 to=2` | A new binary upgraded a store; rolling back needs the copy from before ([deployment.md](../specs/deployment.md#upgrades-and-rollback)). |
 | `historian maintenance failed …`, `notifications: …` | A subsystem fails while the site keeps running; a line follows when it works again. |
 | `error runtime: panic thread=… at=…` | A bug in IRON. Report it with the line. |
+| `subsystem stopped unasked; stopping the site subsystem=… reason=…` | A part of the site died, so the whole site stops and exits with status 2; systemd starts it again ([deployment.md](../specs/deployment.md#the-single-process-role)). The lines just above usually say why. |
+| `subsystem did not stop within its grace and was cut off subsystem=…` | A stop took longer than its bound; the part was cut off so the stop could finish. |

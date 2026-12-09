@@ -1,46 +1,20 @@
 mod common;
 
-use std::io::Write;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::OnceLock;
 use std::time::Duration;
 
-use common::{plant, start};
+use common::{plant, start, Captured};
 use iron_notify::{Channel, HttpPing, Outcome, Ping, Telegram, Timeouts};
-use iron_runtime::process_log::{self, LevelFilter, Output};
+use iron_runtime::process_log::LevelFilter;
 use iron_testkit::telegram::FakeTelegram;
 
 const TOKEN: &str = "123456789:AAHprocess-log-token_VALUE";
 const PING_SECRET: &str = "ping-check-3c9d7e41-secret";
 const CONFIGURED_SECRET: &str = "987654321:AAHconfigured-secret";
 
-#[derive(Clone, Default)]
-struct Captured(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Captured {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Captured {
-    fn text(&self) -> String {
-        process_log::flush();
-        String::from_utf8_lossy(&self.0.lock().unwrap_or_else(PoisonError::into_inner)).into_owned()
-    }
-}
-
 fn captured() -> &'static Captured {
     static LOG: OnceLock<Captured> = OnceLock::new();
-    LOG.get_or_init(|| {
-        let captured = Captured::default();
-        process_log::install(LevelFilter::Trace, Output::Writer(Box::new(captured.clone())), vec![CONFIGURED_SECRET.to_string()]).unwrap();
-        captured
-    })
+    LOG.get_or_init(|| Captured::install(vec![CONFIGURED_SECRET.to_string()]))
 }
 
 fn timeouts() -> Timeouts {

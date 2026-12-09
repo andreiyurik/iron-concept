@@ -20,7 +20,8 @@ use iron_server::{Notifier, Server, TagState};
 use iron_transport::Clock;
 use tokio::sync::oneshot;
 
-use crate::Error;
+use crate::subsystem::Subsystem;
+use crate::{Error, CLOSE_GRACE};
 
 pub use iron_config::model::{delivery_alarm_tag, notify_health_tags, DELIVERY_ALARM};
 
@@ -201,27 +202,35 @@ impl Notifier for Waking {
 
 pub struct Notifications {
     pub summary: String,
-    signal: Arc<Signal>,
-    done: oneshot::Receiver<()>,
+    pub subsystem: Subsystem,
 }
 
-pub struct Stopping {
-    deadline: tokio::time::Instant,
-    done: oneshot::Receiver<()>,
+enum WorkerEnd {
+    Returned,
+    PanickedAndContained,
 }
 
-impl Notifications {
-    #[must_use]
-    pub fn stop(self, grace: Duration) -> Stopping {
-        self.signal.stop();
-        Stopping { deadline: tokio::time::Instant::now() + grace, done: self.done }
-    }
-}
-
-impl Stopping {
-    pub async fn finished(self) {
-        let _ = tokio::time::timeout_at(self.deadline, self.done).await;
-    }
+fn notifier(signal: Arc<Signal>, mut ended: oneshot::Receiver<WorkerEnd>) -> Subsystem {
+    Subsystem::spawn("notifier", CLOSE_GRACE, move |stop| async move {
+        let asked = stop.asked();
+        tokio::pin!(asked);
+        let ended_unasked = tokio::select! {
+            () = &mut asked => None,
+            end = &mut ended => Some(end),
+        };
+        match ended_unasked {
+            None => {
+                signal.stop();
+                let _ = ended.await;
+                Ok(())
+            }
+            Some(Ok(WorkerEnd::PanickedAndContained)) => {
+                asked.await;
+                Ok(())
+            }
+            Some(Ok(WorkerEnd::Returned) | Err(_)) => Err("the notification thread ended".to_string()),
+        }
+    })
 }
 
 fn channels_in_use(project: &Project) -> BTreeSet<String> {
@@ -263,20 +272,23 @@ pub fn attach(
     }
     server.add_notifier(Box::new(Waking { hook: dispatch.hook(), signal: signal.clone() }));
     dispatch.catch_up(&server.journal()).map_err(|e| refused(&e))?;
-    let (finished, done) = oneshot::channel();
+    let (finished, ended) = oneshot::channel();
     let tags = project.notifications.as_ref().map(notify_health_tags).unwrap_or_default();
     let fallback = Fallback { server: Arc::downgrade(server), clock: clock.clone(), used: used.clone(), tags };
     let worker = Worker { dispatch, server: Arc::downgrade(server), clock, signal: signal.clone(), used, filters: BTreeMap::new() };
     std::thread::Builder::new()
         .name("iron-notify".to_string())
         .spawn(move || {
-            if std::panic::catch_unwind(AssertUnwindSafe(|| worker.run())).is_err() {
+            let end = if std::panic::catch_unwind(AssertUnwindSafe(|| worker.run())).is_err() {
                 fallback.worker_failed();
-            }
-            let _ = finished.send(());
+                WorkerEnd::PanickedAndContained
+            } else {
+                WorkerEnd::Returned
+            };
+            let _ = finished.send(end);
         })
         .map_err(|e| Error::Refused(format!("cannot start the notification thread: {e}")))?;
-    Ok(Some(Notifications { summary: summary(project, options), signal, done }))
+    Ok(Some(Notifications { summary: summary(project, options), subsystem: notifier(signal, ended) }))
 }
 
 fn summary(project: &Project, options: &NotifyOptions) -> String {
