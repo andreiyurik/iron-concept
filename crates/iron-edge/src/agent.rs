@@ -30,6 +30,7 @@ const BUFFER_QUARANTINED: Leaf = Leaf::new("buffer.quarantined");
 const BUFFER_UNAVAILABLE: Leaf = Leaf::new("buffer.unavailable");
 use crate::pipeline::Pipeline;
 use crate::plan::{ModbusPlan, Plan};
+use crate::report::Report;
 use crate::store::{Batch, Recovered, Store, StoreError};
 
 pub trait Uplink: Send + Sync + 'static {
@@ -157,6 +158,7 @@ where
         drivers.push(Driver { alias: None, tags: plan.sim_tags.clone(), start, connection, restarts: 0 });
     }
     let (shutdown, shutdown_rx) = mpsc::channel(1);
+    let report = Report::new(&plan.modbus);
     let agent = Agent {
         buffer,
         persistence,
@@ -176,6 +178,7 @@ where
         areas_match: None,
         high_water: None,
         stepped_back: false,
+        report,
     };
     Ok(Running { task: tokio::spawn(agent.run(events, shutdown_rx)), shutdown, buffer_store })
 }
@@ -284,6 +287,7 @@ struct Agent {
     areas_match: Option<bool>,
     high_water: Option<Timestamp>,
     stepped_back: bool,
+    report: Report,
 }
 
 fn period(span: Millis) -> Duration {
@@ -399,12 +403,14 @@ impl Agent {
         let Some(persistence) = &mut self.persistence else { return };
         persistence.writing = None;
         let Ok(Written { store, batch, result }) = done else {
+            self.report.buffer_lost();
             self.persistence = None;
             self.unavailable = true;
             self.buffer.stop_tracking();
             return;
         };
         persistence.store = Some(store);
+        self.report.buffer_written(&result, std::time::Instant::now());
         persistence.healthy = result.is_ok();
         if persistence.healthy {
             persistence.covered = batch.covered_until;
@@ -451,7 +457,18 @@ impl Agent {
     }
 
     fn event(&mut self, event: Event, names: &HashMap<String, usize>) {
-        let Event::Reading { connection, at, outcomes } = event else { return };
+        let now = std::time::Instant::now();
+        let Event::Reading { connection, at, outcomes } = event else {
+            let tag = match &event {
+                Event::Undecodable { connection, point } => {
+                    names.get(&**connection).and_then(|&d| self.drivers[d].tags.get(*point)).map(|&t| &self.pipeline.plan().tags[t].path)
+                }
+                _ => None,
+            };
+            self.report.driver_event(&event, tag, now);
+            return;
+        };
+        self.report.reading(&connection, &outcomes, now);
         let Some(&driver) = names.get(&*connection) else { return };
         let tags = &self.drivers[driver].tags;
         let outcomes: Vec<(usize, Outcome)> = outcomes.into_iter().filter_map(|(point, o)| Some((*tags.get(point)?, o))).collect();
@@ -462,6 +479,7 @@ impl Agent {
 
     fn system_tick(&mut self) {
         self.supervise();
+        self.report.tick(std::time::Instant::now());
         let edge = self.config.edge.clone();
         let mut values: Vec<TagValue> = Vec::new();
         for driver in &self.drivers {
@@ -496,6 +514,8 @@ impl Agent {
             if let Ok(connection) = (driver.start)(self.events_tx.clone()) {
                 driver.connection = connection;
                 driver.restarts = driver.restarts.saturating_add(1);
+                let alias = driver.alias.as_ref().map_or(sim::CONNECTION, Alias::as_str);
+                self.report.restarted(alias, driver.restarts, std::time::Instant::now());
             }
         }
     }

@@ -123,8 +123,9 @@ Expected:
 - About twenty seconds after start, **P1 ACTIVE** for
   `site.temperature  high` with "Greenhouse too hot", the value, the
   limit, the time in UTC, and the journal number (`#…`).
-- The terminal prints `iron: notifications: telegram: delivered …
-  queued notification(s)` for each delivery.
+- The process log on stderr prints `info runtime: notifications: telegram:
+  delivered … queued notification(s)` for each delivery
+  ([reading the logs](reading-the-logs.md)).
 
 Acknowledge the alarm on the dashboard (`http://127.0.0.1:4000`): the
 phone receives **P1 ACKNOWLEDGED by local**. Stop with Ctrl-C; a message

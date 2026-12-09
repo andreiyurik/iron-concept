@@ -289,9 +289,11 @@ fn summary(project: &Project, options: &NotifyOptions) -> String {
 
 fn report(event: &Event) {
     if event.is_error() {
-        eprintln!("iron: notifications: error: {event}");
+        log::error!("notifications: {event}");
+    } else if matches!(event, Event::Failed { .. }) {
+        log::warn!("notifications: {event}");
     } else {
-        eprintln!("iron: notifications: {event}");
+        log::info!("notifications: {event}");
     }
 }
 
@@ -304,8 +306,8 @@ struct Fallback {
 
 impl Fallback {
     fn worker_failed(&self) {
-        eprintln!(
-            "iron: notifications: error: the notification thread failed and stopped; no notification is sent until the server restarts, the delivery alarm is raised, and the {TAG_PREFIX}.* tags are BAD"
+        log::error!(
+            "notifications: the notification thread failed and stopped; no notification is sent until the server restarts, the delivery alarm is raised, and the {TAG_PREFIX}.* tags are BAD"
         );
         let Some(server) = self.server.upgrade() else { return };
         let now = self.clock.now();
@@ -327,7 +329,7 @@ impl Fallback {
             }
         }
         if let Err(e) = server.ingest_own(&messages) {
-            eprintln!("iron: notifications: error: the delivery alarm could not be recorded: {e}");
+            log::error!("notifications: the delivery alarm could not be recorded: {e}");
         }
     }
 }
@@ -351,7 +353,9 @@ impl Worker {
             let now = self.clock.now();
             let problem = self.round(now).err();
             if problem.is_some() && problem != last_problem {
-                eprintln!("iron: notifications: error: {}", problem.as_deref().unwrap_or_default());
+                log::error!("notifications: {}", problem.as_deref().unwrap_or_default());
+            } else if problem.is_none() && last_problem.is_some() {
+                log::info!("notifications: the notifier works again");
             }
             let wait = match (&problem, self.dispatch.next_wake(now)) {
                 (None, Some(at)) => at.saturating_since(now).to_duration().min(SAMPLE_EVERY),

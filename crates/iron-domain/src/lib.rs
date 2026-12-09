@@ -6,6 +6,7 @@ pub mod history;
 pub mod path;
 pub mod poll;
 pub mod publish;
+pub mod report;
 pub mod scaling;
 pub mod sim;
 pub mod source;

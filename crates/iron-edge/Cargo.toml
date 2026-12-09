@@ -16,6 +16,7 @@ iron-domain = { path = "../iron-domain" }
 iron-drivers = { path = "../iron-drivers" }
 iron-sqlite = { path = "../iron-sqlite" }
 iron-transport = { path = "../iron-transport" }
+log = { version = "0.4.35", default-features = false }
 rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt", "sync", "time"] }
 
