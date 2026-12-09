@@ -7,6 +7,7 @@ pub const MAX_REQUEST_ID: usize = 64;
 pub const FIELDS: [&str; 4] = ["command", "value", "request_id", "confirmed"];
 pub const MANUAL_FIELDS: [&str; 3] = ["scope", "manual", "reason"];
 pub const MAX_REASON_CHARS: usize = 200;
+pub const MAX_SCOPE: usize = 2 * MAX_COMMAND_NAME;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubmitRequest {
@@ -55,10 +56,10 @@ fn object(bytes: &[u8], fields: &[&str]) -> Result<Map<String, JsonValue>, Parse
 pub fn parse_manual(bytes: &[u8]) -> Result<ManualRequest, ParseError> {
     let body = object(bytes, &MANUAL_FIELDS)?;
     let scope = match field(&body, "scope") {
-        Some(JsonValue::String(s)) if (1..=MAX_COMMAND_NAME).contains(&s.len()) => s.clone(),
+        Some(JsonValue::String(s)) if (1..=MAX_SCOPE).contains(&s.len()) => s.clone(),
         _ => {
             return Err(bad(format!(
-                "give `scope` as the path of a rule, or of its command or its area, a string of 1 to {MAX_COMMAND_NAME} bytes"
+                "give `scope` as the path of a rule, or of its command or its area, a string of 1 to {MAX_SCOPE} bytes"
             )))
         }
     };
@@ -142,5 +143,14 @@ mod tests {
         assert_eq!(refused(r#"{"command":"a.b","value":1,"request_id":"has space"}"#), "request_id");
         assert_eq!(refused(&format!(r#"{{"command":"a.b","value":1,"request_id":"{}"}}"#, "x".repeat(65))), "request_id");
         assert_eq!(refused(r#"{"command":"a.b","value":1e400,"request_id":"x"}"#), "bad_body");
+    }
+
+    #[test]
+    fn req_api_021_a_scope_fits_the_longest_command_path_and_a_rule_name() {
+        let rule = format!("{}.{}", "c".repeat(MAX_COMMAND_NAME), "r".repeat(MAX_COMMAND_NAME - 1));
+        let parsed = parse_manual(format!(r#"{{"scope":"{rule}","manual":true}}"#).as_bytes()).unwrap();
+        assert_eq!(parsed.scope, rule);
+        let too_long = format!(r#"{{"scope":"{}","manual":true}}"#, "s".repeat(MAX_SCOPE + 1));
+        assert_eq!(parse_manual(too_long.as_bytes()).unwrap_err().code, "bad_body");
     }
 }

@@ -328,7 +328,7 @@ A rule's path is its command's path and its name
   its type or `limits` (`IRON-E056`); and a rule on a command that
   requires confirmation or a role above `operator`, which was declared
   for a person (`IRON-E057`). It MUST warn when a command with rules
-  declares no `protection` (`IRON-W004`). `REQ-CMD-022 unit`
+  declares no `protection`, or a blank one (`IRON-W004`). `REQ-CMD-022 unit`
 - An operator MUST be able to put an area, a command, or one rule in
   **manual**, and take it out again ([api.md](api.md#commands)). While a
   rule, its command, or its command's area is in manual, the rule MUST

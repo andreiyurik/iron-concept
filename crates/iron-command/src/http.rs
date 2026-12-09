@@ -50,6 +50,10 @@ fn rules_json(path: &CommandPath, d: &Definition, commander: &Commander) -> Vec<
         .collect()
 }
 
+fn may_change_manual(caller: &Actor) -> bool {
+    caller.role.permits(Role::Operator)
+}
+
 fn manual_json(changes: &[ManualChange]) -> Vec<JsonValue> {
     changes.iter().map(ManualChange::to_json).collect()
 }
@@ -88,6 +92,7 @@ async fn list(State(commander): State<Commander>, Extension(caller): Extension<A
                 "commands": entries.iter().map(crate::journal::Entry::to_json).collect::<Vec<_>>(),
                 "attention": attention,
                 "manual": manual_json(&commander.in_manual()),
+                "manual_allowed": may_change_manual(&caller),
             }))
             .into_response()
         }
@@ -129,7 +134,7 @@ async fn manual(
     headers: HeaderMap,
     body: axum::body::Body,
 ) -> Response {
-    if !caller.role.permits(Role::Operator) {
+    if !may_change_manual(&caller) {
         return error(StatusCode::CONFLICT, "role", "putting automation in manual or back needs the operator role");
     }
     let request = match parsed(&headers, body, parse_manual).await {
