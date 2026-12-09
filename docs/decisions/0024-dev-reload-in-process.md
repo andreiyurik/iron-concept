@@ -43,7 +43,25 @@ never a mixture ([config-lifecycle.md](../specs/config-lifecycle.md)).
    `watch` channel owned by the watcher carries the running generation and
    the current diagnostics; every site's API reads it, so an invalid save
    reaches the browser without touching the running site.
-4. **The watcher polls.** Every 250 ms it reads the files `iron validate`
+4. **A configuration that validates but does not start is not fatal.** If
+   stopping the old site or starting the new one fails — the environment,
+   not the files: a data directory that became unusable, a database that
+   cannot be opened — the last valid configuration is started again on the
+   same listener and the failure is shown like a refusal; the dev status
+   keeps the generation that actually runs. If that restart fails as well
+   there is nothing left to serve, and `iron dev` exits with both errors.
+5. **What the edge buffer still holds is replayed into the new
+   configuration, as after any restart (`REQ-EDG-021`).** A clean shutdown
+   hands over almost everything, but a message acquired and not yet handed
+   over stays in the buffer. A replayed sample of a tag the reload removed
+   or renamed is stored in the historian under the name it was acquired
+   with — it is a true record of the old configuration — while the tag
+   engine ignores it, so it never appears live. A sample of an area the new
+   configuration no longer has is refused by the transport and counted in
+   `_iron.<edge>.link.refused`. A replayed alarm event for a removed alarm
+   is counted as unknown by the journal. Nothing is dropped silently, and
+   nothing from the old plan reaches the live view.
+6. **The watcher polls.** Every 250 ms it reads the files `iron validate`
    reads and hashes their contents — the same hash that is the config hash.
    A change is acted on when two consecutive polls agree, so a burst of
    writes is one change. It adds no dependency.

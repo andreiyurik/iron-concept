@@ -1,15 +1,17 @@
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use iron_core::model::Project;
 use iron_core::Files;
 use iron_server::api::{self, DevState, Problem};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::{files_hash, interrupted, launch, prepare, raised, Error, Options, Rejected, Site};
+use crate::{files_hash, interrupted, launch, prepare, raised, Error, Options, Rejected, Site, BUFFER_FILE};
 
 pub const POLL: Duration = Duration::from_millis(250);
 pub const DEV_DIR: &str = ".iron";
@@ -26,6 +28,22 @@ pub enum Event {
 }
 
 pub type Events = Arc<dyn Fn(&Event) + Send + Sync>;
+
+pub type Starting = Pin<Box<dyn Future<Output = Result<Site, Error>> + Send>>;
+
+pub type Launch = Arc<dyn Fn(Options, Project, String, tokio::net::TcpListener, watch::Receiver<DevState>) -> Starting + Send + Sync>;
+
+#[must_use]
+pub fn site_launcher() -> Launch {
+    Arc::new(|options, project, hash, listener, dev| Box::pin(async move { launch(&options, project, &hash, listener, Some(dev)).await }))
+}
+
+#[must_use]
+pub fn launch_failed(failure: &Error, generation: u64) -> String {
+    format!(
+        "the configuration validated but did not start: {failure}. Configuration {generation}, the last valid one, was started again. hint: this is a failure of the environment that iron validate cannot see — fix its cause (the data directory, a file, a port) and save again"
+    )
+}
 
 pub struct Dev {
     pub address: SocketAddr,
@@ -87,18 +105,22 @@ fn ignore_in_git(dir: &Path) {
     }
 }
 
-pub async fn start(mut options: Options, events: Events) -> Result<Dev, Error> {
+pub async fn start(options: Options, events: Events) -> Result<Dev, Error> {
+    start_with(options, events, site_launcher()).await
+}
+
+pub async fn start_with(mut options: Options, events: Events, launch: Launch) -> Result<Dev, Error> {
     options.sim = true;
     let chosen = options.data_dir.is_none();
-    if chosen {
-        options.data_dir = Some(default_data_dir(&options.project));
-    }
+    let dir = options.data_dir.clone().unwrap_or_else(|| default_data_dir(&options.project));
+    options.buffer_path = Some(dir.join(BUFFER_FILE));
+    options.data_dir = Some(dir);
     let files = scan(&options.project).map_err(Error::Refused)?;
     let (project, hash) = prepare(&options, &files)?;
     let listener = api::listen(options.listen).await.map_err(|e| Error::Refused(e.to_string()))?;
     let master = listener.into_std().map_err(|e| Error::Refused(format!("cannot keep the listener: {e}")))?;
     let (status, watching) = watch::channel(DevState::applied(1, &hash));
-    let site = launch(&options, project, &hash, own(&master)?, Some(watching.clone())).await?;
+    let site = launch(options.clone(), project.clone(), hash.clone(), own(&master)?, watching.clone()).await?;
     if chosen {
         ignore_in_git(&site.data_dir);
     }
@@ -111,7 +133,7 @@ pub async fn start(mut options: Options, events: Events) -> Result<Dev, Error> {
         warnings: site.warnings.clone(),
         status: watching,
         stop,
-        task: tokio::spawn(supervise(Supervised { site, master, options, status, running: hash, events }, stopping)),
+        task: tokio::spawn(supervise(Supervised { site, master, options, status, good: project, running: hash, events, launch }, stopping)),
     };
     Ok(dev)
 }
@@ -125,12 +147,14 @@ struct Supervised {
     master: std::net::TcpListener,
     options: Options,
     status: watch::Sender<DevState>,
+    good: Project,
     running: String,
     events: Events,
+    launch: Launch,
 }
 
 async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> Result<(), Error> {
-    let Supervised { mut site, master, options, status, mut running, events } = supervised;
+    let Supervised { mut site, master, options, status, mut good, mut running, events, launch } = supervised;
     let mut seen = running.clone();
     let mut settled = true;
     let mut every = tokio::time::interval(POLL);
@@ -176,12 +200,31 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
             }
         };
         let began = Instant::now();
-        site.stop_with(api::SERVICE_RESTART).await?;
-        let generation = status.borrow().generation + 1;
-        status.send_replace(DevState::applied(generation, &hash));
-        site = launch(&options, project, &hash, own(&master)?, Some(status.subscribe())).await?;
-        running = hash;
-        events(&Event::Applied { generation, took: began.elapsed() });
+        let generation = status.borrow().generation;
+        let started = match site.stop_with(api::SERVICE_RESTART).await {
+            Ok(()) => launch(options.clone(), project.clone(), hash.clone(), own(&master)?, status.subscribe()).await,
+            Err(failure) => Err(failure),
+        };
+        match started {
+            Ok(next) => {
+                site = next;
+                good = project;
+                running = hash;
+                status.send_replace(DevState::applied(generation + 1, &running));
+                events(&Event::Applied { generation: generation + 1, took: began.elapsed() });
+            }
+            Err(failure) => {
+                site =
+                    launch(options.clone(), good.clone(), running.clone(), own(&master)?, status.subscribe()).await.map_err(|again| {
+                        Error::Stopped(format!(
+                            "a new configuration did not start ({failure}), and starting the last valid one again failed too: {again}"
+                        ))
+                    })?;
+                let rejected = Rejected::Refused(launch_failed(&failure, generation));
+                status.send_modify(|s| s.problem = Some(problem(&rejected)));
+                events(&Event::Rejected(rejected));
+            }
+        }
     }
 }
 
