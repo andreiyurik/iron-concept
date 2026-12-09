@@ -23,7 +23,7 @@ pub fn parse_sim(uri: &str) -> Result<Generator, SourceError> {
 
 #[must_use]
 pub fn seed(tag_path: &str) -> u64 {
-    tag_path.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3))
+    crate::fnv::fnv1a_64(tag_path.as_bytes())
 }
 
 const MAGNITUDE: f64 = 1e15;

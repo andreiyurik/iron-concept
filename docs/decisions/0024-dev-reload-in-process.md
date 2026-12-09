@@ -62,13 +62,15 @@ never a mixture ([config-lifecycle.md](../specs/config-lifecycle.md)).
    is counted as unknown by the journal. Nothing is dropped silently, and
    nothing from the old plan reaches the live view.
 6. **The watcher polls.** Every 250 ms it reads the files `iron validate`
-   reads and hashes their contents — the same hash that is the config hash.
+   reads and compares their contents with the previous read.
    A change is acted on when two reads agree and a full poll interval lies
    between the end of the first and the start of the second — measured
    between the reads themselves, not the timer's ticks, which a slow read
    or a reload can bunch together — so a burst of writes is one change.
-   The configuration validated and applied is the snapshot whose hash
-   agreed: the bytes are read once, hashed, and parsed. A save that lands
+   The configuration validated and applied is the snapshot that agreed:
+   the bytes are read once, compared, and parsed; a snapshot whose
+   [config hash](../specs/config-lifecycle.md#config-hash) equals the
+   running one, such as a comment-only save, is not reloaded. A save that lands
    during a reload is a new change and is applied by the reload after. It
    adds no dependency.
 
@@ -92,7 +94,7 @@ never a mixture ([config-lifecycle.md](../specs/config-lifecycle.md)).
   little next to that.
 - **Polling modification times instead of contents.** Cheaper, but mtime
   granularity is coarse on some filesystems and a touched-but-unchanged file
-  would trigger a reload. Content hashing makes "the files equal the
+  would trigger a reload. Comparing contents makes "the files equal the
   running configuration" an exact test, which also clears the overlay when
   a broken edit is undone.
 

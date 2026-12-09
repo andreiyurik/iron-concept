@@ -1,0 +1,183 @@
+# Two valid projects in, whether their config hashes are equal out.
+# `a` and `b` are project files keyed by their path inside the project.
+cases:
+  - name: comments, blank lines, indentation, and flow or block style
+    requirement: REQ-CFG-014
+    same: true
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200], alarms: { high: { limit: 80, priority: 2, message: Hot } } }
+    b:
+      config/tags/a.yaml: |
+        # Reactor temperatures, read from the controller.
+
+        a:
+            temp:   # the probe in the jacket
+                source: "modbus://h/holding/0"
+                type:   float32
+                unit: C
+                range: [0,   200]
+                alarms:
+                    high:
+                        limit: 80       # tuned on site
+                        priority: 2
+                        message: Hot
+
+  - name: key order, and which file declares an area
+    requirement: REQ-CFG-014
+    same: true
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+          flow: { source: "modbus://h/holding/1", type: float32, unit: l/s, range: [0, 50] }
+        b:
+          level: { source: "modbus://h/holding/2", type: float32, unit: m, range: [0, 9] }
+    b:
+      config/tags/a.yaml: |
+        a:
+          flow: { unit: l/s, range: [0, 50], type: float32, source: "modbus://h/holding/1" }
+          temp: { range: [0, 200], unit: C, source: "modbus://h/holding/0", type: float32 }
+      config/tags/b.yaml: |
+        b:
+          level: { type: float32, source: "modbus://h/holding/2", unit: m, range: [0, 9] }
+
+  - name: single or double quotes around the same text
+    requirement: REQ-CFG-014
+    same: true
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, description: "Jacket temperature", range: [0, 200] }
+    b:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: 'modbus://h/holding/0', type: float32, unit: C, description: 'Jacket temperature', range: [0, 200] }
+
+  - name: a default written out or left to the model
+    requirement: REQ-CFG-014
+    same: true
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+    b:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200], scan_rate: 1s, deadband: 0 }
+
+  - name: a simulator scenario is not configuration
+    requirement: REQ-CFG-015
+    same: true
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+    b:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+      test/sim/scenarios/hot_day.yaml: |
+        name: hot day
+
+  - name: an alarm limit changes
+    requirement: REQ-CFG-014
+    same: false
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200], alarms: { high: { limit: 80, priority: 2, message: Hot } } }
+    b:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200], alarms: { high: { limit: 85, priority: 2, message: Hot } } }
+
+  - name: a tag is added
+    requirement: REQ-CFG-014
+    same: false
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+    b:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+          flow: { source: "modbus://h/holding/1", type: float32, unit: l/s, range: [0, 50] }
+
+  - name: a notification policy reaches one more recipient
+    requirement: REQ-CFG-014
+    same: false
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+      config/notifications.yaml: |
+        recipients:
+          shift_operator: { telegram: 123456789 }
+          plant_manager: { telegram: 987654321 }
+        policies:
+          critical:
+            - notify: [shift_operator]
+    b:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+      config/notifications.yaml: |
+        recipients:
+          shift_operator: { telegram: 123456789 }
+          plant_manager: { telegram: 987654321 }
+        policies:
+          critical:
+            - notify: [shift_operator, plant_manager]
+
+  - name: a connection setting changes
+    requirement: REQ-CFG-014
+    same: false
+    a:
+      config/connections.yaml: |
+        h: { host: 10.0.0.5, timeout: 1s }
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+    b:
+      config/connections.yaml: |
+        h: { host: 10.0.0.5, timeout: 2s }
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+
+  - name: a command changes
+    requirement: REQ-CFG-014
+    same: false
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+      config/commands/a.yaml: |
+        a:
+          setpoint: { target: "modbus://h/holding/10", type: float32, unit: C, limits: [0, 100] }
+    b:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+      config/commands/a.yaml: |
+        a:
+          setpoint: { target: "modbus://h/holding/10", type: float32, unit: C, limits: [0, 90] }
+
+  - name: a historian retention changes
+    requirement: REQ-CFG-014
+    same: false
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+      config/historian.yaml: |
+        retention: { raw: 90d }
+    b:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+      config/historian.yaml: |
+        retention: { raw: 30d }
