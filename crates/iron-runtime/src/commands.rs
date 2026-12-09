@@ -135,9 +135,11 @@ pub fn wire(wiring: &Wiring<'_>, plan: Plan, config: EdgeConfig, edges: EdgeConn
     let commands = Commands::from_project(wiring.project, &config, true);
     let edge =
         iron_edge::start_commanding(plan, config, wiring.project, &commands, wiring.clock.clone(), dial, edges).map_err(|e| refused(&e))?;
-    let server = wiring.server.clone();
-    let feedback: iron_command::FeedbackSource =
-        Arc::new(move |tag: &str| server.current(tag).and_then(|state| state.value.map(|value| Sample { value, quality: state.quality })));
+    let server = Arc::downgrade(wiring.server);
+    let feedback: iron_command::FeedbackSource = Arc::new(move |tag: &str| {
+        let state = server.upgrade()?.current(tag)?;
+        state.value.map(|value| Sample { value, quality: state.quality })
+    });
     let settings = Settings {
         config_hash: wiring.hash.to_string(),
         identity: LOCAL_IDENTITY.to_string(),

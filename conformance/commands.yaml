@@ -28,6 +28,10 @@ edge:
       requirement: REQ-CMD-006
       command: { id: c-0011, command: site.vent_setpoint, value: 40, issued_at: 998, ttl: 10, config_hash: bbb }
       expect: { state: REJECTED, reason: config_mismatch }
+    - name: a value outside the edge's own copy of the limits
+      requirement: REQ-RWS-008
+      command: { id: c-0013, command: site.vent_setpoint, value: 150, issued_at: 998, ttl: 10, config_hash: aaa }
+      expect: { state: REJECTED, reason: out_of_limits }
     - name: command not declared on the edge
       requirement: REQ-RWS-008
       command: { id: c-0012, command: site.heater_on, value: true, issued_at: 998, ttl: 10, config_hash: aaa }
@@ -51,6 +55,16 @@ lifecycle:
     requirement: REQ-CMD-011
     events: [issue, { write: connection_closed }]
     expect: { state: FAILED, reason: outcome_unknown }
+  - name: a read-back that fails after an acknowledged write may have happened; feedback still decides
+    requirement: REQ-CMD-007
+    command: { awaits_feedback: true }
+    events: [issue, { write: 40 }, { read_back: failed }, { feedback: reached }]
+    expect: { state: CONFIRMED }
+  - name: without a feedback tag a failed read-back stays a possible write, shown as unknown
+    requirement: REQ-CMD-007
+    command: { awaits_feedback: false }
+    events: [issue, { write: 40 }, { read_back: failed }]
+    expect: { state: FAILED, reason: readback_failed, outcome_unknown: true }
   - name: feedback tag never reaches the expected state
     requirement: REQ-CMD-007
     events: [issue, { write: 40 }, { read_back: 40 }, { wait_feedback_timeout: true }]
@@ -108,6 +122,11 @@ lifecycle:
     expect: { state: FAILED, reason: outcome_unknown, resent: 0 }
   - name: the same request_id again returns the first command and sends nothing
     requirement: REQ-CMD-015
+    events: [issue, { resubmit: same }]
+    expect: { state: ISSUED, duplicate: true, sent: 1 }
+  - name: the same request_id with a value the command type rounds returns the first command
+    requirement: REQ-CMD-015
+    command: { value: 40.1 }
     events: [issue, { resubmit: same }]
     expect: { state: ISSUED, duplicate: true, sent: 1 }
   - name: the same request_id with another value is refused and sends nothing

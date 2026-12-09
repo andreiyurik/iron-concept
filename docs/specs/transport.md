@@ -107,7 +107,7 @@ UTC. The names below are the field names of the encoding.
 | `id` | The command's id |
 | `state` | `DELIVERED`, `EXECUTED`, `CONFIRMED`, `REJECTED`, `FAILED`, or `EXPIRED` — `ISSUED` exists only on the server |
 | `observed` | Value read back after the write, when the protocol allows it |
-| `reason` | Why the command was refused or failed (`ttl`, `duplicate`, `config_mismatch`, …); absent on success |
+| `reason` | Why the command was refused or failed (`ttl`, `duplicate`, `config_mismatch`, …); absent on success, except `readback_failed` on an `EXECUTED` whose read-back failed ([command-path.md](command-path.md#execution)) |
 | `ts` | Edge time of the transition |
 
 **Hello** carries `edge`, `protocol_version`, `config_hash`. **Welcome**
@@ -211,7 +211,7 @@ and its `id` exists so the edge can reject a repeat
   ([command-path.md](command-path.md)), which the server derives from
   `config/commands/` when it builds the bus; a binding refuses to start
   with a shorter retention or a negative window. A result refused after
-  retention stays in the edge's log; the Command Service has by then
+  retention is written to the edge's process log; the Command Service has by then
   recorded `outcome_unknown` for that command, never `EXPIRED`, so the
   operator was not told the write did not happen. A `CONFIRMED` result for a command that
   does not await feedback is refused.

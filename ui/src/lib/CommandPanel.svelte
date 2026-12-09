@@ -12,6 +12,7 @@
   let problem = $state('');
   let drafts = $state<Record<string, string | number | null>>({});
   let confirming = $state<string | null>(null);
+  let requestId = '';
   let sending = $state(false);
   let refusals = $state<Record<string, string>>({});
   let latest = $state<Record<string, string>>({});
@@ -82,6 +83,9 @@
       case 'DELIVERED':
         return 'delivered — writing to the device';
       case 'EXECUTED':
+        if (entry.events.some((e) => e.reason === 'readback_failed')) {
+          return 'read-back failed — the write may have happened; awaiting feedback';
+        }
         return entry.final ? 'written and read back' : 'written — awaiting feedback';
       case 'CONFIRMED':
         return 'succeeded — the feedback reached the new value';
@@ -100,6 +104,7 @@
       refusals[def.command] = def.type === 'bool' ? 'Choose true or false.' : 'Enter a number.';
       return;
     }
+    requestId = crypto.randomUUID();
     confirming = def.command;
   }
 
@@ -111,7 +116,7 @@
       const answer = await fetch('/api/v1/commands', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: def.command, value, request_id: crypto.randomUUID(), confirmed: true }),
+        body: JSON.stringify({ command: def.command, value, request_id: requestId, confirmed: true }),
       });
       const body = (await answer.json()) as { command?: CommandEntry; error?: { code: string; message: string } };
       if (body.command) latest[def.command] = body.command.id;
@@ -119,7 +124,7 @@
       confirming = null;
       await load();
     } catch (e) {
-      refusals[def.command] = `The request did not reach the server (${String(e)}); nothing is known to have been sent.`;
+      refusals[def.command] = `No answer from the server (${String(e)}): the outcome is unknown. Check the command journal below before sending again; Confirm repeats this same request and never writes twice.`;
     } finally {
       sending = false;
     }

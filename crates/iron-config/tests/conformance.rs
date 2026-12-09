@@ -318,7 +318,7 @@ fn req_cmd_012_a_command_becomes_a_typed_definition_with_its_defaults_recorded()
     );
     files.insert(
         "config/commands/c.yaml".into(),
-        "site:\n  vent:\n    target: modbus://plc/holding/0x0010?order=CDAB\n    type: float32\n    limits: [0, 100]\n    max_step: 50\n    cooldown: 2s\n    feedback_tag: site.position\n".into(),
+        "site:\n  vent:\n    target: modbus://plc/holding/0x0010?order=CDAB\n    type: float32\n    unit: \"%\"\n    limits: [0, 100]\n    max_step: 50\n    cooldown: 2s\n    feedback_tag: site.position\n".into(),
     );
     let checked = iron_config::check(&files);
     assert!(checked.report.is_valid(), "{}", checked.report.text());

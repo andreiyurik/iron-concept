@@ -1,7 +1,7 @@
 use std::fmt;
 use std::path::Path;
 
-use iron_domain::command::{Recorded, ISSUED, OUTCOME_UNKNOWN};
+use iron_domain::command::{may_have_happened, Recorded, ISSUED, OUTCOME_UNKNOWN};
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::CommandState;
 use iron_domain::Value;
@@ -12,7 +12,20 @@ use serde_json::{json, Value as JsonValue};
 pub const RESTART_DETAIL: &str = "the server stopped while the command was in flight; the write may or may not have happened";
 pub const MAX_COMMAND_NAME: usize = 128;
 
-pub const MIGRATIONS: &[Migration] = &[Migration { version: 1, sql: V1_TABLES }, Migration { version: 2, sql: V2_APPEND_ONLY }];
+pub const MIGRATIONS: &[Migration] = &[
+    Migration { version: 1, sql: V1_TABLES },
+    Migration { version: 2, sql: V2_APPEND_ONLY },
+    Migration { version: 3, sql: V3_NO_REPLACE },
+];
+
+const V3_NO_REPLACE: &str = "
+CREATE TRIGGER commands_no_replace BEFORE INSERT ON commands
+    WHEN EXISTS (SELECT 1 FROM commands WHERE id = NEW.id OR request_id = NEW.request_id OR seq = NEW.seq)
+    BEGIN SELECT RAISE(ABORT, 'the command journal is append-only'); END;
+CREATE TRIGGER events_no_replace BEFORE INSERT ON events
+    WHEN EXISTS (SELECT 1 FROM events WHERE seq = NEW.seq)
+    BEGIN SELECT RAISE(ABORT, 'the command journal is append-only'); END;
+";
 
 const V2_APPEND_ONLY: &str = "
 CREATE TRIGGER commands_append_only_update BEFORE UPDATE ON commands
@@ -139,7 +152,7 @@ impl Entry {
 
     #[must_use]
     pub fn outcome_unknown(&self) -> bool {
-        self.final_event().is_some_and(|e| e.state == CommandState::Failed.name() && e.reason.as_deref() == Some(OUTCOME_UNKNOWN))
+        self.final_event().is_some_and(|e| e.state == CommandState::Failed.name() && may_have_happened(e.reason.as_deref()))
     }
 
     #[must_use]
