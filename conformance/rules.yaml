@@ -1,7 +1,8 @@
 # Rule evaluation: the automatic operator. Each step gives the inputs at
 # time `t` (seconds; `t` alone with no inputs is the passage of time, the
 # last inputs still in force); `active` is the rule's state after it and
-# `sends` the value it sends at that step, absent when it sends nothing.
+# `sends` the value it sends at that step, absent when it sends nothing,
+# a list when it changed twice within the step.
 # Quality defaults to GOOD. Spec: docs/specs/command-path.md, "Rules".
 cases:
   - name: sends once when it becomes active, and nothing while it stays
@@ -97,3 +98,17 @@ cases:
     steps:
       - { t: 0, inputs: { t.temp: 30, t.power_ok: false }, active: false }
       - { t: 1, inputs: { t.temp: 30, t.power_ok: true }, active: true, sends: true }
+
+  - name: an on_delay that ran out before a lapse still activates, so both changes send in order
+    requirement: REQ-CMD-019
+    rule: { when: "t.temp > 28", value: 50, release: 0, on_delay: 10 }
+    steps:
+      - { t: 0, inputs: { t.temp: 29 }, active: false }
+      - { t: 15, inputs: { t.temp: 27 }, active: false, sends: [50, 0] }
+
+  - name: the same without release sends the activation alone
+    requirement: REQ-CMD-019
+    rule: { when: "t.temp > 28", value: 50, on_delay: 10 }
+    steps:
+      - { t: 0, inputs: { t.temp: 29 }, active: false }
+      - { t: 15, inputs: { t.temp: 27 }, active: false, sends: 50 }

@@ -1,9 +1,12 @@
+use std::collections::hash_map::RandomState;
+use std::hash::BuildHasher;
 use std::sync::Arc;
 use std::time::Duration;
 
 use iron_command::{Commander, FeedbackSource, SubmitRequest, Submitted};
 use iron_domain::report::quoted;
 use iron_domain::rule::{RuleDef, RulePath, RuleState};
+use iron_domain::time::Timestamp;
 use iron_domain::Value;
 use iron_transport::Clock;
 
@@ -15,12 +18,28 @@ struct Rule {
     state: RuleState,
 }
 
+struct RequestIds {
+    run: u64,
+    sent: u64,
+}
+
+impl RequestIds {
+    fn new() -> RequestIds {
+        RequestIds { run: RandomState::new().hash_one(0u8), sent: 0 }
+    }
+
+    fn next(&mut self, now: Timestamp) -> String {
+        self.sent += 1;
+        format!("rule-{}-{:016x}-{}", now.epoch_ms(), self.run, self.sent)
+    }
+}
+
 pub struct Automation {
     rules: Vec<Rule>,
     commander: Commander,
     current: FeedbackSource,
     clock: Arc<dyn Clock>,
-    sent: u64,
+    request_ids: RequestIds,
 }
 
 impl Automation {
@@ -28,7 +47,7 @@ impl Automation {
     pub fn new(commander: Commander, current: FeedbackSource, clock: Arc<dyn Clock>) -> Automation {
         let rules =
             commander.rules().into_iter().map(|(path, named)| Rule { path, def: named.def.clone(), state: RuleState::default() }).collect();
-        Automation { rules, commander, current, clock, sent: 0 }
+        Automation { rules, commander, current, clock, request_ids: RequestIds::new() }
     }
 
     pub async fn run(mut self) {
@@ -48,9 +67,7 @@ impl Automation {
         let current = self.current.clone();
         let mut due = Vec::new();
         for rule in &mut self.rules {
-            if let Some(value) = rule.state.step(&rule.def, now, &|tag| current(tag)) {
-                due.push((rule.path.clone(), value));
-            }
+            due.extend(rule.state.step(&rule.def, now, &|tag| current(tag)).into_iter().map(|value| (rule.path.clone(), value)));
         }
         for (rule, value) in due {
             self.send(&rule, value).await;
@@ -62,11 +79,10 @@ impl Automation {
             log::info!("rule changed state while in manual; nothing sent rule={rule} manual={}", quoted(&scope));
             return;
         }
-        self.sent += 1;
         let request = SubmitRequest {
             command: rule.command.to_string(),
             value,
-            request_id: format!("rule-{}-{}", self.clock.now().epoch_ms(), self.sent),
+            request_id: self.request_ids.next(self.clock.now()),
             confirmed: false,
         };
         match self.commander.submit(request, rule.actor()).await {
@@ -77,5 +93,19 @@ impl Automation {
             Ok(other) => log::warn!("rule's command was not issued rule={rule} outcome={other:?}"),
             Err(e) => log::error!("rule's command could not be submitted rule={rule} error={e:?}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iron_command::request::MAX_REQUEST_ID;
+
+    #[test]
+    fn req_cmd_020_a_restart_under_a_repeating_clock_never_reuses_a_request_id() {
+        let now = Timestamp::from_epoch_ms(1_000);
+        let (first_run, second_run) = (RequestIds::new().next(now), RequestIds::new().next(now));
+        assert_ne!(first_run, second_run);
+        assert!(first_run.len() <= MAX_REQUEST_ID, "{first_run}");
     }
 }

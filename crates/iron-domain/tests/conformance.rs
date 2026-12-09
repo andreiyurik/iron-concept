@@ -593,7 +593,12 @@ fn req_cmd_019_rule_evaluation() {
             }
             let sent = state.step(&def, Timestamp::from_epoch_ms(ms(&step["t"])), &|tag| inputs.get(tag).copied());
             assert_eq!(state.active(), step["active"].as_bool().unwrap(), "{name}: step {step}");
-            assert_eq!(sent, step.get("sends").map(value), "{name}: step {step}");
+            let expected: Vec<Value> = match step.get("sends") {
+                None => Vec::new(),
+                Some(J::Array(values)) => values.iter().map(value).collect(),
+                Some(one) => vec![value(one)],
+            };
+            assert_eq!(sent, expected, "{name}: step {step}");
         }
     }
 }

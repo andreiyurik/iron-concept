@@ -3,7 +3,7 @@ mod common;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use common::{add_user, eventually, fixture, get, login, options, post, post_as, Fixture};
+use common::{add_user, eventually, fixture, get, get_as, login, options, post, post_as, Fixture};
 use iron_domain::auth::Role;
 use serde_json::Value;
 
@@ -107,6 +107,8 @@ async fn req_cmd_023_api_021_a_rule_in_manual_sends_nothing_and_manual_survives_
     let bo = login(a, "bo").await;
     let viewer = post_as(a, &bo, "/api/v1/manual", &manual("site", false)).await;
     assert_eq!((viewer.status, viewer.json()["error"]["code"].clone()), (409, Value::from("role")));
+    assert_eq!(get_as(a, &bo, "/api/v1/commands").await.json()["manual_allowed"], false, "a viewer is offered no manual control");
+    assert_eq!(get(a, "/api/v1/commands").await.json()["manual_allowed"], true);
     let back = post(a, "/api/v1/manual", &manual("site", false)).await;
     assert_eq!(back.json()["manual"].as_array().map(Vec::len), Some(1), "{}", back.body);
     first.shutdown().await.unwrap();

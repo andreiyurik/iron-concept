@@ -59,6 +59,7 @@ fn req_cmd_022_a_command_driven_by_rules_without_protection_is_warned() {
         validate(&files).diagnostics.iter().map(|d| (d.code, d.location.path.clone())).collect::<Vec<_>>()
     };
     assert_eq!(command(""), vec![("IRON-W004", "site.vent.rules".to_string())]);
+    assert_eq!(command("    protection: \"  \"\n"), vec![("IRON-W004", "site.vent.rules".to_string())]);
     assert_eq!(command("    protection: \"end-stops\"\n"), vec![]);
 }
 

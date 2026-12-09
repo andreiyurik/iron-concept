@@ -140,4 +140,11 @@ async fn req_cmd_023_the_command_service_refuses_a_rule_in_manual_and_the_journa
     drop(running);
     let reopened = Journal::open(&path).unwrap().in_manual().unwrap();
     assert_eq!(reopened.iter().map(|c| (c.scope.as_str(), c.identity.as_str())).collect::<Vec<_>>(), [("site", "local")]);
+    let Bus { commands, .. } = in_process(Config::new("site", "h", Vec::new()), Arc::new(SystemClock)).unwrap();
+    let without_rules = vent_service(Vec::new(), &path, commands);
+    let commander = &without_rules.commander;
+    assert_eq!(commander.change_manual(manual("site", true), &Actor::local()).await, Err(ManualError::UnknownScope));
+    let cleared = commander.change_manual(manual("site", false), &Actor::local()).await;
+    assert_eq!(cleared, Ok(Vec::new()), "a scope left in manual by a removed rule can always be taken out of it");
+    assert!(commander.in_manual().is_empty());
 }

@@ -288,15 +288,17 @@ its own certificate authority or domain gives `--tls-cert`.
 - Where simulation and a loopback listener hold together — `iron dev`,
   `iron server --sim` on loopback — a request without a session MUST act
   as `local` with role `admin`, and the `Host` rule of `REQ-API-002`
-  applies; a session, when there is one, is used instead. Nowhere else is
-  there an actor without a login. `REQ-SEC-019 integration`
+  applies; a session, when there is one, is used instead. Nowhere else,
+  except a rule's service identity (below), is there an actor without a
+  login. `REQ-SEC-019 integration`
 - A rule acts as its own service identity, `rule:<rule path>` with role
   `operator` ([command-path.md](command-path.md#rules-the-automatic-operator)),
-  never as a user.
+  never as a user, in simulation or not.
 - Outside simulation, commands MUST be served to a user whose role
   permits them (`REQ-SEC-005`), with the command executor and the
   drivers' write handles in place: authentication lifts the refusal of
-  `REQ-SEC-004`, and a device is commanded only through a login. `REQ-SEC-020 integration`
+  `REQ-SEC-004`, and a device is commanded only through a login or by a
+  declared rule acting as its service identity (above). `REQ-SEC-020 integration`
 
 
 ### Before authentication (retired)

@@ -147,6 +147,7 @@ export interface CommandsView {
   commands: CommandEntry[];
   attention?: string[];
   manual: ManualScope[];
+  manual_allowed: boolean;
 }
 
 export type ServerMessage =

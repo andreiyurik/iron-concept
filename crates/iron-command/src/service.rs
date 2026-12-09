@@ -139,8 +139,13 @@ impl Commander {
         locked(&self.in_manual).values().cloned().collect()
     }
 
+    fn may_change(&self, request: &ManualRequest) -> bool {
+        let declared = self.rules().iter().any(|(rule, _)| rule.scopes().contains(&request.scope));
+        declared || (!request.manual && locked(&self.in_manual).contains_key(&request.scope))
+    }
+
     pub async fn change_manual(&self, request: ManualRequest, actor: &Actor) -> Result<Vec<ManualChange>, ManualError> {
-        if !self.rules().iter().any(|(rule, _)| rule.scopes().contains(&request.scope)) {
+        if !self.may_change(&request) {
             return Err(ManualError::UnknownScope);
         }
         let change = ManualChange {
