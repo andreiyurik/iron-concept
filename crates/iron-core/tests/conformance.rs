@@ -84,6 +84,18 @@ fn req_exp_003_cycles_are_found_in_linear_time_and_named_in_order() {
 }
 
 #[test]
+fn req_drv_030_simulate_is_parsed_beside_the_source_and_misplaced_ones_are_iron_e026() {
+    let text = "a:\n  t: { source: \"modbus://h/holding/0\", simulate: \"walk:24:0.5:18:32\", type: float32, unit: C, range: [0, 50] }\n  d: { derived: \"a.t\", simulate: \"sine:0:1:1s\", type: float32, unit: C, range: [0, 50] }\n";
+    let files: Files = [("config/tags/a.yaml".to_string(), text.to_string())].into();
+    let checked = iron_core::check(&files);
+    let codes: Vec<&str> = checked.report.diagnostics.iter().map(|d| d.code).collect();
+    assert_eq!(codes, ["IRON-E026"], "{:#?}", checked.report.diagnostics);
+    let tag = &checked.project.tags["a.t"];
+    assert!(matches!(tag.source, Some(iron_core::model::Source::Modbus(_))), "the device source stays the source");
+    assert_eq!(tag.simulate, Some(iron_domain::sim::Generator::parse("walk:24:0.5:18:32").unwrap()));
+}
+
+#[test]
 fn a_derived_tag_may_be_named_like_a_field() {
     let report = tags("z:\n  suppressed_when: { derived: \"z.suppressed_when + 1\", type: float32, unit: u, range: [0, 9] }\n");
     assert_eq!(report.diagnostics[0].location.path, "z.suppressed_when.derived");

@@ -110,9 +110,11 @@ defaults that let it run with no configuration beyond `config/tags/`:
 `iron dev` is the default mode plus the simulator plus hot reload
 ([cli.md](cli.md)). It needs nothing installed but the `iron` binary — no
 Docker, no Windows-vs-Linux difference, no services. This is the five-minute
-path and it is the acceptance test of every release.
+path and it is the acceptance test of every release. Its history and alarm
+state go to `.iron/` inside the project, never to the production data
+directory (`REQ-CLI-007`).
 
-`iron dev --plant` starts the generated Compose stack (`iron server --role
+`iron dev --plant` (not implemented yet) starts the generated Compose stack (`iron server --role
 server`, `iron server --role edge` with simulated sources, `timescaledb`,
 `nats -js`) for developers
 who need to exercise the plant topology locally. It is the exception, not

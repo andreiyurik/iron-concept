@@ -104,3 +104,25 @@ fn an_invalid_project_exits_one_and_starts_nothing() {
     assert!(!data.exists());
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn req_cli_010_dev_refuses_scenario_and_plant_with_a_hint_and_starts_nothing() {
+    let root = scratch("dev-refused");
+    let project = blank(&root);
+    let data = root.join("data");
+    for (flags, says) in [(vec!["--scenario", "morning_startup"], "iron test --sim"), (vec!["--plant"], "not implemented")] {
+        let mut args = vec!["dev", "--project", &project, "--port", "0", "--data-dir", data.to_str().unwrap()];
+        args.extend(flags.iter().copied());
+        let (code, out, err) = iron(&args);
+        assert_eq!(code, 2, "{flags:?}: {out}{err}");
+        assert!(err.contains("not implemented") && err.contains(says), "{flags:?}: {err}");
+        assert!(!data.exists(), "{flags:?}: nothing was started");
+    }
+    let (code, out, _) = iron(&["dev", "--help"]);
+    assert_eq!(code, 0);
+    assert!(out.contains("--set TAG=GENERATOR") && out.contains("simulate:"), "{out}");
+    let (code, _, err) = iron(&["dev", "--project", &project, "--port", "1", "--listen", "127.0.0.1:2"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("not both"), "{err}");
+    let _ = std::fs::remove_dir_all(&root);
+}

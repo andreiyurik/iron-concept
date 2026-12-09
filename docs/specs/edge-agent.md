@@ -170,6 +170,11 @@ component guaranteed to be alive next to the process:
   be able to deliver critical notifications through a configurable local
   channel (GSM modem, local relay/sounder output, SMTP on the OT network) —
   so a plant that loses its server does not lose its alarms. `REQ-EDG-007 unit`
+- An agent MAY be started knowing which of its alarms the server's journal
+  holds active; in the single-process role it always is. Detection of
+  each such alarm MUST then start active, so a restart or a configuration
+  reload sends no new ACTIVE for a condition that still holds, and sends
+  RTN for one that no longer does. `REQ-EDG-034 unit`
 
 What the agent does **not** do: acknowledgment, escalation, shelving,
 notification routing — that is server-side aggregation. The split is specified

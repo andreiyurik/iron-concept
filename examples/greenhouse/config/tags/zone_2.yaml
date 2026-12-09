@@ -2,6 +2,7 @@
 zone_2:
   air_temperature:
     source: modbus://gh_node_2/holding/0x0000
+    simulate: "sine:20:34:10m"
     type: float32
     unit: "°C"
     scan_rate: 5s
@@ -19,6 +20,7 @@ zone_2:
 
   humidity:
     source: modbus://gh_node_2/holding/0x0002
+    simulate: "walk:65:1.5:45:90"
     type: float32
     unit: "%RH"
     scan_rate: 10s
@@ -27,6 +29,7 @@ zone_2:
 
   soil_moisture_tray_a:
     source: modbus://gh_node_2/holding/0x0004
+    simulate: "walk:45:0.5:36:60"
     type: float32
     unit: "%"
     scan_rate: 60s
@@ -40,6 +43,7 @@ zone_2:
 
   soil_moisture_tray_b:
     source: modbus://gh_node_2/holding/0x0006
+    simulate: "walk:47:0.5:36:60"
     type: float32
     unit: "%"
     scan_rate: 60s

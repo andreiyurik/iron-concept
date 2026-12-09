@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -23,6 +24,7 @@ pub struct EdgeConfig {
     pub reconnect_initial: Duration,
     pub reconnect_cap: Duration,
     pub event_capacity: usize,
+    pub standing_alarms: BTreeSet<(String, String)>,
 }
 
 impl EdgeConfig {
@@ -41,6 +43,7 @@ impl EdgeConfig {
             reconnect_initial: iron_drivers::backoff::INITIAL,
             reconnect_cap: iron_drivers::backoff::CAP,
             event_capacity: 1024,
+            standing_alarms: BTreeSet::new(),
         }
     }
 }

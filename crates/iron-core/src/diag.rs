@@ -76,6 +76,7 @@ rules! {
     EXPR_REFERENCE   = "IRON-E023", Some("REQ-EXP-005"), "specs/expressions.md";
     EXPR_CYCLE       = "IRON-E024", Some("REQ-EXP-003"), "specs/expressions.md";
     EXPR_NO_INPUT    = "IRON-E025", Some("REQ-TAG-015"), "specs/tag-model.md";
+    SIMULATE_PLACE   = "IRON-E026", Some("REQ-DRV-030"), "specs/protocol-drivers.md";
     ALARM_ORDER      = "IRON-E040", Some("REQ-TAG-004"), "specs/alarm-engine.md";
     ALARM_FIELDS     = "IRON-E041", None, "specs/alarm-engine.md";
     ALARM_RANGE      = "IRON-E042", Some("REQ-TAG-003"), "specs/tag-model.md";

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Live } from './lib/live.svelte';
   import AlarmList from './lib/AlarmList.svelte';
+  import DevOverlay from './lib/DevOverlay.svelte';
   import TagCard from './lib/TagCard.svelte';
   import type { TagInfo } from './lib/types';
 
@@ -46,8 +47,17 @@
 
 <header class="top">
   <h1>IRON <span class="site">{live.site}</span></h1>
-  <p class="connection {live.connection}" role="status" data-testid="connection">{status}</p>
+  <p class="connection {live.connection}" role="status" data-testid="connection">
+    {#if live.dev}<span class="dev" data-testid="dev-generation" title="iron dev: configuration {live.dev.config}"
+        >dev · configuration {live.dev.generation}</span
+      >{/if}
+    {status}
+  </p>
 </header>
+
+{#if live.dev && live.dev.status !== 'ok'}
+  <DevOverlay dev={live.dev} />
+{/if}
 
 <main>
   {#if live.problem}
@@ -93,6 +103,10 @@
   .connection {
     margin: 0;
     font-size: 0.85rem;
+  }
+  .dev {
+    color: var(--muted);
+    margin-right: 0.75rem;
   }
   .connection.live {
     color: var(--good);

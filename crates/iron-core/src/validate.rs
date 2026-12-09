@@ -8,7 +8,7 @@ use iron_domain::decode::ByteOrder;
 use iron_domain::expr::{self, ErrorKind, Expr, Type};
 use iron_domain::history::{Keep, Retention};
 use iron_domain::scaling::Scaling;
-use iron_domain::sim::{parse_sim, GRAMMAR as SIM_GRAMMAR};
+use iron_domain::sim::{parse_sim, Generator, GRAMMAR as SIM_GRAMMAR};
 use iron_domain::source::{host_segment, parse_modbus, SourceError, Table};
 use iron_domain::TagType;
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,8 +20,8 @@ fn is_segment(name: &str) -> bool {
 }
 
 const SCHEMES: [&str; 10] = ["modbus", "modbus+rtu", "opcua", "s7", "mqtt", "i2c", "gpio", "1wire", "spi", "sim"];
-const TAG_FIELDS: [&str; 11] =
-    ["source", "derived", "type", "unit", "description", "scan_rate", "deadband", "range", "scaling", "signal", "alarms"];
+const TAG_FIELDS: [&str; 12] =
+    ["source", "simulate", "derived", "type", "unit", "description", "scan_rate", "deadband", "range", "scaling", "signal", "alarms"];
 const ALARM_FIELDS: [&str; 12] = [
     "limit",
     "state",
@@ -305,6 +305,8 @@ impl Validator<'_> {
             }
         }
 
+        let simulate = node.get("simulate").and_then(|s| self.simulate(file, &at("simulate"), s, node, ty));
+
         self.numbers(diag::BAD_VALUE, file, path, node, &["deadband"], (0.0, f64::INFINITY), false);
         let range = node.get("range").and_then(|n| self.pair(file, &at("range"), n, true));
         if numeric && node.get("range").is_none() {
@@ -343,7 +345,7 @@ impl Validator<'_> {
             let deadband = node.get("deadband").and_then(Node::as_f64).unwrap_or(0.0);
             let text = |key: &str| node.get(key).and_then(Node::as_str).map(str::to_string);
             let (unit, description) = (text("unit"), text("description"));
-            let tag = Tag { ty, unit, description, source, derived, scan_rate_ms, deadband, range, scaling, alarms, alarm_info };
+            let tag = Tag { ty, unit, description, source, simulate, derived, scan_rate_ms, deadband, range, scaling, alarms, alarm_info };
             self.project.tags.insert(path.into(), tag);
         }
     }
@@ -391,10 +393,43 @@ impl Validator<'_> {
     }
 
     fn sim_source(&mut self, file: &str, path: &str, node: &Node, ty: Option<TagType>) {
-        match parse_sim(node.as_str().unwrap_or_default()) {
+        self.generator(file, path, node, ty, parse_sim(node.as_str().unwrap_or_default()), SIM_GRAMMAR);
+    }
+
+    fn simulate(&mut self, file: &str, path: &str, node: &Node, tag: &Node, ty: Option<TagType>) -> Option<Generator> {
+        let misplaced = match (tag.get("source").and_then(Node::as_str), tag.get("derived")) {
+            (_, Some(_)) => Some((
+                "`simulate` is not allowed on a derived tag",
+                "A derived tag is computed from its inputs, and so is its simulation. Give `simulate` to the inputs instead.",
+            )),
+            (Some(uri), None) if uri.starts_with("sim://") => Some((
+                "this tag's source is already a simulation",
+                "Keep one: remove `simulate`, or give the tag its device `source` and keep `simulate` for iron dev.",
+            )),
+            _ => None,
+        };
+        if let Some((message, hint)) = misplaced {
+            self.report(diag::SIMULATE_PLACE, file, path, node.span, message, hint);
+            return None;
+        }
+        let parsed = node.as_str().map_or(Err(SourceError::Syntax("`simulate` takes a generator as text".into())), Generator::parse);
+        let grammar = SIM_GRAMMAR.replace("sim://", "");
+        self.generator(file, path, node, ty, parsed.clone(), &grammar).then_some(()).and(parsed.ok())
+    }
+
+    fn generator(
+        &mut self,
+        file: &str,
+        path: &str,
+        node: &Node,
+        ty: Option<TagType>,
+        parsed: Result<Generator, SourceError>,
+        grammar: &str,
+    ) -> bool {
+        match parsed {
             Ok(generator) => {
                 if !ty.is_some_and(|t| t.expr_type() != generator.kind()) {
-                    return;
+                    return true;
                 }
                 let (message, hint) = match generator.kind() {
                     Type::Bool => {
@@ -406,11 +441,13 @@ impl Validator<'_> {
                     ),
                 };
                 self.report(diag::SIM_TYPE, file, path, node.span, message, hint);
+                false
             }
             Err(SourceError::Syntax(message)) => {
-                self.report(diag::SIM_SOURCE, file, path, node.span, &message, &format!("Expected {SIM_GRAMMAR}."));
+                self.report(diag::SIM_SOURCE, file, path, node.span, &message, &format!("Expected {grammar}."));
+                false
             }
-            Err(SourceError::Scheme | SourceError::DatasheetNotation { .. }) => {}
+            Err(SourceError::Scheme | SourceError::DatasheetNotation { .. }) => false,
         }
     }
 
