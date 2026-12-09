@@ -1,6 +1,7 @@
 mod common;
 
-use common::{eventually, fixture, get, options, post, request, Fixture};
+use common::{add_user, eventually, fixture, get, get_as, login, options, post, post_as, request, Fixture};
+use iron_domain::auth::Role;
 use serde_json::Value;
 
 const TAGS: &str = r#"
@@ -46,20 +47,84 @@ fn body(value: &str, request_id: &str) -> String {
     format!(r#"{{"command":"site.vent_setpoint","value":{value},"request_id":"{request_id}","confirmed":true}}"#)
 }
 
+const DEVICE_TAGS: &str = r#"
+site:
+  speed:
+    source: modbus://plc_01/holding/0
+    type: uint16
+    scan_rate: 100ms
+    range: [0, 100]
+"#;
+
+const DEVICE_COMMANDS: &str = r#"
+site:
+  speed_setpoint:
+    target: modbus://plc_01/holding/1
+    type: uint16
+    limits: [0, 100]
+"#;
+
+fn speed(value: u16, request_id: &str) -> String {
+    format!(r#"{{"command":"site.speed_setpoint","value":{value},"request_id":"{request_id}"}}"#)
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn req_sec_004_without_sim_every_command_is_refused_and_no_write_path_exists() {
-    let f = site("commands-refused");
+async fn req_sec_005_018_020_outside_sim_a_command_reaches_the_device_only_through_a_permitted_login() {
+    let device = iron_testkit::modbus::device();
+    let port = iron_testkit::modbus::listen(device.clone()).await.port();
+    let f = fixture(
+        "commands-device",
+        &[
+            ("config/tags/site.yaml", DEVICE_TAGS),
+            ("config/commands/speed.yaml", DEVICE_COMMANDS),
+            ("config/connections.yaml", &common::connections(port)),
+        ],
+    );
+    add_user(&f, "anna", Role::Operator);
+    add_user(&f, "bo", Role::Viewer);
     let mut o = options(&f);
     o.sim = false;
     let site = iron_runtime::start(o).await.unwrap();
-    let answer = post(site.address, "/api/v1/commands", &body("40", "p-1")).await;
-    assert_eq!(answer.status, 403, "{}", answer.body);
-    assert_eq!(answer.json()["error"]["code"], "commands_disabled");
-    let listed = get(site.address, "/api/v1/commands").await.json();
-    assert_eq!(listed["enabled"], false);
-    assert!(listed["reason"].as_str().unwrap().contains("authentication"));
-    assert_eq!(listed["definitions"][0]["command"], "site.vent_setpoint");
-    assert!(!f.data.join(iron_runtime::commands::COMMAND_JOURNAL_FILE).exists(), "no Command Service, no journal");
+    let a = site.address;
+    let anonymous = post(a, "/api/v1/commands", &speed(40, "d-0")).await;
+    assert_eq!(anonymous.status, 401, "outside simulation a device is commanded only through a login: {}", anonymous.body);
+    let (anna, bo) = (login(a, "anna").await, login(a, "bo").await);
+    let listed = get_as(a, &bo, "/api/v1/commands").await.json();
+    assert_eq!((listed["enabled"].clone(), listed["definitions"][0]["allowed"].clone()), (Value::Bool(true), Value::Bool(false)));
+    let viewer = post_as(a, &bo, "/api/v1/commands", &speed(40, "d-1")).await;
+    assert_eq!((viewer.status, viewer.json()["error"]["code"].clone()), (422, Value::from("role")), "{}", viewer.body);
+    assert_eq!(viewer.json()["command"]["identity"], "bo");
+    assert_eq!(get_as(a, &anna, "/api/v1/commands").await.json()["definitions"][0]["allowed"], true);
+    let issued = post_as(a, &anna, "/api/v1/commands", &speed(40, "d-2")).await;
+    assert_eq!(issued.status, 202, "{}", issued.body);
+    assert_eq!(
+        (issued.json()["command"]["identity"].clone(), issued.json()["command"]["role"].clone()),
+        (Value::from("anna"), Value::from("operator"))
+    );
+    let written = eventually("the write at the device", || async {
+        iron_testkit::modbus::writes(&device).into_iter().find(|(_, start, _)| *start == 1)
+    })
+    .await;
+    assert_eq!(written.2, vec![40]);
+    assert_eq!(iron_testkit::modbus::writes(&device).len(), 1, "the viewer's request wrote nothing");
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_sec_018_019_under_sim_a_session_acts_as_its_user_and_none_as_local_admin() {
+    let f = site("commands-actors");
+    add_user(&f, "bo", Role::Viewer);
+    let site = iron_runtime::start(options(&f)).await.unwrap();
+    let a = site.address;
+    let bo = login(a, "bo").await;
+    let viewer = post_as(a, &bo, "/api/v1/commands", &body("40", "s-1")).await;
+    assert_eq!((viewer.status, viewer.json()["command"]["identity"].clone()), (422, Value::from("bo")), "{}", viewer.body);
+    let local = post(a, "/api/v1/commands", &body("40", "s-2")).await;
+    assert_eq!(local.status, 202, "{}", local.body);
+    assert_eq!(
+        (local.json()["command"]["identity"].clone(), local.json()["command"]["role"].clone()),
+        (Value::from("local"), Value::from("admin"))
+    );
     site.shutdown().await.unwrap();
 }
 

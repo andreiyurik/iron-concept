@@ -1,0 +1,213 @@
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::{Request, State};
+use axum::http::header::{COOKIE, RETRY_AFTER, SET_COOKIE};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::{Extension, Json};
+use iron_auth::{source_key, Attempt, Auth, Refused, Token, FIRST_USER_HINT};
+use iron_domain::auth::{retry_after_secs, Actor, LIFETIME};
+use iron_transport::Clock;
+use serde_json::{json, Value as JsonValue};
+use tokio::sync::Semaphore;
+use tokio_rustls::TlsAcceptor;
+
+use super::{read_object, refuse, Api};
+use crate::api::serve::Peer;
+
+pub const MAX_HASHING: usize = 2;
+pub const SESSION_CHECK: Duration = Duration::from_secs(30);
+pub const MAX_LOGIN_NAME_BYTES: usize = 128;
+const PLAIN_COOKIE: &str = "iron_session";
+const TLS_COOKIE: &str = "__Host-iron_session";
+
+pub struct Access {
+    pub auth: Arc<Auth>,
+    pub local: bool,
+    pub tls: Option<TlsAcceptor>,
+    pub(super) hashing: Arc<Semaphore>,
+}
+
+impl Access {
+    #[must_use]
+    pub fn new(auth: Arc<Auth>, local: bool, tls: Option<TlsAcceptor>) -> Access {
+        Access { auth, local, tls, hashing: Arc::new(Semaphore::new(MAX_HASHING)) }
+    }
+
+    fn cookie(&self) -> &'static str {
+        if self.tls.is_some() {
+            TLS_COOKIE
+        } else {
+            PLAIN_COOKIE
+        }
+    }
+
+    fn set_cookie(&self, value: &str, max_age_secs: i64) -> HeaderValue {
+        let secure = if self.tls.is_some() { "; Secure" } else { "" };
+        let text = format!("{}={value}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age_secs}{secure}", self.cookie());
+        HeaderValue::from_str(&text).unwrap_or_else(|_| HeaderValue::from_static(""))
+    }
+
+    fn token(&self, headers: &HeaderMap) -> Option<Token> {
+        let name = self.cookie();
+        headers
+            .get_all(COOKIE)
+            .iter()
+            .filter_map(|v| v.to_str().ok())
+            .flat_map(|v| v.split(';'))
+            .filter_map(|pair| pair.trim().split_once('='))
+            .find_map(|(k, v)| (k == name).then(|| Token::parse(v)).flatten())
+    }
+}
+
+fn open_without_session(request: &Request) -> bool {
+    let path = request.uri().path();
+    !path.starts_with("/api/") || path == "/api/v1/health" || (path == "/api/v1/login" && request.method() == Method::POST)
+}
+
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Response> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| refuse(StatusCode::INTERNAL_SERVER_ERROR, "auth", "the session check did not finish"))
+}
+
+async fn session_at(auth: Arc<Auth>, clock: &Arc<dyn Clock>, token: Token) -> Result<Option<Actor>, Response> {
+    let now = clock.now();
+    blocking(move || auth.session(&token, now)).await?.map_err(|e| refuse(StatusCode::SERVICE_UNAVAILABLE, "auth", &e.to_string()))
+}
+
+async fn session_of(api: &Api, token: Token) -> Result<Option<Actor>, Response> {
+    session_at(api.access.auth.clone(), &api.clock, token).await
+}
+
+pub(super) async fn until_ended(auth: Arc<Auth>, clock: Arc<dyn Clock>, token: Token, every: Duration) {
+    let mut checks = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
+    loop {
+        checks.tick().await;
+        if let Ok(None) = session_at(auth.clone(), &clock, token.clone()).await {
+            return;
+        }
+    }
+}
+
+pub(super) async fn admit(api: &Api, request: &mut Request) -> Result<(), Response> {
+    let token = api.access.token(request.headers());
+    let session = match token.clone() {
+        Some(token) => session_of(api, token).await?,
+        None => None,
+    };
+    if let (Some(actor), Some(token)) = (session, token) {
+        request.extensions_mut().insert(actor);
+        request.extensions_mut().insert(token);
+        return Ok(());
+    }
+    if api.access.local {
+        request.extensions_mut().insert(Actor::local());
+        return Ok(());
+    }
+    if open_without_session(request) {
+        return Ok(());
+    }
+    Err(refuse(StatusCode::UNAUTHORIZED, "unauthenticated", "log in first: POST /api/v1/login with {\"user\", \"password\"}"))
+}
+
+fn actor_json(actor: &Actor) -> JsonValue {
+    json!({ "identity": actor.identity, "role": actor.role.name() })
+}
+
+fn credentials(body: &JsonValue) -> Option<(String, String)> {
+    let text = |key: &str| body.get(key).and_then(JsonValue::as_str).map(str::to_string);
+    let (user, password) = (text("user")?, text("password")?);
+    (user.len() <= MAX_LOGIN_NAME_BYTES).then_some((user, password))
+}
+
+fn with_retry_after(mut response: Response, secs: i64) -> Response {
+    response.headers_mut().insert(RETRY_AFTER, HeaderValue::from(secs));
+    response
+}
+
+pub(super) async fn login(State(api): State<Arc<Api>>, Extension(peer): Extension<Peer>, body: axum::body::Body) -> Response {
+    let body = match read_object(body).await {
+        Ok(body) => body,
+        Err(refused) => return refused,
+    };
+    let Some((user, password)) = credentials(&body) else {
+        return refuse(StatusCode::BAD_REQUEST, "bad_body", "the body is {\"user\": \"…\", \"password\": \"…\"}");
+    };
+    let Ok(slot) = api.access.hashing.clone().try_acquire_owned() else {
+        let refused = refuse(StatusCode::SERVICE_UNAVAILABLE, "login_busy", "other logins are being checked; try again in a second");
+        return with_retry_after(refused, 1);
+    };
+    let attempt = Attempt { user, password, source: source_key(peer.0.ip()) };
+    let (auth, now) = (api.access.auth.clone(), api.clock.now());
+    let outcome = match blocking(move || {
+        let _slot = slot;
+        auth.login(&attempt, now)
+    })
+    .await
+    {
+        Ok(outcome) => outcome,
+        Err(failed) => return failed,
+    };
+    match outcome {
+        Ok(login) => {
+            let mut response = Json(actor_json(&login.actor)).into_response();
+            response.headers_mut().insert(SET_COOKIE, api.access.set_cookie(login.token.as_str(), LIFETIME.as_ms() / 1_000));
+            response
+        }
+        Err(Refused::NoUsers) => refuse(StatusCode::UNAUTHORIZED, "no_users", &format!("this server has no user yet; {FIRST_USER_HINT}")),
+        Err(Refused::Failed) => refuse(StatusCode::UNAUTHORIZED, "login_failed", "the user name or the password is wrong"),
+        Err(Refused::Throttled(wait)) => {
+            let secs = retry_after_secs(wait);
+            let message = format!("too many failed logins for this name from this address; try again in {secs} s");
+            with_retry_after(refuse(StatusCode::TOO_MANY_REQUESTS, "login_throttled", &message), secs)
+        }
+        Err(Refused::Store(e)) => refuse(StatusCode::SERVICE_UNAVAILABLE, "auth", &e),
+    }
+}
+
+pub(super) async fn logout(State(api): State<Arc<Api>>, token: Option<Extension<Token>>) -> Response {
+    if let Some(Extension(token)) = token {
+        let auth = api.access.auth.clone();
+        match blocking(move || auth.logout(&token)).await {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return refuse(StatusCode::SERVICE_UNAVAILABLE, "auth", &e.to_string()),
+            Err(failed) => return failed,
+        }
+    }
+    let mut response = Json(json!({})).into_response();
+    response.headers_mut().insert(SET_COOKIE, api.access.set_cookie("", 0));
+    response
+}
+
+pub(super) async fn current(Extension(actor): Extension<Actor>) -> Json<JsonValue> {
+    Json(actor_json(&actor))
+}
+
+#[cfg(test)]
+mod tests {
+    use iron_auth::Store;
+    use iron_domain::auth::Role;
+    use iron_transport::SystemClock;
+
+    use super::*;
+
+    const PASSWORD: &str = "tractor-silo-47";
+
+    #[tokio::test]
+    async fn req_sec_013_a_live_feed_learns_within_one_check_that_its_session_ended() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.add("anna", Role::Viewer, PASSWORD).unwrap();
+        let auth = Arc::new(Auth::new(store));
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let attempt = Attempt { user: "anna".into(), password: PASSWORD.into(), source: "192.0.2.7".into() };
+        let token = auth.login(&attempt, clock.now()).unwrap().token;
+        let every = Duration::from_millis(50);
+        let watching = tokio::spawn(until_ended(auth.clone(), clock.clone(), token.clone(), every));
+        tokio::time::sleep(every * 4).await;
+        assert!(!watching.is_finished(), "a valid session keeps the feed open");
+        auth.logout(&token).unwrap();
+        tokio::time::timeout(every * 10, watching).await.expect("ended within a few checks").unwrap();
+    }
+}

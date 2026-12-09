@@ -14,18 +14,25 @@ const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse]
       change to config/ without a restart; `iron dev --help` for more
   iron test --sim [DIR] [--json]
       run every simulation scenario
-  iron server [--role all] [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...] [--log LEVEL]
-      run the site in one process: acquisition, history, alarms, and the dashboard
-      on http://127.0.0.1:4000 (loopback only until authentication exists);
-      --sim reads only the simulator (sim:// sources and each tag's `simulate:`),
-      --set TAG=GENERATOR simulates one more tag;
-      commands (config/commands/) are served only with --sim, to the simulator; without it
-      every command request is refused until authentication exists;
+  iron server [--role all] [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--tls-cert FILE --tls-key FILE] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...] [--log LEVEL]
+      run the site in one process: acquisition, history, alarms, commands, and the dashboard
+      on http://127.0.0.1:4000; every request needs a login (make users with `iron user`),
+      except under --sim on loopback, where a request without one acts as `local`, admin;
+      --listen 0.0.0.0:4000 serves the LAN over HTTPS only: with --tls-cert/--tls-key, else a
+      self-signed certificate made once in DIR/tls/, its fingerprint printed at every start;
+      --sim reads only the simulator (sim:// sources and each tag's `simulate:`) and sends
+      commands to it, --set TAG=GENERATOR simulates one more tag;
       data goes to --data-dir, else $IRON_DATA_DIR, else /var/iron; stop with Ctrl-C;
       with config/notifications.yaml, alarms also go to Telegram (iron dev too): export
       the bot's token as IRON_TELEGRAM_TOKEN first (and IRON_PING_URL for a dead-man's switch);
       the process log goes to stderr, one line per event (journalctl -u iron under systemd):
       --log off|error|warn|info|debug|trace, else $IRON_LOG, else info (warn for iron dev)
+  iron user add NAME --role viewer|operator|engineer|admin | passwd NAME | role NAME ROLE | remove NAME | list [--data-dir DIR] [--password-stdin]
+      manage who may log in, in auth.db in the data directory (as `iron server` finds it);
+      run it on the server's host as the service's user: the first user is
+      `iron user add NAME --role admin`; a password is typed twice without echo, or read
+      once from standard input with --password-stdin; a running server sees a change
+      at its next request
   iron agent mcp [DIR]
       serve validate, explain, generate, and probe as MCP tools over stdio
   iron agent skill
@@ -39,7 +46,7 @@ current directory. Other commands in docs/specs/cli.md are not implemented yet."
 const DEV_HELP: &str = "iron dev — the development loop: the site on the simulator, a live dashboard, hot reload
 
 Usage:
-  iron dev [--project DIR] [--port PORT | --listen ADDR:PORT] [--data-dir DIR] [--set TAG=GENERATOR]... [--log LEVEL]
+  iron dev [--project DIR] [--port PORT | --listen ADDR:PORT] [--tls-cert FILE --tls-key FILE] [--data-dir DIR] [--set TAG=GENERATOR]... [--log LEVEL]
 
 What it does:
   Runs what `iron server --role all --sim` runs — acquisition, history, alarms, and the
@@ -58,7 +65,10 @@ What it does:
 Options:
   --project DIR          the project (default: the current directory)
   --port PORT            listen on 127.0.0.1:PORT (default 4000)
-  --listen ADDR:PORT     listen on a loopback address of your choice
+  --listen ADDR:PORT     listen on ADDR; off loopback the site is served over HTTPS and every
+                         request needs a login (`iron user add`), as under `iron server`
+  --tls-cert FILE        with --tls-key FILE: the certificate for a listener off loopback
+                         (default: a self-signed one made once in the data directory's tls/)
   --data-dir DIR         history and alarm state (default: DIR/.iron, ignored by Git)
   --set TAG=GENERATOR    simulate TAG with GENERATOR for this run, such as
                          --set zone_1.air_temperature=sine:30:42:60s
@@ -94,8 +104,10 @@ fn main() -> ExitCode {
         Some("new") => run(new, &[], &["--template"]),
         Some("agent") => run(agent, &[], &[]),
         Some("test") => run(test, &["--json", "--sim"], &[]),
+        Some("user") => run(user, &["--password-stdin"], &["--role", "--data-dir"]),
         Some("server") => {
-            match Args::parse(&args[1..], &["--sim"], &["--role", "--project", "--listen", "--port", "--data-dir", "--set", "--log"]) {
+            let valued = ["--role", "--project", "--listen", "--port", "--data-dir", "--set", "--log", "--tls-cert", "--tls-key"];
+            match Args::parse(&args[1..], &["--sim"], &valued) {
                 Ok(a) => server(&a),
                 Err(message) => exit(Err(message)),
             }
@@ -105,8 +117,8 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("dev") => {
-            match Args::parse(&args[1..], &["--plant"], &["--project", "--listen", "--port", "--data-dir", "--set", "--scenario", "--log"])
-            {
+            let valued = ["--project", "--listen", "--port", "--data-dir", "--set", "--scenario", "--log", "--tls-cert", "--tls-key"];
+            match Args::parse(&args[1..], &["--plant"], &valued) {
                 Ok(a) => dev(&a),
                 Err(message) => exit(Err(message)),
             }
@@ -294,6 +306,16 @@ fn test(args: &Args) -> Result<bool, String> {
     Ok(failed == 0)
 }
 
+fn user(args: &Args) -> Result<bool, String> {
+    let change = iron_runtime::users::parse(&args.positional, args.option("--role").as_deref()).map_err(|e| e.to_string())?;
+    let data_dir = args.option("--data-dir").map(PathBuf::from);
+    let mut store = iron_runtime::users::open(data_dir.as_deref()).map_err(|e| e.to_string())?;
+    let stdin = args.has("--password-stdin");
+    let done = iron_runtime::users::apply(&mut store, &change, || iron_runtime::users::read_password(stdin)).map_err(|e| e.to_string())?;
+    println!("{done}");
+    Ok(true)
+}
+
 fn start_log(args: &Args, default: process_log::LevelFilter) -> Result<(), String> {
     let level = process_log::level(args.option("--log").as_deref(), default)?;
     process_log::install(level, process_log::Output::Stderr, process_log::secrets_from_env())
@@ -316,7 +338,7 @@ fn server(args: &Args) -> ExitCode {
     }
     if !args.positional.is_empty() {
         return failed(
-            "usage: iron server [--role all] [--project DIR] [--listen ADDR:PORT] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...]".into(),
+            "usage: iron server [--role all] [--project DIR] [--listen ADDR:PORT] [--tls-cert FILE --tls-key FILE] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...]".into(),
             2,
         );
     }
@@ -326,7 +348,15 @@ fn server(args: &Args) -> ExitCode {
     };
     options.sim = args.has("--sim");
     let ready = |site: &iron_runtime::Site| {
-        started(&site.site, site.address, &site.data_dir, &site.warnings, &site.buffer, site.notifying.as_deref())
+        started(&Started {
+            site: &site.site,
+            address: site.address,
+            data_dir: &site.data_dir,
+            warnings: &site.warnings,
+            buffer: &site.buffer,
+            notifying: site.notifying.as_deref(),
+            fingerprint: site.fingerprint.as_deref(),
+        });
     };
     stopped(iron_runtime::run(options, ready))
 }
@@ -346,19 +376,32 @@ fn site_options(args: &Args) -> Result<iron_runtime::Options, String> {
         (None, None) => {}
     }
     options.data_dir = args.option("--data-dir").map(PathBuf::from);
+    options.tls = match (args.option("--tls-cert"), args.option("--tls-key")) {
+        (Some(cert), Some(key)) => Some(iron_runtime::tls::Pair { cert: cert.into(), key: key.into() }),
+        (None, None) => None,
+        _ => return Err("give --tls-cert and --tls-key together".into()),
+    };
     options.sets = args.options.iter().filter(|(name, _)| name == "--set").map(|(_, value)| value.clone()).collect();
     Ok(options)
 }
 
-fn started(
-    site: &str,
+struct Started<'a> {
+    site: &'a str,
     address: std::net::SocketAddr,
-    data_dir: &Path,
-    warnings: &[String],
-    buffer: &iron_runtime::BufferStore,
-    notifying: Option<&str>,
-) {
-    println!("✅ {site} serving http://{address} — data in {}", data_dir.display());
+    data_dir: &'a Path,
+    warnings: &'a [String],
+    buffer: &'a iron_runtime::BufferStore,
+    notifying: Option<&'a str>,
+    fingerprint: Option<&'a str>,
+}
+
+fn started(s: &Started<'_>) {
+    let Started { site, address, data_dir, warnings, buffer, notifying, fingerprint } = *s;
+    let scheme = if fingerprint.is_some() { "https" } else { "http" };
+    println!("✅ {site} serving {scheme}://{address} — data in {}", data_dir.display());
+    if let Some(fingerprint) = fingerprint {
+        println!("🔒 certificate SHA-256 {fingerprint}; compare it with the browser's warning the first time");
+    }
     if !iron_runtime::has_ui() {
         println!("⚠️  built without the dashboard (ui/dist was missing at compile time); the API is served");
     }
@@ -400,7 +443,15 @@ fn dev(args: &Args) -> ExitCode {
         Err(message) => return failed(&message),
     };
     let ready = |dev: &iron_runtime::dev::Dev| {
-        started(&dev.site, dev.address, &dev.data_dir, &dev.warnings, &dev.buffer, dev.notifying.as_deref());
+        started(&Started {
+            site: &dev.site,
+            address: dev.address,
+            data_dir: &dev.data_dir,
+            warnings: &dev.warnings,
+            buffer: &dev.buffer,
+            notifying: dev.notifying.as_deref(),
+            fingerprint: dev.fingerprint.as_deref(),
+        });
         println!("watching config/ — save a file to apply it; stop with Ctrl-C");
     };
     let events: iron_runtime::dev::Events = std::sync::Arc::new(|event: &iron_runtime::dev::Event| match event {

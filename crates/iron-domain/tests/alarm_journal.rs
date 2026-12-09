@@ -1,4 +1,5 @@
-use iron_domain::alarm_state::{Action, AlarmState, Applied, Change, FloodWindow, Lifecycle, Role};
+use iron_domain::alarm_state::{Action, AlarmState, Applied, Change, FloodWindow, Lifecycle};
+use iron_domain::auth::Role;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::AlarmTransition;
 

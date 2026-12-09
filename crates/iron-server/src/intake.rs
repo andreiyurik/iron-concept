@@ -14,8 +14,9 @@ use iron_historian::{write_retrying, Storage};
 use iron_transport::{Clock, DataReceiver, Delivery};
 
 use crate::engine::{TagEngine, TagState};
-use crate::journal::{ActError, Actor, AlarmJournal, AlarmView, Condition, Entry, JournalError, Record, Suppression};
+use crate::journal::{ActError, AlarmJournal, AlarmView, Condition, Entry, JournalError, Record, Suppression};
 use crate::subscribe::{Interest, Subscribers, Subscription, Update};
+use iron_domain::auth::Actor;
 
 pub trait Store: Send {
     fn write(&mut self, messages: &[DataMessage]) -> Result<(), String>;

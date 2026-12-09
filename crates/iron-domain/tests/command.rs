@@ -1,4 +1,4 @@
-use iron_domain::alarm_state::Role;
+use iron_domain::auth::Role;
 use iron_domain::command::{
     admit, check, may_have_happened, CommandDef, EdgeCheck, Execution, Recorded, Request, Tracker, OUTCOME_UNKNOWN, READBACK_FAILED,
 };

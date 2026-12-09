@@ -5,11 +5,11 @@ use std::sync::{Arc, Mutex};
 
 use iron_config::model::Project;
 use iron_config::{check, Files};
-use iron_domain::alarm_state::Role;
+use iron_domain::auth::{Actor, Role};
 use iron_domain::path::{AreaName, EdgeId, TagPath};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, Ownership, SampleMessage};
 use iron_domain::{Quality, Value};
-use iron_server::{Actor, AlarmJournal, AlarmView, Entry, Notifier, Server, Store, TagState};
+use iron_server::{AlarmJournal, AlarmView, Entry, Notifier, Server, Store, TagState};
 use iron_transport::{in_process, Bus, Config, Delivery, EdgeSession, Hello, Lane, ManualClock, PROTOCOL_VERSION};
 
 pub const TAGS: &str = r#"

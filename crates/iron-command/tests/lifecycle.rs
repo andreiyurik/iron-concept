@@ -8,7 +8,7 @@ use iron_command::journal::RESTART_DETAIL;
 use iron_command::{Commander, CorrectionNotice, Definition, Entry, Journal, Settings, SubmitError, SubmitRequest, Submitted};
 use iron_config::model::Project;
 use iron_config::{check, Files};
-use iron_domain::alarm_state::Role;
+use iron_domain::auth::{Actor, Role};
 use iron_domain::command::CommandDef;
 use iron_domain::decode::{encode, ByteOrder};
 use iron_domain::path::{AreaName, CommandPath, EdgeId};
@@ -137,7 +137,7 @@ struct Site {
 }
 
 fn settings() -> Settings {
-    Settings { config_hash: HASH.to_string(), identity: "local".to_string(), role: Role::Operator, retention: Millis::from_mins(10) }
+    Settings { config_hash: HASH.to_string(), retention: Millis::from_mins(10) }
 }
 
 fn bus(clock: Arc<PausedClock>, timing: Timing) -> Bus {
@@ -278,7 +278,7 @@ impl Site {
             request_id: request_id.to_string(),
             confirmed: true,
         };
-        self.commander.submit(request).await
+        self.commander.submit(request, Actor { identity: "anna".to_string(), role: Role::Operator }).await
     }
 
     fn scripted(&mut self) -> &mut Scripted {

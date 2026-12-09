@@ -1,5 +1,6 @@
 pub mod alarm;
 pub mod alarm_state;
+pub mod auth;
 pub mod command;
 pub mod decode;
 pub mod expr;

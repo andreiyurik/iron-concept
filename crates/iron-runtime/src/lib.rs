@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use iron_auth::{Auth, Store, AUTH_FILE, FIRST_USER_HINT};
 use iron_config::diag::Report;
 use iron_config::model::{Project, Source};
 use iron_config::Files;
 use iron_domain::alarm::AlarmKey;
-use iron_domain::alarm_state::Role;
 use iron_domain::path::{EdgeId, Segment};
 use iron_domain::publish::DEFAULT_PUBLISH_HEARTBEAT;
 use iron_domain::report::{quoted, Throttle, QUIET};
@@ -20,11 +20,11 @@ use iron_domain::time::Millis;
 use iron_domain::transport::Ownership;
 use iron_edge::{EdgeConfig, Plan, Stopped};
 use iron_historian::{SqliteHistorian, Storage};
-use iron_server::api::{self, Api, DevState, History};
+use iron_server::api::{self, Access, Api, DevState, History};
 
 pub use iron_edge::agent::BufferStore;
 pub use iron_server::api::has_ui;
-use iron_server::{Actor, AlarmJournal, HistorianStore, IntakeError, Server};
+use iron_server::{AlarmJournal, HistorianStore, IntakeError, Server};
 use iron_transport::{in_process, Bus, Clock, Config, DataReceiver, SystemClock};
 pub use notify::{delivery_alarm_tag, ChannelFactory, NotifyOptions, Secret, DELIVERY_ALARM, NOTIFY_FILE};
 use subsystem::{Subsystem, Subsystems};
@@ -37,6 +37,8 @@ mod notify;
 pub mod probe;
 pub mod process_log;
 pub mod subsystem;
+pub mod tls;
+pub mod users;
 
 pub const EDGE_ID: Segment = Segment::new("local");
 pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 4000);
@@ -48,7 +50,6 @@ pub const BUFFER_FILE: &str = "buffer.db";
 pub const OWNER_ONLY_DIRECTORY: u32 = 0o700;
 pub const BUFFER_PATH_VARIABLE: &str = "IRON_BUFFER_PATH";
 pub const BUFFER_SYNC_VARIABLE: &str = "IRON_BUFFER_SYNC";
-pub const LOCAL_IDENTITY: &str = "local";
 pub const TICK: Duration = Duration::from_secs(1);
 pub const MAINTENANCE: Duration = Duration::from_secs(60);
 pub const MAX_BATCH: usize = 512;
@@ -64,6 +65,7 @@ pub struct Options {
     pub sets: Vec<String>,
     pub buffer_path: Option<PathBuf>,
     pub notify: NotifyOptions,
+    pub tls: Option<tls::Pair>,
 }
 
 impl Options {
@@ -77,6 +79,7 @@ impl Options {
             sets: Vec::new(),
             buffer_path: None,
             notify: NotifyOptions::from_env(),
+            tls: None,
         }
     }
 }
@@ -202,6 +205,11 @@ pub fn prepare(options: &Options, files: &Files) -> Result<Prepared, Rejected> {
     if !options.sim && !options.sets.is_empty() {
         return Err(Rejected::Refused("--set replaces a source with the simulator and needs --sim".to_string()));
     }
+    if options.listen.ip().is_loopback() && options.tls.is_some() {
+        return Err(Rejected::Refused(
+            "--tls-cert and --tls-key are for a listener off loopback; on loopback the server speaks plain HTTP".to_string(),
+        ));
+    }
     let checked = iron_config::check(files);
     if !checked.report.is_valid() {
         return Err(Rejected::Invalid(checked.report));
@@ -242,6 +250,7 @@ struct Stores {
     writer: SqliteHistorian,
     reader: History,
     journal: AlarmJournal,
+    auth: Arc<Auth>,
 }
 
 #[cfg(unix)]
@@ -320,8 +329,10 @@ fn open_stores(dir: &Path, project: &Project) -> Result<Stores, Error> {
     let reader = SqliteHistorian::open_again(&historian, project.historian, in_force).map_err(|e| refused(&historian, &e))?;
     let journal_path = dir.join(JOURNAL_FILE);
     let journal = AlarmJournal::open(&journal_path, project).map_err(|e| refused(&journal_path, &e))?;
+    let auth_path = dir.join(AUTH_FILE);
+    let auth = Store::open(&auth_path).map_err(|e| refused(&auth_path, &e))?;
     let reader: Box<dyn Storage + Send> = Box::new(reader);
-    Ok(Stores { writer, reader: Arc::new(Mutex::new(reader)), journal })
+    Ok(Stores { writer, reader: Arc::new(Mutex::new(reader)), journal, auth: Arc::new(Auth::new(auth)) })
 }
 
 pub struct Site {
@@ -331,6 +342,7 @@ pub struct Site {
     pub buffer: BufferStore,
     pub warnings: Vec<String>,
     pub notifying: Option<String>,
+    pub fingerprint: Option<String>,
     stop: watch::Sender<Option<u16>>,
     alive: watch::Receiver<bool>,
     task: JoinHandle<Result<(), Error>>,
@@ -380,6 +392,7 @@ async fn launch(
     let buffer_file = options.buffer_path.clone().unwrap_or_else(|| buffer_path(&dir));
     let warnings: Vec<String> = prepare_data_dir(&dir)?.into_iter().collect();
     let stores = open_stores(&dir, &project)?;
+    let (access, fingerprint) = access(options, address, &dir, stores.auth.clone())?;
     let summary = counts(&project);
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let local = ownership(&project);
@@ -414,8 +427,7 @@ async fn launch(
         ));
     }
     let buffer = edge.buffer_store().clone();
-    let actor = Actor { identity: LOCAL_IDENTITY.to_string(), role: Role::Operator };
-    let (api, closer) = Api::new(server.clone(), Arc::new(project), &site, stores.reader.clone(), actor, clock.clone(), address.port());
+    let (api, closer) = Api::new(server.clone(), Arc::new(project), &site, stores.reader.clone(), access, clock.clone(), address.port());
     let api = Arc::new(api.with_dev(dev));
     let (stop, stopping) = watch::channel(None);
     let http = Http { listener, api, beside, closer, stopping: stopping.clone() };
@@ -426,7 +438,26 @@ async fn launch(
     let started = Started { site: &site, hash, address, data_dir: &dir, sim: options.sim, notifying: notifying.as_deref() };
     log_started(&started, &summary);
     log_store_warnings(&warnings, &buffer);
-    Ok(Site { address, data_dir: dir, site, buffer, warnings, notifying, stop, alive, task })
+    Ok(Site { address, data_dir: dir, site, buffer, warnings, notifying, fingerprint, stop, alive, task })
+}
+
+fn access(options: &Options, address: SocketAddr, dir: &Path, auth: Arc<Auth>) -> Result<(Access, Option<String>), Error> {
+    let loopback = address.ip().is_loopback();
+    let tls = if loopback { None } else { Some(tls::prepare(options.tls.clone(), dir)?) };
+    if let Some(tls) = &tls {
+        log::info!(
+            "tls certificate={} fingerprint_sha256={} cert={}",
+            quoted(tls.origin.name()),
+            tls.fingerprint,
+            quoted(&tls.pair.cert.display().to_string())
+        );
+    }
+    let local = options.sim && loopback;
+    if !local && !auth.has_users().map_err(|e| Error::Refused(e.to_string()))? {
+        log::warn!("no user can log in yet; {FIRST_USER_HINT}");
+    }
+    let fingerprint = tls.as_ref().map(|t| t.fingerprint.clone());
+    Ok((Access::new(auth, local, tls.map(|t| t.acceptor)), fingerprint))
 }
 
 struct Started<'a> {
@@ -488,7 +519,7 @@ struct Parts {
     data: DataReceiver,
     clock: Arc<dyn Clock>,
     notifications: Option<Subsystem>,
-    service: Option<Subsystem>,
+    service: Subsystem,
 }
 
 async fn raised(mut flag: watch::Receiver<bool>) {
@@ -607,7 +638,7 @@ fn register_subsystems(parts: Parts) -> Subsystems {
     subsystems.register(maintainer(history, clock));
     subsystems.register(ticker(server.clone()));
     subsystems.register(intake(server, data));
-    service.into_iter().for_each(|s| subsystems.register(s));
+    subsystems.register(service);
     subsystems.register(edge(running));
     notifications.into_iter().for_each(|s| subsystems.register(s));
     subsystems.register(http(served));

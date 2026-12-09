@@ -4,7 +4,8 @@ use std::path::Path;
 
 use iron_config::model::{AlarmInfo, Project};
 use iron_domain::alarm::AlarmKey;
-use iron_domain::alarm_state::{Action, AlarmState, Applied, Change, FloodWindow, Lifecycle, Refusal, Role};
+use iron_domain::alarm_state::{Action, AlarmState, Applied, Change, FloodWindow, Lifecycle, Refusal};
+use iron_domain::auth::{Actor, Role};
 use iron_domain::expr::Expr;
 use iron_domain::path::{AreaName, EdgeId, PathError, TagPath};
 use iron_domain::time::Timestamp;
@@ -30,12 +31,6 @@ CREATE TABLE alarms (
   PRIMARY KEY (tag, alarm)
 ) WITHOUT ROWID;
 ";
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Actor {
-    pub identity: String,
-    pub role: Role,
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AlarmView {

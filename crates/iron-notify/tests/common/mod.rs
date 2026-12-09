@@ -6,12 +6,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use iron_config::model::Project;
-use iron_domain::alarm_state::{Action, Role};
+use iron_domain::alarm_state::Action;
+use iron_domain::auth::{Actor, Role};
 use iron_domain::path::{AreaName, EdgeId, TagPath};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker};
 use iron_domain::{Quality, Value};
 use iron_notify::{Channel, Dispatch, Hook, Ping, Settings, Telegram, Timeouts};
-use iron_server::{Actor, AlarmJournal, Entry, Notifier, TagState};
+use iron_server::{AlarmJournal, Entry, Notifier, TagState};
 
 pub use iron_testkit::time::{at, ms, HOUR, MINUTE, SECOND, T0};
 pub const TOKEN: &str = "123456789:AAHsecret-token-VALUE_xyz";

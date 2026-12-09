@@ -6,7 +6,7 @@ use crate::model::{
 };
 use crate::schema::COMMAND_FIELDS;
 use crate::yaml::{Node, Value};
-use iron_domain::alarm_state::Role;
+use iron_domain::auth::Role;
 use iron_domain::command::{hold_value, CommandDef};
 use iron_domain::path::{CommandPath, TagPath};
 use iron_domain::source::parse_modbus;
@@ -42,9 +42,29 @@ impl Validator<'_> {
                         None
                     }
                 };
-                if let Some(r) = get("requires_role").filter(|r| r.as_str().and_then(Role::parse).is_none()) {
-                    let hint = "Use viewer, operator, engineer, or admin.";
-                    self.report(diag::COMMAND, file, &at("requires_role"), r.span, "unknown role", hint);
+                if let Some(r) = get("requires_role") {
+                    match r.as_str().and_then(Role::parse) {
+                        None => self.report(
+                            diag::COMMAND,
+                            file,
+                            &at("requires_role"),
+                            r.span,
+                            "unknown role",
+                            "Use operator, engineer, or admin.",
+                        ),
+                        Some(Role::Viewer) => {
+                            let hint = "A viewer never writes; use operator, engineer, or admin.";
+                            self.report(
+                                diag::COMMAND_ROLE,
+                                file,
+                                &at("requires_role"),
+                                r.span,
+                                "a command cannot require only the viewer role",
+                                hint,
+                            );
+                        }
+                        Some(_) => {}
+                    }
                 }
                 if let Some(c) = get("requires_confirm").filter(|c| c.as_bool().is_none()) {
                     let message = "`requires_confirm` must be true or false";

@@ -1,13 +1,14 @@
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use iron_domain::alarm_state::{Action, Role};
+use iron_domain::alarm_state::Action;
+use iron_domain::auth::{Actor, Role};
 use iron_domain::path::TagPath;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
 use iron_domain::{Quality, Value};
 use iron_notify::{Channel, Dispatch, HttpPing, Ping, Settings, Telegram};
-use iron_server::{Actor, AlarmJournal, Notifier, TagState};
+use iron_server::{AlarmJournal, Notifier, TagState};
 
 const CHAT_VARIABLE: &str = "IRON_SMOKE_CHAT";
 

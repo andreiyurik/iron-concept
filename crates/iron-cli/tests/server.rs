@@ -57,14 +57,14 @@ fn req_dep_005_sigterm_stops_the_server_cleanly_with_status_zero() {
 }
 
 #[test]
-fn req_sec_002_req_cli_006_the_server_refuses_with_status_two() {
+fn req_cli_006_the_server_refuses_with_status_two() {
     let root = TempDir::new("cli-server-refuse");
     let project = blank(root.path());
     let data = root.join("data");
     let data = data.to_str().unwrap();
     for (args, expect) in [
-        (vec!["--listen", "0.0.0.0:4000"], "loopback"),
-        (vec!["--listen", "[::]:4000"], "loopback"),
+        (vec!["--listen", "127.0.0.1:4000", "--tls-cert", "c.pem", "--tls-key", "k.pem"], "off loopback"),
+        (vec!["--listen", "0.0.0.0:4000", "--tls-cert", "c.pem"], "together"),
         (vec!["--listen", "localhost:4000"], "IP address"),
         (vec!["--role", "edge"], "NATS"),
         (vec!["--role", "nonsense"], "unknown role"),

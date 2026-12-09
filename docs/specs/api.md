@@ -14,12 +14,12 @@ exactly this API and nothing else. The HTTP stack is chosen in
 [ADR 0021](../decisions/0021-http-stack-and-runtime-wiring.md).
 
 > **Status:** served by `iron server --role all` ([cli.md](cli.md#iron-server)).
-> There is no authentication yet, so the API listens on loopback only
-> ([security.md](security.md#until-authentication-exists)). The command
+> Every endpoint but health and login needs a session
+> ([security.md](security.md#sessions)), and a listener off loopback serves
+> HTTPS only ([security.md](security.md#the-listener-and-tls)). The command
 > endpoint is the Command Service's, served beside this API under the same
-> refusals; outside `--sim` and `iron dev` it refuses every command
-> ([security.md](security.md#until-authentication-exists)). Nothing else
-> here can reach the WRITE path ([read-write-separation.md](read-write-separation.md)).
+> refusals. Nothing else here can reach the WRITE path
+> ([read-write-separation.md](read-write-separation.md)).
 
 ## Conventions
 
@@ -51,10 +51,9 @@ exactly this API and nothing else. The HTTP stack is chosen in
 
 ## Requests the server refuses
 
-Until authentication exists the listener is on loopback only
-(`REQ-SEC-002`); once it is built, a listener off loopback serves TLS
+A listener off loopback serves TLS
 ([security.md](security.md#the-listener-and-tls)). A loopback port is
-still reachable by every web page the operator's browser opens, so two
+reachable by every web page the operator's browser opens, so two
 browser attacks are refused at the door:
 
 - On the plain-HTTP loopback listener, a request whose `Host` header is not `localhost` or a loopback IP
@@ -66,7 +65,8 @@ browser attacks are refused at the door:
 - A `POST` MUST carry `Content-Type: application/json`, or it is refused
   with status 415. A `POST` or a WebSocket upgrade that carries an `Origin`
   header MUST be refused with status 403 and code `origin` unless the
-  origin is `http://` followed by the request's own `Host`. A page on
+  origin is `http://` — `https://` on a TLS listener (`REQ-SEC-016`) —
+  followed by the request's own `Host`. A page on
   another site can therefore neither act on an alarm nor open the live
   feed. `REQ-API-003 integration`
 
@@ -75,6 +75,9 @@ browser attacks are refused at the door:
 | Method and path | Answers |
 |---|---|
 | `GET /api/v1/health` | `{"status": "ok", "api": 1}` |
+| `POST /api/v1/login` | start a session ([security.md](security.md#sessions)) |
+| `POST /api/v1/logout` | end this session |
+| `GET /api/v1/session` | `{"identity", "role"}` of the requester |
 | `GET /api/v1/tags` | the configured tags |
 | `GET /api/v1/current` | current state of tags |
 | `GET /api/v1/history` | the historian's raw items or rollup buckets for one tag |
@@ -141,7 +144,7 @@ default), `1m`, `5m`, `1h`, or `1d`.
   `return-to-service`, and a JSON object body — `{"duration_ms", "reason"}`
   for `shelve`, `{"reason"}` for `remove-from-service`, `{}` otherwise —
   MUST hand the action to the alarm journal (`REQ-ALM-016`) with the
-  requester's identity and role ([security.md](security.md#until-authentication-exists)),
+  requester's identity and role ([security.md](security.md#who-acts)),
   and answer only after the journal committed it (`REQ-ALM-021`): 200 with
   the alarm view after it; 409 with the refusal's code (`role`,
   `not_unacknowledged`, `priority_one`, …) when the journal refuses; 404
@@ -178,9 +181,9 @@ one of `issued`, `transition`, `final`, `correction`, `ignored`.
   the journaled record when the Command Service refuses it; 404
   `unknown_command` for a command not declared; 400 `bad_body` or
   `request_id` for a body that does not fit; 503 `journal` when the
-  request could not be journaled, in which case nothing was sent; and 403
-  `commands_disabled` where commands are refused
-  ([security.md](security.md#until-authentication-exists)). The body
+  request could not be journaled, in which case nothing was sent. The
+  requester's role is checked as any other rule, 422 `role`
+  ([security.md](security.md#who-acts)). The body
   parser is fuzzed (`fuzz/fuzz_targets/command_request.rs`). `REQ-API-016 integration`
 - `GET /api/v1/commands` MUST answer `{"enabled", "reason",
   "definitions", "commands", "attention"}`: whether commands are served
@@ -298,7 +301,7 @@ last valid one was started again — explained in `message`, with a hint).
 
 ## What the API does not have yet
 
-Authentication ([security.md](security.md#authentication-and-authorization), specified, not built), browsing the
+Browsing the
 alarm journal, runtime adjustments
 ([config-lifecycle.md](config-lifecycle.md)), and generated client types
 ([ADR 0010](../decisions/0010-svelte-for-the-ui.md)). Each arrives with the

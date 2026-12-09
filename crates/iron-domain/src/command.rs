@@ -1,6 +1,6 @@
 use std::fmt;
 
-use crate::alarm_state::Role;
+use crate::auth::Role;
 use crate::decode::{encode, ByteOrder, EncodeError};
 use crate::path::TagPath;
 use crate::time::{Millis, Timestamp};
@@ -118,12 +118,9 @@ impl Refusal {
 impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Refusal::Role { required, actual } => write!(
-                f,
-                "this command needs the {} role; the request has {}. Until authentication exists every request acts as local operator",
-                required.name(),
-                actual.name()
-            ),
+            Refusal::Role { required, actual } => {
+                write!(f, "this command needs the {} role; the request has {}", required.name(), actual.name())
+            }
             Refusal::ConfirmationRequired => write!(f, "this command requires confirmation; send it again with \"confirmed\": true"),
             Refusal::Cooldown { remaining } => {
                 write!(f, "this command was issued moments ago; it can be issued again in {}", remaining.text())
@@ -175,7 +172,7 @@ pub struct Request {
 }
 
 pub fn check(def: &CommandDef, request: &Request) -> Result<Value, Refusal> {
-    if request.role < def.requires_role {
+    if !request.role.permits(def.requires_role) {
         return Err(Refusal::Role { required: def.requires_role, actual: request.role });
     }
     if def.requires_confirm && !request.confirmed {

@@ -63,9 +63,9 @@ runtimes, or a vendor between you and your own plant.
 > one process — simulator and Modbus TCP sources, history in SQLite, the
 > alarm journal, and a minimal live dashboard with acknowledge, tested end
 > to end in a headless browser on the greenhouse template with simulated
-> sources (`--sim --set …`). It listens on loopback only, because there is
-> no authentication yet, and it has never run against a real PLC. `iron
-> dev` (hot reload), commands, and deployment do not exist yet.
+> sources (`--sim --set …`). Every request needs a login of a user made
+> with `iron user` (except `iron dev`, which acts as a local admin), and
+> off loopback it serves HTTPS only. It has never run against a real PLC.
 > **This is the best moment to influence the design** — and the earliest
 > possible moment to say "I was here before v0.1". The first release is
 > deliberately small; what waits, and what brings it back, is in

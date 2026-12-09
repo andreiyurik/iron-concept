@@ -1,19 +1,25 @@
 use std::future::Future;
+use std::net::SocketAddr;
 use std::pin::pin;
 use std::time::Duration;
 
-use axum::Router;
+use axum::{Extension, Router};
 use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use hyper_util::service::TowerToHyperService;
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 use tokio::task::JoinSet;
+use tokio_rustls::TlsAcceptor;
 
 pub const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(5);
 pub const MAX_CONNECTIONS: usize = 128;
 pub const CLOSE_GRACE: Duration = Duration::from_secs(5);
 const ACCEPT_RETRY: Duration = Duration::from_millis(50);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Peer(pub SocketAddr);
 
 fn busy(stream: &TcpStream) {
     let body =
@@ -25,7 +31,10 @@ fn busy(stream: &TcpStream) {
     let _ = stream.try_write(answer.as_bytes());
 }
 
-async fn connection(stream: TcpStream, router: Router, mut closing: watch::Receiver<bool>) {
+async fn connection<S>(stream: S, router: Router, mut closing: watch::Receiver<bool>)
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     let service = TowerToHyperService::new(router);
     let mut builder = http1::Builder::new();
     builder.timer(TokioTimer::new()).header_read_timeout(HEADER_READ_TIMEOUT);
@@ -42,7 +51,19 @@ async fn connection(stream: TcpStream, router: Router, mut closing: watch::Recei
     }
 }
 
-pub async fn serve<F>(listener: TcpListener, router: Router, stop: F) -> std::io::Result<()>
+async fn handle(stream: TcpStream, peer: SocketAddr, router: Router, tls: Option<TlsAcceptor>, closing: watch::Receiver<bool>) {
+    let router = router.layer(Extension(Peer(peer)));
+    match tls {
+        None => connection(stream, router, closing).await,
+        Some(acceptor) => {
+            if let Ok(Ok(stream)) = tokio::time::timeout(HEADER_READ_TIMEOUT, acceptor.accept(stream)).await {
+                connection(stream, router, closing).await;
+            }
+        }
+    }
+}
+
+pub async fn serve<F>(listener: TcpListener, router: Router, tls: Option<TlsAcceptor>, stop: F) -> std::io::Result<()>
 where
     F: Future<Output = ()> + Send + 'static,
 {
@@ -54,8 +75,8 @@ where
             () = &mut stop => break,
             Some(_) = connections.join_next(), if !connections.is_empty() => {}
             accepted = listener.accept() => match accepted {
-                Ok((stream, _)) if connections.len() >= MAX_CONNECTIONS => busy(&stream),
-                Ok((stream, _)) => drop(connections.spawn(connection(stream, router.clone(), closing.clone()))),
+                Ok((stream, _)) if connections.len() >= MAX_CONNECTIONS => if tls.is_none() { busy(&stream) },
+                Ok((stream, peer)) => drop(connections.spawn(handle(stream, peer, router.clone(), tls.clone(), closing.clone()))),
                 Err(_) => tokio::time::sleep(ACCEPT_RETRY).await,
             },
         }
