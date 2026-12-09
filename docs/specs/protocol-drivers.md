@@ -66,6 +66,7 @@ plc_01:
   max_block: 125       # registers per read request, default 125
   max_gap: 0           # unrequested registers a block may read across, default 0
   concurrency: 1       # simultaneous requests on this connection, default 1
+  evidence: { document: "PLC-01 Modbus map", at: "p. 3" }   # optional, see config-lifecycle.md
 ```
 
 - `connections.yaml` is optional. A source with a literal host uses the

@@ -98,6 +98,7 @@ rules! {
     NOTIFICATIONS    = "IRON-E090", Some("REQ-NTF-001"), "specs/notifications.md";
     SECRET_IN_CONFIG = "IRON-E091", Some("REQ-NTF-002"), "specs/notifications.md";
     MISSING_SECRET   = "IRON-E092", Some("REQ-NTF-024"), "specs/notifications.md";
+    EVIDENCE         = "IRON-E100", Some("REQ-CFG-012"), "specs/config-lifecycle.md";
     NOT_IMPLEMENTED  = "IRON-E900", None, "business/roadmap.md";
     MISSING_UNIT     = "IRON-W001", None, "specs/tag-model.md";
     RETENTION_ORDER  = "IRON-W002", Some("REQ-HIS-014"), "specs/historian.md";

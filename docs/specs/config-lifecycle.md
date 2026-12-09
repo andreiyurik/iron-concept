@@ -155,6 +155,41 @@ UI and click-to-bind for mimics are *deferred*
 ([business/deferred.md](../business/deferred.md)); when they arrive they run
 inside `iron dev` on a workstation and call the same operations.
 
+## Evidence: where a fact comes from
+
+A site's facts come from documents: a device manual, the IO list, the
+design documentation, a scan. A tag, an alarm, a command, and a connection
+may name the document a fact comes from, so that a person — or an agent
+that built the entry — can check the claim against its source. The choices
+are [ADR 0033](../decisions/0033-evidence-for-configuration-facts.md).
+
+```yaml
+air_temperature:
+  source: modbus://gh_node_1/holding/0x0000
+  type: float32
+  evidence:
+    document: "GH-NODE register map, rev. 3"
+    at: "p. 4, table 2"
+    quote: "0x0000-0x0001 air temperature, float32, °C"
+```
+
+| Key | Required | Meaning |
+|---|---|---|
+| `document` | yes | Where a reader finds the document: a path relative to the project root, a URL, or the code it is filed under |
+| `at` | no | Where in it, as text: `p. 47`, `sheet 'Pump station', row 112`, `sheet 5, item 3` |
+| `quote` | no | The words the fact is read from, at most 200 characters; left out for a scan |
+
+- `iron validate` MUST reject an `evidence` that is not a mapping, that has
+  a key other than `document`, `at`, and `quote`, that has no `document`,
+  or whose value is empty or not a single scalar, or a `quote` longer than
+  200 Unicode characters (IRON-E100). `REQ-CFG-012 unit`
+- Evidence MUST NOT change what runs: the model the runtime is built from
+  is the same with every `evidence` removed, and `iron validate` never
+  opens the document, so one that is not on disk is no diagnostic. `REQ-CFG-013 unit`
+- Any language is kept as written, paths with spaces included. How
+  `iron explain` shows evidence is in
+  [agent-interface.md](agent-interface.md#context-packs).
+
 ## Drift, and the way back to Git
 
 `iron diff` compares the committed config at Git HEAD with the effective

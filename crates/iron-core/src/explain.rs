@@ -96,13 +96,16 @@ fn pack(m: &Manifest, area: &str) -> Answer {
         }
         out
     };
-    let tags: Vec<(&String, TagEntry)> = m
-        .tags
-        .iter()
-        .filter(|(_, t)| t.at.area == area)
-        .map(|(p, t)| (p, TagEntry { referenced_by: named(&t.referenced_by), ..t.clone() }))
-        .collect();
-    let commands: Vec<(&String, &Declared)> = m.commands.iter().filter(|(_, c)| c.area == area).collect();
+    let mut omitted = 0;
+    let mut tags: Vec<(&String, TagEntry)> = Vec::new();
+    for (p, t) in m.tags.iter().filter(|(_, t)| t.at.area == area) {
+        let at = Declared { config: without_evidence(&t.at.config, &mut omitted), ..t.at.clone() };
+        tags.push((p, TagEntry { at, referenced_by: named(&t.referenced_by), ..t.clone() }));
+    }
+    let mut commands: Vec<(&String, Declared)> = Vec::new();
+    for (p, c) in m.commands.iter().filter(|(_, c)| c.area == area) {
+        commands.push((p, Declared { config: without_evidence(&c.config, &mut omitted), ..c.clone() }));
+    }
     let mut outside = BTreeSet::new();
     for (_, t) in &tags {
         outside.extend(t.reads.iter().chain(&t.referenced_by).chain(&t.feedback_for).filter(|p| !inside(p)).cloned());
@@ -110,17 +113,14 @@ fn pack(m: &Manifest, area: &str) -> Answer {
     for (_, c) in &commands {
         outside.extend(field(&c.config, "feedback_tag").filter(|p| !inside(p)));
     }
-    let connections: Vec<(&String, Json)> = m
-        .connections
-        .iter()
-        .filter(|(_, c)| c.tags.iter().chain(&c.commands).any(|u| inside(u)))
-        .map(|(n, c)| {
-            let mut doc = c.to_json();
-            let mine = |list: &[String]| list.iter().filter(|u| inside(u)).cloned().collect::<Vec<_>>();
-            doc["used_by"] = json!({ "tags": mine(&c.tags), "commands": mine(&c.commands) });
-            (n, doc)
-        })
-        .collect();
+    let mut connections: Vec<(&String, Vec<Member>, Json)> = Vec::new();
+    for (n, c) in m.connections.iter().filter(|(_, c)| c.tags.iter().chain(&c.commands).any(|u| inside(u))) {
+        let shown = manifest::Connection { config: without_evidence(&c.config, &mut omitted), ..c.clone() };
+        let mut doc = shown.to_json();
+        let mine = |list: &[String]| list.iter().filter(|u| inside(u)).cloned().collect::<Vec<_>>();
+        doc["used_by"] = json!({ "tags": mine(&c.tags), "commands": mine(&c.commands) });
+        connections.push((n, shown.config, doc));
+    }
     let routes = routes(m, tags.iter().map(|(p, t)| (p.as_str(), t.at.config.as_slice())));
     let json = json!({
         "status": "ok",
@@ -129,8 +129,9 @@ fn pack(m: &Manifest, area: &str) -> Answer {
         "owner": OWNER,
         "tags": tags.iter().map(|(p, t)| ((*p).clone(), t.to_json())).collect::<Map<_, _>>(),
         "commands": commands.iter().map(|(p, c)| ((*p).clone(), c.to_json())).collect::<Map<_, _>>(),
-        "connections": connections.iter().map(|(n, c)| ((*n).clone(), c.clone())).collect::<Map<_, _>>(),
+        "connections": connections.iter().map(|(n, _, c)| ((*n).clone(), c.clone())).collect::<Map<_, _>>(),
         "outside": outside,
+        "evidence_omitted": omitted,
         "notifications": routes.iter().map(|r| (r.alarm.clone(), json!({ "priority": r.priority, "steps": r.steps }))).collect::<Map<_, _>>(),
         "not_implemented": NOT_IMPLEMENTED,
     });
@@ -171,8 +172,8 @@ fn pack(m: &Manifest, area: &str) -> Answer {
     }
     if !connections.is_empty() {
         md.push_str("\n## Connections\n\n```yaml\n");
-        for (n, _) in &connections {
-            md.push_str(&render(&[Member::new((*n).clone(), Value::Map(m.connections[*n].config.clone()))]));
+        for (n, config, _) in &connections {
+            md.push_str(&render(&[Member::new((*n).clone(), Value::Map(config.clone()))]));
         }
         md.push_str("```\n");
     }
@@ -196,6 +197,10 @@ fn pack(m: &Manifest, area: &str) -> Answer {
                 model::NOTIFY_TAG_PREFIX
             );
         }
+    }
+    if omitted > 0 {
+        let _ =
+            write!(md, "\n## Evidence\n\nEntries citing a source document: {omitted}. Not shown here; `iron explain <ref>` shows each.\n");
     }
     if !outside.is_empty() {
         let _ = write!(md, "\n## Outside this area\n\nNames only: {}.\n", names(&outside.iter().cloned().collect::<Vec<_>>()));
@@ -273,6 +278,9 @@ fn tag_text(name: &str, t: &TagEntry) -> String {
             .collect();
         line(&mut out, "alarms", &shown.join(" · "));
     }
+    for (whose, evidence) in evidence_lines(c) {
+        line(&mut out, "evidence", &format!("{whose}{evidence}"));
+    }
     if !t.referenced_by.is_empty() {
         line(&mut out, "read by", &t.referenced_by.join(", "));
     }
@@ -306,11 +314,55 @@ fn command_text(name: &str, d: &Declared) -> String {
         let tolerance = get("feedback_tolerance").map(|t| format!(", ±{t}")).unwrap_or_default();
         line(&mut out, "feedback", &format!("{f} {within}{tolerance}"));
     }
+    for (_, evidence) in evidence_lines(&d.config) {
+        line(&mut out, "evidence", &evidence);
+    }
     line(&mut out, "served", COMMANDS_SERVED);
     line(&mut out, "owned by", &format!("{} (area {})", d.owner, d.area));
     line(&mut out, "declared", &format!("{}:{}", d.file, d.line));
     line(&mut out, "not built", &not_built());
     out
+}
+
+const EVIDENCE: &str = "evidence";
+
+fn without_evidence(config: &[Member], omitted: &mut usize) -> Vec<Member> {
+    let mut kept = Vec::with_capacity(config.len());
+    for m in config {
+        match (m.key.as_str(), &m.value) {
+            (EVIDENCE, _) => *omitted += 1,
+            ("alarms", Value::Map(alarms)) => {
+                let mut inner = Vec::with_capacity(alarms.len());
+                for a in alarms {
+                    inner.push(match &a.value {
+                        Value::Map(fields) => Member::new(a.key.clone(), Value::Map(without_evidence(fields, omitted))),
+                        _ => a.clone(),
+                    });
+                }
+                kept.push(Member::new("alarms", Value::Map(inner)));
+            }
+            _ => kept.push(m.clone()),
+        }
+    }
+    kept
+}
+
+fn evidence_lines(config: &[Member]) -> Vec<(String, String)> {
+    let one = |fields: &[Member]| {
+        let Some(Value::Map(e)) = member(fields, EVIDENCE) else { return None };
+        let part = |k: &str| member(e, k).map(shown);
+        let parts = [part("document"), part("at"), part("quote").map(|q| format!("\"{q}\""))];
+        Some(parts.into_iter().flatten().collect::<Vec<_>>().join(" · "))
+    };
+    let mut lines: Vec<(String, String)> = one(config).map(|e| (String::new(), e)).into_iter().collect();
+    if let Some(Value::Map(alarms)) = member(config, "alarms") {
+        for a in alarms {
+            if let Value::Map(fields) = &a.value {
+                lines.extend(one(fields).map(|e| (format!("alarm {}: ", a.key), e)));
+            }
+        }
+    }
+    lines
 }
 
 fn shown(v: &Value) -> String {

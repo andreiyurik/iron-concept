@@ -477,3 +477,89 @@ cases:
     expect:
       - { severity: error, path: site.scaled.feedback_tag, requirement: REQ-CMD-012 }
       - { severity: error, path: site.setpoint.feedback_tag, requirement: REQ-CMD-012 }
+
+  - name: evidence on a tag, an alarm, a command, and a connection, in any language, citing a document not on disk
+    requirement: REQ-CFG-013
+    files:
+      config/connections.yaml: |
+        plc_01:
+          host: 10.0.0.5
+          evidence: { document: "https://archive.example/docs/PLC-01 Modbus map.pdf", at: 3 }
+      config/tags/a.yaml: |
+        a:
+          current:
+            source: "modbus://plc_01/holding/11"
+            type: float32
+            unit: A
+            range: [0, 50]
+            evidence:
+              document: "docs/Паспорта/Насос Н-1, руководство.pdf"
+              at: "с. 47, табл. 5"
+              quote: "Регистр 40012 содержит ток двигателя насоса Н-1 в десятых долях ампера; Регистр 40012 содержит ток двигателя насоса Н-1 в десятых долях ампера; Регис."
+            alarms:
+              high:
+                limit: 40
+                priority: 2
+                message: "Перегрузка насоса"
+                evidence: { document: "ТМ-101-ЭМ лист 5", at: "поз. 3" }
+      config/commands/a.yaml: |
+        a:
+          start:
+            target: "modbus://plc_01/coil/0"
+            type: bool
+            evidence: { document: io.xlsx, at: "sheet 'IO', row 12" }
+    expect: []
+
+  - name: evidence that is not a mapping
+    requirement: REQ-CFG-012
+    files:
+      config/tags/a.yaml: |
+        a:
+          x: { source: "modbus://h/coil/0", type: bool, evidence: "manual p. 4" }
+    expect:
+      - { severity: error, path: a.x.evidence, requirement: REQ-CFG-012 }
+
+  - name: evidence needs a document and knows only document, at, and quote
+    requirement: REQ-CFG-012
+    files:
+      config/tags/a.yaml: |
+        a:
+          x: { source: "modbus://h/coil/0", type: bool, evidence: { at: "p. 4", page: 4 } }
+    expect:
+      - { severity: error, path: a.x.evidence, requirement: REQ-CFG-012 }
+      - { severity: error, path: a.x.evidence.page, requirement: REQ-CFG-012 }
+
+  - name: an evidence value is one non-empty scalar
+    requirement: REQ-CFG-012
+    files:
+      config/tags/a.yaml: |
+        a:
+          x: { source: "modbus://h/coil/0", type: bool, evidence: { document: "", at: [4, 5] } }
+      config/commands/a.yaml: |
+        a:
+          start:
+            target: "modbus://h/coil/1"
+            type: bool
+            evidence:
+              document: { name: manual }
+    expect:
+      - { severity: error, path: a.x.evidence.document, requirement: REQ-CFG-012 }
+      - { severity: error, path: a.x.evidence.at, requirement: REQ-CFG-012 }
+      - { severity: error, path: a.start.evidence.document, requirement: REQ-CFG-012 }
+
+  - name: a quote of more than 200 characters
+    requirement: REQ-CFG-012
+    files:
+      config/tags/a.yaml: |
+        a:
+          x:
+            source: "modbus://h/coil/0"
+            type: bool
+            alarms:
+              trip:
+                state: true
+                priority: 1
+                message: m
+                evidence: { document: d, quote: "Регистр 40012 содержит ток двигателя насоса Н-1 в десятых долях ампера; Регистр 40012 содержит ток двигателя насоса Н-1 в десятых долях ампера; Регистр 40012 содержит ток двигателя насоса Н-1 в десяты." }
+    expect:
+      - { severity: error, path: a.x.alarms.trip.evidence.quote, requirement: REQ-CFG-012 }

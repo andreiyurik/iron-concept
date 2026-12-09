@@ -61,7 +61,7 @@ fn contains(got: &Json, want: &Json, at: &str) -> Result<(), String> {
 }
 
 #[test]
-fn req_agt_002_005_to_009_explain_vectors() {
+fn req_agt_002_005_to_009_014_explain_vectors() {
     let src = std::fs::read_to_string(repo("conformance/explain.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
@@ -75,6 +75,10 @@ fn req_agt_002_005_to_009_explain_vectors() {
             (Ok(answer), None) => {
                 if let Some(want) = expect.get("json") {
                     contains(&answer.json, &expected(want), "").unwrap_or_else(|e| panic!("case '{name}': {e}\n{:#}", answer.json));
+                }
+                for present in expect.get("present").and_then(Node::items).unwrap_or_default() {
+                    let present = present.as_str().unwrap();
+                    assert!(answer.text.contains(present), "case '{name}': '{present}' missing from\n{}", answer.text);
                 }
                 let text = format!("{}{}", answer.json, answer.text);
                 for absent in expect.get("absent").and_then(Node::items).unwrap_or_default() {

@@ -52,8 +52,8 @@ zone_1:
 - A tag has exactly one of `source` (a URI: `modbus://`, `sim://`, …) or
   `derived` (an expression over other tags).
 - Fields: `source`, `simulate`, `derived`, `type`, `unit`, `description`,
-  `scan_rate`, `deadband`, `range`, `scaling`, `signal`, `alarms`. Anything
-  else is an error.
+  `scan_rate`, `deadband`, `range`, `scaling`, `signal`, `alarms`,
+  `evidence`. Anything else is an error.
 - `deadband` does not apply to a `bool` tag (it publishes on every change);
   writing one is a warning. `scan_rate` is for sourced tags only.
 - Modbus addresses are zero-based offsets (`holding/0x0000`), not datasheet
@@ -72,6 +72,22 @@ zone_1:
   the device. Give every new device tag one so the dashboard is live in
   development; a tag without one shows as unknown there. Not on a derived
   tag, and not beside a `sim://` source.
+
+## Evidence: where a fact comes from
+
+When you take a fact from a document — an address from a manual, a range
+from the IO list, a limit from a datasheet — say where on the tag, alarm,
+command, or connection you write it, so a person can check it:
+
+```yaml
+evidence: { document: "docs/pump-manual.pdf", at: "p. 47, table 5", quote: "40012 motor current, 0.1 A" }
+```
+
+`document` (a project path, a URL, or a document code) is required; `at` is
+free text (`p. 47`, `sheet 'IO', row 112`); `quote` is optional, at most 200
+characters, and left out for a scan. Write them in the document's own
+language. Never invent one: a fact without a source has no `evidence`.
+`iron explain REF` shows it; `iron explain --area` leaves it out.
 
 ## Commands (`config/commands/*.yaml`)
 

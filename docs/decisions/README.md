@@ -39,6 +39,7 @@ support are in [../specs/](../specs/).
 | [0030](0030-newtypes-for-time-and-names.md) | Newtypes for time and names: `Millis`, `Timestamp`, `TagPath`, `EdgeId`, `Alias`, and named structs instead of tuples | Proposed |
 | [0031](0031-the-first-write-path.md) | The first write path: one Command Service, refused outside simulation until authentication exists | Proposed |
 | [0032](0032-process-log.md) | The process log: the `log` facade, an own stderr logger, one line per change of state | Proposed |
+| [0033](0033-evidence-for-configuration-facts.md) | Evidence: a configuration fact names the document it comes from | Proposed |
 
 ## Proposing a decision
 

@@ -10,11 +10,18 @@ zone_1:
     scan_rate: 5s
     deadband: 0.3
     range: [-10, 60]
+    # Where the address comes from, so a reviewer can check it against the
+    # source (docs/specs/config-lifecycle.md, "Evidence").
+    evidence:
+      document: "GH-NODE firmware register map, rev. 3"
+      at: "p. 4, table 2"
+      quote: "0x0000-0x0001 air temperature, float32, °C"
     alarms:
       low_low:
         limit: 2
         priority: 1
         message: "Zone 1 frost risk — crop damage below 2°C"
+        evidence: { document: "Tomato growing guide, 2nd ed.", at: "section 4.2, frost damage" }
       low:
         limit: 8
         priority: 2
