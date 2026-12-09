@@ -1,5 +1,5 @@
 use iron_domain::history::Retention;
-use Shape::{Bool, Mapping, Named, Number, Steps, Text, Texts};
+use Shape::{Bool, Literal, Mapping, Named, Number, Steps, Text, Texts};
 
 pub const CONFIG_DIR: &str = "config/";
 pub const SCENARIOS_DIR: &str = "test/sim/scenarios/";
@@ -41,6 +41,7 @@ pub enum Shape {
     Text,
     Number,
     Bool,
+    Literal,
     Texts(&'static [&'static str]),
     Mapping(&'static [FieldSpec]),
     Named(&'static [FieldSpec]),
@@ -112,8 +113,8 @@ pub const RULE_FIELDS: [FieldSpec; 6] = [
     field("until", Text),
     field("on_delay", Text),
     field("off_delay", Text),
-    field("value", Number),
-    field("release", Number),
+    field("value", Literal),
+    field("release", Literal),
 ];
 
 pub const COMMAND_FIELDS: [FieldSpec; 15] = [

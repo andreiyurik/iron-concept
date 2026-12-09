@@ -29,7 +29,7 @@ only when the site needs them; never add a file nothing requires.
 
 ## Adding an entry: `iron generate`
 
-Add a new tag, alarm, command, or connection with `iron generate` (the MCP
+Add a new tag, alarm, command, rule, or connection with `iron generate` (the MCP
 `generate` tool) rather than by writing YAML: it puts the entry where it
 belongs, keeps every comment, and writes nothing unless the project still
 validates. Each field is a flag; `iron generate --help` lists them.
@@ -38,7 +38,8 @@ validates. Each field is a flag; `iron generate --help` lists them.
 iron generate connection plc_01 --host 192.168.1.10 --unit 1
 iron generate tag site.pressure --source 40012 --connection plc_01 --unit bar --range "[0, 10]"
 iron generate alarm site.pressure.high --limit 8 --priority 2 --message "Pressure high"
-iron generate command site.pump_speed --target modbus://plc_01/holding/20 --type float32 --limits "[0, 100]"
+iron generate command site.pump_speed --target modbus://plc_01/holding/20 --type float32 --limits "[0, 100]" --protection "motor overload relay"
+iron generate rule site.pump_speed.pressure_high --when "site.pressure > 8" --value 0
 ```
 
 `--dry-run` shows the diff first. Read the notes it prints (a converted
@@ -216,7 +217,7 @@ iron explain TAG         where a tag comes from, what reads it, who owns it
 iron explain --area AREA everything about one area, and only names from others
 iron explain --effective [REF]   tags and commands with every default filled in,
                          read from the same validated model the site runs
-iron generate tag|alarm|command|connection NAME --FIELD VALUE…   add one entry
+iron generate tag|alarm|command|rule|connection NAME --FIELD VALUE…   add one entry
 iron generate from-io-list FILE --map "…"   import an IO list into config/tags/
 iron agent mcp           the same validate, explain, generate as MCP tools over stdio
 iron server --sim --data-dir DIR   the same site without the watcher, as a service runs it
