@@ -32,6 +32,8 @@ pub const DATA_DIR_VARIABLE: &str = "IRON_DATA_DIR";
 pub const HISTORIAN_FILE: &str = "historian.db";
 pub const JOURNAL_FILE: &str = "alarms.db";
 pub const BUFFER_FILE: &str = "buffer.db";
+pub const OWNER_ONLY_DIRECTORY: u32 = 0o700;
+pub const OWNER_ONLY_FILE: u32 = 0o600;
 pub const BUFFER_PATH_VARIABLE: &str = "IRON_BUFFER_PATH";
 pub const BUFFER_SYNC_VARIABLE: &str = "IRON_BUFFER_SYNC";
 pub const LOCAL_IDENTITY: &str = "local";
@@ -180,10 +182,36 @@ struct Stores {
     journal: AlarmJournal,
 }
 
-fn open_stores(dir: &Path, project: &Project) -> Result<Stores, Error> {
-    std::fs::create_dir_all(dir).map_err(|e| {
+#[cfg(unix)]
+fn restrict(path: &Path, mode: u32) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
+}
+
+#[cfg(not(unix))]
+fn restrict(_: &Path, _: u32) -> std::io::Result<()> {
+    Ok(())
+}
+
+fn owner_only_file(path: &Path) -> std::io::Result<()> {
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(OWNER_ONLY_FILE);
+    }
+    drop(options.open(path)?);
+    restrict(path, OWNER_ONLY_FILE)
+}
+
+fn open_stores(dir: &Path, buffer: &Path, project: &Project) -> Result<Stores, Error> {
+    std::fs::create_dir_all(dir).and_then(|()| restrict(dir, OWNER_ONLY_DIRECTORY)).map_err(|e| {
         Error::Refused(format!("cannot create the data directory {}: {e}; pass --data-dir or set {DATA_DIR_VARIABLE}", dir.display()))
     })?;
+    for file in [dir.join(HISTORIAN_FILE), dir.join(JOURNAL_FILE), buffer.to_path_buf()] {
+        owner_only_file(&file).map_err(|e| Error::Refused(format!("cannot create {}: {e}", file.display())))?;
+    }
     let in_force = project.in_force(DEFAULT_PUBLISH_HEARTBEAT_MS);
     let historian = dir.join(HISTORIAN_FILE);
     let refused = |what: &Path, e: &dyn fmt::Display| Error::Refused(format!("cannot open {}: {e}", what.display()));
@@ -225,7 +253,8 @@ pub async fn start(options: Options) -> Result<Site, Error> {
     let site = site_id(&options.project);
     let listener = api::listen(options.listen).await.map_err(|e| Error::Refused(e.to_string()))?;
     let address = listener.local_addr().map_err(|e| Error::Refused(e.to_string()))?;
-    let stores = open_stores(&dir, &project)?;
+    let buffer_file = buffer_path(&dir);
+    let stores = open_stores(&dir, &buffer_file, &project)?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let owners = ownership(&project);
     let Bus { data, edges, .. } =
@@ -233,7 +262,7 @@ pub async fn start(options: Options) -> Result<Site, Error> {
     let server = Arc::new(Server::new(&project, &owners, DEFAULT_PUBLISH_HEARTBEAT_MS, stores.journal, clock.clone()));
     server.add_store(Box::new(HistorianStore(stores.writer)));
     let mut config = EdgeConfig::new(EDGE_ID, owners[0].1.clone(), &hash);
-    config.buffer_path = Some(buffer_path(&dir));
+    config.buffer_path = Some(buffer_file);
     if let Some(ms) = sync_ms {
         config.buffer_sync_ms = ms;
     }
@@ -246,7 +275,7 @@ pub async fn start(options: Options) -> Result<Site, Error> {
     let edge = iron_edge::start(plan, config, clock.clone(), dial, edges, None).map_err(|e| Error::Refused(e.to_string()))?;
     let buffer = edge.buffer_store().clone();
     let actor = Actor { identity: LOCAL_IDENTITY.to_string(), role: Role::Operator };
-    let (api, closer) = Api::new(server.clone(), Arc::new(project), &site, stores.reader.clone(), actor, clock.clone());
+    let (api, closer) = Api::new(server.clone(), Arc::new(project), &site, stores.reader.clone(), actor, clock.clone(), address.port());
     let (stop, stopping) = watch::channel(false);
     let parts = Parts { server, history: stores.reader, api, closer, edge, data, listener, clock };
     let task = tokio::spawn(operate(parts, stopping));
@@ -297,7 +326,7 @@ async fn maintain(history: History, clock: Arc<dyn Clock>) {
 async fn operate(parts: Parts, stopping: watch::Receiver<bool>) -> Result<(), Error> {
     let Parts { server, history, api, closer, edge, mut data, listener, clock } = parts;
     let (quit, quitting) = watch::channel(false);
-    let http = tokio::spawn(api::serve(listener, api, raised(quitting)));
+    let mut http = tokio::spawn(api::serve(listener, api, raised(quitting)));
     let (drain, draining) = watch::channel(false);
     let intake_server = server.clone();
     let mut intake = tokio::spawn(async move {
@@ -336,7 +365,11 @@ async fn operate(parts: Parts, stopping: watch::Receiver<bool>) -> Result<(), Er
     maintainer.abort();
     let _ = ticker.await;
     let _ = maintainer.await;
-    let _ = http.await;
+
+    if tokio::time::timeout(CLOSE_GRACE + CLOSE_GRACE, &mut http).await.is_err() {
+        http.abort();
+        let _ = http.await;
+    }
     let _ = tokio::time::timeout(CLOSE_GRACE, closer.closed()).await;
     drop(history);
     drop(server);

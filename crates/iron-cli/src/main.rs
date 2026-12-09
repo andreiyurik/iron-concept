@@ -11,7 +11,10 @@ const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse]
   iron test --sim [DIR] [--json]
       run every simulation scenario
   iron server [--role all] [--project DIR] [--listen 127.0.0.1:4000] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...]
-      run the site in one process: edge, server, history, alarms, dashboard; stop with Ctrl-C
+      run the site in one process: acquisition, history, alarms, and the dashboard
+      on http://127.0.0.1:4000 (loopback only until authentication exists);
+      --sim reads only sim:// sources, --set TAG=GENERATOR simulates one more tag;
+      data goes to --data-dir, else $IRON_DATA_DIR, else /var/iron; stop with Ctrl-C
   iron agent mcp [DIR]
       serve validate, explain, and generate as MCP tools over stdio
   iron agent skill

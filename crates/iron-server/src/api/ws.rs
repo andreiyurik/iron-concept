@@ -1,27 +1,47 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
-use axum::response::Response;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use axum::Json;
 use serde_json::{json, Map, Value as JsonValue};
+use tokio::sync::watch;
 
 use super::{json as body, Api, API_VERSION};
 use crate::subscribe::{Delivered, Interest, Subscription, Update};
 
 pub const POLICY_VIOLATION: u16 = 1008;
 pub const GOING_AWAY: u16 = 1001;
+pub const TOO_BIG: u16 = 1009;
+pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
+pub const MAX_SOCKETS: usize = 32;
+pub const LISTED_UNKNOWN: usize = 20;
+const CLOSE_WAIT: Duration = Duration::from_secs(1);
 
 pub async fn upgrade(State(api): State<Arc<Api>>, upgrade: WebSocketUpgrade) -> Response {
-    upgrade.on_upgrade(move |socket| session(socket, api))
+    let Ok(permit) = api.sockets.clone().try_acquire_owned() else {
+        let message = format!("the server holds {MAX_SOCKETS} WebSockets already; try again shortly");
+        return (StatusCode::SERVICE_UNAVAILABLE, Json(body::error("busy", &message))).into_response();
+    };
+    upgrade.max_message_size(MAX_MESSAGE_BYTES).max_frame_size(MAX_MESSAGE_BYTES).on_upgrade(move |socket| async move {
+        session(socket, api).await;
+        drop(permit);
+    })
 }
 
-async fn send(socket: &mut WebSocket, message: &JsonValue) -> bool {
-    socket.send(Message::text(message.to_string())).await.is_ok()
+async fn send(socket: &mut WebSocket, closing: &mut watch::Receiver<bool>, message: &JsonValue) -> bool {
+    tokio::select! {
+        sent = socket.send(Message::text(message.to_string())) => sent.is_ok(),
+        () = closed(closing) => false,
+    }
 }
 
 async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
-    let _ = socket.send(Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await;
+    let frame = Message::Close(Some(CloseFrame { code, reason: reason.into() }));
+    let _ = tokio::time::timeout(CLOSE_WAIT, socket.send(frame)).await;
 }
 
 fn subscribe_request(text: &str) -> Option<Interest> {
@@ -41,7 +61,7 @@ fn subscribe_request(text: &str) -> Option<Interest> {
     Some(Interest { tags, alarms })
 }
 
-async fn closed(closing: &mut tokio::sync::watch::Receiver<bool>) {
+async fn closed(closing: &mut watch::Receiver<bool>) {
     let _ = closing.wait_for(|c| *c).await;
 }
 
@@ -81,7 +101,7 @@ fn snapshot(api: &Api, interest: &Interest, subscription: &Subscription) -> Json
 async fn session(mut socket: WebSocket, api: Arc<Api>) {
     let _live = api.live.clone();
     let mut closing = api.closing.clone();
-    if !send(&mut socket, &json!({ "type": "hello", "protocol": API_VERSION, "now": api.clock.now_ms() })).await {
+    if !send(&mut socket, &mut closing, &json!({ "type": "hello", "protocol": API_VERSION, "now": api.clock.now_ms() })).await {
         return;
     }
     let mut subscription: Option<Subscription> = None;
@@ -93,7 +113,11 @@ async fn session(mut socket: WebSocket, api: Arc<Api>) {
                 return;
             }
             incoming = socket.recv() => match incoming {
-                None | Some(Err(_) | Ok(Message::Close(_))) => return,
+                None | Some(Ok(Message::Close(_))) => return,
+                Some(Err(_)) => {
+                    close(&mut socket, TOO_BIG, "a malformed frame or a message over 1 MiB").await;
+                    return;
+                }
                 Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
                 Some(Ok(Message::Binary(_))) => {
                     close(&mut socket, POLICY_VIOLATION, "the only client message is a JSON subscribe").await;
@@ -106,8 +130,10 @@ async fn session(mut socket: WebSocket, api: Arc<Api>) {
                     };
                     let unknown: Vec<&String> = interest.tags.iter().filter(|t| !api.knows(t)).collect();
                     if !unknown.is_empty() {
-                        let error = json!({ "type": "error", "code": "unknown_tag", "message": "not configured", "tags": unknown });
-                        if !send(&mut socket, &error).await {
+                        let listed: Vec<&&String> = unknown.iter().take(LISTED_UNKNOWN).collect();
+                        let message = format!("{} named tags are neither configured nor system tags the server has received", unknown.len());
+                        let error = json!({ "type": "error", "code": "unknown_tag", "message": message, "tags": listed });
+                        if !send(&mut socket, &mut closing, &error).await {
                             return;
                         }
                         continue;
@@ -117,13 +143,13 @@ async fn session(mut socket: WebSocket, api: Arc<Api>) {
                     let Ok(fresh) = tokio::task::spawn_blocking(move || server.subscribe(wanted)).await else { return };
                     let first = snapshot(&api, &interest, &fresh);
                     subscription = Some(fresh);
-                    if !send(&mut socket, &first).await {
+                    if !send(&mut socket, &mut closing, &first).await {
                         return;
                     }
                 }
             },
             delivered = next(subscription.as_ref()) => {
-                if !send(&mut socket, &body::update(&delivered)).await {
+                if !send(&mut socket, &mut closing, &body::update(&delivered)).await {
                     return;
                 }
             }

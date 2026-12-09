@@ -37,9 +37,11 @@ exactly this API and nothing else. The HTTP stack is chosen in
   `state` one of `NORMAL`, `UNACK_ACTIVE`, `ACK_ACTIVE`, `UNACK_RTN`, and
   `null` for absent rationalization fields and for `shelved_until` when
   the alarm is not shelved.
-- An error is answered with a 4xx status and
-  `{"error": {"code": "…", "message": "…"}}`; `code` is stable, `message`
-  is for people.
+- Every error response MUST carry a 4xx or 5xx status and the body
+  `{"error": {"code": "…", "message": "…"}}` — including the server's own
+  refusals of an unknown path (404, `not_found`), a wrong method (405,
+  `method_not_allowed`), and an oversized body (413, `too_large`). `code`
+  is stable, `message` is for people. `REQ-API-014 integration`
 - A change that removes or renames a field, changes what a field means, or
   requires a client to send something new MUST get a new version — the
   `/api/v2/` prefix and a new WebSocket protocol number. Adding a field is
@@ -52,8 +54,10 @@ Until authentication exists the listener is on loopback only
 operator's browser opens, so two browser attacks are refused at the door:
 
 - A request whose `Host` header is not `localhost` or a loopback IP
-  address, with or without a port, MUST be refused with status 421 and
-  code `host`, before any handler runs. This defeats DNS rebinding, where a
+  address — optionally with the port the server listens on, and no other
+  port — MUST be refused with status 421 and code `host`, and a request in
+  absolute form (`GET http://…/`) with status 400 and code `absolute_uri`,
+  before any handler runs. This defeats DNS rebinding, where a
   hostile name resolves to `127.0.0.1` to read the API. `REQ-API-002 integration`
 - A `POST` MUST carry `Content-Type: application/json`, or it is refused
   with status 415. A `POST` or a WebSocket upgrade that carries an `Origin`
@@ -91,7 +95,8 @@ operator's browser opens, so two browser attacks are refused at the door:
   with the tag engine's current state of each tag named by a `tag` query
   parameter (repeatable), or of every configured tag when none is named;
   an unknown tag is `null`. A named tag that is neither configured nor a
-  system tag (`_iron.…`) is refused with 404 and code `unknown_tag`. `REQ-API-005 integration`
+  system tag (`_iron.…`) the server has received a sample for is refused
+  with 404 and code `unknown_tag`. `REQ-API-005 integration`
 
 ### History
 
@@ -162,9 +167,10 @@ server → client   {"type": "error", "code": "unknown_tag", "message": "…", "
   `REQ-ENG-009` defines; then the changes after it, each in its own
   message, with none lost between the snapshot and the first change. A
   later `subscribe` replaces the subscription and gets its own snapshot. A
-  `subscribe` naming a tag that is neither configured nor a system tag is
-  answered with an `error` of code `unknown_tag` listing them, and the
-  current subscription stays as it was. `REQ-API-011 integration`
+  `subscribe` naming a tag that is neither configured nor a system tag the
+  server has received is answered with an `error` of code `unknown_tag`
+  listing up to 20 of them, and the current subscription stays as it was.
+  A subscription therefore never holds more keys than the site has tags. `REQ-API-011 integration`
 - A connection MUST hold at most one pending message per tag, per alarm,
   and per area, as `REQ-ENG-012` defines: a newer change replaces the
   pending one, and `coalesced` says how many changes of that key the
@@ -173,6 +179,12 @@ server → client   {"type": "error", "code": "unknown_tag", "message": "…", "
   listener asks the operating system for a 64 KiB send buffer per
   connection, so a stalled client's backlog is the coalesced pending set,
   not seconds of stale frames held in the kernel. `REQ-API-012 integration`
+- The server MUST bound what clients can make it hold: a client that has
+  not sent a complete request header within 5 s is disconnected; at most
+  128 HTTP connections and 32 WebSockets are open at once, and one more is
+  answered with 503 and code `busy`; a WebSocket message or frame larger
+  than 1 MiB closes the connection with code 1009. These are fixed
+  limits, sized for one site's operators, not tuning knobs. `REQ-API-013 integration`
 - When the server shuts down it closes every WebSocket with code 1001. A
   client reconnects and subscribes again; the new snapshot replaces
   whatever it showed.

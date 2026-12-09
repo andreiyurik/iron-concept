@@ -48,6 +48,15 @@ async fn req_dep_004_durable_state_lives_in_the_data_directory() {
     assert!(f.data.join("alarms.db").is_file());
     assert!(f.data.join("buffer.db").is_file(), "the edge buffer persists in the data directory");
     assert!(!f.project.join("historian.db").exists());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode(&f.data), 0o700, "the data directory is its owner's only");
+        for db in ["historian.db", "alarms.db", "buffer.db"] {
+            assert_eq!(mode(&f.data.join(db)), 0o600, "{db} is its owner's only");
+        }
+    }
     let blocker = f.root.join("not-a-directory");
     std::fs::write(&blocker, "x").unwrap();
     let mut o = options(&f);

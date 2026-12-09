@@ -82,7 +82,10 @@ defaults that let it run with no configuration beyond `config/tags/`:
   and the edge buffer in `buffer.db` unless `IRON_BUFFER_PATH` names
   another file ([edge-agent.md](edge-agent.md#persistence)) —
   creating the directory when it is missing, and MUST refuse to start,
-  with a message naming the directory, when it cannot. `REQ-DEP-004 integration`
+  with a message naming the directory, when it cannot. On Unix the
+  directory is made accessible to its owner only (`0700`) and every
+  database file readable and writable by its owner only (`0600`),
+  whatever the umask: history and alarm state are plant data. `REQ-DEP-004 integration`
 - The site id is the name of the project directory.
 - The server's clock work runs on a schedule: the alarm journal and the
   lapse of current values (`REQ-ALM-017`, `REQ-ENG-013`) are brought up to
@@ -95,7 +98,9 @@ defaults that let it run with no configuration beyond `config/tags/`:
   commit the edge buffer; store, commit, and acknowledge every message the
   edge had already handed to the transport; close the databases; exit
   with status 0. A message the edge had acquired but not yet handed over
-  stays in its buffer and is replayed by the next run (`REQ-EDG-021`). `REQ-DEP-005 integration`
+  stays in its buffer and is replayed by the next run (`REQ-EDG-021`).
+  No client can hold the shutdown: connections still open after a few
+  seconds are dropped. `REQ-DEP-005 integration`
 
 ## Development
 
