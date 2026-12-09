@@ -10,7 +10,7 @@ use iron_auth::{first_user_hint, Auth, Store, AUTH_FILE};
 use iron_config::diag::Report;
 use iron_config::model::{Project, Source};
 use iron_config::Files;
-use iron_domain::alarm::AlarmKey;
+use iron_domain::alarm::{AlarmKey, Detector};
 use iron_domain::path::{EdgeId, Segment};
 use iron_domain::publish::DEFAULT_PUBLISH_HEARTBEAT;
 use iron_domain::report::{quoted, Throttle, QUIET};
@@ -24,16 +24,18 @@ use iron_server::api::{self, Access, Api, DevState, History};
 
 pub use iron_edge::agent::BufferStore;
 pub use iron_server::api::has_ui;
-use iron_server::{AlarmJournal, HistorianStore, IntakeError, Server};
-use iron_transport::{in_process, Bus, Clock, Config, DataReceiver, SystemClock};
+use iron_server::{AlarmJournal, IntakeError, Server};
+use iron_transport::{in_process, Bus, CheckedClock, Clock, Config, DataReceiver};
 pub use notify::{delivery_alarm_tag, ChannelFactory, NotifyOptions, Secret, DELIVERY_ALARM, NOTIFY_FILE};
 use subsystem::{Subsystem, Subsystems};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 mod automation;
+pub mod clock;
 pub mod commands;
 pub mod dev;
+pub mod disk;
 mod notify;
 pub mod probe;
 pub mod process_log;
@@ -59,7 +61,7 @@ pub const MAX_BATCH: usize = 512;
 pub const CLOSE_GRACE: Duration = Duration::from_secs(5);
 pub const DRAIN_GRACE: Duration = Duration::from_secs(20);
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct Options {
     pub project: PathBuf,
     pub listen: SocketAddr,
@@ -69,6 +71,7 @@ pub struct Options {
     pub buffer_path: Option<PathBuf>,
     pub notify: NotifyOptions,
     pub tls: Option<tls::Pair>,
+    pub clock_check: fn() -> Option<bool>,
 }
 
 impl Options {
@@ -83,6 +86,7 @@ impl Options {
             buffer_path: None,
             notify: NotifyOptions::from_env(),
             tls: None,
+            clock_check: clock::checked,
         }
     }
 }
@@ -398,24 +402,25 @@ async fn launch(
     let stores = open_stores(&dir, &project)?;
     let (access, fingerprint) = access(options, address, &dir, stores.auth.clone())?;
     let summary = counts(&project);
-    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let checked = Arc::new(CheckedClock::default());
+    clock::keep_checking(&checked, options.clock_check, clock::CHECK_EVERY);
+    let clock: Arc<dyn Clock> = checked;
     let local = ownership(&project);
     let owners = vec![local.clone()];
     let mut bus = Config::new(&site, hash, owners.clone());
     bus.longest_command_window = commands::longest_window(&commands::definitions(&project));
     let Bus { data, edges, commands: sender, .. } = in_process(bus, clock.clone()).map_err(|e| Error::Refused(format!("{e:?}")))?;
     let server = Arc::new(Server::new(&project, &owners, DEFAULT_PUBLISH_HEARTBEAT, stores.journal, clock.clone()));
-    server.add_store(Box::new(HistorianStore(stores.writer)));
+    server.add_store(Box::new(disk::ReservedHistorian::new(stores.writer, &dir, disk::data_disk)));
     let notifications = notify::attach(&project, &options.notify, &dir, &server, clock.clone())?;
     let (notifying, notifications) = notifications.map(|n| (n.summary, n.subsystem)).unzip();
     let mut config = EdgeConfig::new(&local.edge, local.areas, hash);
     config.buffer_path = Some(buffer_file);
-    config.standing_alarms = server
+    config.journaled_alarms = server
         .journal()
         .alarms()
         .into_iter()
-        .filter(|view| view.state.active)
-        .map(|view| AlarmKey { tag: view.tag, alarm: view.alarm })
+        .map(|view| (AlarmKey { tag: view.tag, alarm: view.alarm }, Detector::resumed(view.state.active, view.state.condition_ts)))
         .collect();
     if let Some(span) = sync {
         config.buffer_sync = span;
@@ -766,7 +771,7 @@ mod tests {
     #[tokio::test]
     async fn req_dep_019_the_intake_wiring_fails_the_site_by_name_when_the_transport_closes() {
         let project = Project::default();
-        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let clock: Arc<dyn Clock> = Arc::new(iron_transport::SystemClock);
         let Bus { data, .. } = in_process(Config::new("site", "h", Vec::new()), clock.clone()).unwrap();
         let journal = AlarmJournal::open_in_memory(&project).unwrap();
         let server = Arc::new(Server::new(&project, &[], DEFAULT_PUBLISH_HEARTBEAT, journal, clock));

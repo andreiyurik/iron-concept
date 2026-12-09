@@ -57,6 +57,7 @@ impl From<rusqlite::Error> for Error {
     fn from(e: rusqlite::Error) -> Error {
         match e.sqlite_error_code() {
             Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => Error::Busy(e.to_string()),
+            Some(ErrorCode::DiskFull) => Error::Full(e.to_string()),
             _ => Error::Database(e.to_string()),
         }
     }
@@ -289,6 +290,12 @@ impl SqliteHistorian {
     #[must_use]
     pub fn retention(&self) -> Retention {
         self.retention
+    }
+
+    pub fn reusable_bytes(&self) -> Result<u64, Error> {
+        let free_pages: i64 = self.conn.pragma_query_value(None, "freelist_count", |r| r.get(0))?;
+        let page_size: i64 = self.conn.pragma_query_value(None, "page_size", |r| r.get(0))?;
+        Ok(u64::try_from(free_pages.saturating_mul(page_size)).unwrap_or(0))
     }
 
     pub fn durability(&self) -> Result<(String, i64), Error> {
@@ -616,5 +623,33 @@ impl Storage for SqliteHistorian {
         self.refresh(now, &mut done)?;
         self.retain(now, &mut done)?;
         Ok(done)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iron_testkit::dir::TempDir;
+    use iron_testkit::time::{at, T0};
+
+    fn sample(tag: &str, ts: i64) -> DataMessage {
+        let tag = TagPath::parse(tag).unwrap();
+        DataMessage::Sample(SampleMessage {
+            tag,
+            value: Some(Value::Number(1.0)),
+            quality: Quality::Good,
+            ts: at(ts),
+            clock_suspect: false,
+        })
+    }
+
+    #[test]
+    fn req_his_017_sqlite_reporting_the_disk_full_is_a_full_error_not_a_failure() {
+        let dir = TempDir::new("historian-full");
+        let mut historian = SqliteHistorian::open(&dir.join("historian.db"), Retention::default(), InForce::default()).unwrap();
+        let pages: i64 = historian.conn.pragma_query_value(None, "page_count", |r| r.get(0)).unwrap();
+        historian.conn.pragma_update(None, "max_page_count", pages + 2).unwrap();
+        let batch: Vec<DataMessage> = (0..2_000).map(|i| sample(&format!("plant.tag_{i}"), T0)).collect();
+        assert!(matches!(historian.write(&batch), Err(Error::Full(_))));
     }
 }

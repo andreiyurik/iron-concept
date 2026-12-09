@@ -298,6 +298,11 @@ class TestDebPackage(unittest.TestCase):
             unit_settings(),
         )
 
+    def test_req_dep_023_the_unit_starts_after_the_restored_clock_and_never_waits_for_ntp(self):
+        settings = unit_settings()
+        self.assertIn("After=network-online.target time-set.target", settings)
+        self.assertFalse(any("time-sync.target" in line for line in settings))
+
 
 DPKG_COMPARE_VERSIONS = """[ "$2" = "$4" ] && exit 1
 low=$(printf '%s\\n%s\\n' "$2" "$4" | sort -V | head -n 1)

@@ -197,6 +197,9 @@ when a Telegram recipient exists but the token is not set. `iron explain
 is in the system tags `_iron.server.notify.telegram.*`; ten minutes of
 failure raise the priority-1 system alarm `delivery` on
 `_iron.server.notify.telegram.failing`.
+A nearly full data disk raises the priority-1 alarm `full` on
+`_iron.server.historian.full`, notified like any priority-1 alarm: history
+pauses, alarms and notifications do not.
 
 ## The file format
 

@@ -137,7 +137,8 @@ default), `1m`, `5m`, `1h`, or `1d`.
 
 - `GET /api/v1/alarms` MUST answer `{"alarms": [...], "flood": [...]}`:
   the alarm view of every configured alarm and of the server's own system
-  alarms (the delivery alarm, [notifications.md](notifications.md#in-the-server)),
+  alarms (the delivery alarm, [notifications.md](notifications.md#in-the-server);
+  the historian's `full`, [historian.md](historian.md#when-the-data-disk-is-nearly-full)),
   ordered by tag and alarm name, and the areas in flood (`REQ-ALM-022`). `REQ-API-008 integration`
 - `POST /api/v1/alarms/{tag}/{alarm}/{action}`, with `action` one of
   `acknowledge`, `shelve`, `unshelve`, `remove-from-service`, and

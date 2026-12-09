@@ -3,7 +3,7 @@ mod common;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use common::{eventually, fixture, get, known, plant, start};
+use common::{eventually, fixture, get, known, plant, plant_alarms, start};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{json, Value};
 use tokio::net::{TcpSocket, TcpStream};
@@ -54,7 +54,7 @@ async fn subscribe(ws: &mut Socket, tags: &[&str], alarms: bool) {
 async fn unacknowledged(address: SocketAddr) {
     eventually("the level alarm", || async {
         let listed = get(address, "/api/v1/alarms").await.json();
-        (listed["alarms"][0]["state"] == "UNACK_ACTIVE").then_some(())
+        (plant_alarms(&listed)[0]["state"] == "UNACK_ACTIVE").then_some(())
     })
     .await;
 }
@@ -79,7 +79,7 @@ async fn req_api_010_req_rws_007_the_websocket_accepts_nothing_but_subscribe() {
         assert_eq!(closed_with(&mut ws).await, 1008, "{attempt:?}");
     }
     let listed = get(a, "/api/v1/alarms").await.json();
-    assert_eq!(listed["alarms"][0]["state"], "UNACK_ACTIVE", "nothing sent on the socket changed alarm state");
+    assert_eq!(plant_alarms(&listed)[0]["state"], "UNACK_ACTIVE", "nothing sent on the socket changed alarm state");
     site.shutdown().await.unwrap();
 }
 
@@ -99,8 +99,8 @@ async fn req_api_011_a_subscription_gets_a_snapshot_then_every_change() {
     assert!(snapshot["tags"].as_object().unwrap().contains_key("plant.pump"));
     assert_eq!(snapshot["tags"]["plant.pump"], Value::Null, "an unknown tag is null in the snapshot");
     let first = snapshot["tags"]["plant.temperature"]["ts"].as_i64().expect("the temperature has a state");
-    assert_eq!(snapshot["alarms"].as_array().unwrap().len(), 1);
-    assert_eq!(snapshot["alarms"][0]["state"], "UNACK_ACTIVE");
+    assert_eq!(plant_alarms(&snapshot).as_array().unwrap().len(), 1);
+    assert_eq!(plant_alarms(&snapshot)[0]["state"], "UNACK_ACTIVE");
     assert_eq!(snapshot["flood"], json!([]));
     let mut seen = vec![first];
     for _ in 0..10 {

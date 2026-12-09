@@ -470,7 +470,7 @@ fn req_ntf_018_019_failing_delivery_is_visible_and_raises_the_local_delivery_ala
 }
 
 #[test]
-fn req_ntf_019_a_system_alarm_of_the_server_is_never_routed_to_a_channel() {
+fn req_ntf_019_the_delivery_alarm_is_never_routed_to_a_channel() {
     let tg = FakeTelegram::start();
     let mut site = Site::new("system", NOTIFICATIONS, telegram(&tg.base()), Settings::default());
     let tag = iron_config::model::delivery_alarm_tag("telegram").unwrap();
@@ -498,6 +498,25 @@ fn req_ntf_019_a_system_alarm_of_the_server_is_never_routed_to_a_channel() {
     assert_eq!(tg.count(), 0);
     assert!(site.dispatch.take_events().iter().all(|e| !matches!(e, Event::Unrouted { .. })));
     assert_eq!(site.dispatch.health("telegram").unwrap().queued, 0);
+}
+
+#[test]
+fn req_his_018_the_historian_full_alarm_is_notified_like_any_priority_1_alarm() {
+    let tg = FakeTelegram::start();
+    let mut site = Site::new("full", NOTIFICATIONS, telegram(&tg.base()), Settings::default());
+    let raised = DataMessage::Alarm(AlarmEvent {
+        tag: iron_config::model::historian_full_tag(),
+        alarm: iron_config::model::HISTORIAN_FULL_ALARM.into(),
+        transition: AlarmTransition::Active,
+        ts: at(T0),
+    });
+    let entries = site.journal.apply(&[raised], &[], at(T0)).unwrap();
+    site.tell(&entries, None);
+    site.pump(T0);
+    let requests = tg.take();
+    assert_eq!(chats(&requests), vec!["42"]);
+    let text = requests[0].text();
+    assert!(text.contains("<b>P1 ACTIVE</b>") && text.contains("data disk is nearly full"), "{text}");
 }
 
 #[test]

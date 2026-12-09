@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use common::{connections, eventually, fixture, get, known, now_ms, post, Fixture, TAGS};
+use common::{connections, eventually, fixture, get, known, now_ms, plant_alarms, post, Fixture, TAGS};
 use futures_util::{SinkExt, StreamExt};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -62,6 +62,7 @@ fn options(f: &Fixture) -> Options {
     let mut options = Options::new(&f.project);
     options.listen = "127.0.0.1:0".parse().unwrap();
     options.data_dir = Some(f.data.clone());
+    options.clock_check = || None;
     options
 }
 
@@ -120,7 +121,7 @@ async fn close_code(ws: &mut Socket) -> u16 {
 }
 
 async fn alarm_state(address: SocketAddr) -> String {
-    get(address, "/api/v1/alarms").await.json()["alarms"][0]["state"].as_str().unwrap_or_default().to_string()
+    plant_alarms(&get(address, "/api/v1/alarms").await.json())[0]["state"].as_str().unwrap_or_default().to_string()
 }
 
 fn described(text: &str, description: &str) -> String {
@@ -443,7 +444,7 @@ fn events_of(entries: &[Entry], wanted: AlarmTransition) -> usize {
 }
 
 async fn view(a: SocketAddr) -> Value {
-    get(a, "/api/v1/alarms").await.json()["alarms"][0].clone()
+    plant_alarms(&get(a, "/api/v1/alarms").await.json())[0].clone()
 }
 
 async fn until_view(a: SocketAddr, what: &str, wanted: impl Fn(&Value) -> bool) -> Value {
