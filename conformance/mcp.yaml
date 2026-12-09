@@ -22,7 +22,7 @@ cases:
             tools:
               - { name: validate, annotations: { readOnlyHint: true, destructiveHint: false } }
               - { name: explain, annotations: { readOnlyHint: true, destructiveHint: false } }
-              - { name: generate, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }, inputSchema: { type: object, required: [what, file], additionalProperties: false } }
+              - { name: generate, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }, inputSchema: { type: object, required: [what, name], additionalProperties: false } }
               - { name: probe, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }, inputSchema: { type: object, required: [host], additionalProperties: false } }
       - send: '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"validate","arguments":{}}}'
         expect: { id: 4, result: { isError: false, structuredContent: { status: ok, tags: 15, commands: 1, diagnostics: [] } } }
@@ -81,10 +81,12 @@ cases:
         expect: { id: 6, error: { code: -32601 } }
       - send: '{"jsonrpc":"2.0","id":99,"result":{}}'
         expect: none
-      - send: '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"generate","arguments":{"what":"from-io-list","file":"../outside.xlsx"}}}'
+      - send: '{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"generate","arguments":{"what":"from-io-list","name":"../outside.xlsx"}}}'
         expect: { id: 7, result: { isError: true } }
-      - send: '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"generate","arguments":{"what":"from-io-list","file":"/etc/passwd"}}}'
+      - send: '{"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"generate","arguments":{"what":"from-io-list","name":"/etc/passwd"}}}'
         expect: { id: 8, result: { isError: true } }
+      - send: '{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"generate","arguments":{"what":"tag","name":"../outside","source":"sim://sine:0:1:60s"}}}'
+        expect: { id: 9, result: { isError: true } }
 
   - name: malformed input is answered without stopping the server
     requirement: REQ-AGT-010

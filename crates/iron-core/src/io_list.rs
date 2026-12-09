@@ -1,10 +1,10 @@
 use crate::edit::{self, Edit, Member, Value};
+use crate::generate::{add_to_area, default_type, homes};
 use calamine::{Data, Reader};
 use iron_config::diag::Report;
 use iron_config::schema::{EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT, TAGS};
-use iron_config::yaml;
 use iron_config::{check, Files};
-use iron_domain::source::{from_datasheet, parse_modbus, Table};
+use iron_domain::source::from_datasheet;
 use iron_domain::TagType;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
@@ -268,7 +268,7 @@ pub fn import(files: &Files, document: &str, sheet: &Sheet, mapping: &Mapping, o
     if !before.report.is_valid() {
         return Err(before.report);
     }
-    let homes = areas(files);
+    let homes = homes(files, TAGS.location);
     let mut out = Import::default();
     let mut waiting: BTreeMap<String, VecDeque<Candidate>> = BTreeMap::new();
     let mut candidates: Vec<Candidate> = Vec::new();
@@ -352,8 +352,7 @@ fn candidate<'c>(row: usize, get: &dyn Fn(Field) -> &'c Cell, options: &Options,
             ty
         }
         None => {
-            let digital = parse_modbus(&source).map_err(|_| "no type: map a column to type")?.table;
-            let ty = if matches!(digital, Table::Coil | Table::Discrete) { "bool" } else { "float32" };
+            let ty = default_type(&source).ok_or("no type: map a column to type")?;
             out.assumptions.push((row, full.clone(), format!("type {ty} (no type column)")));
             ty.to_string()
         }
@@ -381,38 +380,9 @@ fn candidate<'c>(row: usize, get: &dyn Fn(Field) -> &'c Cell, options: &Options,
     Ok(Candidate { row, area, key: tag, value: Value::Map(fields) })
 }
 
-fn areas(files: &Files) -> BTreeMap<String, String> {
-    let mut homes = BTreeMap::new();
-    for (file, src) in files.iter().filter(|(f, _)| TAGS.location.holds(f)) {
-        if let (Some(root), _) = yaml::parse(src) {
-            for e in root.entries().unwrap_or_default() {
-                homes.entry(e.key.clone()).or_insert_with(|| file.clone());
-            }
-        }
-    }
-    homes
-}
-
 fn edits(candidates: &[Candidate], homes: &BTreeMap<String, String>) -> Vec<Edit> {
-    let mut started = BTreeSet::new();
-    candidates
-        .iter()
-        .map(|c| {
-            let entry = Value::Map(vec![Member::new(c.key.clone(), c.value.clone())]);
-            match homes.get(&c.area) {
-                Some(file) => Edit::Add { file: file.clone(), path: vec![c.area.clone()], key: c.key.clone(), value: c.value.clone() },
-                None if started.insert(c.area.clone()) => {
-                    Edit::Add { file: format!("{}{}.yaml", TAGS.location.path(), c.area), path: vec![], key: c.area.clone(), value: entry }
-                }
-                None => Edit::Add {
-                    file: format!("{}{}.yaml", TAGS.location.path(), c.area),
-                    path: vec![c.area.clone()],
-                    key: c.key.clone(),
-                    value: c.value.clone(),
-                },
-            }
-        })
-        .collect()
+    let mut homes = homes.clone();
+    candidates.iter().map(|c| add_to_area(&mut homes, TAGS.location, &c.area, &c.key, c.value.clone())).collect()
 }
 
 impl Import {

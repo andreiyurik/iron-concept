@@ -119,10 +119,10 @@ fn req_agt_011_a_tool_result_is_the_cli_json_document() {
         assert_eq!(serde_json::from_str::<Json>(result["content"][0]["text"].as_str().unwrap()).unwrap(), result["structuredContent"]);
     }
     let dir = scratch("parity");
-    let proposal = tool_results(&dir, &[("generate", json!({ "what": "from-io-list", "file": "io-list.xlsx" }))]);
+    let proposal = tool_results(&dir, &[("generate", json!({ "what": "from-io-list", "name": "io-list.xlsx" }))]);
     assert_eq!(proposal[0]["structuredContent"], cli_json(&dir, &["generate", "from-io-list", "io-list.xlsx", "--json"]));
     let twin = scratch("parity-twin");
-    let args = json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler", "connection": "plc_01", "map": MAP });
+    let args = json!({ "what": "from-io-list", "name": "io-list.xlsx", "area": "boiler", "connection": "plc_01", "map": MAP });
     let by_tool = tool_results(&dir, &[("generate", args)]);
     let argv = ["generate", "from-io-list", "io-list.xlsx", "--area", "boiler", "--connection", "plc_01", "--map", MAP, "--json"];
     let by_cli = cli_json(&twin, &argv);
@@ -133,23 +133,64 @@ fn req_agt_011_a_tool_result_is_the_cli_json_document() {
 }
 
 #[test]
+fn req_cli_012_the_generate_tool_takes_the_schema_fields_and_answers_as_the_cli() {
+    let dir = scratch("generate-tag");
+    let list = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/list" }).to_string();
+    let (replies, _) = session(&dir, &[handshake(), list]);
+    let tools: Json = serde_json::from_str(&replies[1]).unwrap();
+    let generate = tools["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "generate").unwrap().clone();
+    let properties = &generate["inputSchema"]["properties"];
+    for primitive in &iron_core::generate::PRIMITIVES {
+        for field in primitive.arguments() {
+            assert_eq!(properties[field]["type"], "string", "{field}");
+        }
+    }
+    assert!(properties.get("alarms").is_none() && properties.get("scaling").is_none(), "{properties:#}");
+    assert_eq!(generate["inputSchema"]["properties"]["what"]["enum"], json!(["tag", "alarm", "command", "connection", "from-io-list"]));
+    let twin = scratch("generate-tag-twin");
+    let args =
+        json!({ "what": "tag", "name": "site.pressure", "source": "40012", "connection": "plc_01", "scan_rate": "5s", "range": "[0, 10]" });
+    let by_tool = tool_results(&dir, &[("generate", args)]);
+    let argv = [
+        "generate",
+        "tag",
+        "site.pressure",
+        "--source",
+        "40012",
+        "--connection",
+        "plc_01",
+        "--scan-rate",
+        "5s",
+        "--range",
+        "[0, 10]",
+        "--json",
+    ];
+    let by_cli = cli_json(&twin, &argv);
+    assert_eq!(by_tool[0]["structuredContent"], by_cli);
+    assert_eq!(by_cli["written"], json!(["config/tags/site.yaml"]), "{by_cli:#}");
+    assert!(tree(&dir) == tree(&twin));
+}
+
+#[test]
 fn req_agt_012_generate_without_map_writes_nothing_and_proposes_the_columns() {
     let dir = scratch("proposal");
     let before = tree(&dir);
-    let result = &tool_results(&dir, &[("generate", json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler" }))])[0];
+    let result = &tool_results(&dir, &[("generate", json!({ "what": "from-io-list", "name": "io-list.xlsx", "area": "boiler" }))])[0];
     assert_eq!(tree(&dir), before);
     let doc = &result["structuredContent"];
     assert_eq!(doc["status"], "proposal", "{result:#}");
     assert_eq!(doc["map"], MAP);
     assert_eq!(doc["mapping"][0], json!({ "column": 2, "header": "Tag No", "target": "name" }));
     assert_eq!(doc["written"], json!([]));
+    let by_file = &tool_results(&dir, &[("generate", json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler" }))])[0];
+    assert_eq!(by_file["structuredContent"], *doc, "{by_file:#}");
 }
 
 #[test]
 fn req_agt_013_generate_writes_only_inside_the_project_it_serves() {
     let dir = scratch("import");
     let elsewhere = TempDir::new("mcp-cwd");
-    let args = json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler", "connection": "plc_01", "map": MAP });
+    let args = json!({ "what": "from-io-list", "name": "io-list.xlsx", "area": "boiler", "connection": "plc_01", "map": MAP });
     let mut child = Command::new(env!("CARGO_BIN_EXE_iron"))
         .current_dir(elsewhere.path())
         .args(["agent", "mcp", dir.to_str().unwrap()])
@@ -193,12 +234,12 @@ fn req_agt_013_a_symbolic_link_or_a_path_outside_is_refused() {
     let outside = victim_dir.join("victim");
     std::fs::write(&outside, "keep").unwrap();
     std::os::unix::fs::symlink(&outside, dir.join("import-report.md")).unwrap();
-    let args = json!({ "what": "from-io-list", "file": "io-list.xlsx", "area": "boiler", "connection": "plc_01", "map": MAP });
+    let args = json!({ "what": "from-io-list", "name": "io-list.xlsx", "area": "boiler", "connection": "plc_01", "map": MAP });
     let result = &tool_results(&dir, &[("generate", args)])[0];
     let tags_written = dir.join("config/tags/boiler.yaml").exists();
     let victim = std::fs::read_to_string(&outside).unwrap();
     std::os::unix::fs::symlink(&outside, dir.join("linked.xlsx")).unwrap();
-    let read = &tool_results(&dir, &[("generate", json!({ "what": "from-io-list", "file": "linked.xlsx" }))])[0];
+    let read = &tool_results(&dir, &[("generate", json!({ "what": "from-io-list", "name": "linked.xlsx" }))])[0];
     assert_eq!(result["isError"], true, "{result:#}");
     assert!(result["content"][0]["text"].as_str().unwrap().contains("symbolic link"));
     assert_eq!(victim, "keep");

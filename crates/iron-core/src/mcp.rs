@@ -19,7 +19,8 @@ const META_SERVER: &str = "io.modelcontextprotocol/serverInfo";
 
 const INSTRUCTIONS: &str = "Tools over the IRON project this server was started for. Run validate after every change and treat each \
                             diagnostic as the next instruction. explain answers from the manifest derived from the spec files. generate \
-                            imports an IO list; without map it only proposes the column mapping. probe reads a live Modbus device with \
+                            adds one tag, alarm, command, or connection with its fields, or imports an IO list (from-io-list; \
+                            without map it only proposes the column mapping). probe reads a live Modbus device with \
                             read function codes only; use it only where reading that device is allowed. No tool sends commands, \
                             writes to a device, touches a running site, or deploys.";
 
