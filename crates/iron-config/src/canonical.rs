@@ -1,4 +1,5 @@
-use crate::model::{Declaration, Notifications, Project, Step, EVIDENCE};
+use crate::model::{Declaration, Notifications, Project, Step};
+use crate::schema::EVIDENCE;
 use crate::yaml::{Member, Value};
 use iron_domain::fnv::fnv1a_64;
 use iron_domain::history::Retention;
@@ -29,7 +30,7 @@ fn entries<K: ToString>(declarations: &BTreeMap<K, Declaration>) -> Value {
 }
 
 fn running(fields: &[Member]) -> Value {
-    Value::Map(fields.iter().filter(|m| m.key != EVIDENCE).map(running_member).collect())
+    Value::Map(fields.iter().filter(|m| m.key != EVIDENCE.name).map(running_member).collect())
 }
 
 fn running_member(member: &Member) -> Member {

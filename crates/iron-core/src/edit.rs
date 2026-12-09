@@ -1,4 +1,5 @@
 use iron_config::diag::{self, Diagnostic, Location, Report};
+use iron_config::schema::{self, FileKind, FILES};
 use iron_config::yaml::{self, Entry, Kind, Node, Span};
 use iron_config::{validate, Files};
 
@@ -31,8 +32,7 @@ pub fn apply(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
         let file = edit.file();
         let src = out.get(file).map_or("", String::as_str);
         if !editable(file) {
-            let message = "only spec files under config/tags/, config/commands/, or config/connections.yaml can be edited";
-            return Err(refused(file, src, Span::default(), "", message));
+            return Err(refused(file, src, Span::default(), "", &not_editable()));
         }
         let text = edit_text(src, edit).map_err(|(span, path, message)| refused(file, src, span, &path, &message))?;
         changed.insert(file.to_string(), text.clone());
@@ -65,10 +65,13 @@ fn refused(file: &str, src: &str, span: Span, path: &str, message: &str) -> Repo
 }
 
 fn editable(file: &str) -> bool {
-    let spec = file.ends_with(".yaml") || file.ends_with(".yml");
     let inside = !file.split('/').any(|part| part.is_empty() || part == "." || part == "..");
-    let tree = file.starts_with("config/tags/") || file.starts_with("config/commands/") || file == "config/connections.yaml";
-    spec && inside && tree
+    schema::is_yaml(file) && inside && FileKind::of(file).is_some_and(|kind| kind.editable)
+}
+
+fn not_editable() -> String {
+    let editable: Vec<&str> = FILES.iter().filter(|kind| kind.editable).map(|kind| kind.location.path()).collect();
+    format!("only spec files under {} can be edited", schema::listed(&editable, "or"))
 }
 
 pub fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {

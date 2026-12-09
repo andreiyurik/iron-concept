@@ -1,11 +1,12 @@
 use crate::edit::{inline, render, Value};
 use crate::manifest::{self, Declared, Manifest, TagEntry, NOT_IMPLEMENTED, OWNER};
 use iron_config::diag::Report;
-use iron_config::model::{EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT, EVIDENCE_QUOTE};
+use iron_config::schema::{FieldSpec, COMMAND_FIELDS, EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT, EVIDENCE_QUOTE, NOTIFICATIONS, TAG_FIELDS};
 use iron_config::yaml::{member, Member};
 use iron_config::{model, Files};
 use iron_domain::time::Millis;
 use serde_json::{json, Map, Value as Json};
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::fmt::Write;
 
@@ -181,7 +182,7 @@ fn pack(m: &Manifest, area: &str) -> Answer {
     if !routes.is_empty() {
         md.push_str("\n## Notifications\n\n");
         if m.notifications.is_none() {
-            let _ = writeln!(md, "No `{}`: these alarms are shown in the UI and sent to no one.", model::NOTIFICATIONS_FILE);
+            let _ = writeln!(md, "No `{}`: these alarms are shown in the UI and sent to no one.", NOTIFICATIONS.location.path());
         }
         for r in &routes {
             let _ = writeln!(md, "- `{}` (priority {}): {}.", r.alarm, r.priority, r.summary);
@@ -220,8 +221,8 @@ fn effective(m: &Manifest, scope: Option<&str>) -> Answer {
     let json = json!({
         "status": "ok",
         "manifest": manifest::FORMAT,
-        "tags": manifest::typed_map(&tags, manifest::TAG_TYPED),
-        "commands": manifest::typed_map(&commands, manifest::COMMAND_TYPED),
+        "tags": manifest::typed_entries(&tags, &TAG_FIELDS),
+        "commands": manifest::typed_entries(&commands, &COMMAND_FIELDS),
         "not_implemented": NOT_IMPLEMENTED,
     });
     let text = format!("# config/tags\n{}\n# config/commands\n{}", render(&tags), render(&commands));
@@ -240,47 +241,61 @@ fn group<'a>(entries: impl Iterator<Item = (&'a String, &'a Declared)>) -> Vec<M
     areas
 }
 
+struct Reader<'a> {
+    config: &'a [Member],
+    read: RefCell<BTreeSet<String>>,
+}
+
+impl<'a> Reader<'a> {
+    fn new(config: &'a [Member]) -> Reader<'a> {
+        Reader { config, read: RefCell::new(BTreeSet::new()) }
+    }
+
+    fn value(&self, key: &str) -> Option<&'a Value> {
+        self.read.borrow_mut().insert(key.to_string());
+        member(self.config, key)
+    }
+
+    fn get(&self, key: &str) -> Option<String> {
+        self.value(key).map(shown)
+    }
+
+    fn unread(&self, fields: &[FieldSpec]) -> Vec<(&'static str, String)> {
+        let read = self.read.borrow();
+        fields.iter().filter(|f| !read.contains(f.name)).filter_map(|f| Some((f.name, member(self.config, f.name).map(shown)?))).collect()
+    }
+}
+
 fn tag_text(name: &str, t: &TagEntry) -> String {
-    let c = &t.at.config;
-    let get = |k: &str| member(c, k).map(shown);
-    let marked = |k: &str| get(k).map(|v| if t.defaults.iter().any(|d| d == k) { format!("{v} (default)") } else { v }).unwrap_or_default();
-    let mut out = format!("{name}  {}{}\n", get("type").unwrap_or_default(), get("unit").map(|u| format!(" {u}")).unwrap_or_default());
-    if let Some(d) = get("description") {
+    let r = Reader::new(&t.at.config);
+    let marked =
+        |k: &str| r.get(k).map(|v| if t.defaults.iter().any(|d| d == k) { format!("{v} (default)") } else { v }).unwrap_or_default();
+    let mut out = format!("{name}  {}{}\n", r.get("type").unwrap_or_default(), r.get("unit").map(|u| format!(" {u}")).unwrap_or_default());
+    if let Some(d) = r.get("description") {
         line(&mut out, "description", &d);
     }
-    match (get("source"), t.evaluated) {
+    match (r.get("source"), t.evaluated) {
         (Some(s), _) => line(&mut out, "source", &format!("{s}  scan {}  deadband {}", marked("scan_rate"), marked("deadband"))),
         (None, Some(e)) => {
-            line(&mut out, "derived", &format!("{}  deadband {}", get("derived").unwrap_or_default(), marked("deadband")));
+            line(&mut out, "derived", &format!("{}  deadband {}", r.get("derived").unwrap_or_default(), marked("deadband")));
             line(&mut out, "inputs", &format!("{} — evaluated on the {}", t.inputs.join(", "), e.name()));
         }
         (None, None) => {}
     }
-    if let Some(g) = get("simulate") {
+    if let Some(g) = r.get("simulate") {
         line(&mut out, "simulate", &format!("{g}  (replaces the source under iron dev and --sim)"));
     }
-    for k in ["range", "scaling", "signal"] {
-        if let Some(v) = get(k) {
-            line(&mut out, k, &v);
-        }
+    let alarms = r.value("alarms").and_then(alarm_summary);
+    let evidence = evidence_lines(&r);
+    for (k, v) in r.unread(&TAG_FIELDS) {
+        line(&mut out, k, &v);
     }
     line(&mut out, "owned by", &format!("{} (area {})", t.at.owner, t.at.area));
-    if let Some(Value::Map(alarms)) = member(c, "alarms") {
-        let shown: Vec<String> = alarms
-            .iter()
-            .map(|a| {
-                let f = |k: &str| match &a.value {
-                    Value::Map(fields) => member(fields, k).map(shown),
-                    _ => None,
-                };
-                let at = f("limit").or_else(|| f("state")).unwrap_or_default();
-                format!("{} {at} (p{})", a.key, f("priority").unwrap_or_default())
-            })
-            .collect();
-        line(&mut out, "alarms", &shown.join(" · "));
+    if let Some(alarms) = alarms {
+        line(&mut out, "alarms", &alarms);
     }
-    for (whose, evidence) in evidence_lines(c) {
-        line(&mut out, EVIDENCE, &format!("{whose}{evidence}"));
+    for (whose, evidence) in evidence {
+        line(&mut out, EVIDENCE.name, &format!("{whose}{evidence}"));
     }
     if !t.referenced_by.is_empty() {
         line(&mut out, "read by", &t.referenced_by.join(", "));
@@ -293,11 +308,28 @@ fn tag_text(name: &str, t: &TagEntry) -> String {
     out
 }
 
+fn alarm_summary(alarms: &Value) -> Option<String> {
+    let Value::Map(alarms) = alarms else { return None };
+    let shown: Vec<String> = alarms
+        .iter()
+        .map(|a| {
+            let f = |k: &str| match &a.value {
+                Value::Map(fields) => member(fields, k).map(shown),
+                _ => None,
+            };
+            let at = f("limit").or_else(|| f("state")).unwrap_or_default();
+            format!("{} {at} (p{})", a.key, f("priority").unwrap_or_default())
+        })
+        .collect();
+    Some(shown.join(" · "))
+}
+
 pub const COMMANDS_SERVED: &str =
     "under iron server --sim and iron dev only, to the simulator; refused elsewhere until authentication exists (security.md)";
 
 fn command_text(name: &str, d: &Declared) -> String {
-    let get = |k: &str| member(&d.config, k).map(shown);
+    let r = Reader::new(&d.config);
+    let get = |k: &str| r.get(k);
     let or = |k: &str, none: &str| get(k).unwrap_or_else(|| none.to_string());
     let mut out =
         format!("{name}  {}{}  (command — WRITE path)\n", or("type", ""), get("unit").map(|u| format!(" {u}")).unwrap_or_default());
@@ -315,8 +347,12 @@ fn command_text(name: &str, d: &Declared) -> String {
         let tolerance = get("feedback_tolerance").map(|t| format!(", ±{t}")).unwrap_or_default();
         line(&mut out, "feedback", &format!("{f} {within}{tolerance}"));
     }
-    for (_, evidence) in evidence_lines(&d.config) {
-        line(&mut out, EVIDENCE, &evidence);
+    let evidence = evidence_lines(&r);
+    for (k, v) in r.unread(&COMMAND_FIELDS) {
+        line(&mut out, k, &v);
+    }
+    for (_, evidence) in evidence {
+        line(&mut out, EVIDENCE.name, &evidence);
     }
     line(&mut out, "served", COMMANDS_SERVED);
     line(&mut out, "owned by", &format!("{} (area {})", d.owner, d.area));
@@ -329,7 +365,7 @@ fn without_evidence(config: &[Member], omitted: &mut usize) -> Vec<Member> {
     let mut kept = Vec::with_capacity(config.len());
     for m in config {
         match (m.key.as_str(), &m.value) {
-            (EVIDENCE, _) => *omitted += 1,
+            (key, _) if key == EVIDENCE.name => *omitted += 1,
             ("alarms", Value::Map(alarms)) => {
                 let mut inner = Vec::with_capacity(alarms.len());
                 for a in alarms {
@@ -346,15 +382,16 @@ fn without_evidence(config: &[Member], omitted: &mut usize) -> Vec<Member> {
     kept
 }
 
-fn evidence_lines(config: &[Member]) -> Vec<(String, String)> {
+fn evidence_lines(r: &Reader) -> Vec<(String, String)> {
     let one = |fields: &[Member]| {
-        let Some(Value::Map(e)) = member(fields, EVIDENCE) else { return None };
+        let Some(Value::Map(e)) = member(fields, EVIDENCE.name) else { return None };
         let part = |k: &str| member(e, k).map(shown);
         let parts = [part(EVIDENCE_DOCUMENT), part(EVIDENCE_AT), part(EVIDENCE_QUOTE).map(|q| format!("\"{q}\""))];
         Some(parts.into_iter().flatten().collect::<Vec<_>>().join(" · "))
     };
-    let mut lines: Vec<(String, String)> = one(config).map(|e| (String::new(), e)).into_iter().collect();
-    if let Some(Value::Map(alarms)) = member(config, "alarms") {
+    r.value(EVIDENCE.name);
+    let mut lines: Vec<(String, String)> = one(r.config).map(|e| (String::new(), e)).into_iter().collect();
+    if let Some(Value::Map(alarms)) = r.value("alarms") {
         for a in alarms {
             if let Value::Map(fields) = &a.value {
                 lines.extend(one(fields).map(|e| (format!("alarm {}: ", a.key), e)));
@@ -438,4 +475,19 @@ fn routes<'a>(m: &Manifest, tags: impl Iterator<Item = (&'a str, &'a [Member])>)
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Member, Reader, Value};
+    use iron_config::schema::{FieldSpec, Shape};
+
+    #[test]
+    fn req_agt_006_007_a_field_added_to_the_schema_is_shown_without_a_line_of_layout() {
+        let schema = [FieldSpec { name: "type", shape: Shape::Text }, FieldSpec { name: "commissioned", shape: Shape::Text }];
+        let config = [Member::new("type", Value::Raw("bool".into())), Member::new("commissioned", Value::Text("2026-03".into()))];
+        let r = Reader::new(&config);
+        assert_eq!(r.get("type").as_deref(), Some("bool"));
+        assert_eq!(r.unread(&schema), [("commissioned", "2026-03".to_string())]);
+    }
 }
