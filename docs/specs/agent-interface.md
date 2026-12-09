@@ -82,9 +82,11 @@ and nothing else.
   and a tool's `structuredContent` MUST be the document that the CLI
   command with the same arguments prints with `--json` (the **Parity**
   rule above: both are built from the one registry). `REQ-AGT-011 integration`
-- `generate` called without `map` MUST NOT write anything; it returns the
-  proposed mapping of the sheet's columns, the same proposal the CLI
-  confirms interactively. `REQ-AGT-012 integration`
+- `generate` called with `from-io-list` and without `map` MUST NOT write
+  anything; it returns the proposed mapping of the sheet's columns, the
+  same proposal the CLI confirms interactively. `REQ-AGT-012 integration`
+  `from-io-list` also takes the IO list as `file`, the argument's name
+  before `generate` added single entries; `name` is the one it lists.
 - A tool MUST read and write only inside the project directory the server
   was started for — a path that leaves it, is absolute, or passes through a
   symbolic link is refused — and MUST write only through the edit

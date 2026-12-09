@@ -1,5 +1,6 @@
 pub mod edit;
 pub mod explain;
+pub mod generate;
 pub mod io_list;
 pub mod manifest;
 pub mod mcp;

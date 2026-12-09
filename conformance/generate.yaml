@@ -1,0 +1,293 @@
+# Project files and one `iron generate` call in, changed files or a refusal out.
+# Spec: docs/specs/cli.md, "One entry: tag, alarm, command, connection".
+# `generate` holds the arguments as the MCP `generate` tool takes them:
+# `what`, `name`, and one text value per field (a list is written "[0, 10]").
+# `expect.files` lists every changed file with its exact resulting text and
+# `notes` how many notes the answer carries; `expect.diagnostics` means
+# nothing may be written; `expect.error` is a refused argument (exit 2).
+cases:
+  - name: a tag joins the file that holds its area, its datasheet address converted
+    requirement: REQ-CLI-016
+    files:
+      config/tags/site.yaml: |
+        # Site-wide signals.
+        site:
+          power: { source: "modbus://plc_01/holding/0x0100", type: float32, unit: kW, range: [0, 100] }   # main meter
+    generate: { what: tag, name: site.pressure, source: "40012", connection: plc_01, unit: bar, range: "[0, 10]" }
+    expect:
+      notes: 2
+      files:
+        config/tags/site.yaml: |
+          # Site-wide signals.
+          site:
+            power: { source: "modbus://plc_01/holding/0x0100", type: float32, unit: kW, range: [0, 100] }   # main meter
+            pressure:
+              source: modbus://plc_01/holding/11
+              type: float32
+              unit: bar
+              range: [0, 10]
+
+  - name: a tag in a new area gets its own file, fields in schema order
+    requirement: REQ-CLI-013
+    files:
+      config/tags/site.yaml: |
+        site:
+          power: { source: "modbus://plc_01/holding/0x0100", type: float32, unit: kW, range: [0, 100] }
+    generate: { what: tag, name: boiler.flow, range: "[0, 500]", unit: "m³/h", type: uint16, source: "modbus://plc_01/input/4" }
+    expect:
+      notes: 0
+      files:
+        config/tags/boiler.yaml: |
+          boiler:
+            flow:
+              source: modbus://plc_01/input/4
+              type: uint16
+              unit: m³/h
+              range: [0, 500]
+
+  - name: an alarm joins its tag's alarms, every comment kept
+    requirement: REQ-CLI-013
+    files:
+      config/tags/zone.yaml: |
+        zone_1:
+          temp:
+            source: modbus://plc_01/holding/0
+            type: float32
+            unit: °C
+            range: [-10, 60]   # sensor span
+            alarms:
+              low:
+                limit: 8      # raised after the 2025 frost
+                priority: 2
+                message: "Air temperature low"
+    generate: { what: alarm, name: zone_1.temp.high, limit: "35", priority: "2", message: "Air temperature high" }
+    expect:
+      notes: 0
+      files:
+        config/tags/zone.yaml: |
+          zone_1:
+            temp:
+              source: modbus://plc_01/holding/0
+              type: float32
+              unit: °C
+              range: [-10, 60]   # sensor span
+              alarms:
+                low:
+                  limit: 8      # raised after the 2025 frost
+                  priority: 2
+                  message: "Air temperature low"
+                high:
+                  limit: 35
+                  priority: 2
+                  message: Air temperature high
+
+  - name: the first alarm of a one-line tag stays on its line
+    requirement: REQ-CLI-013
+    files:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: "°C", range: [0, 200] }   # inline
+    generate: { what: alarm, name: a.temp.high, limit: "150", priority: "1", message: Too hot }
+    expect:
+      notes: 0
+      files:
+        config/tags/a.yaml: |
+          a:
+            temp: { source: "modbus://h/holding/0", type: float32, unit: "°C", range: [0, 200], alarms: { high: { limit: 150, priority: 1, message: Too hot } } }   # inline
+
+  - name: a command goes to config/commands, never beside the tags
+    requirement: REQ-CLI-013
+    files:
+      config/tags/site.yaml: |
+        site:
+          power: { source: "modbus://plc_01/holding/0x0100", type: float32, unit: kW, range: [0, 100] }
+    generate: { what: command, name: site.pump_speed, target: "modbus://plc_01/holding/20", type: float32, limits: "[0, 100]", requires_role: operator }
+    expect:
+      notes: 0
+      files:
+        config/commands/site.yaml: |
+          site:
+            pump_speed:
+              target: modbus://plc_01/holding/20
+              type: float32
+              requires_role: operator
+              limits: [0, 100]
+
+  - name: a connection joins connections.yaml, every comment kept
+    requirement: REQ-CLI-013
+    files:
+      config/tags/site.yaml: |
+        site:
+          power: { source: "modbus://gh_node_1/holding/0x0100", type: float32, unit: kW, range: [0, 100] }
+      config/connections.yaml: |
+        # The controller nodes.
+        gh_node_1:
+          host: 192.168.50.11
+          order: CDAB        # low word first
+    generate: { what: connection, name: gh_node_2, host: 192.168.50.12, unit: "1", timeout: 2s }
+    expect:
+      notes: 0
+      files:
+        config/connections.yaml: |
+          # The controller nodes.
+          gh_node_1:
+            host: 192.168.50.11
+            order: CDAB        # low word first
+          gh_node_2:
+            host: 192.168.50.12
+            unit: 1
+            timeout: 2s
+
+  - name: a tag that exists is refused
+    requirement: REQ-CLI-014
+    files:
+      config/tags/site.yaml: |
+        site:
+          power: { source: "modbus://plc_01/holding/0x0100", type: float32, unit: kW, range: [0, 100] }
+    generate: { what: tag, name: site.power, source: "sim://sine:0:10:60s", type: float32, range: "[0, 10]" }
+    expect:
+      diagnostics:
+        - { path: site.power }
+
+  - name: an alarm that exists is refused
+    requirement: REQ-CLI-014
+    files:
+      config/tags/zone.yaml: |
+        zone_1:
+          temp:
+            source: modbus://plc_01/holding/0
+            type: float32
+            range: [-10, 60]
+            alarms:
+              low: { limit: 8, priority: 2, message: "Air temperature low" }
+    generate: { what: alarm, name: zone_1.temp.low, limit: "5", priority: "1", message: Frost }
+    expect:
+      diagnostics:
+        - { path: zone_1.temp.alarms.low }
+
+  - name: an alarm on a tag that does not exist is refused
+    requirement: REQ-CLI-014
+    files:
+      config/tags/site.yaml: |
+        site:
+          power: { source: "modbus://plc_01/holding/0x0100", type: float32, unit: kW, range: [0, 100] }
+    generate: { what: alarm, name: site.pressure.high, limit: "8", priority: "2", message: Pressure high }
+    expect:
+      diagnostics:
+        - { path: site.pressure }
+
+  - name: a command that exists is refused
+    requirement: REQ-CLI-014
+    files:
+      config/tags/site.yaml: |
+        site:
+          power: { source: "modbus://plc_01/holding/0x0100", type: float32, unit: kW, range: [0, 100] }
+      config/commands/site.yaml: |
+        site:
+          pump_speed: { target: "modbus://plc_01/holding/20", type: float32, limits: [0, 100] }
+    generate: { what: command, name: site.pump_speed, target: "modbus://plc_01/holding/22", type: float32, limits: "[0, 50]" }
+    expect:
+      diagnostics:
+        - { path: site.pump_speed }
+
+  - name: a connection that exists is refused
+    requirement: REQ-CLI-014
+    files:
+      config/tags/site.yaml: |
+        site:
+          power: { source: "modbus://plc_01/holding/0x0100", type: float32, unit: kW, range: [0, 100] }
+      config/connections.yaml: |
+        plc_01:
+          host: 192.168.1.10
+    generate: { what: connection, name: plc_01, host: 192.168.1.11 }
+    expect:
+      diagnostics:
+        - { path: plc_01 }
+
+  - name: an entry the validator rejects is not written
+    requirement: REQ-CLI-014
+    files:
+      config/tags/zone.yaml: |
+        zone_1:
+          temp: { source: "modbus://plc_01/holding/0", type: float32, range: [-10, 60] }
+    generate: { what: alarm, name: zone_1.temp.high, limit: "99", priority: "2", message: Hot }
+    expect:
+      diagnostics:
+        - { path: zone_1.temp.alarms.high.limit, requirement: REQ-TAG-003 }
+
+  - name: a field the kind does not have is refused
+    requirement: REQ-CLI-012
+    files: {}
+    generate: { what: tag, name: site.pressure, source: "sim://sine:0:10:60s", limit: "5" }
+    expect:
+      error: "--limit is not a tag field"
+
+  - name: a number field takes a number or a list, nothing else
+    requirement: REQ-CLI-012
+    files: {}
+    generate: { what: tag, name: site.pressure, source: "sim://sine:0:10:60s", range: "{ lo: 0 }" }
+    expect:
+      error: "--range '{ lo: 0 }' is not a number"
+
+  - name: a datasheet address needs its host
+    requirement: REQ-CLI-016
+    files: {}
+    generate: { what: tag, name: site.pressure, source: "40012" }
+    expect:
+      error: "add --connection HOST"
+
+  - name: a host with nothing to convert is refused, not dropped
+    requirement: REQ-CLI-016
+    files: {}
+    generate: { what: tag, name: site.pressure, source: "modbus://plc_01/holding/11", connection: plc_02 }
+    expect:
+      error: "--connection only converts a datasheet --source"
+
+  - name: a name in the wrong form is refused
+    requirement: REQ-CLI-013
+    files: {}
+    generate: { what: alarm, name: site.pressure, limit: "8" }
+    expect:
+      error: "'site.pressure' is not AREA.TAG.ALARM"
+
+  - name: an area with a slash is refused before a file is named from it
+    requirement: REQ-CLI-017
+    files: {}
+    generate: { what: tag, name: a/b.pressure, source: "sim://sine:0:10:60s" }
+    expect:
+      error: "'a/b.pressure' is not AREA.TAG; hint: a name is one segment"
+
+  - name: a name that climbs out of config/ is refused
+    requirement: REQ-CLI-017
+    files: {}
+    generate: { what: alarm, name: ../x, limit: "8" }
+    expect:
+      error: "'../x' is not AREA.TAG.ALARM; hint: a name is one segment"
+
+  - name: a connection name with a slash is refused
+    requirement: REQ-CLI-017
+    files: {}
+    generate: { what: connection, name: a/b, host: 192.168.1.10 }
+    expect:
+      error: "'a/b' is not NAME; hint: a name is one segment"
+
+  - name: a number field refuses a word
+    requirement: REQ-CLI-012
+    files: {}
+    generate: { what: alarm, name: site.pressure.high, limit: abc, priority: "2", message: High }
+    expect:
+      error: "--limit 'abc' is not a number or a list of numbers; hint:"
+
+  - name: a number list refuses a word inside it
+    requirement: REQ-CLI-012
+    files: {}
+    generate: { what: tag, name: site.pressure, source: "sim://sine:0:10:60s", range: "[0, ten]" }
+    expect:
+      error: "--range '[0, ten]' is not a number or a list of numbers"
+
+  - name: a bool field takes true or false, nothing else
+    requirement: REQ-CLI-012
+    files: {}
+    generate: { what: alarm, name: site.pressure.high, limit: "8", state: "yes" }
+    expect:
+      error: "--state 'yes' is not true or false; hint: write true or false"

@@ -109,6 +109,91 @@ fn req_typ_002_003_005_imports_an_io_list() {
     assert_eq!(std::fs::read_to_string(dir.join("config/tags/boiler.yaml")).unwrap(), tags);
 }
 
+fn words(line: &str) -> Vec<String> {
+    let (mut out, mut word, mut quoted) = (Vec::new(), String::new(), false);
+    for c in line.chars() {
+        match c {
+            '"' => quoted = !quoted,
+            ' ' if !quoted => out.extend((!word.is_empty()).then(|| std::mem::take(&mut word))),
+            c => word.push(c),
+        }
+    }
+    out.extend((!word.is_empty()).then_some(word));
+    out
+}
+
+fn new_blank(label: &str) -> (TempDir, PathBuf) {
+    let tmp = TempDir::new(label);
+    let dir = tmp.join("site");
+    assert_eq!(iron(&["new", dir.to_str().unwrap()]).0, 0);
+    (tmp, dir)
+}
+
+fn generator_examples() -> Vec<Vec<String>> {
+    let op = iron_core::ops::find("generate").unwrap();
+    op.examples.iter().map(|e| words(e)).filter(|w| w[2] != "from-io-list").collect()
+}
+
+#[test]
+fn req_cli_013_014_every_help_example_runs_on_a_new_project_once_and_it_validates() {
+    let (_tmp, dir) = new_blank("cli-generate-examples");
+    let (_, help, _) = iron(&["generate", "--help"]);
+    let agents = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
+    let examples = generator_examples();
+    assert_eq!(examples.len(), 4);
+    for example in &examples {
+        let args: Vec<&str> = example[1..].iter().map(String::as_str).collect();
+        let line = example.join(" ");
+        let (code, out, err) = iron_in(&dir, &args);
+        assert_eq!(code, 0, "{line}\n{out}{err}");
+        assert!(out.contains(&format!("{} {} added to", args[1], args[2])), "{out}");
+        let shown = |doc: &str| doc.lines().any(|l| words(l) == *example);
+        assert!(shown(&help) && shown(&agents), "{line}");
+    }
+    assert_eq!(iron_in(&dir, &["validate"]).0, 0);
+    let before = std::fs::read_to_string(dir.join("config/tags/site.yaml")).unwrap();
+    for example in &examples {
+        let args: Vec<&str> = example[1..].iter().map(String::as_str).collect();
+        let (code, out, _) = iron_in(&dir, &args);
+        assert!(code == 1 && out.contains("already exists") && out.contains("nothing written"), "{out}");
+    }
+    assert_eq!(std::fs::read_to_string(dir.join("config/tags/site.yaml")).unwrap(), before);
+}
+
+#[test]
+fn req_cli_015_dry_run_prints_the_diff_and_writes_nothing() {
+    let (_tmp, dir) = new_blank("cli-generate-dry-run");
+    let before = std::fs::read_to_string(dir.join("config/tags/site.yaml")).unwrap();
+    let args = ["generate", "tag", "site.level", "--source", "sim://sine:0:5:60s", "--type", "float32", "--range", "[0, 5]", "--dry-run"];
+    let (code, out, err) = iron_in(&dir, &args);
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("+++ b/config/tags/site.yaml\n@@ -4,3 +4,7 @@\n     type: float32\n") && out.contains("nothing written"), "{out}");
+    assert_eq!(std::fs::read_to_string(dir.join("config/tags/site.yaml")).unwrap(), before);
+    let xlsx = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/io-list.xlsx");
+    let map = "Tag No=name, Address=source, Range Min=range.0, Range Max=range.1";
+    let import = ["generate", "from-io-list", xlsx.to_str().unwrap(), "--area", "boiler", "--connection", "plc_01", "--map", map];
+    let (code, out, err) = iron_in(&dir, &[&import[..], &["--dry-run"]].concat());
+    assert_eq!(code, 0, "{err}");
+    assert!(out.contains("+++ b/config/tags/boiler.yaml") && out.contains("would be generated"), "{out}");
+    assert!(!dir.join("config/tags/boiler.yaml").exists() && !dir.join("import-report.md").exists());
+}
+
+#[test]
+fn req_cli_012_017_a_field_value_or_name_of_the_wrong_kind_is_an_argument_error() {
+    let (_tmp, dir) = new_blank("cli-generate-wrong-field");
+    let (code, _, err) = iron_in(&dir, &["generate", "tag", "site.level", "--limit", "5"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("--limit is not a tag field"), "{err}");
+    let (code, _, err) = iron_in(&dir, &["generate", "alarm", "site.temp.high", "--limit", "abc"]);
+    assert!(code == 2 && err.contains("hint: write 8"), "{err}");
+    let (code, _, err) = iron_in(&dir, &["generate", "tag", "a/b.level", "--source", "sim://sine:0:5:60s", "--range", "[0, 5]"]);
+    assert!(code == 2 && err.contains("hint: a name is one segment"), "{err}");
+    assert!(!dir.join("config/tags/a").exists());
+    let (code, _, err) = iron_in(&dir, &["generate", "from-io-list", "x.xlsx", "--unit", "bar"]);
+    assert_eq!(code, 2);
+    assert!(err.contains("--unit is not an argument"), "{err}");
+}
+
 #[test]
 fn req_cli_002_a_scaffolded_project_validates_and_runs_its_scenarios() {
     for template in Template::NAMES {

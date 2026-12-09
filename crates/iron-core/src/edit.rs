@@ -13,7 +13,8 @@ pub enum Edit {
 }
 
 impl Edit {
-    fn file(&self) -> &str {
+    #[must_use]
+    pub fn file(&self) -> &str {
         match self {
             Edit::Set { file, .. } | Edit::Add { file, .. } | Edit::Remove { file, .. } => file,
         }
