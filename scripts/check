@@ -1,0 +1,78 @@
+#!/usr/bin/env python3
+import argparse
+import os
+import re
+import subprocess
+import sys
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+TAIL_LINES = 40
+CARGO_NOISE = re.compile(
+    r"^\s*(Compiling|Checking|Running|Finished|Fresh|Blocking|Downloaded|Downloading|Updating|Locking|Adding|Doc-tests)\b"
+    r"|^test .* \.\.\. (ok|ignored)$"
+    r"|^running \d+ tests?$"
+    r"|^test result: ok\."
+)
+
+
+def steps(args):
+    python = sys.executable
+    locked = ["--locked"] if args.ci else []
+    yield "requirements", [python, "scripts/requirements.py"] + (["--check"] if args.ci else [])
+    yield "lint-docs", [python, "scripts/lint-docs.py"]
+    yield "crate-graph", [python, "scripts/crate-graph.py"]
+    yield "script-tests", [python, "-m", "unittest", "discover", "-q", "-s", "scripts/tests", "-t", "scripts"]
+    yield "fmt", ["cargo", "fmt", "--check"]
+    yield "clippy", ["cargo", "clippy", "--all-targets", *locked, "--", "-D", "warnings"]
+    yield "test", None if args.fast else ["cargo", "test", *locked]
+    if args.fuzz:
+        yield "fuzz-check", ["cargo", "check", "--manifest-path", "fuzz/Cargo.toml", "--bins", *locked]
+    yield "traceability", [python, "scripts/traceability.py"]
+
+
+def relevant_tail(output):
+    lines = [line for line in output.splitlines() if line.strip() and not CARGO_NOISE.search(line)]
+    return lines[-TAIL_LINES:]
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="scripts/check",
+        description="Run every gate a commit must pass, in order, and stop at the first failure.",
+    )
+    parser.add_argument("--fast", action="store_true", help="skip the full cargo test run")
+    parser.add_argument("--fuzz", action="store_true", help="also cargo check the fuzz workspace")
+    parser.add_argument(
+        "--ci",
+        action="store_true",
+        help="verify instead of regenerate docs/requirements.md, and build with --locked",
+    )
+    args = parser.parse_args()
+    os.chdir(ROOT)
+    env = dict(os.environ, CARGO_TERM_COLOR="never")
+    planned = list(steps(args))
+    started = time.monotonic()
+    for index, (name, command) in enumerate(planned):
+        if command is None:
+            print(f"-- {name:<13} skipped (--fast)", flush=True)
+            continue
+        begin = time.monotonic()
+        result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+        elapsed = time.monotonic() - begin
+        if result.returncode == 0:
+            print(f"ok {name:<13} {elapsed:6.1f}s", flush=True)
+            continue
+        print(f"FAIL {name:<11} {elapsed:6.1f}s  ({' '.join(command)})", flush=True)
+        rest = [n for n, c in planned[index + 1 :] if c is not None]
+        if rest:
+            print(f"   not run: {', '.join(rest)}")
+        print(f"--- {name}: last relevant output ---")
+        for line in relevant_tail(result.stdout):
+            print(line)
+        sys.exit(1)
+    print(f"all checks passed in {time.monotonic() - started:.1f}s")
+
+
+if __name__ == "__main__":
+    main()

@@ -52,7 +52,7 @@ migration.
 Normative rules:
 
 - The configuration format is byte-identical between modes. `iron validate`
-  output for a project MUST NOT depend on the mode. `REQ-DEP-001 integration`
+  output for a project MUST NOT depend on the mode. `REQ-DEP-001 integration pending`
 - `iron deploy --target plant` from a single-binary site migrates in place:
   same YAML, history exported into TimescaleDB, nothing relearned. The
   default is a starting point, never a trap.
@@ -177,7 +177,7 @@ Deploy contract:
   failed health check aborts the deploy with the old version untouched.
 - Database migrations run before the new container starts and MUST be
   backwards-compatible with the running version; `iron deploy` refuses
-  migrations not flagged as such. `REQ-DEP-002 integration`
+  migrations not flagged as such. `REQ-DEP-002 integration pending`
 - Every deploy records the Git commit and the config hash on the target —
   this is what `iron diff` checks against. How configuration is applied,
   what survives an apply, and why a deploy refuses to overwrite un-pulled

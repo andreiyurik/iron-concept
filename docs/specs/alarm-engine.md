@@ -297,7 +297,7 @@ persistent outbound queue, and a liveness signal so that silence is never
 mistaken for "all clear". Channels are pluggable (Telegram first, then
 email/SMS/webhook).
 Channel failures are logged and retried; a notification failure MUST be visible
-in the UI ("escalation delivery failed"), never silent. `REQ-ALM-003 unit`
+in the UI ("escalation delivery failed"), never silent. `REQ-ALM-003 unit pending`
 
 ## Metrics
 

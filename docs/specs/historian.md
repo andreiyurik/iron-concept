@@ -134,7 +134,7 @@ This has consequences every consumer must respect:
   means "unchanged since the previous row", but only until the edge was due
   to republish it.
 - **Trend rendering** MUST draw stepped/LOCF interpolation between sparse
-  points, not linear interpolation through gaps. `REQ-HIS-002 integration`
+  points, not linear interpolation through gaps. `REQ-HIS-002 integration untested`
 - **A real gap** (edge offline and buffer overflowed, or quality BAD) is
   distinguishable: gap markers from the edge agent and quality transitions are
   stored as rows. Trends MUST render documented gaps visibly, not paper over

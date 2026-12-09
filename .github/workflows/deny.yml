@@ -6,7 +6,7 @@ on:
 jobs:
   deny:
     # docs/specs/testing.md#dependency-checks: licenses, advisories, and sources
-    # against deny.toml, for the workspace and for fuzz/ (REQ-TST-006 to REQ-TST-009).
+    # against deny.toml, for the workspace and for fuzz/ (REQ-OPS-016, REQ-TST-006 to REQ-TST-009).
     runs-on: ubuntu-latest
     env:
       CARGO_DENY_URL: https://github.com/EmbarkStudios/cargo-deny/releases/download/0.22.3/cargo-deny-0.22.3-x86_64-unknown-linux-musl.tar.gz

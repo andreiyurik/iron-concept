@@ -1,0 +1,2 @@
+cases:
+  - { name: read by no test, requirement: REQ-BBB-007 }

@@ -77,7 +77,7 @@ resulting YAML).
 ## Normative rules
 
 - A type MUST keep tags and commands in separate sections; expansion writes
-  them to separate config trees, preserving READ/WRITE separation. `REQ-TYP-001 unit`
+  them to separate config trees, preserving READ/WRITE separation. `REQ-TYP-001 unit pending`
 - Parameter substitution is explicit (`{…}`) and evaluated once, at
   expansion, in the expansion context of the one expression language
   ([expressions.md](expressions.md)) — the same grammar as derived tags,

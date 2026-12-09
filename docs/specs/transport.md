@@ -12,7 +12,7 @@ it. IRON has two *bindings* of it: an in-process channel (the default
 single-binary deployment) and NATS JetStream
 ([ADR 0003](../decisions/0003-nats-jetstream.md)). Both MUST satisfy
 everything on this page; application code is written against the contract,
-never against a binding. `REQ-TRN-001 integration`
+never against a binding. `REQ-TRN-001 integration pending`
 
 ## Addresses
 
@@ -30,7 +30,7 @@ never against a binding. `REQ-TRN-001 integration`
 - Every area is owned by exactly one edge. In the default deployment the one
   process owns every area. With several edges, each edge target lists the
   areas it owns in `config/deploy.yml`; `iron validate` MUST reject an area
-  owned by two edges or by none. `REQ-TRN-002 integration`
+  owned by two edges or by none. `REQ-TRN-002 integration pending`
 - The reserved `_iron` area is the one exception: every edge publishes its
   own system tags under `_iron.<edge id>.…`
   ([protocol-drivers.md](protocol-drivers.md)).
