@@ -2,7 +2,7 @@ use iron_domain::alarm_state::{Change, Lifecycle};
 use iron_domain::transport::AlarmTransition;
 use iron_notify::backoff_ms;
 use iron_notify::message::{self, Subject};
-use iron_notify::text::{escape, shorten, utc, MAX_CHARS};
+use iron_notify::text::{escape, shorten, utc, Text, MAX_UNITS, TELEGRAM_LIMIT};
 use serde_json::Value as Json;
 
 fn vectors() -> Json {
@@ -36,9 +36,17 @@ fn req_ntf_011_configured_text_is_shortened_before_escaping_and_a_message_fits_t
     let change = Change::Event { transition: AlarmTransition::Active, ts: 0, late: false };
     let link = "https://example.farm/".to_string() + &"x".repeat(5_000);
     let text = message::alarm(&subject, &change, Lifecycle::UnackActive, "Value 2 (limit 1)", 0, 1, Some(&link));
-    assert!(text.chars <= MAX_CHARS, "{}", text.chars);
+    assert!(text.units <= MAX_UNITS, "{}", text.units);
     assert!(text.html.contains("&amp;&lt;") && !text.html.contains("&<"), "escaped after shortening, never cut inside an entity");
     assert!(text.html.contains('…'));
+
+    let mut astral = Text::default();
+    astral.plain("😀 é a");
+    assert_eq!(astral.units, 6, "measured in UTF-16 code units, the unit of Telegram's entity offsets");
+    let emoji = "😀".repeat(5_000);
+    let subject = Subject { tag: "t", alarm: "a", priority: 1, message: &emoji, limit: None };
+    let text = message::alarm(&subject, &change, Lifecycle::UnackActive, "", 0, 1, None);
+    assert!(text.units <= MAX_UNITS && MAX_UNITS < TELEGRAM_LIMIT, "{}", text.units);
 }
 
 #[test]

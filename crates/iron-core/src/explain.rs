@@ -119,6 +119,7 @@ fn pack(m: &Manifest, area: &str) -> Answer {
             (n, doc)
         })
         .collect();
+    let routes = routes(m, tags.iter().map(|(p, t)| (p.as_str(), &t.at.config)));
     let json = json!({
         "status": "ok",
         "manifest": manifest::FORMAT,
@@ -128,6 +129,7 @@ fn pack(m: &Manifest, area: &str) -> Answer {
         "commands": commands.iter().map(|(p, c)| ((*p).clone(), c.to_json())).collect::<Map<_, _>>(),
         "connections": connections.iter().map(|(n, c)| ((*n).clone(), c.clone())).collect::<Map<_, _>>(),
         "outside": outside,
+        "notifications": routes.iter().map(|r| (r.alarm.clone(), json!({ "priority": r.priority, "steps": r.steps }))).collect::<Map<_, _>>(),
         "not_implemented": NOT_IMPLEMENTED,
     });
 
@@ -171,6 +173,15 @@ fn pack(m: &Manifest, area: &str) -> Answer {
             md.push_str(&render(&[((*n).clone(), Value::Map(m.connections[*n].config.clone()))]));
         }
         md.push_str("```\n");
+    }
+    if !routes.is_empty() {
+        md.push_str("\n## Notifications\n\n");
+        if m.notifications.is_none() {
+            let _ = writeln!(md, "No `{}`: these alarms are shown in the UI and sent to no one.", manifest::NOTIFICATIONS_FILE);
+        }
+        for r in &routes {
+            let _ = writeln!(md, "- `{}` (priority {}): {}.", r.alarm, r.priority, r.summary);
+        }
     }
     if !outside.is_empty() {
         let _ = write!(md, "\n## Outside this area\n\nNames only: {}.\n", names(&outside.iter().cloned().collect::<Vec<_>>()));
@@ -312,4 +323,42 @@ fn names(items: &[String]) -> String {
 
 fn count(n: usize, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
+}
+
+struct Route {
+    alarm: String,
+    priority: u8,
+    steps: Json,
+    summary: String,
+}
+
+fn routes<'a>(m: &Manifest, tags: impl Iterator<Item = (&'a str, &'a Vec<(String, Value)>)>) -> Vec<Route> {
+    let mut out = Vec::new();
+    for (path, config) in tags {
+        let Some(Value::Map(alarms)) = config.iter().find(|(k, _)| k == "alarms").map(|(_, v)| v) else { continue };
+        for (name, fields) in alarms {
+            let Value::Map(fields) = fields else { continue };
+            let priority = fields.iter().find(|(k, _)| k == "priority").and_then(|(_, v)| match v {
+                Value::Raw(t) | Value::Text(t) => t.parse::<u8>().ok(),
+                _ => None,
+            });
+            let Some(priority) = priority else { continue };
+            let steps = m.notifications.as_ref().and_then(|n| n.policies.get(&priority));
+            let summary = match (m.notifications.as_ref(), steps) {
+                (None, _) => "sent to no one".to_string(),
+                (Some(_), None) => format!("no `{}` policy; shown in the UI only", manifest::policy_name(priority).unwrap_or("?")),
+                (Some(_), Some(steps)) => steps
+                    .iter()
+                    .map(|s| {
+                        let when = if s.after_ms == 0 { "at once".to_string() } else { format!("after {} ms unacknowledged", s.after_ms) };
+                        format!("{} {when}", s.notify.join(", "))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            };
+            let steps = steps.map_or_else(|| Json::Array(Vec::new()), |s| manifest::steps_json(s));
+            out.push(Route { alarm: format!("{path}.alarms.{name}"), priority, steps, summary });
+        }
+    }
+    out
 }

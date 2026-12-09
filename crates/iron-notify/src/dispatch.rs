@@ -13,7 +13,8 @@ use iron_server::{Notifier, TagState};
 use crate::channel::{Channel, Outcome, Ping};
 use crate::message::{self, FollowUp, Subject};
 use crate::store::{Episode, Lane, Store, StoreError, LAST_ALIVE, LAST_SEQ};
-use crate::text::{Text, MAX_CHARS, SEPARATOR};
+use crate::telegram::MAX_RETRY_AFTER_MS;
+use crate::text::{Text, MAX_UNITS, SEPARATOR};
 
 pub const BACKOFF_FIRST_MS: i64 = 1_000;
 pub const BACKOFF_MAX_MS: i64 = 300_000;
@@ -34,13 +35,15 @@ pub fn backoff_ms(failures: u32) -> i64 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Settings {
     pub queue_limit: usize,
+    pub inbox_limit: usize,
     pub failing_alarm_after_ms: i64,
     pub max_combined: usize,
+    pub busy_timeout_ms: u64,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { queue_limit: 1000, failing_alarm_after_ms: 10 * 60_000, max_combined: 50 }
+        Settings { queue_limit: 1000, inbox_limit: 10_000, failing_alarm_after_ms: 10 * 60_000, max_combined: 50, busy_timeout_ms: 5_000 }
     }
 }
 
@@ -65,6 +68,7 @@ pub enum Event {
     DeliveryAlarm { channel: String, raised: bool },
     Ping { ok: bool, error: Option<String> },
     Unrouted { tag: String, alarm: String },
+    Behind,
 }
 
 impl Event {
@@ -72,7 +76,11 @@ impl Event {
     pub fn is_error(&self) -> bool {
         matches!(
             self,
-            Event::Undeliverable { .. } | Event::Dropped { .. } | Event::DeliveryAlarm { raised: true, .. } | Event::Ping { ok: false, .. }
+            Event::Undeliverable { .. }
+                | Event::Dropped { .. }
+                | Event::DeliveryAlarm { raised: true, .. }
+                | Event::Ping { ok: false, .. }
+                | Event::Behind
         )
     }
 }
@@ -97,6 +105,7 @@ impl fmt::Display for Event {
             Event::Ping { ok: true, .. } => f.write_str("dead-man's-switch ping succeeded"),
             Event::Ping { ok: false, error } => write!(f, "dead-man's-switch ping failed ({})", error.as_deref().unwrap_or("unknown")),
             Event::Unrouted { tag, alarm } => write!(f, "an entry for {tag} {alarm} names no configured alarm and was not routed"),
+            Event::Behind => f.write_str("the notification inbox is full; entries will be caught up from the alarm journal"),
         }
     }
 }
@@ -114,14 +123,32 @@ struct Told {
     value: Option<TagState>,
 }
 
+#[derive(Debug, Default)]
+struct Inbox {
+    told: Vec<Told>,
+    limit: usize,
+    behind: bool,
+}
+
+type SharedInbox = Arc<Mutex<Inbox>>;
+
+fn locked(inbox: &SharedInbox) -> std::sync::MutexGuard<'_, Inbox> {
+    inbox.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 #[derive(Clone)]
 pub struct Hook {
-    inbox: Arc<Mutex<Vec<Told>>>,
+    inbox: SharedInbox,
 }
 
 impl Notifier for Hook {
     fn notify(&mut self, entry: &Entry, _alarm: Option<&AlarmView>, value: Option<&TagState>) {
-        self.inbox.lock().unwrap_or_else(PoisonError::into_inner).push(Told { entry: entry.clone(), value: value.copied() });
+        let mut inbox = locked(&self.inbox);
+        if inbox.behind || inbox.told.len() >= inbox.limit {
+            inbox.behind = true;
+            return;
+        }
+        inbox.told.push(Told { entry: entry.clone(), value: value.copied() });
     }
 }
 
@@ -137,10 +164,12 @@ struct LaneState {
     not_before: i64,
     failures: u32,
     failing: bool,
+    singly_through: Option<i64>,
 }
 
 pub struct Dispatch {
-    inbox: Arc<Mutex<Vec<Told>>>,
+    inbox: SharedInbox,
+    behind_reported: bool,
     store: Store,
     config: Notifications,
     facts: BTreeMap<Key, Facts>,
@@ -184,8 +213,9 @@ impl Dispatch {
         let channels: BTreeMap<String, Box<dyn Channel>> = channels.into_iter().map(|c| (c.name().to_string(), c)).collect();
         used.extend(channels.keys().cloned());
         let mut dispatch = Dispatch {
-            inbox: Arc::new(Mutex::new(Vec::new())),
-            store: Store::open(path)?,
+            inbox: Arc::new(Mutex::new(Inbox { told: Vec::new(), limit: settings.inbox_limit.max(1), behind: false })),
+            behind_reported: false,
+            store: Store::open(path, settings.busy_timeout_ms)?,
             config,
             facts: facts(project),
             channels,
@@ -221,17 +251,24 @@ impl Dispatch {
         self.last_seq
     }
 
-    pub fn catch_up(&self, journal: &AlarmJournal) -> Result<usize, JournalError> {
-        let mut after = self.last_seq;
-        let mut found = Vec::new();
+    #[must_use]
+    pub fn behind(&self) -> bool {
+        locked(&self.inbox).behind
+    }
+
+    pub fn catch_up(&mut self, journal: &AlarmJournal) -> Result<usize, JournalError> {
+        let mut inbox = locked(&self.inbox);
+        let mut after = inbox.told.last().map_or(self.last_seq, |t| t.entry.seq.max(self.last_seq));
+        let mut count = 0;
         loop {
             let page = journal.entries(after, 500)?;
             let Some(last) = page.last() else { break };
             after = last.seq;
-            found.extend(page.into_iter().map(|entry| Told { entry, value: None }));
+            count += page.len();
+            inbox.told.extend(page.into_iter().map(|entry| Told { entry, value: None }));
         }
-        let count = found.len();
-        self.inbox.lock().unwrap_or_else(PoisonError::into_inner).extend(found);
+        inbox.behind = false;
+        self.behind_reported = false;
         Ok(count)
     }
 
@@ -266,7 +303,7 @@ impl Dispatch {
     #[must_use]
     pub fn next_wake(&self, now: i64) -> Option<i64> {
         let mut due: Vec<i64> = Vec::new();
-        if !self.inbox.lock().unwrap_or_else(PoisonError::into_inner).is_empty() {
+        if !locked(&self.inbox).told.is_empty() {
             due.push(now);
         }
         for lane in self.store.lanes().unwrap_or_default() {
@@ -338,10 +375,27 @@ impl Dispatch {
     }
 
     fn route(&mut self, now: i64) -> Result<(), StoreError> {
-        let told = std::mem::take(&mut *self.inbox.lock().unwrap_or_else(PoisonError::into_inner));
+        let told = {
+            let mut inbox = locked(&self.inbox);
+            if inbox.behind && !self.behind_reported {
+                self.behind_reported = true;
+                self.events.push(Event::Behind);
+            }
+            std::mem::take(&mut inbox.told)
+        };
+        let result = self.route_told(&told, now);
+        if result.is_err() {
+            let mut inbox = locked(&self.inbox);
+            let newer = std::mem::replace(&mut inbox.told, told);
+            inbox.told.extend(newer);
+        }
+        result
+    }
+
+    fn route_told(&mut self, told: &[Told], now: i64) -> Result<(), StoreError> {
         let mut plan = Vec::new();
         let mut last = self.last_seq;
-        for t in &told {
+        for t in told {
             if t.entry.seq <= last {
                 continue;
             }
@@ -445,7 +499,7 @@ impl Dispatch {
             let subject = Subject { tag: &key.0, alarm: &key.1, priority: facts.priority, message: &facts.message, limit: facts.limit };
             let before = episode.steps_taken;
             while let Some(step) = steps.get(episode.steps_taken).filter(|s| episode.started_at.saturating_add(s.after_ms) <= now) {
-                let open_ms = now - episode.started_at;
+                let open_ms = now.saturating_sub(episode.started_at);
                 let link = self.config.link.as_deref();
                 let text = message::step(&subject, open_ms, &episode.detail, episode.started_at, episode.opened_seq, link);
                 plan.push(Action::Queue { names: step.notify.clone(), priority: episode.priority, text });
@@ -474,19 +528,23 @@ impl Dispatch {
 
     fn deliver(&mut self, now: i64) -> Result<(), StoreError> {
         for lane in self.store.lanes()? {
-            let state = self.lanes.get(&lane).copied().unwrap_or_default();
+            let mut state = self.lanes.get(&lane).copied().unwrap_or_default();
             if state.not_before > now {
                 continue;
             }
             let rows = self.store.head(&lane, self.settings.max_combined.max(1))?;
+            if state.singly_through.zip(rows.first()).is_some_and(|(through, first)| first.seq > through) {
+                state.singly_through = None;
+            }
+            let limit = if state.singly_through.is_some() { 1 } else { rows.len() };
             let dropped = self.store.dropped(&lane)?;
             let notice = (dropped > 0).then(|| message::dropped_notice(dropped));
             let mut parts: Vec<&Text> = notice.iter().collect();
-            let mut used = notice.as_ref().map_or(0, |n| n.chars);
+            let mut used = notice.as_ref().map_or(0, |n| n.units);
             let mut taken = Vec::new();
-            for row in &rows {
-                let extra = if parts.is_empty() { row.text.chars } else { row.text.chars + SEPARATOR.chars().count() };
-                if !taken.is_empty() && used + extra > MAX_CHARS {
+            for row in rows.iter().take(limit) {
+                let extra = if parts.is_empty() { row.text.units } else { row.text.units + SEPARATOR.encode_utf16().count() };
+                if !taken.is_empty() && used + extra > MAX_UNITS {
                     break;
                 }
                 used += extra;
@@ -499,31 +557,46 @@ impl Dispatch {
                 None => Outcome::ChannelDown(format!("no {} channel is available", lane.channel)),
             };
             let interval = self.channels.get(&lane.channel).map_or(BACKOFF_FIRST_MS, |c| c.min_interval_ms(&lane.address));
+            let paced = now.saturating_add(interval);
             let health = self.health.entry(lane.channel.clone()).or_default();
             let mut next = state;
             match outcome {
                 Outcome::Delivered => {
                     self.store.finish(&lane, &taken, notice.is_some())?;
-                    next = LaneState { not_before: now + interval, failures: 0, failing: false };
+                    next = LaneState { not_before: paced, failures: 0, failing: false, singly_through: state.singly_through };
                     health.delivered += u64::try_from(taken.len()).unwrap_or_default();
                     self.events.push(Event::Delivered { channel: lane.channel.clone(), messages: taken.len() });
                 }
                 Outcome::RetryAfter { ms, error } => {
-                    next.not_before = now + ms.max(interval);
+                    next.not_before = now.saturating_add(ms.clamp(0, MAX_RETRY_AFTER_MS).max(interval));
                     next.failing = true;
                     health.last_error = Some(error.clone());
-                    self.events.push(Event::Failed { channel: lane.channel.clone(), error, retry_in_ms: next.not_before - now });
+                    self.events.push(Event::Failed {
+                        channel: lane.channel.clone(),
+                        error,
+                        retry_in_ms: next.not_before.saturating_sub(now),
+                    });
                 }
                 Outcome::Transient(error) | Outcome::ChannelDown(error) => {
                     next.failures = next.failures.saturating_add(1);
-                    next.not_before = now + backoff_ms(next.failures);
+                    next.not_before = now.saturating_add(backoff_ms(next.failures));
                     next.failing = true;
                     health.last_error = Some(error.clone());
-                    self.events.push(Event::Failed { channel: lane.channel.clone(), error, retry_in_ms: next.not_before - now });
+                    self.events.push(Event::Failed {
+                        channel: lane.channel.clone(),
+                        error,
+                        retry_in_ms: next.not_before.saturating_sub(now),
+                    });
+                }
+                Outcome::Rejected(error) if taken.len() > 1 => {
+                    next = LaneState { not_before: paced, failures: 0, failing: true, singly_through: taken.last().copied() };
+                    health.last_error = Some(error.clone());
+                    let error = format!("{error}; retrying the {} combined messages one by one", taken.len());
+                    self.events.push(Event::Failed { channel: lane.channel.clone(), error, retry_in_ms: interval });
                 }
                 Outcome::Rejected(error) => {
                     self.store.finish(&lane, &taken, false)?;
-                    next = LaneState { not_before: now + interval, failures: 0, failing: true };
+                    next = LaneState { not_before: paced, failures: 0, failing: true, singly_through: state.singly_through };
                     health.undeliverable += u64::try_from(taken.len()).unwrap_or_default();
                     health.last_error = Some(error.clone());
                     self.events.push(Event::Undeliverable { channel: lane.channel.clone(), messages: taken.len(), error });
@@ -561,7 +634,7 @@ impl Dispatch {
                 _ => {}
             }
             health.failing = failing;
-            let alarm = health.failing_since.is_some_and(|since| now - since >= alarm_after);
+            let alarm = health.failing_since.is_some_and(|since| now.saturating_sub(since) >= alarm_after);
             if alarm != health.delivery_alarm {
                 health.delivery_alarm = alarm;
                 self.events.push(Event::DeliveryAlarm { channel: name.clone(), raised: alarm });

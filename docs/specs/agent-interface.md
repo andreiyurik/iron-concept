@@ -145,6 +145,7 @@ iron explain --area reactor_01
 #   dashboards and mimics that reference these tags
 #   device types in use
 #   plugins reading these tags
+#   who each alarm notifies, and after how long
 #   nothing about line_2
 ```
 
@@ -214,7 +215,11 @@ Normative rules:
 ### What v1 derives
 
 The manifest is built from the files the current build reads — tags,
-commands, `connections.yaml` — and from nothing else. Normative rules for
+commands, `connections.yaml`, `notifications.yaml` — and from nothing else.
+Notification routing appears as recipient names, their channel, and the
+policy steps; chat ids stay in the file
+([notifications.md](notifications.md)), and an area pack says, for each of
+its alarms, who is told and when. Normative rules for
 what exists now:
 
 - The manifest MUST be a deterministic function of the spec files: the same

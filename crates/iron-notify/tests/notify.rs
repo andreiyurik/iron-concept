@@ -6,7 +6,7 @@ use common::{
 };
 use iron_domain::alarm_state::Action;
 use iron_domain::Value;
-use iron_notify::{Channel, Dispatch, Event, HttpPing, Ping, Settings, Telegram};
+use iron_notify::{Channel, Dispatch, Event, HttpPing, Outcome, Ping, Settings, Telegram};
 use serde_json::Value as Json;
 use std::sync::atomic::Ordering;
 
@@ -285,7 +285,7 @@ fn req_ntf_011_014_waiting_messages_are_combined_in_order_within_the_length_limi
     let op: Vec<String> = requests.iter().filter(|r| r.chat() == "42").map(Request::text).collect();
     assert!(op.len() >= 3 && op.len() < 20, "a backlog reaches the phone as a few messages: {}", op.len());
     for text in &op {
-        assert!(visible(text).chars().count() <= 4096, "{} characters", visible(text).chars().count());
+        assert!(visible(text).encode_utf16().count() <= 4096, "{} UTF-16 units", visible(text).encode_utf16().count());
     }
     let all = op.join("\n");
     let mut shown: Vec<i64> = all.split('#').skip(1).filter_map(|s| s.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).collect();
@@ -488,9 +488,17 @@ fn req_ntf_020_the_token_and_the_ping_url_never_appear_in_errors_events_or_files
         seen.push(format!("{channel:?}"));
     }
     let secret_path = "ping/5f1c2a90-secret-uuid";
-    for url in [format!("{}/{secret_path}", closed_port()), format!("http://exa mple.invalid/{secret_path}")] {
+    let fixed = ["invalid URL", "host not found", "connection failed", "TLS error", "HTTP protocol error", "request failed"];
+    for url in [
+        format!("{}/{secret_path}", closed_port()),
+        format!("http://exa mple.invalid/{secret_path}"),
+        format!("HTTP://127.0.0.1:1/./{secret_path}?a=%7B"),
+        format!("http://[::1/{secret_path}"),
+    ] {
         let mut ping = HttpPing::new(&url, timeouts(), false);
-        seen.push(ping.ping().unwrap_err());
+        let error = ping.ping().unwrap_err();
+        assert!(fixed.contains(&error.as_str()) || error.starts_with("connection error (") || error.starts_with("timeout ("), "{error}");
+        seen.push(error);
         seen.push(format!("{ping:?}"));
     }
     for text in &seen {
@@ -576,4 +584,136 @@ fn req_ntf_001_without_configuration_nothing_is_sent() {
     dispatch.pump(T0 + HOUR).unwrap();
     assert_eq!(tg.count(), 0);
     assert!(!dispatch.health("telegram").unwrap().failing);
+}
+
+fn op(requests: &[Request]) -> usize {
+    requests.iter().filter(|r| r.chat() == "42").count()
+}
+
+struct Scripted(Vec<Outcome>);
+
+impl Channel for Scripted {
+    fn name(&self) -> &'static str {
+        "telegram"
+    }
+
+    fn ready(&self) -> Result<(), String> {
+        Ok(())
+    }
+
+    fn send(&mut self, _address: &str, _html: &str) -> Outcome {
+        if self.0.is_empty() {
+            Outcome::Delivered
+        } else {
+            self.0.remove(0)
+        }
+    }
+
+    fn min_interval_ms(&self, _address: &str) -> i64 {
+        1_000
+    }
+}
+
+#[test]
+fn req_ntf_016_retry_after_is_capped_at_one_hour_and_never_overflows() {
+    let tg = FakeTelegram::start();
+    let only_op = "recipients:\n  op:\n    telegram: 42\npolicies:\n  critical:\n    - notify: [op]\n";
+    let mut site = Site::new("retry_cap", only_op, telegram(&tg.base()), Settings::default());
+    for seconds in ["1000000000", "9223372036854775807"] {
+        tg.reply(Reply::Status(
+            429,
+            format!(r#"{{"ok":false,"error_code":429,"description":"Too Many Requests","parameters":{{"retry_after":{seconds}}}}}"#),
+        ));
+    }
+    site.active("high", T0);
+    site.pump(T0);
+    site.pump(T0 + HOUR - 1);
+    assert_eq!(op(&tg.take()), 1);
+    site.pump(T0 + HOUR);
+    site.pump(T0 + 2 * HOUR - 1);
+    assert_eq!(op(&tg.take()), 1, "the second, absurd retry_after is capped too");
+    site.pump(T0 + 2 * HOUR);
+    assert_eq!(op(&tg.take()), 1);
+
+    let error = "Too Many Requests".to_string();
+    let channel = Scripted(vec![Outcome::RetryAfter { ms: i64::MAX, error: error.clone() }, Outcome::RetryAfter { ms: -5, error }]);
+    let mut site = Site::new("retry_overflow", only_op, Box::new(channel), Settings::default());
+    site.active("high", T0);
+    site.pump(T0);
+    assert_eq!(site.dispatch.next_wake(T0), Some(T0 + HOUR), "a channel's own value is capped as well");
+    site.pump(i64::MAX - 10);
+    assert_eq!(site.dispatch.health("telegram").unwrap().queued, 1, "a negative wait still paces");
+    site.pump(i64::MAX - 1);
+    assert_eq!(site.dispatch.health("telegram").unwrap().queued, 1, "time near the end of i64 saturates instead of wrapping");
+    site.pump(i64::MAX);
+    assert_eq!(site.dispatch.health("telegram").unwrap().queued, 0);
+}
+
+#[test]
+fn req_ntf_023_entries_survive_a_failed_store_commit() {
+    let tg = FakeTelegram::start();
+    let settings = Settings { busy_timeout_ms: 10, ..Settings::default() };
+    let mut site = Site::new("busy", NOTIFICATIONS, telegram(&tg.base()), settings);
+    let blocker = rusqlite::Connection::open(site.dir.db()).unwrap();
+    blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+    site.active("high", T0);
+    assert!(site.dispatch.pump(T0).is_err(), "the queue is locked");
+    blocker.execute_batch("COMMIT").unwrap();
+    site.active("low", T0 + SECOND);
+    site.pump(T0 + SECOND);
+    let text = tg.take().iter().map(Request::text).collect::<Vec<_>>().join("\n");
+    assert!(text.contains("P1 ACTIVE") && text.contains("P2 ACTIVE"), "the entry taken before the failure is not lost: {text}");
+}
+
+#[test]
+fn req_ntf_008_023_a_full_inbox_stops_collecting_and_the_journal_fills_the_gap() {
+    let tg = FakeTelegram::start();
+    let settings = Settings { inbox_limit: 2, ..Settings::default() };
+    let mut site = Site::new("inbox", NOTIFICATIONS, telegram(&tg.base()), settings);
+    site.active("high", T0);
+    site.active("low", T0 + 1);
+    assert!(!site.dispatch.behind());
+    site.rtn("high", T0 + 2);
+    site.active("low_low", T0 + 3);
+    assert!(site.dispatch.behind(), "the third entry found the inbox full");
+    site.pump(T0 + 3);
+    assert!(site.dispatch.take_events().contains(&Event::Behind));
+    let first = tg.take().iter().map(Request::text).collect::<Vec<_>>().join("\n");
+    assert!(first.contains("P1 ACTIVE") && !first.contains("RETURNED"), "{first}");
+    assert_eq!(site.dispatch.catch_up(&site.journal).unwrap(), 2);
+    assert!(!site.dispatch.behind());
+    site.pump(T0 + 2 * SECOND);
+    let text = tg.take().iter().map(Request::text).collect::<Vec<_>>().join("\n");
+    assert!(text.contains("P1 RETURNED TO NORMAL"), "{text}");
+}
+
+#[test]
+fn req_ntf_014_017_a_rejected_combined_message_is_retried_one_by_one() {
+    let tg = FakeTelegram::start();
+    let mut site = Site::new("split", NOTIFICATIONS, telegram(&closed_port()), Settings::default());
+    site.active("high", T0);
+    site.active("low", T0 + 1);
+    site.rtn("high", T0 + 2);
+    site.pump(T0 + 2);
+    assert_eq!(site.dispatch.health("telegram").unwrap().queued, 3);
+    site.reopen(telegram(&tg.base()));
+    tg.reject_containing("P2 ACTIVE");
+    site.pump(T0 + MINUTE);
+    assert_eq!(tg.take().len(), 1);
+    let health = site.dispatch.health("telegram").unwrap().clone();
+    assert_eq!((health.queued, health.undeliverable), (3, 0), "one bad member does not take the batch down");
+    let mut singles = Vec::new();
+    for i in 1..=3 {
+        site.pump(T0 + MINUTE + i * SECOND);
+        singles.extend(tg.take().iter().map(Request::text));
+    }
+    assert_eq!(singles.len(), 3);
+    assert!(singles[0].contains("P1 ACTIVE") && singles[1].contains("P2 ACTIVE") && singles[2].contains("P1 RETURNED"), "{singles:?}");
+    let health = site.dispatch.health("telegram").unwrap().clone();
+    assert_eq!((health.queued, health.undeliverable, health.delivered), (0, 1, 2));
+
+    site.active("high", T0 + 2 * MINUTE);
+    site.rtn("high", T0 + 2 * MINUTE + 1);
+    site.pump(T0 + 2 * MINUTE + 1);
+    assert_eq!(tg.take().len(), 1, "combining resumes after the rejected batch");
 }

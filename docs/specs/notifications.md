@@ -126,6 +126,13 @@ and the `UNACK_RTN` alarm still waits for its acknowledgment in the UI.
   queues what the entry caused, and on start route the committed entries
   after it, so an entry committed just before a crash is not lost between
   the journal and the queue. `REQ-NTF-008 integration`
+- The hook MUST hold at most a bounded number of told entries (default
+  10 000) and never grow beyond it: when it is full it keeps no further
+  entry, reports itself **behind**, and the runtime catches up from the
+  journal (`REQ-NTF-008`) before the next routing, so memory stays bounded
+  when delivery stalls and the journal remains the one source. Entries
+  taken for routing whose commit fails MUST be routed again at the next
+  attempt, before any later entry, never skipped. `REQ-NTF-023 integration`
 
 Entries that are not annunciated — acknowledgments, shelving, suppression
 changes — notify no one except as the follow-up above.
@@ -154,9 +161,12 @@ Value 181.2 (limit 180)
   `&amp;`, `&lt;`, and `&gt;` (`"` by `&quot;`), so that no configured text
   is ever read as markup or breaks a message
   ([Telegram Bot API: formatting options](https://core.telegram.org/bots/api#formatting-options)). `REQ-NTF-010 unit`
-- A message MUST be at most 4096 characters after entity parsing, the
-  `sendMessage` limit; configured text is shortened, with `…`, before it is
-  escaped, never cut inside an entity. Link previews MUST be disabled. `REQ-NTF-011 unit`
+- A message MUST be at most 4000 UTF-16 code units after entity parsing.
+  The `sendMessage` limit is "1-4096 characters after entities parsing";
+  the Bot API does not define a character, but it measures entity offsets
+  in UTF-16 code units, so IRON counts those (an emoji counts two) and
+  keeps a margin below 4096. Configured text is shortened, with `…`, before
+  it is escaped, never cut inside an entity. Link previews MUST be disabled. `REQ-NTF-011 unit`
 
 Times are UTC in v1; a site time zone is a later setting. The value is the
 tag's current state when the entry is told, which can be later than the
@@ -181,15 +191,23 @@ outage.
 - When several messages are due for one recipient, they MUST be combined,
   in order, into as few messages as the length limit allows. A flood of
   alarms, or a backlog after an outage, reaches a phone as a few messages
-  rather than hundreds, and nothing is left out: combining never drops. `REQ-NTF-014 integration`
+  rather than hundreds, and nothing is left out: combining never drops.
+  A combined message that Telegram refuses with a 4xx other than 401 or
+  404 MUST NOT be declared undeliverable as a whole: its members are sent
+  again one by one, once, and only a member refused on its own is
+  undeliverable (`REQ-NTF-017`), so one bad message never takes good ones
+  with it. `REQ-NTF-014 integration`
 - After a delivery to a recipient, the next one to that recipient MUST wait
   at least 1 s, or 3 s for a group chat (a negative chat id), following
   Telegram's published guidance
   ([Bots FAQ](https://core.telegram.org/bots/faq#my-bot-is-hitting-limits-how-do-i-avoid-this)):
   one message per second in a chat, 20 per minute in a group. `REQ-NTF-015 integration`
 - A response of HTTP 429 with `parameters.retry_after` MUST hold every
-  delivery to that recipient for at least that many seconds; a 429 without
-  it is retried like a server error. `REQ-NTF-016 integration`
+  delivery to that recipient for that many seconds, capped at one hour —
+  a longer or malformed value cannot block an alarm for longer, and an
+  attempt after the cap that is still limited simply receives a new
+  `retry_after`. A 429 without it is retried like a server error. All
+  scheduling arithmetic saturates rather than overflows. `REQ-NTF-016 integration`
 - A transport failure, a timeout, or a 5xx response MUST be retried with
   backoff: 1 s after the first failed attempt, doubling with every further
   failure, at most 5 minutes; a success resets it. A 401 or 404 response —
@@ -238,8 +256,11 @@ edge's own system tags even for an edge named `server`.
   It MUST NOT be routed to the channel it is about; with no other channel
   configured, as in v1, it is local only. `REQ-NTF-019 integration`
 - The bot token and the ping URL MUST NOT appear in any log line, error
-  text, health field, or file the notifier writes; an error from the HTTP
-  client is reported with them removed, and the HTTP client's own trace
+  text, health field, or file the notifier writes. An error from the HTTP
+  client is reported as a fixed description of its kind (`timeout`,
+  `connection failed`, `invalid URL`, …), never as the client's own text,
+  which can quote the URL in any normalized form; a description in a
+  Telegram response has the token replaced. The HTTP client's own trace
   logging, which prints request paths, is never enabled. `REQ-NTF-020 integration`
 
 ## Liveness: silence is not "all clear"
