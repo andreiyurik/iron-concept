@@ -257,15 +257,28 @@ async fn req_cli_009_an_invalid_save_is_not_applied_and_its_diagnostics_are_publ
     dev.shutdown().await.unwrap();
 }
 
+fn unchanged(seen: &Arc<Mutex<Vec<Event>>>) -> usize {
+    seen.lock().unwrap().iter().filter(|e| matches!(e, Event::Unchanged)).count()
+}
+
+async fn unchanged_until(seen: &Arc<Mutex<Vec<Event>>>, what: &str, count: usize) {
+    eventually(what, || async { (unchanged(seen) >= count).then_some(()) }).await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn req_cfg_014_a_comment_only_save_keeps_the_running_configuration_without_a_reload() {
+async fn req_cfg_014_015_a_comment_or_scenario_save_keeps_the_running_configuration_without_a_reload() {
     let f = fixture("dev-comment", &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))]);
     let (dev, seen) = start(&f).await;
     let a = dev.address;
     known(a, "plant.temperature").await;
     write(&f, &format!("# reviewed on site\n{}", TAGS.replace("limit: 80", "limit: 80   # tuned")));
-    tokio::time::sleep(Duration::from_millis(1_000)).await;
-    assert_eq!(status(a).await["generation"], 1, "a comment is not a new configuration");
+    unchanged_until(&seen, "the comment-only save", 1).await;
+    let scenario = f.project.join("test/sim/scenarios/hot_day.yaml");
+    std::fs::create_dir_all(scenario.parent().unwrap()).unwrap();
+    std::fs::write(scenario, "name: hot day\n").unwrap();
+    unchanged_until(&seen, "the scenario save", 2).await;
+    assert_eq!(status(a).await["generation"], 1, "neither a comment nor a scenario is a new configuration");
+    assert_eq!(applied(&seen), 0, "{:?}", seen.lock().unwrap());
     write(&f, &TAGS.replace("limit: 80", "limit: 85"));
     status_until(a, "the meaningful save", |s| s["generation"] == 2).await;
     assert_eq!(applied(&seen), 1, "only the changed limit reloads: {:?}", seen.lock().unwrap());

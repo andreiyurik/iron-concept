@@ -26,6 +26,7 @@ pub enum Event {
     Applied { generation: u64, took: Duration },
     Rejected(Rejected),
     Restored,
+    Unchanged,
 }
 
 pub type Events = Arc<dyn Fn(&Event) + Send + Sync>;
@@ -238,9 +239,13 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
             }
         };
         if hash == running {
+            good = project;
             if status.send_if_modified(|s| s.problem.take().is_some()) {
                 log::info!("configuration files match the running configuration again");
                 events(&Event::Restored);
+            } else {
+                log::info!("saved files change no configuration; nothing reloaded");
+                events(&Event::Unchanged);
             }
             continue;
         }
