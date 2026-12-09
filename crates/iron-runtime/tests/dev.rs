@@ -195,18 +195,17 @@ fn req_cli_008_a_snapshot_is_acted_on_only_when_a_full_poll_interval_separates_t
     let origin = Instant::now();
     let at = |ms: u64| origin + Duration::from_millis(ms);
     let mut debounce = Debounce::settled_on("generation 1");
-    assert!(!debounce.settles("draft one".to_string(), at(0), at(5)), "a changed fingerprint is a change, not a settled one");
+    assert!(!debounce.settles(&"draft one", at(0), at(5)), "a changed snapshot is a change, not a settled one");
     assert!(
-        !debounce.settles("draft one".to_string(), at(60), at(65)),
+        !debounce.settles(&"draft one", at(60), at(65)),
         "a late tick that reads again 55 ms after the last read has not seen the files quiet for a poll interval"
     );
-    assert!(!debounce.settles("draft two".to_string(), at(200), at(205)), "the editor was still writing");
-    assert!(!debounce.settles("draft two".to_string(), at(450), at(455)), "245 ms of quiet is less than a poll interval");
-    assert!(debounce.settles("draft two".to_string(), at(460), at(470)), "the snapshot read after 255 ms of quiet is acted on");
-    assert_eq!(debounce.seen(), "draft two");
-    assert!(!debounce.settles("draft two".to_string(), at(720), at(725)), "a settled snapshot is acted on once");
-    assert!(!debounce.settles("draft three".to_string(), at(980), at(985)));
-    assert!(debounce.settles("draft three".to_string(), at(1_240), at(1_245)));
+    assert!(!debounce.settles(&"draft two", at(200), at(205)), "the editor was still writing");
+    assert!(!debounce.settles(&"draft two", at(450), at(455)), "245 ms of quiet is less than a poll interval");
+    assert!(debounce.settles(&"draft two", at(460), at(470)), "the snapshot read after 255 ms of quiet is acted on");
+    assert!(!debounce.settles(&"draft two", at(720), at(725)), "a settled snapshot is acted on once");
+    assert!(!debounce.settles(&"draft three", at(980), at(985)));
+    assert!(debounce.settles(&"draft three", at(1_240), at(1_245)));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -255,6 +254,21 @@ async fn req_cli_009_an_invalid_save_is_not_applied_and_its_diagnostics_are_publ
     assert_eq!(fixed["generation"], 1, "restoring the running files needs no reload");
     assert_eq!(applied(&seen), 0);
     assert!(seen.lock().unwrap().contains(&Event::Restored));
+    dev.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cfg_014_a_comment_only_save_keeps_the_running_configuration_without_a_reload() {
+    let f = fixture("dev-comment", &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))]);
+    let (dev, seen) = start(&f).await;
+    let a = dev.address;
+    known(a, "plant.temperature").await;
+    write(&f, &format!("# reviewed on site\n{}", TAGS.replace("limit: 80", "limit: 80   # tuned")));
+    tokio::time::sleep(Duration::from_millis(1_000)).await;
+    assert_eq!(status(a).await["generation"], 1, "a comment is not a new configuration");
+    write(&f, &TAGS.replace("limit: 80", "limit: 85"));
+    status_until(a, "the meaningful save", |s| s["generation"] == 2).await;
+    assert_eq!(applied(&seen), 1, "only the changed limit reloads: {:?}", seen.lock().unwrap());
     dev.shutdown().await.unwrap();
 }
 

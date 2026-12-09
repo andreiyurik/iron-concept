@@ -3,6 +3,7 @@ pub mod alarm_state;
 pub mod command;
 pub mod decode;
 pub mod expr;
+pub mod fnv;
 pub mod history;
 pub mod path;
 pub mod poll;
