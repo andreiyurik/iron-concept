@@ -146,10 +146,11 @@ pub const OPERATIONS: [Operation; 4] = [
     Operation {
         name: "generate",
         title: "Generate a config entry, or tag specs from an IO list",
-        summary: "add one tag, alarm, command, or connection with its fields as flags; from-io-list imports an IO list \
+        summary: "add one tag, alarm, command, rule, or connection with its fields as flags; from-io-list imports an IO list \
                   (columns confirmed interactively unless --map is given)",
         description: "Add one new entry through IRON's edit operations where the conventions put it: a tag or command into the \
-                      file that holds its area (else config/tags/AREA.yaml or config/commands/AREA.yaml), an alarm under its tag, \
+                      file that holds its area (else config/tags/AREA.yaml or config/commands/AREA.yaml), an alarm under its tag, a rule \
+                      under its command, \
                       a connection into config/connections.yaml. Its fields are the flags listed below, one value each; a list is \
                       written [0, 100]. Nothing is written when the entry exists or the project would not validate: the answer is \
                       then the diagnostics. `dry_run` shows the change as a diff and writes nothing. `from-io-list` imports an IO \
@@ -162,9 +163,9 @@ pub const OPERATIONS: [Operation; 4] = [
                 cli: Cli::Positional,
                 kind: Kind::Text,
                 required: true,
-                choices: &["tag", "alarm", "command", "connection", "from-io-list"],
+                choices: &["tag", "alarm", "command", "rule", "connection", "from-io-list"],
                 placeholder: "WHAT",
-                description: "What to generate: tag, alarm, command, connection, or from-io-list.",
+                description: "What to generate: tag, alarm, command, rule, connection, or from-io-list.",
             },
             Param {
                 name: "name",
@@ -173,7 +174,7 @@ pub const OPERATIONS: [Operation; 4] = [
                 required: true,
                 choices: &[],
                 placeholder: "NAME",
-                description: "The new entry: AREA.TAG, AREA.TAG.ALARM, AREA.COMMAND, or a connection's NAME; for from-io-list, \
+                description: "The new entry: AREA.TAG, AREA.TAG.ALARM, AREA.COMMAND, AREA.COMMAND.RULE, or a connection's NAME; for from-io-list, \
                               the IO list file, relative to the project directory.",
             },
             param("connection", Cli::Named("--connection"), Kind::Text, "HOST", "The host for datasheet addresses such as 40012."),
@@ -193,7 +194,8 @@ pub const OPERATIONS: [Operation; 4] = [
             "iron generate connection plc_01 --host 192.168.1.10 --unit 1",
             "iron generate tag site.pressure --source 40012 --connection plc_01 --unit bar --range \"[0, 10]\"",
             "iron generate alarm site.pressure.high --limit 8 --priority 2 --message \"Pressure high\"",
-            "iron generate command site.pump_speed --target modbus://plc_01/holding/20 --type float32 --limits \"[0, 100]\"",
+            "iron generate command site.pump_speed --target modbus://plc_01/holding/20 --type float32 --limits \"[0, 100]\" --protection \"motor overload relay\"",
+            "iron generate rule site.pump_speed.pressure_high --when \"site.pressure > 8\" --value 0",
             "iron generate from-io-list IO_List.xlsx --area boiler --connection plc_01",
         ],
         effects: Effects::WRITES_PROJECT,

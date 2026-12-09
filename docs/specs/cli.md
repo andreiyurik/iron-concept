@@ -26,7 +26,7 @@ Seven you reach for less often:
 
 ```
 iron probe      read an unknown Modbus device: which addresses answer, which byte order (read-only)
-iron generate   add a tag · alarm · command · connection, or import an IO list (from-io-list)
+iron generate   add a tag · alarm · command · rule · connection, or import an IO list (from-io-list)
 iron explain    answer "where does this go and why" (--effective · --area · --manifest)
 iron console    a live REPL against a running site (READ; WRITE only through the Command Path)
 iron server     run the IRON process — what a container or a Pi runs (--role all|edge|server)
@@ -316,17 +316,18 @@ operations, so an integrator or an agent adds a primitive in one command.
 > --template` — are not built; a dashboard generator waits for a
 > declarative dashboard file, which the UI does not have yet.
 
-### One entry: tag, alarm, command, connection
+### One entry: tag, alarm, command, rule, connection
 
 ```bash
 iron generate connection plc_01 --host 192.168.1.10 --unit 1
 iron generate tag site.pressure --source 40012 --connection plc_01 --unit bar --range "[0, 10]"
 iron generate alarm site.pressure.high --limit 8 --priority 2 --message "Pressure high"
-iron generate command site.pump_speed --target modbus://plc_01/holding/20 --type float32 --limits "[0, 100]"
+iron generate command site.pump_speed --target modbus://plc_01/holding/20 --type float32 --limits "[0, 100]" --protection "motor overload relay"
+iron generate rule site.pump_speed.pressure_high --when "site.pressure > 8" --value 0
 ```
 
-The name is `AREA.TAG`, `AREA.TAG.ALARM`, `AREA.COMMAND`, or a
-connection's name; every other argument is a field. `iron generate --help`
+The name is `AREA.TAG`, `AREA.TAG.ALARM`, `AREA.COMMAND`,
+`AREA.COMMAND.RULE`, or a connection's name; every other argument is a field. `iron generate --help`
 lists the fields of each kind and these examples. The vectors are in
 [conformance/generate.yaml](../../conformance/generate.yaml).
 
@@ -336,7 +337,8 @@ lists the fields of each kind and these examples. The vectors are in
   `--scan-rate` for `scan_rate`, and the MCP `generate` tool MUST take the
   same fields by name; a field the kind does not have is refused (exit 2),
   and so is a value of the wrong shape: a number field takes a number or a
-  list of numbers written `[0, 100]`, a bool field `true` or `false`.
+  list of numbers written `[0, 100]`, a bool field `true` or `false`, and
+  a rule's `value` or `release` a number, `true`, or `false`.
   `REQ-CLI-012 integration`
 - Every part of the name MUST be one path segment, as a connection alias
   is ([protocol-drivers.md](protocol-drivers.md)), before any file is
@@ -346,12 +348,13 @@ lists the fields of each kind and these examples. The vectors are in
   ([config-lifecycle.md](config-lifecycle.md#edit-operations)) where the
   conventions put it — a tag or command into the file that already holds
   its area, else `config/tags/AREA.yaml` or `config/commands/AREA.yaml`;
-  an alarm under its tag's `alarms`; a connection into
+  an alarm under its tag's `alarms`; a rule under its command's `rules`;
+  a connection into
   `config/connections.yaml` — and leave every other byte of the project,
   comments included, as it was. `REQ-CLI-013 integration`
 - A generator MUST write nothing, and exit 1 with the diagnostics, when
-  the entry already exists, when an alarm's tag does not, or when the
-  project would not pass `iron validate` afterwards; a second identical
+  the entry already exists, when an alarm's tag or a rule's command does
+  not, or when the project would not pass `iron validate` afterwards; a second identical
   run therefore changes nothing. `REQ-CLI-014 integration`
 - `--dry-run`, on every generator and on `from-io-list`, MUST write nothing
   and print the change as a unified diff with three lines of context,

@@ -113,6 +113,35 @@ cases:
               requires_role: operator
               limits: [0, 100]
 
+  - name: a rule starts its command's rules, every comment kept
+    requirement: REQ-CLI-013
+    files:
+      config/tags/site.yaml: |
+        site:
+          tank_level: { source: "modbus://plc_01/holding/0", type: float32, unit: "%", range: [0, 100] }
+      config/commands/site.yaml: |
+        site:
+          drain_open:
+            target: modbus://plc_01/coil/3   # the drain valve
+            type: bool
+            protection: "float switch on the tank"
+    generate: { what: rule, name: site.drain_open.tank_high, when: "site.tank_level > 80", until: "site.tank_level < 70", value: "true", release: "false" }
+    expect:
+      notes: 0
+      files:
+        config/commands/site.yaml: |
+          site:
+            drain_open:
+              target: modbus://plc_01/coil/3   # the drain valve
+              type: bool
+              protection: "float switch on the tank"
+              rules:
+                tank_high:
+                  when: site.tank_level > 80
+                  until: site.tank_level < 70
+                  value: true
+                  release: false
+
   - name: a connection joins connections.yaml, every comment kept
     requirement: REQ-CLI-013
     files:
@@ -164,6 +193,17 @@ cases:
     expect:
       diagnostics:
         - { path: zone_1.temp.alarms.low }
+
+  - name: a rule on a command that does not exist is refused
+    requirement: REQ-CLI-014
+    files:
+      config/tags/site.yaml: |
+        site:
+          tank_level: { source: "modbus://plc_01/holding/0", type: float32, unit: "%", range: [0, 100] }
+    generate: { what: rule, name: site.drain_open.tank_high, when: "site.tank_level > 80", value: "true" }
+    expect:
+      diagnostics:
+        - { path: site.drain_open.rules }
 
   - name: an alarm on a tag that does not exist is refused
     requirement: REQ-CLI-014
