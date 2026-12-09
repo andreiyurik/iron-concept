@@ -4,7 +4,7 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use common::{current, eventually, fixture, get, now_ms, Fixture};
+use common::{current, eventually, fixture, get, now_ms, Fixture, NOTIFICATIONS, NOTIFY_TAGS};
 use iron_notify::{Channel, Outcome, Timeouts};
 use iron_runtime::{ChannelFactory, Error, Options, Secret, Site, DELIVERY_ALARM, NOTIFY_FILE};
 use iron_testkit::telegram::{FakeTelegram, Reply, Request};
@@ -15,28 +15,8 @@ const FAILING: &str = "_iron.server.notify.telegram.failing";
 const QUEUED: &str = "_iron.server.notify.telegram.queued";
 const SETTLE: Duration = Duration::from_millis(1_500);
 
-const TAGS: &str = r#"
-plant:
-  level:
-    source: sim://step:10:90:300ms
-    type: float64
-    unit: "%"
-    scan_rate: 100ms
-    range: [0, 100]
-    alarms:
-      high: { limit: 80, priority: 1, message: "Level high" }
-"#;
-
-const NOTIFICATIONS: &str = "recipients:
-  op:
-    telegram: 42
-policies:
-  critical:
-    - notify: [op]
-";
-
 fn site_files() -> Fixture {
-    fixture("notify", &[("config/tags/plant.yaml", TAGS), ("config/notifications.yaml", NOTIFICATIONS)])
+    fixture("notify", &[("config/tags/plant.yaml", NOTIFY_TAGS), ("config/notifications.yaml", NOTIFICATIONS)])
 }
 
 fn options(f: &Fixture, bot: &FakeTelegram) -> Options {
@@ -109,7 +89,7 @@ async fn req_ntf_025_026_an_alarm_raised_from_a_sim_tag_reaches_the_bot_and_the_
 
 #[tokio::test(flavor = "multi_thread")]
 async fn req_ntf_025_without_notifications_yaml_there_is_no_queue_thread_or_health_tag() {
-    let f = fixture("no-notify", &[("config/tags/plant.yaml", TAGS)]);
+    let f = fixture("no-notify", &[("config/tags/plant.yaml", NOTIFY_TAGS)]);
     let bot = FakeTelegram::start();
     let mut o = options(&f, &bot);
     o.notify.telegram_token = None;

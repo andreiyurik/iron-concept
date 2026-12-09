@@ -1,8 +1,9 @@
 use iron_core::scaffold::{scaffold, Template, AGENTS_MD};
-use std::path::PathBuf;
+use iron_testkit::dir::TempDir;
+use iron_testkit::repo;
 
 fn greenhouse_example() -> iron_core::Files {
-    iron_core::project::load(&PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/greenhouse")).unwrap()
+    iron_core::project::load(&repo::path("examples/greenhouse")).unwrap()
 }
 
 #[test]
@@ -58,8 +59,8 @@ fn the_agents_md_example_validates() {
 
 #[test]
 fn req_cli_003_a_failed_write_leaves_nothing_behind() {
-    let root = std::env::temp_dir().join(format!("iron-core-rollback-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
+    let scratch = TempDir::new("core-rollback");
+    let root = scratch.join("root");
     let files: iron_core::Files = [("a".to_string(), "x".to_string()), ("a/b".to_string(), "y".to_string())].into();
     let err = iron_core::project::create(&root.join("p"), &files).unwrap_err();
     assert!(err.to_string().contains("a/b") || err.to_string().contains('a'), "{err}");

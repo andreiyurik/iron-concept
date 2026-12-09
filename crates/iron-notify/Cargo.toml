@@ -22,4 +22,3 @@ ureq = { version = "3.6.0", default-features = false, features = ["rustls"] }
 
 [dev-dependencies]
 iron-testkit = { path = "../iron-testkit" }
-oneyaml = "1.2.0"

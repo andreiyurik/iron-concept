@@ -25,5 +25,4 @@ iron-config = { path = "../iron-config" }
 iron-drivers = { path = "../iron-drivers" }
 iron-edge = { path = "../iron-edge" }
 iron-testkit = { path = "../iron-testkit" }
-oneyaml = "1.2.0"
 tokio = { version = "1.54.1", default-features = false, features = ["io-util", "macros", "rt", "rt-multi-thread", "sync", "test-util", "time"] }

@@ -1,3 +1,5 @@
+use iron_testkit::dir::TempDir;
+use iron_testkit::repo;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -7,7 +9,7 @@ fn iron(args: &[&str]) -> (i32, String, String) {
 }
 
 fn greenhouse() -> String {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../examples/greenhouse").to_string_lossy().into_owned()
+    repo::path("examples/greenhouse").to_string_lossy().into_owned()
 }
 
 #[test]
@@ -29,16 +31,15 @@ fn json_output_is_the_report() {
 
 #[test]
 fn invalid_project_exits_one_with_a_located_diagnostic() {
-    let dir = std::env::temp_dir().join(format!("iron-cli-test-{}", std::process::id()));
+    let dir = TempDir::new("cli-invalid");
     std::fs::create_dir_all(dir.join("config/tags")).unwrap();
     std::fs::write(
         dir.join("config/tags/a.yaml"),
         "a:\n  t:\n    source: \"modbus://h/holding/40001\"\n    type: uint16\n    unit: x\n    range: [0, 9]\n",
     )
     .unwrap();
-    let (code, out, _) = iron(&["validate", dir.to_str().unwrap()]);
-    let (jcode, json, _) = iron(&["validate", dir.to_str().unwrap(), "--json"]);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let (code, out, _) = iron(&["validate", dir.path().to_str().unwrap()]);
+    let (jcode, json, _) = iron(&["validate", dir.path().to_str().unwrap(), "--json"]);
     assert_eq!((code, jcode), (1, 1), "{out}");
     assert!(out.contains("config/tags/a.yaml:3:13  a.t.source"), "{out}");
     assert!(out.contains("IRON-E013 · REQ-DRV-009"), "{out}");
@@ -68,9 +69,8 @@ fn simulation_scenarios_run_and_report() {
     assert_eq!(iron(&["test", &greenhouse()]).0, 2);
 }
 
-fn scratch_project(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("iron-cli-{name}-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
+fn site_project(label: &str) -> TempDir {
+    let dir = TempDir::new(label);
     std::fs::create_dir_all(dir.join("config/tags")).unwrap();
     std::fs::write(
         dir.join("config/tags/site.yaml"),
@@ -87,59 +87,49 @@ fn iron_in(dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
 
 #[test]
 fn req_typ_002_003_005_imports_an_io_list() {
-    let dir = scratch_project("import");
+    let dir = site_project("cli-import");
     let xlsx = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/io-list.xlsx");
     let xlsx = xlsx.to_str().unwrap();
     let map = "Tag No=name, Description=description, Address=source, Range Min=range.0, Range Max=range.1, Unit=unit";
-    let (code, _, err) = iron_in(&dir, &["generate", "from-io-list", xlsx, "--area", "boiler", "--connection", "plc_01"]);
+    let (code, _, err) = iron_in(dir.path(), &["generate", "from-io-list", xlsx, "--area", "boiler", "--connection", "plc_01"]);
     assert_eq!(code, 2, "{err}");
     assert!(err.contains(&format!("--map \"{map}\"")), "{err}");
     let args = ["generate", "from-io-list", xlsx, "--area", "boiler", "--connection", "plc_01", "--map", map];
-    let (code, out, err) = iron_in(&dir, &args);
+    let (code, out, err) = iron_in(dir.path(), &args);
     assert_eq!(code, 0, "{out}{err}");
     assert!(out.contains("2 tags generated") && out.contains("1 row skipped"), "{out}");
     let tags = std::fs::read_to_string(dir.join("config/tags/boiler.yaml")).unwrap();
     assert!(tags.contains("source: modbus://plc_01/holding/0\n") && tags.contains("source: modbus://plc_01/coil/16\n"), "{tags}");
     let report = std::fs::read_to_string(dir.join("import-report.md")).unwrap();
     assert!(report.contains("| 5 | no address |") && report.contains("| 3 | `40001` | `modbus://plc_01/holding/0` |"), "{report}");
-    assert_eq!(iron_in(&dir, &["validate"]).0, 0);
-    let (code, out, _) = iron_in(&dir, &args);
+    assert_eq!(iron_in(dir.path(), &["validate"]).0, 0);
+    let (code, out, _) = iron_in(dir.path(), &args);
     assert!(code == 0 && out.contains("0 tags generated"), "{out}");
     assert_eq!(std::fs::read_to_string(dir.join("config/tags/boiler.yaml")).unwrap(), tags);
-    std::fs::remove_dir_all(dir).unwrap();
-}
-
-fn scratch(name: &str) -> PathBuf {
-    let dir = scratch_project(name);
-    std::fs::remove_dir_all(&dir).unwrap();
-    dir
 }
 
 #[test]
 fn req_cli_002_a_scaffolded_project_validates_and_runs_its_scenarios() {
     for template in ["blank", "greenhouse"] {
-        let dir = scratch(&format!("scaffold-{template}"));
+        let tmp = TempDir::new(&format!("cli-scaffold-{template}"));
+        let dir = tmp.join("site");
         let path = dir.to_str().unwrap();
         let (code, out, err) = iron(&["new", path, "--template", template]);
         assert_eq!(code, 0, "{out}{err}");
         let (vcode, vout, _) = iron(&["validate", path]);
         let (scode, sout, _) = iron(&["test", "--sim", path]);
-        std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!((vcode, scode), (0, 0), "{template}: {vout}{sout}");
     }
 }
 
 #[test]
 fn req_cli_003_new_refuses_a_non_empty_directory_and_writes_nothing() {
-    let dir = scratch("new-taken");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = TempDir::new("cli-new-taken");
     std::fs::write(dir.join("notes.txt"), "mine").unwrap();
-    let (code, _, err) = iron(&["new", dir.to_str().unwrap()]);
-    let left: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
-    std::fs::remove_dir_all(&dir).unwrap();
+    let (code, _, err) = iron(&["new", dir.path().to_str().unwrap()]);
     assert_eq!(code, 2, "{err}");
     assert!(err.contains("not empty"), "{err}");
-    assert_eq!(left, vec!["notes.txt"]);
+    assert_eq!(dir.names(), ["notes.txt"]);
     let (code, _, err) = iron(&["new", ""]);
     assert_eq!(code, 2);
     assert!(err.contains("no project directory"), "{err}");
@@ -147,12 +137,12 @@ fn req_cli_003_new_refuses_a_non_empty_directory_and_writes_nothing() {
 
 #[test]
 fn req_cli_004_new_defaults_to_blank_with_tags_and_agents_md_only() {
-    let dir = scratch("new-blank");
+    let tmp = TempDir::new("cli-new-blank");
+    let dir = tmp.join("site");
     let (code, _, err) = iron(&["new", dir.to_str().unwrap()]);
     let mut top: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
     let config: Vec<_> = std::fs::read_dir(dir.join("config")).unwrap().map(|e| e.unwrap().file_name()).collect();
     let agents = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
-    std::fs::remove_dir_all(&dir).unwrap();
     assert_eq!(code, 0, "{err}");
     top.sort();
     assert_eq!(top, ["AGENTS.md", "config"]);
@@ -162,7 +152,8 @@ fn req_cli_004_new_defaults_to_blank_with_tags_and_agents_md_only() {
 
 #[test]
 fn new_refuses_templates_that_do_not_exist_yet() {
-    let dir = scratch("new-planned");
+    let tmp = TempDir::new("cli-new-planned");
+    let dir = tmp.join("site");
     let (code, _, err) = iron(&["new", dir.to_str().unwrap(), "--template", "pump_station"]);
     assert_eq!(code, 2);
     assert!(err.contains("does not exist yet"), "{err}");
@@ -205,11 +196,10 @@ fn req_agt_004_manifest_is_stable_json() {
 
 #[test]
 fn req_agt_005_explain_refuses_an_invalid_project_and_unknown_refs_exit_one() {
-    let dir = scratch("explain-invalid");
+    let dir = TempDir::new("cli-explain-invalid");
     std::fs::create_dir_all(dir.join("config/tags")).unwrap();
     std::fs::write(dir.join("config/tags/a.yaml"), "a:\n  t:\n    type: float32\n").unwrap();
-    let (code, out, _) = iron_in(&dir, &["explain", "--manifest", "--json"]);
-    std::fs::remove_dir_all(&dir).unwrap();
+    let (code, out, _) = iron_in(dir.path(), &["explain", "--manifest", "--json"]);
     assert_eq!(code, 1);
     assert_eq!(serde_json::from_str::<serde_json::Value>(&out).unwrap()["status"], "invalid");
     let (code, out, _) = iron_in(Path::new(&greenhouse()), &["explain", "site"]);

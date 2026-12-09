@@ -1,7 +1,7 @@
 use iron_config::model::{Project, Tag};
 use iron_domain::history::{Bucket, Item, Stored};
 use iron_domain::path::{AreaName, TagPath};
-use iron_domain::{Quality, TagType, Value};
+use iron_domain::{Quality, Value};
 use serde_json::{json, Value as Json};
 
 use crate::engine::TagState;
@@ -13,18 +13,6 @@ pub fn quality(q: Quality) -> &'static str {
         Quality::Good => "GOOD",
         Quality::Uncertain => "UNCERTAIN",
         Quality::Bad => "BAD",
-    }
-}
-
-fn type_name(ty: TagType) -> &'static str {
-    match ty {
-        TagType::Bool => "bool",
-        TagType::Int16 => "int16",
-        TagType::Int32 => "int32",
-        TagType::Uint16 => "uint16",
-        TagType::Uint32 => "uint32",
-        TagType::Float32 => "float32",
-        TagType::Float64 => "float64",
     }
 }
 
@@ -49,7 +37,7 @@ fn tag(path: &TagPath, tag: &Tag) -> Json {
     json!({
         "path": path.as_str(),
         "area": path.area().as_str(),
-        "type": type_name(tag.ty),
+        "type": tag.ty.name(),
         "unit": tag.unit,
         "description": tag.description,
         "range": tag.range.map(|(lo, hi)| json!([lo, hi])),

@@ -93,6 +93,12 @@ a change must pass. These gates are requirements on the repository.
   all unit, integration, and simulation tests ([testing.md](testing.md)),
   the conformance vectors, and the crate-graph check behind the READ/WRITE
   guarantee ([read-write-separation.md](read-write-separation.md)). `REQ-OPS-013 ci`
+- CI MUST fail on a window of 8 consecutive lines of Rust under `crates/`,
+  blank lines and lines of only brackets and separators not counted, that
+  appears in two places, unless the window is listed in
+  `scripts/duplicate-baseline.txt`; it MUST also fail on a listed window
+  that no longer repeats, so the list only shrinks. A test helper two
+  crates need lives in `iron-testkit`. `REQ-OPS-019 ci`
 - Every crate MUST forbid `unsafe` code. An exception — a driver that needs
   a foreign library — is a named crate, listed in the repository, with its
   own review. `REQ-OPS-014 ci`

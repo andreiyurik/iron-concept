@@ -11,6 +11,26 @@ use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 
+pub const NOTIFY_TAGS: &str = r#"
+plant:
+  level:
+    source: sim://step:10:90:300ms
+    type: float64
+    unit: "%"
+    scan_rate: 100ms
+    range: [0, 100]
+    alarms:
+      high: { limit: 80, priority: 1, message: "Level high" }
+"#;
+
+pub const NOTIFICATIONS: &str = "recipients:
+  op:
+    telegram: 42
+policies:
+  critical:
+    - notify: [op]
+";
+
 pub const TAGS: &str = r#"
 plant:
   temperature:

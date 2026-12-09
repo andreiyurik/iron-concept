@@ -5,12 +5,8 @@ use iron_domain::transport::AlarmTransition;
 use iron_notify::backoff;
 use iron_notify::message::{self, Subject};
 use iron_notify::text::{escape, shorten, utc, Text, MAX_UNITS, TELEGRAM_LIMIT};
+use iron_testkit::repo::vector;
 use serde_json::Value as Json;
-
-fn vectors() -> Json {
-    let path = format!("{}/../../conformance/notifications.yaml", env!("CARGO_MANIFEST_DIR"));
-    oneyaml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
-}
 
 fn cases<'a>(v: &'a Json, section: &str) -> &'a Vec<Json> {
     let cases = v[section].as_array().unwrap();
@@ -20,7 +16,7 @@ fn cases<'a>(v: &'a Json, section: &str) -> &'a Vec<Json> {
 
 #[test]
 fn req_ntf_010_configured_text_is_escaped_for_the_html_parse_mode() {
-    let v = vectors();
+    let v = vector("notifications.yaml");
     for case in cases(&v, "escape") {
         assert_eq!(escape(case["text"].as_str().unwrap()), case["sent"].as_str().unwrap(), "{case}");
     }
@@ -28,7 +24,7 @@ fn req_ntf_010_configured_text_is_escaped_for_the_html_parse_mode() {
 
 #[test]
 fn req_ntf_011_configured_text_is_shortened_before_escaping_and_a_message_fits_the_limit() {
-    let v = vectors();
+    let v = vector("notifications.yaml");
     for case in cases(&v, "shorten") {
         let max = usize::try_from(case["max"].as_u64().unwrap()).unwrap();
         assert_eq!(shorten(case["text"].as_str().unwrap(), max), case["shown"].as_str().unwrap(), "{case}");
@@ -55,7 +51,7 @@ fn req_ntf_011_configured_text_is_shortened_before_escaping_and_a_message_fits_t
 
 #[test]
 fn req_ntf_009_times_are_shown_in_utc() {
-    let v = vectors();
+    let v = vector("notifications.yaml");
     for case in cases(&v, "utc") {
         assert_eq!(utc(Timestamp::from_epoch_ms(case["ms"].as_i64().unwrap())), case["shown"].as_str().unwrap(), "{case}");
     }
@@ -63,7 +59,7 @@ fn req_ntf_009_times_are_shown_in_utc() {
 
 #[test]
 fn req_ntf_017_backoff_doubles_from_one_second_to_five_minutes() {
-    let v = vectors();
+    let v = vector("notifications.yaml");
     for case in cases(&v, "backoff") {
         let failures = u32::try_from(case["failures"].as_u64().unwrap()).unwrap();
         assert_eq!(backoff(failures).as_ms(), case["wait_ms"].as_i64().unwrap(), "{case}");

@@ -11,7 +11,6 @@ use axum::{Json, Router};
 use iron_domain::alarm_state::Role;
 use iron_domain::path::CommandPath;
 use iron_domain::time::Millis;
-use iron_domain::TagType;
 use serde_json::{json, Value as JsonValue};
 
 use crate::request::parse;
@@ -48,23 +47,11 @@ fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(json!({ "error": { "code": code, "message": message } }))).into_response()
 }
 
-fn type_name(ty: TagType) -> &'static str {
-    match ty {
-        TagType::Bool => "bool",
-        TagType::Int16 => "int16",
-        TagType::Int32 => "int32",
-        TagType::Uint16 => "uint16",
-        TagType::Uint32 => "uint32",
-        TagType::Float32 => "float32",
-        TagType::Float64 => "float64",
-    }
-}
-
 fn definition_json(path: &CommandPath, d: &Definition) -> JsonValue {
     let def = &d.def;
     json!({
         "command": path.as_str(),
-        "type": type_name(def.ty),
+        "type": def.ty.name(),
         "unit": d.unit,
         "description": d.description,
         "requires_role": def.requires_role.name(),

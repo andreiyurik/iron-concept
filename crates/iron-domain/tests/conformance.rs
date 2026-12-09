@@ -8,14 +8,9 @@ use iron_domain::sim::{parse_sim, seed as sim_seed, Generator};
 use iron_domain::source::{parse_modbus, SourceError, Table};
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::{Quality, Sample, TagType, Value};
+use iron_testkit::repo::vector;
 use serde_json::Value as J;
 use std::time::Duration;
-
-fn load(name: &str) -> J {
-    let path = format!("{}/../../conformance/{name}", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    oneyaml::from_str(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
 
 fn quality(j: &J) -> Quality {
     match j.as_str() {
@@ -52,7 +47,7 @@ fn inputs(case: &J) -> impl Fn(&str) -> Option<Sample> + '_ {
 
 #[test]
 fn expressions_runtime() {
-    let doc = load("expressions.yaml");
+    let doc = vector("expressions.yaml");
     let cases = doc["runtime"].as_array().unwrap();
     assert!(cases.len() >= 18);
     for case in cases {
@@ -82,7 +77,7 @@ fn expressions_runtime() {
 
 #[test]
 fn req_exp_008_suppression_vectors() {
-    let doc = load("expressions.yaml");
+    let doc = vector("expressions.yaml");
     for case in doc["suppression"].as_array().unwrap() {
         let expr = parse(case["expr"].as_str().unwrap()).unwrap();
         let want = case["expect"]["value"].as_bool().unwrap();
@@ -92,7 +87,7 @@ fn req_exp_008_suppression_vectors() {
 
 #[test]
 fn req_exp_004_expressions_expansion() {
-    let doc = load("expressions.yaml");
+    let doc = vector("expressions.yaml");
     for case in doc["expansion"].as_array().unwrap() {
         let name = label(case);
         let params = |p: &str| match case["params"].get(p)? {
@@ -122,7 +117,7 @@ fn req_exp_004_expressions_expansion() {
 
 #[test]
 fn decode_modbus() {
-    let doc = load("decode.yaml");
+    let doc = vector("decode.yaml");
     let cases = doc["modbus"].as_array().unwrap();
     assert!(cases.len() >= 11);
     for case in cases {
@@ -141,7 +136,7 @@ fn decode_modbus() {
 
 #[test]
 fn req_tag_009_011_012_scaling_vectors() {
-    let doc = load("decode.yaml");
+    let doc = vector("decode.yaml");
     let pair = |j: &J| (j[0].as_f64().unwrap(), j[1].as_f64().unwrap());
     for case in doc["scaling"].as_array().unwrap() {
         let scaling = (!case["scaling"].is_null())
@@ -159,7 +154,7 @@ fn optional(j: &J) -> Option<Value> {
 
 #[test]
 fn req_edg_001_to_004_018_019_publish_filter() {
-    let doc = load("publish.yaml");
+    let doc = vector("publish.yaml");
     for case in doc["cases"].as_array().unwrap() {
         let cfg = &case["config"];
         let last = &case["last_published"];
@@ -272,7 +267,7 @@ fn req_exp_006_007_evaluation_is_total_for_generated_expressions() {
 #[test]
 fn req_alm_005_to_008_alarm_detection() {
     use iron_domain::alarm::{AlarmDef, Condition, Detector};
-    let doc = load("alarms.yaml");
+    let doc = vector("alarms.yaml");
     let cases = doc["cases"].as_array().unwrap();
     assert!(cases.len() >= 9);
     let ms = |j: &J| (j.as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
@@ -323,7 +318,7 @@ fn same(case: &J, got: Value, want: &J, label: &str) {
 
 #[test]
 fn req_drv_013_sim_source_grammar() {
-    let doc = load("sim.yaml");
+    let doc = vector("sim.yaml");
     let cases = doc["parse"].as_array().unwrap();
     assert!(cases.len() >= 30);
     for case in cases {
@@ -341,7 +336,7 @@ fn req_drv_013_sim_source_grammar() {
 
 #[test]
 fn req_drv_015_sim_values_are_deterministic() {
-    let doc = load("sim.yaml");
+    let doc = vector("sim.yaml");
     let cases = doc["samples"].as_array().unwrap();
     assert!(cases.len() >= 10);
     for case in cases {
@@ -371,7 +366,7 @@ fn req_drv_015_sim_values_are_deterministic() {
 
 #[test]
 fn req_drv_017_sim_value_is_held_as_the_tag_type() {
-    let doc = load("sim.yaml");
+    let doc = vector("sim.yaml");
     let cases = doc["hold"].as_array().unwrap();
     assert!(cases.len() >= 10);
     for case in cases {
@@ -382,7 +377,7 @@ fn req_drv_017_sim_value_is_held_as_the_tag_type() {
 
 #[test]
 fn req_tag_014_durations_are_exact_and_have_one_syntax() {
-    let doc = load("sim.yaml");
+    let doc = vector("sim.yaml");
     let cases = doc["durations"].as_array().unwrap();
     assert!(cases.len() >= 20);
     for case in cases {
@@ -423,7 +418,7 @@ fn plan_points(case: &J) -> Vec<Point> {
 
 #[test]
 fn req_drv_002_003_004_020_021_polling_plan() {
-    let doc = load("polling.yaml");
+    let doc = vector("polling.yaml");
     let cases = doc["plan"].as_array().unwrap();
     assert!(cases.len() >= 15);
     for case in cases {
@@ -464,7 +459,7 @@ fn req_drv_002_003_004_020_021_polling_plan() {
 
 #[test]
 fn req_drv_005_polling_schedule() {
-    let doc = load("polling.yaml");
+    let doc = vector("polling.yaml");
     let cases = doc["schedule"].as_array().unwrap();
     assert!(cases.len() >= 6);
     for case in cases {
@@ -477,7 +472,7 @@ fn req_drv_005_polling_schedule() {
 
 #[test]
 fn req_edg_013_acquisition_quality() {
-    let doc = load("polling.yaml");
+    let doc = vector("polling.yaml");
     let cases = doc["quality"].as_array().unwrap();
     assert!(cases.len() >= 5);
     for case in cases {
@@ -506,7 +501,7 @@ fn req_edg_013_acquisition_quality() {
 
 #[test]
 fn req_drv_022_exception_effects() {
-    let doc = load("polling.yaml");
+    let doc = vector("polling.yaml");
     let cases = doc["exceptions"].as_array().unwrap();
     assert!(cases.len() >= 10);
     for case in cases {
@@ -525,7 +520,7 @@ fn req_drv_022_exception_effects() {
 
 #[test]
 fn req_drv_023_isolated_points_rejoin() {
-    let doc = load("polling.yaml");
+    let doc = vector("polling.yaml");
     let cases = doc["isolation"].as_array().unwrap();
     assert!(cases.len() >= 5);
     for case in cases {
@@ -552,7 +547,7 @@ fn req_drv_023_isolated_points_rejoin() {
 
 #[test]
 fn req_drv_019_literal_host_segments() {
-    let doc = load("polling.yaml");
+    let doc = vector("polling.yaml");
     let cases = doc["host_segment"].as_array().unwrap();
     assert!(cases.len() >= 7);
     for case in cases {

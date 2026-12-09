@@ -26,6 +26,7 @@ def load(name, path):
 
 check = load("check_entry_point", "scripts/check")
 crate_graph = load("crate_graph", "scripts/crate-graph.py")
+duplicates = load("duplicates", "scripts/duplicates.py")
 
 
 def text(path):
@@ -212,6 +213,32 @@ class TestCrateGraph(unittest.TestCase):
         reaching = dict(clean, **{"iron-core": ["iron-config", "iron-edge"], "iron-edge": []})
         self.assertTrue(any("the agent interface iron-core depends on the WRITE-path crate iron-edge" in e for e in self.violations(reaching)))
 
+
+
+def rust(*lines):
+    return "\n".join(lines) + "\n"
+
+
+class TestDuplicates(unittest.TestCase):
+    HELPER = [f"let step_{n} = {n};" for n in range(duplicates.WINDOW)]
+
+    def test_req_ops_019_a_new_repeated_window_fails_and_the_baseline_only_shrinks(self):
+        self.assertIn("scripts/duplicates.py", ci_steps()["duplicates"])
+        current = duplicates.duplicated(duplicates.read_sources(ROOT))
+        self.assertEqual(duplicates.evaluate(current, duplicates.load_baseline(ROOT)), [])
+        once = [("a.rs", rust(*self.HELPER)), ("b.rs", rust(*self.HELPER[1:]))]
+        self.assertEqual(duplicates.duplicated(once), {})
+        spaced = rust("{", *self.HELPER[:4], "", "    });", *self.HELPER[4:], "}")
+        twice = [("a.rs", rust(*self.HELPER)), ("b.rs", spaced)]
+        found = duplicates.duplicated(twice)
+        self.assertEqual(len(found), 1)
+        errors = duplicates.evaluate(found, set())
+        self.assertEqual(len(errors), 1)
+        self.assertIn("a.rs:1, b.rs:2", errors[0])
+        self.assertEqual(duplicates.evaluate(found, set(found)), [])
+        stale = duplicates.evaluate({}, set(found))
+        self.assertEqual(len(stale), 1)
+        self.assertIn("no longer duplicated", stale[0])
 
 if __name__ == "__main__":
     unittest.main()
