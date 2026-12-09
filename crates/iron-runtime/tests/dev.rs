@@ -75,7 +75,7 @@ fn applied(seen: &Arc<Mutex<Vec<Event>>>) -> usize {
 }
 
 async fn status(address: SocketAddr) -> Value {
-    get(address, "/api/v1/dev").await.json()
+    get(address, "/api/v1/dev").await.json_or_dropped()
 }
 
 async fn status_until(address: SocketAddr, what: &str, wanted: impl Fn(&Value) -> bool) -> Value {

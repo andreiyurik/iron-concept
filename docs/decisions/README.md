@@ -34,7 +34,7 @@ support are in [../specs/](../specs/).
 | [0025](0025-simulation-beside-the-source.md) | A tag's development simulation lives beside its source (`simulate:`) | Proposed |
 | [0026](0026-alarm-state-across-an-apply.md) | Alarm state across an apply: kept, and re-evaluated against the new definition | Proposed |
 | [0027](0027-requirement-traceability-and-one-check.md) | Requirement traceability from test names, and one check command | Proposed |
-| [0027](0027-one-way-to-open-a-store.md) | One way to open a local store: iron-sqlite, numbered migrations, and rollback by restoring the copy | Proposed |
+| [0028](0028-one-way-to-open-a-store.md) | One way to open a local store: iron-sqlite, numbered migrations, and rollback by restoring the copy | Proposed |
 
 ## Proposing a decision
 
