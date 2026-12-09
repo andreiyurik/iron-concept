@@ -194,8 +194,11 @@ fn restrict(_: &Path, _: u32) -> std::io::Result<()> {
 }
 
 fn owner_only_file(path: &Path) -> std::io::Result<()> {
+    if path.exists() {
+        return Ok(());
+    }
     let mut options = std::fs::OpenOptions::new();
-    options.create(true).append(true);
+    options.create_new(true).append(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -205,10 +208,64 @@ fn owner_only_file(path: &Path) -> std::io::Result<()> {
     restrict(path, OWNER_ONLY_FILE)
 }
 
-fn open_stores(dir: &Path, buffer: &Path, project: &Project) -> Result<Stores, Error> {
-    std::fs::create_dir_all(dir).and_then(|()| restrict(dir, OWNER_ONLY_DIRECTORY)).map_err(|e| {
+#[cfg(unix)]
+fn own_uid() -> std::io::Result<u32> {
+    use std::os::unix::fs::MetadataExt;
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
+    let probe = std::env::temp_dir().join(format!("iron-owner-probe-{}-{nanos}", std::process::id()));
+    std::fs::File::create(&probe)?;
+    let uid = std::fs::metadata(&probe).map(|m| m.uid());
+    let _ = std::fs::remove_file(&probe);
+    uid
+}
+
+#[cfg(unix)]
+fn check_existing(dir: &Path) -> Result<Option<String>, Error> {
+    use std::os::unix::fs::MetadataExt;
+    let shown = dir.display();
+    let meta = std::fs::metadata(dir).map_err(|e| Error::Refused(format!("cannot inspect the data directory {shown}: {e}")))?;
+    if !meta.is_dir() {
+        return Err(Error::Refused(format!("the data directory {shown} is not a directory; pass --data-dir or set {DATA_DIR_VARIABLE}")));
+    }
+    let mode = meta.mode() & 0o777;
+    if mode & 0o022 != 0 {
+        return Err(Error::Refused(format!(
+            "the data directory {shown} is writable by group or others (mode {mode:04o}); IRON does not change an existing directory's permissions — remove their write access with `chmod go-w {shown}`, or pass --data-dir with a directory of your own"
+        )));
+    }
+    let uid = own_uid().map_err(|e| Error::Refused(format!("cannot tell which user runs iron: {e}")))?;
+    if meta.uid() != uid {
+        return Err(Error::Refused(format!(
+            "the data directory {shown} is not owned by the user running iron (owner uid {}, running as uid {uid}); pass --data-dir with a directory of your own",
+            meta.uid()
+        )));
+    }
+    if mode & 0o044 != 0 {
+        return Ok(Some(format!(
+            "the data directory {shown} is readable by group or others (mode {mode:04o}); history and alarm state are plant data — consider `chmod go-rwx {shown}`"
+        )));
+    }
+    Ok(None)
+}
+
+#[cfg(not(unix))]
+fn check_existing(_: &Path) -> Result<Option<String>, Error> {
+    Ok(None)
+}
+
+fn prepare_data_dir(dir: &Path) -> Result<Option<String>, Error> {
+    if dir.exists() {
+        return check_existing(dir);
+    }
+    std::fs::create_dir_all(dir).map_err(|e| {
         Error::Refused(format!("cannot create the data directory {}: {e}; pass --data-dir or set {DATA_DIR_VARIABLE}", dir.display()))
     })?;
+    restrict(dir, OWNER_ONLY_DIRECTORY)
+        .map_err(|e| Error::Refused(format!("cannot restrict the new data directory {} to its owner: {e}", dir.display())))?;
+    Ok(None)
+}
+
+fn open_stores(dir: &Path, buffer: &Path, project: &Project) -> Result<Stores, Error> {
     for file in [dir.join(HISTORIAN_FILE), dir.join(JOURNAL_FILE), buffer.to_path_buf()] {
         owner_only_file(&file).map_err(|e| Error::Refused(format!("cannot create {}: {e}", file.display())))?;
     }
@@ -228,6 +285,7 @@ pub struct Site {
     pub data_dir: PathBuf,
     pub site: String,
     pub buffer: BufferStore,
+    pub warnings: Vec<String>,
     stop: watch::Sender<bool>,
     task: JoinHandle<Result<(), Error>>,
 }
@@ -254,6 +312,7 @@ pub async fn start(options: Options) -> Result<Site, Error> {
     let listener = api::listen(options.listen).await.map_err(|e| Error::Refused(e.to_string()))?;
     let address = listener.local_addr().map_err(|e| Error::Refused(e.to_string()))?;
     let buffer_file = buffer_path(&dir);
+    let warnings: Vec<String> = prepare_data_dir(&dir)?.into_iter().collect();
     let stores = open_stores(&dir, &buffer_file, &project)?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let owners = ownership(&project);
@@ -279,7 +338,7 @@ pub async fn start(options: Options) -> Result<Site, Error> {
     let (stop, stopping) = watch::channel(false);
     let parts = Parts { server, history: stores.reader, api, closer, edge, data, listener, clock };
     let task = tokio::spawn(operate(parts, stopping));
-    Ok(Site { address, data_dir: dir, site, buffer, stop, task })
+    Ok(Site { address, data_dir: dir, site, buffer, warnings, stop, task })
 }
 
 struct Parts {
@@ -365,7 +424,6 @@ async fn operate(parts: Parts, stopping: watch::Receiver<bool>) -> Result<(), Er
     maintainer.abort();
     let _ = ticker.await;
     let _ = maintainer.await;
-
     if tokio::time::timeout(CLOSE_GRACE + CLOSE_GRACE, &mut http).await.is_err() {
         http.abort();
         let _ = http.await;
