@@ -236,7 +236,7 @@ async fn req_api_009_req_sec_003_alarm_actions_go_to_the_journal_as_the_local_op
     let nonsense = post(a, &format!("{base}/explode"), "{}").await;
     assert_eq!(nonsense.status, 400);
     site.shutdown().await.unwrap();
-    let project = iron_core::check(&iron_core::project::load(&f.project).unwrap()).project;
+    let project = iron_config::check(&iron_config::load(&f.project).unwrap()).project;
     let journal = AlarmJournal::open(&f.data.join("alarms.db"), &project).unwrap();
     let actions: Vec<(String, String, String)> = journal
         .entries(0, 1000)

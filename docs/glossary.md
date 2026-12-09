@@ -56,7 +56,8 @@ document contradicts the glossary, the document is wrong — fix one of them.
 | **Byte order (ABCD / CDAB / …)** | How a 32- or 64-bit value's bytes are laid out across Modbus registers; device-specific, set per connection or per tag |
 | **OEE** | Overall Equipment Effectiveness = Availability × Performance × Quality; the plant productivity metric. Honest treatment: [business/economics.md](business/economics.md) |
 | **iron-edge / iron-server** | The two runtime roles, both Rust, shipped in one `iron` binary: edge runtime / server (UI, historian, alarms, commands, agent interface) |
-| **iron-core** | The operations library every interface wraps: manifest derivation, validator, explain, generate. CLI, MCP, and a future LSP are thin facades over it — [specs/agent-interface.md](specs/agent-interface.md) |
+| **iron-config** | The project's configuration as the runtime runs it: the YAML subset reader, the typed model, the validator, and the diagnostic codes. Runtime crates depend on it, never on iron-core — [decisions/0029-config-model-crate.md](decisions/0029-config-model-crate.md) |
+| **iron-core** | The operations library every interface wraps, on top of iron-config: manifest derivation, explain, edits, generate. CLI, MCP, and a future LSP are thin facades over it — [specs/agent-interface.md](specs/agent-interface.md) |
 | **iron-domain** | The pure, I/O-free crate shared by edge, server, validator, and simulator: tag model, quality, deadband, expression evaluator, alarm state machine, command validation |
 | **Plant manifest** | The machine-readable graph derived from the specs that `validate`, `explain`, `diff`, and MCP read; never hand-written — [specs/agent-interface.md](specs/agent-interface.md) |
 | **Context pack** | A compact, per-area extract of the manifest for an agent or reviewer — [specs/agent-interface.md](specs/agent-interface.md) |

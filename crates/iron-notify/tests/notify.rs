@@ -472,19 +472,20 @@ fn req_ntf_018_019_failing_delivery_is_visible_and_raises_the_local_delivery_ala
 fn req_ntf_019_a_system_alarm_of_the_server_is_never_routed_to_a_channel() {
     let tg = FakeTelegram::start();
     let mut site = Site::new("system", NOTIFICATIONS, telegram(&tg.base()), Settings::default());
-    let tag = iron_core::manifest::delivery_alarm_tag("telegram");
-    let info = iron_core::model::AlarmInfo {
+    let tag = iron_config::model::delivery_alarm_tag("telegram");
+    let info = iron_config::model::AlarmInfo {
         priority: 1,
         message: "delivery fails".into(),
         suppressed_when: None,
         cause: None,
         consequence: None,
         operator_action: None,
+        adjustable: false,
     };
-    site.journal.add_system_alarm(&tag, iron_core::manifest::DELIVERY_ALARM, info).unwrap();
+    site.journal.add_system_alarm(&tag, iron_config::model::DELIVERY_ALARM, info).unwrap();
     let raised = DataMessage::Alarm(AlarmEvent {
         tag,
-        alarm: iron_core::manifest::DELIVERY_ALARM.into(),
+        alarm: iron_config::model::DELIVERY_ALARM.into(),
         transition: AlarmTransition::Active,
         ts: T0,
     });
@@ -502,7 +503,7 @@ fn req_ntf_019_a_system_alarm_of_the_server_is_never_routed_to_a_channel() {
 fn req_ntf_018_the_published_health_tags_are_the_ones_the_manifest_names() {
     let site = Site::new("names", NOTIFICATIONS, telegram(&closed_port()), Settings::default());
     let published: Vec<String> = site.dispatch.system_tags().into_iter().map(|(tag, _)| tag).collect();
-    let named = iron_core::manifest::notify_health_tags(site.project.notifications.as_ref().unwrap());
+    let named = iron_config::model::notify_health_tags(site.project.notifications.as_ref().unwrap());
     assert_eq!(published, named);
 }
 
@@ -601,9 +602,9 @@ fn req_ntf_022_the_dead_mans_switch_is_pinged_on_schedule_and_its_failure_is_vis
 #[test]
 fn req_ntf_001_without_configuration_nothing_is_sent() {
     let tg = FakeTelegram::start();
-    let mut files = iron_core::Files::new();
+    let mut files = iron_config::Files::new();
     files.insert("config/tags/zone_1.yaml".into(), common::TAGS.into());
-    let checked = iron_core::check(&files);
+    let checked = iron_config::check(&files);
     assert!(checked.project.notifications.is_none());
     let dir = TempDir::new("unconfigured");
     let mut dispatch = Dispatch::open(&dir.join(DB), &checked.project, vec![telegram(&tg.base())], None, Settings::default()).unwrap();

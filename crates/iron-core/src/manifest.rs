@@ -1,8 +1,11 @@
-use crate::diag::Report;
-use crate::edit::Value;
-use crate::model::{Notifications, Step, POLICY_NAMES};
-use crate::validate::{check, Files};
-use crate::yaml::{self, Kind, Node};
+use iron_config::diag::Report;
+use iron_config::model::{
+    channel_variable, delivery_alarm_tag, notify_health_tags, policy_name, Declaration, Notifications, Project, Source, Step,
+    DELIVERY_ALARM, NOTIFICATIONS_FILE, PING_URL_VARIABLE,
+};
+use iron_config::yaml::{self, Value};
+use iron_config::{check, Files};
+use iron_domain::transport::area;
 use serde_json::{json, Map, Value as Json};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -64,36 +67,6 @@ pub struct Manifest {
     pub notifications: Option<Notifications>,
 }
 
-pub const NOTIFICATIONS_FILE: &str = "config/notifications.yaml";
-pub const NOTIFY_TAG_PREFIX: &str = "_iron.server.notify";
-pub const NOTIFY_CHANNEL_TAGS: [&str; 4] = ["failing", "queued", "dropped", "undeliverable"];
-pub const DELIVERY_ALARM: &str = "delivery";
-pub const PING_URL_VARIABLE: &str = "IRON_PING_URL";
-
-#[must_use]
-pub fn channel_variable(channel: &str) -> Option<&'static str> {
-    (channel == "telegram").then_some(crate::validate::TELEGRAM_TOKEN_VARIABLE)
-}
-
-#[must_use]
-pub fn delivery_alarm_tag(channel: &str) -> String {
-    format!("{NOTIFY_TAG_PREFIX}.{channel}.failing")
-}
-
-#[must_use]
-pub fn notify_health_tags(n: &Notifications) -> Vec<String> {
-    let channels: BTreeSet<&str> = n.recipients.values().map(|r| r.channel.as_str()).collect();
-    let mut tags: Vec<String> =
-        channels.iter().flat_map(|c| NOTIFY_CHANNEL_TAGS.iter().map(move |t| format!("{NOTIFY_TAG_PREFIX}.{c}.{t}"))).collect();
-    tags.push(format!("{NOTIFY_TAG_PREFIX}.ping.failing"));
-    tags
-}
-
-#[must_use]
-pub fn policy_name(priority: u8) -> Option<&'static str> {
-    POLICY_NAMES.get(usize::from(priority).checked_sub(1)?).copied()
-}
-
 #[must_use]
 pub fn steps_json(steps: &[Step]) -> Json {
     Json::Array(steps.iter().map(|s| json!({ "after_ms": s.after_ms, "notify": s.notify })).collect())
@@ -131,80 +104,91 @@ pub fn build(files: &Files) -> Result<Manifest, Report> {
     if !checked.report.is_valid() {
         return Err(checked.report);
     }
-    let mut m = Manifest { notifications: checked.project.notifications.clone(), ..Manifest::default() };
-    let mut expressions: Vec<(String, Vec<String>)> = Vec::new();
-    for (file, src) in files.iter().filter(|(f, _)| f.ends_with(".yaml") || f.ends_with(".yml")) {
-        let Some(root) = yaml::parse(src).0 else { continue };
-        let line = |n: usize| yaml::line_col(src, n).0;
-        let areas = || root.entries().unwrap_or_default().iter().filter_map(|a| Some((a, a.value.entries()?)));
-        if file.starts_with("config/tags/") {
-            for (area, tags) in areas() {
-                for tag in tags {
-                    let path = format!("{}.{}", area.key, tag.key);
-                    let (config, defaults) = effective_tag(&tag.value);
-                    expressions.extend(references(&path, &tag.value));
-                    let at = Declared { area: area.key.clone(), owner: OWNER, file: file.clone(), line: line(tag.key_span.start), config };
-                    let entry = TagEntry {
-                        at,
-                        defaults,
-                        inputs: Vec::new(),
-                        reads: Vec::new(),
-                        evaluated: None,
-                        referenced_by: Vec::new(),
-                        feedback_for: Vec::new(),
-                    };
-                    m.tags.insert(path, entry);
+    Ok(derive(&checked.project))
+}
+
+#[must_use]
+pub fn derive(project: &Project) -> Manifest {
+    let evaluated_on_edge = project.derived_evaluated_by(&project.areas());
+    let mut m = Manifest { notifications: project.notifications.clone(), ..Manifest::default() };
+    for (path, tag) in &project.tags {
+        let Some(declaration) = project.declared.tags.get(path) else { continue };
+        let inputs: Vec<String> = tag.derived.iter().flat_map(|e| e.refs()).map(str::to_string).collect();
+        let mut reads = inputs.clone();
+        for (_, expr) in suppressions(tag) {
+            for r in expr.refs() {
+                if !reads.iter().any(|known| known == r) {
+                    reads.push(r.to_string());
                 }
-            }
-        } else if file.starts_with("config/commands/") {
-            for (area, commands) in areas() {
-                for cmd in commands {
-                    let config = cmd.value.entries().unwrap_or_default().iter().map(|e| (e.key.clone(), value(&e.value))).collect();
-                    let at = Declared { area: area.key.clone(), owner: OWNER, file: file.clone(), line: line(cmd.key_span.start), config };
-                    m.commands.insert(format!("{}.{}", area.key, cmd.key), at);
-                }
-            }
-        } else if file == "config/connections.yaml" {
-            for c in root.entries().unwrap_or_default() {
-                let config = c.value.entries().unwrap_or_default().iter().map(|e| (e.key.clone(), value(&e.value))).collect();
-                let connection =
-                    Connection { file: file.clone(), line: line(c.key_span.start), config, tags: Vec::new(), commands: Vec::new() };
-                m.connections.insert(c.key.clone(), connection);
             }
         }
+        let evaluated = tag.derived.as_ref().map(|_| if evaluated_on_edge.contains(path) { Evaluated::Edge } else { Evaluated::Server });
+        let mut defaults: Vec<String> = declaration.defaults.iter().map(|d| d.field.join(".")).collect();
+        defaults.sort();
+        let entry = TagEntry {
+            at: declared(path, declaration),
+            defaults,
+            inputs,
+            reads,
+            evaluated,
+            referenced_by: Vec::new(),
+            feedback_for: Vec::new(),
+        };
+        m.tags.insert(path.clone(), entry);
     }
-    m.link(&expressions);
-    Ok(m)
+    for (path, declaration) in &project.declared.commands {
+        m.commands.insert(path.clone(), declared(path, declaration));
+    }
+    for (name, declaration) in &project.declared.connections {
+        let connection = Connection {
+            file: declaration.at.file.clone(),
+            line: declaration.at.line,
+            config: declaration.effective(),
+            tags: Vec::new(),
+            commands: Vec::new(),
+        };
+        m.connections.insert(name.clone(), connection);
+    }
+    m.link(project);
+    m
+}
+
+fn declared(path: &str, declaration: &Declaration) -> Declared {
+    Declared {
+        area: area(path).to_string(),
+        owner: OWNER,
+        file: declaration.at.file.clone(),
+        line: declaration.at.line,
+        config: declaration.effective(),
+    }
+}
+
+fn suppressions(tag: &iron_config::model::Tag) -> impl Iterator<Item = (&String, &iron_domain::expr::Expr)> {
+    tag.alarms.iter().filter_map(|(name, _)| Some((name, tag.alarm_info.get(name)?.suppressed_when.as_ref()?)))
+}
+
+fn source_host(source: &Source) -> Option<String> {
+    match source {
+        Source::Modbus(m) => Some(m.host.clone()),
+        Source::Unsupported(uri) => host(uri),
+        Source::Sim(_) => None,
+    }
 }
 
 impl Manifest {
-    fn link(&mut self, expressions: &[(String, Vec<String>)]) {
-        for (at, refs) in expressions {
-            let tag = at.split('.').take(2).collect::<Vec<_>>().join(".");
-            for r in refs {
-                if let Some(t) = self.tags.get_mut(r) {
-                    t.referenced_by.push(at.clone());
-                }
-            }
-            if let Some(t) = self.tags.get_mut(&tag) {
-                for r in refs {
-                    if !t.reads.contains(r) {
-                        t.reads.push(r.clone());
+    fn link(&mut self, project: &Project) {
+        for (path, tag) in &project.tags {
+            let derived = tag.derived.iter().map(|e| (format!("{path}.derived"), e));
+            let suppressed = suppressions(tag).map(|(name, e)| (format!("{path}.alarms.{name}.suppressed_when"), e));
+            for (at, expr) in derived.chain(suppressed) {
+                for r in expr.refs() {
+                    if let Some(t) = self.tags.get_mut(r) {
+                        t.referenced_by.push(at.clone());
                     }
                 }
-                if at.ends_with(".derived") {
-                    t.inputs.clone_from(refs);
-                }
             }
-        }
-        let derived: Vec<String> =
-            self.tags.iter().filter(|(_, t)| t.at.config.iter().any(|(k, _)| k == "derived")).map(|(p, _)| p.clone()).collect();
-        for path in derived {
-            let mut owners = BTreeSet::new();
-            self.measured_owners(&path, &mut BTreeSet::new(), &mut owners);
-            let evaluated = if owners.len() <= 1 { Evaluated::Edge } else { Evaluated::Server };
-            if let Some(t) = self.tags.get_mut(&path) {
-                t.evaluated = Some(evaluated);
+            if let Some(c) = tag.source.as_ref().and_then(source_host).and_then(|h| self.connections.get_mut(&h)) {
+                c.tags.push(path.clone());
             }
         }
         let commands: Vec<(String, Option<String>, Option<String>)> = self
@@ -220,13 +204,6 @@ impl Manifest {
                 c.commands.push(path);
             }
         }
-        let sources: Vec<(String, String)> =
-            self.tags.iter().filter_map(|(path, t)| Some((path.clone(), host(&text(&t.at.config, "source")?)?))).collect();
-        for (path, h) in sources {
-            if let Some(c) = self.connections.get_mut(&h) {
-                c.tags.push(path);
-            }
-        }
         for t in self.tags.values_mut() {
             t.referenced_by.sort();
             t.feedback_for.sort();
@@ -234,20 +211,6 @@ impl Manifest {
         for c in self.connections.values_mut() {
             c.tags.sort();
             c.commands.sort();
-        }
-    }
-
-    fn measured_owners(&self, path: &str, seen: &mut BTreeSet<String>, owners: &mut BTreeSet<&'static str>) {
-        if !seen.insert(path.to_string()) {
-            return;
-        }
-        let Some(t) = self.tags.get(path) else { return };
-        if t.at.config.iter().any(|(k, _)| k == "derived") {
-            for input in &t.inputs {
-                self.measured_owners(input, seen, owners);
-            }
-        } else {
-            owners.insert(t.at.owner);
         }
     }
 
@@ -311,16 +274,6 @@ impl Connection {
     }
 }
 
-#[must_use]
-pub fn value(n: &Node) -> Value {
-    match &n.kind {
-        Kind::Scalar { text, quoted: true } => Value::Text(text.clone()),
-        Kind::Scalar { text, quoted: false } => Value::Raw(text.clone()),
-        Kind::Seq(items) => Value::Seq(items.iter().map(value).collect()),
-        Kind::Map(entries) => Value::Map(entries.iter().map(|e| (e.key.clone(), value(&e.value))).collect()),
-    }
-}
-
 pub const TAG_TYPED: &[&str] = &["deadband", "range", "scaling", "raw", "engineering", "limit", "state", "priority", "adjustable"];
 pub const COMMAND_TYPED: &[&str] = &["limits", "max_step", "requires_confirm"];
 pub const CONNECTION_TYPED: &[&str] = &["port", "unit", "retries", "max_block", "max_gap", "concurrency"];
@@ -350,65 +303,6 @@ fn number_json(n: f64) -> Json {
     } else {
         Json::from(n)
     }
-}
-
-fn effective_tag(node: &Node) -> (Vec<(String, Value)>, Vec<String>) {
-    let mut config: Vec<(String, Value)> = Vec::new();
-    let mut defaults = Vec::new();
-    for e in node.entries().unwrap_or_default() {
-        let v = match (e.key.as_str(), &e.value.kind) {
-            ("alarms", Kind::Map(alarms)) => Value::Map(
-                alarms
-                    .iter()
-                    .map(|a| {
-                        let mut fields = match value(&a.value) {
-                            Value::Map(fields) => fields,
-                            _ => Vec::new(),
-                        };
-                        if !fields.iter().any(|(k, _)| k == "adjustable") {
-                            fields.push(("adjustable".into(), Value::Raw("true".into())));
-                            defaults.push(format!("alarms.{}.adjustable", a.key));
-                        }
-                        (a.key.clone(), Value::Map(fields))
-                    })
-                    .collect(),
-            ),
-            _ => value(&e.value),
-        };
-        config.push((e.key.clone(), v));
-    }
-    let has = |config: &[(String, Value)], k: &str| config.iter().any(|(key, _)| key == k);
-    let mut fill = |key: &str, v: &str| {
-        if !has(&config, key) {
-            config.push((key.into(), Value::Raw(v.into())));
-            defaults.push(key.into());
-        }
-    };
-    if node.get("source").is_some() {
-        fill("scan_rate", "1s");
-    }
-    fill("deadband", "0");
-    defaults.sort();
-    (config, defaults)
-}
-
-fn references(path: &str, tag: &Node) -> Vec<(String, Vec<String>)> {
-    let refs = |n: &Node| {
-        n.as_str()
-            .and_then(|t| iron_domain::expr::parse(t).ok())
-            .map(|e| e.refs().into_iter().map(str::to_string).collect())
-            .unwrap_or_default()
-    };
-    let mut out = Vec::new();
-    if let Some(d) = tag.get("derived") {
-        out.push((format!("{path}.derived"), refs(d)));
-    }
-    for a in tag.get("alarms").and_then(Node::entries).unwrap_or_default() {
-        if let Some(s) = a.value.get("suppressed_when") {
-            out.push((format!("{path}.alarms.{}.suppressed_when", a.key), refs(s)));
-        }
-    }
-    out
 }
 
 fn text(config: &[(String, Value)], key: &str) -> Option<String> {

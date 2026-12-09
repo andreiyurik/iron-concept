@@ -4,7 +4,7 @@ The executable form of the specs: inputs and the exact outputs an
 implementation must produce. Language-neutral YAML, so the same vectors test
 the Rust core, a future second implementation, or a plugin author's
 assumptions. **Status:** `validate`, `edits`, `io-list`, `explain`, `mcp`, `expressions`, `decode`, `sim`, `publish`,
-`polling`, `alarms`, `alarm-journal`, `transport`, and `historian` are run by the test suites of `iron-domain`, `iron-core`, `iron-historian`, and `iron-server`, `edge` by `iron-edge`, and `notifications` by `iron-notify`;
+`polling`, `alarms`, `alarm-journal`, `transport`, and `historian` are run by the test suites of `iron-domain`, `iron-config`, `iron-core`, `iron-historian`, and `iron-server`, `edge` by `iron-edge`, and `notifications` by `iron-notify`;
 `commands` has no implementation behind it yet.
 
 | File | What it pins down | Spec |

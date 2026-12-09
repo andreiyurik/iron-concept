@@ -553,9 +553,20 @@ dependencies = [
 name = "iron-cli"
 version = "0.0.0"
 dependencies = [
+ "iron-config",
  "iron-core",
  "iron-runtime",
  "serde_json",
+]
+
+[[package]]
+name = "iron-config"
+version = "0.0.0"
+dependencies = [
+ "iron-domain",
+ "serde",
+ "serde_json",
+ "yaml-edit",
 ]
 
 [[package]]
@@ -563,10 +574,10 @@ name = "iron-core"
 version = "0.0.0"
 dependencies = [
  "calamine",
+ "iron-config",
  "iron-domain",
  "serde",
  "serde_json",
- "yaml-edit",
 ]
 
 [[package]]
@@ -590,7 +601,7 @@ dependencies = [
 name = "iron-edge"
 version = "0.0.0"
 dependencies = [
- "iron-core",
+ "iron-config",
  "iron-domain",
  "iron-drivers",
  "iron-sqlite",
@@ -620,7 +631,7 @@ dependencies = [
 name = "iron-notify"
 version = "0.0.0"
 dependencies = [
- "iron-core",
+ "iron-config",
  "iron-domain",
  "iron-server",
  "iron-sqlite",
@@ -637,7 +648,7 @@ name = "iron-runtime"
 version = "0.0.0"
 dependencies = [
  "futures-util",
- "iron-core",
+ "iron-config",
  "iron-domain",
  "iron-drivers",
  "iron-edge",
@@ -659,7 +670,7 @@ dependencies = [
  "form_urlencoded",
  "hyper",
  "hyper-util",
- "iron-core",
+ "iron-config",
  "iron-domain",
  "iron-historian",
  "iron-sqlite",

@@ -5,8 +5,8 @@ use std::io;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
-use iron_core::model::Project;
-use iron_core::validate::{check, Files};
+use iron_config::model::Project;
+use iron_config::{check, Files};
 use iron_domain::transport::{DataMessage, GapMarker, SampleMessage};
 use iron_domain::{Quality, Value};
 use iron_drivers::modbus::Connector;

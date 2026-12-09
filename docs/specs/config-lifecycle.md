@@ -37,7 +37,7 @@ identical, which is the normal state of a site.
 Whether triggered by `iron deploy` or by `iron dev` watching files, an apply
 follows one sequence:
 
-1. Validate the candidate with the same `iron-core` validator as
+1. Validate the candidate with the same `iron-config` validator as
    `iron validate`. An invalid candidate is never applied.
 2. Swap atomically. A target runs the old configuration or the new one,
    never a mixture.

@@ -3,7 +3,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use iron_core::model::{Notifications, Project};
+use iron_config::model::{Notifications, Project};
 use iron_domain::alarm::Condition;
 use iron_domain::alarm_state::{Change, Lifecycle};
 use iron_domain::transport::{area, SYSTEM_AREA};
@@ -21,7 +21,7 @@ pub const BACKOFF_FIRST_MS: i64 = 1_000;
 pub const BACKOFF_MAX_MS: i64 = 300_000;
 pub const SYSTEM_PRIORITY: u8 = 1;
 pub const ALIVE_PRIORITY: u8 = 4;
-pub const TAG_PREFIX: &str = iron_core::manifest::NOTIFY_TAG_PREFIX;
+pub const TAG_PREFIX: &str = iron_config::model::NOTIFY_TAG_PREFIX;
 
 type Key = (String, String);
 

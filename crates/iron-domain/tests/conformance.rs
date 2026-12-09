@@ -381,7 +381,12 @@ fn req_tag_014_durations_are_exact_and_have_one_syntax() {
     for case in cases {
         let text = case["text"].as_str().unwrap();
         assert_eq!(iron_domain::duration_ms(text), case["ms"].as_i64(), "{text}");
+        if let Some(ms) = case["ms"].as_i64() {
+            assert_eq!(iron_domain::duration_ms(&iron_domain::duration_text(ms)), Some(ms), "{text}");
+        }
     }
+    let shown: Vec<String> = [0, 250, 1_000, 1_500, 60_000, 90_000, 3_600_000, 86_400_000].map(iron_domain::duration_text).to_vec();
+    assert_eq!(shown, ["0ms", "250ms", "1s", "1500ms", "1m", "90s", "1h", "1d"]);
 }
 
 fn table(j: &J) -> Table {

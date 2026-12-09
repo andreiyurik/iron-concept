@@ -122,6 +122,8 @@ iron validate [--json]   check every spec against its invariants
 iron test --sim          run every simulation scenario
 iron explain TAG         where a tag comes from, what reads it, who owns it
 iron explain --area AREA everything about one area, and only names from others
+iron explain --effective [REF]   tags and commands with every default filled in,
+                         read from the same validated model the site runs
 iron generate from-io-list FILE --map "…"   import an IO list into config/tags/
 iron agent mcp           the same validate, explain, generate as MCP tools over stdio
 iron server --sim --data-dir DIR   the same site without the watcher, as a service runs it

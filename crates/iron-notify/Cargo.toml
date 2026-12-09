@@ -11,7 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
-iron-core = { path = "../iron-core" }
+iron-config = { path = "../iron-config" }
 iron-domain = { path = "../iron-domain" }
 iron-server = { path = "../iron-server" }
 iron-sqlite = { path = "../iron-sqlite" }

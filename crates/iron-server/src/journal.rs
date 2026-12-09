@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::path::Path;
 
-use iron_core::model::{AlarmInfo, Project};
+use iron_config::model::{AlarmInfo, Project};
 use iron_domain::alarm_state::{Action, AlarmState, Applied, Change, FloodWindow, Lifecycle, Refusal, Role};
 use iron_domain::expr::Expr;
 use iron_domain::transport::{area, AlarmEvent, AlarmTransition, DataMessage, GapMarker, Identity};

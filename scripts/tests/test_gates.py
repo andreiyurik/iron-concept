@@ -201,6 +201,18 @@ class TestCrateGraph(unittest.TestCase):
         self.assertEqual(len(named), 1)
         self.assertIn("names a command handle", named[0])
 
+    def test_req_rws_001_runtime_crates_never_reach_the_agent_interface(self):
+        self.assertIn("iron-core", crate_graph.AGENT_INTERFACE)
+        self.assertNotIn("iron-core", crate_graph.SHARED)
+        clean = {"iron-cli": ["iron-core", "iron-server"], "iron-core": ["iron-config"], "iron-server": ["iron-config"], "iron-config": []}
+        self.assertEqual(self.violations(clean), [])
+        runtime = dict(clean, **{"iron-server": ["iron-config", "iron-core"]})
+        errors = self.violations(runtime)
+        self.assertEqual(len(errors), 1)
+        self.assertIn("iron-server depends on the agent interface iron-core", errors[0])
+        reaching = dict(clean, **{"iron-core": ["iron-config", "iron-edge"], "iron-edge": []})
+        self.assertTrue(any("the agent interface iron-core depends on the WRITE-path crate iron-edge" in e for e in self.violations(reaching)))
+
 
 if __name__ == "__main__":
     unittest.main()

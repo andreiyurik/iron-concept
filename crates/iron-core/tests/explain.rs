@@ -1,6 +1,6 @@
+use iron_config::yaml::{Kind, Node};
 use iron_core::explain::{explain, Query};
 use iron_core::manifest;
-use iron_core::yaml::{Kind, Node};
 use iron_core::{Files, Severity};
 use serde_json::Value as Json;
 use std::collections::BTreeSet;
@@ -63,7 +63,7 @@ fn contains(got: &Json, want: &Json, at: &str) -> Result<(), String> {
 #[test]
 fn req_agt_002_005_to_009_explain_vectors() {
     let src = std::fs::read_to_string(repo("conformance/explain.yaml")).unwrap();
-    let (root, problems) = iron_core::yaml::parse(&src);
+    let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
     let root = root.unwrap();
     let cases = root.get("cases").unwrap().items().unwrap();

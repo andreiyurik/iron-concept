@@ -36,10 +36,10 @@ fn main() -> ExitCode {
         "recipients:\n  me:\n    telegram: \"{}\"\npolicies:\n  critical:\n    - notify: [me]\nliveness:\n  notify: [me]\n",
         chat.trim()
     );
-    let mut files = iron_core::Files::new();
+    let mut files = iron_config::Files::new();
     files.insert("config/tags/smoke.yaml".into(), TAGS.into());
     files.insert("config/notifications.yaml".into(), notifications);
-    let checked = iron_core::check(&files);
+    let checked = iron_config::check(&files);
     if !checked.report.is_valid() {
         eprint!("{}", checked.report.text());
         return ExitCode::from(2);

@@ -7,7 +7,9 @@ import sys
 
 WRITE_PATH = {"iron-drivers", "iron-edge"}
 WRITE_PATH_PREFIX = "iron-command"
-SHARED = {"iron-domain", "iron-core", "iron-transport", "iron-sqlite"}
+SHARED = {"iron-domain", "iron-config", "iron-transport", "iron-sqlite"}
+AGENT_INTERFACE = {"iron-core"}
+AGENT_INTERFACE_CLIENTS = {"iron-cli"}
 WIRING = {"iron-cli", "iron-runtime"}
 TEST_SUPPORT = {"iron-testkit"}
 HANDLE_ALLOWLIST = set()
@@ -77,7 +79,7 @@ def handle_uses(manifest_path):
 
 
 def classify(members):
-    return sorted(n for n in members if not is_write_path(n) and n not in SHARED | WIRING | TEST_SUPPORT)
+    return sorted(n for n in members if not is_write_path(n) and n not in SHARED | WIRING | TEST_SUPPORT | AGENT_INTERFACE)
 
 
 def violations(meta, uses=handle_uses):
@@ -103,6 +105,17 @@ def violations(meta, uses=handle_uses):
         deps, via = reachable(graph, name)
         for dep in sorted(d for d in deps if is_write_path(d)):
             errors.append(f"{name} is shared by both paths but depends on the WRITE-path crate {dep}: {path_to(via, dep)}")
+    for name in sorted(n for n in members if n not in AGENT_INTERFACE | AGENT_INTERFACE_CLIENTS):
+        deps, via = reachable(graph, name)
+        for dep in sorted(deps & AGENT_INTERFACE):
+            errors.append(
+                f"{name} depends on the agent interface {dep}: {path_to(via, dep)}; "
+                "runtime crates read the project through iron-config"
+            )
+    for name in sorted(AGENT_INTERFACE & set(members)):
+        deps, via = reachable(graph, name)
+        for dep in sorted(d for d in deps if is_write_path(d)):
+            errors.append(f"the agent interface {name} depends on the WRITE-path crate {dep}: {path_to(via, dep)}")
     return errors, read_path, sorted(WIRING & set(members))
 
 
@@ -115,7 +128,8 @@ def main():
         sys.exit(1)
     print(
         f"✅ READ/WRITE crate graph: no WRITE-path crate is reachable from {', '.join(read_path)}, "
-        f"and {', '.join(wiring)} name no command handle (REQ-RWS-001)"
+        f"and {', '.join(wiring)} name no command handle (REQ-RWS-001); "
+        f"{', '.join(sorted(AGENT_INTERFACE))} is reached only from {', '.join(sorted(AGENT_INTERFACE_CLIENTS))} and reaches no WRITE-path crate"
     )
 
 
