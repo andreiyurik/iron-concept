@@ -427,3 +427,19 @@ fn req_his_018_019_history_resumes_with_a_gap_over_what_was_not_stored_and_the_a
     assert_eq!(h.server.current(HISTORIAN_FULL).unwrap().value, Some(Value::Bool(false)));
     assert!(!h.store.written.lock().unwrap().iter().any(|m| matches!(m, DataMessage::Gap(_))), "the gap is stored once");
 }
+
+#[test]
+fn req_his_017_019_a_full_store_neither_skips_the_other_stores_nor_gives_them_a_gap() {
+    let mut h = Harness::in_memory();
+    let other = MemoryStore::default();
+    h.server.add_store(Box::new(other.clone()));
+    h.store.fail_with(Some(full()));
+    h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0)]);
+    assert!(h.server.history_full());
+    assert!(other.written.lock().unwrap().iter().any(|m| matches!(m, DataMessage::Sample(s) if s.tag == "zone_1.temp")));
+    h.store.fail_with(None);
+    h.clock.advance(ms(1_000));
+    h.ingest("edge_1", vec![sample("zone_1.temp", 31.0, T0 + 1_000)]);
+    assert!(h.store.written.lock().unwrap().iter().any(|m| matches!(m, DataMessage::Gap(_))));
+    assert!(!other.written.lock().unwrap().iter().any(|m| matches!(m, DataMessage::Gap(_))), "the store that kept the data gets no gap");
+}

@@ -148,7 +148,8 @@ is the space the file system has available plus the free pages inside
   that tag: a priority-1 system alarm, held by the alarm journal like
   the delivery alarm (`REQ-NTF-027`) and notified like any priority-1
   alarm. When a write succeeds again the tag turns `false` and the alarm
-  returns to normal; one `error` line logs the stop with the room and
+  returns to normal, each with the batch or the once-a-second tick
+  after the write that changed it; one `error` line logs the stop with the room and
   the reserve, one `info` line the resumption with the count not
   stored. `REQ-HIS-018 integration`
 - The first write that succeeds again MUST store, in the same

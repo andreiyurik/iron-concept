@@ -403,7 +403,7 @@ async fn launch(
     let (access, fingerprint) = access(options, address, &dir, stores.auth.clone())?;
     let summary = counts(&project);
     let checked = Arc::new(CheckedClock::default());
-    clock::keep_checking(&checked, options.clock_check, clock::CHECK_EVERY);
+    clock::keep_checking(&checked, options.clock_check, clock::CHECK_EVERY).await;
     let clock: Arc<dyn Clock> = checked;
     let local = ownership(&project);
     let owners = vec![local.clone()];

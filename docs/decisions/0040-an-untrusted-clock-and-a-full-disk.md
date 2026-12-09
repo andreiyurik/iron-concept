@@ -19,11 +19,12 @@ as if right.
 ## Decision
 
 - **Mark, don't hold.** Until the OS reports the clock synchronized by
-  NTP or set from an RTC, every sample is `clock_suspect`, and
-  `clock.trusted` says so ([edge-agent.md](../specs/edge-agent.md#time),
+  NTP or set from an RTC that kept its time, every sample is
+  `clock_suspect`, and `clock.trusted` says so
+  ([edge-agent.md](../specs/edge-agent.md#time),
   [deployment.md](../specs/deployment.md#the-clock)). The check is
-  `timedatectl` and `/sys/class/rtc/*/hctosys`, Linux only; a check that
-  cannot run leaves trust unknown and marks nothing.
+  `timedatectl` and `/sys/class/rtc/*/{hctosys,since_epoch}`, Linux
+  only; a check that cannot run leaves trust unknown and marks nothing.
 - **Alarm transitions never go back in time** per alarm, seeded from the
   journal, so a clock behind the journal cannot leave a condition stuck.
 - **The unit is ordered after `time-set.target`**, not `time-sync.target`.
@@ -40,6 +41,8 @@ as if right.
 - **Hold samples until the clock is trusted** — an offline site would
   hold them forever, and restamping from a monotonic clock is
   machinery for a case the mark already makes honest.
+- **Trust `hctosys` alone** — a battery-less RTC restarts near 1970 and
+  still sets the clock at boot.
 - **Wait for `time-sync.target`** — an offline site would never start.
 - **Call `adjtimex` directly** — needs `unsafe`, which is forbidden.
 - **Prune the oldest history to fit the disk** — a second retention
