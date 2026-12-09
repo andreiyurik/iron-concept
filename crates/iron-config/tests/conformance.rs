@@ -378,7 +378,7 @@ fn hash_of_valid(name: &str, files: &Files) -> String {
 
 #[test]
 fn req_cfg_014_015_cosmetic_edits_keep_the_config_hash_and_meaningful_edits_change_it() {
-    let src = std::fs::read_to_string(repo().join("conformance/config-hash.yaml")).unwrap();
+    let src = std::fs::read_to_string(repo::path("conformance/config-hash.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
     let cases = root.as_ref().and_then(|r| r.get("cases")).and_then(|c| c.items()).unwrap();
