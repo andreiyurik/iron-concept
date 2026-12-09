@@ -137,8 +137,8 @@ that no arrival order corrupts it:
 ### Operator actions
 
 Every operator action takes the identity and the role of who performs it
-([security.md](security.md)); authentication and per-object authorization
-happen before the journal is asked, and the journal records what it is
+([security.md](security.md)); authentication and the site-wide role
+check ([security.md](security.md#roles)) happen before the journal is asked, and the journal records what it is
 given. Roles are ordered viewer < operator < engineer < admin.
 
 | Action | Minimum role | Allowed when | Effect |

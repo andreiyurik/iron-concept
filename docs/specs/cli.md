@@ -387,7 +387,7 @@ Splitting `server` further into `ui` and `core` for a DMZ is *deferred*
 
 ```bash
 iron server --role all [--project DIR] [--listen 127.0.0.1:4000 | --port 4000] [--data-dir DIR] \
-            [--sim [--set TAG=GENERATOR]...] [--log LEVEL]
+            [--tls-cert FILE --tls-key FILE] [--sim [--set TAG=GENERATOR]...] [--log LEVEL]
 ```
 
 > **Status:** `--role all` exists: the edge, the in-process transport, the
@@ -398,7 +398,9 @@ iron server --role all [--project DIR] [--listen 127.0.0.1:4000 | --port 4000] [
 > defaults of [deployment.md](deployment.md#the-single-process-role).
 > `edge` and `server` need the NATS binding and are refused by name.
 > There is no authentication yet, so the listener is loopback-only
-> ([security.md](security.md#until-authentication-exists)).
+> ([security.md](security.md#until-authentication-exists)) and
+> `--tls-cert`/`--tls-key`, for a listener off loopback
+> ([security.md](security.md#the-listener-and-tls)), are not built.
 
 `--project` defaults to the current directory. The project must validate
 with no errors, or the command prints the diagnostics and exits 1 without

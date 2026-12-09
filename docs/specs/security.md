@@ -184,7 +184,10 @@ Users are managed on the host with `iron user`, never over HTTP, so
   the password in PHC string format with at least 19 MiB of memory, 2
   iterations, and parallelism 1 — the minimum of the
   [OWASP Password Storage Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html).
-  A password is never stored, logged, or echoed. `REQ-SEC-007 integration pending`
+  A password is never stored, logged, or echoed. `auth.db` opens as every
+  store does ([deployment.md](deployment.md#local-stores)) and is a store
+  of record: checked with `quick_check` at start, and refused, never
+  replaced, when it fails. `REQ-SEC-007 integration pending`
 - Users MUST be changed only by `iron user add NAME --role ROLE`, `iron
   user passwd NAME`, `iron user role NAME ROLE`, and `iron user remove
   NAME`, and listed by `iron user list`, acting on the data directory as
@@ -213,8 +216,10 @@ Users are managed on the host with `iron user`, never over HTTP, so
   `HttpOnly; SameSite=Lax; Path=/`, and over TLS also `Secure` under the
   name `__Host-iron_session` (`iron_session` otherwise). A wrong password
   and an unknown user MUST get the same answer, 401 `login_failed`, after
-  the same hashing work. At most two password hashes run at once, so a
-  flood of logins cannot exhaust a small host's memory. `REQ-SEC-011 integration pending`
+  the same hashing work. At most two password hashes run at once; a
+  login that arrives while both run is answered at once with 503
+  `login_busy` and `Retry-After: 1`, so a flood of logins can neither
+  exhaust a small host's memory nor pile up connections. `REQ-SEC-011 integration pending`
 - A session MUST end 12 hours after its last authenticated request for
   operator and above — a viewer's has no idle limit, so a wall screen
   stays logged in — and 30 days after login for every role; activity is
@@ -224,12 +229,18 @@ Users are managed on the host with `iron user`, never over HTTP, so
   role change applies at the next request. An ended session is refused as
   no session is, and a WebSocket opened with it is closed within 60
   seconds. `REQ-SEC-013 integration pending`
-- After 5 consecutive failed logins of one user, a login for that user
-  MUST be refused with 429 `login_throttled` and `Retry-After`, without
-  the password being checked, until 30 seconds after the last failure,
-  doubling with each further failure up to 15 minutes; a success resets
-  the count. The count is kept in `auth.db`, so a restart does not reset
-  it. `REQ-SEC-014 unit pending`
+- Failed logins MUST be counted per pair of submitted name and source
+  address (an IPv4 address, or the /64 of an IPv6 one), whether or not
+  the name is a user. After 5 consecutive failures of one pair, a login
+  of that pair is refused with 429 `login_throttled` and `Retry-After`,
+  without the password being checked, until 30 seconds after the last
+  failure, doubling with each further failure up to 15 minutes; a
+  success resets the pair. A refused login is no failure: it neither
+  counts nor extends the wait. Failures from one address therefore never
+  delay a login from another, and an unknown name is throttled as a user
+  is (`REQ-SEC-011`). The counts are kept in `auth.db`, so a restart does
+  not reset them, at most 10,000 pairs, the least recently failed
+  dropped first. `REQ-SEC-014 unit pending`
 - Without a valid session every endpoint MUST answer 401
   `unauthenticated` and a WebSocket upgrade MUST be refused, except `GET
   /api/v1/health`, `POST /api/v1/login`, and the UI's static files; `GET
@@ -247,7 +258,13 @@ Users are managed on the host with `iron user`, never over HTTP, so
   `--tls-key FILE`, or else with a self-signed certificate the server
   makes at its first start in `tls/` in the data directory (key `0600`)
   and reuses after; it logs the certificate's SHA-256 fingerprint at every
-  start. Plain HTTP is served on loopback only. `REQ-SEC-017 integration pending`
+  start. A pair in `tls/` that cannot be read is refused at start, never
+  replaced: a new fingerprint would teach users to click through the
+  warning. Plain HTTP is served on loopback only. `REQ-SEC-017 integration pending`
+- A TLS listener MUST accept a request with any `Host`; the `Host` rule
+  of `REQ-API-002` holds on the plain-HTTP loopback listener only. DNS
+  rebinding gains nothing over TLS: the hostile name fails the
+  certificate, and the `__Host-` cookie is never sent to it. `REQ-SEC-021 integration pending`
 
 On a farm LAN the self-signed certificate keeps passwords and sessions
 from anyone passively listening, Wi-Fi included. Against an active

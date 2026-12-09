@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-353 requirements: 287 implemented, 52 pending, 8 untested, 5 review-only, 1 retired.
+354 requirements: 287 implemented, 53 pending, 8 untested, 5 review-only, 1 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -53,7 +53,7 @@ stays here and is never assigned again.
 | `REQ-ALM-021` | integration | implemented | [alarm-engine](specs/alarm-engine.md) | The journal and the state of every alarm MUST be committed to durable storage before the server acknowledges the transport delivery that caused the… | `req_alm_010_021_trn_003_dedup_and_state_survive_a_restart`, `req_alm_021_a_journal_write_waits_for_another_writer_instead_of_failing` |
 | `REQ-ALM-022` | unit | implemented | [alarm-engine](specs/alarm-engine.md) | **Flood detection.** If annunciation rate for an area exceeds a threshold (default: 10 alarms / 10 min / operator station, per ISA-18.2 guidance),… | `conformance/alarm-journal.yaml`, `req_alm_022_an_area_in_flood_is_journaled_and_published`, `req_alm_022_flood_vectors` |
 | `REQ-API-001` | review | review | [api](specs/api.md) | A change that removes or renames a field, changes what a field means, or requires a client to send something new MUST get a new version — the `/api… |  |
-| `REQ-API-002` | integration | implemented | [api](specs/api.md) | A request whose `Host` header is not `localhost` or a loopback IP address — optionally with the port the server listens on, and no other port — MUS… | `req_api_002_a_foreign_host_is_refused_and_loopback_hosts_are_served` |
+| `REQ-API-002` | integration | implemented | [api](specs/api.md) | On the plain-HTTP loopback listener, a request whose `Host` header is not `localhost` or a loopback IP address — optionally with the port the serve… | `req_api_002_a_foreign_host_is_refused_and_loopback_hosts_are_served` |
 | `REQ-API-003` | integration | implemented | [api](specs/api.md) | A `POST` MUST carry `Content-Type: application/json`, or it is refused with status 415. A `POST` or a WebSocket upgrade that carries an `Origin` he… | `req_api_003_a_post_needs_json_and_a_foreign_origin_is_refused` |
 | `REQ-API-004` | integration | implemented | [api](specs/api.md) | `GET /api/v1/tags` MUST answer `{"site": …, "tags": [...]}` with one entry for every tag the project configures, ordered by path: `{"path", "area",… | `req_api_004_tags_lists_every_configured_tag` |
 | `REQ-API-005` | integration | implemented | [api](specs/api.md) | `GET /api/v1/current` MUST answer `{"now": …, "tags": {path: state}}` with the tag engine's current state of each tag named by a `tag` query parame… | `req_api_005_current_answers_the_engine_state_and_null_for_unknown` |
@@ -308,13 +308,14 @@ stays here and is never assigned again.
 | `REQ-SEC-011` | integration | pending | [security](specs/security.md) | `POST /api/v1/login` with `{"user", "password"}` MUST, for a correct pair, start a new session — a token of 128 bits from the operating system's ra… |  |
 | `REQ-SEC-012` | unit | pending | [security](specs/security.md) | A session MUST end 12 hours after its last authenticated request for operator and above — a viewer's has no idle limit, so a wall screen stays logg… |  |
 | `REQ-SEC-013` | integration | pending | [security](specs/security.md) | A session MUST also end at `POST /api/v1/logout`, and every session of a user MUST end when the user is removed or the password changed; a role cha… |  |
-| `REQ-SEC-014` | unit | pending | [security](specs/security.md) | After 5 consecutive failed logins of one user, a login for that user MUST be refused with 429 `login_throttled` and `Retry-After`, without the pass… |  |
+| `REQ-SEC-014` | unit | pending | [security](specs/security.md) | Failed logins MUST be counted per pair of submitted name and source address (an IPv4 address, or the /64 of an IPv6 one), whether or not the name i… |  |
 | `REQ-SEC-015` | integration | pending | [security](specs/security.md) | Without a valid session every endpoint MUST answer 401 `unauthenticated` and a WebSocket upgrade MUST be refused, except `GET /api/v1/health`, `POS… |  |
 | `REQ-SEC-016` | integration | pending | [security](specs/security.md) | Every `POST` MUST meet `REQ-API-003` — JSON only, a foreign `Origin` refused — with the origin `https://` and the request's own `Host` on a TLS lis… |  |
 | `REQ-SEC-017` | integration | pending | [security](specs/security.md) | A listener on an address that is not loopback MUST serve HTTPS only, TLS 1.2 or 1.3, with the certificate and key of `--tls-cert FILE` and `--tls-k… |  |
 | `REQ-SEC-018` | integration | pending | [security](specs/security.md) | An alarm action or a command request MUST act as the session's user name and role at the time of the request, and the alarm journal (`REQ-ALM-016`)… |  |
 | `REQ-SEC-019` | integration | pending | [security](specs/security.md) | Where simulation and a loopback listener hold together — `iron dev`, `iron server --sim` on loopback — a request without a session MUST act as `loc… |  |
 | `REQ-SEC-020` | integration | pending | [security](specs/security.md) | Outside simulation, commands MUST be served to a user whose role permits them (`REQ-SEC-005`), with the command executor and the drivers' write han… |  |
+| `REQ-SEC-021` | integration | pending | [security](specs/security.md) | A TLS listener MUST accept a request with any `Host`; the `Host` rule of `REQ-API-002` holds on the plain-HTTP loopback listener only. DNS rebindin… |  |
 | `REQ-TAG-001` | review | review | [tag-model](specs/tag-model.md) | > **Note what is absent.** Alarms carry no `action:` field. An IRON alarm > notifies humans; it MUST NOT trigger commands. Automatic protective rea… |  |
 | `REQ-TAG-002` | unit | implemented | [tag-model](specs/tag-model.md) | A tag MUST have exactly one of `source` and `derived`. | `conformance/validate.yaml`, `req_alm_004_cfg_012_013_cmd_012_drv_014_028_exp_001_002_005_rws_002_tag_002_to_007_015_validate_vectors` |
 | `REQ-TAG-003` | unit | implemented | [tag-model](specs/tag-model.md) | Alarm limits MUST lie within `range`. A `high_high` of 220 with `range: [0, 200]` is a specification error: the alarm could never trigger. | `conformance/validate.yaml`, `req_alm_004_cfg_012_013_cmd_012_drv_014_028_exp_001_002_005_rws_002_tag_002_to_007_015_validate_vectors` |
