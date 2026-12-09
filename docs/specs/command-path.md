@@ -12,7 +12,7 @@ There is no second way to write.
 ```
 Operator (UI / API)
   → Authentication
-  → RBAC check (role + object scope)
+  → Role check (the site-wide role, security.md)
   → Confirmation (when required)
   → Command Service
   → Audit journal (local, append-only, fsync)        ← gate
@@ -53,7 +53,7 @@ reactor_01:
 |---|---|
 | `target` | Writable address. Only `modbus://` targets are written today: a coil (FC05) or a whole holding register value (FC06, FC16) — [protocol-drivers.md](protocol-drivers.md#writes) |
 | `type` | The value's type, as for a tag; required |
-| `requires_role` | Minimum role, default `operator`; object-scoped RBAC applies on top |
+| `requires_role` | Minimum role, default `operator`, never `viewer` ([security.md](security.md#roles)) |
 | `requires_confirm` | Explicit confirmation before send, default `false` |
 | `cooldown` | Minimum interval between issues of this command; none by default |
 | `limits` | Server-side bounds `[low, high]` for a numeric write |
@@ -300,7 +300,7 @@ Confirmation requirements must scale with *consequence*, but never against
 *urgency*:
 
 - `requires_confirm` — appropriate for any state-changing command.
-- TOTP / second factor — appropriate for rare administrative operations
+- TOTP / second factor (*deferred*, [deferred.md](../business/deferred.md)) — appropriate for rare administrative operations
   (changing command definitions, role grants), and MAY be configured for
   high-consequence routine commands.
 - **Two-factor prompts MUST NOT be configurable on emergency or protective

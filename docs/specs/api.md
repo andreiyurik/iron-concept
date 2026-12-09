@@ -266,7 +266,7 @@ last valid one was started again — explained in `message`, with a hint).
 
 ## What the API does not have yet
 
-Authentication and per-object roles ([security.md](security.md)), browsing the
+Authentication ([security.md](security.md#authentication-and-authorization), specified, not built), browsing the
 alarm journal, runtime adjustments
 ([config-lifecycle.md](config-lifecycle.md)), and generated client types
 ([ADR 0010](../decisions/0010-svelte-for-the-ui.md)). Each arrives with the
