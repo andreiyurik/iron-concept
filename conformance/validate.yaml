@@ -275,6 +275,37 @@ cases:
       - { severity: error, path: Plc_02, requirement: REQ-DRV-028 }
       - { severity: error, path: plc-03, requirement: REQ-DRV-028 }
 
+  - name: an alias used but not defined, while literal hosts and IP addresses stay allowed
+    files:
+      config/connections.yaml: |
+        plc_01: { host: 10.0.0.5 }
+      config/tags/a.yaml: |
+        a:
+          x: { source: "modbus://plc_01/holding/0", type: int16, range: [0, 1] }
+          y: { source: "modbus://plc_02/holding/0", type: int16, range: [0, 1] }
+          z: { source: "modbus://plc-03.site/holding/0", type: int16, range: [0, 1] }
+          w: { source: "modbus://10.0.0.9/holding/0", type: int16, range: [0, 1] }
+    expect:
+      - { severity: error, path: a.y.source, requirement: REQ-DRV-001 }
+
+  - name: an undefined name is a literal host when no connections.yaml exists
+    files:
+      config/tags/a.yaml: |
+        a:
+          y: { source: "modbus://plc_02/holding/0", type: int16, range: [0, 1] }
+    expect: []
+
+  - name: a zero scan_rate on a tag with a source
+    files:
+      config/tags/a.yaml: |
+        a:
+          x: { source: "modbus://h/holding/0", type: int16, range: [0, 1], scan_rate: 0s }
+          y: { source: "sim://walk:5:1", type: float32, range: [0, 9], scan_rate: 0ms }
+          z: { source: "sim://walk:5:1", type: float32, range: [0, 9], scan_rate: 1ms }
+    expect:
+      - { severity: error, path: a.x.scan_rate, requirement: REQ-DRV-034 }
+      - { severity: error, path: a.y.scan_rate, requirement: REQ-DRV-034 }
+
   - name: an out-of-range max_block is reported once, not again for each wide tag
     files:
       config/connections.yaml: |

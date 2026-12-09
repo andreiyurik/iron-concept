@@ -325,7 +325,7 @@ fn alarm_summary(alarms: &Value) -> Option<String> {
 }
 
 pub const COMMANDS_SERVED: &str =
-    "under iron server --sim and iron dev only, to the simulator; refused elsewhere until authentication exists (security.md)";
+    "to a logged-in user whose role permits it; under iron dev and iron server --sim on loopback, to the simulator as `local` (security.md)";
 
 fn command_text(name: &str, d: &Declared) -> String {
     let r = Reader::new(&d.config);

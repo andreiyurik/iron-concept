@@ -211,7 +211,7 @@ button writes the same report from the running server.
   the plan, and the report alike: `--tag` to one tag, `--type` to `AI` or
   `DI`, `--object` to the tags whose path is the given path or starts with
   it followed by a dot. `--type AO` and `--type DO` MUST be refused with a
-  message that output verification needs authentication, and a
+  message that output verification is not built, and a
   `--target` other than `local` MUST be refused, since a project has one
   target until edge targets exist. `REQ-FLD-010 integration pending`
 
@@ -243,10 +243,9 @@ laptop, the engineer, and the integrator.
 - The report MUST be written to `reports/field/<date>.md` in the project,
   or `reports/field/<date>-<target>.md` when `--target` is given, with the
   date and time in UTC. It MUST list every step of the selected tags with
-  its expected value, actual value, and result; end with the number of
-  tags in each status and one line per tag that is not verified; and say
-  that the results were recorded without authentication and that AO/DO
-  outputs were not verified. The exact form is pinned by the golden file
+  its expected value, actual value, result, and the user who recorded it;
+  end with the number of tags in each status and one line per tag that is
+  not verified; and say that AO/DO outputs were not verified. The exact form is pinned by the golden file
   `conformance/field-report.md`. `REQ-FLD-011 integration pending`
 
 ## Why this matters

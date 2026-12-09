@@ -1,13 +1,14 @@
 use super::Validator;
 use crate::diag::{self, Rule};
 use crate::model::{Connection, Field, Setting, MAX_PORT};
-use crate::schema::CONNECTION_FIELDS;
+use crate::schema::{CONNECTIONS, CONNECTION_FIELDS};
 use crate::yaml::{Node, Span, Value};
 use iron_domain::decode::ByteOrder;
 use iron_domain::path::{is_path_segment, Alias};
 use iron_domain::poll::MAX_REGISTERS;
 use iron_domain::time::Millis;
 use std::collections::BTreeMap;
+use std::net::IpAddr;
 
 impl Validator<'_> {
     pub(super) fn connections(&mut self, file: &str, root: &Node) {
@@ -90,6 +91,7 @@ impl Validator<'_> {
     pub(super) fn check_modbus_connections(&mut self) {
         let mut found: Vec<(Rule, String, String, Span, String, String)> = Vec::new();
         let mut segments: BTreeMap<String, String> = BTreeMap::new();
+        let has_connections_file = self.files.contains_key(CONNECTIONS.location.path());
         for u in &self.modbus {
             if let Some(max_block) = self.max_blocks.get(&u.host) {
                 let Some(limit) = max_block.unwrap_or(Some(f64::from(MAX_REGISTERS))) else { continue };
@@ -99,6 +101,14 @@ impl Validator<'_> {
                     let hint = format!("Raise max_block of `{}` to at least {width}; a value is never split across requests.", u.host);
                     found.push((diag::CONNECTION_BLOCK, u.file.clone(), u.path.clone(), u.span, message, hint));
                 }
+                continue;
+            }
+            if has_connections_file && !is_hostname_or_ip(&u.host) {
+                let message = format!("`{}` is not an alias in config/connections.yaml, nor a hostname or IP address", u.host);
+                let defined: Vec<&str> = self.max_blocks.keys().map(String::as_str).collect();
+                let hint =
+                    format!("Define `{}` in config/connections.yaml, or use an alias defined there ({}).", u.host, defined.join(", "));
+                found.push((diag::UNDEFINED_ALIAS, u.file.clone(), u.path.clone(), u.span, message, hint));
                 continue;
             }
             let segment = Alias::of_host(&u.host).into_string();
@@ -118,4 +128,19 @@ impl Validator<'_> {
             self.report(rule, &file, &path, span, &message, &hint);
         }
     }
+}
+
+fn is_hostname_or_ip(host: &str) -> bool {
+    let bare = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')).unwrap_or(host);
+    bare.parse::<IpAddr>().is_ok() || is_hostname(host)
+}
+
+fn is_hostname(host: &str) -> bool {
+    host.len() <= 253
+        && host.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+        })
 }

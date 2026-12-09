@@ -8,6 +8,7 @@ use iron_domain::path::TagPath;
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::{parse_sim, Generator, GRAMMAR as SIM_GRAMMAR};
 use iron_domain::source::{parse_modbus, SourceError};
+use iron_domain::time::Millis;
 use iron_domain::TagType;
 
 impl Validator<'_> {
@@ -58,6 +59,11 @@ impl Validator<'_> {
             (Some(source), None) => {
                 self.source(file, &at("source"), source, ty, false);
                 self.durations(file, path, node, &["scan_rate"]);
+                if let Some(rate) = node.get("scan_rate").filter(|r| r.as_millis() == Some(Millis::ZERO)) {
+                    let hint =
+                        "A device is polled every `scan_rate`; write a positive interval such as 1s, or remove the field for the default.";
+                    self.report(diag::ZERO_SCAN_RATE, file, &at("scan_rate"), rate.span, "`scan_rate` must be greater than zero", hint);
+                }
             }
             (None, Some(d)) => {
                 if let Some(rate) = node.get("scan_rate") {
