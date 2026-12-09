@@ -87,4 +87,5 @@ warn edge: connection down alias=gh_node_2 target=127.0.0.1:15020 cause=unreacha
 | `historian maintenance failed …`, `notifications: …` | A subsystem fails while the site keeps running; a line follows when it works again. |
 | `error runtime: panic thread=… at=…` | A bug in IRON. Report it with the line. |
 | `subsystem stopped unasked; stopping the site subsystem=… reason=…` | A part of the site died, so the whole site stops and exits with status 2; systemd starts it again ([deployment.md](../specs/deployment.md#the-single-process-role)). The lines just above usually say why. |
+| `subsystem failed while stopping subsystem=… reason=…` | A part of the site failed on its way down, for example its last write; the site still stops and exits with status 2. |
 | `subsystem did not stop within its grace and was cut off subsystem=…` | A stop took longer than its bound; the part was cut off so the stop could finish. |
