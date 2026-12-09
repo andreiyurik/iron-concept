@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-264 requirements. Test levels are defined in
+286 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -26,7 +26,7 @@ is not automatically testable.
 | `REQ-AGT-013` | integration | [agent-interface](specs/agent-interface.md) | A tool MUST read and write only inside the project directory the server was started for — a path that leaves it, is absolute, or passes through a s… |
 | `REQ-ALM-001` | unit | [alarm-engine](specs/alarm-engine.md) | An IRON alarm MUST NOT trigger a command. No `action:` field exists in alarm configuration, deliberately. |
 | `REQ-ALM-002` | unit | [alarm-engine](specs/alarm-engine.md) | **Shelving.** An operator may shelve a nuisance alarm for a bounded time — at most 8h (Operator actions). Shelving is journaled, visible in a "shel… |
-| `REQ-ALM-003` | unit | [alarm-engine](specs/alarm-engine.md) | Notification channels are pluggable (Telegram first, then email/SMS/webhook). Channel failures are logged and retried; a notification failure MUST… |
+| `REQ-ALM-003` | unit | [alarm-engine](specs/alarm-engine.md) | Who is told, when, through which channel, and what happens when the message cannot get through is specified in notifications.md: recipients and esc… |
 | `REQ-ALM-004` | unit | [alarm-engine](specs/alarm-engine.md) | On a numeric tag an alarm MUST be named `low_low`, `low`, `high`, or `high_high`; the name gives the direction. On a `bool` tag the name is free an… |
 | `REQ-ALM-005` | unit | [alarm-engine](specs/alarm-engine.md) | A `high` or `high_high` alarm MUST become active when the value is at or above its limit; a `low` or `low_low` alarm when the value is at or below… |
 | `REQ-ALM-006` | unit | [alarm-engine](specs/alarm-engine.md) | An active alarm MUST clear only when the value has moved back past the limit by the alarm's `deadband`: at or below `limit − deadband` for a high a… |
@@ -43,7 +43,7 @@ is not automatically testable.
 | `REQ-ALM-017` | unit | [alarm-engine](specs/alarm-engine.md) | A shelve MUST end by itself at its expiry, whether or not anything else happens: the journal adds an expiry entry timestamped with the expiry time,… |
 | `REQ-ALM-018` | unit | [alarm-engine](specs/alarm-engine.md) | The server MUST evaluate `suppressed_when` whenever a tag it reads changes, with the rules of expressions.md (`REQ-EXP-008`: any referenced tag not… |
 | `REQ-ALM-019` | unit | [alarm-engine](specs/alarm-engine.md) | An entry is **annunciated** when it makes an annunciated alarm newly demand attention: an applied `ACTIVE` event on an annunciated alarm, or an una… |
-| `REQ-ALM-020` | unit | [alarm-engine](specs/alarm-engine.md) | The journal MUST hand every entry, in journal order and only after it is committed, to each notification hook. A hook receives data and returns not… |
+| `REQ-ALM-020` | unit | [alarm-engine](specs/alarm-engine.md) | The journal MUST hand every entry, in journal order and only after it is committed, to each notification hook, with the alarm's state and its tag's… |
 | `REQ-ALM-021` | integration | [alarm-engine](specs/alarm-engine.md) | The journal and the state of every alarm MUST be committed to durable storage before the server acknowledges the transport delivery that caused the… |
 | `REQ-ALM-022` | unit | [alarm-engine](specs/alarm-engine.md) | **Flood detection.** If annunciation rate for an area exceeds a threshold (default: 10 alarms / 10 min / operator station, per ISA-18.2 guidance),… |
 | `REQ-API-001` | review | [api](specs/api.md) | A change that removes or renames a field, changes what a field means, or requires a client to send something new MUST get a new version — the `/api… |
@@ -194,6 +194,28 @@ is not automatically testable.
 | `REQ-HIS-014` | unit | [historian](specs/historian.md) | `iron validate` MUST reject a raw retention shorter than one day: a 1-day bucket is computed from raw samples when it closes, so raw data must outl… |
 | `REQ-HIS-015` | integration | [historian](specs/historian.md) | Retention MUST delete exactly this and nothing else: samples older than the raw horizon except, per tag, the one still in force at the horizon — an… |
 | `REQ-HIS-016` | integration | [historian](specs/historian.md) | A sample older than the raw horizon of the last retention run, a gap marker that ended before it, and an alarm event older than the last alarm hori… |
+| `REQ-NTF-001` | integration | [notifications](specs/notifications.md) | `iron validate` MUST check `config/notifications.yaml`: known fields only; every recipient name a path segment with exactly one address; a Telegram… |
+| `REQ-NTF-002` | integration | [notifications](specs/notifications.md) | Configuration MUST NOT carry a secret: a field named `token`, anywhere in the file, is an error whose hint names the environment variable. The bot… |
+| `REQ-NTF-003` | integration | [notifications](specs/notifications.md) | An annunciated entry for an alarm whose priority has a policy, and that has no episode, MUST queue one message to each recipient of the policy's st… |
+| `REQ-NTF-004` | integration | [notifications](specs/notifications.md) | While an episode is open and not suspended, each step with `after` MUST queue its message once the episode has been open that long; the step's reci… |
+| `REQ-NTF-005` | integration | [notifications](specs/notifications.md) | An episode MUST end on an entry that acknowledges the alarm, shelves it, removes it from service, or suppresses it, and MUST be suspended by an ent… |
+| `REQ-NTF-006` | integration | [notifications](specs/notifications.md) | An annunciated entry that makes the alarm `UNACK_ACTIVE` again while its episode is open (it went active again before anyone acknowledged it) MUST… |
+| `REQ-NTF-007` | integration | [notifications](specs/notifications.md) | Annunciated entries that are not about one alarm — alarm events lost by an edge, an area entering or leaving flood (alarm-engine.md) — MUST be sent… |
+| `REQ-NTF-008` | integration | [notifications](specs/notifications.md) | Each journal entry MUST be routed at most once: an entry told twice, or told again after a restart, queues nothing the second time. The notifier MU… |
+| `REQ-NTF-009` | integration | [notifications](specs/notifications.md) | An alarm message MUST carry the priority, what happened (active, returned to normal, still unacknowledged after a duration, acknowledged by whom),… |
+| `REQ-NTF-010` | unit | [notifications](specs/notifications.md) | Messages are sent with Telegram's `HTML` parse mode. Every `&`, `<`, and `>` in text that comes from configuration or data — tag paths, alarm names… |
+| `REQ-NTF-011` | unit | [notifications](specs/notifications.md) | A message MUST be at most 4096 characters after entity parsing, the `sendMessage` limit; configured text is shortened, with `…`, before it is escap… |
+| `REQ-NTF-012` | integration | [notifications](specs/notifications.md) | A queued message MUST be durable before the notifier reports it queued, and MUST stay queued until the channel confirms delivery — for Telegram, a… |
+| `REQ-NTF-013` | integration | [notifications](specs/notifications.md) | The queue MUST be bounded (default 1000 messages). When a message would exceed the bound, the message of the lowest priority (numerically highest)… |
+| `REQ-NTF-014` | integration | [notifications](specs/notifications.md) | When several messages are due for one recipient, they MUST be combined, in order, into as few messages as the length limit allows. A flood of alarm… |
+| `REQ-NTF-015` | integration | [notifications](specs/notifications.md) | After a delivery to a recipient, the next one to that recipient MUST wait at least 1 s, or 3 s for a group chat (a negative chat id), following Tel… |
+| `REQ-NTF-016` | integration | [notifications](specs/notifications.md) | A response of HTTP 429 with `parameters.retry_after` MUST hold every delivery to that recipient for at least that many seconds; a 429 without it is… |
+| `REQ-NTF-017` | integration | [notifications](specs/notifications.md) | A transport failure, a timeout, or a 5xx response MUST be retried with backoff: 1 s after the first failed attempt, doubling with every further fai… |
+| `REQ-NTF-018` | integration | [notifications](specs/notifications.md) | The notifier MUST report, for each channel, `failing`, the time it started failing, the last error, and the counts above, and MUST turn `failing` o… |
+| `REQ-NTF-019` | integration | [notifications](specs/notifications.md) | A channel that has been failing for 10 minutes MUST raise the **delivery alarm**: a priority-1 system alarm of the server, shown in the alarm list… |
+| `REQ-NTF-020` | integration | [notifications](specs/notifications.md) | The bot token and the ping URL MUST NOT appear in any log line, error text, health field, or file the notifier writes; an error from the HTTP clien… |
+| `REQ-NTF-021` | integration | [notifications](specs/notifications.md) | With `liveness.notify` set, the notifier MUST queue an "IRON is running" message to those recipients whenever none was queued within the last `live… |
+| `REQ-NTF-022` | integration | [notifications](specs/notifications.md) | With `IRON_PING_URL` set, the notifier MUST send an HTTP `GET` to it every `liveness.ping_every` while no delivery alarm is raised. The URL belongs… |
 | `REQ-OPS-001` | ci | [operations](specs/operations.md) | Every role MUST write structured logs (one JSON object per line: time, level, component, message, fields) to stdout. Secrets and command values bey… |
 | `REQ-OPS-002` | ci | [operations](specs/operations.md) | Every role MUST serve `GET /healthz` (the process is alive) and `GET /readyz` (it can do its job: configuration applied, storage writable, transpor… |
 | `REQ-OPS-003` | ci | [operations](specs/operations.md) | Every role MUST serve `GET /metrics` in Prometheus text format, bound to localhost unless configured otherwise. The minimum set: samples received a… |

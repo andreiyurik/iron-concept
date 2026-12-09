@@ -177,7 +177,8 @@ given. Roles are ordered viewer < operator < engineer < admin.
   returned to service, or no longer suppressed — and the entry for lost
   alarm events. The journal MUST mark these entries, and only these. `REQ-ALM-019 unit`
 - The journal MUST hand every entry, in journal order and only after it is
-  committed, to each notification hook. A hook receives data and returns
+  committed, to each notification hook, with the alarm's state and its
+  tag's current state when the entry is about one alarm. A hook receives data and returns
   nothing: it cannot refuse, delay, or change an entry, and it holds no
   handle that writes. Delivery, retries, escalation, and making a failed
   delivery visible (`REQ-ALM-003`) are the channel's, behind the hook. `REQ-ALM-020 unit`
@@ -213,7 +214,7 @@ alarms:
 |---|---|---|
 | `limit` | yes, analog tags | Threshold in engineering units (within tag `range`) |
 | `state` | yes, `bool` tags | The alarming state (`true` or `false`) — discrete alarms (trip, power loss) have no threshold. Exactly one of `limit`/`state` per alarm |
-| `priority` | yes | 1 (critical) – 4 (low); drives sort order, color, notification policy |
+| `priority` | yes | 1 (critical) – 4 (low); drives sort order, color, [notification policy](notifications.md#routing-and-escalation) |
 | `message` | yes | What the operator sees |
 | `deadband` | no | Hysteresis for clearing — prevents chatter at the limit |
 | `on_delay` / `off_delay` | no | Time qualification before transition |
@@ -288,18 +289,13 @@ The most common failure of real alarm systems is not a missed alarm — it is
 
 ## Escalation and notification
 
-```yaml
-# config/alarms/escalation.yaml
-policies:
-  critical:                       # applies to priority 1
-    - notify: [shift_operator]    # immediately: UI + Telegram
-    - after: 5m                   # unacknowledged after 5 minutes:
-      notify: [shift_supervisor]
-    - after: 15m
-      notify: [plant_manager]
-```
-
-Notification channels are pluggable (Telegram first, then email/SMS/webhook).
+Who is told, when, through which channel, and what happens when the
+message cannot get through is specified in
+[notifications.md](notifications.md): recipients and escalation policies in
+the optional `config/notifications.yaml`, Telegram as the first channel, a
+persistent outbound queue, and a liveness signal so that silence is never
+mistaken for "all clear". Channels are pluggable (Telegram first, then
+email/SMS/webhook).
 Channel failures are logged and retried; a notification failure MUST be visible
 in the UI ("escalation delivery failed"), never silent. `REQ-ALM-003 unit`
 

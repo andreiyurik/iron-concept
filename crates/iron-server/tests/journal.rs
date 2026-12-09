@@ -13,7 +13,7 @@ fn kinds(h: &Harness) -> Vec<String> {
     h.recorder
         .take()
         .into_iter()
-        .map(|(e, _)| match e.record {
+        .map(|(e, _, _)| match e.record {
             Record::Alarm { change, .. } => change.kind().to_string(),
             Record::EventsLost { .. } => "events_lost".into(),
             Record::Flood { started, .. } => if started { "flood_started" } else { "flood_ended" }.into(),
@@ -102,7 +102,7 @@ fn req_alm_015_lost_alarm_events_are_journaled_once_and_annunciated() {
     h.ingest("edge_1", vec![gap("edge_1", &["zone_1"], T0 - 100, T0 - 50, true)]);
     let notified = h.recorder.take();
     assert_eq!(notified.len(), 1);
-    let (entry, view) = &notified[0];
+    let (entry, view, _) = &notified[0];
     assert!(entry.annunciate);
     assert!(view.is_none());
     assert_eq!(entry.record, Record::EventsLost { edge: "edge_1".into(), areas: vec!["zone_1".into()], from: T0 - 100, to: T0 - 50 });
@@ -116,7 +116,7 @@ fn req_alm_017_a_shelve_expires_at_its_expiry_on_the_next_tick() {
         .unwrap();
     h.ingest("edge_1", vec![alarm("zone_1.temp", "high", Active, T0 + 1)]);
     let entries = h.recorder.take();
-    assert!(entries.iter().all(|(e, _)| !e.annunciate), "shelved: journaled, not annunciated");
+    assert!(entries.iter().all(|(e, _, _)| !e.annunciate), "shelved: journaled, not annunciated");
     h.clock.advance(59_999);
     h.server.tick().unwrap();
     assert!(h.recorder.take().is_empty());
@@ -124,7 +124,7 @@ fn req_alm_017_a_shelve_expires_at_its_expiry_on_the_next_tick() {
     h.server.tick().unwrap();
     let expired = h.recorder.take();
     assert_eq!(expired.len(), 1);
-    let (entry, view) = &expired[0];
+    let (entry, view, _) = &expired[0];
     assert_eq!(entry.at, T0 + 60_000);
     assert!(entry.annunciate);
     assert!(matches!(entry.record, Record::Alarm { change: Change::ShelveExpired { at }, .. } if at == T0 + 60_000));
@@ -183,12 +183,19 @@ fn req_alm_019_020_hooks_receive_every_committed_entry_in_order_with_the_alarm()
     h.server.act("zone_1.temp", "high", &Action::Acknowledge, &actor("ana", Role::Operator)).unwrap();
     let notified = h.recorder.take();
     let committed = h.server.journal().entries(0, 10).unwrap();
-    assert_eq!(notified.iter().map(|(e, _)| e.clone()).collect::<Vec<_>>(), committed);
-    assert_eq!(notified.iter().map(|(e, _)| e.annunciate).collect::<Vec<_>>(), vec![true, false, false]);
+    assert_eq!(notified.iter().map(|(e, _, _)| e.clone()).collect::<Vec<_>>(), committed);
+    assert_eq!(notified.iter().map(|(e, _, _)| e.annunciate).collect::<Vec<_>>(), vec![true, false, false]);
     let view = notified[0].1.as_ref().unwrap();
     assert_eq!(view.info.priority, 2);
     assert_eq!(view.info.message, "Zone 1 hot");
     assert_eq!(view.info.operator_action.as_deref(), Some("Open the vent by hand"));
+    assert!(notified.iter().all(|(_, _, value)| value.is_none()), "no sample yet, so no value");
+
+    h.ingest("edge_1", vec![sample("zone_1.temp", 41.5, T0 + 10), alarm("zone_1.temp", "high", Active, T0 + 10)]);
+    let notified = h.recorder.take();
+    let value = notified[0].2.expect("the tag's current state comes with the entry");
+    assert_eq!(value.value, Some(iron_domain::Value::Number(41.5)));
+    assert_eq!(value.ts, T0 + 10);
 }
 
 #[test]

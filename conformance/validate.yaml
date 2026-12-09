@@ -302,3 +302,91 @@ cases:
           raw: 23h
     expect:
       - { severity: error, path: retention.raw, requirement: REQ-HIS-014 }
+
+  - name: the notification configuration is optional; a complete one is valid
+    files:
+      config/notifications.yaml: |
+        recipients:
+          shift_operator:
+            telegram: 123456789
+          plant_manager:
+            telegram: -1001234567890
+          announcements:
+            telegram: "@farm_alarms"
+        policies:
+          critical:
+            - notify: [shift_operator]
+            - after: 5m
+              notify: [plant_manager]
+          high:
+            - notify: [shift_operator, announcements]
+        liveness:
+          every: 24h
+          notify: [shift_operator]
+          ping_every: 5m
+        link: https://iron.example.farm
+    expect: []
+
+  - name: notification recipients, policies, steps, and liveness are checked
+    files:
+      config/notifications.yaml: |
+        recipients:
+          shift_operator:
+            telegram: 0123
+          Night_Shift:
+            telegram: 42
+          two_ways:
+            telegram: 42
+            email: a@example.com
+          pager:
+            sms: "+15550100"
+        policies:
+          urgent:
+            - notify: [shift_operator]
+          critical:
+            - notify: [nobody]
+            - after: 5m
+              notify: [shift_operator]
+            - after: 5m
+              notify: [shift_operator]
+            - after: soon
+              notify: [shift_operator]
+            - after: 1h
+              repeat: true
+              notify: [shift_operator]
+          low: []
+        liveness:
+          every: 0s
+          notify: shift_operator
+        link: http://iron.example.farm
+        escalate: yes
+    expect:
+      - { severity: error, path: recipients.shift_operator.telegram, requirement: REQ-NTF-001 }
+      - { severity: error, path: recipients.Night_Shift, requirement: REQ-NTF-001 }
+      - { severity: error, path: recipients.two_ways, requirement: REQ-NTF-001 }
+      - { severity: error, path: recipients.pager.sms, requirement: REQ-NTF-001 }
+      - { severity: error, path: policies.urgent, requirement: REQ-NTF-001 }
+      - { severity: error, path: "policies.critical[0].notify", requirement: REQ-NTF-001 }
+      - { severity: error, path: "policies.critical[2].after", requirement: REQ-NTF-001 }
+      - { severity: error, path: "policies.critical[3].after", requirement: REQ-NTF-001 }
+      - { severity: error, path: "policies.critical[4].repeat", requirement: REQ-NTF-001 }
+      - { severity: error, path: policies.low, requirement: REQ-NTF-001 }
+      - { severity: error, path: liveness.every, requirement: REQ-NTF-001 }
+      - { severity: error, path: liveness.notify, requirement: REQ-NTF-001 }
+      - { severity: error, path: link, requirement: REQ-NTF-001 }
+      - { severity: error, path: escalate, requirement: REQ-NTF-001 }
+
+  - name: a bot token in configuration is refused, wherever it is written
+    files:
+      config/notifications.yaml: |
+        token: "123456:ABC-DEF"
+        recipients:
+          shift_operator:
+            telegram: 123456789
+            token: "123456:ABC-DEF"
+        policies:
+          critical:
+            - notify: [shift_operator]
+    expect:
+      - { severity: error, path: token, requirement: REQ-NTF-002 }
+      - { severity: error, path: recipients.shift_operator.token, requirement: REQ-NTF-002 }

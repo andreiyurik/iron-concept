@@ -290,6 +290,7 @@ what follows is what drives the writes and which settings change them.
 | Historian ([historian.md](historian.md)) | One durable transaction per batch the consumer takes (up to 512 messages) | Messages published |
 | Historian maintenance | Rollups and retention deletes, in bounded batches | Tags × rollup widths; data past the retention horizon |
 | Alarm journal ([ADR 0019](../decisions/0019-alarm-journal-store.md)) | Durable, with the intake batch that carries its entries | Alarm events and operator actions; append-only, nothing deleted in v1 |
+| Notification queue ([notifications.md](notifications.md#delivery)) | Durable, once per notifier step that queued, sent, or escalated something | Annunciated alarms × recipients; rows are deleted once delivered |
 | Edge buffer ([edge-agent.md](edge-agent.md#persistence)) | At most one per sync interval (`IRON_BUFFER_SYNC`, default 1s) | Messages not acknowledged within one interval — during an outage, every message, once in and once out |
 | Logs | Wherever stdout goes (journald, the container runtime) | Log level |
 
@@ -349,7 +350,8 @@ in-process transport and SQLite.
 | `IRON_DATA_DIR` | — | SQLite database, journal, buffer (default `/var/iron`) |
 | `IRON_BUFFER_PATH` | — | Role `all`: the edge buffer (default `buffer.db` in the data directory) |
 | `IRON_BUFFER_SYNC` | — | Edge buffer sync interval (default `1s`) — see [Storage wear](#storage-wear) |
-| `IRON_TELEGRAM_TOKEN` | — | Alarm notification bot |
+| `IRON_TELEGRAM_TOKEN` | — | Alarm notification bot token ([notifications.md](notifications.md)); a secret, never in configuration |
+| `IRON_PING_URL` | — | Dead-man's-switch URL pinged while IRON runs ([notifications.md](notifications.md#liveness-silence-is-not-all-clear)); a secret |
 | `IRON_ADMIN_EMAIL` | — | Initial admin account on first boot |
 
 ### Role `edge`

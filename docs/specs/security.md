@@ -86,6 +86,18 @@ This is the IEC 62443 zones-and-conduits model: the only conduit from OT to IT
 is the agent's outbound NATS connection, and the only path back into OT is a
 command on an authorized subject, originated by the Command Service.
 
+### Outbound to the internet: notifications only
+
+The server reaches the internet only when notifications are configured
+([notifications.md](notifications.md)): HTTPS requests to the Telegram Bot
+API and, when `IRON_PING_URL` is set, to a dead-man's-switch service. Both
+are outbound and initiated by the server; nothing listens for them, and no
+reply can reach the WRITE path, because the notifier holds no handle that
+writes. The bot token and the ping URL are secrets: they come from the
+environment, never from configuration in Git, and never appear in logs.
+A site that allows no internet egress configures no notifications and
+loses nothing else.
+
 ### Contours: the outward-facing role holds no command credentials
 
 The same principle, applied one level up. Anything that faces operators,

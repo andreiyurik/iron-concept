@@ -146,3 +146,35 @@ fn req_his_013_014_historian_retention_is_loaded_with_defaults_and_checked() {
     let (found, _) = paths("retention:\n  aggregates_1m: 1000d\n  aggregates_5m: 5y\n");
     assert_eq!(found, vec![("retention.aggregates_5m".to_string(), Severity::Error)]);
 }
+
+#[test]
+fn req_ntf_001_002_notification_configuration_becomes_the_model_and_refuses_secrets() {
+    use iron_core::model::{Liveness, Notifications, Recipient, Step, DEFAULT_ALIVE_EVERY_MS};
+    let mut files = Files::new();
+    assert_eq!(iron_core::check(&files).project.notifications, None);
+    files.insert(
+        "config/notifications.yaml".into(),
+        "recipients:\n  op:\n    telegram: 42\n  boss:\n    telegram: -100777\npolicies:\n  critical:\n    - notify: [op]\n    - after: 5m\n      notify: [boss]\n  low:\n    - after: 1h\n      notify: [op]\nliveness:\n  notify: [op]\n  ping_every: 1m\n".into(),
+    );
+    let checked = iron_core::check(&files);
+    assert!(checked.report.diagnostics.is_empty(), "{:#?}", checked.report.diagnostics);
+    let recipient = |address: &str| Recipient { channel: "telegram".into(), address: address.into() };
+    let want = Notifications {
+        recipients: [("boss".to_string(), recipient("-100777")), ("op".to_string(), recipient("42"))].into(),
+        policies: [
+            (1, vec![Step { after_ms: 0, notify: vec!["op".into()] }, Step { after_ms: 300_000, notify: vec!["boss".into()] }]),
+            (4, vec![Step { after_ms: 3_600_000, notify: vec!["op".into()] }]),
+        ]
+        .into(),
+        liveness: Liveness { every_ms: DEFAULT_ALIVE_EVERY_MS, notify: vec!["op".into()], ping_every_ms: 60_000 },
+        link: None,
+    };
+    assert_eq!(checked.project.notifications, Some(want));
+
+    files.insert("config/notifications.yaml".into(), "recipients:\n  op:\n    telegram: 42\n    token: \"123:secret\"\n".into());
+    let report = validate(&files);
+    let secret: Vec<_> = report.diagnostics.iter().map(|d| (d.code, d.location.path.as_str(), d.requirement)).collect();
+    assert_eq!(secret, vec![("IRON-E091", "recipients.op.token", Some("REQ-NTF-002"))]);
+    assert!(report.diagnostics[0].hint.contains("IRON_TELEGRAM_TOKEN"));
+    assert!(!report.text().contains("123:secret"), "the refused secret is not echoed back");
+}

@@ -92,6 +92,7 @@ docs/
     transport.md           what edge and server say to each other; two bindings
     config-lifecycle.md    Git → running → back to Git; adjustments, drift
     alarm-engine.md        ISA-18.2 lifecycle; alarms never act
+    notifications.md       Telegram, escalation, delivery queue, liveness
     command-path.md        the only way IRON writes to the world
     security.md            zones, broker authz, what IRON does not claim
     historian.md           TimescaleDB, LOCF, retention
