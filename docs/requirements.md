@@ -58,7 +58,7 @@ is not automatically testable.
 | `REQ-API-010` | integration | [api](specs/api.md) | The server MUST send `hello` first. The only message a client may send is `subscribe`; on any other message, a frame that is not a JSON `subscribe`… |
 | `REQ-API-011` | integration | [api](specs/api.md) | A `subscribe` MUST be answered with one `snapshot` holding the state of every tag it names (`null` for an unknown tag) and, when `alarms` is true,… |
 | `REQ-API-012` | integration | [api](specs/api.md) | A connection MUST hold at most one pending message per tag, per alarm, and per area, as `REQ-ENG-012` defines: a newer change replaces the pending… |
-| `REQ-API-013` | integration | [api](specs/api.md) | The server MUST bound what clients can make it hold: a client that has not sent a complete request header within 5 s is disconnected; at most 128 H… |
+| `REQ-API-013` | integration | [api](specs/api.md) | The server MUST bound what clients can make it hold: a client that has not sent a complete request header within 5 s is disconnected; a request bod… |
 | `REQ-API-014` | integration | [api](specs/api.md) | Every error response MUST carry a 4xx or 5xx status and the body `{"error": {"code": "…", "message": "…"}}` — including the server's own refusals o… |
 | `REQ-CFG-001` | integration | [config-lifecycle](specs/config-lifecycle.md) | An apply MUST NOT lose buffered samples or alarm events. |
 | `REQ-CFG-002` | integration | [config-lifecycle](specs/config-lifecycle.md) | **`iron deploy` MUST refuse** to deploy onto a target holding adjustments that the commit being deployed does not contain, and MUST name them. The… |

@@ -37,6 +37,8 @@ pub const API_VERSION: u32 = 1;
 pub const MAX_RAW_RANGE_MS: i64 = 86_400_000;
 pub const MAX_BUCKETS: i64 = 10_000;
 pub const SEND_BUFFER_BYTES: u32 = 64 * 1024;
+pub const BODY_READ_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+pub const MAX_BODY_BYTES: usize = 64 * 1024;
 pub const LISTEN_BACKLOG: u32 = 1024;
 
 pub type History = Arc<Mutex<Box<dyn Storage + Send>>>;
@@ -363,7 +365,16 @@ fn action(name: &str, body: &JsonValue) -> Result<Action, String> {
     }
 }
 
-async fn act(State(api): State<Arc<Api>>, Path((tag, alarm, name)): Path<(String, String, String)>, body: axum::body::Bytes) -> Response {
+async fn act(State(api): State<Arc<Api>>, Path((tag, alarm, name)): Path<(String, String, String)>, body: axum::body::Body) -> Response {
+    let body = match tokio::time::timeout(BODY_READ_TIMEOUT, axum::body::to_bytes(body, MAX_BODY_BYTES)).await {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(_)) => {
+            return refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "an action body is at most 64 KiB");
+        }
+        Err(_) => {
+            return refuse(StatusCode::REQUEST_TIMEOUT, "timeout", "the request body did not arrive within 10 s");
+        }
+    };
     let body: JsonValue = match serde_json::from_slice(&body) {
         Ok(b @ JsonValue::Object(_)) => b,
         _ => return refuse(StatusCode::BAD_REQUEST, "bad_body", "the body must be a JSON object"),
