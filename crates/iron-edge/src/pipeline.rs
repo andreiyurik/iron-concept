@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, HashSet};
 
 use iron_domain::alarm::{AlarmKey, Detector};
 use iron_domain::path::TagPath;
@@ -32,7 +32,6 @@ pub struct Pipeline {
     states: Vec<TagState>,
     system: BTreeMap<TagPath, PublishFilter>,
     heartbeat: Millis,
-    clock_suspect: bool,
 }
 
 fn alarm_limits(spec: &TagSpec) -> Vec<f64> {
@@ -48,7 +47,7 @@ fn alarm_limits(spec: &TagSpec) -> Vec<f64> {
 
 impl Pipeline {
     #[must_use]
-    pub fn new(plan: Plan, heartbeat: Millis, clock_suspect: bool) -> Pipeline {
+    pub fn new(plan: Plan, heartbeat: Millis) -> Pipeline {
         let states = plan
             .tags
             .iter()
@@ -60,15 +59,15 @@ impl Pipeline {
                 filter: PublishFilter::new(spec.deadband, heartbeat, alarm_limits(spec)),
             })
             .collect();
-        Pipeline { plan, states, system: BTreeMap::new(), heartbeat, clock_suspect }
+        Pipeline { plan, states, system: BTreeMap::new(), heartbeat }
     }
 
     #[must_use]
-    pub fn standing(mut self, alarms: &BTreeSet<AlarmKey>) -> Pipeline {
+    pub fn journaled(mut self, alarms: &BTreeMap<AlarmKey, Detector>) -> Pipeline {
         for (spec, state) in self.plan.tags.iter().zip(self.states.iter_mut()) {
             for (alarm, detector) in spec.alarms.iter().zip(state.detectors.iter_mut()) {
-                if alarms.contains(&AlarmKey { tag: spec.path.clone(), alarm: alarm.name.clone() }) {
-                    *detector = Detector::standing();
+                if let Some(journaled) = alarms.get(&AlarmKey { tag: spec.path.clone(), alarm: alarm.name.clone() }) {
+                    *detector = *journaled;
                 }
             }
         }
@@ -160,12 +159,11 @@ impl Pipeline {
             }
         }
         if let Some(stamp) = state.filter.offer(ts, result.value, result.quality) {
-            out.push(self.sample(spec.path.clone(), stamp.at, result, suspect || stamp.restamped));
+            out.push(Pipeline::sample(spec.path.clone(), stamp.at, result, suspect || stamp.restamped));
         }
     }
 
-    fn sample(&self, tag: TagPath, ts: Timestamp, result: TagResult, suspect: bool) -> DataMessage {
-        let clock_suspect = self.clock_suspect || suspect;
+    fn sample(tag: TagPath, ts: Timestamp, result: TagResult, clock_suspect: bool) -> DataMessage {
         DataMessage::Sample(SampleMessage { tag, value: result.value, quality: result.quality, ts, clock_suspect })
     }
 
@@ -176,7 +174,7 @@ impl Pipeline {
             let filter = self.system.entry(tag.clone()).or_insert_with(|| PublishFilter::new(0.0, heartbeat, Vec::new()));
             if let Some(stamp) = filter.offer(ts, Some(value), Quality::Good) {
                 let result = TagResult { value: Some(value), quality: Quality::Good };
-                out.push(self.sample(tag, stamp.at, result, suspect || stamp.restamped));
+                out.push(Pipeline::sample(tag, stamp.at, result, suspect || stamp.restamped));
             }
         }
         out

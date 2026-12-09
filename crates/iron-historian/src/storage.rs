@@ -8,6 +8,7 @@ use std::fmt;
 pub enum Error {
     Open(iron_sqlite::Error),
     Busy(String),
+    Full(String),
     Database(String),
 }
 
@@ -23,6 +24,7 @@ impl fmt::Display for Error {
         match self {
             Error::Open(e) => write!(f, "the historian database: {e}"),
             Error::Busy(message) => write!(f, "the historian database is busy: {message}"),
+            Error::Full(message) => write!(f, "the historian's disk is full: {message}"),
             Error::Database(message) => write!(f, "historian database error: {message}"),
         }
     }

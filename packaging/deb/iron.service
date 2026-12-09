@@ -2,7 +2,7 @@
 Description=IRON supervisory SCADA
 Documentation=https://github.com/andreiyurik/iron-concept/blob/main/docs/specs/deployment.md
 Wants=network-online.target
-After=network-online.target
+After=network-online.target time-set.target
 ConditionPathIsDirectory=/etc/iron/project/config
 StartLimitIntervalSec=0
 

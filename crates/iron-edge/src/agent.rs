@@ -32,6 +32,7 @@ const BUFFER_DROPPED: Leaf = Leaf::new("buffer.dropped");
 const BUFFER_PERSISTENT: Leaf = Leaf::new("buffer.persistent");
 const BUFFER_QUARANTINED: Leaf = Leaf::new("buffer.quarantined");
 const BUFFER_UNAVAILABLE: Leaf = Leaf::new("buffer.unavailable");
+const CLOCK_TRUSTED: Leaf = Leaf::new("clock.trusted");
 use crate::pipeline::Pipeline;
 use crate::plan::{ModbusPlan, Plan};
 use crate::report::Report;
@@ -318,7 +319,7 @@ where
         persistence,
         quarantined: matches!(buffer_store, BufferStore::Quarantined(_)),
         unavailable: matches!(buffer_store, BufferStore::Unavailable(_)),
-        pipeline: Pipeline::new(plan, config.publish_heartbeat, config.clock_suspect).standing(&config.standing_alarms),
+        pipeline: Pipeline::new(plan, config.publish_heartbeat).journaled(&config.journaled_alarms),
         backoff: Backoff::new(config.reconnect_initial, config.reconnect_cap, iron_domain::sim::seed(config.edge.as_str())),
         config,
         clock,
@@ -486,6 +487,10 @@ impl Agent {
         now
     }
 
+    fn suspect(&self) -> bool {
+        self.stepped_back || self.clock.trusted() == Some(false)
+    }
+
     fn wall(&mut self, at: Instant) -> Timestamp {
         let age = Millis::from_duration(Instant::now().saturating_duration_since(at));
         self.now().saturating_sub(age)
@@ -636,7 +641,7 @@ impl Agent {
         let tags = &self.drivers[driver].tags;
         let outcomes: Vec<(usize, Outcome)> = outcomes.into_iter().filter_map(|(point, o)| Some((*tags.get(point)?, o))).collect();
         let ts = self.wall(at);
-        let messages = self.pipeline.batch(ts, &outcomes, self.stepped_back);
+        let messages = self.pipeline.batch(ts, &outcomes, self.suspect());
         self.publish(messages);
         self.watch_feedback();
     }
@@ -681,8 +686,11 @@ impl Agent {
         if let Some(matches) = self.areas_match {
             push(LINK_AREAS_MATCH, Value::Bool(matches));
         }
+        if let Some(trusted) = self.clock.trusted() {
+            push(CLOCK_TRUSTED, Value::Bool(trusted));
+        }
         let ts = self.now();
-        let messages = self.pipeline.system(ts, values, self.stepped_back);
+        let messages = self.pipeline.system(ts, values, self.suspect());
         self.publish(messages);
     }
 

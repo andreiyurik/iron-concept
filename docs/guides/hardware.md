@@ -47,6 +47,10 @@ Fully open control option: OpenPLC on a second Pi (IEC 61131-3, Modbus TCP)
       monitoring in IRON, no vendor anywhere (ADR 0007, position 2)
 ```
 
+Give the Pi a battery-backed RTC (the Pi 5's battery, or an RTC HAT on a
+Pi 4) when the site may be offline: without one, timestamps stay marked
+suspect until NTP syncs ([why](../specs/deployment.md#the-clock)).
+
 A 5-greenhouse farm: one Pi + five ESP32 nodes ≈ $700–1,000 (a comparable
 Siemens setup starts around $5,000). Direct sensor connection without Modbus
 works too — `i2c://`, `gpio://`, `1wire://`, `spi://` sources via

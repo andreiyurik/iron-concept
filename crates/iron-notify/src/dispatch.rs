@@ -3,7 +3,7 @@ use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use iron_config::model::{Notifications, Project};
+use iron_config::model::{historian_full_alarm, historian_full_tag, Notifications, Project, DELIVERY_ALARM, HISTORIAN_FULL_ALARM};
 use iron_domain::alarm::{AlarmKey, Condition};
 use iron_domain::alarm_state::{Change, Lifecycle};
 use iron_domain::path::{Leaf, TagPath};
@@ -21,7 +21,7 @@ use crate::text::{Text, MAX_UNITS, SEPARATOR};
 
 pub const BACKOFF_FIRST: Millis = Millis::from_secs(1);
 pub const BACKOFF_MAX: Millis = Millis::from_mins(5);
-pub const SYSTEM_PRIORITY: u8 = 1;
+pub const SYSTEM_PRIORITY: u8 = iron_config::model::SYSTEM_ALARM_PRIORITY;
 pub const ALIVE_PRIORITY: u8 = 4;
 pub const TAG_PREFIX: &str = iron_config::model::NOTIFY_TAG_PREFIX;
 const NOTIFY_OWNER: Leaf = Leaf::new("server.notify");
@@ -211,6 +211,11 @@ fn channel_tag(channel: &str, leaf: Leaf) -> Option<TagPath> {
 
 fn facts(project: &Project) -> BTreeMap<AlarmKey, Facts> {
     let mut out = BTreeMap::new();
+    let full = historian_full_alarm();
+    out.insert(
+        AlarmKey { tag: historian_full_tag(), alarm: HISTORIAN_FULL_ALARM.to_string() },
+        Facts { priority: full.priority, message: full.message, limit: None },
+    );
     for (path, tag) in &project.tags {
         for (name, info) in &tag.alarm_info {
             let limit = tag.alarms.iter().find(|a| a.name == *name).and_then(|a| match a.def.condition {
@@ -459,7 +464,7 @@ impl Dispatch {
                 let text = message::flood(area, *started, entry.at, entry.seq, link.as_deref());
                 plan.push(Action::Queue { names: self.first_steps(), priority: SYSTEM_PRIORITY, text });
             }
-            Record::Alarm { tag, .. } if tag.is_system() => {}
+            Record::Alarm { tag, alarm, .. } if tag.is_system() && alarm == DELIVERY_ALARM => {}
             Record::Alarm { tag, alarm, change, actor, state, .. } => {
                 let key = AlarmKey { tag: tag.clone(), alarm: alarm.clone() };
                 let Some(facts) = self.facts.get(&key).cloned() else {

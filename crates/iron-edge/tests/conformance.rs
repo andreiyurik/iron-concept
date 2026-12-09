@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use iron_config::{check, Files};
-use iron_domain::alarm::AlarmKey;
+use iron_domain::alarm::{AlarmKey, Detector};
 use iron_domain::path::{AreaName, EdgeId, TagPath};
 use iron_domain::poll::Outcome;
 use iron_domain::time::{Millis, Timestamp};
@@ -72,13 +72,14 @@ fn pipeline(case: &J) -> Pipeline {
         config.publish_heartbeat = Millis::parse(h).unwrap();
     }
     let plan = Plan::new(&checked.project, &config).unwrap();
-    let standing: BTreeSet<AlarmKey> = case["standing"]
+    let key = |entry: &J| AlarmKey { tag: path(entry[0].as_str().unwrap()), alarm: entry[1].as_str().unwrap().to_string() };
+    let standing = case["standing"].as_array().into_iter().flatten().map(|pair| (key(pair), Detector::resumed(true, None)));
+    let journaled = case["journaled"]
         .as_array()
         .into_iter()
         .flatten()
-        .map(|pair| AlarmKey { tag: path(pair[0].as_str().unwrap()), alarm: pair[1].as_str().unwrap().to_string() })
-        .collect();
-    Pipeline::new(plan, config.publish_heartbeat, false).standing(&standing)
+        .map(|entry| (key(entry), Detector::resumed(entry[2].as_bool().unwrap(), Some(at(entry[3].as_i64().unwrap())))));
+    Pipeline::new(plan, config.publish_heartbeat).journaled(&standing.chain(journaled).collect())
 }
 
 fn expected(step: &J, t: i64) -> DataMessage {
@@ -119,7 +120,7 @@ fn same(got: &DataMessage, want: &DataMessage) -> bool {
 }
 
 #[test]
-fn req_edg_014_to_019_034_pipeline_vectors() {
+fn req_edg_014_to_019_034_035_pipeline_vectors() {
     let doc = vector("edge.yaml");
     let cases = doc["pipeline"].as_array().unwrap();
     assert!(cases.len() >= 9);

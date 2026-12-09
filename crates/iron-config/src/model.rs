@@ -6,7 +6,7 @@ use iron_domain::command::CommandDef;
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::Expr;
 use iron_domain::history::{in_force_for, InForce, Retention};
-use iron_domain::path::{Alias, AreaName, CommandPath, TagPath};
+use iron_domain::path::{Alias, AreaName, CommandPath, Leaf, TagPath};
 use iron_domain::poll::MAX_REGISTERS;
 use iron_domain::rule::NamedRule;
 use iron_domain::scaling::Scaling;
@@ -330,6 +330,26 @@ impl Project {
 pub const NOTIFY_TAG_PREFIX: &str = "_iron.server.notify";
 pub const NOTIFY_CHANNEL_TAGS: [&str; 4] = ["failing", "queued", "dropped", "undeliverable"];
 pub const DELIVERY_ALARM: &str = "delivery";
+pub const HISTORIAN_FULL_ALARM: &str = "full";
+pub const SYSTEM_ALARM_PRIORITY: u8 = 1;
+
+#[must_use]
+pub fn historian_full_tag() -> TagPath {
+    TagPath::reserved(Leaf::new("server.historian")).leaf(Leaf::new("full"))
+}
+
+#[must_use]
+pub fn historian_full_alarm() -> AlarmInfo {
+    AlarmInfo {
+        priority: SYSTEM_ALARM_PRIORITY,
+        message: "History is not being stored: the data disk is nearly full".to_string(),
+        suppressed_when: None,
+        cause: Some("The disk holding the data directory has less free room than the reserve the alarm journal and the other stores need.".to_string()),
+        consequence: Some("Alarms, the alarm journal, and notifications keep working; trends will show a gap for the time history was not stored.".to_string()),
+        operator_action: Some("Free space on the data disk or shorten the raw retention in config/historian.yaml; history resumes by itself once there is room.".to_string()),
+        adjustable: false,
+    }
+}
 pub const PING_URL_VARIABLE: &str = "IRON_PING_URL";
 
 #[must_use]

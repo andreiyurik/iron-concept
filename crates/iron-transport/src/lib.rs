@@ -1,7 +1,7 @@
 mod clock;
 mod hub;
 
-pub use clock::{Clock, ManualClock, SystemClock};
+pub use clock::{CheckedClock, Clock, ManualClock, SystemClock, Trust};
 pub use hub::{
     in_process, Bus, CommandSender, Config, ConfigError, DataReceiver, Delivery, EdgeCommands, EdgeConnector, EdgeData, EdgeSession,
     Heartbeat, Lane, ResultError, SendError, SessionError, SessionStatus, Sessions, Undelivered, UndeliveredReason,

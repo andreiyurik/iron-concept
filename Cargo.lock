@@ -836,6 +836,7 @@ dependencies = [
  "iron-sqlite",
  "iron-testkit",
  "iron-transport",
+ "log",
  "rusqlite",
  "serde_json",
  "tokio",

@@ -46,6 +46,7 @@ support are in [../specs/](../specs/).
 | [0037](0037-commissioning-probe.md) | A read-only probe beside the driver, reached by the registry through an injected function | Proposed |
 | [0038](0038-debian-package-and-systemd.md) | A Debian package and a systemd unit for a farm site | Proposed |
 | [0039](0039-the-automatic-operator.md) | The automatic operator: rules that send declared commands through the Command Service | Proposed |
+| [0040](0040-an-untrusted-clock-and-a-full-disk.md) | An untrusted clock is marked; a full disk pauses history, never alarms | Proposed |
 
 ## Proposing a decision
 

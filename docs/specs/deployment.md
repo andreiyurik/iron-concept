@@ -90,6 +90,29 @@ defaults that let it run with no configuration beyond `config/tags/`:
   (`REQ-DEP-021`). `REQ-DEP-020 integration`
 
 
+## The clock
+
+A board without a battery-backed RTC — a Raspberry Pi before the 5, or a
+5 without its battery — boots with the clock its last shutdown left
+(systemd-timesyncd restores it) or older, until NTP syncs; an offline
+site may never sync. IRON keeps acquiring and alarming either way and
+marks what it stamps meanwhile (`REQ-EDG-012`); an RTC is the hardware
+answer ([guides/hardware.md](../guides/hardware.md); why:
+[ADR 0040](../decisions/0040-an-untrusted-clock-and-a-full-disk.md)).
+
+- On Linux, the process MUST treat the clock as trusted once
+  `timedatectl show --property=NTPSynchronized --value` prints `yes` —
+  the kernel's synchronized flag, which systemd-timesyncd and chrony both
+  set — or once a `/sys/class/rtc/rtc*/hctosys` file reads `1`, the
+  kernel having set the clock from that RTC at boot. It checks at start
+  and every 10 s until the clock is trusted, then keeps it trusted for
+  the run. Where neither check can run — no `timedatectl`, not Linux —
+  the clock's trust is unknown (`REQ-EDG-012`). `REQ-DEP-024 unit`
+- The unit is ordered after `time-set.target`, so the clock restored from
+  the last shutdown is in place before the first sample, and not after
+  `time-sync.target`: waiting for NTP would keep an offline site from
+  ever starting.
+
 ## Local stores
 
 Every role keeps its durable state in SQLite files: the historian, the
@@ -218,7 +241,8 @@ file, so an air-gapped site copies it like any other.
   `iron`), start only when `/etc/iron/project/config` exists, restart
   5 s after any failure, the watchdog's included, with no start limit,
   so an unattended site recovers once the cause clears, and log to the
-  journal (`REQ-DEP-013`). Removing or purging the package MUST keep
+  journal (`REQ-DEP-013`), ordered after `time-set.target`
+  ([The clock](#the-clock)). Removing or purging the package MUST keep
   `/var/lib/iron` and `/var/backups/iron`: they hold plant data. `REQ-DEP-023 ci`
 - Under systemd (`NOTIFY_SOCKET` set), `iron server` MUST send `READY=1`
   once the site has started, with `STATUS=site <site> version <version>

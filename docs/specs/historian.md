@@ -85,8 +85,13 @@ SELECT create_hypertable('samples', 'ts');
   (acknowledgement, shelving) is specified in
   [alarm-engine.md](alarm-engine.md) and is not part of this contract yet.
   Command audit records will follow the same conventions.
-- The `clock_suspect` flag ([edge-agent.md](edge-agent.md), Time) is stored
-  with the sample and returned with it.
+- The `clock_suspect` flag ([edge-agent.md](edge-agent.md#time)) is
+  stored with the sample and returned with it. A sample is never
+  restamped by the historian: one stamped before the clock was trusted
+  is stored at its own time, marked. A clock step therefore never
+  rewrites history; how the edge keeps a stepped clock from reordering a
+  tag or an alarm is in [edge-agent.md](edge-agent.md#time), and the
+  alarm journal orders its entries by arrival, not by timestamp.
 
 ### When a write is accepted
 
@@ -122,6 +127,41 @@ stored durably:
 - The historian MUST refuse to open a database whose schema version is newer
   than the one it knows, with an error naming both versions; it never writes
   to a schema it does not understand. `REQ-HIS-008 integration`
+
+### When the data disk is nearly full
+
+History is what gives way when the data directory's disk fills: the
+alarm journal, the notification queue, the edge buffer, and the other
+stores share that disk, and alarms come first. The **reserve** is the
+smaller of 1 GiB and a tenth of the file system; the historian's **room**
+is the space the file system has available plus the free pages inside
+`historian.db`, which SQLite reuses before it grows the file
+([ADR 0040](../decisions/0040-an-untrusted-clock-and-a-full-disk.md)).
+
+- While the room is below the reserve, or SQLite reports the disk full,
+  the server MUST NOT store data in the historian and MUST NOT stop:
+  each batch still reaches the tag engine and the alarm journal, and so
+  the notifier, and is then acknowledged, its messages counted as not
+  stored. Any other failed write stops the consumer as above. `REQ-HIS-017 integration`
+- While history is not stored, the server MUST publish
+  `_iron.server.historian.full` as `true` and raise the alarm `full` of
+  that tag: a priority-1 system alarm, held by the alarm journal like
+  the delivery alarm (`REQ-NTF-027`) and notified like any priority-1
+  alarm. When a write succeeds again the tag turns `false` and the alarm
+  returns to normal; one `error` line logs the stop with the room and
+  the reserve, one `info` line the resumption with the count not
+  stored. `REQ-HIS-018 integration`
+- The first write that succeeds again MUST store, in the same
+  transaction, a gap marker for every edge, over its areas, from the
+  earlier of the time history stopped and the oldest message not stored
+  to the later of one millisecond before that write and the newest message
+  not stored, so a trend shows the hole rather than a value carried
+  across it (`REQ-HIS-003`); the alarm journal lost nothing, so the
+  marker says no alarm events were lost. `REQ-HIS-019 integration`
+- Retention keeps running and frees pages for reuse, so shortening the
+  `raw` retention, or freeing space on the disk, lets history resume
+  without a restart. The historian is not pruned to fit: what a site
+  keeps is its retention policy, not the size of its disk.
 
 ## Report-by-exception semantics
 

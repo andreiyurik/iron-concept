@@ -352,6 +352,7 @@ publishes its own health in the reserved `_iron` area:
 | `_iron.<edge id>.buffer.unavailable` | bool | A store is configured but could not be opened, or was lost during the run; the buffer is memory-only |
 | `_iron.<edge id>.link.refused` | uint32 | Messages the transport refused as outside the edge's areas since agent start |
 | `_iron.<edge id>.link.areas_match` | bool | The areas the transport assigns the edge are the areas it acquires |
+| `_iron.<edge id>.clock.trusted` | bool | The clock has been synchronized by NTP or set from an RTC in this run ([Time](#time)) |
 
 `link.online` turns `false` within one transport heartbeat interval
 ([transport.md](transport.md#session)) of the session's end: the agent
@@ -418,7 +419,26 @@ are plugins — separate programs with their own credentials
 - The agent maintains an estimate of its clock offset from the server over
   the transport session; command TTLs are checked against it
   ([transport.md](transport.md)).
-- The agent SHOULD sync via NTP; on hardware with no reliable clock it MUST
-  mark samples so the historian can flag suspect timestamps. `REQ-EDG-012 unit`
+- The agent SHOULD sync via NTP. A board without a battery-backed RTC
+  boots with a wrong clock until NTP syncs, so the clock is **trusted**
+  only once the operating system has reported it synchronized by NTP or
+  set from a hardware RTC at boot, at least once in this run (how it is
+  checked: [deployment.md](deployment.md#the-clock)). Until then the agent
+  MUST mark every sample it publishes, system tags included,
+  `clock_suspect`, and publish `clock.trusted` as `false`; where the check
+  cannot run, nothing is marked for this reason and `clock.trusted` is not
+  published. `REQ-EDG-012 unit`
+- Per alarm, the agent MUST stamp each transition later than the
+  alarm's previous one — one millisecond after it when the clock reads
+  earlier — starting from the time the server's journal holds for the
+  alarm's condition when it is started knowing it (`REQ-EDG-034`), so a
+  clock stepped back, within a run or across a restart, never makes an
+  alarm event late in the journal (`REQ-ALM-011`) and its condition
+  stuck. `REQ-EDG-035 unit`
+- A clock stepped back is otherwise handled per tag (`REQ-EDG-018`,
+  `REQ-EDG-025`); a clock stepped forward — NTP correcting a board that
+  booted behind — leaves a stretch in which nothing was published, which
+  the historian shows as values that lapsed (`REQ-HIS-009`), never as a
+  value held across it.
 - Where the protocol provides device timestamps (OPC-UA), both device and
   agent timestamps are preserved.

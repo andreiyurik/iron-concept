@@ -1,7 +1,8 @@
 mod common;
 
 use common::{
-    add_user, credentials, eventually, fixture, get, get_as, login, options, post, post_as, request, Fixture, NOTIFY_TAGS, PASSWORD,
+    add_user, credentials, eventually, fixture, get, get_as, login, options, plant_alarms, post, post_as, request, Fixture, NOTIFY_TAGS,
+    PASSWORD,
 };
 use iron_domain::auth::Role;
 use iron_runtime::Error;
@@ -126,7 +127,7 @@ async fn req_sec_005_018_alarm_actions_act_as_the_sessions_user_and_role() {
     let site = iron_runtime::start(options(&f)).await.unwrap();
     let a = site.address;
     eventually("the level alarm", || async {
-        (get(a, "/api/v1/alarms").await.json()["alarms"][0]["state"] == "UNACK_ACTIVE").then_some(())
+        (plant_alarms(&get(a, "/api/v1/alarms").await.json())[0]["state"] == "UNACK_ACTIVE").then_some(())
     })
     .await;
     let (anna, bo, cy) = (login(a, "anna").await, login(a, "bo").await, login(a, "cy").await);
