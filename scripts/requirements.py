@@ -35,7 +35,8 @@ SPECS = {
 SKIP = {"plc-runtime"}
 LEVELS = {"unit", "integration", "sim", "field", "ci", "review"}
 INDEX = "docs/requirements.md"
-MARK = re.compile(r"`(REQ-([A-Z]{3})-(\d{3})) ([a-z]+)(?: (pending|untested))?`")
+MARK = re.compile(r"`(REQ-([A-Z]{3})-(\d{3})) ([a-z]+)(?: (pending|untested|retired))?`")
+INDEX_ROW = re.compile(r"^\| `(REQ-[A-Z]{3}-\d{3})` \|", re.M)
 MUST = re.compile(r"\bMUST\b")
 ITEM = re.compile(r"^\s*([-*]|\d+\.)\s")
 
@@ -66,17 +67,25 @@ def blocks(lines):
             start = i
 
 def process(name, write):
-    prefix, default = SPECS[name]
     path = f"docs/specs/{name}.md"
     lines = open(path, encoding="utf-8").read().split("\n")
+    rows, missing = number(name, lines, write)
+    if write:
+        open(path, "w", encoding="utf-8").write("\n".join(lines))
+    return rows, missing
+
+
+def number(name, lines, write):
+    prefix, default = SPECS[name]
     used = [int(m.group(3)) for l in lines for m in MARK.finditer(l)]
     nxt = max(used, default=0) + 1
     rows, missing = [], 0
     for a, b in list(blocks(lines)):
         text = " ".join(l.strip() for l in lines[a : b + 1])
-        if not MUST.search(text):
-            continue
         m = MARK.search(text)
+        retired = m is not None and m.group(5) == traceability.RETIRED
+        if not MUST.search(text) and not retired:
+            continue
         if not m:
             missing += 1
             if not write:
@@ -97,9 +106,11 @@ def process(name, write):
         if len(clean) > 150:
             clean = clean[:147].rstrip() + "…"
         rows.append((m.group(1), m.group(4), name, clean, m.group(5) or ""))
-    if write:
-        open(path, "w", encoding="utf-8").write("\n".join(lines))
     return rows, missing
+
+
+def vanished(previous_index, ids):
+    return sorted(set(INDEX_ROW.findall(previous_index)) - set(ids))
 
 def render(rows, status):
     counts = {}
@@ -115,12 +126,14 @@ def render(rows, status):
         "",
         f"{len(rows)} requirements: {counts.get(traceability.IMPLEMENTED, 0)} implemented, "
         f"{counts.get(traceability.PENDING, 0)} pending, {counts.get(traceability.UNTESTED, 0)} untested, "
-        f"{counts.get(traceability.EXEMPT, 0)} review-only.",
+        f"{counts.get(traceability.EXEMPT, 0)} review-only, {counts.get(traceability.RETIRED, 0)} retired.",
         "Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a",
         "static check, `review` is not automatically testable. A requirement is",
         "implemented when a test names it; `pending` (not built yet) and",
         "`untested` (built, no test names it yet) are written in its spec marker",
         "([ADR 0027](decisions/0027-requirement-traceability-and-one-check.md)).",
+        "`retired` marks a requirement that no longer applies; its identifier",
+        "stays here and is never assigned again.",
         "",
         "| Identifier | Level | Status | Spec | Requirement | Named by |",
         "|---|---|---|---|---|---|",
@@ -163,6 +176,9 @@ def main():
     ids = [r[0] for r in rows]
     for rid in {i for i in ids if ids.count(i) > 1}:
         errors.append(f"duplicate identifier {rid}")
+    previous = open(INDEX, encoding="utf-8").read() if os.path.exists(INDEX) else ""
+    for rid in vanished(previous, ids):
+        errors.append(f"{rid} is in {INDEX} but no spec defines it; an identifier is never removed — mark it `{rid} <level> retired`")
     for rid, level, name, _, _ in rows:
         if level not in LEVELS:
             errors.append(f"{rid}: unknown test level '{level}'")

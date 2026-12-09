@@ -97,6 +97,11 @@ impl<S: Copy + Eq> Transitions<S> {
         self.due(now)
     }
 
+    pub fn flush(&mut self) -> Option<Change<S>> {
+        let state = self.current?;
+        (self.changes > 0).then(|| Change { state, changes: std::mem::take(&mut self.changes) })
+    }
+
     pub fn due(&mut self, now: Instant) -> Option<Change<S>> {
         let state = self.current?;
         if self.changes == 0 {
@@ -195,6 +200,17 @@ mod tests {
         assert_eq!(link.observe(true, at(start, 5)), None);
         assert_eq!(link.observe(false, at(start, 6)), None);
         assert_eq!(link.due(at(start, 61)), Some(Change { state: false, changes: 2 }));
+    }
+
+    #[test]
+    fn req_dep_016_a_held_change_is_written_at_shutdown_even_inside_the_quiet_period() {
+        let start = Instant::now();
+        let mut link = Transitions::unknown(QUIET, 1);
+        assert_eq!(link.observe(true, start), Some(Change { state: true, changes: 1 }));
+        assert_eq!(link.observe(false, at(start, 1)), None);
+        assert_eq!(link.flush(), Some(Change { state: false, changes: 1 }));
+        assert_eq!(link.flush(), None);
+        assert_eq!(link.due(at(start, 120)), None);
     }
 
     #[test]

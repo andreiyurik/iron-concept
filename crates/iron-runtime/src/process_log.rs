@@ -1,6 +1,8 @@
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 pub use log::LevelFilter;
 use log::{Level, Log, Metadata, Record};
@@ -9,6 +11,10 @@ pub const LEVEL_VARIABLE: &str = "IRON_LOG";
 pub const JOURNAL_VARIABLE: &str = "JOURNAL_STREAM";
 pub const OWN_CRATES: &str = "iron_";
 pub const LEVELS: &str = "off, error, warn, info, debug, trace";
+pub const QUEUE: usize = 1024;
+pub const FLUSH_WAIT: Duration = Duration::from_secs(1);
+pub const SHORTEST_SECRET: usize = 8;
+pub const REDACTED: &str = "<secret>";
 
 static INSTALLED: AtomicBool = AtomicBool::new(false);
 
@@ -23,10 +29,17 @@ pub enum Output {
     Writer(Box<dyn Write + Send>),
 }
 
+enum Message {
+    Line(String),
+    Flush(SyncSender<()>),
+}
+
 struct ProcessLog {
     level: LevelFilter,
     style: Style,
-    out: Mutex<Box<dyn Write + Send>>,
+    secrets: Vec<String>,
+    queue: SyncSender<Message>,
+    dropped: Arc<AtomicU64>,
 }
 
 #[must_use]
@@ -66,6 +79,56 @@ pub fn line(style: Style, level: Level, subsystem: &str, message: &str) -> Strin
     out
 }
 
+#[must_use]
+pub fn redact(text: &str, secrets: &[String]) -> String {
+    secrets.iter().filter(|s| s.len() >= SHORTEST_SECRET).fold(text.to_string(), |text, secret| text.replace(secret.as_str(), REDACTED))
+}
+
+#[must_use]
+pub fn secrets_from_env() -> Vec<String> {
+    [iron_config::TELEGRAM_TOKEN_VARIABLE, iron_config::model::PING_URL_VARIABLE]
+        .iter()
+        .filter_map(|name| std::env::var(name).ok())
+        .map(|value| value.trim().to_string())
+        .filter(|value| value.len() >= SHORTEST_SECRET)
+        .collect()
+}
+
+#[must_use]
+pub fn dropped_line(style: Style, dropped: u64) -> String {
+    line(style, Level::Warn, "runtime", &format!("process log output was blocked dropped={dropped}"))
+}
+
+impl ProcessLog {
+    fn send(&self, message: Message) -> bool {
+        match self.queue.try_send(message) {
+            Ok(()) => true,
+            Err(TrySendError::Full(_)) => {
+                self.dropped.fetch_add(1, Ordering::SeqCst);
+                false
+            }
+            Err(TrySendError::Disconnected(_)) => false,
+        }
+    }
+
+    fn wait_for_writer(&self) {
+        let deadline = Instant::now() + FLUSH_WAIT;
+        let (done, written) = mpsc::sync_channel(1);
+        let mut message = Message::Flush(done);
+        loop {
+            match self.queue.try_send(message) {
+                Ok(()) => break,
+                Err(TrySendError::Full(back)) if Instant::now() < deadline => {
+                    message = back;
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                Err(_) => return,
+            }
+        }
+        let _ = written.recv_timeout(deadline.saturating_duration_since(Instant::now()));
+    }
+}
+
 impl Log for ProcessLog {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
         metadata.level() <= self.level && own(metadata.target())
@@ -76,14 +139,32 @@ impl Log for ProcessLog {
         if !self.enabled(record.metadata()) {
             return;
         }
-        let text = line(self.style, record.level(), subsystem(module), &record.args().to_string());
-        let mut out = self.out.lock().unwrap_or_else(PoisonError::into_inner);
-        let _ = out.write_all(text.as_bytes());
-        let _ = out.flush();
+        let message = redact(&record.args().to_string(), &self.secrets);
+        self.send(Message::Line(line(self.style, record.level(), subsystem(module), &message)));
     }
 
     fn flush(&self) {
-        let _ = self.out.lock().unwrap_or_else(PoisonError::into_inner).flush();
+        self.wait_for_writer();
+    }
+}
+
+fn write(out: &mut dyn Write, text: &str) {
+    let _ = out.write_all(text.as_bytes());
+    let _ = out.flush();
+}
+
+fn serve(mut out: Box<dyn Write + Send>, queue: Receiver<Message>, dropped: Arc<AtomicU64>, style: Style) {
+    for message in queue {
+        match message {
+            Message::Line(text) => write(&mut *out, &text),
+            Message::Flush(done) => {
+                let _ = done.try_send(());
+            }
+        }
+        let lost = dropped.swap(0, Ordering::SeqCst);
+        if lost > 0 {
+            write(&mut *out, &dropped_line(style, lost));
+        }
     }
 }
 
@@ -144,18 +225,38 @@ fn panic_message(info: &std::panic::PanicHookInfo<'_>) -> String {
     )
 }
 
-pub fn install(level: LevelFilter, output: Output) -> Result<(), String> {
+#[must_use]
+pub fn panic_straight_to_stderr(to_stderr: bool, error_enabled: bool) -> bool {
+    to_stderr && !error_enabled
+}
+
+pub fn install(level: LevelFilter, output: Output, secrets: Vec<String>) -> Result<(), String> {
     let (style, out, to_stderr): (Style, Box<dyn Write + Send>, bool) = match output {
         Output::Stderr => (stderr_style(), Box::new(std::io::stderr()), true),
         Output::Writer(writer) => (Style::Plain, writer, false),
     };
-    let logger: &'static ProcessLog = Box::leak(Box::new(ProcessLog { level, style, out: Mutex::new(out) }));
+    let (queue, served) = mpsc::sync_channel(QUEUE);
+    let dropped = Arc::new(AtomicU64::new(0));
+    let hidden = secrets.clone();
+    let logger: &'static ProcessLog = Box::leak(Box::new(ProcessLog { level, style, secrets, queue, dropped: dropped.clone() }));
     log::set_logger(logger).map_err(|_| "a process log is already installed".to_string())?;
+    std::thread::Builder::new()
+        .name("iron-log".to_string())
+        .spawn(move || serve(out, served, dropped, style))
+        .map_err(|e| format!("cannot start the process log thread: {e}"))?;
     log::set_max_level(level);
     INSTALLED.store(true, Ordering::SeqCst);
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        log::error!("{}", panic_message(info));
+        let error_enabled = log::log_enabled!(Level::Error);
+        let message = panic_message(info);
+        if error_enabled {
+            log::error!("{message}");
+            log::logger().flush();
+        }
+        if panic_straight_to_stderr(to_stderr, error_enabled) {
+            eprint!("{}", line(style, Level::Error, "runtime", &redact(&message, &hidden)));
+        }
         if !to_stderr {
             previous(info);
         }
@@ -164,9 +265,14 @@ pub fn install(level: LevelFilter, output: Output) -> Result<(), String> {
     Ok(())
 }
 
+pub fn flush() {
+    log::logger().flush();
+}
+
 pub fn fatal(message: &str) {
     if INSTALLED.load(Ordering::SeqCst) && log::log_enabled!(Level::Error) {
         log::error!("{message}");
+        flush();
     } else {
         eprintln!("iron: {message}");
     }
@@ -216,5 +322,18 @@ mod tests {
         assert_eq!(level(Some("off"), LevelFilter::Info), Ok(LevelFilter::Off));
         let refused = level(Some("loud"), LevelFilter::Info).unwrap_err();
         assert!(refused.contains("--log loud") && refused.contains(LEVELS), "{refused}");
+    }
+
+    #[test]
+    fn req_dep_017_a_configured_secret_is_redacted_from_any_line_and_a_short_one_is_ignored() {
+        let secrets = vec!["123456789:AAHsecret".to_string(), "abc".to_string()];
+        assert_eq!(redact("panic message=\"bad token 123456789:AAHsecret\" abc", &secrets), "panic message=\"bad token <secret>\" abc");
+    }
+
+    #[test]
+    fn req_dep_015_a_panic_reaches_stderr_even_when_the_log_is_off() {
+        assert!(panic_straight_to_stderr(true, false));
+        assert!(!panic_straight_to_stderr(true, true));
+        assert!(!panic_straight_to_stderr(false, false));
     }
 }

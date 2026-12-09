@@ -141,6 +141,10 @@ these are the rules everything else follows.
   in `scripts/tests/` that asserts the gate exists. Implementing one means
   naming it in a test and dropping the marker; `scripts/traceability.py`
   fails on either half missing ([ADR 0027](docs/decisions/0027-requirement-traceability-and-one-check.md)).
+- An identifier is never removed. A requirement that no longer applies
+  keeps its block, rewritten to say what was retired, with the marker
+  `REQ-OPS-001 ci retired`; its row stays in the index, it needs no test,
+  and `scripts/requirements.py` fails if an id disappears from the index.
 - Before using a third-party crate's API, read the pinned version's own
   documentation or source; do not rely on memory of it.
 
