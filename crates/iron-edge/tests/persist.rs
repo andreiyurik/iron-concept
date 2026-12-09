@@ -226,6 +226,17 @@ async fn req_edg_022_029_the_store_holds_no_more_than_the_capacity_and_keeps_the
     assert!(gap.from >= at(T0 + 500) && gap.to <= at(T0 + 6_500), "{gap:?}");
 }
 
+#[tokio::test(start_paused = true)]
+async fn req_dep_018_an_edge_cut_off_at_its_bound_has_released_its_buffer_when_the_stop_returns() {
+    let dir = TempDir::new("cut-off");
+    let path = dir.join("buffer.db");
+    let site = persistent_site(&path, 1_000);
+    run_for(1_500).await;
+    assert!(!site.edge.shutdown_within(Duration::ZERO).await, "a zero bound cuts the drain off");
+    let reopened = Store::open(&path, at(T0 + 1_500)).expect("the buffer is free the moment the stop returns");
+    assert!(reopened.quarantined.is_none());
+}
+
 struct SlowFirstReading {
     clock: Arc<PausedClock>,
     read: AtomicBool,
