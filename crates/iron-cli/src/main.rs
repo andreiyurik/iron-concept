@@ -1,6 +1,7 @@
 use iron_config::diag::plural;
 use iron_core::ops::{self, Cli, Kind, Operation};
 use iron_core::{io_list, scaffold};
+use iron_runtime::process_log;
 use serde_json::{Map, Value as Json};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
@@ -8,19 +9,21 @@ use std::process::ExitCode;
 
 const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse]
       scaffold a project in a new directory NAME
-  iron dev [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--set TAG=GENERATOR]...
+  iron dev [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--set TAG=GENERATOR]... [--log LEVEL]
       run the site on the simulator with a live dashboard, and apply every saved
       change to config/ without a restart; `iron dev --help` for more
   iron test --sim [DIR] [--json]
       run every simulation scenario
-  iron server [--role all] [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...]
+  iron server [--role all] [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...] [--log LEVEL]
       run the site in one process: acquisition, history, alarms, and the dashboard
       on http://127.0.0.1:4000 (loopback only until authentication exists);
       --sim reads only the simulator (sim:// sources and each tag's `simulate:`),
       --set TAG=GENERATOR simulates one more tag;
       data goes to --data-dir, else $IRON_DATA_DIR, else /var/iron; stop with Ctrl-C;
       with config/notifications.yaml, alarms also go to Telegram (iron dev too): export
-      the bot's token as IRON_TELEGRAM_TOKEN first (and IRON_PING_URL for a dead-man's switch)
+      the bot's token as IRON_TELEGRAM_TOKEN first (and IRON_PING_URL for a dead-man's switch);
+      the process log goes to stderr, one line per event (journalctl -u iron under systemd):
+      --log off|error|warn|info|debug|trace, else $IRON_LOG, else info (warn for iron dev)
   iron agent mcp [DIR]
       serve validate, explain, and generate as MCP tools over stdio
   iron agent skill
@@ -34,7 +37,7 @@ current directory. Other commands in docs/specs/cli.md are not implemented yet."
 const DEV_HELP: &str = "iron dev — the development loop: the site on the simulator, a live dashboard, hot reload
 
 Usage:
-  iron dev [--project DIR] [--port PORT | --listen ADDR:PORT] [--data-dir DIR] [--set TAG=GENERATOR]...
+  iron dev [--project DIR] [--port PORT | --listen ADDR:PORT] [--data-dir DIR] [--set TAG=GENERATOR]... [--log LEVEL]
 
 What it does:
   Runs what `iron server --role all --sim` runs — acquisition, history, alarms, and the
@@ -55,6 +58,9 @@ Options:
                          --set zone_1.air_temperature=sine:30:42:60s
                          generators: sine:<min>:<max>:<period>, walk:<start>:<step>[:<min>:<max>],
                          step:<before>:<after>:<at>, cycle:<dwell>:<v1>:<v2>[:<v>…]
+  --log LEVEL            the process log on stderr: off, error, warn, info, debug, trace
+                         (default: $IRON_LOG, else warn — this terminal already narrates
+                         what info would say; `iron server` defaults to info)
   --scenario NAME        not implemented yet; run scenarios with `iron test --sim`
   --plant                not implemented yet
 
@@ -83,7 +89,7 @@ fn main() -> ExitCode {
         Some("agent") => run(agent, &[], &[]),
         Some("test") => run(test, &["--json", "--sim"], &[]),
         Some("server") => {
-            match Args::parse(&args[1..], &["--sim"], &["--role", "--project", "--listen", "--port", "--data-dir", "--set"]) {
+            match Args::parse(&args[1..], &["--sim"], &["--role", "--project", "--listen", "--port", "--data-dir", "--set", "--log"]) {
                 Ok(a) => server(&a),
                 Err(message) => exit(Err(message)),
             }
@@ -93,7 +99,8 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
         Some("dev") => {
-            match Args::parse(&args[1..], &["--plant"], &["--project", "--listen", "--port", "--data-dir", "--set", "--scenario"]) {
+            match Args::parse(&args[1..], &["--plant"], &["--project", "--listen", "--port", "--data-dir", "--set", "--scenario", "--log"])
+            {
                 Ok(a) => dev(&a),
                 Err(message) => exit(Err(message)),
             }
@@ -275,11 +282,19 @@ fn test(args: &Args) -> Result<bool, String> {
     Ok(failed == 0)
 }
 
+fn start_log(args: &Args, default: process_log::LevelFilter) -> Result<(), String> {
+    let level = process_log::level(args.option("--log").as_deref(), default)?;
+    process_log::install(level, process_log::Output::Stderr)
+}
+
 fn server(args: &Args) -> ExitCode {
     let failed = |message: String, code: u8| {
-        eprintln!("iron: {message}");
+        process_log::fatal(&message);
         ExitCode::from(code)
     };
+    if let Err(message) = start_log(args, process_log::LevelFilter::Info) {
+        return failed(message, 2);
+    }
     match args.option("--role").as_deref() {
         None | Some("all") => {}
         Some(role @ ("edge" | "server")) => {
@@ -353,9 +368,12 @@ fn started(
 
 fn dev(args: &Args) -> ExitCode {
     let failed = |message: &str| {
-        eprintln!("iron: {message}");
+        process_log::fatal(message);
         ExitCode::from(2)
     };
+    if let Err(message) = start_log(args, process_log::LevelFilter::Warn) {
+        return failed(&message);
+    }
     if args.option("--scenario").is_some() {
         return failed(iron_runtime::dev::SCENARIO_HINT);
     }
@@ -396,7 +414,7 @@ fn stopped(result: Result<(), iron_runtime::Error>) -> ExitCode {
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("iron: {e}");
+            process_log::fatal(&e.to_string());
             ExitCode::from(e.exit_code())
         }
     }

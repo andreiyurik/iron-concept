@@ -1,0 +1,88 @@
+---
+status: draft
+type: guide
+---
+
+# Reading the Logs
+
+What to look at when a site under systemd misbehaves. What the process
+log promises is specified in
+[deployment.md](../specs/deployment.md#the-process-log); why it looks
+the way it does, in [ADR 0032](../decisions/0032-process-log.md).
+
+Three places, three questions:
+
+- **Is it healthy now, and was it yesterday?** The `_iron.*` system tags,
+  on the dashboard and in history: `_iron.local.connections.<alias>.online`,
+  `_iron.local.buffer.persistent`, `_iron.notify.*`. Alarms can be set on them.
+- **What went wrong, and why?** The process log, below.
+- **Who did what?** The alarm journal (acknowledge, shelve) and the command
+  journal. The log is not the audit trail.
+
+## The commands
+
+```bash
+journalctl -u iron -b                 # everything since boot
+journalctl -u iron -p warning         # only warnings and errors
+journalctl -u iron -f                 # follow
+journalctl -u iron --since "1 hour ago" | grep 'connection '
+systemctl edit iron                   # add Environment=IRON_LOG=debug, then restart
+```
+
+The unit name is whatever your unit file is called. Every line is one
+event: `<level> <subsystem>: <event> key=value …`. journald adds the time
+and filters by level (`-p`), because IRON marks each line with its syslog
+priority. Outside journald — `iron dev` in a terminal, a redirect to a
+file — the lines have no timestamp; pipe through `ts` if you need one.
+
+`iron server` logs from `info`; `iron dev` from `warn`, because its
+terminal output already tells you about starts and reloads. Change it
+with `--log debug` or `IRON_LOG=debug`. Third-party libraries never print
+into this log, at any level — so a bot token cannot leak through it.
+
+## An excerpt
+
+`iron dev --log info` on the greenhouse template under systemd, with one
+saved change, one invalid save, and one fix — trimmed; the `✅`, `↻`, and
+`❌` lines are `iron dev`'s own output on stdout:
+
+```
+iron[2850760]: info sqlite: store created path=./.iron/historian.db profile=record schema=1
+iron[2850760]: info sqlite: store created path=./.iron/alarms.db profile=record schema=1
+iron[2850760]: info sqlite: store created path=./.iron/buffer.db profile=buffer schema=1
+iron[2850760]: info runtime: site started site=gh version=0.0.0 config=f1e8825e tags=15 connections=2 alarms=16 sources=simulator data_dir=./.iron listen=127.0.0.1:42585 notifications=off
+iron[2850760]: ✅ gh serving http://127.0.0.1:42585 — data in ./.iron
+iron[2850760]: info runtime: site stopping reason=reload
+iron[2850760]: info runtime: site stopped; stores closed
+iron[2850760]: info runtime: site started site=gh version=0.0.0 config=63b28fbb tags=15 connections=2 alarms=16 sources=simulator data_dir=./.iron listen=127.0.0.1:42585 notifications=off
+iron[2850760]: info runtime: configuration applied generation=2 took_ms=11
+iron[2850760]: ↻ applied configuration 2 in 11 ms
+iron[2850760]: info runtime: configuration not applied errors=1; the site keeps the last valid configuration
+iron[2850760]: ❌ not applied — the site keeps running the last valid configuration
+iron[2850760]: info runtime: configuration files match the running configuration again
+iron[2850760]: info runtime: shutdown requested signal=SIGTERM
+iron[2850760]: info runtime: site stopping reason=shutdown
+iron[2850760]: info runtime: site stopped; stores closed
+```
+
+And `iron server` with both controllers pointed at a closed port, filtered
+to warnings:
+
+```
+$ journalctl -u iron -p warning -o cat
+warn edge: connection down alias=gh_node_1 target=127.0.0.1:15020 cause=unreachable
+warn edge: connection down alias=gh_node_2 target=127.0.0.1:15020 cause=unreachable
+```
+
+## What the lines mean
+
+| Line | What to do |
+|---|---|
+| `connection down … cause=unreachable` | No TCP connection to `target`: the device is off, the IP or port is wrong, or a firewall is in the way. One line per outage, however many retries. |
+| `connection down … cause=no-answer` | Connected, but no reply within the connection's `timeout`: wrong `unit`, a gateway with nothing behind it, or a timeout too short for the link. |
+| `connection up … changes=14` | The connection is flapping: 14 changes since the last line. Check cabling or Wi-Fi; the `online` system tag in history has every change. |
+| `device exception … code=2 suppressed=599` | The device refuses an address (code 2, illegal data address) — the tag's register is wrong for this device. Logged once a minute while it repeats. |
+| `edge buffer store was unreadable and was quarantined moved_to=…` | The buffer file was damaged and set aside; acquisition goes on. Look at the disk. |
+| `store migrated … from=1 to=2` | A new binary upgraded a store; rolling back needs the copy from before ([deployment.md](../specs/deployment.md#upgrades-and-rollback)). |
+| `historian maintenance failed …`, `notifications: …` | A subsystem fails while the site keeps running; a line follows when it works again. |
+| `error runtime: panic thread=… at=…` | A bug in IRON. Report it with the line. |

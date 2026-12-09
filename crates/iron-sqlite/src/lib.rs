@@ -118,7 +118,7 @@ impl From<rusqlite::Error> for Error {
 
 pub fn open(path: &Path, profile: Profile, migrations: &[Migration]) -> Result<Connection, Error> {
     numbered(migrations)?;
-    create_owner_only(path)?;
+    let created = create_owner_only(path)?;
     let mut conn = Connection::open(path)?;
     conn.busy_timeout(profile.busy_timeout)?;
     if profile.locking == Locking::Exclusive {
@@ -138,7 +138,17 @@ pub fn open(path: &Path, profile: Profile, migrations: &[Migration]) -> Result<C
         return Err(Error::NotDurable { setting: "synchronous", found: synchronous.to_string() });
     }
     check_integrity(&conn, profile.integrity)?;
-    migrate(&mut conn, migrations)?;
+    let found = migrate(&mut conn, migrations)?;
+    let known = latest(migrations);
+    let path_text = path.display().to_string();
+    let shown = iron_domain::report::quoted(&path_text);
+    if created {
+        log::info!("store created path={shown} profile={} schema={known}", profile.name);
+    } else if found != known {
+        log::info!("store migrated path={shown} profile={} from={found} to={known}", profile.name);
+    } else {
+        log::debug!("store opened path={shown} profile={} schema={known}", profile.name);
+    }
     Ok(conn)
 }
 
@@ -198,7 +208,7 @@ fn check_every_page(conn: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
-fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<(), Error> {
+fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<i64, Error> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let found = refuse_newer(&tx, migrations)?;
     for migration in migrations.iter().filter(|m| m.version > found) {
@@ -209,10 +219,10 @@ fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<(), Error>
         tx.pragma_update(None, "user_version", known)?;
     }
     tx.commit()?;
-    Ok(())
+    Ok(found)
 }
 
-fn create_owner_only(path: &Path) -> Result<(), Error> {
+fn create_owner_only(path: &Path) -> Result<bool, Error> {
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]
@@ -221,8 +231,8 @@ fn create_owner_only(path: &Path) -> Result<(), Error> {
         options.mode(OWNER_ONLY_FILE);
     }
     match options.open(path) {
-        Ok(file) => restrict(&file).map_err(|e| Error::Create(format!("{}: {e}", path.display()))),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        Ok(file) => restrict(&file).map(|()| true).map_err(|e| Error::Create(format!("{}: {e}", path.display()))),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
         Err(e) => Err(Error::Create(format!("{}: {e}", path.display()))),
     }
 }

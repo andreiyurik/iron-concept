@@ -140,7 +140,7 @@ loop the rest of the CLI exists to feed: edit, see, fix, in seconds. Nothing
 in `iron dev` can reach a PLC — the simulator is the only source.
 
 ```bash
-iron dev [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--set TAG=GENERATOR]...
+iron dev [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--set TAG=GENERATOR]... [--log LEVEL]
 ```
 
 Simulated signals are declared in the specs — a `sim://` source, or a
@@ -373,7 +373,7 @@ Splitting `server` further into `ui` and `core` for a DMZ is *deferred*
 
 ```bash
 iron server --role all [--project DIR] [--listen 127.0.0.1:4000 | --port 4000] [--data-dir DIR] \
-            [--sim [--set TAG=GENERATOR]...]
+            [--sim [--set TAG=GENERATOR]...] [--log LEVEL]
 ```
 
 > **Status:** `--role all` exists: the edge, the in-process transport, the
@@ -394,7 +394,9 @@ starting anything; a listener or data directory it cannot use exits 2.
 device tag's `simulate` generator
 ([protocol-drivers.md](protocol-drivers.md#simulating-a-device-tag)).
 `iron dev` is `--role all --sim` plus the watcher and the diagnostics
-overlay. `--port PORT` is short for `--listen 127.0.0.1:PORT`.
+overlay. `--port PORT` is short for `--listen 127.0.0.1:PORT`. `--log
+LEVEL` sets the process log on stderr
+([deployment.md](deployment.md#the-process-log)).
 
 - With `--sim`, the process MUST NOT open a connection to any device. A
   tag whose source is not `sim://`, that has no `simulate` generator, and

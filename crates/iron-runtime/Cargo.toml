@@ -19,6 +19,7 @@ iron-historian = { path = "../iron-historian" }
 iron-notify = { path = "../iron-notify" }
 iron-server = { path = "../iron-server" }
 iron-transport = { path = "../iron-transport" }
+log = { version = "0.4.35", default-features = false }
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
 
 [dev-dependencies]

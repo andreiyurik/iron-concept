@@ -12,6 +12,7 @@ use iron_domain::alarm::AlarmKey;
 use iron_domain::alarm_state::Role;
 use iron_domain::path::{EdgeId, Segment};
 use iron_domain::publish::DEFAULT_PUBLISH_HEARTBEAT;
+use iron_domain::report::{quoted, Throttle, QUIET};
 use iron_domain::sim::Generator;
 use iron_domain::source::SourceError;
 use iron_domain::time::Millis;
@@ -31,6 +32,7 @@ use tokio::task::JoinHandle;
 
 pub mod dev;
 mod notify;
+pub mod process_log;
 
 pub const EDGE_ID: Segment = Segment::new("local");
 pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 4000);
@@ -368,6 +370,7 @@ async fn launch(
     let buffer_file = options.buffer_path.clone().unwrap_or_else(|| buffer_path(&dir));
     let warnings: Vec<String> = prepare_data_dir(&dir)?.into_iter().collect();
     let stores = open_stores(&dir, &project)?;
+    let summary = counts(&project);
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let local = ownership(&project);
     let owners = vec![local.clone()];
@@ -403,7 +406,61 @@ async fn launch(
     let (stop, stopping) = watch::channel(None);
     let parts = Parts { server, history: stores.reader, api, closer, edge, data, listener, clock, notifications };
     let task = tokio::spawn(operate(parts, stopping));
+    let started = Started { site: &site, hash, address, data_dir: &dir, sim: options.sim, notifying: notifying.as_deref() };
+    log_started(&started, &summary);
+    log_store_warnings(&warnings, &buffer);
     Ok(Site { address, data_dir: dir, site, buffer, warnings, notifying, stop, task })
+}
+
+struct Started<'a> {
+    site: &'a str,
+    hash: &'a str,
+    address: SocketAddr,
+    data_dir: &'a Path,
+    sim: bool,
+    notifying: Option<&'a str>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Counts {
+    pub tags: usize,
+    pub connections: usize,
+    pub alarms: usize,
+}
+
+#[must_use]
+pub fn counts(project: &Project) -> Counts {
+    Counts { tags: project.tags.len(), connections: project.connections.len(), alarms: project.tags.values().map(|t| t.alarms.len()).sum() }
+}
+
+fn log_started(started: &Started<'_>, counts: &Counts) {
+    let data_dir = started.data_dir.display().to_string();
+    let config = started.hash.get(..8).unwrap_or(started.hash);
+    log::info!(
+        "site started site={} version={} config={config} tags={} connections={} alarms={} sources={} data_dir={} listen={} notifications={}",
+        quoted(started.site),
+        env!("CARGO_PKG_VERSION"),
+        counts.tags,
+        counts.connections,
+        counts.alarms,
+        if started.sim { "simulator" } else { "devices" },
+        quoted(&data_dir),
+        started.address,
+        quoted(started.notifying.unwrap_or("off")),
+    );
+}
+
+fn log_store_warnings(warnings: &[String], buffer: &BufferStore) {
+    for warning in warnings {
+        log::warn!("{warning}");
+    }
+    match buffer {
+        BufferStore::Opened | BufferStore::Memory => {}
+        BufferStore::Quarantined(path) => {
+            log::warn!("edge buffer store was unreadable and was quarantined moved_to={}", quoted(&path.display().to_string()));
+        }
+        BufferStore::Unavailable(why) => log::error!("edge buffer store unavailable; buffering in memory only error={}", quoted(why)),
+    }
 }
 
 struct Parts {
@@ -436,14 +493,30 @@ async fn tick(server: Arc<Server>) -> IntakeError {
 }
 
 async fn maintain(history: History, clock: Arc<dyn Clock>) {
+    let mut failures = Throttle::new(QUIET);
+    let key = "historian maintenance";
     loop {
         let history = history.clone();
         let now = clock.now();
-        let pending = tokio::task::spawn_blocking(move || {
-            history.lock().unwrap_or_else(PoisonError::into_inner).maintain(now).is_ok_and(|m| m.rollups_pending)
+        let outcome = tokio::task::spawn_blocking(move || {
+            history.lock().unwrap_or_else(PoisonError::into_inner).maintain(now).map(|m| m.rollups_pending).map_err(|e| e.to_string())
         })
         .await
-        .unwrap_or(false);
+        .unwrap_or_else(|e| Err(e.to_string()));
+        let pending = match outcome {
+            Ok(pending) => {
+                if failures.forget(&key).is_some() {
+                    log::info!("historian maintenance works again");
+                }
+                pending
+            }
+            Err(error) => {
+                if let Some(admitted) = failures.admit(&key, std::time::Instant::now()) {
+                    log::error!("historian maintenance failed error={} suppressed={}", quoted(&error), admitted.suppressed);
+                }
+                false
+            }
+        };
         tokio::time::sleep(if pending { TICK } else { MAINTENANCE }).await;
     }
 }
@@ -468,7 +541,10 @@ async fn operate(parts: Parts, stopping: watch::Receiver<Option<u16>>) -> Result
     let mut ticker = ticker;
     let mut code = api::GOING_AWAY;
     tokio::select! {
-        asked = stopped(stopping) => code = asked,
+        asked = stopped(stopping) => {
+            code = asked;
+            log::info!("site stopping reason={}", if code == api::SERVICE_RESTART { "reload" } else { "shutdown" });
+        }
         finished = &mut intake => {
             failure = Some(match finished {
                 Ok((Err(e), _)) => e.to_string(),
@@ -507,30 +583,40 @@ async fn operate(parts: Parts, stopping: watch::Receiver<Option<u16>>) -> Result
     drop(history);
     drop(server);
     match failure {
-        None => Ok(()),
+        None => {
+            log::info!("site stopped; stores closed");
+            Ok(())
+        }
         Some(message) => Err(Error::Stopped(message)),
     }
 }
 
 async fn interrupted() {
+    let name = signal().await;
+    log::info!("shutdown requested signal={name}");
+}
+
+async fn signal() -> &'static str {
     #[cfg(unix)]
     {
         use tokio::signal::unix::{signal, SignalKind};
         match signal(SignalKind::terminate()) {
             Ok(mut terminate) => {
                 tokio::select! {
-                    _ = tokio::signal::ctrl_c() => {}
-                    _ = terminate.recv() => {}
+                    _ = tokio::signal::ctrl_c() => "SIGINT",
+                    _ = terminate.recv() => "SIGTERM",
                 }
             }
             Err(_) => {
                 let _ = tokio::signal::ctrl_c().await;
+                "SIGINT"
             }
         }
     }
     #[cfg(not(unix))]
     {
         let _ = tokio::signal::ctrl_c().await;
+        "Ctrl-C"
     }
 }
 
