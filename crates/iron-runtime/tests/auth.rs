@@ -61,6 +61,27 @@ async fn req_sec_010_011_013_015_nothing_but_health_login_and_the_ui_is_served_w
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn req_sec_012_a_background_poll_is_served_but_never_counts_as_activity() {
+    let f = plant("auth-background");
+    add_user(&f, "anna", Role::Operator);
+    let mut o = options(&f);
+    o.sim = false;
+    let site = iron_runtime::start(o).await.unwrap();
+    let a = site.address;
+    let cookie = login(a, "anna").await;
+    let db = f.data.join(iron_auth::AUTH_FILE);
+    let activity = || iron_testkit::store::single_i64(&db, "SELECT activity_at FROM sessions");
+    let long_ago = activity() - 3_600_000;
+    iron_testkit::store::execute(&db, &format!("UPDATE sessions SET activity_at = {long_ago}"));
+    let background = request(a, "GET", "/api/v1/tags", &[("Cookie", &cookie), ("Iron-Background", "1")], None).await;
+    assert_eq!(background.status, 200, "{}", background.body);
+    assert_eq!(activity(), long_ago, "a background poll leaves the idle clock running");
+    assert_eq!(get_as(a, &cookie, "/api/v1/tags").await.status, 200);
+    assert!(activity() > long_ago, "a request the user made is activity");
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn req_sec_014_after_five_failures_a_pair_is_answered_429_with_retry_after() {
     let f = plant("auth-throttle");
     add_user(&f, "anna", Role::Viewer);

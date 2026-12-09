@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { getInBackground } from './session';
   import type { CommandDefinition, CommandEntry, CommandsView, TagState } from './types';
 
   let { states }: { states: Record<string, TagState | null> } = $props();
@@ -21,7 +22,7 @@
 
   async function load(): Promise<boolean> {
     try {
-      const answer = await fetch('/api/v1/commands');
+      const answer = await getInBackground('/api/v1/commands');
       if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
       view = (await answer.json()) as CommandsView;
       problem = '';

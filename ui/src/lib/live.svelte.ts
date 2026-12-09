@@ -1,9 +1,9 @@
+import { getInBackground, SESSION_ENDED, sessionEnded } from './session';
 import type { AlarmView, DevStatus, HistoryItem, Point, ServerMessage, TagInfo, TagState } from './types';
 
 export const WINDOW_MS = 10 * 60 * 1000;
 const PROTOCOL = 1;
 const SERVICE_RESTART = 1012;
-const SESSION_ENDED = 1008;
 const FIRST_RETRY_MS = 1000;
 const RESTART_RETRY_MS = 100;
 
@@ -49,14 +49,18 @@ export class Live {
 
   async start(): Promise<void> {
     setInterval(() => (this.now = Date.now()), 1000);
-    await this.loadTags();
+    await this.loadTags((path) => fetch(path));
     this.connect();
   }
 
-  private async loadTags(): Promise<void> {
+  private async loadTags(get: (path: string) => Promise<Response>): Promise<void> {
     for (;;) {
       try {
-        const answer = await fetch('/api/v1/tags');
+        const answer = await get('/api/v1/tags');
+        if (answer.status === 401) {
+          sessionEnded();
+          return;
+        }
         if (!answer.ok) throw new Error(`tags: HTTP ${answer.status}`);
         const body = (await answer.json()) as { site: string; tags: TagInfo[] };
         this.site = body.site;
@@ -78,7 +82,7 @@ export class Live {
     socket.onclose = (event) => {
       if (this.socket !== socket || this.connection === 'incompatible') return;
       if (event.code === SESSION_ENDED) {
-        location.reload();
+        sessionEnded();
         return;
       }
       this.connection = 'reconnecting';
@@ -89,7 +93,7 @@ export class Live {
   }
 
   private async reconnect(): Promise<void> {
-    await this.loadTags();
+    await this.loadTags(getInBackground);
     this.connect();
   }
 
@@ -153,7 +157,7 @@ export class Live {
     await Promise.all(
       this.tags.map(async (tag) => {
         try {
-          const answer = await fetch(`/api/v1/history?tag=${encodeURIComponent(tag.path)}&from=${from}&to=${to + 1}`);
+          const answer = await getInBackground(`/api/v1/history?tag=${encodeURIComponent(tag.path)}&from=${from}&to=${to + 1}`);
           if (!answer.ok) return;
           const body = (await answer.json()) as { items: HistoryItem[] };
           const history = toPoints(body.items);

@@ -1,3 +1,4 @@
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -62,12 +63,41 @@ fn write_owner_only(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     options.open(path)?.write_all(bytes)
 }
 
-fn make_self_signed(dir: &Path, pair: &Pair) -> Result<(), Error> {
-    let made = rcgen::generate_simple_self_signed(vec!["localhost".to_string()]).map_err(|e| refused(&pair.cert, &e))?;
+#[cfg(unix)]
+fn host_name() -> Option<String> {
+    let name = nix::unistd::gethostname().ok()?.into_string().ok()?;
+    let usable = !name.is_empty() && name != "localhost" && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.');
+    usable.then_some(name)
+}
+
+#[cfg(not(unix))]
+fn host_name() -> Option<String> {
+    None
+}
+
+fn names(listen: IpAddr, host: Option<String>) -> Vec<String> {
+    let mut names = vec!["localhost".to_string()];
+    if !listen.is_unspecified() {
+        names.push(listen.to_string());
+    }
+    if let Some(host) = host {
+        if !host.contains('.') {
+            names.push(format!("{host}.local"));
+        }
+        names.push(host);
+    }
+    names
+}
+
+fn make_self_signed(dir: &Path, pair: &Pair, listen: IpAddr) -> Result<(), Error> {
+    let made = rcgen::generate_simple_self_signed(names(listen, host_name())).map_err(|e| refused(&pair.cert, &e))?;
     std::fs::create_dir_all(dir).map_err(|e| refused(dir, &e))?;
     restrict(dir, OWNER_ONLY_DIRECTORY).map_err(|e| refused(dir, &e))?;
     write_owner_only(&pair.key, made.signing_key.serialize_pem().as_bytes()).map_err(|e| refused(&pair.key, &e))?;
-    std::fs::write(&pair.cert, made.cert.pem()).map_err(|e| refused(&pair.cert, &e))
+    std::fs::write(&pair.cert, made.cert.pem()).map_err(|e| {
+        let _ = std::fs::remove_file(&pair.key);
+        refused(&pair.cert, &e)
+    })
 }
 
 fn fingerprint(cert: &CertificateDer<'_>) -> String {
@@ -86,7 +116,7 @@ fn load(pair: &Pair) -> Result<(Vec<CertificateDer<'static>>, PrivateKeyDer<'sta
     Ok((certs, key))
 }
 
-pub fn prepare(given: Option<Pair>, data_dir: &Path) -> Result<Tls, Error> {
+pub fn prepare(given: Option<Pair>, data_dir: &Path, listen: IpAddr) -> Result<Tls, Error> {
     let dir = data_dir.join(TLS_DIR);
     let (pair, origin) = match given {
         Some(pair) => (pair, Origin::Given),
@@ -95,7 +125,7 @@ pub fn prepare(given: Option<Pair>, data_dir: &Path) -> Result<Tls, Error> {
             if pair.cert.exists() || pair.key.exists() {
                 (pair, Origin::Reused)
             } else {
-                make_self_signed(&dir, &pair)?;
+                make_self_signed(&dir, &pair, listen)?;
                 (pair, Origin::Made)
             }
         }
@@ -107,4 +137,30 @@ pub fn prepare(given: Option<Pair>, data_dir: &Path) -> Result<Tls, Error> {
         .and_then(|b| b.with_no_client_auth().with_single_cert(certs, key))
         .map_err(|e| refused(&pair.cert, &e))?;
     Ok(Tls { acceptor: TlsAcceptor::from(Arc::new(config)), fingerprint, origin, pair })
+}
+
+#[cfg(test)]
+mod tests {
+    use iron_testkit::dir::TempDir;
+
+    use super::*;
+
+    #[test]
+    fn req_sec_017_the_self_signed_certificate_names_the_listen_address_and_the_host() {
+        let lan: IpAddr = "192.0.2.40".parse().unwrap();
+        assert_eq!(names(lan, Some("barn".into())), ["localhost", "192.0.2.40", "barn.local", "barn"]);
+        assert_eq!(names("0.0.0.0".parse().unwrap(), None), ["localhost"]);
+        assert_eq!(names("::".parse().unwrap(), Some("barn.farm.lan".into())), ["localhost", "barn.farm.lan"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn req_sec_017_a_certificate_that_cannot_be_written_leaves_no_lone_key() {
+        let data = TempDir::new("tls-lone-key");
+        let dir = data.join(TLS_DIR);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(data.join("missing").join(CERT_FILE), dir.join(CERT_FILE)).unwrap();
+        assert!(prepare(None, data.path(), "0.0.0.0".parse().unwrap()).is_err());
+        assert!(!dir.join(KEY_FILE).exists(), "a later start would reuse a pair with no certificate");
+    }
 }
