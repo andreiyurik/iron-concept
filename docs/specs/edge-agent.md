@@ -398,7 +398,8 @@ A result the edge cannot hand over because its session has ended is kept
 and sent on the next session, up to 1024 of them, so a result buffered
 across a disconnect still reaches the Command Service as a correction
 (`REQ-CMD-010`). The executor is `iron-edge`'s `executor` module, started
-only where commands are allowed ([security.md](security.md#until-authentication-exists)).
+in every run; outside simulation it holds the drivers' write handles
+([security.md](security.md#who-acts)).
 
 The envelope, the delivery rules, and the full lifecycle are specified in
 [command-path.md](command-path.md).

@@ -1,5 +1,3 @@
-use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Path, State};
@@ -7,8 +5,9 @@ use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
+use axum::Extension;
 use axum::{Json, Router};
-use iron_domain::alarm_state::Role;
+use iron_domain::auth::Actor;
 use iron_domain::path::CommandPath;
 use iron_domain::time::Millis;
 use serde_json::{json, Value as JsonValue};
@@ -18,36 +17,16 @@ use crate::service::{Commander, Definition, SubmitError, Submitted, RECENT};
 
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
 pub const BODY_READ_TIMEOUT: Duration = Duration::from_secs(10);
-pub const DISABLED: &str = "commands are refused: there is no authentication yet, so this server writes to no device. Commands run under `iron server --sim` and `iron dev`, where the simulator stands in for the devices";
 
-#[derive(Clone)]
-pub struct Endpoint {
-    commander: Option<Commander>,
-    definitions: Arc<BTreeMap<CommandPath, Definition>>,
-}
-
-impl Endpoint {
-    #[must_use]
-    pub fn enabled(commander: Commander) -> Endpoint {
-        let definitions = Arc::new(commander.definitions().clone());
-        Endpoint { commander: Some(commander), definitions }
-    }
-
-    #[must_use]
-    pub fn disabled(definitions: BTreeMap<CommandPath, Definition>) -> Endpoint {
-        Endpoint { commander: None, definitions: Arc::new(definitions) }
-    }
-}
-
-pub fn router(endpoint: Endpoint) -> Router {
-    Router::new().route("/api/v1/commands", get(list).post(submit)).route("/api/v1/commands/{id}", get(one)).with_state(endpoint)
+pub fn router(commander: Commander) -> Router {
+    Router::new().route("/api/v1/commands", get(list).post(submit)).route("/api/v1/commands/{id}", get(one)).with_state(commander)
 }
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(json!({ "error": { "code": code, "message": message } }))).into_response()
 }
 
-fn definition_json(path: &CommandPath, d: &Definition) -> JsonValue {
+fn definition_json(path: &CommandPath, d: &Definition, caller: &Actor) -> JsonValue {
     let def = &d.def;
     json!({
         "command": path.as_str(),
@@ -55,7 +34,7 @@ fn definition_json(path: &CommandPath, d: &Definition) -> JsonValue {
         "unit": d.unit,
         "description": d.description,
         "requires_role": def.requires_role.name(),
-        "allowed": Role::Operator >= def.requires_role,
+        "allowed": caller.role.permits(def.requires_role),
         "requires_confirm": def.requires_confirm,
         "cooldown_ms": def.cooldown.map(Millis::as_ms),
         "limits": def.limits.map(|(l, h)| [l, h]),
@@ -67,12 +46,8 @@ fn definition_json(path: &CommandPath, d: &Definition) -> JsonValue {
     })
 }
 
-async fn list(State(endpoint): State<Endpoint>) -> Response {
-    let definitions: Vec<JsonValue> = endpoint.definitions.iter().map(|(p, d)| definition_json(p, d)).collect();
-    let Some(commander) = &endpoint.commander else {
-        return Json(json!({ "enabled": false, "reason": DISABLED, "definitions": definitions, "commands": [], "attention": [] }))
-            .into_response();
-    };
+async fn list(State(commander): State<Commander>, Extension(caller): Extension<Actor>) -> Response {
+    let definitions: Vec<JsonValue> = commander.definitions().iter().map(|(p, d)| definition_json(p, d, &caller)).collect();
     match commander.recent(RECENT).await {
         Ok(entries) => {
             let attention: Vec<&str> = entries.iter().filter(|e| !e.corrections().is_empty()).map(|e| e.id.as_str()).collect();
@@ -89,8 +64,7 @@ async fn list(State(endpoint): State<Endpoint>) -> Response {
     }
 }
 
-async fn one(State(endpoint): State<Endpoint>, Path(id): Path<String>) -> Response {
-    let Some(commander) = &endpoint.commander else { return error(StatusCode::NOT_FOUND, "unknown_command_id", "no such command") };
+async fn one(State(commander): State<Commander>, Path(id): Path<String>) -> Response {
     match commander.entry(&id).await {
         Ok(Some(entry)) => Json(json!({ "command": entry.to_json() })).into_response(),
         Ok(None) => error(StatusCode::NOT_FOUND, "unknown_command_id", "no such command"),
@@ -106,8 +80,12 @@ fn json_body(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
 }
 
-async fn submit(State(endpoint): State<Endpoint>, headers: HeaderMap, body: axum::body::Body) -> Response {
-    let Some(commander) = &endpoint.commander else { return error(StatusCode::FORBIDDEN, "commands_disabled", DISABLED) };
+async fn submit(
+    State(commander): State<Commander>,
+    Extension(caller): Extension<Actor>,
+    headers: HeaderMap,
+    body: axum::body::Body,
+) -> Response {
     if !json_body(&headers) {
         return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "content_type", "a POST must carry Content-Type: application/json");
     }
@@ -120,7 +98,7 @@ async fn submit(State(endpoint): State<Endpoint>, headers: HeaderMap, body: axum
         Ok(request) => request,
         Err(e) => return error(StatusCode::BAD_REQUEST, e.code, &e.message),
     };
-    match commander.submit(request).await {
+    match commander.submit(request, caller).await {
         Ok(Submitted::Issued(entry)) => (StatusCode::ACCEPTED, Json(json!({ "command": entry.to_json(), "duplicate": false }))).into_response(),
         Ok(Submitted::Duplicate(entry)) => (StatusCode::OK, Json(json!({ "command": entry.to_json(), "duplicate": true }))).into_response(),
         Ok(Submitted::Refused { code, message, entry }) => (

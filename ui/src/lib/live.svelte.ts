@@ -3,6 +3,7 @@ import type { AlarmView, DevStatus, HistoryItem, Point, ServerMessage, TagInfo, 
 export const WINDOW_MS = 10 * 60 * 1000;
 const PROTOCOL = 1;
 const SERVICE_RESTART = 1012;
+const SESSION_ENDED = 1008;
 const FIRST_RETRY_MS = 1000;
 const RESTART_RETRY_MS = 100;
 
@@ -76,6 +77,10 @@ export class Live {
     socket.onmessage = (event) => this.receive(JSON.parse(String(event.data)) as ServerMessage);
     socket.onclose = (event) => {
       if (this.socket !== socket || this.connection === 'incompatible') return;
+      if (event.code === SESSION_ENDED) {
+        location.reload();
+        return;
+      }
       this.connection = 'reconnecting';
       const wait = event.code === SERVICE_RESTART ? RESTART_RETRY_MS : this.retry;
       setTimeout(() => void this.reconnect(), wait);

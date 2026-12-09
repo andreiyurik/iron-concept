@@ -3,11 +3,29 @@
   import AlarmList from './lib/AlarmList.svelte';
   import CommandPanel from './lib/CommandPanel.svelte';
   import DevOverlay from './lib/DevOverlay.svelte';
+  import Login from './lib/Login.svelte';
   import TagCard from './lib/TagCard.svelte';
   import type { TagInfo } from './lib/types';
 
+  interface Session {
+    identity: string;
+    role: string;
+  }
+
   const live = new Live();
-  void live.start();
+  let session = $state<Session | null | undefined>(undefined);
+
+  async function enter(): Promise<void> {
+    const answer = await fetch('/api/v1/session');
+    session = answer.ok ? ((await answer.json()) as Session) : null;
+    if (session) void live.start();
+  }
+  void enter();
+
+  async function logout(): Promise<void> {
+    await fetch('/api/v1/logout', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    location.reload();
+  }
 
   interface Group {
     name: string;
@@ -46,6 +64,9 @@
   );
 </script>
 
+{#if session === null}
+  <Login onlogin={enter} />
+{:else if session}
 <header class="top">
   <h1>IRON <span class="site">{live.site}</span></h1>
   <p class="connection {live.connection}" role="status" data-testid="connection">
@@ -53,6 +74,10 @@
         >dev · configuration {live.dev.generation}</span
       >{/if}
     {status}
+  </p>
+  <p class="who" data-testid="session">
+    {session.identity} · {session.role}
+    {#if session.identity !== 'local'}<button type="button" onclick={logout}>Log out</button>{/if}
   </p>
 </header>
 
@@ -83,6 +108,7 @@
     </section>
   {/each}
 </main>
+{/if}
 
 <style>
   .top {
@@ -110,6 +136,11 @@
   .dev {
     color: var(--muted);
     margin-right: 0.75rem;
+  }
+  .who {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--muted);
   }
   .connection.live {
     color: var(--good);

@@ -2,6 +2,7 @@ mod assets;
 mod dev;
 mod json;
 mod serve;
+mod session;
 mod ws;
 
 use std::collections::BTreeSet;
@@ -16,9 +17,10 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use iron_config::model::Project;
 use iron_domain::alarm_state::Action;
+use iron_domain::auth::Actor;
 use iron_domain::history::Width;
 use iron_domain::path::TagPath;
 use iron_domain::time::{Millis, Timestamp};
@@ -29,11 +31,12 @@ use tokio::net::{TcpListener, TcpSocket};
 use tokio::sync::{mpsc, watch, Semaphore};
 
 use crate::intake::Server;
-use crate::journal::{ActError, Actor};
+use crate::journal::ActError;
 
 pub use assets::has_ui;
 pub use dev::{DevState, Problem};
-pub use serve::{CLOSE_GRACE, HEADER_READ_TIMEOUT, MAX_CONNECTIONS};
+pub use serve::{Peer, CLOSE_GRACE, HEADER_READ_TIMEOUT, MAX_CONNECTIONS};
+pub use session::{Access, MAX_HASHING, SESSION_CHECK};
 pub use ws::{GOING_AWAY, MAX_MESSAGE_BYTES, MAX_SOCKETS, SERVICE_RESTART};
 
 pub const API_VERSION: u32 = 1;
@@ -51,7 +54,7 @@ pub struct Api {
     pub project: Arc<Project>,
     pub site: String,
     pub history: History,
-    pub actor: Actor,
+    pub access: Access,
     pub clock: Arc<dyn Clock>,
     pub port: u16,
     pub dev: Option<watch::Receiver<DevState>>,
@@ -93,14 +96,14 @@ impl Api {
         project: Arc<Project>,
         site: &str,
         history: History,
-        actor: Actor,
+        access: Access,
         clock: Arc<dyn Clock>,
         port: u16,
     ) -> (Api, Closer) {
         let (closing_tx, closing) = watch::channel(None);
         let (live, live_rx) = mpsc::channel(1);
         let sockets = Arc::new(Semaphore::new(MAX_SOCKETS));
-        let api = Api { server, project, site: site.to_string(), history, actor, clock, port, dev: None, closing, live, sockets };
+        let api = Api { server, project, site: site.to_string(), history, access, clock, port, dev: None, closing, live, sockets };
         (api, Closer { closing: closing_tx, live: live_rx })
     }
 
@@ -116,30 +119,21 @@ impl Api {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ListenError {
-    NotLoopback(SocketAddr),
-    Bind { address: SocketAddr, message: String },
+pub struct ListenError {
+    pub address: SocketAddr,
+    pub message: String,
 }
 
 impl fmt::Display for ListenError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            ListenError::NotLoopback(address) => write!(
-                f,
-                "refusing to listen on {address}: the API has no authentication yet, so it listens on a loopback address only (such as 127.0.0.1:4000); reach it from another machine through an SSH tunnel"
-            ),
-            ListenError::Bind { address, message } => write!(f, "cannot listen on {address}: {message}"),
-        }
+        write!(f, "cannot listen on {}: {}", self.address, self.message)
     }
 }
 
 impl std::error::Error for ListenError {}
 
 pub async fn listen(address: SocketAddr) -> Result<TcpListener, ListenError> {
-    if !address.ip().is_loopback() {
-        return Err(ListenError::NotLoopback(address));
-    }
-    let bind = |e: std::io::Error| ListenError::Bind { address, message: e.to_string() };
+    let bind = |e: std::io::Error| ListenError { address, message: e.to_string() };
     let socket = if address.is_ipv4() { TcpSocket::new_v4() } else { TcpSocket::new_v6() }.map_err(bind)?;
     socket.set_reuseaddr(true).map_err(bind)?;
     socket.set_send_buffer_size(SEND_BUFFER_BYTES).map_err(bind)?;
@@ -154,6 +148,9 @@ pub fn router(api: Arc<Api>) -> Router {
 pub fn router_with(api: Arc<Api>, beside: Router) -> Router {
     Router::new()
         .route("/api/v1/health", get(health))
+        .route("/api/v1/login", post(session::login))
+        .route("/api/v1/logout", post(session::logout))
+        .route("/api/v1/session", get(session::current))
         .route("/api/v1/tags", get(tags))
         .route("/api/v1/current", get(current))
         .route("/api/v1/history", get(history))
@@ -171,14 +168,16 @@ pub async fn serve<F>(listener: TcpListener, api: Arc<Api>, stop: F) -> std::io:
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    serve::serve(listener, router(api), stop).await
+    let tls = api.access.tls.clone();
+    serve::serve(listener, router(api), tls, stop).await
 }
 
 pub async fn serve_with<F>(listener: TcpListener, api: Arc<Api>, beside: Router, stop: F) -> std::io::Result<()>
 where
     F: Future<Output = ()> + Send + 'static,
 {
-    serve::serve(listener, router_with(api, beside), stop).await
+    let tls = api.access.tls.clone();
+    serve::serve(listener, router_with(api, beside), tls, stop).await
 }
 
 fn refuse(status: StatusCode, code: &str, message: &str) -> Response {
@@ -247,28 +246,37 @@ fn json_body(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
 }
 
-async fn guard(State(api): State<Arc<Api>>, request: Request, next: Next) -> Response {
-    if request.uri().scheme().is_some() || request.uri().authority().is_some() {
-        return refuse(StatusCode::BAD_REQUEST, "absolute_uri", "request a path such as /api/v1/health, not an absolute URI");
-    }
-    let headers = request.headers();
-    let Some(host) = headers.get(HOST).and_then(|h| h.to_str().ok()).filter(|h| loopback_host(h, api.port)).map(str::to_string) else {
-        return refuse(
+fn host_and_origin(api: &Api, headers: &HeaderMap, post: bool) -> Result<(), Response> {
+    let host = headers.get(HOST).and_then(|h| h.to_str().ok()).unwrap_or_default();
+    let tls = api.access.tls.is_some();
+    if !tls && !loopback_host(host, api.port) {
+        return Err(refuse(
             StatusCode::MISDIRECTED_REQUEST,
             "host",
             "the Host header must name localhost or a loopback address, with this server's port if any; this server answers loopback requests only",
-        );
-    };
-    let post = request.method() == Method::POST;
+        ));
+    }
     if post || headers.contains_key(UPGRADE) {
-        if let Some(origin) = headers.get(ORIGIN) {
-            if origin.to_str().ok() != Some(format!("http://{host}").as_str()) {
-                return refuse(StatusCode::FORBIDDEN, "origin", "requests from another origin are refused");
-            }
+        let scheme = if tls { "https" } else { "http" };
+        if headers.get(ORIGIN).is_some_and(|origin| origin.to_str().ok() != Some(format!("{scheme}://{host}").as_str())) {
+            return Err(refuse(StatusCode::FORBIDDEN, "origin", "requests from another origin are refused"));
         }
     }
     if post && !json_body(headers) {
-        return refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, "content_type", "a POST must carry Content-Type: application/json");
+        return Err(refuse(StatusCode::UNSUPPORTED_MEDIA_TYPE, "content_type", "a POST must carry Content-Type: application/json"));
+    }
+    Ok(())
+}
+
+async fn guard(State(api): State<Arc<Api>>, mut request: Request, next: Next) -> Response {
+    if request.uri().scheme().is_some() || request.uri().authority().is_some() {
+        return refuse(StatusCode::BAD_REQUEST, "absolute_uri", "request a path such as /api/v1/health, not an absolute URI");
+    }
+    if let Err(refused) = host_and_origin(&api, request.headers(), request.method() == Method::POST) {
+        return refused;
+    }
+    if let Err(refused) = session::admit(&api, &mut request).await {
+        return refused;
     }
     let api = request.uri().path().starts_with("/api/");
     let mut response = enveloped(next.run(request).await).await;
@@ -398,19 +406,27 @@ fn action(name: &str, body: &JsonValue) -> Result<Action, String> {
     }
 }
 
-async fn act(State(api): State<Arc<Api>>, Path((tag, alarm, name)): Path<(String, String, String)>, body: axum::body::Body) -> Response {
-    let body = match tokio::time::timeout(BODY_READ_TIMEOUT, axum::body::to_bytes(body, MAX_BODY_BYTES)).await {
+async fn read_object(body: axum::body::Body) -> Result<JsonValue, Response> {
+    let bytes = match tokio::time::timeout(BODY_READ_TIMEOUT, axum::body::to_bytes(body, MAX_BODY_BYTES)).await {
         Ok(Ok(bytes)) => bytes,
-        Ok(Err(_)) => {
-            return refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "an action body is at most 64 KiB");
-        }
-        Err(_) => {
-            return refuse(StatusCode::REQUEST_TIMEOUT, "timeout", "the request body did not arrive within 10 s");
-        }
+        Ok(Err(_)) => return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "a request body is at most 64 KiB")),
+        Err(_) => return Err(refuse(StatusCode::REQUEST_TIMEOUT, "timeout", "the request body did not arrive within 10 s")),
     };
-    let body: JsonValue = match serde_json::from_slice(&body) {
-        Ok(b @ JsonValue::Object(_)) => b,
-        _ => return refuse(StatusCode::BAD_REQUEST, "bad_body", "the body must be a JSON object"),
+    match serde_json::from_slice(&bytes) {
+        Ok(object @ JsonValue::Object(_)) => Ok(object),
+        _ => Err(refuse(StatusCode::BAD_REQUEST, "bad_body", "the body must be a JSON object")),
+    }
+}
+
+async fn act(
+    State(api): State<Arc<Api>>,
+    Extension(actor): Extension<Actor>,
+    Path((tag, alarm, name)): Path<(String, String, String)>,
+    body: axum::body::Body,
+) -> Response {
+    let body = match read_object(body).await {
+        Ok(body) => body,
+        Err(refused) => return refused,
     };
     let action = match action(&name, &body) {
         Ok(a) => a,
@@ -420,7 +436,6 @@ async fn act(State(api): State<Arc<Api>>, Path((tag, alarm, name)): Path<(String
         return refuse(StatusCode::NOT_FOUND, "unknown_alarm", "no such alarm in the configuration");
     };
     let server = api.server.clone();
-    let actor = api.actor.clone();
     let (t, a) = (tag.clone(), alarm.clone());
     let acted = tokio::task::spawn_blocking(move || server.act(&t, &a, &action, &actor)).await;
     match acted {

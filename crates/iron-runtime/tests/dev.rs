@@ -9,7 +9,8 @@ use common::{connections, eventually, fixture, get, known, now_ms, post, Fixture
 use futures_util::{SinkExt, StreamExt};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use iron_domain::alarm_state::{Action, Change, Role};
+use iron_domain::alarm_state::{Action, Change};
+use iron_domain::auth::{Actor, Role};
 use iron_domain::history::{InForce, Item, Retention};
 use iron_domain::path::TagPath;
 use iron_domain::transport::{AlarmTransition, DataMessage, SampleMessage};
@@ -19,7 +20,7 @@ use iron_edge::store::{Batch, Store};
 use iron_historian::{SqliteHistorian, Storage};
 use iron_runtime::dev::{self, Debounce, Dev, Event, Events, Launch};
 use iron_runtime::Options;
-use iron_server::{Actor, AlarmJournal, Entry, Record};
+use iron_server::{AlarmJournal, Entry, Record};
 use iron_testkit::time::{at, ms};
 use serde_json::{json, Value};
 use tokio::net::{TcpListener, TcpStream};

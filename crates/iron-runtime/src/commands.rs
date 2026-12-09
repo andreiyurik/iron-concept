@@ -3,9 +3,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use axum::Router;
-use iron_command::{Commander, Definition, Endpoint, Journal, Settings};
+use iron_command::{Commander, Definition, Journal, Settings};
 use iron_config::model::{AlarmInfo, Connection, Project, Source};
-use iron_domain::alarm_state::Role;
 use iron_domain::command::grace;
 use iron_domain::path::{CommandPath, TagPath};
 use iron_domain::time::Millis;
@@ -19,7 +18,7 @@ use iron_transport::{Clock, CommandSender, EdgeConnector};
 use tokio::task::JoinHandle;
 
 use crate::subsystem::Subsystem;
-use crate::{Error, CLOSE_GRACE, LOCAL_IDENTITY};
+use crate::{Error, CLOSE_GRACE};
 
 pub const COMMAND_JOURNAL_FILE: &str = "commands.db";
 pub const RESULT_RETENTION: Millis = Millis::from_mins(10);
@@ -43,7 +42,7 @@ fn command_service(mut task: JoinHandle<()>, inbox_held_open: Commander) -> Subs
 pub struct Wired {
     pub edge: iron_edge::Running,
     pub beside: Router,
-    pub service: Option<Subsystem>,
+    pub service: Subsystem,
     pub recovered: Vec<String>,
 }
 
@@ -130,15 +129,9 @@ pub fn wire(wiring: &Wiring<'_>, plan: Plan, config: EdgeConfig, edges: EdgeConn
     let definitions = definitions(wiring.project);
     let dial = |m: &ModbusPlan| Tcp { host: m.host.clone(), port: m.port };
     let refused = |e: &dyn std::fmt::Display| Error::Refused(e.to_string());
-    if !wiring.simulated {
-        drop(sender);
-        let edge = iron_edge::start(plan, config, wiring.clock.clone(), dial, edges, None).map_err(|e| refused(&e))?;
-        let beside = iron_command::router(Endpoint::disabled(definitions));
-        return Ok(Wired { edge, beside, service: None, recovered: Vec::new() });
-    }
     let path = wiring.dir.join(COMMAND_JOURNAL_FILE);
     let journal = Journal::open(&path).map_err(|e| Error::Refused(format!("cannot open {}: {e}", path.display())))?;
-    let commands = Commands::from_project(wiring.project, &config, true);
+    let commands = Commands::from_project(wiring.project, &config, wiring.simulated);
     let edge =
         iron_edge::start_commanding(plan, config, wiring.project, &commands, wiring.clock.clone(), dial, edges).map_err(|e| refused(&e))?;
     let server = Arc::downgrade(wiring.server);
@@ -146,19 +139,14 @@ pub fn wire(wiring: &Wiring<'_>, plan: Plan, config: EdgeConfig, edges: EdgeConn
         let state = server.upgrade()?.current(tag)?;
         state.value.map(|value| Sample { value, quality: state.quality })
     });
-    let settings = Settings {
-        config_hash: wiring.hash.to_string(),
-        identity: LOCAL_IDENTITY.to_string(),
-        role: Role::Operator,
-        retention: RESULT_RETENTION,
-    };
+    let settings = Settings { config_hash: wiring.hash.to_string(), retention: RESULT_RETENTION };
     register_correction_alarms(wiring.server, wiring.project)?;
     let notice = correction_notice(wiring.server, wiring.clock.clone());
     let running = iron_command::start(definitions, journal, sender, wiring.clock.clone(), feedback, notice, settings)
         .map_err(|e| Error::Refused(format!("cannot start the Command Service: {e}")))?;
     let service = command_service(running.task, running.commander.clone());
-    let beside = iron_command::router(Endpoint::enabled(running.commander));
-    Ok(Wired { edge, beside, service: Some(service), recovered: running.recovered })
+    let beside = iron_command::router(running.commander);
+    Ok(Wired { edge, beside, service, recovered: running.recovered })
 }
 
 #[cfg(test)]
@@ -174,12 +162,7 @@ mod tests {
     async fn req_dep_018_the_command_service_runs_until_asked_after_http_drops_its_commander() {
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let Bus { commands, edges, .. } = in_process(Config::new("site", "h", Vec::new()), clock.clone()).unwrap();
-        let settings = Settings {
-            config_hash: "h".to_string(),
-            identity: LOCAL_IDENTITY.to_string(),
-            role: Role::Operator,
-            retention: RESULT_RETENTION,
-        };
+        let settings = Settings { config_hash: "h".to_string(), retention: RESULT_RETENTION };
         let feedback: iron_command::FeedbackSource = Arc::new(|_: &str| None);
         let notice: iron_command::CorrectionNotice = Arc::new(|_: &iron_command::Entry| {});
         let running =

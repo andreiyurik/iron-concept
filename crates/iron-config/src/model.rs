@@ -1,7 +1,7 @@
 use crate::schema::POLICIES;
 use crate::yaml::{Member, Value};
 use iron_domain::alarm::NamedAlarm;
-use iron_domain::alarm_state::Role;
+use iron_domain::auth::Role;
 use iron_domain::command::CommandDef;
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::Expr;

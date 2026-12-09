@@ -415,6 +415,14 @@ cases:
     expect:
       - { severity: error, path: site.flag.target, requirement: REQ-CMD-012 }
 
+  - name: a viewer never writes
+    files:
+      config/commands/c.yaml: |
+        site:
+          pump: { target: "modbus://plc/coil/0x0001", type: bool, requires_role: viewer }
+    expect:
+      - { severity: error, path: site.pump.requires_role, requirement: REQ-SEC-006 }
+
   - name: no driver writes a non-Modbus target
     files:
       config/commands/c.yaml: |

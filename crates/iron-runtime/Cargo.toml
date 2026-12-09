@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
+iron-auth = { path = "../iron-auth" }
 iron-command = { path = "../iron-command" }
 iron-config = { path = "../iron-config" }
 iron-domain = { path = "../iron-domain" }
@@ -22,7 +23,13 @@ iron-notify = { path = "../iron-notify" }
 iron-server = { path = "../iron-server" }
 iron-transport = { path = "../iron-transport" }
 log = { version = "0.4.35", default-features = false }
+rcgen = { version = "0.14.6", default-features = false, features = ["aws_lc_rs", "pem"] }
+sha2 = { version = "0.10.9", default-features = false }
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "net", "rt", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.32.0", default-features = false, features = ["term"] }
 
 [dev-dependencies]
 iron-command = { path = "../iron-command" }
