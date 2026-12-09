@@ -307,14 +307,15 @@ fn generate(
         return Ok(Outcome { json, text, ok: true });
     };
     let mapping = io_list::parse_map(&map, &sheet.headers)?;
-    let done = match io_list::import(files, &file, &sheet, &mapping, &options) {
+    let document = io_list::document_name(root, &file);
+    let done = match io_list::import(files, &document, &sheet, &mapping, &options) {
         Ok(done) => done,
         Err(report) => {
             return Ok(Outcome { json: report.to_json(), text: format!("{}nothing imported\n", report.text()), ok: false });
         }
     };
     let mut written = done.changed.clone();
-    written.insert("import-report.md".into(), done.report(&file, &sheet.name));
+    written.insert("import-report.md".into(), done.report(&document, &sheet.name));
     project::write(root, &written).map_err(|e| e.to_string())?;
     let json = json!({
         "status": "ok",

@@ -1,13 +1,14 @@
 use crate::edit::{self, Edit, Member, Value};
 use calamine::{Data, Reader};
 use iron_config::diag::Report;
+use iron_config::model::{EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT};
 use iron_config::yaml;
 use iron_config::{check, Files};
 use iron_domain::source::{from_datasheet, parse_modbus, Table};
 use iron_domain::TagType;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Component, Path};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Cell {
@@ -212,8 +213,8 @@ impl Candidate {
     fn cited(mut self, document: &str, sheet: &str) -> Candidate {
         if let Value::Map(fields) = &mut self.value {
             let at = format!("sheet '{sheet}', row {}", self.row);
-            let evidence = vec![Member::new("document", Value::Text(document.into())), Member::new("at", Value::Text(at))];
-            fields.push(Member::new("evidence", Value::Map(evidence)));
+            let evidence = vec![Member::new(EVIDENCE_DOCUMENT, Value::Text(document.into())), Member::new(EVIDENCE_AT, Value::Text(at))];
+            fields.push(Member::new(EVIDENCE, Value::Map(evidence)));
         }
         self
     }
@@ -234,6 +235,31 @@ pub fn key(name: &str) -> String {
         format!("t_{out}")
     } else {
         out.to_string()
+    }
+}
+
+#[must_use]
+pub fn document_name(root: &Path, file: &str) -> String {
+    let given = Path::new(file);
+    let inside = if given.is_absolute() {
+        let root = std::fs::canonicalize(root).ok();
+        let at = std::fs::canonicalize(given).ok();
+        root.zip(at).and_then(|(root, at)| at.strip_prefix(&root).ok().map(Path::to_path_buf))
+    } else {
+        Some(given.to_path_buf())
+    };
+    let parts: Option<Vec<String>> = inside.and_then(|p| {
+        p.components()
+            .filter(|c| !matches!(c, Component::CurDir))
+            .map(|c| match c {
+                Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+                _ => None,
+            })
+            .collect()
+    });
+    match parts.filter(|p| !p.is_empty()) {
+        Some(parts) => parts.join("/"),
+        None => given.file_name().map_or_else(|| file.to_string(), |n| n.to_string_lossy().into_owned()),
     }
 }
 

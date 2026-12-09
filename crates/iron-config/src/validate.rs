@@ -3,8 +3,8 @@ use crate::files::Files;
 use crate::model::{
     AlarmInfo, Command, Connection, Declaration, Field, Liveness, Misplaced, Notifications, Position, Project, Recipient, Setting, Source,
     Step, Tag, BOOL_DEADBAND, COMMAND_TTL, DEFAULT_ADJUSTABLE, DEFAULT_ALARM_DEADBAND, DEFAULT_DEADBAND, DEFAULT_FEEDBACK_TIMEOUT,
-    DEFAULT_OFF_DELAY, DEFAULT_ON_DELAY, DEFAULT_REQUIRES_CONFIRM, DEFAULT_REQUIRES_ROLE, DEFAULT_SCAN_RATE, MAX_PORT, NOTIFICATIONS_FILE,
-    POLICY_NAMES,
+    DEFAULT_OFF_DELAY, DEFAULT_ON_DELAY, DEFAULT_REQUIRES_CONFIRM, DEFAULT_REQUIRES_ROLE, DEFAULT_SCAN_RATE, EVIDENCE, EVIDENCE_DOCUMENT,
+    EVIDENCE_KEYS, EVIDENCE_QUOTE, MAX_PORT, NOTIFICATIONS_FILE, POLICY_NAMES, QUOTE_MAX_CHARS,
 };
 use crate::yaml::{self, Entry, Member, Node, Span, Value};
 use iron_domain::alarm::{AlarmDef, Condition, NamedAlarm, LEVELS};
@@ -70,9 +70,6 @@ const COMMAND_FIELDS: [&str; 13] = [
 ];
 const CONNECTION_FIELDS: [&str; 11] =
     ["host", "port", "unit", "order", "timeout", "retries", "max_block", "max_gap", "concurrency", "serial", EVIDENCE];
-const EVIDENCE: &str = "evidence";
-const EVIDENCE_KEYS: [&str; 3] = ["document", "at", "quote"];
-const QUOTE_MAX_CHARS: usize = 200;
 const ROLES: [&str; 4] = ["viewer", "operator", "engineer", "admin"];
 
 #[derive(Clone, Copy)]
@@ -287,14 +284,14 @@ impl<'a> Validator<'a> {
                 format!("unknown evidence key '{}'", k.key)
             } else if text.is_none_or(str::is_empty) {
                 format!("`{}` must be one non-empty value", k.key)
-            } else if k.key == "quote" && text.is_some_and(|q| q.chars().count() > QUOTE_MAX_CHARS) {
+            } else if k.key == EVIDENCE_QUOTE && text.is_some_and(|q| q.chars().count() > QUOTE_MAX_CHARS) {
                 format!("`quote` is longer than {QUOTE_MAX_CHARS} characters")
             } else {
                 continue;
             };
             self.report(diag::EVIDENCE, file, &at, k.key_span, &message, &hint);
         }
-        if field.value.get("document").is_none() {
+        if field.value.get(EVIDENCE_DOCUMENT).is_none() {
             self.report(diag::EVIDENCE, file, path, field.key_span, "`evidence` needs a `document`", &hint);
         }
     }

@@ -1,6 +1,7 @@
 use crate::edit::{inline, render, Value};
 use crate::manifest::{self, Declared, Manifest, TagEntry, NOT_IMPLEMENTED, OWNER};
 use iron_config::diag::Report;
+use iron_config::model::{EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT, EVIDENCE_QUOTE};
 use iron_config::yaml::{member, Member};
 use iron_config::{model, Files};
 use iron_domain::time::Millis;
@@ -279,7 +280,7 @@ fn tag_text(name: &str, t: &TagEntry) -> String {
         line(&mut out, "alarms", &shown.join(" · "));
     }
     for (whose, evidence) in evidence_lines(c) {
-        line(&mut out, "evidence", &format!("{whose}{evidence}"));
+        line(&mut out, EVIDENCE, &format!("{whose}{evidence}"));
     }
     if !t.referenced_by.is_empty() {
         line(&mut out, "read by", &t.referenced_by.join(", "));
@@ -315,7 +316,7 @@ fn command_text(name: &str, d: &Declared) -> String {
         line(&mut out, "feedback", &format!("{f} {within}{tolerance}"));
     }
     for (_, evidence) in evidence_lines(&d.config) {
-        line(&mut out, "evidence", &evidence);
+        line(&mut out, EVIDENCE, &evidence);
     }
     line(&mut out, "served", COMMANDS_SERVED);
     line(&mut out, "owned by", &format!("{} (area {})", d.owner, d.area));
@@ -323,8 +324,6 @@ fn command_text(name: &str, d: &Declared) -> String {
     line(&mut out, "not built", &not_built());
     out
 }
-
-const EVIDENCE: &str = "evidence";
 
 fn without_evidence(config: &[Member], omitted: &mut usize) -> Vec<Member> {
     let mut kept = Vec::with_capacity(config.len());
@@ -351,7 +350,7 @@ fn evidence_lines(config: &[Member]) -> Vec<(String, String)> {
     let one = |fields: &[Member]| {
         let Some(Value::Map(e)) = member(fields, EVIDENCE) else { return None };
         let part = |k: &str| member(e, k).map(shown);
-        let parts = [part("document"), part("at"), part("quote").map(|q| format!("\"{q}\""))];
+        let parts = [part(EVIDENCE_DOCUMENT), part(EVIDENCE_AT), part(EVIDENCE_QUOTE).map(|q| format!("\"{q}\""))];
         Some(parts.into_iter().flatten().collect::<Vec<_>>().join(" · "))
     };
     let mut lines: Vec<(String, String)> = one(config).map(|e| (String::new(), e)).into_iter().collect();
