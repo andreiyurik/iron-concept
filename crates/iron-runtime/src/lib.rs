@@ -1,4 +1,3 @@
-use std::collections::BTreeSet;
 use std::fmt;
 use std::future::Future;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
@@ -6,14 +5,13 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use iron_core::diag::Report;
-use iron_core::model::{Project, Source};
-use iron_core::Files;
+use iron_config::diag::Report;
+use iron_config::model::{Project, Source};
+use iron_config::Files;
 use iron_domain::alarm_state::Role;
 use iron_domain::publish::DEFAULT_PUBLISH_HEARTBEAT_MS;
 use iron_domain::sim::Generator;
 use iron_domain::source::SourceError;
-use iron_domain::transport::area;
 use iron_drivers::modbus::Tcp;
 use iron_edge::{EdgeConfig, ModbusPlan, Plan};
 use iron_historian::{SqliteHistorian, Storage};
@@ -198,13 +196,13 @@ pub fn prepare(options: &Options, files: &Files) -> Result<(Project, String), Re
     if !options.sim && !options.sets.is_empty() {
         return Err(Rejected::Refused("--set replaces a source with the simulator and needs --sim".to_string()));
     }
-    let checked = iron_core::check(files);
+    let checked = iron_config::check(files);
     if !checked.report.is_valid() {
         return Err(Rejected::Invalid(checked.report));
     }
     let mut report = checked.report;
-    report.diagnostics.extend(iron_core::missing_secrets(files, |name| match name {
-        iron_core::TELEGRAM_TOKEN_VARIABLE => options.notify.telegram_token.is_some(),
+    report.diagnostics.extend(iron_config::missing_secrets(files, |name| match name {
+        iron_config::TELEGRAM_TOKEN_VARIABLE => options.notify.telegram_token.is_some(),
         _ => false,
     }));
     if !report.is_valid() {
@@ -222,13 +220,12 @@ pub fn prepare(options: &Options, files: &Files) -> Result<(Project, String), Re
 }
 
 fn load(options: &Options) -> Result<(Project, String), Error> {
-    let files = iron_core::project::load(&options.project).map_err(|e| Error::Refused(e.to_string()))?;
+    let files = iron_config::load(&options.project).map_err(|e| Error::Refused(e.to_string()))?;
     Ok(prepare(options, &files)?)
 }
 
 fn ownership(project: &Project) -> Vec<(String, Vec<String>)> {
-    let areas: BTreeSet<String> = project.tags.keys().map(|path| area(path).to_string()).collect();
-    vec![(EDGE_ID.to_string(), areas.into_iter().collect())]
+    vec![(EDGE_ID.to_string(), project.areas())]
 }
 
 struct Stores {

@@ -1,8 +1,8 @@
-use crate::diag::Report;
 use crate::edit::{self, Edit, Value};
-use crate::validate::{check, Files};
-use crate::yaml;
 use calamine::{Data, Reader};
+use iron_config::diag::Report;
+use iron_config::yaml;
+use iron_config::{check, Files};
 use iron_domain::source::{from_datasheet, parse_modbus, Table};
 use iron_domain::TagType;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -256,7 +256,7 @@ pub fn import(files: &Files, sheet: &Sheet, mapping: &Mapping, options: &Options
             }
             Err(report) => {
                 let mut rejected = BTreeMap::new();
-                for d in report.diagnostics.iter().filter(|d| d.severity == crate::Severity::Error) {
+                for d in report.diagnostics.iter().filter(|d| d.severity == iron_config::Severity::Error) {
                     let owner = candidates
                         .iter()
                         .position(|c| d.location.path == c.name() || d.location.path.starts_with(&format!("{}.", c.name())));

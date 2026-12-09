@@ -1,6 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 
-use iron_core::model::Project;
+use iron_config::model::Project;
 use iron_domain::alarm::{AlarmDef, Condition, Detector};
 use iron_domain::expr::Expr;
 use iron_domain::history::InForce;

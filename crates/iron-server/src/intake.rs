@@ -5,7 +5,7 @@ use std::pin::pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use iron_core::model::Project;
+use iron_config::model::Project;
 use iron_domain::alarm_state::Action;
 use iron_domain::expr::Expr;
 use iron_domain::transport::DataMessage;

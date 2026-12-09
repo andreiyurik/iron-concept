@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
-use iron_core::model::{AlarmInfo, Project};
+use iron_config::model::{AlarmInfo, Project};
 use iron_domain::publish::{PublishFilter, DEFAULT_PUBLISH_HEARTBEAT_MS};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, SampleMessage};
 use iron_domain::{Quality, Value};
@@ -19,7 +19,7 @@ use tokio::sync::oneshot;
 
 use crate::Error;
 
-pub use iron_core::manifest::{delivery_alarm_tag, notify_health_tags, DELIVERY_ALARM};
+pub use iron_config::model::{delivery_alarm_tag, notify_health_tags, DELIVERY_ALARM};
 
 pub const NOTIFY_FILE: &str = "notify.db";
 pub const SAMPLE_EVERY: Duration = Duration::from_secs(1);
@@ -103,6 +103,7 @@ fn delivery_alarm_info(channel: &str) -> AlarmInfo {
         operator_action: Some(format!(
             "Check the server's internet link and the bot token; the server's log names the last error, and the {TAG_PREFIX}.{channel}.* tags show the queue."
         )),
+        adjustable: false,
     }
 }
 

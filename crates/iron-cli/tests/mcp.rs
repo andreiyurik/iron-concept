@@ -1,4 +1,4 @@
-use iron_core::yaml::{Kind, Node};
+use iron_config::yaml::{Kind, Node};
 use serde_json::{json, Value as Json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -64,7 +64,7 @@ fn contains(got: &Json, want: &Json, at: &str) -> Result<(), String> {
 #[test]
 fn req_agt_010_011_mcp_vectors() {
     let src = std::fs::read_to_string(repo("conformance/mcp.yaml")).unwrap();
-    let (root, problems) = iron_core::yaml::parse(&src);
+    let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
     let root = root.unwrap();
     let cases = root.get("cases").unwrap().items().unwrap();

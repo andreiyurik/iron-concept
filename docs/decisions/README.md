@@ -35,6 +35,7 @@ support are in [../specs/](../specs/).
 | [0026](0026-alarm-state-across-an-apply.md) | Alarm state across an apply: kept, and re-evaluated against the new definition | Proposed |
 | [0027](0027-requirement-traceability-and-one-check.md) | Requirement traceability from test names, and one check command | Proposed |
 | [0028](0028-one-way-to-open-a-store.md) | One way to open a local store: iron-sqlite, numbered migrations, and rollback by restoring the copy | Proposed |
+| [0029](0029-config-model-crate.md) | The configuration model in its own crate, iron-config, and the manifest derived from it | Proposed |
 
 ## Proposing a decision
 

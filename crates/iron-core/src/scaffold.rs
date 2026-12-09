@@ -1,6 +1,6 @@
-use crate::diag::Report;
 use crate::edit::{self, Edit, Value};
-use crate::validate::Files;
+use iron_config::diag::Report;
+use iron_config::Files;
 
 pub const AGENTS_MD: &str = include_str!("agents.md");
 

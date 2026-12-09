@@ -41,7 +41,8 @@ these are the rules everything else follows.
 | `iron-edge` | the edge agent (Rust, OT side) |
 | `iron-server` | the server (Rust: tag engine, historian, Command Service, UI hosting) |
 | `iron-domain` | pure shared logic (tags, quality, deadband, ISA-18.2), no I/O |
-| `iron-core` | the operations library (manifest, validator, explain, generate) that CLI, MCP, and a future LSP wrap |
+| `iron-config` | the project's configuration: YAML subset reader, typed model, validator, diagnostic codes — what the runtime runs |
+| `iron-core` | the operations library on top of `iron-config` (edits, manifest, explain, generate, MCP registry) that CLI, MCP, and a future LSP wrap |
 | plugin | an out-of-process extension in any language, own credentials |
 | WASM module | in-process sandboxed extension — deferred, future `iron module` |
 
@@ -81,10 +82,17 @@ these are the rules everything else follows.
 ## Code
 
 - A Cargo workspace: `crates/iron-domain` is pure logic with **no runtime
-  dependencies** and no I/O; keep it that way. `crates/iron-core` holds
-  the operations (project loading, `validate`) and is the only crate that
-  touches the YAML library; `crates/iron-cli` is the `iron` binary and
-  contains no logic of its own. `crates/iron-transport` is the transport
+  dependencies** and no I/O; keep it that way. `crates/iron-config` holds
+  the project's configuration — loading, the YAML subset reader, the typed
+  `Project`, the validator, and the diagnostic codes — and is the only
+  crate that touches the YAML library. `crates/iron-core` is the
+  operations layer on top of it (lossless edits, the manifest and explain,
+  the MCP operations registry, scaffolding, imports); the manifest is
+  derived from the validated `Project`, never from the YAML. Runtime crates
+  depend on `iron-config`, never on `iron-core`: `scripts/crate-graph.py`
+  lets only `iron-cli` reach the agent interface
+  ([ADR 0029](docs/decisions/0029-config-model-crate.md)).
+  `crates/iron-cli` is the `iron` binary and contains no logic of its own. `crates/iron-transport` is the transport
   contract's handles and its in-process binding; message types themselves
   are pure and live in `iron-domain`.
   `crates/iron-drivers` holds the protocol drivers (Modbus TCP polling,
@@ -110,7 +118,7 @@ these are the rules everything else follows.
   routing and escalation, the persistent outbound queue, the Telegram
   channel, and the liveness signal; it is a READ-path crate and holds no
   handle that writes.
-- Diagnostic codes live in `crates/iron-core/src/diag.rs`. A code is
+- Diagnostic codes live in `crates/iron-config/src/diag.rs`. A code is
   assigned once and never reused or renumbered. Crates are added when a
   feature needs them, not ahead of it.
 - `unsafe` is forbidden workspace-wide. Warnings are errors in CI.

@@ -27,6 +27,14 @@ pub struct Entry {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    Raw(String),
+    Text(String),
+    Seq(Vec<Value>),
+    Map(Vec<(String, Value)>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct Problem {
     pub span: Span,
     pub path: String,
@@ -88,6 +96,16 @@ impl Node {
     #[must_use]
     pub fn as_ms(&self) -> Option<i64> {
         iron_domain::duration_ms(self.as_str()?)
+    }
+
+    #[must_use]
+    pub fn to_value(&self) -> Value {
+        match &self.kind {
+            Kind::Scalar { text, quoted: true } => Value::Text(text.clone()),
+            Kind::Scalar { text, quoted: false } => Value::Raw(text.clone()),
+            Kind::Seq(items) => Value::Seq(items.iter().map(Node::to_value).collect()),
+            Kind::Map(entries) => Value::Map(entries.iter().map(|e| (e.key.clone(), e.value.to_value())).collect()),
+        }
     }
 
     fn scalars(&self, out: &mut Vec<Span>) {

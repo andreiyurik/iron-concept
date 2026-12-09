@@ -1,14 +1,8 @@
-use crate::diag::{self, Diagnostic, Location, Report};
-use crate::validate::{validate, Files};
-use crate::yaml::{self, Entry, Kind, Node, Span};
+use iron_config::diag::{self, Diagnostic, Location, Report};
+use iron_config::yaml::{self, Entry, Kind, Node, Span};
+use iron_config::{validate, Files};
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum Value {
-    Raw(String),
-    Text(String),
-    Seq(Vec<Value>),
-    Map(Vec<(String, Value)>),
-}
+pub use iron_config::yaml::Value;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Edit {

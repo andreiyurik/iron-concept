@@ -1,7 +1,7 @@
-use crate::diag::Report;
-use crate::model::Project;
-use crate::validate::{check, Files};
-use crate::yaml::{self, Node};
+use iron_config::diag::Report;
+use iron_config::model::Project;
+use iron_config::yaml::{self, Node};
+use iron_config::{check, Files};
 use iron_domain::alarm::{AlarmDef, Detector};
 use iron_domain::{Quality, Sample, TagType, Value};
 use serde::Serialize;

@@ -5,8 +5,8 @@ use std::pin::Pin;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use iron_core::model::Project;
-use iron_core::Files;
+use iron_config::model::Project;
+use iron_config::Files;
 use iron_server::api::{self, DevState, Problem};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
@@ -82,7 +82,7 @@ pub fn default_data_dir(project: &Path) -> PathBuf {
 }
 
 fn scan(project: &Path) -> Result<Files, String> {
-    iron_core::project::load(project).map_err(|e| e.to_string())
+    iron_config::load(project).map_err(|e| e.to_string())
 }
 
 fn fingerprint(scanned: &Result<Files, String>) -> String {

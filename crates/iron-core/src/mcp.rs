@@ -194,9 +194,9 @@ impl Server {
             Some(Json::Object(a)) => Ok(a),
             Some(_) => Err("arguments must be an object".to_string()),
         };
-        let scope = ops::Scope::Project(&self.root);
+        let context = ops::Context::new(ops::Scope::Project(&self.root));
         let run = args.and_then(|a| {
-            std::panic::catch_unwind(AssertUnwindSafe(|| ops::run(op, scope, a)))
+            std::panic::catch_unwind(AssertUnwindSafe(|| ops::run(op, &context, a)))
                 .unwrap_or_else(|_| Err(format!("{name} failed unexpectedly")))
         });
         Ok(match run {
@@ -235,9 +235,9 @@ fn tools(era: &Era) -> Json {
                 "inputSchema": op.input_schema(),
                 "annotations": {
                     "title": op.title,
-                    "readOnlyHint": !op.writes,
-                    "destructiveHint": op.destructive,
-                    "idempotentHint": op.idempotent,
+                    "readOnlyHint": !op.effects.writes,
+                    "destructiveHint": op.effects.destructive,
+                    "idempotentHint": op.effects.idempotent,
                     "openWorldHint": false,
                 },
             })

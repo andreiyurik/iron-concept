@@ -1,7 +1,7 @@
-use crate::diag::Report;
 use crate::edit::{inline, render, Value};
 use crate::manifest::{self, Declared, Manifest, TagEntry, NOT_IMPLEMENTED, OWNER};
-use crate::validate::Files;
+use iron_config::diag::Report;
+use iron_config::{model, Files};
 use serde_json::{json, Map, Value as Json};
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -177,7 +177,7 @@ fn pack(m: &Manifest, area: &str) -> Answer {
     if !routes.is_empty() {
         md.push_str("\n## Notifications\n\n");
         if m.notifications.is_none() {
-            let _ = writeln!(md, "No `{}`: these alarms are shown in the UI and sent to no one.", manifest::NOTIFICATIONS_FILE);
+            let _ = writeln!(md, "No `{}`: these alarms are shown in the UI and sent to no one.", model::NOTIFICATIONS_FILE);
         }
         for r in &routes {
             let _ = writeln!(md, "- `{}` (priority {}): {}.", r.alarm, r.priority, r.summary);
@@ -191,7 +191,7 @@ fn pack(m: &Manifest, area: &str) -> Answer {
                 md,
                 "\nThe server reads {} from its environment, never from config. Delivery health is in the system tags `{}.*`; a channel failing for 10 minutes raises the system alarm `delivery`.",
                 needs.join(", "),
-                manifest::NOTIFY_TAG_PREFIX
+                model::NOTIFY_TAG_PREFIX
             );
         }
     }
@@ -361,7 +361,7 @@ fn routes<'a>(m: &Manifest, tags: impl Iterator<Item = (&'a str, &'a Vec<(String
             let steps = m.notifications.as_ref().and_then(|n| n.policies.get(&priority));
             let summary = match (m.notifications.as_ref(), steps) {
                 (None, _) => "sent to no one".to_string(),
-                (Some(_), None) => format!("no `{}` policy; shown in the UI only", manifest::policy_name(priority).unwrap_or("?")),
+                (Some(_), None) => format!("no `{}` policy; shown in the UI only", model::policy_name(priority).unwrap_or("?")),
                 (Some(_), Some(steps)) => steps
                     .iter()
                     .map(|s| {

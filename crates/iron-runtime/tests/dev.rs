@@ -362,8 +362,8 @@ async fn req_cli_008_when_the_last_valid_configuration_cannot_start_again_iron_d
 }
 
 fn journal(f: &Fixture) -> Vec<Entry> {
-    let files = iron_core::project::load(&f.project).unwrap();
-    let project = iron_core::check(&files).project;
+    let files = iron_config::load(&f.project).unwrap();
+    let project = iron_config::check(&files).project;
     AlarmJournal::open(&f.data.join(iron_runtime::JOURNAL_FILE), &project).unwrap().entries(0, 10_000).unwrap()
 }
 
@@ -416,8 +416,8 @@ async fn req_cfg_011_req_edg_034_an_out_of_service_alarm_stays_out_of_service_ac
     acknowledged_active(dev.address).await;
     dev.shutdown().await.unwrap();
     {
-        let files = iron_core::project::load(&f.project).unwrap();
-        let project = iron_core::check(&files).project;
+        let files = iron_config::load(&f.project).unwrap();
+        let project = iron_config::check(&files).project;
         let mut journal = AlarmJournal::open(&f.data.join(iron_runtime::JOURNAL_FILE), &project).unwrap();
         let engineer = Actor { identity: "test".to_string(), role: Role::Engineer };
         let action = Action::RemoveFromService { reason: "sensor replaced".to_string() };
