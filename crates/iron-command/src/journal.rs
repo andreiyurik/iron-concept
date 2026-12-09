@@ -16,7 +16,28 @@ pub const MIGRATIONS: &[Migration] = &[
     Migration { version: 1, sql: V1_TABLES },
     Migration { version: 2, sql: V2_APPEND_ONLY },
     Migration { version: 3, sql: V3_NO_REPLACE },
+    Migration { version: 4, sql: V4_MANUAL },
 ];
+
+const V4_MANUAL: &str = "
+CREATE TABLE manual (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    scope TEXT NOT NULL,
+    manual INTEGER NOT NULL,
+    identity TEXT NOT NULL,
+    role TEXT NOT NULL,
+    reason TEXT,
+    ts INTEGER NOT NULL
+);
+CREATE INDEX manual_by_scope ON manual(scope, seq);
+CREATE TRIGGER manual_append_only_update BEFORE UPDATE ON manual
+    BEGIN SELECT RAISE(ABORT, 'the command journal is append-only'); END;
+CREATE TRIGGER manual_append_only_delete BEFORE DELETE ON manual
+    BEGIN SELECT RAISE(ABORT, 'the command journal is append-only'); END;
+CREATE TRIGGER manual_no_replace BEFORE INSERT ON manual
+    WHEN EXISTS (SELECT 1 FROM manual WHERE seq = NEW.seq)
+    BEGIN SELECT RAISE(ABORT, 'the command journal is append-only'); END;
+";
 
 const V3_NO_REPLACE: &str = "
 CREATE TRIGGER commands_no_replace BEFORE INSERT ON commands
@@ -112,6 +133,23 @@ pub struct NewCommand {
     pub identity: String,
     pub role: String,
     pub confirmed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ManualChange {
+    pub scope: String,
+    pub manual: bool,
+    pub identity: String,
+    pub role: String,
+    pub reason: Option<String>,
+    pub ts: Timestamp,
+}
+
+impl ManualChange {
+    #[must_use]
+    pub fn to_json(&self) -> JsonValue {
+        json!({ "scope": self.scope, "identity": self.identity, "role": self.role, "reason": self.reason, "ts": self.ts.epoch_ms() })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -392,6 +430,32 @@ impl Journal {
             }
         }
         Ok(entries)
+    }
+
+    pub fn change_manual(&mut self, change: &ManualChange) -> Result<(), JournalError> {
+        self.conn.execute(
+            "INSERT INTO manual (scope, manual, identity, role, reason, ts) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![change.scope, change.manual, change.identity, change.role, change.reason, change.ts.epoch_ms()],
+        )?;
+        Ok(())
+    }
+
+    pub fn in_manual(&self) -> Result<Vec<ManualChange>, JournalError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT scope, manual, identity, role, reason, ts FROM manual m
+             WHERE seq = (SELECT MAX(seq) FROM manual WHERE scope = m.scope) AND manual = 1 ORDER BY scope",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(ManualChange {
+                scope: r.get(0)?,
+                manual: r.get(1)?,
+                identity: r.get(2)?,
+                role: r.get(3)?,
+                reason: r.get(4)?,
+                ts: Timestamp::from_epoch_ms(r.get(5)?),
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 
     pub fn raw(&self) -> &Connection {

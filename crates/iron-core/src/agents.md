@@ -139,6 +139,32 @@ server` a command goes to the device, sent by a logged-in user whose role
 is at least `requires_role`. Every request, its user, and its outcome are in
 the command journal (`GET /api/v1/commands`).
 
+### Rules: the automatic operator
+
+For a site whose devices run no logic of their own, a command may carry
+`rules:` that send it when a condition on tags starts or stops holding,
+through the same checks as a person, acting as `rule:<path>` with role
+`operator`:
+
+```yaml
+    protection: "Vent motor end-stops and thermal relay"   # what stops the equipment if a write is wrong
+    rules:
+      zone_1_hot:
+        when: "zone_1.air_temperature > 28"    # a bool expression over tags
+        until: "zone_1.air_temperature < 26"   # optional: the hysteresis
+        on_delay: 30s
+        off_delay: 60s
+        value: 50                              # sent once when it becomes active
+        release: 0                             # optional: sent once when it is released
+```
+
+A rule sends once per change and never retries a refusal. It cannot drive a
+command with `requires_confirm: true` or a role above `operator`
+(IRON-E057), and a command with rules and no `protection` is a warning
+(IRON-W004). An operator puts a rule, its command, or its area in manual
+from the UI (`POST /api/v1/manual`); a rule in manual sends nothing. A rule
+is not closed-loop control and not protection: those stay in the device.
+
 Users are not in the project: they are made on the server's host with
 `iron user add NAME --role viewer|operator|engineer|admin` (the first one
 `--role admin`), never by an agent and never in Git. An agent never issues

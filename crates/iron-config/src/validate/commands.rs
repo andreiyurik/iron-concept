@@ -93,6 +93,12 @@ impl Validator<'_> {
                     def.feedback_tolerance = get("feedback_tolerance").and_then(Node::as_f64);
                     def.ttl = COMMAND_TTL;
                 }
+                let rules = get("rules").map(|r| self.rules(file, &path, r, def.as_ref())).unwrap_or_default();
+                if let (Some(r), None) = (get("rules"), get("protection")) {
+                    let message = "a command driven by rules declares no `protection`";
+                    let hint = "Add `protection:` naming the hardware that stops the equipment when a write is wrong — end-stops, a thermal relay, a float switch.";
+                    self.report(diag::NO_PROTECTION, file, &at("rules"), r.span, message, hint);
+                }
                 let defaults = def.as_ref().map(|d| command_defaults(d, &|key| get(key).is_some())).unwrap_or_default();
                 let declaration = self.declaration(file, cmd, defaults, Vec::new());
                 let Ok(command_path) = CommandPath::parse(&path) else { continue };
@@ -100,7 +106,8 @@ impl Validator<'_> {
                     self.project.declared.commands.insert(command_path.clone(), declaration);
                 }
                 let (Some(def), Some(target)) = (def, target) else { continue };
-                let command = Command { def, target, unit: text("unit"), description: text("description") };
+                let command =
+                    Command { def, target, unit: text("unit"), description: text("description"), protection: text("protection"), rules };
                 self.project.commands.insert(command_path, command);
             }
         }

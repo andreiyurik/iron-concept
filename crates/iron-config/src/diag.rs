@@ -88,6 +88,8 @@ rules! {
     COMMAND_LIMITS   = "IRON-E053", Some("REQ-CMD-012"), "specs/command-path.md";
     COMMAND_UNIT     = "IRON-E054", Some("REQ-CMD-012"), "specs/command-path.md";
     COMMAND_ROLE     = "IRON-E055", Some("REQ-SEC-006"), "specs/security.md";
+    RULE             = "IRON-E056", Some("REQ-CMD-022"), "specs/command-path.md";
+    RULE_AUTHORITY   = "IRON-E057", Some("REQ-CMD-022"), "specs/command-path.md";
     CONNECTION       = "IRON-E060", None, "specs/protocol-drivers.md";
     CONNECTION_BLOCK = "IRON-E061", Some("REQ-DRV-020"), "specs/protocol-drivers.md";
     HOST_SEGMENT     = "IRON-E062", Some("REQ-DRV-019"), "specs/protocol-drivers.md";
@@ -106,6 +108,7 @@ rules! {
     MISSING_UNIT     = "IRON-W001", None, "specs/tag-model.md";
     RETENTION_ORDER  = "IRON-W002", Some("REQ-HIS-014"), "specs/historian.md";
     BOOL_DEADBAND    = "IRON-W003", None, "specs/tag-model.md";
+    NO_PROTECTION    = "IRON-W004", Some("REQ-CMD-022"), "specs/command-path.md";
     NOT_VALIDATED    = "IRON-W900", None, "business/roadmap.md";
 }
 

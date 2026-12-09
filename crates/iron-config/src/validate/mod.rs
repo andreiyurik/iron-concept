@@ -4,6 +4,7 @@ mod connections;
 mod expressions;
 mod historian;
 mod notifications;
+mod rules;
 mod shared;
 mod tags;
 

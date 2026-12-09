@@ -3,6 +3,16 @@ import { mkdirSync } from 'node:fs';
 
 const artifacts = process.env.IRON_E2E_ARTIFACTS ?? 'e2e-artifacts';
 const vent = 'site.vent_setpoint';
+const rule = `${vent}.zone_1_hot`;
+
+test('REQ-CMD-023: the vent\'s rule is shown, and disabled into manual before it acts, so a person sets the vent', async ({ page }) => {
+  await page.goto('/');
+  const shown = page.getByTestId(`rule-${rule}`);
+  await expect(shown).toContainText('AUTO', { timeout: 20_000 });
+  await shown.getByRole('button', { name: 'Disable' }).click();
+  await expect(page.locator(`[data-testid="manual-scope"][data-scope="${rule}"]`)).toBeVisible();
+  await expect(shown).toContainText('MANUAL');
+});
 
 test('the vent: set to 40 %, confirmed by its feedback, and journaled', async ({ page }) => {
   mkdirSync(artifacts, { recursive: true });
@@ -48,4 +58,14 @@ test('a setpoint outside the limits is refused by the Command Service and nothin
   await expect(control.getByTestId('command-state')).toHaveAttribute('data-state', 'REJECTED');
   const row = page.locator(`[data-testid="journal-row"][data-command="${vent}"][data-state="REJECTED"]`).first();
   await expect(row).toContainText('out_of_limits');
+});
+
+test('REQ-CMD-023: resuming automation leaves manual and sends nothing', async ({ page }) => {
+  await page.goto('/');
+  const held = page.locator(`[data-testid="manual-scope"][data-scope="${rule}"]`);
+  await held.getByRole('button', { name: 'Resume automation' }).click();
+  await expect(held).toHaveCount(0);
+  await expect(page.getByTestId(`rule-${rule}`)).toContainText('AUTO');
+  const byRule = page.locator('[data-testid="journal-row"]', { hasText: `rule:${rule}` });
+  await expect(byRule).toHaveCount(0);
 });
