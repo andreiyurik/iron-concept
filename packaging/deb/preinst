@@ -11,22 +11,41 @@ stop_service() {
     fi
 }
 
+refuse_upgrade() {
+    echo "iron: $1; the upgrade to $VERSION is refused and $2 stays installed" >&2
+    exit 1
+}
+
+refuse_without_room_for_the_copy() {
+    previous="$1"
+    [ -d "$DATA" ] || return 0
+    needed_kib=$(du -sk "$DATA" | cut -f1)
+    free_kib=$(df -Pk "$BACKUPS" | awk 'NR == 2 { print $4 }')
+    if [ "$free_kib" -le "$needed_kib" ]; then
+        refuse_upgrade "copying $DATA needs $needed_kib KiB in $BACKUPS and $free_kib KiB are free" "$previous"
+    fi
+}
+
 copy_before_upgrade() {
     previous="$1"
     partial="$BACKUPS/.partial"
-    stop_service
+    replaced="$BACKUPS/.replaced"
     mkdir -p "$BACKUPS"
     chmod 0700 "$BACKUPS"
-    rm -rf "$partial"
+    refuse_without_room_for_the_copy "$previous"
+    stop_service
+    rm -rf "$partial" "$replaced"
     mkdir "$partial"
     if [ -d "$DATA" ] && ! cp -a "$DATA" "$partial/iron"; then
         rm -rf "$partial"
-        echo "iron: cannot copy $DATA into $BACKUPS; the upgrade to $VERSION is refused and $previous stays installed" >&2
-        exit 1
+        refuse_upgrade "cannot copy $DATA into $BACKUPS" "$previous"
     fi
     date -u '+%Y-%m-%dT%H:%M:%SZ' > "$partial/copied-at"
-    find "$BACKUPS" -mindepth 1 -maxdepth 1 ! -name .partial ! -name 'discarded-*' -exec rm -rf {} +
+    if [ -e "$BACKUPS/$previous" ]; then
+        mv "$BACKUPS/$previous" "$replaced"
+    fi
     mv "$partial" "$BACKUPS/$previous"
+    find "$BACKUPS" -mindepth 1 -maxdepth 1 ! -name "$previous" ! -name 'discarded-*' -exec rm -rf {} +
     echo "iron: copied $DATA to $BACKUPS/$previous before the upgrade from $previous to $VERSION"
 }
 
