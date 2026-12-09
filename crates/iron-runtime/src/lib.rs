@@ -52,12 +52,13 @@ pub struct Options {
     pub data_dir: Option<PathBuf>,
     pub sim: bool,
     pub sets: Vec<String>,
+    pub buffer_path: Option<PathBuf>,
 }
 
 impl Options {
     #[must_use]
     pub fn new(project: &Path) -> Options {
-        Options { project: project.to_path_buf(), listen: DEFAULT_LISTEN, data_dir: None, sim: false, sets: Vec::new() }
+        Options { project: project.to_path_buf(), listen: DEFAULT_LISTEN, data_dir: None, sim: false, sets: Vec::new(), buffer_path: None }
     }
 }
 
@@ -361,7 +362,7 @@ async fn launch(
     let sync_ms = buffer_sync_ms()?;
     let site = site_id(&options.project);
     let address = listener.local_addr().map_err(|e| Error::Refused(e.to_string()))?;
-    let buffer_file = buffer_path(&dir);
+    let buffer_file = options.buffer_path.clone().unwrap_or_else(|| buffer_path(&dir));
     let warnings: Vec<String> = prepare_data_dir(&dir)?.into_iter().collect();
     let stores = open_stores(&dir, &buffer_file, &project)?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);

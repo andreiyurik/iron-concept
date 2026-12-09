@@ -105,6 +105,38 @@ fn an_invalid_project_exits_one_and_starts_nothing() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+#[cfg(unix)]
+#[test]
+fn req_cli_007_dev_keeps_everything_under_dot_iron_and_reads_neither_iron_data_dir_nor_iron_buffer_path() {
+    let root = scratch("dev-env");
+    let project = blank(&root);
+    let elsewhere = root.join("production");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_iron"))
+        .args(["dev", "--project", &project, "--port", "0"])
+        .env("IRON_DATA_DIR", elsewhere.join("data"))
+        .env("IRON_BUFFER_PATH", elsewhere.join("buffer.db"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    let mut ready = String::new();
+    let _ = stdout.read_line(&mut ready);
+    let killed = Command::new("kill").args(["-INT", &child.id().to_string()]).status().unwrap();
+    assert!(killed.success());
+    let status = child.wait().unwrap();
+    let mut err = String::new();
+    let _ = child.stderr.take().unwrap().read_to_string(&mut err);
+    assert!(ready.contains("serving http://127.0.0.1:"), "{ready}{err}");
+    assert_eq!(status.code(), Some(0), "{err}");
+    let dot_iron = PathBuf::from(&project).join(".iron");
+    for file in ["historian.db", "alarms.db", "buffer.db", ".gitignore"] {
+        assert!(dot_iron.join(file).is_file(), "{file} is under .iron/");
+    }
+    assert!(!elsewhere.exists(), "nothing was written where the environment pointed");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
 #[test]
 fn req_cli_010_dev_refuses_scenario_and_plant_with_a_hint_and_starts_nothing() {
     let root = scratch("dev-refused");
