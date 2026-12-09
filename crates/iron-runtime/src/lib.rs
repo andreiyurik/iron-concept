@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use iron_core::diag::Report;
 use iron_core::model::{Project, Source};
 use iron_core::Files;
 use iron_domain::alarm_state::Role;
@@ -16,7 +17,7 @@ use iron_domain::transport::area;
 use iron_drivers::modbus::Tcp;
 use iron_edge::{EdgeConfig, ModbusPlan, Plan};
 use iron_historian::{SqliteHistorian, Storage};
-use iron_server::api::{self, Api, History};
+use iron_server::api::{self, Api, DevState, History};
 
 pub use iron_edge::agent::BufferStore;
 pub use iron_server::api::has_ui;
@@ -24,6 +25,8 @@ use iron_server::{Actor, AlarmJournal, HistorianStore, IntakeError, Server};
 use iron_transport::{in_process, Bus, Clock, Config, DataReceiver, SystemClock};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
+
+pub mod dev;
 
 pub const EDGE_ID: &str = "local";
 pub const DEFAULT_LISTEN: SocketAddr = SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 4000);
@@ -157,18 +160,51 @@ pub fn simulate(project: &mut Project, sets: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-fn load(options: &Options) -> Result<(Project, String), Error> {
-    if !options.sim && !options.sets.is_empty() {
-        return Err(Error::Refused("--set replaces a source with the simulator and needs --sim".to_string()));
+pub fn declared_simulations(project: &mut Project) {
+    for tag in project.tags.values_mut() {
+        if let (Some(Source::Modbus(_) | Source::Unsupported(_)), Some(generator)) = (&tag.source, &tag.simulate) {
+            tag.source = Some(Source::Sim(generator.clone()));
+        }
     }
-    let files = iron_core::project::load(&options.project).map_err(|e| Error::Refused(e.to_string()))?;
-    let checked = iron_core::check(&files);
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Rejected {
+    Invalid(Report),
+    Refused(String),
+}
+
+impl From<Rejected> for Error {
+    fn from(rejected: Rejected) -> Error {
+        match rejected {
+            Rejected::Invalid(report) => Error::Invalid(report.text()),
+            Rejected::Refused(message) => Error::Refused(message),
+        }
+    }
+}
+
+pub fn prepare(options: &Options, files: &Files) -> Result<(Project, String), Rejected> {
+    if !options.sim && !options.sets.is_empty() {
+        return Err(Rejected::Refused("--set replaces a source with the simulator and needs --sim".to_string()));
+    }
+    let checked = iron_core::check(files);
     if !checked.report.is_valid() {
-        return Err(Error::Invalid(checked.report.text()));
+        return Err(Rejected::Invalid(checked.report));
     }
     let mut project = checked.project;
-    simulate(&mut project, &options.sets).map_err(Error::Refused)?;
-    Ok((project, files_hash(&files)))
+    if options.sim {
+        declared_simulations(&mut project);
+    }
+    simulate(&mut project, &options.sets).map_err(Rejected::Refused)?;
+    let hash = files_hash(files);
+    Plan::new(&project, &EdgeConfig::new(EDGE_ID, ownership(&project)[0].1.clone(), &hash))
+        .map_err(|errors| Rejected::Refused(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")))?;
+    Ok((project, hash))
+}
+
+fn load(options: &Options) -> Result<(Project, String), Error> {
+    let files = iron_core::project::load(&options.project).map_err(|e| Error::Refused(e.to_string()))?;
+    Ok(prepare(options, &files)?)
 }
 
 fn ownership(project: &Project) -> Vec<(String, Vec<String>)> {
@@ -286,13 +322,17 @@ pub struct Site {
     pub site: String,
     pub buffer: BufferStore,
     pub warnings: Vec<String>,
-    stop: watch::Sender<bool>,
+    stop: watch::Sender<Option<u16>>,
     task: JoinHandle<Result<(), Error>>,
 }
 
 impl Site {
     pub async fn shutdown(self) -> Result<(), Error> {
-        self.stop.send_replace(true);
+        self.stop_with(api::GOING_AWAY).await
+    }
+
+    async fn stop_with(self, code: u16) -> Result<(), Error> {
+        self.stop.send_replace(Some(code));
         self.task.await.map_err(|e| Error::Stopped(e.to_string()))?
     }
 
@@ -306,10 +346,20 @@ impl Site {
 
 pub async fn start(options: Options) -> Result<Site, Error> {
     let (project, hash) = load(&options)?;
+    let listener = api::listen(options.listen).await.map_err(|e| Error::Refused(e.to_string()))?;
+    launch(&options, project, &hash, listener, None).await
+}
+
+async fn launch(
+    options: &Options,
+    project: Project,
+    hash: &str,
+    listener: tokio::net::TcpListener,
+    dev: Option<watch::Receiver<DevState>>,
+) -> Result<Site, Error> {
     let dir = data_dir(options.data_dir.as_deref());
     let sync_ms = buffer_sync_ms()?;
     let site = site_id(&options.project);
-    let listener = api::listen(options.listen).await.map_err(|e| Error::Refused(e.to_string()))?;
     let address = listener.local_addr().map_err(|e| Error::Refused(e.to_string()))?;
     let buffer_file = buffer_path(&dir);
     let warnings: Vec<String> = prepare_data_dir(&dir)?.into_iter().collect();
@@ -317,11 +367,13 @@ pub async fn start(options: Options) -> Result<Site, Error> {
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let owners = ownership(&project);
     let Bus { data, edges, .. } =
-        in_process(Config::new(&site, &hash, owners.clone()), clock.clone()).map_err(|e| Error::Refused(format!("{e:?}")))?;
+        in_process(Config::new(&site, hash, owners.clone()), clock.clone()).map_err(|e| Error::Refused(format!("{e:?}")))?;
     let server = Arc::new(Server::new(&project, &owners, DEFAULT_PUBLISH_HEARTBEAT_MS, stores.journal, clock.clone()));
     server.add_store(Box::new(HistorianStore(stores.writer)));
-    let mut config = EdgeConfig::new(EDGE_ID, owners[0].1.clone(), &hash);
+    let mut config = EdgeConfig::new(EDGE_ID, owners[0].1.clone(), hash);
     config.buffer_path = Some(buffer_file);
+    config.standing_alarms =
+        server.journal().alarms().into_iter().filter(|view| view.state.active).map(|view| (view.tag, view.alarm)).collect();
     if let Some(ms) = sync_ms {
         config.buffer_sync_ms = ms;
     }
@@ -335,7 +387,8 @@ pub async fn start(options: Options) -> Result<Site, Error> {
     let buffer = edge.buffer_store().clone();
     let actor = Actor { identity: LOCAL_IDENTITY.to_string(), role: Role::Operator };
     let (api, closer) = Api::new(server.clone(), Arc::new(project), &site, stores.reader.clone(), actor, clock.clone(), address.port());
-    let (stop, stopping) = watch::channel(false);
+    let api = Arc::new(api.with_dev(dev));
+    let (stop, stopping) = watch::channel(None);
     let parts = Parts { server, history: stores.reader, api, closer, edge, data, listener, clock };
     let task = tokio::spawn(operate(parts, stopping));
     Ok(Site { address, data_dir: dir, site, buffer, warnings, stop, task })
@@ -382,7 +435,11 @@ async fn maintain(history: History, clock: Arc<dyn Clock>) {
     }
 }
 
-async fn operate(parts: Parts, stopping: watch::Receiver<bool>) -> Result<(), Error> {
+async fn stopped(mut stop: watch::Receiver<Option<u16>>) -> u16 {
+    stop.wait_for(Option::is_some).await.ok().and_then(|code| *code).unwrap_or(api::GOING_AWAY)
+}
+
+async fn operate(parts: Parts, stopping: watch::Receiver<Option<u16>>) -> Result<(), Error> {
     let Parts { server, history, api, closer, edge, mut data, listener, clock } = parts;
     let (quit, quitting) = watch::channel(false);
     let mut http = tokio::spawn(api::serve(listener, api, raised(quitting)));
@@ -396,8 +453,9 @@ async fn operate(parts: Parts, stopping: watch::Receiver<bool>) -> Result<(), Er
     let maintainer = tokio::spawn(maintain(history.clone(), clock));
     let mut failure = None;
     let mut ticker = ticker;
+    let mut code = api::GOING_AWAY;
     tokio::select! {
-        () = raised(stopping) => {}
+        asked = stopped(stopping) => code = asked,
         finished = &mut intake => {
             failure = Some(match finished {
                 Ok((Err(e), _)) => e.to_string(),
@@ -410,7 +468,7 @@ async fn operate(parts: Parts, stopping: watch::Receiver<bool>) -> Result<(), Er
         }
     }
     quit.send_replace(true);
-    closer.close();
+    closer.close_with(code);
     edge.shutdown().await;
     if failure.is_none() {
         drain.send_replace(true);

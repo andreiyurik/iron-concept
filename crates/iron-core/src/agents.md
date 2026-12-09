@@ -36,6 +36,7 @@ The top-level key is the area; each key under it is a tag, addressed as
 zone_1:
   air_temperature:
     source: modbus://gh_node_1/holding/0x0000
+    simulate: "walk:24:0.5:18:32"   # what iron dev reads instead of the device
     type: float32
     unit: "°C"
     scan_rate: 5s
@@ -50,9 +51,9 @@ zone_1:
 
 - A tag has exactly one of `source` (a URI: `modbus://`, `sim://`, …) or
   `derived` (an expression over other tags).
-- Fields: `source`, `derived`, `type`, `unit`, `description`, `scan_rate`,
-  `deadband`, `range`, `scaling`, `signal`, `alarms`. Anything else is an
-  error.
+- Fields: `source`, `simulate`, `derived`, `type`, `unit`, `description`,
+  `scan_rate`, `deadband`, `range`, `scaling`, `signal`, `alarms`. Anything
+  else is an error.
 - Modbus addresses are zero-based offsets (`holding/0x0000`), not datasheet
   numbers (`40001`).
 - No implicit scaling: a raw value becomes an engineering value only through
@@ -64,6 +65,11 @@ zone_1:
   reaches a PLC. `iron validate` names the generator grammar in its hint;
   the full rules are in IRON's `specs/protocol-drivers.md`, section
   "Simulator addressing".
+- A device tag keeps its real `source` and may add `simulate:` — the same
+  generator without `sim://` — which `iron dev` and `--sim` read instead of
+  the device. Give every new device tag one so the dashboard is live in
+  development; a tag without one shows as unknown there. Not on a derived
+  tag, and not beside a `sim://` source.
 
 ## Commands (`config/commands/*.yaml`)
 
@@ -105,11 +111,14 @@ them. Keep comments: they are part of the configuration's history.
 ## Commands to run
 
 ```
+iron dev                 run the site on the simulator with a live dashboard on
+                         http://127.0.0.1:4000; every saved change is validated and
+                         applied without a restart, errors show in the browser
 iron validate [--json]   check every spec against its invariants
 iron test --sim          run every simulation scenario
 iron explain TAG         where a tag comes from, what reads it, who owns it
 iron explain --area AREA everything about one area, and only names from others
 iron generate from-io-list FILE --map "…"   import an IO list into config/tags/
 iron agent mcp           the same validate, explain, generate as MCP tools over stdio
-iron server --sim --data-dir DIR   run the site on the simulator: dashboard and API on http://127.0.0.1:4000
+iron server --sim --data-dir DIR   the same site without the watcher, as a service runs it
 ```

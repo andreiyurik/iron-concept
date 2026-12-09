@@ -2,8 +2,9 @@
 
 A complete, realistic IRON project for a two-zone greenhouse — the kind of
 site the `greenhouse` template of `iron new` scaffolds (configuration and scenario, byte for byte). **Status:
-`iron validate` accepts this project and `iron test --sim` runs its scenario;
-nothing can run it against real devices yet.** The files exist so that:
+`iron validate` accepts this project, `iron test --sim` runs its scenario,
+and `iron dev` runs it on the simulator with a live dashboard; it has not
+been run against real devices.** The files exist so that:
 
 - the spec formats ([tag-model](../../docs/specs/tag-model.md),
   [command-path](../../docs/specs/command-path.md),
@@ -34,7 +35,7 @@ examples/greenhouse/
     frost_night.yaml       outdoor temp falls below zero → frost alarm fires
 ```
 
-Three things the example makes concrete:
+Four things the example makes concrete:
 
 - **Who controls the vent.** Not IRON. The ESP32 node runs the loop that
   moves the vent toward its setpoint and holds it there; IRON's one command
@@ -44,6 +45,12 @@ Three things the example makes concrete:
 - **A computed value is a tag.** `zone_1.vpd` is one `derived:` line — no
   plugin, no widget logic — and carries its own alarm
   ([expressions](../../docs/specs/expressions.md)).
+- **Every device tag says what it does in development.** Beside its real
+  `source`, each tag carries a `simulate:` generator — temperatures and
+  humidity that wander, CO2 that rises and falls over two hours, a vent that
+  steps through positions — so `iron dev` shows the whole site live with
+  no device attached ([ADR 0025](../../docs/decisions/0025-simulation-beside-the-source.md)).
+  The generators are independent: the vent does not follow the temperature.
 - **No implicit scaling.** The nodes publish engineering values in float
   registers, so no tag declares `scaling`; `range` only says what is
   plausible ([tag model](../../docs/specs/tag-model.md)). The byte order of

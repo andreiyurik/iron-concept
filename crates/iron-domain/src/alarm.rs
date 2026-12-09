@@ -40,6 +40,11 @@ pub struct Detector {
 }
 
 impl Detector {
+    #[must_use]
+    pub fn standing() -> Detector {
+        Detector { active: true, pending_since: None }
+    }
+
     pub fn update(&mut self, def: &AlarmDef, t_ms: i64, value: Value, quality: Quality) -> [Option<Transition>; 2] {
         let done = self.poll(def, t_ms);
         let unreadable = quality == Quality::Bad || matches!(value, Value::Number(n) if !n.is_finite());

@@ -66,6 +66,19 @@ to the screen itself:
 > has no axes or zoom, and uPlot arrives with the trend widget. The UI's
 > source, build, and embedding: [ADR 0022](../decisions/0022-ui-build-and-embedding.md).
 
+### The `iron dev` overlay
+
+Under `iron dev` the dashboard shows which configuration it runs
+(`dev · configuration 2` in the header) and, while the saved files cannot
+be applied, a panel above the dashboard — not a modal: the site keeps
+running and stays visible beneath it.
+
+- While the dev status ([api.md](api.md#iron-dev-status)) is not `ok`, the
+  dashboard MUST show every diagnostic with its code, `file:line:col`, tag
+  path, message, and `hint`, or the refusal's message, and say that the
+  last valid configuration keeps running; when the status returns to `ok`
+  the panel MUST disappear without a page reload. `REQ-VIS-005 integration`
+
 ### Custom dashboards
 
 ```yaml

@@ -2,6 +2,7 @@
 site:
   outdoor_temperature:
     source: modbus://gh_node_1/holding/0x000A
+    simulate: "sine:4:18:24h"
     type: float32
     unit: "°C"
     scan_rate: 30s
@@ -15,6 +16,7 @@ site:
 
   water_tank_level:
     source: modbus://gh_node_1/holding/0x000C
+    simulate: "walk:70:0.5:30:95"
     type: float32
     unit: "%"
     scan_rate: 60s
@@ -32,11 +34,13 @@ site:
 
   irrigation_pump_running:
     source: modbus://gh_node_2/coil/0x0010
+    simulate: "cycle:5m:false:false:true"
     type: bool
     scan_rate: 5s
 
   mains_power_ok:
     source: modbus://gh_node_2/coil/0x0011
+    simulate: "step:true:true:1s"
     type: bool
     scan_rate: 5s
     alarms:
@@ -50,6 +54,7 @@ site:
   vent_position:
     # Feedback for the vent_open command — the READ half of the loop.
     source: modbus://gh_node_1/holding/0x000E
+    simulate: "cycle:5m:0:20:40:60:40:20"
     type: float32
     unit: "%"
     scan_rate: 5s

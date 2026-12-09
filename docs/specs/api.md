@@ -77,6 +77,7 @@ operator's browser opens, so two browser attacks are refused at the door:
 | `GET /api/v1/alarms` | every configured alarm and the areas in flood |
 | `POST /api/v1/alarms/{tag}/{alarm}/{action}` | an operator action on one alarm |
 | `GET /api/v1/ws` | the WebSocket |
+| `GET /api/v1/dev` | the `iron dev` status; 404 `not_found` from a server that is not `iron dev` |
 
 ### Tags
 
@@ -155,6 +156,8 @@ server → client   {"type": "unknown", "tag": "…", "coalesced": 0}
 server → client   {"type": "alarm", "alarm": { …alarm view… }, "coalesced": 2}
 server → client   {"type": "flood", "area": "zone_1", "in_flood": true, "coalesced": 0}
 server → client   {"type": "error", "code": "unknown_tag", "message": "…", "tags": ["…"]}
+server → client   {"type": "dev", "generation": 2, "config": "…", "status": "invalid",
+                   "diagnostics": [ …diagnostics… ], "message": null}     (iron dev only)
 ```
 
 - The server MUST send `hello` first. The only message a client may send
@@ -190,9 +193,28 @@ server → client   {"type": "error", "code": "unknown_tag", "message": "…", "
   answered with 503 and code `busy`; a WebSocket message or frame larger
   than 1 MiB closes the connection with code 1009. These are fixed
   limits, sized for one site's operators, not tuning knobs. `REQ-API-013 integration`
-- When the server shuts down it closes every WebSocket with code 1001. A
-  client reconnects and subscribes again; the new snapshot replaces
-  whatever it showed.
+- When the server shuts down it closes every WebSocket with code 1001;
+  when `iron dev` applies a new configuration, with code 1012. A client
+  reconnects, reads `/api/v1/tags` again, and subscribes again; the new
+  snapshot replaces whatever it showed.
+
+## iron dev status
+
+Under `iron dev` ([cli.md](cli.md#iron-dev)) the server also says which
+configuration it runs and why the files on disk are not running yet. The
+**dev status** is `{"generation", "config", "status", "diagnostics",
+"message"}`: `generation` counts the configurations applied since the
+process started, from 1; `config` is the running configuration's hash;
+`status` is `ok`, `invalid` (the saved files have errors, listed in
+`diagnostics` in the format of `iron validate --json`), or `refused` (the
+files validate but cannot be applied — a `--set` names a tag that is gone,
+or the files cannot be read — explained in `message`).
+
+- Under `iron dev`, `GET /api/v1/dev` MUST answer the dev status, and
+  every WebSocket MUST receive it as a `dev` message right after `hello`
+  and again whenever it changes; a server that is not `iron dev` answers
+  404 and sends no `dev` message. A client ignores a message type it does
+  not know, so this is not a change of protocol (`REQ-API-001`). `REQ-API-015 integration`
 
 ## What the API does not have yet
 

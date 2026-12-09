@@ -91,6 +91,22 @@ cases:
       - { severity: error, path: a.y.source, requirement: REQ-DRV-014 }
       - { severity: error, path: a.z.source, requirement: REQ-DRV-014 }
 
+  - name: a device tag's simulate generator is checked like a sim:// source (REQ-DRV-030)
+    files:
+      config/tags/a.yaml: |
+        a:
+          ok: { source: "modbus://10.0.0.5/holding/0", simulate: "walk:24:0.5:18:32", type: float32, unit: C, range: [0, 50] }
+          on: { source: "modbus://10.0.0.5/coil/0", simulate: "cycle:5m:false:true", type: bool }
+          bad: { source: "modbus://10.0.0.5/holding/2", simulate: "sine:9:1:10s", type: float32, unit: C, range: [0, 50] }
+          kind: { source: "modbus://10.0.0.5/coil/1", simulate: "sine:0:1:10s", type: bool }
+          twice: { source: "sim://sine:0:1:10s", simulate: "sine:0:1:10s", type: float32, unit: C, range: [0, 1] }
+          sum: { derived: "a.ok + 1", simulate: "sine:0:1:10s", type: float32, unit: C, range: [0, 60] }
+    expect:
+      - { severity: error, path: a.bad.simulate, requirement: REQ-DRV-013 }
+      - { severity: error, path: a.kind.simulate, requirement: REQ-DRV-014 }
+      - { severity: error, path: a.twice.simulate, requirement: REQ-DRV-030 }
+      - { severity: error, path: a.sum.simulate, requirement: REQ-DRV-030 }
+
   - name: a duration has one syntax everywhere
     files:
       config/tags/a.yaml: |

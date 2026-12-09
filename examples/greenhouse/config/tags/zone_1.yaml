@@ -2,6 +2,9 @@
 zone_1:
   air_temperature:
     source: modbus://gh_node_1/holding/0x0000
+    # What `iron dev` reads instead of the node: a slow random walk between
+    # 18 and 32 °C. Never read against real devices (docs/specs/protocol-drivers.md).
+    simulate: "walk:24:0.5:18:32"
     type: float32
     unit: "°C"
     scan_rate: 5s
@@ -23,6 +26,7 @@ zone_1:
 
   humidity:
     source: modbus://gh_node_1/holding/0x0002
+    simulate: "walk:72:1.5:50:95"
     type: float32
     unit: "%RH"
     scan_rate: 10s
@@ -52,6 +56,7 @@ zone_1:
 
   soil_moisture_bed_a:
     source: modbus://gh_node_1/holding/0x0004
+    simulate: "walk:40:0.5:28:55"
     type: float32
     unit: "%"
     scan_rate: 60s
@@ -65,6 +70,7 @@ zone_1:
 
   soil_moisture_bed_b:
     source: modbus://gh_node_1/holding/0x0006
+    simulate: "walk:38:0.5:28:55"
     type: float32
     unit: "%"
     scan_rate: 60s
@@ -78,6 +84,7 @@ zone_1:
 
   co2:
     source: modbus://gh_node_1/holding/0x0008
+    simulate: "sine:450:1200:2h"
     type: uint16
     unit: "ppm"
     scan_rate: 30s

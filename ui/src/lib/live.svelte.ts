@@ -1,7 +1,10 @@
-import type { AlarmView, HistoryItem, Point, ServerMessage, TagInfo, TagState } from './types';
+import type { AlarmView, DevStatus, HistoryItem, Point, ServerMessage, TagInfo, TagState } from './types';
 
 export const WINDOW_MS = 10 * 60 * 1000;
 const PROTOCOL = 1;
+const SERVICE_RESTART = 1012;
+const FIRST_RETRY_MS = 1000;
+const RESTART_RETRY_MS = 100;
 
 export type Connection = 'connecting' | 'live' | 'reconnecting' | 'incompatible';
 
@@ -38,9 +41,10 @@ export class Live {
   connection = $state<Connection>('connecting');
   problem = $state('');
   now = $state(Date.now());
+  dev = $state<DevStatus | null>(null);
 
   private socket: WebSocket | null = null;
-  private retry = 1000;
+  private retry = FIRST_RETRY_MS;
 
   async start(): Promise<void> {
     setInterval(() => (this.now = Date.now()), 1000);
@@ -70,16 +74,27 @@ export class Live {
     const socket = new WebSocket(`${scheme}://${location.host}/api/v1/ws`);
     this.socket = socket;
     socket.onmessage = (event) => this.receive(JSON.parse(String(event.data)) as ServerMessage);
-    socket.onclose = () => {
+    socket.onclose = (event) => {
       if (this.socket !== socket || this.connection === 'incompatible') return;
       this.connection = 'reconnecting';
-      setTimeout(() => this.connect(), this.retry);
-      this.retry = Math.min(this.retry * 2, 10000);
+      const wait = event.code === SERVICE_RESTART ? RESTART_RETRY_MS : this.retry;
+      setTimeout(() => void this.reconnect(), wait);
+      if (event.code !== SERVICE_RESTART) this.retry = Math.min(this.retry * 2, 10000);
     };
+  }
+
+  private async reconnect(): Promise<void> {
+    await this.loadTags();
+    this.connect();
   }
 
   private receive(message: ServerMessage): void {
     switch (message.type) {
+      case 'dev': {
+        const { type: _, ...status } = message;
+        this.dev = status;
+        return;
+      }
       case 'hello':
         if (message.protocol !== PROTOCOL) {
           this.connection = 'incompatible';
@@ -94,7 +109,7 @@ export class Live {
         this.alarms = Object.fromEntries((message.alarms ?? []).map((a) => [alarmKey(a), a]));
         this.flood = message.flood ?? [];
         this.connection = 'live';
-        this.retry = 1000;
+        this.retry = FIRST_RETRY_MS;
         void this.loadHistory(message.now);
         return;
       case 'tag':

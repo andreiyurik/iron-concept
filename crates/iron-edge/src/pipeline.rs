@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use iron_domain::alarm::Detector;
 use iron_domain::poll::{Outcome, QualityTracker};
@@ -67,6 +67,18 @@ impl Pipeline {
             })
             .collect();
         Pipeline { plan, states, system: BTreeMap::new(), heartbeat_ms, clock_suspect }
+    }
+
+    #[must_use]
+    pub fn standing(mut self, alarms: &BTreeSet<(String, String)>) -> Pipeline {
+        for (spec, state) in self.plan.tags.iter().zip(self.states.iter_mut()) {
+            for ((name, _), detector) in spec.alarms.iter().zip(state.detectors.iter_mut()) {
+                if alarms.contains(&(spec.path.clone(), name.clone())) {
+                    *detector = Detector::standing();
+                }
+            }
+        }
+        self
     }
 
     #[must_use]

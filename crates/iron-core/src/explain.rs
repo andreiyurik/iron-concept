@@ -236,6 +236,9 @@ fn tag_text(name: &str, t: &TagEntry) -> String {
         }
         (None, None) => {}
     }
+    if let Some(g) = get("simulate") {
+        line(&mut out, "simulate", &format!("{g}  (replaces the source under iron dev and --sim)"));
+    }
     for k in ["range", "scaling", "signal"] {
         if let Some(v) = get(k) {
             line(&mut out, k, &v);
