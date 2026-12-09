@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use iron_command::journal::NewCommand;
 use iron_command::{Journal, Settings, SubmitError, SubmitRequest, Submitted};
-use iron_domain::alarm_state::Role;
+use iron_domain::auth::Actor;
 use iron_domain::command::CommandDef;
 use iron_domain::path::{AreaName, CommandPath, EdgeId};
 use iron_domain::time::{Millis, Timestamp};
@@ -77,7 +77,7 @@ async fn req_cmd_002_a_command_that_cannot_be_journaled_is_refused_and_never_sen
     def.limits = Some((0.0, 100.0));
     let definition = iron_command::Definition { def, grace: Millis::from_secs(9), unit: None, description: None };
     let definitions = [(CommandPath::parse("site.vent_setpoint").unwrap(), definition)].into_iter().collect();
-    let settings = Settings { config_hash: "h".into(), identity: "local".into(), role: Role::Operator, retention: Millis::from_mins(10) };
+    let settings = Settings { config_hash: "h".into(), retention: Millis::from_mins(10) };
     let running = iron_command::start(
         definitions,
         Journal::open(&path).unwrap(),
@@ -94,11 +94,11 @@ async fn req_cmd_002_a_command_that_cannot_be_journaled_is_refused_and_never_sen
         request_id: id.into(),
         confirmed: true,
     };
-    assert!(matches!(running.commander.submit(request("works")).await, Ok(Submitted::Issued(_))));
+    assert!(matches!(running.commander.submit(request("works"), Actor::local()).await, Ok(Submitted::Issued(_))));
     assert!(session.commands.try_recv().is_some(), "a journaled command is handed over");
     let breaker = rusqlite::Connection::open(&path).unwrap();
     breaker.execute_batch("DROP TABLE events").unwrap();
-    let refused = running.commander.submit(request("broken")).await;
+    let refused = running.commander.submit(request("broken"), Actor::local()).await;
     assert!(matches!(refused, Err(SubmitError::Journal(_))), "{refused:?}");
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(session.commands.try_recv().is_none(), "nothing is sent that was not journaled first");

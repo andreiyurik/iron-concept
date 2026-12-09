@@ -407,10 +407,10 @@ iron server --role all [--project DIR] [--listen 127.0.0.1:4000 | --port 4000] [
 > ([notifications.md](notifications.md#in-the-server)) in one process, with the
 > defaults of [deployment.md](deployment.md#the-single-process-role).
 > `edge` and `server` need the NATS binding and are refused by name.
-> There is no authentication yet, so the listener is loopback-only
-> ([security.md](security.md#until-authentication-exists)) and
-> `--tls-cert`/`--tls-key`, for a listener off loopback
-> ([security.md](security.md#the-listener-and-tls)), are not built.
+> Every request needs a login of a user made with [`iron user`](#iron-user)
+> ([security.md](security.md#authentication-and-authorization)), and a
+> listener off loopback serves HTTPS only, with `--tls-cert`/`--tls-key`
+> or a self-signed certificate ([security.md](security.md#the-listener-and-tls)).
 
 `--project` defaults to the current directory. The project must validate
 with no errors, or the command prints the diagnostics and exits 1 without
@@ -419,11 +419,12 @@ starting anything; a listener or data directory it cannot use exits 2.
 `--sim` makes the simulator the only source: `sim://` sources, and each
 device tag's `simulate` generator
 ([protocol-drivers.md](protocol-drivers.md#simulating-a-device-tag)). It
-is also the only mode that serves commands: the simulator stands in for
-every device a command targets, and the feedback tag follows the write
-([command-path.md](command-path.md#in-simulation)). Without `--sim` every
-command request is refused until authentication exists
-([security.md](security.md#until-authentication-exists)).
+also sends every command to the simulator, which stands in for every
+device a command targets, and the feedback tag follows the write
+([command-path.md](command-path.md#in-simulation)); on loopback a request
+without a session acts as `local`, `admin` (`REQ-SEC-019`). Without
+`--sim` a command goes to the device, sent by a logged-in user whose role
+permits it (`REQ-SEC-020`).
 `iron dev` is `--role all --sim` plus the watcher and the diagnostics
 overlay. `--port PORT` is short for `--listen 127.0.0.1:PORT`. `--log
 LEVEL` sets the process log on stderr
@@ -438,6 +439,20 @@ LEVEL` sets the process log on stderr
   when it is given without `--sim`, names a tag that has no `source`, or
   gives a generator `iron validate` would reject for that tag
   (`REQ-DRV-013`, `REQ-DRV-014`). The project's files are not changed. `REQ-CLI-006 integration`
+
+## iron user
+
+```bash
+iron user add NAME --role viewer|operator|engineer|admin [--data-dir DIR] [--password-stdin]
+iron user passwd NAME [--data-dir DIR] [--password-stdin]
+iron user role NAME ROLE [--data-dir DIR]
+iron user remove NAME [--data-dir DIR]
+iron user list [--data-dir DIR]
+```
+
+Run on the server's host as the service's user; what it may do and how
+it reads a password are in [security.md](security.md#users) (`REQ-SEC-008`).
+A refusal exits 2 with the reason.
 
 ## iron agent
 

@@ -1,0 +1,23 @@
+[package]
+name = "iron-auth"
+description = "IRON's local users and sessions: auth.db, Argon2id password hashes, the password policy, session tokens, and the login throttle."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+argon2 = { version = "0.5.3", default-features = false, features = ["alloc", "password-hash"] }
+getrandom = "0.3.4"
+iron-domain = { path = "../iron-domain" }
+iron-sqlite = { path = "../iron-sqlite" }
+rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
+sha2 = { version = "0.10.9", default-features = false }
+
+[dev-dependencies]
+iron-testkit = { path = "../iron-testkit" }
+serde_json = "1"

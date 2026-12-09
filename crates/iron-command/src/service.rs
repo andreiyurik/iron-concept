@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use iron_domain::alarm_state::Role;
+use iron_domain::auth::Actor;
 use iron_domain::command::{check, hold_value, CommandDef, Recorded, Request, Tracker, OUTCOME_UNKNOWN};
 use iron_domain::path::CommandPath;
 use iron_domain::report::quoted;
@@ -36,8 +36,6 @@ pub type CorrectionNotice = Arc<dyn Fn(&Entry) + Send + Sync>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Settings {
     pub config_hash: String,
-    pub identity: String,
-    pub role: Role,
     pub retention: Millis,
 }
 
@@ -58,6 +56,7 @@ pub enum SubmitError {
 
 struct Submission {
     request: SubmitRequest,
+    actor: Actor,
     answer: oneshot::Sender<Result<Submitted, SubmitError>>,
 }
 
@@ -78,9 +77,9 @@ async fn blocking<T: Send + 'static>(journal: &Shared, f: impl FnOnce(&mut Journ
 }
 
 impl Commander {
-    pub async fn submit(&self, request: SubmitRequest) -> Result<Submitted, SubmitError> {
+    pub async fn submit(&self, request: SubmitRequest, actor: Actor) -> Result<Submitted, SubmitError> {
         let (answer, answered) = oneshot::channel();
-        self.submissions.send(Submission { request, answer }).await.map_err(|_| SubmitError::Stopped)?;
+        self.submissions.send(Submission { request, actor, answer }).await.map_err(|_| SubmitError::Stopped)?;
         answered.await.unwrap_or(Err(SubmitError::Stopped))
     }
 
@@ -171,8 +170,8 @@ impl Service {
             tokio::select! {
                 biased;
                 submission = inbox.recv() => match submission {
-                    Some(Submission { request, answer }) => {
-                        let outcome = self.submit(request).await;
+                    Some(Submission { request, actor, answer }) => {
+                        let outcome = self.submit(request, &actor).await;
                         let _ = answer.send(outcome);
                     }
                     None => return,
@@ -201,7 +200,7 @@ impl Service {
         }
     }
 
-    fn new_command(&self, request: &SubmitRequest, now: Timestamp) -> NewCommand {
+    fn new_command(&self, request: &SubmitRequest, actor: &Actor, now: Timestamp) -> NewCommand {
         NewCommand {
             request_id: request.request_id.clone(),
             command: request.command.clone(),
@@ -212,8 +211,8 @@ impl Service {
             deadline: now,
             awaits_feedback: false,
             config_hash: self.settings.config_hash.clone(),
-            identity: self.settings.identity.clone(),
-            role: self.settings.role.name().to_string(),
+            identity: actor.identity.clone(),
+            role: actor.role.name().to_string(),
             confirmed: request.confirmed,
         }
     }
@@ -224,7 +223,7 @@ impl Service {
         self.fetch(id).await
     }
 
-    async fn submit(&mut self, request: SubmitRequest) -> Result<Submitted, SubmitError> {
+    async fn submit(&mut self, request: SubmitRequest, actor: &Actor) -> Result<Submitted, SubmitError> {
         let request_id = request.request_id.clone();
         if let Some(entry) = self.journal(move |j| j.by_request(&request_id)).await.map_err(SubmitError::Journal)? {
             let held = self.definitions.get(request.command.as_str()).and_then(|d| hold_value(d.def.ty, request.value).ok());
@@ -234,7 +233,7 @@ impl Service {
             return Err(SubmitError::RequestReused(Box::new(entry)));
         }
         let now = self.clock.now();
-        let mut new = self.new_command(&request, now);
+        let mut new = self.new_command(&request, actor, now);
         let found = self.definitions.get_key_value(request.command.as_str()).map(|(path, d)| (path.clone(), d.clone()));
         let Some((path, definition)) = found else {
             let message = format!("no command '{}' is declared in config/commands/", request.command);
@@ -246,10 +245,8 @@ impl Service {
         let last_issued_at = self.journal(move |j| j.last_issued_at(&name)).await.map_err(SubmitError::Journal)?;
         let feedback = def.feedback_tag.as_ref().and_then(|tag| (self.feedback)(tag.as_str()));
         new.previous = feedback.map(|s| s.value);
-        let checked = check(
-            def,
-            &Request { value: request.value, role: self.settings.role, confirmed: request.confirmed, feedback, last_issued_at, now },
-        );
+        let checked =
+            check(def, &Request { value: request.value, role: actor.role, confirmed: request.confirmed, feedback, last_issued_at, now });
         let value = match checked {
             Ok(value) => value,
             Err(refusal) => {
@@ -271,7 +268,7 @@ impl Service {
             issued_at: now,
             ttl: def.ttl,
             config_hash: self.settings.config_hash.clone(),
-            issuer: Issuer { identity: self.settings.identity.clone(), role: self.settings.role.name().to_string() },
+            issuer: Issuer { identity: actor.identity.clone(), role: actor.role.name().to_string() },
             awaits_feedback: def.awaits_feedback(),
         };
         let mut tracker = Tracker::new(def.awaits_feedback(), new.deadline);

@@ -82,7 +82,10 @@ defaults that let it run with no configuration beyond `config/tags/`:
   the edge buffer in `buffer.db` unless `IRON_BUFFER_PATH` names
   another file ([edge-agent.md](edge-agent.md#persistence)), and, when
   notifications are configured, their outbound queue in `notify.db`
-  ([notifications.md](notifications.md#delivery)) —
+  ([notifications.md](notifications.md#delivery)), the command journal
+  in `commands.db` ([command-path.md](command-path.md)), the users and
+  sessions in `auth.db`, and a listener's self-signed certificate in
+  `tls/` ([security.md](security.md#authentication-and-authorization)) —
   creating the directory when it is missing, and MUST refuse to start,
   with a message naming the directory, when it cannot. On Unix a
   directory the process creates is made accessible to its owner only
@@ -96,8 +99,8 @@ defaults that let it run with no configuration beyond `config/tags/`:
   lapse of current values (`REQ-ALM-017`, `REQ-ENG-013`) are brought up to
   date every second, and historian maintenance — rollups, then retention
   (`REQ-HIS-015`) — runs every minute, each run bounded.
-- The HTTP listener defaults to `127.0.0.1:4000` and is loopback-only
-  until authentication exists ([security.md](security.md#until-authentication-exists)).
+- The HTTP listener defaults to `127.0.0.1:4000`; off loopback it serves
+  HTTPS only ([security.md](security.md#the-listener-and-tls)).
 - On SIGINT or SIGTERM the process MUST shut down in this order: stop
   accepting HTTP requests and close every WebSocket; stop acquisition and
   commit the edge buffer; store, commit, and acknowledge every message the
@@ -109,7 +112,7 @@ defaults that let it run with no configuration beyond `config/tags/`:
 - The process MUST run as a fixed list of subsystems, registered in this
   order and stopped in the reverse, one at a time: historian maintenance,
   the schedule (the clock work above), intake, the Command Service
-  (under `--sim`, [ADR 0031](../decisions/0031-the-first-write-path.md)),
+  ([ADR 0031](../decisions/0031-the-first-write-path.md)),
   the edge, the notifier, HTTP. Each stop is bounded — 15 s for HTTP,
   25 s for the edge (20 s to drain its buffer, 5 s to end its tasks),
   20 s for intake, 5 s for the rest — and a subsystem still running
@@ -136,9 +139,8 @@ defaults that let it run with no configuration beyond `config/tags/`:
 ## Local stores
 
 Every role keeps its durable state in SQLite files: the historian, the
-alarm journal, the notification queue, and the edge buffer; the user
-store, once built, is one more store of record
-([security.md](security.md#users)). They are all
+alarm journal, the command journal, the notification queue, the user
+store ([security.md](security.md#users)), and the edge buffer. They are all
 opened the same way ([ADR 0028](../decisions/0028-one-way-to-open-a-store.md)):
 
 - Opening a store MUST create its file readable and writable by its owner
@@ -156,21 +158,21 @@ opened the same way ([ADR 0028](../decisions/0028-one-way-to-open-a-store.md)):
 - Opening a store whose schema version is newer than the binary knows
   MUST change neither its schema, its data, nor its journal mode; SQLite
   may still create its `-wal` and `-shm` side files while the connection
-  is open. The historian, the alarm journal, and the notification
-  queue refuse to open it with an error naming both versions and how to
+  is open. The historian, the alarm journal, the notification queue,
+  and the user store refuse to open it with an error naming both versions and how to
   roll back ([below](#upgrades-and-rollback)); the edge buffer quarantines
   it and keeps acquiring (`REQ-EDG-033`). `REQ-DEP-008 integration`
 - Each store MUST be checked once per process start, when it is first
   opened, and a second connection the same process opens to it MUST NOT
-  check it again. The alarm journal, the notification queue, and the edge
-  buffer run SQLite's `quick_check`, which reads every page. The
+  check it again. The alarm journal, the notification queue, the user
+  store, and the edge buffer run SQLite's `quick_check`, which reads every page. The
   historian, which grows to gigabytes, is checked by reading its header
   and parsing its schema only; damage elsewhere in it is found by the
   first query that reads the damaged page, which fails as damaged. A store
   that fails its check, or that SQLite calls corrupt or not a database,
   is handled by one rule:
   a store of record — the historian, the alarm journal, the notification
-  queue — refuses to open, with an error that says to restore the last
+  queue, the user store — refuses to open, with an error that says to restore the last
   copy, because starting on an empty one would hide what was lost; the
   edge buffer, whose loss the agent reports and the historian's in-force
   rule bounds, is quarantined and the agent keeps acquiring

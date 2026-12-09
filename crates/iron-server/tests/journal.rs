@@ -1,7 +1,8 @@
 mod common;
 
 use common::*;
-use iron_domain::alarm_state::{Action, Change, Lifecycle, Refusal, Role};
+use iron_domain::alarm_state::{Action, Change, Lifecycle, Refusal};
+use iron_domain::auth::Role;
 use iron_domain::transport::AlarmTransition::{Active, Rtn};
 use iron_server::{ActError, AlarmJournal, Record};
 
@@ -61,7 +62,7 @@ fn req_alm_013_016_entries_carry_the_event_and_who_acted() {
     h.ingest("edge_1", vec![alarm("zone_1.temp", "high", Rtn, T0 - 10)]);
     let entries = h.server.journal().entries(0, 10).unwrap();
     let records: Vec<Record> = entries.iter().map(|e| e.record.clone()).collect();
-    let alarm_record = |change: Change, actor: Option<iron_server::Actor>, state: Lifecycle| Record::Alarm {
+    let alarm_record = |change: Change, actor: Option<iron_domain::auth::Actor>, state: Lifecycle| Record::Alarm {
         tag: path("zone_1.temp"),
         alarm: "high".into(),
         change,

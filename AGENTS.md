@@ -117,8 +117,13 @@ these are the rules everything else follows.
   path: request checks, the append-only command journal, the lifecycle —
   and the edge's command executor is `iron-edge`'s `executor` module, the
   only holder of the drivers' write handles; only
-  `crates/iron-runtime/src/commands.rs` wires them, and commands are served
-  only under `--sim` until authentication exists (ADR 0031).
+  `crates/iron-runtime/src/commands.rs` wires them, and a command acts as
+  the logged-in user who sent it (ADR 0035).
+  `crates/iron-auth` is the site's users and sessions — `auth.db`,
+  Argon2id hashes, the password policy, session tokens, the login
+  throttle — used by the server's guard and by `iron user`; the pure rules
+  (permits, session expiry, throttle waits) are `iron-domain::auth`. It is
+  a READ-path crate and holds no handle that writes.
   `crates/iron-runtime` wires the `iron server` role (edge,
   transport, intake, schedules, HTTP, and the notifier when
   `config/notifications.yaml` exists) and is registered there as wiring.

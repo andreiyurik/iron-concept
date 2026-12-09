@@ -90,10 +90,8 @@ Step 1: IRON will energize DO-005 for 2 seconds.
 > **Status:** `iron probe` exists ([ADR 0037](../decisions/0037-commissioning-probe.md)).
 > The AI/DI checklist at `/field`, its session, `iron field`, and the
 > report are specified below and pending. AO/DO verification is not
-> specified for v1: it needs authentication, and until that exists commands
-> are served only under `--sim` ([ADR 0031](../decisions/0031-the-first-write-path.md)).
-> Without authentication a recorded result carries the identity `local`,
-> like an alarm action ([security.md](security.md#until-authentication-exists)).
+> specified for v1. A recorded result carries the session's user, like an
+> alarm action ([security.md](security.md#who-acts)).
 
 ## Before the checklist: `iron probe`
 

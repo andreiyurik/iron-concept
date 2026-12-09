@@ -1,6 +1,7 @@
 use std::collections::VecDeque;
 use std::fmt;
 
+use crate::auth::Role;
 use crate::time::{Millis, Timestamp};
 use crate::transport::AlarmTransition;
 
@@ -30,31 +31,6 @@ impl Lifecycle {
     #[must_use]
     pub fn parse(name: &str) -> Option<Lifecycle> {
         [Lifecycle::Normal, Lifecycle::UnackActive, Lifecycle::AckActive, Lifecycle::UnackRtn].into_iter().find(|l| l.name() == name)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Role {
-    Viewer,
-    Operator,
-    Engineer,
-    Admin,
-}
-
-impl Role {
-    #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Role::Viewer => "viewer",
-            Role::Operator => "operator",
-            Role::Engineer => "engineer",
-            Role::Admin => "admin",
-        }
-    }
-
-    #[must_use]
-    pub fn parse(name: &str) -> Option<Role> {
-        [Role::Viewer, Role::Operator, Role::Engineer, Role::Admin].into_iter().find(|r| r.name() == name)
     }
 }
 
@@ -208,7 +184,7 @@ impl AlarmState {
 
     pub fn act(&mut self, action: &Action, role: Role, priority: u8, now: Timestamp) -> Result<Applied, Refusal> {
         let needed = action.minimum_role();
-        if role < needed {
+        if !role.permits(needed) {
             return Err(Refusal::Role { needed });
         }
         let change = match action {

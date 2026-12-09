@@ -114,11 +114,16 @@ site:
 ```
 
 `iron validate` names what a command cannot do (IRON-E051 target,
-IRON-E052 feedback, IRON-E053 limits) with a hint. Commands are served only
-under `iron dev` and `iron server --sim`, where the simulator stands in for
-the device and the feedback tag follows the write; elsewhere they are
-refused until authentication exists. Every request and its outcome is in
-the command journal (`GET /api/v1/commands`). An agent never issues
+IRON-E052 feedback, IRON-E053 limits, IRON-E055 `requires_role: viewer`)
+with a hint. Under `iron dev` and `iron server --sim` the simulator stands
+in for the device and the feedback tag follows the write; under `iron
+server` a command goes to the device, sent by a logged-in user whose role
+is at least `requires_role`. Every request, its user, and its outcome are in
+the command journal (`GET /api/v1/commands`).
+
+Users are not in the project: they are made on the server's host with
+`iron user add NAME --role viewer|operator|engineer|admin` (the first one
+`--role admin`), never by an agent and never in Git. An agent never issues
 commands — it may only propose command specs for a human to review. There
 is no `iron generate command` yet: write the definition by hand.
 

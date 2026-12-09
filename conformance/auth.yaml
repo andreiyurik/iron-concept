@@ -1,0 +1,60 @@
+# Authentication and roles (docs/specs/security.md#authentication-and-authorization).
+# Times are milliseconds since the epoch.
+#
+# permits:   an action -> whether each role, in the order of `roles`, may do it
+# passwords: a user name and a new password -> accepted, or the first reason it is refused,
+#            checked in the order too_short, too_long, equals_name, common;
+#            `repeat` builds a password of `text` written `times` times, then `then`; lengths count characters
+# sessions:  role, login, last recorded activity, now -> valid, or why it ended
+# activity:  last recorded activity and now -> whether this request records activity
+# throttle:  consecutive failed logins, the last failure, now -> allowed, or refused with Retry-After in seconds
+roles: [viewer, operator, engineer, admin]
+
+permits:
+  - { requirement: REQ-SEC-005, action: read, allowed: [true, true, true, true] }
+  - { requirement: REQ-SEC-005, action: acknowledge, allowed: [false, true, true, true] }
+  - { requirement: REQ-SEC-005, action: shelve, allowed: [false, true, true, true] }
+  - { requirement: REQ-SEC-005, action: unshelve, allowed: [false, true, true, true] }
+  - { requirement: REQ-SEC-005, action: remove_from_service, allowed: [false, false, true, true] }
+  - { requirement: REQ-SEC-005, action: return_to_service, allowed: [false, false, true, true] }
+  - { requirement: REQ-SEC-005, action: { command_requires: operator }, allowed: [false, true, true, true] }
+  - { requirement: REQ-SEC-005, action: { command_requires: engineer }, allowed: [false, false, true, true] }
+  - { requirement: REQ-SEC-005, action: { command_requires: admin }, allowed: [false, false, false, true] }
+
+passwords:
+  - { requirement: REQ-SEC-009, user: anna, password: "tractor-silo-47", expect: accepted }
+  - { requirement: REQ-SEC-009, user: anna, password: "barn-7x", expect: too_short }
+  - { requirement: REQ-SEC-009, user: anna, password: "éééééééx", expect: accepted }
+  - { requirement: REQ-SEC-009, user: anna, password: { repeat: "silo", times: 32 }, expect: accepted }
+  - { requirement: REQ-SEC-009, user: anna, password: { repeat: "silo", times: 32, then: "x" }, expect: too_long }
+  - { requirement: REQ-SEC-009, user: greenhouse, password: "greenhouse", expect: equals_name }
+  - { requirement: REQ-SEC-009, user: anna, password: "password", expect: common }
+  - { requirement: REQ-SEC-009, user: anna, password: "Password", expect: common }
+  - { requirement: REQ-SEC-009, user: anna, password: "12345678", expect: common }
+  - { requirement: REQ-SEC-009, user: anna, password: "nocapsnodigits", expect: accepted }
+
+sessions:
+  - { requirement: REQ-SEC-012, role: operator, login: 0, activity: 0, now: 43199999, expect: valid }
+  - { requirement: REQ-SEC-012, role: operator, login: 0, activity: 0, now: 43200000, expect: idle }
+  - { requirement: REQ-SEC-012, role: admin, login: 0, activity: 100000, now: 43300000, expect: idle }
+  - { requirement: REQ-SEC-012, role: engineer, login: 0, activity: 2591000000, now: 2591999999, expect: valid }
+  - { requirement: REQ-SEC-012, role: engineer, login: 0, activity: 2591000000, now: 2592000000, expect: lifetime }
+  - { requirement: REQ-SEC-012, role: viewer, login: 0, activity: 0, now: 2591999999, expect: valid }
+  - { requirement: REQ-SEC-012, role: viewer, login: 0, activity: 0, now: 2592000000, expect: lifetime }
+
+activity:
+  - { requirement: REQ-SEC-012, recorded: 0, now: 59999, records: false }
+  - { requirement: REQ-SEC-012, recorded: 0, now: 60000, records: true }
+
+throttle:
+  - { requirement: REQ-SEC-014, failures: 0, last_failure: null, now: 0, expect: allowed }
+  - { requirement: REQ-SEC-014, failures: 4, last_failure: 100000, now: 100000, expect: allowed }
+  - { requirement: REQ-SEC-014, failures: 5, last_failure: 100000, now: 100000, expect: { refused: 30 } }
+  - { requirement: REQ-SEC-014, failures: 5, last_failure: 100000, now: 129001, expect: { refused: 1 } }
+  - { requirement: REQ-SEC-014, failures: 5, last_failure: 100000, now: 130000, expect: allowed }
+  - { requirement: REQ-SEC-014, failures: 6, last_failure: 100000, now: 159999, expect: { refused: 1 } }
+  - { requirement: REQ-SEC-014, failures: 6, last_failure: 100000, now: 160000, expect: allowed }
+  - { requirement: REQ-SEC-014, failures: 9, last_failure: 0, now: 479999, expect: { refused: 1 } }
+  - { requirement: REQ-SEC-014, failures: 10, last_failure: 0, now: 899999, expect: { refused: 1 } }
+  - { requirement: REQ-SEC-014, failures: 10, last_failure: 0, now: 900000, expect: allowed }
+  - { requirement: REQ-SEC-014, failures: 40, last_failure: 0, now: 900000, expect: allowed }

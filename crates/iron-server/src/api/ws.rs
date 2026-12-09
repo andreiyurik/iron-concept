@@ -6,7 +6,8 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::Json;
+use axum::{Extension, Json};
+use iron_auth::Token;
 use serde_json::{json, Map, Value as JsonValue};
 use tokio::sync::watch;
 
@@ -24,13 +25,13 @@ pub const MAX_SOCKETS: usize = 32;
 pub const LISTED_UNKNOWN: usize = 20;
 const CLOSE_WAIT: Duration = Duration::from_secs(1);
 
-pub async fn upgrade(State(api): State<Arc<Api>>, upgrade: WebSocketUpgrade) -> Response {
+pub async fn upgrade(State(api): State<Arc<Api>>, token: Option<Extension<Token>>, upgrade: WebSocketUpgrade) -> Response {
     let Ok(permit) = api.sockets.clone().try_acquire_owned() else {
         let message = format!("the server holds {MAX_SOCKETS} WebSockets already; try again shortly");
         return (StatusCode::SERVICE_UNAVAILABLE, Json(body::error("busy", &message))).into_response();
     };
     upgrade.max_message_size(MAX_MESSAGE_BYTES).max_frame_size(MAX_MESSAGE_BYTES).on_upgrade(move |socket| async move {
-        session(socket, api).await;
+        session(socket, api, token.map(|Extension(t)| t)).await;
         drop(permit);
     })
 }
@@ -91,6 +92,13 @@ fn reason(code: u16) -> &'static str {
     }
 }
 
+async fn ended(api: &Api, token: Option<Token>) {
+    match token {
+        Some(token) => super::session::until_ended(api.access.auth.clone(), api.clock.clone(), token, super::SESSION_CHECK).await,
+        None => std::future::pending().await,
+    }
+}
+
 async fn next(subscription: Option<&Subscription>) -> Delivered {
     match subscription {
         Some(s) => s.next().await,
@@ -124,7 +132,7 @@ fn snapshot(api: &Api, interest: &Interest, subscription: &Subscription) -> Json
     message
 }
 
-async fn session(mut socket: WebSocket, api: Arc<Api>) {
+async fn session(mut socket: WebSocket, api: Arc<Api>, token: Option<Token>) {
     let _live = api.live.clone();
     let mut closing = api.closing.clone();
     if !send(&mut socket, &mut closing, &json!({ "type": "hello", "protocol": API_VERSION, "now": api.clock.now().epoch_ms() })).await {
@@ -138,11 +146,17 @@ async fn session(mut socket: WebSocket, api: Arc<Api>) {
         }
     }
     let mut subscription: Option<Subscription> = None;
+    let ended = ended(&api, token);
+    tokio::pin!(ended);
     loop {
         tokio::select! {
             biased;
             code = closed(&mut closing) => {
                 close(&mut socket, code, reason(code)).await;
+                return;
+            }
+            () = &mut ended => {
+                close(&mut socket, POLICY_VIOLATION, "the session ended; log in again").await;
                 return;
             }
             message = dev_changed(dev.as_mut()) => {

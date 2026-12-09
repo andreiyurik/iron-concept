@@ -142,13 +142,11 @@ design and not another is [ADR 0035](../decisions/0035-authentication-for-a-farm
 single sign-on, per-object roles, a second factor, and API tokens are
 deferred with their triggers ([business/deferred.md](../business/deferred.md)).
 
-> **Status:** specified, not built. Until it is, the rules of
-> [Until authentication exists](#until-authentication-exists) hold. When
-> it is built, `REQ-SEC-002` is retired in favour of the listener rule
-> below, and `REQ-SEC-003` and `REQ-SEC-004` in favour of the rules of
-> [Who acts](#who-acts). The pure rules (`REQ-SEC-005`, `REQ-SEC-009`,
-> `REQ-SEC-012`, `REQ-SEC-014`) get their vector, `conformance/auth.yaml`,
-> with the code that reads it (`REQ-OPS-012`).
+> **Status:** built: `iron user`, sessions, roles on alarm actions and
+> commands, and TLS off loopback. It retired `REQ-SEC-002` to `REQ-SEC-004`
+> ([below](#before-authentication-retired)). The pure rules (`REQ-SEC-005`,
+> `REQ-SEC-009`, `REQ-SEC-012`, `REQ-SEC-014`) are proven against
+> `conformance/auth.yaml`.
 
 ### Roles
 
@@ -170,9 +168,9 @@ Users are managed on the host with `iron user`, never over HTTP, so
 - A request MUST be permitted exactly when the requester's role is at
   least the action's minimum: `viewer` for every read, the alarm engine's
   table for an alarm action (`REQ-ALM-016`), and the command's
-  `requires_role` for a command. `REQ-SEC-005 unit pending`
+  `requires_role` for a command. `REQ-SEC-005 unit`
 - `iron validate` MUST reject `requires_role: viewer` on a command: a
-  viewer never writes. `REQ-SEC-006 integration pending`
+  viewer never writes. `REQ-SEC-006 integration`
 
 ### Users
 
@@ -187,7 +185,7 @@ Users are managed on the host with `iron user`, never over HTTP, so
   A password is never stored, logged, or echoed. `auth.db` opens as every
   store does ([deployment.md](deployment.md#local-stores)) and is a store
   of record: checked with `quick_check` at start, and refused, never
-  replaced, when it fails. `REQ-SEC-007 integration pending`
+  replaced, when it fails. `REQ-SEC-007 integration`
 - Users MUST be changed only by `iron user add NAME --role ROLE`, `iron
   user passwd NAME`, `iron user role NAME ROLE`, and `iron user remove
   NAME`, and listed by `iron user list`, acting on the data directory as
@@ -195,17 +193,19 @@ Users are managed on the host with `iron user`, never over HTTP, so
   sees a change at its next request. A password is read twice from the
   terminal without echo, or once from standard input with
   `--password-stdin`; never from an argument or the environment. `iron
-  user` is no MCP tool: credentials never pass through an agent. `REQ-SEC-008 integration pending`
+  user` is no MCP tool: credentials never pass through an agent. `REQ-SEC-008 integration`
 - A new password MUST be refused when it is shorter than 8 or longer
   than 128 characters, equals the user name, or is in a bundled list of at
-  least the 3,000 most common passwords; no composition rule applies
+  least the 3,000 most common passwords, ignoring case (the bundled list is
+  SecLists' `10k-most-common.txt`, MIT); no composition rule applies
   ([ASVS 5.0](https://github.com/OWASP/ASVS/blob/master/5.0/en/0x15-V6-Authentication.md)
-  6.2.1, 6.2.4, 6.2.5, 6.2.9). `REQ-SEC-009 unit pending`
+  6.2.1, 6.2.4, 6.2.5, 6.2.9). `REQ-SEC-009 unit`
 - There MUST be no default account and no setup page: the first user is
   made on the host, `iron user add NAME --role admin`, by whoever runs as
   the server's service account. While there is no user the server still
   acquires and records, logs a warning naming that command at every
-  start, and answers a login with 401 `no_users` and the same hint. `REQ-SEC-010 integration pending`
+  start that needs a login (not under simulation on loopback,
+  `REQ-SEC-019`), and answers a login with 401 `no_users` and the same hint. `REQ-SEC-010 integration`
 
 ### Sessions
 
@@ -219,16 +219,16 @@ Users are managed on the host with `iron user`, never over HTTP, so
   the same hashing work. At most two password hashes run at once; a
   login that arrives while both run is answered at once with 503
   `login_busy` and `Retry-After: 1`, so a flood of logins can neither
-  exhaust a small host's memory nor pile up connections. `REQ-SEC-011 integration pending`
+  exhaust a small host's memory nor pile up connections. `REQ-SEC-011 integration`
 - A session MUST end 12 hours after its last authenticated request for
   operator and above — a viewer's has no idle limit, so a wall screen
   stays logged in — and 30 days after login for every role; activity is
-  recorded at most once a minute. `REQ-SEC-012 unit pending`
+  recorded at most once a minute. `REQ-SEC-012 unit`
 - A session MUST also end at `POST /api/v1/logout`, and every session of
   a user MUST end when the user is removed or the password changed; a
   role change applies at the next request. An ended session is refused as
   no session is, and a WebSocket opened with it is closed within 60
-  seconds. `REQ-SEC-013 integration pending`
+  seconds. `REQ-SEC-013 integration`
 - Failed logins MUST be counted per pair of submitted name and source
   address (an IPv4 address, or the /64 of an IPv6 one), whether or not
   the name is a user. After 5 consecutive failures of one pair, a login
@@ -240,16 +240,16 @@ Users are managed on the host with `iron user`, never over HTTP, so
   delay a login from another, and an unknown name is throttled as a user
   is (`REQ-SEC-011`). The counts are kept in `auth.db`, so a restart does
   not reset them, at most 10,000 pairs, the least recently failed
-  dropped first. `REQ-SEC-014 unit pending`
+  dropped first. `REQ-SEC-014 unit`
 - Without a valid session every endpoint MUST answer 401
   `unauthenticated` and a WebSocket upgrade MUST be refused, except `GET
   /api/v1/health`, `POST /api/v1/login`, and the UI's static files; `GET
   /api/v1/session` answers `{"identity", "role"}` for a valid session.
-  No flag opens reading without a login: a wall screen is a viewer. `REQ-SEC-015 integration pending`
+  No flag opens reading without a login: a wall screen is a viewer. `REQ-SEC-015 integration`
 - Every `POST` MUST meet `REQ-API-003` — JSON only, a foreign `Origin`
   refused — with the origin `https://` and the request's own `Host` on a
   TLS listener. With `SameSite=Lax` this is the defence against
-  cross-site request forgery; no CORS is ever granted. `REQ-SEC-016 integration pending`
+  cross-site request forgery; no CORS is ever granted. `REQ-SEC-016 integration`
 
 ### The listener and TLS
 
@@ -260,11 +260,11 @@ Users are managed on the host with `iron user`, never over HTTP, so
   and reuses after; it logs the certificate's SHA-256 fingerprint at every
   start. A pair in `tls/` that cannot be read is refused at start, never
   replaced: a new fingerprint would teach users to click through the
-  warning. Plain HTTP is served on loopback only. `REQ-SEC-017 integration pending`
+  warning. Plain HTTP is served on loopback only. `REQ-SEC-017 integration`
 - A TLS listener MUST accept a request with any `Host`; the `Host` rule
   of `REQ-API-002` holds on the plain-HTTP loopback listener only. DNS
   rebinding gains nothing over TLS: the hostile name fails the
-  certificate, and the `__Host-` cookie is never sent to it. `REQ-SEC-021 integration pending`
+  certificate, and the `__Host-` cookie is never sent to it. `REQ-SEC-021 integration`
 
 On a farm LAN the self-signed certificate keeps passwords and sessions
 from anyone passively listening, Wi-Fi included. Against an active
@@ -277,48 +277,33 @@ its own certificate authority or domain gives `--tls-cert`.
 - An alarm action or a command request MUST act as the session's user
   name and role at the time of the request, and the alarm journal
   (`REQ-ALM-016`) and the command journal MUST record exactly those;
-  nothing in a request names an identity. `REQ-SEC-018 integration pending`
+  nothing in a request names an identity. `REQ-SEC-018 integration`
 - Where simulation and a loopback listener hold together — `iron dev`,
   `iron server --sim` on loopback — a request without a session MUST act
   as `local` with role `admin`, and the `Host` rule of `REQ-API-002`
   applies; a session, when there is one, is used instead. Nowhere else is
-  there an actor without a login. `REQ-SEC-019 integration pending`
+  there an actor without a login. `REQ-SEC-019 integration`
 - Outside simulation, commands MUST be served to a user whose role
   permits them (`REQ-SEC-005`), with the command executor and the
   drivers' write handles in place: authentication lifts the refusal of
-  `REQ-SEC-004`, and a device is commanded only through a login. `REQ-SEC-020 integration pending`
+  `REQ-SEC-004`, and a device is commanded only through a login. `REQ-SEC-020 integration`
 
 
-### Until authentication exists
+### Before authentication (retired)
 
-The first `iron server` ships before authentication does. No network
-service may listen unauthenticated, so until it lands the server is a
-loopback-only service: whoever can reach it already has an account on the
-host it runs on.
+The first `iron server` shipped before authentication did, as a
+loopback-only service whose every request acted as `local`, and it served
+commands only under simulation
+([ADR 0031](../decisions/0031-the-first-write-path.md)). Authentication
+retired those rules; their identifiers stay.
 
-- The server MUST refuse to listen on an address that is not a loopback
-  address (`127.0.0.0/8`, `::1`): it reports the refusal and exits before
-  opening any port. No flag or variable overrides this; the rule is lifted
-  only by the authentication specification. Reaching the dashboard from
-  another machine meanwhile means an SSH tunnel, which authenticates. `REQ-SEC-002 integration`
-- Every alarm operator action through the API MUST be recorded in the
-  journal with the identity `local` and the role `operator`
-  ([alarm-engine.md](alarm-engine.md#operator-actions)). That is what the
-  journal can honestly say: someone with access to the host acted. Actions
-  that need the engineer role — remove from service, return to service —
-  are refused. `REQ-SEC-003 integration`
-- A loopback port is reachable by every page the local browser opens, so
-  the API refuses foreign `Host` and `Origin` headers
-  ([api.md](api.md#requests-the-server-refuses)).
-- Outside simulation the server MUST refuse every command request with
-  status 403 and code `commands_disabled`, start no command executor, and
-  create no driver write handle, so that a build without authentication
-  has no network write path to a device at all. Under `iron server --sim`
-  and `iron dev` commands are served and go to the simulator
-  ([command-path.md](command-path.md#in-simulation)); every request acts
-  as identity `local` with role `operator`, as alarm actions do, and a
-  command that needs a higher role is refused. The rule is lifted only by
-  the authentication specification. `REQ-SEC-004 integration`
+- Retired: the server refused to listen off loopback. The listener rules
+  of [The listener and TLS](#the-listener-and-tls) replace it. `REQ-SEC-002 integration retired`
+- Retired: every alarm action acted as `local` with the role `operator`.
+  [Who acts](#who-acts) replaces it. `REQ-SEC-003 integration retired`
+- Retired: outside simulation every command was refused with 403
+  `commands_disabled`, with no command executor and no driver write
+  handle. `REQ-SEC-020` replaces it. `REQ-SEC-004 integration retired`
 
 ## Audit
 
@@ -341,7 +326,7 @@ IRON's architecture maps to IEC 62443 requirements:
 
 | IEC 62443 requirement | IRON implementation |
 |---|---|
-| SL1 — Authentication | Every login is a named local user (specified, not built) |
+| SL1 — Authentication | Every login is a named local user |
 | SL1 — Audit log | Append-only command journal + Git config history |
 | SL2 — RBAC | Four global roles; object-level roles deferred |
 | SL2 — Use control | READ/WRITE separation at three layers |

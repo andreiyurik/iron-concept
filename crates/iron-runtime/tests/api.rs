@@ -210,7 +210,7 @@ async fn req_api_008_alarms_lists_every_configured_alarm_with_its_state() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn req_api_009_req_sec_003_alarm_actions_go_to_the_journal_as_the_local_operator() {
+async fn req_api_009_req_sec_019_without_a_session_alarm_actions_go_to_the_journal_as_local_admin_under_sim() {
     let f = plant("act");
     let site = start(&f).await;
     let a = site.address;
@@ -225,8 +225,6 @@ async fn req_api_009_req_sec_003_alarm_actions_go_to_the_journal_as_the_local_op
     assert_eq!(ack.json()["alarm"]["state"], "ACK_ACTIVE");
     let again = post(a, &format!("{base}/acknowledge"), "{}").await;
     assert_eq!((again.status, again.json()["error"]["code"].clone()), (409, json!("not_unacknowledged")));
-    let engineer = post(a, &format!("{base}/remove-from-service"), r#"{"reason":"maintenance"}"#).await;
-    assert_eq!((engineer.status, engineer.json()["error"]["code"].clone()), (409, json!("role")));
     let shelved = post(a, &format!("{base}/shelve"), r#"{"duration_ms":60000,"reason":"sensor fouled"}"#).await;
     assert_eq!(shelved.status, 200, "{}", shelved.body);
     assert!(shelved.json()["alarm"]["shelved_until"].as_i64().is_some());
@@ -255,7 +253,7 @@ async fn req_api_009_req_sec_003_alarm_actions_go_to_the_journal_as_the_local_op
             _ => None,
         })
         .collect();
-    let local = |kind: &str| (kind.to_string(), "local".to_string(), "operator".to_string());
+    let local = |kind: &str| (kind.to_string(), "local".to_string(), "admin".to_string());
     assert_eq!(actions, [local("acknowledged"), local("shelved"), local("unshelved")]);
 }
 

@@ -26,7 +26,9 @@ rules themselves are in [command-path.md](../specs/command-path.md),
    the shared rules are pure, in `iron-domain::command`. All read one typed
    command from `iron-config`.
 2. Outside `--sim` and `iron dev`, commands are refused and no executor or
-   write handle exists, until authentication lands.
+   write handle exists, until authentication lands. Lifted by
+   [ADR 0035](0035-authentication-for-a-farm-site.md): commands are now
+   served to a logged-in user whose role permits them.
 3. The runtime merges the Command Service's router under the API's guard;
    only `crates/iron-runtime/src/commands.rs` names a command handle.
 4. A client-made `request_id` is required, kept in the journal.
