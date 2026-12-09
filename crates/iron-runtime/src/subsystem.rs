@@ -63,15 +63,15 @@ impl Subsystem {
             Err(_) => {
                 self.task.abort();
                 let _ = self.task.await;
-                cut_off(self.name, self.grace);
+                cut_off(self.name);
                 None
             }
         }
     }
 }
 
-pub fn cut_off(subsystem: &str, grace: Duration) {
-    log::warn!("subsystem did not stop within its grace and was cut off subsystem={subsystem} grace_ms={}", grace.as_millis());
+pub fn cut_off(subsystem: &str) {
+    log::warn!("subsystem did not stop within its grace and was cut off subsystem={subsystem}");
 }
 
 fn failed_reason(ended: Result<Outcome, JoinError>) -> Option<String> {

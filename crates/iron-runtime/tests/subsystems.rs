@@ -121,7 +121,7 @@ async fn req_dep_018_a_subsystem_still_running_after_its_bound_is_cut_off_with_a
     let stopped = tokio::time::timeout(NEVER_ENDS, subsystems.run_until(ready(()))).await.expect("the bound ends the stop");
     assert_eq!(stopped, Ok(()));
     assert_eq!(released.try_recv(), Err(TryRecvError::Closed), "the cut-off task released what it held before the stop returned");
-    logged("warn runtime: subsystem did not stop within its grace and was cut off subsystem=stubborn grace_ms=100");
+    logged("warn runtime: subsystem did not stop within its grace and was cut off subsystem=stubborn");
 }
 
 fn observing(alive: watch::Receiver<bool>, seen: oneshot::Sender<bool>) -> Subsystem {

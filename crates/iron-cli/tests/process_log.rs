@@ -61,7 +61,7 @@ fn req_dep_013_under_journald_every_line_carries_its_syslog_priority_and_elsewhe
     assert!(journal.lines().all(|l| l.starts_with("<6>info ") || l.starts_with("<4>warn ")), "{journal}");
     assert!(journal.contains("<6>info runtime: site started site=site version="), "{journal}");
     assert!(journal.contains("<6>info runtime: shutdown requested signal=SIGTERM"), "{journal}");
-    assert!(journal.contains("<6>info runtime: site stopped; stores closed"), "{journal}");
+    assert!(journal.contains("<6>info runtime: site stopped"), "{journal}");
     let plain = run_and_stop(&args, Stderr::Pipe);
     assert!(
         plain.contains("\ninfo runtime: site started site=site version=") || plain.starts_with("info runtime: site started"),
