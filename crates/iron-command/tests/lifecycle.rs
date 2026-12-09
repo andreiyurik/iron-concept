@@ -79,7 +79,7 @@ fn ownership() -> Vec<Ownership> {
 
 const PROJECT_TAGS: &str =
     "site:\n  vent_position: { source: \"modbus://plc/holding/0x000E\", type: float32, unit: \"%\", range: [0, 100], scan_rate: 1s }\n";
-const PROJECT_COMMANDS: &str = "site:\n  vent_setpoint:\n    target: modbus://plc/holding/0x0010\n    type: float32\n    limits: [0, 100]\n    feedback_tag: site.vent_position\n    feedback_timeout: 5s\n  vent_raw:\n    target: modbus://plc/holding/0x0020\n    type: float32\n    limits: [0, 100]\n";
+const PROJECT_COMMANDS: &str = "site:\n  vent_setpoint:\n    target: modbus://plc/holding/0x0010\n    type: float32\n    unit: \"%\"\n    limits: [0, 100]\n    feedback_tag: site.vent_position\n    feedback_timeout: 5s\n  vent_raw:\n    target: modbus://plc/holding/0x0020\n    type: float32\n    limits: [0, 100]\n";
 const PROJECT_CONNECTIONS: &str = "plc:\n  host: 127.0.0.1\n  timeout: 1s\n  retries: 1\n";
 
 fn project() -> Project {
@@ -212,6 +212,7 @@ fn prepare_device(device: &Shared, events: &[J]) {
         match (&e["write"], &e["read_back"]) {
             (J::String(s), _) if s == "timeout" => d.hang_writes = true,
             (J::String(s), _) if s == "connection_closed" => d.close_on_write = true,
+            (_, J::String(s)) if s == "failed" => d.fail_read_back = true,
             (_, J::Number(n)) if events.iter().any(|w| w["write"].as_f64().is_some_and(|v| v != n.as_f64().unwrap())) => {
                 d.discard_writes = true;
             }
@@ -364,13 +365,14 @@ async fn req_cmd_004_007_008_009_010_011_014_015_018_every_lifecycle_case_ends_a
         let name = case["name"].as_str().unwrap();
         let mut site = Site::start(case).await;
         let command = Site::command(case);
+        let issued_value = case["command"]["value"].as_f64().unwrap_or(40.0);
         let mut id = String::new();
         let mut duplicate = None;
         let mut refused = None;
         let device_case = matches!(site.edge, Edge::Real { .. });
         for event in case["events"].as_array().unwrap() {
             if event.as_str() == Some("issue") {
-                match site.submit(command, 40.0, "r-1").await.unwrap() {
+                match site.submit(command, issued_value, "r-1").await.unwrap() {
                     Submitted::Issued(entry) => id = entry.id,
                     other => panic!("{name}: not issued: {other:?}"),
                 }
@@ -393,7 +395,7 @@ async fn req_cmd_004_007_008_009_010_011_014_015_018_every_lifecycle_case_ends_a
             } else if event["server"].as_str() == Some("restart") {
                 site.restart().await;
             } else if let Some(how) = event["resubmit"].as_str() {
-                let value = if how == "same" { 40.0 } else { 41.0 };
+                let value = if how == "same" { issued_value } else { issued_value + 1.0 };
                 match site.submit(command, value, "r-1").await {
                     Ok(Submitted::Duplicate(entry)) => {
                         assert_eq!(entry.id, id, "{name}");
@@ -434,6 +436,9 @@ async fn req_cmd_004_007_008_009_010_011_014_015_018_every_lifecycle_case_ends_a
             entry = site.entry(&id).await;
         }
         assert_eq!(entry.state(), expect["state"].as_str().unwrap(), "{name}: {:#?}", entry.events);
+        if let Some(unknown) = expect["outcome_unknown"].as_bool() {
+            assert_eq!(entry.outcome_unknown(), unknown, "{name}");
+        }
         if let Some(reason) = expect["reason"].as_str() {
             assert_eq!(entry.final_event().and_then(|e| e.reason.as_deref()), Some(reason), "{name}");
         }

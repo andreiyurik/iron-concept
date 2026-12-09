@@ -1,5 +1,7 @@
 use iron_domain::alarm_state::Role;
-use iron_domain::command::{admit, check, CommandDef, EdgeCheck, Execution, Recorded, Request, Tracker, OUTCOME_UNKNOWN};
+use iron_domain::command::{
+    admit, check, may_have_happened, CommandDef, EdgeCheck, Execution, Recorded, Request, Tracker, OUTCOME_UNKNOWN, READBACK_FAILED,
+};
 use iron_domain::decode::{decode, encode, ByteOrder};
 use iron_domain::path::{CommandPath, TagPath};
 use iron_domain::time::{Millis, Timestamp};
@@ -167,13 +169,34 @@ fn req_cmd_016_feedback_confirms_within_the_tolerance_and_only_when_good() {
 #[test]
 fn req_cmd_007_011_the_execution_decides_the_result_and_never_calls_an_unknown_write_undone() {
     let mismatch = Execution::ReadBack { observed: Value::Number(0.0), matches: false };
-    assert_eq!((mismatch.state(), mismatch.reason().as_deref()), (CommandState::Failed, Some("readback_mismatch")));
+    assert_eq!((mismatch.state(false), mismatch.reason().as_deref()), (CommandState::Failed, Some("readback_mismatch")));
     let ok = Execution::ReadBack { observed: Value::Number(40.0), matches: true };
-    assert_eq!((ok.state(), ok.reason()), (CommandState::Executed, None));
+    assert_eq!((ok.state(true), ok.reason()), (CommandState::Executed, None));
     assert_eq!(Execution::Unknown.reason().as_deref(), Some(OUTCOME_UNKNOWN));
-    assert_eq!(Execution::ReadBackFailed.state(), CommandState::Failed);
     assert_eq!(Execution::Exception(2).reason().as_deref(), Some("exception_02"));
+    assert_eq!(Execution::Exception(6).reason().as_deref(), Some("exception_06"));
+    for may_have_executed in [0x04, 0x05, 0x0B] {
+        assert_eq!(
+            Execution::Exception(may_have_executed).reason().as_deref(),
+            Some(OUTCOME_UNKNOWN),
+            "exception {may_have_executed:#04x}"
+        );
+    }
     assert_eq!(Execution::Down.reason().as_deref(), Some("connection_down"));
+    assert_eq!(Execution::Unencodable.reason().as_deref(), Some("unencodable"));
+}
+
+#[test]
+fn req_cmd_007_a_read_back_that_fails_after_an_acknowledged_write_may_have_happened() {
+    let failed = Execution::ReadBackFailed;
+    assert_eq!((failed.state(true), failed.reason().as_deref()), (CommandState::Executed, Some(READBACK_FAILED)));
+    assert_eq!(failed.state(false), CommandState::Failed);
+    assert!(may_have_happened(failed.reason().as_deref()));
+    assert!(!may_have_happened(Some("exception_02")));
+    let mut t = Tracker::new(false, Timestamp::from_epoch_ms(19_000));
+    assert_eq!(t.record(CommandState::Failed, Some(READBACK_FAILED)), Recorded::Final);
+    assert!(t.outcome().unwrap().unknown(), "shown as unknown, and a later result is a correction");
+    assert_eq!(t.record(CommandState::Executed, None), Recorded::Correction);
 }
 
 #[test]

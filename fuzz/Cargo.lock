@@ -405,6 +405,7 @@ dependencies = [
  "iron-domain",
  "iron-sqlite",
  "iron-transport",
+ "log",
  "rusqlite",
  "serde_json",
  "tokio",
@@ -461,6 +462,8 @@ dependencies = [
 name = "iron-sqlite"
 version = "0.0.0"
 dependencies = [
+ "iron-domain",
+ "log",
  "rusqlite",
 ]
 

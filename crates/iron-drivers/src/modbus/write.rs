@@ -163,8 +163,8 @@ pub(crate) async fn serve_write<S: AsyncRead + AsyncWrite + Unpin>(client: &mut 
     let outcome = match client.write(address, &data).await {
         Ok(Some(code)) => WriteOutcome::Exception(code),
         Ok(None) => match client.read(data.table(), address, data.count()).await {
+            Ok(Reply::Exception(_)) | Err(_) => WriteOutcome::ReadBackFailed,
             Ok(reply) => WriteOutcome::ReadBack(reply),
-            Err(_) => WriteOutcome::ReadBackFailed,
         },
         Err(ReadError::Timeout | ReadError::Io(_) | ReadError::Invalid(_)) => WriteOutcome::Unknown,
     };

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use iron_command::journal::{NewCommand, MIGRATIONS};
+use iron_command::journal::NewCommand;
 use iron_command::{Journal, Settings, SubmitError, SubmitRequest, Submitted};
 use iron_domain::alarm_state::Role;
 use iron_domain::command::CommandDef;
@@ -42,6 +42,8 @@ fn req_cmd_014_the_store_itself_refuses_to_change_or_delete_a_record() {
         "DELETE FROM commands WHERE id = ?1",
         "UPDATE events SET state = 'CONFIRMED' WHERE id = ?1",
         "DELETE FROM events WHERE id = ?1",
+        "INSERT OR REPLACE INTO commands SELECT seq, id, request_id, command, '100', previous, issued_at, ttl, deadline, awaits_feedback, config_hash, identity, role, confirmed FROM commands WHERE id = ?1",
+        "INSERT OR REPLACE INTO events SELECT seq, id, 'CONFIRMED', kind, reason, observed, detail, ts FROM events WHERE id = ?1",
     ] {
         let error = raw.execute(sql, [&id]).unwrap_err().to_string();
         assert!(error.contains("append-only"), "{sql}: {error}");
@@ -49,7 +51,6 @@ fn req_cmd_014_the_store_itself_refuses_to_change_or_delete_a_record() {
     let journal = Journal::open(&path).unwrap();
     let entry = journal.entry(&id).unwrap().unwrap();
     assert_eq!((entry.request.value, entry.state()), (Value::Number(40.0), "ISSUED".to_string()));
-    assert_eq!(MIGRATIONS.len(), 2, "the append-only triggers are a migration of their own");
 }
 
 #[test]

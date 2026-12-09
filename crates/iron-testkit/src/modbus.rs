@@ -39,6 +39,7 @@ pub struct Device {
     pub discard_writes: bool,
     pub hang_writes: bool,
     pub close_on_write: bool,
+    pub fail_read_back: bool,
     pub requests: Vec<Request>,
     pub writes: Vec<Write>,
     pub connects: Vec<Instant>,
@@ -73,6 +74,7 @@ pub fn device() -> Shared {
         discard_writes: false,
         hang_writes: false,
         close_on_write: false,
+        fail_read_back: false,
         requests: Vec::new(),
         writes: Vec::new(),
         connects: Vec::new(),
@@ -221,7 +223,15 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, device: Sha
             if writing && hang {
                 d.writes.push(Write { function, start, values: Vec::new(), at: Instant::now() });
             }
-            let reply = if writing && !hang { write(&mut d, &pdu) } else { answer(&d, function, start, count) };
+            let read_back =
+                !writing && d.fail_read_back && d.writes.iter().any(|w| w.start >= start && w.start < start.saturating_add(count));
+            let reply = if writing && !hang {
+                write(&mut d, &pdu)
+            } else if read_back {
+                vec![function | 0x80, 0x04]
+            } else {
+                answer(&d, function, start, count)
+            };
             (reply, d.unit, d.delay, hang, d.stale_first, corrupt, d.close_on_request == Some(served))
         };
         if close {

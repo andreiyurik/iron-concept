@@ -7,6 +7,7 @@ use iron_config::model::{Project, Source};
 use iron_domain::command::{admit, CommandDef, Execution, SEEN_IDS_KEPT_FOR_TTLS};
 use iron_domain::decode::{decode, encode, ByteOrder};
 use iron_domain::path::{Alias, CommandPath, TagPath};
+use iron_domain::report::{quoted, Throttle, QUIET};
 use iron_domain::source::Table;
 use iron_domain::time::Millis;
 use iron_domain::time::Timestamp;
@@ -15,7 +16,7 @@ use iron_domain::{Sample, TagType, Value};
 use iron_drivers::modbus::frame::Reply;
 use iron_drivers::modbus::{WriteData, WriteOutcome, Writer};
 use iron_drivers::sim::{Actuation, Actuator, Motion};
-use iron_transport::{Clock, EdgeCommands};
+use iron_transport::{Clock, EdgeCommands, ResultError};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
@@ -184,6 +185,7 @@ pub(crate) struct Executor {
     awaiting: Vec<Awaiting>,
     handle: Option<EdgeCommands>,
     unsent: VecDeque<CommandResult>,
+    refusals: Throttle<&'static str>,
 }
 
 pub(crate) fn plan_executor(
@@ -208,6 +210,7 @@ pub(crate) fn plan_executor(
         awaiting: Vec::new(),
         handle: None,
         unsent: VecDeque::new(),
+        refusals: Throttle::new(QUIET),
     })
 }
 
@@ -263,12 +266,27 @@ impl Executor {
 
     fn flush(&mut self) {
         let Some(handle) = &self.handle else { return };
+        let mut refused = Vec::new();
         while let Some(result) = self.unsent.pop_front() {
-            if let Err(iron_transport::ResultError::SessionEnded(result) | iron_transport::ResultError::Closed(result)) =
-                handle.send_result(result)
-            {
-                self.unsent.push_front(result);
-                return;
+            match handle.send_result(result) {
+                Err(ResultError::SessionEnded(result) | ResultError::Closed(result)) => {
+                    self.unsent.push_front(result);
+                    break;
+                }
+                Err(ResultError::NotOutstanding(result)) => refused.push((result, "not outstanding")),
+                Err(ResultError::StateNotAllowed(result)) => refused.push((result, "state not allowed")),
+                Ok(()) => {}
+            }
+        }
+        for (result, why) in refused {
+            if let Some(admitted) = self.refusals.admit(&why, std::time::Instant::now()) {
+                log::warn!(
+                    "command result refused by the transport id={} state={} why={}{}",
+                    quoted(&result.id),
+                    result.state.name(),
+                    quoted(why),
+                    if admitted.suppressed > 0 { format!(" suppressed={}", admitted.suppressed) } else { String::new() }
+                );
             }
         }
     }
@@ -313,8 +331,8 @@ impl Executor {
         let Some(prepared) = self.commands.get(&command.command) else { return };
         let execution = write(prepared, value).await;
         let feedback_timeout = prepared.def.feedback_timeout;
-        let state = execution.state();
-        let result = execution.result(&command.id, self.clock.now());
+        let state = execution.state(command.awaits_feedback);
+        let result = execution.result(&command.id, self.clock.now(), command.awaits_feedback);
         self.report(result);
         if state != CommandState::Executed || !command.awaits_feedback {
             return;
@@ -378,9 +396,9 @@ async fn write(prepared: &Prepared, value: Value) -> Execution {
                 (Encoding::Coil, Value::Bool(on)) => WriteData::Coil(on),
                 (Encoding::Registers { ty, order }, v) => match encode(*ty, *order, v) {
                     Ok(words) => WriteData::Registers(words),
-                    Err(_) => return Execution::Down,
+                    Err(_) => return Execution::Unencodable,
                 },
-                (Encoding::Coil, Value::Number(_)) => return Execution::Down,
+                (Encoding::Coil, Value::Number(_)) => return Execution::Unencodable,
             };
             let written = data.clone();
             match writer.write(*address, data).await {
