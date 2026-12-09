@@ -4,32 +4,38 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use iron_config::model::{Notifications, Project};
-use iron_domain::alarm::Condition;
+use iron_domain::alarm::{AlarmKey, Condition};
 use iron_domain::alarm_state::{Change, Lifecycle};
-use iron_domain::transport::{area, SYSTEM_AREA};
-use iron_domain::Value;
+use iron_domain::path::{Leaf, TagPath};
+use iron_domain::time::{Millis, Timestamp};
+use iron_domain::{TagValue, Value};
 use iron_server::journal::{AlarmJournal, AlarmView, Entry, JournalError, Record};
 use iron_server::{Notifier, TagState};
+use std::time::Duration;
 
 use crate::channel::{Channel, Outcome, Ping};
 use crate::message::{self, FollowUp, Subject};
 use crate::store::{Episode, Lane, Store, StoreError, LAST_ALIVE, LAST_SEQ};
-use crate::telegram::MAX_RETRY_AFTER_MS;
+use crate::telegram::MAX_RETRY_AFTER;
 use crate::text::{Text, MAX_UNITS, SEPARATOR};
 
-pub const BACKOFF_FIRST_MS: i64 = 1_000;
-pub const BACKOFF_MAX_MS: i64 = 300_000;
+pub const BACKOFF_FIRST: Millis = Millis::from_secs(1);
+pub const BACKOFF_MAX: Millis = Millis::from_mins(5);
 pub const SYSTEM_PRIORITY: u8 = 1;
 pub const ALIVE_PRIORITY: u8 = 4;
 pub const TAG_PREFIX: &str = iron_config::model::NOTIFY_TAG_PREFIX;
-
-type Key = (String, String);
+const NOTIFY_OWNER: Leaf = Leaf::new("server.notify");
+const PING: Leaf = Leaf::new("ping");
+const FAILING: Leaf = Leaf::new("failing");
+const QUEUED: Leaf = Leaf::new("queued");
+const DROPPED: Leaf = Leaf::new("dropped");
+const UNDELIVERABLE: Leaf = Leaf::new("undeliverable");
 
 #[must_use]
-pub fn backoff_ms(failures: u32) -> i64 {
+pub fn backoff(failures: u32) -> Millis {
     match failures {
-        0 => 0,
-        n => BACKOFF_FIRST_MS.saturating_mul(1_i64 << (n - 1).min(30)).min(BACKOFF_MAX_MS),
+        0 => Millis::ZERO,
+        n => BACKOFF_FIRST.saturating_mul(1_i64 << (n - 1).min(30)).min(BACKOFF_MAX),
     }
 }
 
@@ -37,21 +43,27 @@ pub fn backoff_ms(failures: u32) -> i64 {
 pub struct Settings {
     pub queue_limit: usize,
     pub inbox_limit: usize,
-    pub failing_alarm_after_ms: i64,
+    pub failing_alarm_after: Millis,
     pub max_combined: usize,
-    pub busy_timeout_ms: u64,
+    pub busy_timeout: Duration,
 }
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { queue_limit: 1000, inbox_limit: 10_000, failing_alarm_after_ms: 10 * 60_000, max_combined: 50, busy_timeout_ms: 5_000 }
+        Settings {
+            queue_limit: 1000,
+            inbox_limit: 10_000,
+            failing_alarm_after: Millis::from_mins(10),
+            max_combined: 50,
+            busy_timeout: Duration::from_secs(5),
+        }
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Health {
     pub failing: bool,
-    pub failing_since: Option<i64>,
+    pub failing_since: Option<Timestamp>,
     pub last_error: Option<String>,
     pub queued: u64,
     pub dropped: u64,
@@ -63,12 +75,12 @@ pub struct Health {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Delivered { channel: String, messages: usize },
-    Failed { channel: String, error: String, retry_in_ms: i64 },
+    Failed { channel: String, error: String, retry_in: Millis },
     Undeliverable { channel: String, messages: usize, error: String },
     Dropped { channel: String, priority: u8 },
     DeliveryAlarm { channel: String, raised: bool },
     Ping { ok: bool, error: Option<String> },
-    Unrouted { tag: String, alarm: String },
+    Unrouted { tag: TagPath, alarm: String },
     Behind,
 }
 
@@ -90,8 +102,8 @@ impl fmt::Display for Event {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Event::Delivered { channel, messages } => write!(f, "{channel}: delivered {messages} queued notification(s)"),
-            Event::Failed { channel, error, retry_in_ms } => {
-                write!(f, "{channel}: delivery failed ({error}); retrying in {retry_in_ms} ms")
+            Event::Failed { channel, error, retry_in } => {
+                write!(f, "{channel}: delivery failed ({error}); retrying in {} ms", retry_in.as_ms())
             }
             Event::Undeliverable { channel, messages, error } => {
                 write!(f, "{channel}: {messages} notification(s) cannot be delivered and were removed ({error})")
@@ -113,8 +125,8 @@ impl fmt::Display for Event {
 
 enum Action {
     Queue { names: Vec<String>, priority: u8, text: Text },
-    Put(Key, Episode),
-    Close(Key),
+    Put(AlarmKey, Episode),
+    Close(AlarmKey),
     Mark(&'static str, i64),
 }
 
@@ -160,9 +172,9 @@ struct Facts {
     limit: Option<f64>,
 }
 
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy)]
 struct LaneState {
-    not_before: i64,
+    not_before: Timestamp,
     failures: u32,
     failing: bool,
     singly_through: Option<i64>,
@@ -173,29 +185,42 @@ pub struct Dispatch {
     behind_reported: bool,
     store: Store,
     config: Notifications,
-    facts: BTreeMap<Key, Facts>,
+    facts: BTreeMap<AlarmKey, Facts>,
     channels: BTreeMap<String, Box<dyn Channel>>,
     ping: Option<Box<dyn Ping>>,
     settings: Settings,
     lanes: BTreeMap<Lane, LaneState>,
     health: BTreeMap<String, Health>,
-    episodes: BTreeMap<Key, Episode>,
-    ping_due: Option<i64>,
+    episodes: BTreeMap<AlarmKey, Episode>,
+    ping_due: Option<Timestamp>,
     ping_failing: bool,
     events: Vec<Event>,
     last_seq: i64,
-    last_alive: Option<i64>,
+    last_alive: Option<Timestamp>,
 }
 
-fn facts(project: &Project) -> BTreeMap<Key, Facts> {
+impl Default for LaneState {
+    fn default() -> LaneState {
+        LaneState { not_before: Timestamp::EPOCH, failures: 0, failing: false, singly_through: None }
+    }
+}
+
+fn channel_tag(channel: &str, leaf: Leaf) -> Option<TagPath> {
+    Some(TagPath::reserved(NOTIFY_OWNER).child(channel).ok()?.leaf(leaf))
+}
+
+fn facts(project: &Project) -> BTreeMap<AlarmKey, Facts> {
     let mut out = BTreeMap::new();
     for (path, tag) in &project.tags {
         for (name, info) in &tag.alarm_info {
-            let limit = tag.alarms.iter().find(|(n, _)| n == name).and_then(|(_, def)| match def.condition {
+            let limit = tag.alarms.iter().find(|a| a.name == *name).and_then(|a| match a.def.condition {
                 Condition::High(l) | Condition::Low(l) => Some(l),
                 Condition::State(_) => None,
             });
-            out.insert((path.clone(), name.clone()), Facts { priority: info.priority, message: info.message.clone(), limit });
+            out.insert(
+                AlarmKey { tag: path.clone(), alarm: name.clone() },
+                Facts { priority: info.priority, message: info.message.clone(), limit },
+            );
         }
     }
     out
@@ -216,7 +241,7 @@ impl Dispatch {
         let mut dispatch = Dispatch {
             inbox: Arc::new(Mutex::new(Inbox { told: Vec::new(), limit: settings.inbox_limit.max(1), behind: false })),
             behind_reported: false,
-            store: Store::open(path, settings.busy_timeout_ms)?,
+            store: Store::open(path, settings.busy_timeout)?,
             config,
             facts: facts(project),
             channels,
@@ -238,7 +263,7 @@ impl Dispatch {
     fn reload(&mut self) -> Result<(), StoreError> {
         self.episodes = self.store.episodes()?.into_iter().collect();
         self.last_seq = self.store.mark(LAST_SEQ)?.unwrap_or_default();
-        self.last_alive = self.store.mark(LAST_ALIVE)?;
+        self.last_alive = self.store.mark(LAST_ALIVE)?.map(Timestamp::from_epoch_ms);
         Ok(())
     }
 
@@ -288,22 +313,28 @@ impl Dispatch {
     }
 
     #[must_use]
-    pub fn system_tags(&self) -> Vec<(String, Value)> {
+    pub fn system_tags(&self) -> Vec<TagValue> {
         let mut tags = Vec::new();
         for (channel, h) in &self.health {
             let count = |n: u64| Value::Number(n.min(u64::from(u32::MAX)) as f64);
-            tags.push((format!("{TAG_PREFIX}.{channel}.failing"), Value::Bool(h.failing)));
-            tags.push((format!("{TAG_PREFIX}.{channel}.queued"), count(h.queued)));
-            tags.push((format!("{TAG_PREFIX}.{channel}.dropped"), count(h.dropped)));
-            tags.push((format!("{TAG_PREFIX}.{channel}.undeliverable"), count(h.undeliverable)));
+            let values = [
+                (FAILING, Value::Bool(h.failing)),
+                (QUEUED, count(h.queued)),
+                (DROPPED, count(h.dropped)),
+                (UNDELIVERABLE, count(h.undeliverable)),
+            ];
+            for (leaf, value) in values {
+                tags.extend(channel_tag(channel, leaf).map(|tag| TagValue { tag, value }));
+            }
         }
-        tags.push((format!("{TAG_PREFIX}.ping.failing"), Value::Bool(self.ping_failing)));
+        let ping = TagPath::reserved(NOTIFY_OWNER).leaf(PING).leaf(FAILING);
+        tags.push(TagValue { tag: ping, value: Value::Bool(self.ping_failing) });
         tags
     }
 
     #[must_use]
-    pub fn next_wake(&self, now: i64) -> Option<i64> {
-        let mut due: Vec<i64> = Vec::new();
+    pub fn next_wake(&self, now: Timestamp) -> Option<Timestamp> {
+        let mut due: Vec<Timestamp> = Vec::new();
         if !locked(&self.inbox).told.is_empty() {
             due.push(now);
         }
@@ -313,11 +344,11 @@ impl Dispatch {
         for episode in self.episodes.values().filter(|e| !e.suspended) {
             let steps = self.config.policies.get(&episode.priority).map(Vec::as_slice).unwrap_or_default();
             if let Some(step) = steps.get(episode.steps_taken) {
-                due.push(episode.started_at.saturating_add(step.after_ms));
+                due.push(episode.started_at.saturating_add(step.after));
             }
         }
         if !self.config.liveness.notify.is_empty() {
-            due.push(self.last_alive.map_or(now, |t| t.saturating_add(self.config.liveness.every_ms)));
+            due.push(self.last_alive.map_or(now, |t| t.saturating_add(self.config.liveness.every)));
         }
         if self.ping.is_some() {
             due.push(self.ping_due.unwrap_or(now));
@@ -325,7 +356,7 @@ impl Dispatch {
         due.into_iter().min()
     }
 
-    pub fn pump(&mut self, now: i64) -> Result<(), StoreError> {
+    pub fn pump(&mut self, now: Timestamp) -> Result<(), StoreError> {
         let result = self.pump_inner(now);
         if result.is_err() {
             let _ = self.reload();
@@ -333,7 +364,7 @@ impl Dispatch {
         result
     }
 
-    fn pump_inner(&mut self, now: i64) -> Result<(), StoreError> {
+    fn pump_inner(&mut self, now: Timestamp) -> Result<(), StoreError> {
         self.route(now)?;
         self.escalate(now)?;
         self.alive(now)?;
@@ -343,7 +374,7 @@ impl Dispatch {
         Ok(())
     }
 
-    fn apply(&mut self, plan: Vec<Action>, now: i64) -> Result<(), StoreError> {
+    fn apply(&mut self, plan: Vec<Action>, now: Timestamp) -> Result<(), StoreError> {
         if plan.is_empty() {
             return Ok(());
         }
@@ -375,7 +406,7 @@ impl Dispatch {
         Ok(())
     }
 
-    fn route(&mut self, now: i64) -> Result<(), StoreError> {
+    fn route(&mut self, now: Timestamp) -> Result<(), StoreError> {
         let told = {
             let mut inbox = locked(&self.inbox);
             if inbox.behind && !self.behind_reported {
@@ -393,7 +424,7 @@ impl Dispatch {
         result
     }
 
-    fn route_told(&mut self, told: &[Told], now: i64) -> Result<(), StoreError> {
+    fn route_told(&mut self, told: &[Told], now: Timestamp) -> Result<(), StoreError> {
         let mut plan = Vec::new();
         let mut last = self.last_seq;
         for t in told {
@@ -428,9 +459,9 @@ impl Dispatch {
                 let text = message::flood(area, *started, entry.at, entry.seq, link.as_deref());
                 plan.push(Action::Queue { names: self.first_steps(), priority: SYSTEM_PRIORITY, text });
             }
-            Record::Alarm { tag, .. } if area(tag) == SYSTEM_AREA => {}
+            Record::Alarm { tag, .. } if tag.is_system() => {}
             Record::Alarm { tag, alarm, change, actor, state, .. } => {
-                let key = (tag.clone(), alarm.clone());
+                let key = AlarmKey { tag: tag.clone(), alarm: alarm.clone() };
                 let Some(facts) = self.facts.get(&key).cloned() else {
                     self.events.push(Event::Unrouted { tag: tag.clone(), alarm: alarm.clone() });
                     return;
@@ -469,8 +500,9 @@ impl Dispatch {
                     return;
                 }
                 let Some(steps) = self.config.policies.get(&facts.priority).filter(|_| entry.annunciate) else { return };
-                let immediate: Vec<String> = steps.iter().take_while(|s| s.after_ms == 0).flat_map(|s| s.notify.iter().cloned()).collect();
-                let taken = steps.iter().take_while(|s| s.after_ms == 0).count();
+                let immediate: Vec<String> =
+                    steps.iter().take_while(|s| s.after == Millis::ZERO).flat_map(|s| s.notify.iter().cloned()).collect();
+                let taken = steps.iter().take_while(|s| s.after == Millis::ZERO).count();
                 let text = message::alarm(&subject, change, *state, &detail, at, entry.seq, link.as_deref());
                 plan.push(Action::Queue { names: immediate.clone(), priority: facts.priority, text });
                 if *state == Lifecycle::UnackActive {
@@ -491,19 +523,20 @@ impl Dispatch {
         }
     }
 
-    fn escalate(&mut self, now: i64) -> Result<(), StoreError> {
+    fn escalate(&mut self, now: Timestamp) -> Result<(), StoreError> {
         let mut plan = Vec::new();
-        let keys: Vec<Key> = self.episodes.keys().cloned().collect();
+        let keys: Vec<AlarmKey> = self.episodes.keys().cloned().collect();
         for key in keys {
             let Some(mut episode) = self.episodes.get(&key).filter(|e| !e.suspended).cloned() else { continue };
             let Some(facts) = self.facts.get(&key).cloned() else { continue };
             let steps = self.config.policies.get(&episode.priority).cloned().unwrap_or_default();
-            let subject = Subject { tag: &key.0, alarm: &key.1, priority: facts.priority, message: &facts.message, limit: facts.limit };
+            let subject =
+                Subject { tag: &key.tag, alarm: &key.alarm, priority: facts.priority, message: &facts.message, limit: facts.limit };
             let before = episode.steps_taken;
-            while let Some(step) = steps.get(episode.steps_taken).filter(|s| episode.started_at.saturating_add(s.after_ms) <= now) {
-                let open_ms = now.saturating_sub(episode.started_at);
+            while let Some(step) = steps.get(episode.steps_taken).filter(|s| episode.started_at.saturating_add(s.after) <= now) {
+                let open = now.saturating_since(episode.started_at);
                 let link = self.config.link.as_deref();
-                let text = message::step(&subject, open_ms, &episode.detail, episode.started_at, episode.opened_seq, link);
+                let text = message::step(&subject, open, &episode.detail, episode.started_at, episode.opened_seq, link);
                 plan.push(Action::Queue { names: step.notify.clone(), priority: episode.priority, text });
                 episode.reached = dedup(episode.reached.iter().chain(&step.notify).cloned().collect());
                 episode.steps_taken += 1;
@@ -516,19 +549,22 @@ impl Dispatch {
         self.apply(plan, now)
     }
 
-    fn alive(&mut self, now: i64) -> Result<(), StoreError> {
+    fn alive(&mut self, now: Timestamp) -> Result<(), StoreError> {
         let liveness = &self.config.liveness;
-        if liveness.notify.is_empty() || self.last_alive.is_some_and(|t| now < t.saturating_add(liveness.every_ms)) {
+        if liveness.notify.is_empty() || self.last_alive.is_some_and(|t| now < t.saturating_add(liveness.every)) {
             return Ok(());
         }
-        let text = message::alive(now, now.saturating_add(liveness.every_ms));
-        let plan = vec![Action::Queue { names: liveness.notify.clone(), priority: ALIVE_PRIORITY, text }, Action::Mark(LAST_ALIVE, now)];
+        let text = message::alive(now, now.saturating_add(liveness.every));
+        let plan = vec![
+            Action::Queue { names: liveness.notify.clone(), priority: ALIVE_PRIORITY, text },
+            Action::Mark(LAST_ALIVE, now.epoch_ms()),
+        ];
         self.apply(plan, now)?;
         self.last_alive = Some(now);
         Ok(())
     }
 
-    fn deliver(&mut self, now: i64) -> Result<(), StoreError> {
+    fn deliver(&mut self, now: Timestamp) -> Result<(), StoreError> {
         for lane in self.store.lanes()? {
             let mut state = self.lanes.get(&lane).copied().unwrap_or_default();
             if state.not_before > now {
@@ -559,7 +595,7 @@ impl Dispatch {
                 Some(channel) => channel.send(&lane.address, &combined.html),
                 None => Outcome::ChannelDown(format!("no {} channel is available", lane.channel)),
             };
-            let interval = self.channels.get(&lane.channel).map_or(BACKOFF_FIRST_MS, |c| c.min_interval_ms(&lane.address));
+            let interval = self.channels.get(&lane.channel).map_or(BACKOFF_FIRST, |c| c.min_interval(&lane.address));
             let paced = now.saturating_add(interval);
             let health = self.health.entry(lane.channel.clone()).or_default();
             let mut next = state;
@@ -570,32 +606,32 @@ impl Dispatch {
                     health.delivered += u64::try_from(taken.len()).unwrap_or_default();
                     self.events.push(Event::Delivered { channel: lane.channel.clone(), messages: taken.len() });
                 }
-                Outcome::RetryAfter { ms, error } => {
-                    next.not_before = now.saturating_add(ms.clamp(0, MAX_RETRY_AFTER_MS).max(interval));
+                Outcome::RetryAfter { after, error } => {
+                    next.not_before = now.saturating_add(after.clamp(Millis::ZERO, MAX_RETRY_AFTER).max(interval));
                     next.failing = true;
                     health.last_error = Some(error.clone());
                     self.events.push(Event::Failed {
                         channel: lane.channel.clone(),
                         error,
-                        retry_in_ms: next.not_before.saturating_sub(now),
+                        retry_in: next.not_before.saturating_since(now),
                     });
                 }
                 Outcome::Transient(error) | Outcome::ChannelDown(error) => {
                     next.failures = next.failures.saturating_add(1);
-                    next.not_before = now.saturating_add(backoff_ms(next.failures));
+                    next.not_before = now.saturating_add(backoff(next.failures));
                     next.failing = true;
                     health.last_error = Some(error.clone());
                     self.events.push(Event::Failed {
                         channel: lane.channel.clone(),
                         error,
-                        retry_in_ms: next.not_before.saturating_sub(now),
+                        retry_in: next.not_before.saturating_since(now),
                     });
                 }
                 Outcome::Rejected(error) if state.singly_through.is_none() && parts_count > 1 => {
                     next = LaneState { not_before: paced, failures: 0, failing: true, singly_through: taken.last().copied() };
                     health.last_error = Some(error.clone());
                     let error = format!("{error}; retrying the {} combined messages one by one", taken.len());
-                    self.events.push(Event::Failed { channel: lane.channel.clone(), error, retry_in_ms: interval });
+                    self.events.push(Event::Failed { channel: lane.channel.clone(), error, retry_in: interval });
                 }
                 Outcome::Rejected(error) => {
                     self.store.finish(&lane, &taken, false)?;
@@ -610,7 +646,7 @@ impl Dispatch {
         Ok(())
     }
 
-    fn refresh(&mut self, now: i64) -> Result<(), StoreError> {
+    fn refresh(&mut self, now: Timestamp) -> Result<(), StoreError> {
         let used: BTreeSet<&str> = self.config.recipients.values().map(|r| r.channel.as_str()).collect();
         let names: Vec<String> = self.health.keys().cloned().collect();
         for name in names {
@@ -624,7 +660,7 @@ impl Dispatch {
             };
             let lane_failing = self.lanes.iter().any(|(lane, s)| lane.channel == name && s.failing);
             let queued = self.store.queued(&name)?;
-            let alarm_after = self.settings.failing_alarm_after_ms;
+            let alarm_after = self.settings.failing_alarm_after;
             let health = self.health.entry(name.clone()).or_default();
             health.queued = queued;
             if let Some(error) = &not_ready {
@@ -637,7 +673,7 @@ impl Dispatch {
                 _ => {}
             }
             health.failing = failing;
-            let alarm = health.failing_since.is_some_and(|since| now.saturating_sub(since) >= alarm_after);
+            let alarm = health.failing_since.is_some_and(|since| now.saturating_since(since) >= alarm_after);
             if alarm != health.delivery_alarm {
                 health.delivery_alarm = alarm;
                 self.events.push(Event::DeliveryAlarm { channel: name.clone(), raised: alarm });
@@ -646,8 +682,8 @@ impl Dispatch {
         Ok(())
     }
 
-    fn send_ping(&mut self, now: i64) {
-        let every = self.config.liveness.ping_every_ms;
+    fn send_ping(&mut self, now: Timestamp) {
+        let every = self.config.liveness.ping_every;
         let alarm = self.health.values().any(|h| h.delivery_alarm);
         let Some(ping) = self.ping.as_mut() else { return };
         if self.ping_due.is_some_and(|due| now < due) {

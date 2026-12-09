@@ -1,28 +1,30 @@
-use crate::yaml::Value;
-use iron_domain::alarm::AlarmDef;
+use crate::yaml::{Member, Value};
+use iron_domain::alarm::NamedAlarm;
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::Expr;
 use iron_domain::history::{in_force_for, InForce, Retention};
+use iron_domain::path::{Alias, AreaName, CommandPath, TagPath};
 use iron_domain::poll::MAX_REGISTERS;
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::Generator;
 use iron_domain::source::ModbusSource;
-use iron_domain::transport::area;
+use iron_domain::time::Millis;
+use iron_domain::transport::Ownership;
 use iron_domain::TagType;
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const DEFAULT_SCAN_RATE_MS: i64 = 1_000;
+pub const DEFAULT_SCAN_RATE: Millis = Millis::from_secs(1);
 pub const DEFAULT_DEADBAND: f64 = 0.0;
 pub const BOOL_DEADBAND: f64 = 0.0;
 pub const DEFAULT_ADJUSTABLE: bool = true;
-pub const DEFAULT_ON_DELAY_MS: i64 = 0;
-pub const DEFAULT_OFF_DELAY_MS: i64 = 0;
+pub const DEFAULT_ON_DELAY: Millis = Millis::ZERO;
+pub const DEFAULT_OFF_DELAY: Millis = Millis::ZERO;
 pub const DEFAULT_ALARM_DEADBAND: f64 = 0.0;
 pub const DEFAULT_PORT: u16 = 502;
 pub const MAX_PORT: u16 = u16::MAX;
 pub const DEFAULT_UNIT: u8 = 1;
 pub const DEFAULT_ORDER: ByteOrder = ByteOrder::Abcd;
-pub const DEFAULT_TIMEOUT_MS: i64 = 1_000;
+pub const DEFAULT_TIMEOUT: Millis = Millis::from_secs(1);
 pub const DEFAULT_RETRIES: u32 = 1;
 pub const DEFAULT_MAX_BLOCK: u16 = MAX_REGISTERS;
 pub const DEFAULT_MAX_GAP: u16 = 0;
@@ -43,11 +45,11 @@ pub struct Tag {
     pub source: Option<Source>,
     pub simulate: Option<Generator>,
     pub derived: Option<Expr>,
-    pub scan_rate_ms: Option<i64>,
+    pub scan_rate: Option<Millis>,
     pub deadband: f64,
     pub range: Option<(f64, f64)>,
     pub scaling: Option<Scaling>,
-    pub alarms: Vec<(String, AlarmDef)>,
+    pub alarms: Vec<NamedAlarm>,
     pub alarm_info: BTreeMap<String, AlarmInfo>,
 }
 
@@ -68,7 +70,7 @@ pub struct Connection {
     pub port: u16,
     pub unit: u8,
     pub order: ByteOrder,
-    pub timeout_ms: i64,
+    pub timeout: Millis,
     pub retries: u32,
     pub max_block: u16,
     pub max_gap: u16,
@@ -82,7 +84,7 @@ impl Connection {
             port: DEFAULT_PORT,
             unit: DEFAULT_UNIT,
             order: DEFAULT_ORDER,
-            timeout_ms: DEFAULT_TIMEOUT_MS,
+            timeout: DEFAULT_TIMEOUT,
             retries: DEFAULT_RETRIES,
             max_block: DEFAULT_MAX_BLOCK,
             max_gap: DEFAULT_MAX_GAP,
@@ -98,24 +100,24 @@ pub struct Recipient {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Step {
-    pub after_ms: i64,
+    pub after: Millis,
     pub notify: Vec<String>,
 }
 
-pub const DEFAULT_ALIVE_EVERY_MS: i64 = 24 * 3_600_000;
-pub const DEFAULT_PING_EVERY_MS: i64 = 5 * 60_000;
+pub const DEFAULT_ALIVE_EVERY: Millis = Millis::from_hours(24);
+pub const DEFAULT_PING_EVERY: Millis = Millis::from_mins(5);
 pub const POLICY_NAMES: [&str; 4] = ["critical", "high", "medium", "low"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Liveness {
-    pub every_ms: i64,
+    pub every: Millis,
     pub notify: Vec<String>,
-    pub ping_every_ms: i64,
+    pub ping_every: Millis,
 }
 
 impl Default for Liveness {
     fn default() -> Liveness {
-        Liveness { every_ms: DEFAULT_ALIVE_EVERY_MS, notify: Vec::new(), ping_every_ms: DEFAULT_PING_EVERY_MS }
+        Liveness { every: DEFAULT_ALIVE_EVERY, notify: Vec::new(), ping_every: DEFAULT_PING_EVERY }
     }
 }
 
@@ -136,9 +138,9 @@ impl Notifications {
 
 #[derive(Debug, Clone, Default)]
 pub struct Project {
-    pub tags: BTreeMap<String, Tag>,
-    pub derived_order: Vec<String>,
-    pub connections: BTreeMap<String, Connection>,
+    pub tags: BTreeMap<TagPath, Tag>,
+    pub derived_order: Vec<TagPath>,
+    pub connections: BTreeMap<Alias, Connection>,
     pub historian: Retention,
     pub notifications: Option<Notifications>,
     pub declared: Declarations,
@@ -151,7 +153,7 @@ pub struct Position {
     pub col: usize,
 }
 
-pub type Fields = Vec<(String, Value)>;
+pub type Fields = Vec<Member>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Field {
@@ -242,9 +244,9 @@ fn place(fields: &mut Fields, field: &Field, value: Value, placement: Placement)
     let key = match field {
         Field::Direct(key) | Field::InAlarm { field: key, .. } => *key,
     };
-    match (target.iter_mut().find(|(k, _)| k == key), placement) {
-        (None, Placement::Default) => target.push((key.to_string(), value)),
-        (Some((_, existing)), Placement::Override) => *existing = value,
+    match (target.iter_mut().find(|m| m.key == key), placement) {
+        (None, Placement::Default) => target.push(Member { key: key.to_string(), value }),
+        (Some(existing), Placement::Override) => existing.value = value,
         (Some(_), Placement::Default) => return Err(Misplaced::AlreadyWritten(field.clone())),
         (None, Placement::Override) => return Err(Misplaced::NotWritten(field.clone())),
     }
@@ -252,47 +254,47 @@ fn place(fields: &mut Fields, field: &Field, value: Value, placement: Placement)
 }
 
 fn map_in<'a>(fields: &'a mut Fields, key: &str) -> Option<&'a mut Fields> {
-    match fields.iter_mut().find(|(k, _)| k == key) {
-        Some((_, Value::Map(inner))) => Some(inner),
+    match fields.iter_mut().find(|m| m.key == key).map(|m| &mut m.value) {
+        Some(Value::Map(inner)) => Some(inner),
         _ => None,
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Declarations {
-    pub tags: BTreeMap<String, Declaration>,
-    pub commands: BTreeMap<String, Declaration>,
-    pub connections: BTreeMap<String, Declaration>,
+    pub tags: BTreeMap<TagPath, Declaration>,
+    pub commands: BTreeMap<CommandPath, Declaration>,
+    pub connections: BTreeMap<Alias, Declaration>,
 }
 
 impl Project {
     #[must_use]
-    pub fn in_force(&self, heartbeat_ms: i64) -> InForce {
-        let default_ms = in_force_for(heartbeat_ms, 0);
+    pub fn in_force(&self, heartbeat: Millis) -> InForce {
+        let default = in_force_for(heartbeat, Millis::ZERO);
         let tags = self
             .tags
             .iter()
-            .map(|(path, tag)| (path.clone(), tag.scan_rate_ms.map_or(default_ms, |scan_rate_ms| in_force_for(heartbeat_ms, scan_rate_ms))))
+            .map(|(path, tag)| (path.clone(), tag.scan_rate.map_or(default, |scan_rate| in_force_for(heartbeat, scan_rate))))
             .collect();
-        InForce { default_ms, tags }
+        InForce { default, tags }
     }
 
     #[must_use]
-    pub fn areas(&self) -> Vec<String> {
-        let areas: BTreeSet<&str> = self.tags.keys().map(|path| area(path)).collect();
-        areas.into_iter().map(str::to_string).collect()
+    pub fn areas(&self) -> Vec<AreaName> {
+        let areas: BTreeSet<AreaName> = self.tags.keys().map(TagPath::area).collect();
+        areas.into_iter().collect()
     }
 
     #[must_use]
-    pub fn derived_evaluated_by(&self, areas: &[String]) -> BTreeSet<String> {
-        let owned = |path: &str| areas.iter().any(|a| a == area(path));
+    pub fn derived_evaluated_by(&self, areas: &[AreaName]) -> BTreeSet<TagPath> {
+        let owned = |path: &TagPath| path.in_any(areas);
         let mut known: BTreeSet<&str> =
             self.tags.iter().filter(|(path, tag)| tag.source.is_some() && owned(path)).map(|(path, _)| path.as_str()).collect();
         let mut evaluated = BTreeSet::new();
         for path in &self.derived_order {
             let Some(expr) = self.tags.get(path).and_then(|t| t.derived.as_ref()) else { continue };
             if owned(path) && expr.refs().iter().all(|r| known.contains(r)) {
-                known.insert(path);
+                known.insert(path.as_str());
                 evaluated.insert(path.clone());
             }
         }
@@ -300,8 +302,8 @@ impl Project {
     }
 
     #[must_use]
-    pub fn server_derived(&self, ownership: &[(String, Vec<String>)]) -> Vec<String> {
-        let by_edges: BTreeSet<String> = ownership.iter().flat_map(|(_, areas)| self.derived_evaluated_by(areas)).collect();
+    pub fn server_derived(&self, ownership: &[Ownership]) -> Vec<TagPath> {
+        let by_edges: BTreeSet<TagPath> = ownership.iter().flat_map(|o| self.derived_evaluated_by(&o.areas)).collect();
         self.derived_order.iter().filter(|path| !by_edges.contains(*path)).cloned().collect()
     }
 }
@@ -318,17 +320,15 @@ pub fn channel_variable(channel: &str) -> Option<&'static str> {
 }
 
 #[must_use]
-pub fn delivery_alarm_tag(channel: &str) -> String {
-    format!("{NOTIFY_TAG_PREFIX}.{channel}.failing")
+pub fn delivery_alarm_tag(channel: &str) -> Option<TagPath> {
+    TagPath::parse(&format!("{NOTIFY_TAG_PREFIX}.{channel}.failing")).ok()
 }
 
 #[must_use]
-pub fn notify_health_tags(n: &Notifications) -> Vec<String> {
+pub fn notify_health_tags(n: &Notifications) -> Vec<TagPath> {
     let channels: BTreeSet<&str> = n.recipients.values().map(|r| r.channel.as_str()).collect();
-    let mut tags: Vec<String> =
-        channels.iter().flat_map(|c| NOTIFY_CHANNEL_TAGS.iter().map(move |t| format!("{NOTIFY_TAG_PREFIX}.{c}.{t}"))).collect();
-    tags.push(format!("{NOTIFY_TAG_PREFIX}.ping.failing"));
-    tags
+    let tags = channels.iter().flat_map(|c| NOTIFY_CHANNEL_TAGS.iter().map(move |t| format!("{NOTIFY_TAG_PREFIX}.{c}.{t}")));
+    tags.chain([format!("{NOTIFY_TAG_PREFIX}.ping.failing")]).filter_map(|t| TagPath::parse(&t).ok()).collect()
 }
 
 #[must_use]

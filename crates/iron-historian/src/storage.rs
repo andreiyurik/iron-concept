@@ -1,4 +1,6 @@
 use iron_domain::history::{Bucket, Item, Width};
+use iron_domain::path::TagPath;
+use iron_domain::time::Timestamp;
 use iron_domain::transport::{AlarmEvent, DataMessage};
 use std::fmt;
 
@@ -57,8 +59,8 @@ pub struct Maintained {
 
 pub trait Storage {
     fn write(&mut self, batch: &[DataMessage]) -> Result<Written, Error>;
-    fn raw(&self, tag: &str, from: i64, to: i64) -> Result<Vec<Item>, Error>;
-    fn rollups(&self, tag: &str, width: Width, from: i64, to: i64) -> Result<Vec<Bucket>, Error>;
-    fn alarm_events(&self, from: i64, to: i64) -> Result<Vec<AlarmEvent>, Error>;
-    fn maintain(&mut self, now: i64) -> Result<Maintained, Error>;
+    fn raw(&self, tag: &TagPath, from: Timestamp, to: Timestamp) -> Result<Vec<Item>, Error>;
+    fn rollups(&self, tag: &TagPath, width: Width, from: Timestamp, to: Timestamp) -> Result<Vec<Bucket>, Error>;
+    fn alarm_events(&self, from: Timestamp, to: Timestamp) -> Result<Vec<AlarmEvent>, Error>;
+    fn maintain(&mut self, now: Timestamp) -> Result<Maintained, Error>;
 }

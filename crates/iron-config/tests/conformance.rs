@@ -125,7 +125,8 @@ fn malformed_values_are_reported_not_defaulted() {
 
 #[test]
 fn req_his_013_014_historian_retention_is_loaded_with_defaults_and_checked() {
-    use iron_domain::history::{Keep, Retention, DAY_MS};
+    use iron_domain::history::{Keep, Retention};
+    use iron_domain::time::Millis;
     let mut files = Files::new();
     files
         .insert("config/tags/a.yaml".into(), "a:\n  t: { source: \"sim://sine:0:1:10s\", type: float32, unit: C, range: [0, 1] }\n".into());
@@ -135,7 +136,7 @@ fn req_his_013_014_historian_retention_is_loaded_with_defaults_and_checked() {
 
     files.insert("config/historian.yaml".into(), "retention:\n  raw: 30d\n  aggregates_5m: 100d\n".into());
     let with = iron_config::check(&files);
-    assert_eq!(with.project.historian.raw, Keep::For(30 * DAY_MS));
+    assert_eq!(with.project.historian.raw, Keep::For(Millis::from_days(30)));
     assert_eq!(with.project.historian.aggregates_1m, Retention::default().aggregates_1m);
     assert!(with.report.is_valid());
     let warnings: Vec<_> =
@@ -161,7 +162,8 @@ fn req_his_013_014_historian_retention_is_loaded_with_defaults_and_checked() {
 
 #[test]
 fn req_ntf_001_002_notification_configuration_becomes_the_model_and_refuses_secrets() {
-    use iron_config::model::{Liveness, Notifications, Recipient, Step, DEFAULT_ALIVE_EVERY_MS};
+    use iron_config::model::{Liveness, Notifications, Recipient, Step, DEFAULT_ALIVE_EVERY};
+    use iron_domain::time::Millis;
     let mut files = Files::new();
     assert_eq!(iron_config::check(&files).project.notifications, None);
     files.insert(
@@ -174,11 +176,17 @@ fn req_ntf_001_002_notification_configuration_becomes_the_model_and_refuses_secr
     let want = Notifications {
         recipients: [("boss".to_string(), recipient("-100777")), ("op".to_string(), recipient("42"))].into(),
         policies: [
-            (1, vec![Step { after_ms: 0, notify: vec!["op".into()] }, Step { after_ms: 300_000, notify: vec!["boss".into()] }]),
-            (4, vec![Step { after_ms: 3_600_000, notify: vec!["op".into()] }]),
+            (
+                1,
+                vec![
+                    Step { after: Millis::ZERO, notify: vec!["op".into()] },
+                    Step { after: Millis::from_mins(5), notify: vec!["boss".into()] },
+                ],
+            ),
+            (4, vec![Step { after: Millis::from_hours(1), notify: vec!["op".into()] }]),
         ]
         .into(),
-        liveness: Liveness { every_ms: DEFAULT_ALIVE_EVERY_MS, notify: vec!["op".into()], ping_every_ms: 60_000 },
+        liveness: Liveness { every: DEFAULT_ALIVE_EVERY, notify: vec!["op".into()], ping_every: Millis::from_mins(1) },
         link: None,
     };
     assert_eq!(checked.project.notifications, Some(want));
@@ -194,7 +202,9 @@ fn req_ntf_001_002_notification_configuration_becomes_the_model_and_refuses_secr
 #[test]
 fn req_agt_006_a_declaration_carries_its_position_its_fields_as_written_and_the_defaults_it_took() {
     use iron_config::model::{Field, Position};
-    use iron_config::yaml::Value;
+    use iron_config::yaml::{Member, Value};
+    use iron_domain::time::Millis;
+    let member = |k: &str, v: Value| Member { key: k.to_string(), value: v };
     let mut files = Files::new();
     files.insert(
         "config/tags/a.yaml".into(),
@@ -205,13 +215,14 @@ fn req_agt_006_a_declaration_carries_its_position_its_fields_as_written_and_the_
     assert!(checked.report.is_valid(), "{}", checked.report.text());
     let project = checked.project;
     let tag = &project.tags["a.t"];
-    assert_eq!((tag.scan_rate_ms, tag.deadband, tag.signal.as_deref()), (Some(1_000), 0.0, Some("TT-101")));
-    assert_eq!(project.tags["a.d"].scan_rate_ms, None);
+    assert_eq!((tag.scan_rate, tag.deadband, tag.signal.as_deref()), (Some(Millis::from_secs(1)), 0.0, Some("TT-101")));
+    assert_eq!(project.tags["a.d"].scan_rate, None);
     assert!(tag.alarm_info["high"].adjustable);
-    assert_eq!((tag.alarms[0].1.on_delay_ms, tag.alarms[0].1.off_delay_ms, tag.alarms[0].1.deadband), (2_000, 0, 0.0));
+    let high = &tag.alarms[0].def;
+    assert_eq!((high.on_delay, high.off_delay, high.deadband), (Millis::from_secs(2), Millis::ZERO, 0.0));
     let declared = &project.declared.tags["a.t"];
     assert_eq!(declared.at(), &Position { file: "config/tags/a.yaml".into(), line: 3, col: 3 });
-    let keys: Vec<&str> = declared.written().iter().map(|(k, _)| k.as_str()).collect();
+    let keys: Vec<&str> = declared.written().iter().map(|m| m.key.as_str()).collect();
     assert_eq!(keys, ["source", "type", "unit", "range", "signal", "alarms"]);
     let raw = |t: &str| Value::Raw(t.into());
     let in_high = |field| Field::InAlarm { alarm: "high".into(), field };
@@ -220,48 +231,47 @@ fn req_agt_006_a_declaration_carries_its_position_its_fields_as_written_and_the_
         [in_high("adjustable"), in_high("off_delay"), in_high("deadband"), Field::Direct("scan_rate"), Field::Direct("deadband")]
     );
     let effective = declared.effective();
-    let alarms = effective.iter().find(|(k, _)| k == "alarms").map(|(_, v)| v.clone());
+    let alarms = effective.iter().find(|m| m.key == "alarms").map(|m| m.value.clone());
     let Some(Value::Map(alarms)) = alarms else { panic!("{effective:?}") };
-    let Value::Map(high) = &alarms[0].1 else { panic!("{alarms:?}") };
-    let tail: Vec<(String, Value)> =
-        [("adjustable", "true"), ("off_delay", "0s"), ("deadband", "0")].map(|(k, v)| (k.to_string(), raw(v))).to_vec();
+    let Value::Map(high) = &alarms[0].value else { panic!("{alarms:?}") };
+    let tail: Vec<Member> = [("adjustable", "true"), ("off_delay", "0s"), ("deadband", "0")].map(|(k, v)| member(k, raw(v))).to_vec();
     assert_eq!(high[high.len() - 3..], tail[..]);
-    assert_eq!(effective[effective.len() - 2..], [("scan_rate".to_string(), raw("1s")), ("deadband".to_string(), raw("0"))]);
+    assert_eq!(effective[effective.len() - 2..], [member("scan_rate", raw("1s")), member("deadband", raw("0"))]);
     let derived = &project.declared.tags["a.d"];
     assert_eq!(derived.defaulted(), [Field::Direct("deadband")]);
     let connection = &project.declared.connections["h"];
     let names: Vec<String> = connection.defaulted().iter().map(Field::dotted).collect();
     assert_eq!(names, ["port", "unit", "order", "retries", "max_block", "max_gap"]);
-    let shown: Vec<(String, Value)> = connection.effective()[2..].to_vec();
-    let want: Vec<(String, Value)> =
-        [("port", "502"), ("unit", "1"), ("order", "ABCD"), ("retries", "1"), ("max_block", "125"), ("max_gap", "0")]
-            .map(|(k, v)| (k.to_string(), raw(v)))
-            .to_vec();
+    let shown: Vec<Member> = connection.effective()[2..].to_vec();
+    let want: Vec<Member> = [("port", "502"), ("unit", "1"), ("order", "ABCD"), ("retries", "1"), ("max_block", "125"), ("max_gap", "0")]
+        .map(|(k, v)| member(k, raw(v)))
+        .to_vec();
     assert_eq!(shown, want);
     let c = &project.connections["h"];
-    assert_eq!((c.host.as_str(), c.port, c.unit, c.timeout_ms, c.retries), ("10.0.0.5", 502, 1, 2_000, 1));
+    assert_eq!((c.host.as_str(), c.port, c.unit, c.timeout, c.retries), ("10.0.0.5", 502, 1, Millis::from_secs(2), 1));
 }
 
 #[test]
 fn req_agt_006_a_value_that_cannot_be_placed_is_refused_never_dropped() {
     use iron_config::model::{Declaration, Field, Misplaced, Position, Setting};
-    use iron_config::yaml::Value;
+    use iron_config::yaml::{Member, Value};
+    let member = |k: &str, v: Value| Member { key: k.to_string(), value: v };
     let at = Position { file: "config/tags/a.yaml".into(), line: 2, col: 3 };
     let raw = |t: &str| Value::Raw(t.into());
     let in_high = Field::InAlarm { alarm: "high".into(), field: "adjustable" };
     let default = |field: &Field| vec![Setting { field: field.clone(), value: raw("true") }];
-    let no_alarms = vec![("type".to_string(), raw("bool"))];
+    let no_alarms = vec![member("type", raw("bool"))];
     assert_eq!(Declaration::new(at.clone(), no_alarms, default(&in_high), vec![]), Err(Misplaced::NoParent(in_high.clone())));
-    let scalar_alarm = vec![("alarms".to_string(), Value::Map(vec![("high".to_string(), raw("5"))]))];
+    let scalar_alarm = vec![member("alarms", Value::Map(vec![member("high", raw("5"))]))];
     assert_eq!(Declaration::new(at.clone(), scalar_alarm, default(&in_high), vec![]), Err(Misplaced::NoParent(in_high.clone())));
-    let written = vec![("deadband".to_string(), raw("1"))];
+    let written = vec![member("deadband", raw("1"))];
     let deadband = Field::Direct("deadband");
     assert_eq!(Declaration::new(at.clone(), written.clone(), default(&deadband), vec![]), Err(Misplaced::AlreadyWritten(deadband.clone())));
     let scan_rate = Field::Direct("scan_rate");
     assert_eq!(Declaration::new(at.clone(), written.clone(), vec![], default(&scan_rate)), Err(Misplaced::NotWritten(scan_rate)));
     let placed = Declaration::new(at, written, vec![], vec![Setting { field: deadband, value: raw("0") }]).unwrap();
-    assert_eq!(placed.effective(), &vec![("deadband".to_string(), raw("0"))]);
-    assert_eq!(placed.written(), &vec![("deadband".to_string(), raw("1"))]);
+    assert_eq!(placed.effective(), &vec![member("deadband", raw("0"))]);
+    assert_eq!(placed.written(), &vec![member("deadband", raw("1"))]);
 }
 
 #[test]
@@ -279,5 +289,20 @@ fn req_edg_019_a_bool_tag_runs_with_deadband_zero_and_a_written_one_is_iron_w003
     assert!(checked.report.diagnostics[0].hint.contains("Remove"));
     assert_eq!((checked.project.tags["a.b"].deadband, checked.project.tags["a.z"].deadband), (0.0, 0.0));
     let effective = checked.project.declared.tags["a.b"].effective();
-    assert!(effective.contains(&("deadband".to_string(), iron_config::yaml::Value::Raw("0".into()))), "{effective:?}");
+    let zero = iron_config::yaml::Member { key: "deadband".to_string(), value: iron_config::yaml::Value::Raw("0".into()) };
+    assert!(effective.contains(&zero), "{effective:?}");
+}
+
+#[test]
+fn req_tag_006_a_tag_whose_path_has_an_empty_segment_is_refused_and_kept_out_of_the_model() {
+    let mut files = Files::new();
+    files.insert(
+        "config/tags/a.yaml".into(),
+        "a:\n  \"\": { source: \"sim://sine:0:1:10s\", type: float32, unit: C, range: [0, 1] }\n".into(),
+    );
+    let checked = iron_config::check(&files);
+    let errors: Vec<(&str, &str)> =
+        checked.report.diagnostics.iter().filter(|d| d.severity == Severity::Error).map(|d| (d.code, d.location.path.as_str())).collect();
+    assert_eq!(errors, [("IRON-E004", "a.")]);
+    assert!(checked.project.tags.is_empty());
 }

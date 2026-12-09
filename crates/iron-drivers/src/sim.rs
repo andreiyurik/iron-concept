@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use iron_domain::poll::Outcome;
 use iron_domain::sim::{Generator, Stepper};
+use iron_domain::time::Millis;
 use iron_domain::TagType;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -40,8 +41,7 @@ pub fn spawn(points: Vec<SimPoint>, events: mpsc::Sender<Event>) -> Result<Conne
     }
     let mut groups: Vec<Group> = Vec::new();
     for (i, p) in points.into_iter().enumerate() {
-        let scan_ms = u64::try_from(p.scan_rate.as_millis()).unwrap_or(u64::MAX);
-        let member = (i, p.ty, p.generator.stepper(scan_ms, p.seed));
+        let member = (i, p.ty, p.generator.stepper(Millis::from_duration(p.scan_rate), p.seed));
         match groups.iter_mut().find(|g| g.period == p.scan_rate) {
             Some(g) => g.members.push(member),
             None => groups.push(Group { period: p.scan_rate, next: 0, members: vec![member] }),

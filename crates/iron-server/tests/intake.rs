@@ -6,13 +6,15 @@ use std::time::Duration;
 
 use common::*;
 use iron_domain::alarm_state::Lifecycle;
+use iron_domain::path::TagPath;
+use iron_domain::time::Timestamp;
 use iron_domain::transport::AlarmTransition::{Active, Rtn};
 use iron_domain::transport::DataMessage;
 use iron_domain::Value;
 use iron_server::{run, run_until, IntakeError, Interest, Update};
 
 fn tags(names: &[&str]) -> Interest {
-    Interest { tags: names.iter().map(|n| (*n).to_string()).collect::<BTreeSet<_>>(), alarms: false }
+    Interest { tags: names.iter().map(|n| path(n)).collect::<BTreeSet<_>>(), alarms: false }
 }
 
 #[test]
@@ -26,7 +28,7 @@ fn req_eng_008_alm_009_acknowledged_only_after_every_store_and_the_journal_commi
     h.server.ingest(&batch).unwrap();
     let written = h.store.written.lock().unwrap().clone();
     assert!(written.iter().any(|m| matches!(m, DataMessage::Sample(s) if s.tag == "zone_1.spread")), "server-derived results are stored");
-    let spread = h.server.journal().alarm("zone_1.spread", "high").unwrap();
+    let spread = h.server.journal().alarm(&common::path("zone_1.spread"), "high").unwrap();
     assert_eq!(spread.lifecycle(), Lifecycle::UnackActive, "the server's own detection reaches the journal");
     assert_eq!(h.server.journal().entries(0, 10).unwrap().len(), 2);
 }
@@ -76,8 +78,8 @@ fn req_trn_004_any_interleaving_of_alarm_events_reaches_the_same_state() {
         for i in order {
             h.ingest("edge_1", vec![events[i].clone()]);
         }
-        let view = h.server.journal().alarm("zone_1.temp", "high").unwrap();
-        assert_eq!((view.lifecycle(), view.state.condition_ts), (Lifecycle::UnackActive, Some(T0 + 300)), "order {order:?}");
+        let view = h.server.journal().alarm(&common::path("zone_1.temp"), "high").unwrap();
+        assert_eq!((view.lifecycle(), view.state.condition_ts), (Lifecycle::UnackActive, Some(at(T0 + 300))), "order {order:?}");
         assert_eq!(h.server.journal().entries(0, 100).unwrap().len(), 3, "order {order:?}");
     }
 }
@@ -86,7 +88,7 @@ fn req_trn_004_any_interleaving_of_alarm_events_reaches_the_same_state() {
 fn req_eng_011_a_subscription_starts_with_the_current_state() {
     let mut h = Harness::in_memory();
     h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0), alarm("zone_1.temp", "high", Active, T0)]);
-    let sub = h.server.subscribe(Interest { tags: ["zone_1.temp".to_string(), "zone_1.flow".to_string()].into(), alarms: true });
+    let sub = h.server.subscribe(Interest { tags: [path("zone_1.temp"), path("zone_1.flow")].into(), alarms: true });
     let first: Vec<Update> = std::iter::from_fn(|| sub.try_next()).map(|d| d.update).collect();
     assert!(matches!(&first[0], Update::Tag { tag, .. } if tag == "zone_1.temp"));
     let alarms: Vec<_> = first[1..].iter().filter_map(|u| if let Update::Alarm(v) = u { Some(v) } else { None }).collect();
@@ -108,7 +110,7 @@ fn req_eng_012_a_slow_subscriber_gets_the_latest_value_per_tag_and_never_blocks_
     }
     assert_eq!(slow.pending(), 2, "one pending update per key");
     let temp = slow.try_next().unwrap();
-    assert!(matches!(temp.update, Update::Tag { ref tag, state } if tag == "zone_1.temp" && state.ts == T0 + 999));
+    assert!(matches!(temp.update, Update::Tag { ref tag, state } if tag == "zone_1.temp" && state.ts == at(T0 + 999)));
     assert_eq!(temp.coalesced, 999);
     let flow = slow.try_next().unwrap();
     assert!(matches!(flow.update, Update::Tag { ref tag, .. } if tag == "zone_1.flow"));
@@ -130,7 +132,7 @@ async fn req_eng_012_a_waiting_subscriber_is_woken_by_a_change() {
 async fn req_eng_008_010_the_intake_loop_acknowledges_batches_and_ends_on_a_failed_write() {
     let h = Harness::in_memory();
     let hello =
-        iron_transport::Hello { edge: "edge_1".into(), protocol_version: iron_transport::PROTOCOL_VERSION, config_hash: "hash".into() };
+        iron_transport::Hello { edge: edge_id("edge_1"), protocol_version: iron_transport::PROTOCOL_VERSION, config_hash: "hash".into() };
     let mut session = h.bus.edges.connect(hello).unwrap();
     for i in 0..5 {
         session.data.try_send(iron_transport::Lane::Live, sample("zone_1.temp", 30.0, T0 + i)).unwrap();
@@ -152,7 +154,7 @@ async fn req_eng_008_010_the_intake_loop_acknowledges_batches_and_ends_on_a_fail
 async fn req_dep_005_stopping_the_intake_first_stores_and_acknowledges_what_the_transport_holds() {
     let h = Harness::in_memory();
     let hello =
-        iron_transport::Hello { edge: "edge_1".into(), protocol_version: iron_transport::PROTOCOL_VERSION, config_hash: "hash".into() };
+        iron_transport::Hello { edge: edge_id("edge_1"), protocol_version: iron_transport::PROTOCOL_VERSION, config_hash: "hash".into() };
     let mut session = h.bus.edges.connect(hello).unwrap();
     for i in 0..7 {
         session.data.try_send(iron_transport::Lane::Live, sample("zone_1.temp", 30.0 + f64::from(i), T0 + i64::from(i))).unwrap();
@@ -174,25 +176,27 @@ fn req_eng_008_013_the_historian_commit_gates_the_ack_and_a_lapse_is_published()
     use iron_historian::{SqliteHistorian, Storage};
     let dir = TempDir::new("server");
     let project = project();
-    let historian = SqliteHistorian::open(&dir.path().join("historian.db"), Retention::default(), project.in_force(60_000)).unwrap();
-    let reader = SqliteHistorian::open(&dir.path().join("historian.db"), Retention::default(), project.in_force(60_000)).unwrap();
+    let historian = SqliteHistorian::open(&dir.path().join("historian.db"), Retention::default(), project.in_force(ms(60_000))).unwrap();
+    let reader = SqliteHistorian::open(&dir.path().join("historian.db"), Retention::default(), project.in_force(ms(60_000))).unwrap();
     let mut h = Harness::new(&project, iron_server::AlarmJournal::open_in_memory(&project).unwrap());
     h.server.add_store(Box::new(iron_server::HistorianStore(historian)));
     let sub = h.server.subscribe(tags(&["zone_1.temp"]));
     h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0), alarm("zone_1.temp", "high", Active, T0)]);
     h.ingest("edge_2", vec![sample("zone_2.temp", 25.0, T0)]);
     assert_eq!(h.acks("edge_1").len(), 2);
-    let raw = reader.raw("zone_1.spread", T0, T0 + 2).unwrap();
-    let stored: Vec<(i64, Option<f64>)> =
-        raw.iter().filter_map(|i| if let Item::Value { sample, .. } = i { Some((sample.ts, sample.value)) } else { None }).collect();
+    let raw = reader.raw(&path("zone_1.spread"), at(T0), at(T0 + 2)).unwrap();
+    let stored: Vec<(i64, Option<f64>)> = raw
+        .iter()
+        .filter_map(|i| if let Item::Value { sample, .. } = i { Some((sample.ts.epoch_ms(), sample.value)) } else { None })
+        .collect();
     assert_eq!(stored, vec![(T0, None), (T0 + 1, Some(5.0))], "both server-derived results stored, each with its own identity");
-    assert_eq!(reader.alarm_events(T0, T0 + 1).unwrap().len(), 1);
+    assert_eq!(reader.alarm_events(at(T0), at(T0 + 1)).unwrap().len(), 1);
     while sub.try_next().is_some() {}
-    h.clock.advance(120_000);
+    h.clock.advance(ms(120_000));
     h.server.tick().unwrap();
-    assert_eq!(sub.try_next().map(|d| d.update), Some(Update::Unknown { tag: "zone_1.temp".into() }));
+    assert_eq!(sub.try_next().map(|d| d.update), Some(Update::Unknown { tag: path("zone_1.temp") }));
     assert_eq!(h.server.current("zone_1.temp"), None);
-    let in_history = reader.raw("zone_1.temp", T0 + 120_000, T0 + 120_001).unwrap();
+    let in_history = reader.raw(&path("zone_1.temp"), at(T0 + 120_000), at(T0 + 120_001)).unwrap();
     assert!(!in_history.iter().any(|i| matches!(i, Item::Value { .. })), "history agrees the value is unknown: {in_history:?}");
 }
 
@@ -211,25 +215,25 @@ impl iron_historian::Storage for Busy {
         Ok(iron_historian::Written::default())
     }
 
-    fn raw(&self, _: &str, _: i64, _: i64) -> Result<Vec<iron_domain::history::Item>, iron_historian::Error> {
+    fn raw(&self, _: &TagPath, _: Timestamp, _: Timestamp) -> Result<Vec<iron_domain::history::Item>, iron_historian::Error> {
         Ok(Vec::new())
     }
 
     fn rollups(
         &self,
-        _: &str,
+        _: &TagPath,
         _: iron_domain::history::Width,
-        _: i64,
-        _: i64,
+        _: Timestamp,
+        _: Timestamp,
     ) -> Result<Vec<iron_domain::history::Bucket>, iron_historian::Error> {
         Ok(Vec::new())
     }
 
-    fn alarm_events(&self, _: i64, _: i64) -> Result<Vec<iron_domain::transport::AlarmEvent>, iron_historian::Error> {
+    fn alarm_events(&self, _: Timestamp, _: Timestamp) -> Result<Vec<iron_domain::transport::AlarmEvent>, iron_historian::Error> {
         Ok(Vec::new())
     }
 
-    fn maintain(&mut self, _: i64) -> Result<iron_historian::Maintained, iron_historian::Error> {
+    fn maintain(&mut self, _: Timestamp) -> Result<iron_historian::Maintained, iron_historian::Error> {
         Ok(iron_historian::Maintained::default())
     }
 }
@@ -264,7 +268,7 @@ fn req_eng_014_a_write_lock_held_briefly_by_another_connection_only_delays_the_i
     let dir = TempDir::new("server");
     let db = dir.path().join("historian.db");
     let project = project();
-    let historian = SqliteHistorian::open(&db, Retention::default(), project.in_force(60_000)).unwrap();
+    let historian = SqliteHistorian::open(&db, Retention::default(), project.in_force(ms(60_000))).unwrap();
     let mut h = Harness::new(&project, iron_server::AlarmJournal::open_in_memory(&project).unwrap());
     h.server.add_store(Box::new(iron_server::HistorianStore(historian)));
     let holder = rusqlite::Connection::open(&db).unwrap();
@@ -285,7 +289,7 @@ async fn req_eng_008_014_the_intake_writes_off_the_async_task_and_reads_stay_ava
     let written = Arc::new(std::sync::Mutex::new(0));
     h.server.add_store(Box::new(iron_server::HistorianStore(Busy { busy_answers: 4, written: written.clone() })));
     let hello =
-        iron_transport::Hello { edge: "edge_1".into(), protocol_version: iron_transport::PROTOCOL_VERSION, config_hash: "hash".into() };
+        iron_transport::Hello { edge: edge_id("edge_1"), protocol_version: iron_transport::PROTOCOL_VERSION, config_hash: "hash".into() };
     let mut session = h.bus.edges.connect(hello).unwrap();
     session.data.try_send(iron_transport::Lane::Live, sample("zone_1.temp", 30.0, T0)).unwrap();
     let mut data = h.bus.data;

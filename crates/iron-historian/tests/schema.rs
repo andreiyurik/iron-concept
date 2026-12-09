@@ -2,10 +2,10 @@ mod common;
 
 use std::path::Path;
 
-use common::{forever, in_force, TempDir, DB, HOUR};
+use common::{at, forever, in_force, At, TempDir, DB, HOUR};
 use iron_domain::history::Item;
 use iron_domain::transport::{AlarmEvent, AlarmTransition};
-use iron_historian::{Error, SqliteHistorian, Storage, MIGRATIONS, SCHEMA_VERSION};
+use iron_historian::{Error, SqliteHistorian, MIGRATIONS, SCHEMA_VERSION};
 use iron_sqlite::{Migration, Profile};
 use rusqlite::Connection;
 
@@ -24,7 +24,7 @@ fn values(items: &[Item]) -> Vec<(i64, Option<f64>)> {
     items
         .iter()
         .filter_map(|i| match i {
-            Item::Value { sample, .. } => Some((sample.ts, sample.value)),
+            Item::Value { sample, .. } => Some((sample.ts.epoch_ms(), sample.value)),
             _ => None,
         })
         .collect()
@@ -37,9 +37,12 @@ fn req_dep_007_a_historian_written_by_the_released_version_1_opens_unchanged() {
     let before = schema(&path);
     assert_eq!(before.0, 1);
     let h = SqliteHistorian::open(&path, forever(), in_force(HOUR)).unwrap();
-    assert_eq!(values(&h.raw("zone.a", 0, 2_500).unwrap()), [(1_000, Some(1.5)), (2_000, Some(2.5))]);
-    let events = h.alarm_events(0, 10_000).unwrap();
-    assert_eq!(events, [AlarmEvent { tag: "zone.a".into(), alarm: "high".into(), transition: AlarmTransition::Active, ts: 5_000 }]);
+    assert_eq!(values(&h.raw_at("zone.a", 0, 2_500).unwrap()), [(1_000, Some(1.5)), (2_000, Some(2.5))]);
+    let events = h.alarm_events_at(0, 10_000).unwrap();
+    assert_eq!(
+        events,
+        [AlarmEvent { tag: common::path("zone.a"), alarm: "high".into(), transition: AlarmTransition::Active, ts: at(5_000) }]
+    );
     drop(h);
     assert_eq!(schema(&path), before);
 }

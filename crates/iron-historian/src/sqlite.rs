@@ -1,6 +1,8 @@
 use crate::storage::{Error, Maintained, Storage, Written};
 use iron_domain::history::{Bucket, History, InForce, Item, Lost, Retention, Stored, Width};
-use iron_domain::transport::{area, AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
+use iron_domain::path::{AreaName, TagPath};
+use iron_domain::time::{Millis, Timestamp};
+use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
 use iron_domain::{Quality, Value};
 use iron_sqlite::{Integrity, Migration, Profile};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior};
@@ -78,7 +80,19 @@ pub struct SqliteHistorian {
     retention: Retention,
     in_force: InForce,
     limits: Limits,
-    tag_ids: HashMap<String, (i64, String)>,
+    tag_ids: HashMap<TagPath, (i64, String)>,
+}
+
+fn at(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<Timestamp> {
+    row.get(column).map(Timestamp::from_epoch_ms)
+}
+
+fn at_most(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<Option<Timestamp>> {
+    row.get::<_, Option<i64>>(column).map(|ms| ms.map(Timestamp::from_epoch_ms))
+}
+
+fn width_ms(width: Width) -> i64 {
+    width.span().as_ms()
 }
 
 fn quality_code(q: Quality) -> i64 {
@@ -111,7 +125,7 @@ fn transition_name(t: AlarmTransition) -> &'static str {
     }
 }
 
-fn areas_key(g: &GapMarker) -> Vec<String> {
+fn areas_key(g: &GapMarker) -> Vec<AreaName> {
     let mut areas = g.areas.clone();
     areas.sort();
     areas.dedup();
@@ -119,18 +133,18 @@ fn areas_key(g: &GapMarker) -> Vec<String> {
 }
 
 fn stored_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<Stored> {
-    Ok(Stored { ts: row.get(0)?, value: row.get(1)?, quality: quality_of(row.get(2)?), clock_suspect: row.get(3)? })
+    Ok(Stored { ts: at(row, 0)?, value: row.get(1)?, quality: quality_of(row.get(2)?), clock_suspect: row.get(3)? })
 }
 
 #[derive(Debug, Clone, Copy, Default)]
 struct Horizons {
-    raw: Option<i64>,
-    alarms: Option<i64>,
+    raw: Option<Timestamp>,
+    alarms: Option<Timestamp>,
 }
 
 fn horizons(conn: &Connection) -> Result<Horizons, Error> {
     let found = conn
-        .query_row("SELECT raw, alarms FROM horizons WHERE id = 1", [], |r| Ok(Horizons { raw: r.get(0)?, alarms: r.get(1)? }))
+        .query_row("SELECT raw, alarms FROM horizons WHERE id = 1", [], |r| Ok(Horizons { raw: at_most(r, 0)?, alarms: at_most(r, 1)? }))
         .optional()?;
     Ok(found.unwrap_or_default())
 }
@@ -141,62 +155,85 @@ struct Fetched {
 }
 
 impl Fetched {
-    fn history(&self, in_force_for: i64) -> History<'_> {
+    fn history(&self, in_force_for: Millis) -> History<'_> {
         History { samples: &self.samples, gaps: &self.gaps, in_force_for }
     }
 }
 
-fn fetch(conn: &Connection, tag_id: i64, area: &str, from: i64, to: i64) -> Result<Fetched, Error> {
+fn fetch(conn: &Connection, tag_id: i64, area: &str, from: Timestamp, to: Timestamp) -> Result<Fetched, Error> {
     const COLUMNS: &str = "SELECT ts, value, quality, clock_suspect FROM samples";
     let before = conn
-        .query_row(&format!("{COLUMNS} WHERE tag_id = ?1 AND ts < ?2 ORDER BY ts DESC LIMIT 1"), params![tag_id, from], stored_row)
+        .query_row(
+            &format!("{COLUMNS} WHERE tag_id = ?1 AND ts < ?2 ORDER BY ts DESC LIMIT 1"),
+            params![tag_id, from.epoch_ms()],
+            stored_row,
+        )
         .optional()?;
     let mut samples: Vec<Stored> = before.into_iter().collect();
     let mut stmt = conn.prepare(&format!("{COLUMNS} WHERE tag_id = ?1 AND ts >= ?2 AND ts < ?3 ORDER BY ts"))?;
-    for s in stmt.query_map(params![tag_id, from, to], stored_row)? {
+    for s in stmt.query_map(params![tag_id, from.epoch_ms(), to.epoch_ms()], stored_row)? {
         samples.push(s?);
     }
     let lower = samples.first().map_or(from, |s| s.ts.min(from));
     let mut stmt =
         conn.prepare("SELECT from_ts, to_ts FROM area_gaps WHERE area = ?1 AND to_ts >= ?2 AND from_ts < ?3 ORDER BY from_ts, to_ts")?;
-    let gaps = stmt.query_map(params![area, lower, to], |r| Ok(Lost { from: r.get(0)?, to: r.get(1)? }))?.collect::<Result<Vec<_>, _>>()?;
+    let gaps = stmt
+        .query_map(params![area, lower.epoch_ms(), to.epoch_ms()], |r| Ok(Lost { from: at(r, 0)?, to: at(r, 1)? }))?
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(Fetched { samples, gaps })
 }
 
-fn progress(conn: &Connection, tag_id: i64, width: Width) -> Result<Option<i64>, Error> {
+fn progress(conn: &Connection, tag_id: i64, width: Width) -> Result<Option<Timestamp>, Error> {
     Ok(conn
-        .query_row("SELECT done_until FROM rollup_progress WHERE tag_id = ?1 AND width = ?2", params![tag_id, width.ms()], |r| r.get(0))
+        .query_row("SELECT done_until FROM rollup_progress WHERE tag_id = ?1 AND width = ?2", params![tag_id, width_ms(width)], |r| {
+            at(r, 0)
+        })
         .optional()?)
 }
 
-fn stale_since(conn: &Connection, tag_id: i64) -> Result<Option<i64>, Error> {
-    Ok(conn.query_row("SELECT since FROM stale WHERE tag_id = ?1", params![tag_id], |r| r.get(0)).optional()?)
+fn stale_since(conn: &Connection, tag_id: i64) -> Result<Option<Timestamp>, Error> {
+    Ok(conn.query_row("SELECT since FROM stale WHERE tag_id = ?1", params![tag_id], |r| at(r, 0)).optional()?)
 }
 
-fn first_sample(conn: &Connection, tag_id: i64) -> Result<Option<i64>, Error> {
-    Ok(conn.query_row("SELECT min(ts) FROM samples WHERE tag_id = ?1", params![tag_id], |r| r.get(0))?)
+fn first_sample(conn: &Connection, tag_id: i64) -> Result<Option<Timestamp>, Error> {
+    Ok(conn.query_row("SELECT min(ts) FROM samples WHERE tag_id = ?1", params![tag_id], |r| at_most(r, 0))?)
 }
 
-fn next_sample(conn: &Connection, tag_id: i64, at_or_after: i64) -> Result<Option<i64>, Error> {
-    Ok(conn.query_row("SELECT min(ts) FROM samples WHERE tag_id = ?1 AND ts >= ?2", params![tag_id, at_or_after], |r| r.get(0))?)
+fn next_sample(conn: &Connection, tag_id: i64, at_or_after: Timestamp) -> Result<Option<Timestamp>, Error> {
+    Ok(conn.query_row("SELECT min(ts) FROM samples WHERE tag_id = ?1 AND ts >= ?2", params![tag_id, at_or_after.epoch_ms()], |r| {
+        at_most(r, 0)
+    })?)
 }
 
 struct TagRow {
     id: i64,
-    path: String,
+    path: TagPath,
     area: String,
+}
+
+fn tag_path(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<TagPath> {
+    let text: String = row.get(column)?;
+    TagPath::parse(&text).map_err(|e| rusqlite::Error::FromSqlConversionFailure(column, rusqlite::types::Type::Text, Box::new(e)))
 }
 
 fn all_tags(conn: &Connection) -> Result<Vec<TagRow>, Error> {
     let mut stmt = conn.prepare("SELECT id, path, area FROM tags ORDER BY id")?;
-    let tags = stmt.query_map([], |r| Ok(TagRow { id: r.get(0)?, path: r.get(1)?, area: r.get(2)? }))?.collect::<Result<Vec<_>, _>>()?;
+    let tags =
+        stmt.query_map([], |r| Ok(TagRow { id: r.get(0)?, path: tag_path(r, 1)?, area: r.get(2)? }))?.collect::<Result<Vec<_>, _>>()?;
     Ok(tags)
 }
 
-fn replace_buckets(tx: &Transaction<'_>, tag_id: i64, width: Width, start: i64, end: i64, rows: &[Bucket]) -> Result<(), Error> {
+fn replace_buckets(
+    tx: &Transaction<'_>,
+    tag_id: i64,
+    width: Width,
+    start: Timestamp,
+    end: Timestamp,
+    rows: &[Bucket],
+) -> Result<(), Error> {
     tx.execute(
         "DELETE FROM rollups WHERE tag_id = ?1 AND width = ?2 AND start >= ?3 AND start < ?4",
-        params![tag_id, width.ms(), start, end],
+        params![tag_id, width_ms(width), start.epoch_ms(), end.epoch_ms()],
     )?;
     let mut stmt = tx.prepare(
         "INSERT INTO rollups (tag_id, width, start, covered, avg, min, max, last, count, quality) \
@@ -204,19 +241,20 @@ fn replace_buckets(tx: &Transaction<'_>, tag_id: i64, width: Width, start: i64, 
     )?;
     for b in rows {
         let count = i64::try_from(b.count).unwrap_or(i64::MAX);
-        stmt.execute(params![tag_id, width.ms(), b.start, b.covered, b.avg, b.min, b.max, b.last, count, quality_code(b.quality)])?;
+        let (start, covered) = (b.start.epoch_ms(), b.covered.as_ms());
+        stmt.execute(params![tag_id, width_ms(width), start, covered, b.avg, b.min, b.max, b.last, count, quality_code(b.quality)])?;
     }
     Ok(())
 }
 
-fn recompute_from(width: Width, raw_horizon: Option<i64>) -> i64 {
-    raw_horizon.map_or(i64::MIN, |h| width.ceil(h))
+fn recompute_from(width: Width, raw_horizon: Option<Timestamp>) -> Timestamp {
+    raw_horizon.map_or(Timestamp::MIN, |h| width.ceil(h))
 }
 
 fn read_bucket(r: &rusqlite::Row<'_>) -> rusqlite::Result<Bucket> {
     Ok(Bucket {
-        start: r.get(0)?,
-        covered: r.get(1)?,
+        start: at(r, 0)?,
+        covered: Millis::from_ms(r.get(1)?),
         avg: r.get(2)?,
         min: r.get(3)?,
         max: r.get(4)?,
@@ -259,14 +297,14 @@ impl SqliteHistorian {
         Ok((mode, synchronous))
     }
 
-    fn lookup(&self, conn: &Connection, tag: &str) -> Result<Option<(i64, String)>, Error> {
+    fn lookup(&self, conn: &Connection, tag: &TagPath) -> Result<Option<(i64, String)>, Error> {
         if let Some(found) = self.tag_ids.get(tag) {
             return Ok(Some(found.clone()));
         }
-        Ok(conn.query_row("SELECT id, area FROM tags WHERE path = ?1", params![tag], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
+        Ok(conn.query_row("SELECT id, area FROM tags WHERE path = ?1", params![tag.as_str()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
     }
 
-    fn refresh_tag(&mut self, tag: &TagRow, now: i64, budget: &mut usize) -> Result<usize, Error> {
+    fn refresh_tag(&mut self, tag: &TagRow, now: Timestamp, budget: &mut usize) -> Result<usize, Error> {
         let limit = self.in_force.for_tag(&tag.path);
         let window = self.limits.window_buckets;
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -279,7 +317,7 @@ impl SqliteHistorian {
         };
         let mut computed = 0;
         for width in Width::ALL {
-            let w = width.ms();
+            let w = width.span();
             let closed = width.floor(now);
             let done = progress(&tx, tag.id, width)?;
             let start = match (done, since) {
@@ -297,7 +335,7 @@ impl SqliteHistorian {
                 replace_buckets(&tx, tag.id, width, t, end, &rows)?;
                 computed += rows.len();
                 *budget = budget.saturating_sub(rows.len().max(1));
-                let carried = history.in_force(end.saturating_sub(1)).is_some();
+                let carried = history.in_force(end.saturating_sub(Millis::ONE)).is_some();
                 t = end;
                 if t < closed && !carried {
                     let next = next_sample(&tx, tag.id, t)?;
@@ -305,7 +343,7 @@ impl SqliteHistorian {
                     if skip_to > t {
                         tx.execute(
                             "DELETE FROM rollups WHERE tag_id = ?1 AND width = ?2 AND start >= ?3 AND start < ?4",
-                            params![tag.id, w, t, skip_to],
+                            params![tag.id, w.as_ms(), t.epoch_ms(), skip_to.epoch_ms()],
                         )?;
                         t = skip_to;
                     }
@@ -314,7 +352,7 @@ impl SqliteHistorian {
             tx.execute(
                 "INSERT INTO rollup_progress (tag_id, width, done_until) VALUES (?1, ?2, ?3) \
                  ON CONFLICT (tag_id, width) DO UPDATE SET done_until = excluded.done_until",
-                params![tag.id, w, t.min(closed)],
+                params![tag.id, w.as_ms(), t.min(closed).epoch_ms()],
             )?;
         }
         tx.execute("DELETE FROM stale WHERE tag_id = ?1", params![tag.id])?;
@@ -322,7 +360,7 @@ impl SqliteHistorian {
         Ok(computed)
     }
 
-    fn refresh(&mut self, now: i64, done: &mut Maintained) -> Result<(), Error> {
+    fn refresh(&mut self, now: Timestamp, done: &mut Maintained) -> Result<(), Error> {
         let mut budget = self.limits.buckets_per_run;
         for tag in all_tags(&self.conn)? {
             if budget == 0 {
@@ -353,46 +391,49 @@ impl SqliteHistorian {
         }
     }
 
-    fn set_horizon(&mut self, column: &str, value: i64) -> Result<(), Error> {
+    fn set_horizon(&mut self, column: &str, value: Timestamp) -> Result<(), Error> {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(
             &format!("INSERT INTO horizons (id, {column}) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET {column} = max(coalesce({column}, ?1), ?1)"),
-            params![value],
+            params![value.epoch_ms()],
         )?;
         tx.commit()?;
         Ok(())
     }
 
-    fn retain(&mut self, now: i64, done: &mut Maintained) -> Result<(), Error> {
+    fn retain(&mut self, now: Timestamp, done: &mut Maintained) -> Result<(), Error> {
         let retention = self.retention;
         if let Some(h) = retention.raw.horizon(now) {
             self.set_horizon("raw", h)?;
             for tag in all_tags(&self.conn)? {
-                let keep: Option<i64> =
-                    self.conn.query_row("SELECT max(ts) FROM samples WHERE tag_id = ?1 AND ts <= ?2", params![tag.id, h], |r| r.get(0))?;
+                let keep: Option<Timestamp> = self.conn.query_row(
+                    "SELECT max(ts) FROM samples WHERE tag_id = ?1 AND ts <= ?2",
+                    params![tag.id, h.epoch_ms()],
+                    |r| at_most(r, 0),
+                )?;
                 let Some(keep) = keep else { continue };
                 let hidden: bool = self.conn.query_row(
                     "SELECT EXISTS (SELECT 1 FROM area_gaps WHERE area = ?1 AND from_ts <= ?2 AND to_ts > ?3)",
-                    params![tag.area, h, keep],
+                    params![tag.area, h.epoch_ms(), keep.epoch_ms()],
                     |r| r.get(0),
                 )?;
                 let lapsed = self.in_force.lapsed(&tag.path, keep, h);
-                let kept = if hidden || lapsed || keep == h { i64::MAX } else { keep };
+                let kept = if hidden || lapsed || keep == h { Timestamp::MAX } else { keep };
                 done.samples_deleted += self.delete_batched(
                     "DELETE FROM samples WHERE (tag_id, ts) IN \
                      (SELECT tag_id, ts FROM samples WHERE tag_id = ?1 AND ts < ?2 AND ts <> ?3 LIMIT ?4)",
-                    &[tag.id, h, kept],
+                    &[tag.id, h.epoch_ms(), kept.epoch_ms()],
                 )?;
             }
             done.gaps_deleted += self.delete_batched(
                 "DELETE FROM gaps WHERE (edge, areas, from_ts, to_ts) IN \
                  (SELECT edge, areas, from_ts, to_ts FROM gaps WHERE to_ts < ?1 LIMIT ?2)",
-                &[h],
+                &[h.epoch_ms()],
             )?;
             self.delete_batched(
                 "DELETE FROM area_gaps WHERE (area, from_ts, to_ts) IN \
                  (SELECT area, from_ts, to_ts FROM area_gaps WHERE to_ts < ?1 LIMIT ?2)",
-                &[h],
+                &[h.epoch_ms()],
             )?;
         }
         for width in Width::ALL {
@@ -400,7 +441,7 @@ impl SqliteHistorian {
                 done.buckets_deleted += self.delete_batched(
                     "DELETE FROM rollups WHERE (tag_id, width, start) IN \
                      (SELECT tag_id, width, start FROM rollups WHERE width = ?1 AND start <= ?2 LIMIT ?3)",
-                    &[width.ms(), cut.saturating_sub(width.ms())],
+                    &[width_ms(width), cut.saturating_sub(width.span()).epoch_ms()],
                 )?;
             }
         }
@@ -409,7 +450,7 @@ impl SqliteHistorian {
             done.alarm_events_deleted += self.delete_batched(
                 "DELETE FROM alarm_events WHERE (tag, alarm, transition, ts) IN \
                  (SELECT tag, alarm, transition, ts FROM alarm_events WHERE ts < ?1 LIMIT ?2)",
-                &[cut],
+                &[cut.epoch_ms()],
             )?;
         }
         Ok(())
@@ -419,20 +460,20 @@ impl SqliteHistorian {
 struct Batch<'t, 'k> {
     tx: Transaction<'t>,
     horizons: Horizons,
-    known: &'k HashMap<String, (i64, String)>,
-    added: HashMap<String, (i64, String)>,
+    known: &'k HashMap<TagPath, (i64, String)>,
+    added: HashMap<TagPath, (i64, String)>,
     written: Written,
 }
 
 impl Batch<'_, '_> {
-    fn tag_id(&mut self, tag: &str) -> Result<i64, Error> {
+    fn tag_id(&mut self, tag: &TagPath) -> Result<i64, Error> {
         if let Some((id, _)) = self.known.get(tag).or_else(|| self.added.get(tag)) {
             return Ok(*id);
         }
-        let area = area(tag).to_string();
-        self.tx.execute("INSERT OR IGNORE INTO tags (path, area) VALUES (?1, ?2)", params![tag, area])?;
-        let id: i64 = self.tx.query_row("SELECT id FROM tags WHERE path = ?1", params![tag], |r| r.get(0))?;
-        self.added.insert(tag.to_string(), (id, area));
+        let area = tag.area().into_string();
+        self.tx.execute("INSERT OR IGNORE INTO tags (path, area) VALUES (?1, ?2)", params![tag.as_str(), area])?;
+        let id: i64 = self.tx.query_row("SELECT id FROM tags WHERE path = ?1", params![tag.as_str()], |r| r.get(0))?;
+        self.added.insert(tag.clone(), (id, area));
         Ok(id)
     }
 
@@ -453,10 +494,10 @@ impl Batch<'_, '_> {
         let tag_id = self.tag_id(&s.tag)?;
         let inserted = self.tx.execute(
             "INSERT OR IGNORE INTO samples (tag_id, ts, value, quality, clock_suspect) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![tag_id, stored.ts, stored.value, quality_code(stored.quality), stored.clock_suspect],
+            params![tag_id, stored.ts.epoch_ms(), stored.value, quality_code(stored.quality), stored.clock_suspect],
         )?;
         if inserted == 1 {
-            self.tx.execute(MARK_STALE, params![tag_id, stored.ts])?;
+            self.tx.execute(MARK_STALE, params![tag_id, stored.ts.epoch_ms()])?;
         }
         self.counted(inserted);
         Ok(())
@@ -469,7 +510,7 @@ impl Batch<'_, '_> {
         }
         let inserted = self.tx.execute(
             "INSERT OR IGNORE INTO alarm_events (tag, alarm, transition, ts) VALUES (?1, ?2, ?3, ?4)",
-            params![a.tag, a.alarm, transition_name(a.transition), a.ts],
+            params![a.tag.as_str(), a.alarm, transition_name(a.transition), a.ts.epoch_ms()],
         )?;
         self.counted(inserted);
         Ok(())
@@ -481,14 +522,17 @@ impl Batch<'_, '_> {
             return Ok(());
         }
         let areas = areas_key(g);
+        let joined = areas.iter().map(AreaName::as_str).collect::<Vec<_>>().join(",");
+        let (from, to) = (g.from.epoch_ms(), g.to.epoch_ms());
         let inserted = self.tx.execute(
             "INSERT OR IGNORE INTO gaps (edge, areas, from_ts, to_ts, alarm_events_lost) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![g.edge, areas.join(","), g.from, g.to, g.alarm_events_lost],
+            params![g.edge.as_str(), joined, from, to, g.alarm_events_lost],
         )?;
         if inserted == 1 {
-            let since = self.horizons.raw.map_or(g.from, |h| g.from.max(h));
+            let since = self.horizons.raw.map_or(g.from, |h| g.from.max(h)).epoch_ms();
             for a in &areas {
-                self.tx.execute("INSERT OR IGNORE INTO area_gaps (area, from_ts, to_ts) VALUES (?1, ?2, ?3)", params![a, g.from, g.to])?;
+                let a = a.as_str();
+                self.tx.execute("INSERT OR IGNORE INTO area_gaps (area, from_ts, to_ts) VALUES (?1, ?2, ?3)", params![a, from, to])?;
                 self.tx.execute(MARK_AREA_STALE, params![a, since])?;
             }
         }
@@ -516,14 +560,14 @@ impl Storage for SqliteHistorian {
         Ok(written)
     }
 
-    fn raw(&self, tag: &str, from: i64, to: i64) -> Result<Vec<Item>, Error> {
+    fn raw(&self, tag: &TagPath, from: Timestamp, to: Timestamp) -> Result<Vec<Item>, Error> {
         let tx = self.conn.unchecked_transaction()?;
         let Some((tag_id, area)) = self.lookup(&tx, tag)? else { return Ok(Vec::new()) };
         let fetched = fetch(&tx, tag_id, &area, from, to)?;
         Ok(fetched.history(self.in_force.for_tag(tag)).raw(from, to))
     }
 
-    fn rollups(&self, tag: &str, width: Width, from: i64, to: i64) -> Result<Vec<Bucket>, Error> {
+    fn rollups(&self, tag: &TagPath, width: Width, from: Timestamp, to: Timestamp) -> Result<Vec<Bucket>, Error> {
         let tx = self.conn.unchecked_transaction()?;
         let Some((tag_id, area)) = self.lookup(&tx, tag)? else { return Ok(Vec::new()) };
         let Some(done) = progress(&tx, tag_id, width)? else { return Ok(Vec::new()) };
@@ -536,7 +580,8 @@ impl Storage for SqliteHistorian {
                 "SELECT start, covered, avg, min, max, last, count, quality FROM rollups \
                  WHERE tag_id = ?1 AND width = ?2 AND start >= ?3 AND start < ?4 ORDER BY start",
             )?;
-            let rows = stmt.query_map(params![tag_id, width.ms(), low, to.min(fresh_from)], read_bucket)?.collect::<Result<Vec<_>, _>>()?;
+            let bounds = (low.epoch_ms(), to.min(fresh_from).epoch_ms());
+            let rows = stmt.query_map(params![tag_id, width_ms(width), bounds.0, bounds.1], read_bucket)?.collect::<Result<Vec<_>, _>>()?;
             rows
         };
         let start = low.max(fresh_from).max(width.floor(first));
@@ -548,25 +593,25 @@ impl Storage for SqliteHistorian {
         Ok(out)
     }
 
-    fn alarm_events(&self, from: i64, to: i64) -> Result<Vec<AlarmEvent>, Error> {
+    fn alarm_events(&self, from: Timestamp, to: Timestamp) -> Result<Vec<AlarmEvent>, Error> {
         let mut stmt = self.conn.prepare(
             "SELECT tag, alarm, transition, ts FROM alarm_events WHERE ts >= ?1 AND ts < ?2 ORDER BY ts, tag, alarm, transition",
         )?;
         let events = stmt
-            .query_map(params![from, to], |r| {
+            .query_map(params![from.epoch_ms(), to.epoch_ms()], |r| {
                 let transition: String = r.get(2)?;
                 Ok(AlarmEvent {
-                    tag: r.get(0)?,
+                    tag: tag_path(r, 0)?,
                     alarm: r.get(1)?,
                     transition: if transition == "RTN" { AlarmTransition::Rtn } else { AlarmTransition::Active },
-                    ts: r.get(3)?,
+                    ts: at(r, 3)?,
                 })
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(events)
     }
 
-    fn maintain(&mut self, now: i64) -> Result<Maintained, Error> {
+    fn maintain(&mut self, now: Timestamp) -> Result<Maintained, Error> {
         let mut done = Maintained::default();
         self.refresh(now, &mut done)?;
         self.retain(now, &mut done)?;

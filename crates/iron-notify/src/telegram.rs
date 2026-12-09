@@ -1,6 +1,7 @@
 use std::fmt;
 use std::time::Duration;
 
+use iron_domain::time::Millis;
 use serde_json::{json, Value as Json};
 use ureq::tls::{RootCerts, TlsConfig, TlsProvider};
 use ureq::Agent;
@@ -10,11 +11,11 @@ use crate::channel::{Channel, Outcome, Ping};
 pub const TOKEN_VARIABLE: &str = iron_config::TELEGRAM_TOKEN_VARIABLE;
 pub const PING_VARIABLE: &str = iron_config::model::PING_URL_VARIABLE;
 pub const API_BASE: &str = "https://api.telegram.org";
-pub const PRIVATE_CHAT_INTERVAL_MS: i64 = 1_000;
-pub const GROUP_CHAT_INTERVAL_MS: i64 = 3_000;
+pub const PRIVATE_CHAT_INTERVAL: Millis = Millis::from_secs(1);
+pub const GROUP_CHAT_INTERVAL: Millis = Millis::from_secs(3);
 const MAX_RESPONSE_BYTES: u64 = 64 * 1024;
 const MAX_DESCRIPTION_CHARS: usize = 300;
-pub const MAX_RETRY_AFTER_MS: i64 = 3_600_000;
+pub const MAX_RETRY_AFTER: Millis = Millis::from_hours(1);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Timeouts {
@@ -108,7 +109,7 @@ impl Telegram {
         }
         match status {
             429 => match parsed["parameters"]["retry_after"].as_i64().filter(|s| *s >= 0) {
-                Some(seconds) => Outcome::RetryAfter { ms: seconds.saturating_mul(1000), error },
+                Some(seconds) => Outcome::RetryAfter { after: Millis::from_secs(seconds), error },
                 None => Outcome::Transient(error),
             },
             401 | 404 => Outcome::ChannelDown(error),
@@ -152,11 +153,11 @@ impl Channel for Telegram {
         }
     }
 
-    fn min_interval_ms(&self, address: &str) -> i64 {
+    fn min_interval(&self, address: &str) -> Millis {
         if address.starts_with('-') {
-            GROUP_CHAT_INTERVAL_MS
+            GROUP_CHAT_INTERVAL
         } else {
-            PRIVATE_CHAT_INTERVAL_MS
+            PRIVATE_CHAT_INTERVAL
         }
     }
 }

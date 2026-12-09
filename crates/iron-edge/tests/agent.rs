@@ -4,8 +4,10 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{project, run_for, site, Options, Server, EDGE, T0};
+use common::{areas, at, edge_id, ms, project, run_for, site, Options, Server, EDGE, T0};
+use iron_domain::path::TagPath;
 use iron_domain::sim::{seed, Generator};
+use iron_domain::transport::Ownership;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
 use iron_domain::{Quality, TagType, Value};
 use iron_testkit::modbus::device;
@@ -43,7 +45,7 @@ async fn req_drv_016_simulated_values_reach_the_server_as_good_samples() {
     run_for(4_400).await;
     let sine = Generator::parse("sine:20:180:60s").unwrap();
     let want: Vec<_> = (0..5)
-        .map(|k| (k * 1000, Some(TagType::Float32.hold(sine.value_at(k as u64 * 1000, 1000, seed("a.temp")))), Quality::Good))
+        .map(|k| (k * 1000, Some(TagType::Float32.hold(sine.value_at(ms(k * 1000), ms(1000), seed("a.temp")))), Quality::Good))
         .collect();
     assert_eq!(site.server.samples("a.temp"), want);
     assert_eq!(
@@ -54,7 +56,7 @@ async fn req_drv_016_simulated_values_reach_the_server_as_good_samples() {
     let mut last = None;
     let mut published = Vec::new();
     for k in 0..9u64 {
-        let held = TagType::Int16.hold(walk.value_at(k * 500, 500, seed("a.count")));
+        let held = TagType::Int16.hold(walk.value_at(ms(i64::try_from(k).unwrap() * 500), ms(500), seed("a.count")));
         if last != Some(held) {
             published.push((k as i64 * 500, Some(held), Quality::Good));
             last = Some(held);
@@ -70,7 +72,7 @@ async fn req_edg_004_a_stable_value_is_republished_at_the_heartbeat_interval() {
     let files =
         [("config/tags/a.yaml", "a:\n  still:\n    source: sim://step:5:5:1h\n    type: int16\n    unit: \"1\"\n    range: [0, 10]\n")];
     let mut options = Options::new(&["a"]);
-    options.config = Box::new(|c| c.publish_heartbeat_ms = 5_000);
+    options.config = Box::new(|c| c.publish_heartbeat = ms(5_000));
     let site = site(&project(&files), options);
     run_for(14_500).await;
     let five = |t| (t, N(5.0), Quality::Good);
@@ -114,11 +116,16 @@ async fn req_edg_005_006_016_derived_tags_and_their_alarms_are_evaluated_at_the_
     let site = site(&project(&[("config/tags/zone.yaml", DERIVED)]), Options::new(&["zone"]));
     run_for(5_500).await;
     assert_eq!(site.server.samples("zone.sum"), [(0, N(20.0), Quality::Good), (3000, N(40.0), Quality::Good)]);
-    let active = AlarmEvent { tag: "zone.sum".into(), alarm: "high".into(), transition: AlarmTransition::Active, ts: T0 + 3000 };
+    let active = AlarmEvent {
+        tag: TagPath::parse("zone.sum").unwrap(),
+        alarm: "high".into(),
+        transition: AlarmTransition::Active,
+        ts: at(T0 + 3000),
+    };
     assert_eq!(site.server.alarms(), std::slice::from_ref(&active));
     let alarm = site.server.received().into_iter().find(|r| r.message == DataMessage::Alarm(active.clone())).unwrap();
     assert_eq!(alarm.lane, Lane::Live);
-    let sums: Vec<i64> = site.server.sample_messages().iter().filter(|s| s.tag == "zone.sum").map(|s| s.ts).collect();
+    let sums: Vec<i64> = site.server.sample_messages().iter().filter(|s| s.tag == "zone.sum").map(|s| s.ts.epoch_ms()).collect();
     assert_eq!(sums.len(), BTreeSet::from_iter(sums.iter()).len(), "one evaluation per batch");
 }
 
@@ -190,14 +197,15 @@ async fn req_edg_008_020_024_a_lost_link_is_buffered_and_replayed_with_original_
     site.switch.restore();
     run_for(3_000).await;
     let walk = Generator::parse("walk:0:1").unwrap();
-    let want: Vec<_> = (0..12).map(|k| (k * 1000, Some(walk.value_at(k as u64 * 1000, 1000, seed("zone.level"))), Quality::Good)).collect();
+    let want: Vec<_> =
+        (0..12).map(|k| (k * 1000, Some(walk.value_at(ms(k * 1000), ms(1000), seed("zone.level"))), Quality::Good)).collect();
     assert_eq!(site.server.samples("zone.level"), want);
     let lanes: Vec<(i64, Lane)> = site
         .server
         .received()
         .into_iter()
         .filter_map(|r| match r.message {
-            DataMessage::Sample(s) if s.tag == "zone.level" => Some((s.ts - T0, r.lane)),
+            DataMessage::Sample(s) if s.tag == "zone.level" => Some((s.ts.epoch_ms() - T0, r.lane)),
             _ => None,
         })
         .collect();
@@ -245,14 +253,19 @@ async fn req_edg_022_023_024_an_overflow_while_offline_is_marked_by_a_gap_and_ke
     assert_eq!(gaps.len(), 1, "{gaps:?}");
     let (lane, gap) = &gaps[0];
     assert_eq!(*lane, Lane::Replay);
-    assert_eq!((gap.edge.as_str(), gap.areas.as_slice(), gap.alarm_events_lost), (EDGE, &["zone".to_string()][..], false));
+    assert_eq!((gap.edge.as_str(), gap.areas.clone(), gap.alarm_events_lost), (EDGE, areas(&["zone".to_string()]), false));
     let levels = site.server.samples("zone.level");
     let missing: Vec<i64> = (0..15).map(|k| k * 1000).filter(|t| !levels.iter().any(|(ts, _, _)| ts == t)).collect();
     assert!(!missing.is_empty());
-    assert!(missing.iter().all(|t| (gap.from - T0..=gap.to - T0).contains(t)), "{missing:?} outside {gap:?}");
+    assert!(missing.iter().all(|t| (gap.from.epoch_ms() - T0..=gap.to.epoch_ms() - T0).contains(t)), "{missing:?} outside {gap:?}");
     let first_replayed = site.server.received().into_iter().find(|r| r.lane == Lane::Replay).unwrap();
     assert!(matches!(first_replayed.message, DataMessage::Gap(_)), "the gap marker goes before the backlog");
-    let active = AlarmEvent { tag: "zone.pressure".into(), alarm: "high".into(), transition: AlarmTransition::Active, ts: T0 + 6000 };
+    let active = AlarmEvent {
+        tag: TagPath::parse("zone.pressure").unwrap(),
+        alarm: "high".into(),
+        transition: AlarmTransition::Active,
+        ts: at(T0 + 6000),
+    };
     assert_eq!(site.server.alarms(), [active]);
     let dropped = site.server.samples("_iron.edge_01.buffer.dropped");
     assert!(dropped.iter().any(|(_, v, _)| matches!(v, Some(Value::Number(n)) if *n > 0.0)), "{dropped:?}");
@@ -283,7 +296,7 @@ async fn req_trn_008_unacknowledged_messages_are_sent_again_in_a_later_session()
         .received()
         .into_iter()
         .filter(|r| r.lane == Lane::Replay)
-        .filter_map(|r| if let DataMessage::Sample(s) = r.message { (s.tag == "zone.level").then_some(s.ts - T0) } else { None })
+        .filter_map(|r| if let DataMessage::Sample(s) = r.message { (s.tag == "zone.level").then_some(s.ts.epoch_ms() - T0) } else { None })
         .collect();
     assert_eq!(replayed[..3], [0, 1000, 2000], "the backlog replays oldest first");
 }
@@ -292,7 +305,9 @@ fn sessions_of(server: &Server, tag: &str) -> Vec<(u64, i64)> {
     server
         .received()
         .into_iter()
-        .filter_map(|r| if let DataMessage::Sample(s) = r.message { (s.tag == tag).then_some((r.session, s.ts - T0)) } else { None })
+        .filter_map(
+            |r| if let DataMessage::Sample(s) = r.message { (s.tag == tag).then_some((r.session, s.ts.epoch_ms() - T0)) } else { None },
+        )
         .collect()
 }
 
@@ -331,7 +346,7 @@ async fn req_edg_010_020_replaying_a_backlog_does_not_delay_live_samples() {
     let live_during_replay: Vec<i64> = after
         .iter()
         .filter(|r| r.lane == Lane::Live && r.at <= last_replay)
-        .filter_map(|r| if let DataMessage::Sample(s) = &r.message { (!s.tag.starts_with("_iron")).then_some(r.at - s.ts) } else { None })
+        .filter_map(|r| if let DataMessage::Sample(s) = &r.message { (!s.tag.is_system()).then_some(r.at - s.ts.epoch_ms()) } else { None })
         .collect();
     assert!(live_during_replay.len() >= 4, "{live_during_replay:?}");
     assert!(live_during_replay.iter().all(|lag| *lag <= 250), "live samples waited behind the backlog: {live_during_replay:?}");
@@ -344,14 +359,14 @@ async fn req_edg_027_the_acquisition_loop_hands_the_command_side_off_and_never_h
     let mut handed = site(&project(&[("config/tags/a.yaml", SIM)]), Options::new(&["a"]));
     run_for(100).await;
     let commands = handed.commands.try_recv().expect("the session's command handle is handed to the executor side");
-    assert!(matches!(handed.sessions.status(EDGE), SessionStatus::Live { accepts_commands: true, .. }));
+    assert!(matches!(handed.sessions.status(&edge_id()), SessionStatus::Live { accepts_commands: true, .. }));
     drop(commands);
-    assert!(matches!(handed.sessions.status(EDGE), SessionStatus::Live { accepts_commands: false, .. }));
+    assert!(matches!(handed.sessions.status(&edge_id()), SessionStatus::Live { accepts_commands: false, .. }));
     let mut options = Options::new(&["a"]);
     options.hand_off_commands = false;
     let without = site(&project(&[("config/tags/a.yaml", SIM)]), options);
     run_for(100).await;
-    assert!(matches!(without.sessions.status(EDGE), SessionStatus::Live { accepts_commands: false, .. }));
+    assert!(matches!(without.sessions.status(&edge_id()), SessionStatus::Live { accepts_commands: false, .. }));
 }
 
 const BLINK: &str = r#"
@@ -373,11 +388,11 @@ async fn req_edg_018_025_a_clock_stepped_back_never_holds_back_a_change_and_mark
         .into_iter()
         .find(|s| s.tag == "a.blink" && s.value == Some(Value::Bool(true)))
         .expect("the change at 2 s is published");
-    assert_eq!((changed.ts, changed.clock_suspect), (T0 + 1, true), "stamped one millisecond after the last published sample");
-    let system: Vec<_> = site.server.sample_messages().into_iter().filter(|s| s.tag.starts_with("_iron") && s.ts > T0 + 1_000).collect();
+    assert_eq!((changed.ts, changed.clock_suspect), (at(T0 + 1), true), "stamped one millisecond after the last published sample");
+    let system: Vec<_> = site.server.sample_messages().into_iter().filter(|s| s.tag.is_system() && s.ts > at(T0 + 1_000)).collect();
     assert!(!system.is_empty() && system.iter().all(|s| s.clock_suspect), "{system:?}");
     run_for(14_000).await;
-    let late: Vec<_> = site.server.sample_messages().into_iter().filter(|s| s.tag == "a.blink" && s.ts > T0 + 2_000).collect();
+    let late: Vec<_> = site.server.sample_messages().into_iter().filter(|s| s.tag == "a.blink" && s.ts > at(T0 + 2_000)).collect();
     assert!(!late.is_empty());
     assert!(late.iter().all(|s| !s.clock_suspect), "the mark clears once the clock passes its high-water mark: {late:?}");
 }
@@ -397,8 +412,8 @@ async fn req_trn_011_edg_028_a_refused_message_is_dropped_and_acquisition_goes_o
     ];
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let Bus { mut data, edges, .. } =
-        in_process(Config::new("site", "h", vec![(EDGE.to_string(), vec!["a".to_string()])]), clock.clone()).unwrap();
-    let mut config = iron_edge::EdgeConfig::new(EDGE, vec!["a".to_string(), "b".to_string()], "h");
+        in_process(Config::new("site", "h", vec![Ownership { edge: edge_id(), areas: areas(&["a".to_string()]) }]), clock.clone()).unwrap();
+    let mut config = iron_edge::EdgeConfig::new(&edge_id(), areas(&["a".to_string(), "b".to_string()]), "h");
     config.buffer_capacity = 1000;
     let plan = iron_edge::Plan::new(&project(&files), &config).unwrap();
     let dial = |_: &iron_edge::ModbusPlan| -> iron_drivers::modbus::Tcp { unreachable!("no modbus sources") };
@@ -445,12 +460,12 @@ async fn req_edg_025_samples_stay_suspect_until_the_clock_passes_its_high_water_
     let changed = blink(true).expect("the change at 4 s is published");
     assert_eq!(
         (changed.ts, changed.clock_suspect),
-        (T0 + 1_000, true),
+        (at(T0 + 1_000), true),
         "a later timestamp, but read before the clock passed its high-water mark"
     );
     run_for(4_000).await;
     let later = site.server.sample_messages().into_iter().rfind(|s| s.tag == "a.blink").unwrap();
-    assert_eq!((later.value, later.ts, later.clock_suspect), (Some(Value::Bool(false)), T0 + 5_000, false));
+    assert_eq!((later.value, later.ts, later.clock_suspect), (Some(Value::Bool(false)), at(T0 + 5_000), false));
 }
 
 const TWO_AREAS: &str = r#"
@@ -473,7 +488,7 @@ async fn req_edg_023_028_a_loss_in_an_owned_area_is_reported_even_when_another_a
     let mut options = Options::new(&["zone"]);
     options.config = Box::new(|c| {
         fast_reconnect(c);
-        c.areas = vec!["zone".to_string(), "other".to_string()];
+        c.areas = areas(&["zone".to_string(), "other".to_string()]);
         c.buffer_capacity = 4;
     });
     let site = site(&project(&[("config/tags/t.yaml", TWO_AREAS)]), options);
@@ -484,8 +499,8 @@ async fn req_edg_023_028_a_loss_in_an_owned_area_is_reported_even_when_another_a
     run_for(3_000).await;
     let gaps = site.server.gaps();
     assert!(!gaps.is_empty(), "the loss in zone is reported");
-    assert!(gaps.iter().all(|(_, g)| g.areas == ["zone".to_string()]), "{gaps:?}");
-    assert!(site.server.sample_messages().iter().all(|s| !s.tag.starts_with("other.")));
+    assert!(gaps.iter().all(|(_, g)| g.areas == areas(&["zone".to_string()])), "{gaps:?}");
+    assert!(site.server.sample_messages().iter().all(|s| !s.tag.as_str().starts_with("other.")));
 }
 
 #[tokio::test(start_paused = true)]
@@ -499,10 +514,10 @@ async fn req_edg_018_025_an_hour_long_step_back_keeps_stamps_increasing_and_neve
     site.clock.step(-3_600_000);
     run_for(3_610_000).await;
     let stamps: Vec<(i64, bool)> =
-        site.server.sample_messages().into_iter().filter(|s| s.tag == "a.level").map(|s| (s.ts, s.clock_suspect)).collect();
+        site.server.sample_messages().into_iter().filter(|s| s.tag == "a.level").map(|s| (s.ts.epoch_ms(), s.clock_suspect)).collect();
     assert!(stamps.len() > 3_600, "the walk publishes every scan: {}", stamps.len());
     assert!(stamps.windows(2).all(|w| w[0].0 < w[1].0), "stamps strictly increase");
-    let now = iron_transport::Clock::now_ms(&*site.clock);
+    let now = iron_transport::Clock::now(&*site.clock).epoch_ms();
     assert!(stamps.iter().all(|(ts, _)| *ts <= now), "no stamp is ahead of the clock");
     let restamped = stamps.iter().filter(|(ts, suspect)| *suspect && *ts <= T0 + 1_000 + 3_600).count();
     assert!(restamped >= 3_590, "every change during the step is published, restamped: {restamped}");

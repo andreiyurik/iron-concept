@@ -10,6 +10,8 @@ use axum::Json;
 use serde_json::{json, Map, Value as JsonValue};
 use tokio::sync::watch;
 
+use iron_domain::path::TagPath;
+
 use super::{json as body, Api, DevState, API_VERSION};
 use crate::subscribe::{Delivered, Interest, Subscription, Update};
 
@@ -45,7 +47,12 @@ async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {
     let _ = tokio::time::timeout(CLOSE_WAIT, socket.send(frame)).await;
 }
 
-fn subscribe_request(text: &str) -> Option<Interest> {
+struct Request {
+    tags: BTreeSet<String>,
+    alarms: bool,
+}
+
+fn subscribe_request(text: &str) -> Option<Request> {
     let message: JsonValue = serde_json::from_str(text).ok()?;
     let object = message.as_object()?;
     if object.get("type")?.as_str()? != "subscribe" {
@@ -59,7 +66,7 @@ fn subscribe_request(text: &str) -> Option<Interest> {
         None => false,
         Some(flag) => flag.as_bool()?,
     };
-    Some(Interest { tags, alarms })
+    Some(Request { tags, alarms })
 }
 
 async fn closed(closing: &mut watch::Receiver<Option<u16>>) -> u16 {
@@ -92,24 +99,24 @@ async fn next(subscription: Option<&Subscription>) -> Delivered {
 }
 
 fn snapshot(api: &Api, interest: &Interest, subscription: &Subscription) -> JsonValue {
-    let mut tags: Map<String, JsonValue> = interest.tags.iter().map(|t| (t.clone(), JsonValue::Null)).collect();
+    let mut tags: Map<String, JsonValue> = interest.tags.iter().map(|t| (t.to_string(), JsonValue::Null)).collect();
     let mut alarms = Map::new();
     let mut flood = BTreeSet::new();
     while let Some(delivered) = subscription.try_next() {
         match delivered.update {
-            Update::Tag { tag, state } => drop(tags.insert(tag, body::state(Some(&state)))),
-            Update::Unknown { tag } => drop(tags.insert(tag, JsonValue::Null)),
+            Update::Tag { tag, state } => drop(tags.insert(tag.into_string(), body::state(Some(&state)))),
+            Update::Unknown { tag } => drop(tags.insert(tag.into_string(), JsonValue::Null)),
             Update::Alarm(view) => drop(alarms.insert(format!("{}\u{0}{}", view.tag, view.alarm), body::alarm(&view))),
             Update::Flood { area, in_flood } => {
                 if in_flood {
-                    flood.insert(area);
+                    flood.insert(area.into_string());
                 } else {
-                    flood.remove(&area);
+                    flood.remove(area.as_str());
                 }
             }
         }
     }
-    let mut message = json!({ "type": "snapshot", "now": api.clock.now_ms(), "tags": tags });
+    let mut message = json!({ "type": "snapshot", "now": api.clock.now().epoch_ms(), "tags": tags });
     if interest.alarms {
         message["alarms"] = JsonValue::Array(alarms.into_iter().map(|(_, v)| v).collect());
         message["flood"] = json!(flood);
@@ -120,7 +127,7 @@ fn snapshot(api: &Api, interest: &Interest, subscription: &Subscription) -> Json
 async fn session(mut socket: WebSocket, api: Arc<Api>) {
     let _live = api.live.clone();
     let mut closing = api.closing.clone();
-    if !send(&mut socket, &mut closing, &json!({ "type": "hello", "protocol": API_VERSION, "now": api.clock.now_ms() })).await {
+    if !send(&mut socket, &mut closing, &json!({ "type": "hello", "protocol": API_VERSION, "now": api.clock.now().epoch_ms() })).await {
         return;
     }
     let mut dev = api.dev.clone();
@@ -155,11 +162,11 @@ async fn session(mut socket: WebSocket, api: Arc<Api>) {
                     return;
                 }
                 Some(Ok(Message::Text(text))) => {
-                    let Some(interest) = subscribe_request(text.as_str()) else {
+                    let Some(request) = subscribe_request(text.as_str()) else {
                         close(&mut socket, POLICY_VIOLATION, "the only client message is a JSON subscribe").await;
                         return;
                     };
-                    let unknown: Vec<&String> = interest.tags.iter().filter(|t| !api.knows(t)).collect();
+                    let unknown: Vec<&String> = request.tags.iter().filter(|t| !api.knows(t)).collect();
                     if !unknown.is_empty() {
                         let listed: Vec<&&String> = unknown.iter().take(LISTED_UNKNOWN).collect();
                         let message = format!("{} named tags are neither configured nor system tags the server has received", unknown.len());
@@ -169,6 +176,7 @@ async fn session(mut socket: WebSocket, api: Arc<Api>) {
                         }
                         continue;
                     }
+                    let interest = Interest { tags: request.tags.iter().filter_map(|t| TagPath::parse(t).ok()).collect(), alarms: request.alarms };
                     let server = api.server.clone();
                     let wanted = interest.clone();
                     let Ok(fresh) = tokio::task::spawn_blocking(move || server.subscribe(wanted)).await else { return };

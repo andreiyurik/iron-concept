@@ -4,6 +4,7 @@ use iron_config::{check, Files};
 use iron_core::manifest::{self, Evaluated, Manifest};
 use iron_domain::alarm::Condition;
 use iron_domain::decode::ByteOrder;
+use iron_domain::time::Millis;
 use serde_json::Value as Json;
 use std::path::PathBuf;
 
@@ -39,17 +40,17 @@ fn number(v: &Json) -> f64 {
 fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
     let mut found = Vec::new();
     let mut differ = |what: String| found.push(what);
-    if m.tags.keys().ne(project.tags.keys()) {
+    if m.tags.keys().map(String::as_str).ne(project.tags.keys().map(|p| p.as_str())) {
         differ("the manifest lists other tags than the project".into());
     }
     let on_edge = project.derived_evaluated_by(&project.areas());
     for (path, tag) in &project.tags {
-        let Some(entry) = m.tags.get(path) else { continue };
+        let Some(entry) = m.tags.get(path.as_str()) else { continue };
         let doc = entry.to_json();
         let config = &doc["config"];
-        let shown = config["scan_rate"].as_str().and_then(iron_domain::duration_ms);
-        if shown != tag.scan_rate_ms {
-            differ(format!("{path}: scan_rate shown {shown:?}, run {:?}", tag.scan_rate_ms));
+        let shown = config["scan_rate"].as_str().and_then(Millis::parse);
+        if shown != tag.scan_rate {
+            differ(format!("{path}: scan_rate shown {shown:?}, run {:?}", tag.scan_rate));
         }
         if number(&config["deadband"]) != tag.deadband {
             differ(format!("{path}: deadband shown {}, run {}", config["deadband"], tag.deadband));
@@ -65,7 +66,8 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
         if matches!(tag.source, Some(Source::Modbus(_))) != config["source"].as_str().is_some_and(|s| s.starts_with("modbus://")) {
             differ(format!("{path}: source differs"));
         }
-        for (name, def) in &tag.alarms {
+        for alarm in &tag.alarms {
+            let (name, def) = (&alarm.name, &alarm.def);
             let shown = &config["alarms"][name];
             let info = &tag.alarm_info[name];
             if shown["adjustable"].as_bool() != Some(info.adjustable) {
@@ -79,8 +81,8 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
                     differ(format!("{path}.alarms.{name}: limit or deadband differs"));
                 }
             }
-            let delay = |key: &str| shown[key].as_str().and_then(iron_domain::duration_ms);
-            if (delay("on_delay"), delay("off_delay")) != (Some(def.on_delay_ms), Some(def.off_delay_ms)) {
+            let delay = |key: &str| shown[key].as_str().and_then(Millis::parse);
+            if (delay("on_delay"), delay("off_delay")) != (Some(def.on_delay), Some(def.off_delay)) {
                 differ(format!("{path}.alarms.{name}: delays differ"));
             }
         }
@@ -94,18 +96,18 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
             differ(format!("{path}: declared at a different place"));
         }
     }
-    if m.connections.keys().ne(project.declared.connections.keys()) {
+    if m.connections.keys().map(String::as_str).ne(project.declared.connections.keys().map(|a| a.as_str())) {
         differ("the manifest lists other connections than the project".into());
     }
     for (name, connection) in &project.connections {
-        let Some(entry) = m.connections.get(name) else { continue };
+        let Some(entry) = m.connections.get(name.as_str()) else { continue };
         let config = &entry.to_json()["config"];
         let shown = (
             config["host"].as_str(),
             number(&config["port"]),
             number(&config["unit"]),
             config["order"].as_str().and_then(ByteOrder::parse),
-            config["timeout"].as_str().and_then(iron_domain::duration_ms),
+            config["timeout"].as_str().and_then(Millis::parse),
             number(&config["retries"]),
             number(&config["max_block"]),
             number(&config["max_gap"]),
@@ -115,7 +117,7 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
             f64::from(connection.port),
             f64::from(connection.unit),
             Some(connection.order),
-            Some(connection.timeout_ms),
+            Some(connection.timeout),
             f64::from(connection.retries),
             f64::from(connection.max_block),
             f64::from(connection.max_gap),
@@ -127,7 +129,7 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
     for (path, tag) in &project.tags {
         if let Some(Source::Modbus(source)) = &tag.source {
             if let Some(c) = m.connections.get(&source.host) {
-                if !c.tags.contains(path) {
+                if !c.tags.iter().any(|t| t == path.as_str()) {
                     differ(format!("{path}: polled through {} but not listed as its user", source.host));
                 }
             }
@@ -161,7 +163,7 @@ fn req_agt_006_a_model_value_the_manifest_does_not_show_is_found() {
     assert_eq!(disagreements(&project, &m), Vec::<String>::new());
     let tag = project.tags.values_mut().find(|t| t.source.is_some()).unwrap();
     tag.deadband += 0.25;
-    tag.scan_rate_ms = tag.scan_rate_ms.map(|ms| ms + 1);
+    tag.scan_rate = tag.scan_rate.map(|rate| rate.saturating_add(Millis::ONE));
     let alarm = tag.alarm_info.values_mut().next();
     if let Some(info) = alarm {
         info.adjustable = !info.adjustable;

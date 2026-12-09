@@ -3,11 +3,13 @@ pub mod alarm_state;
 pub mod decode;
 pub mod expr;
 pub mod history;
+pub mod path;
 pub mod poll;
 pub mod publish;
 pub mod scaling;
 pub mod sim;
 pub mod source;
+pub mod time;
 pub mod transport;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -28,6 +30,12 @@ impl Quality {
 pub enum Value {
     Number(f64),
     Bool(bool),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TagValue {
+    pub tag: path::TagPath,
+    pub value: Value,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -94,53 +102,5 @@ impl TagType {
             TagType::Int32 | TagType::Uint32 | TagType::Float32 => 2,
             TagType::Float64 => 4,
         }
-    }
-}
-
-#[must_use]
-pub fn is_path_segment(name: &str) -> bool {
-    name.starts_with(|c: char| c.is_ascii_lowercase()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
-}
-
-#[must_use]
-pub fn duration_ms(text: &str) -> Option<i64> {
-    let split = text.find(|c: char| !c.is_ascii_digit() && c != '.')?;
-    let (number, unit) = text.split_at(split);
-    let scale: u64 = match unit {
-        "ms" => 1,
-        "s" => 1_000,
-        "m" => 60_000,
-        "h" => 3_600_000,
-        "d" => 86_400_000,
-        _ => return None,
-    };
-    let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
-    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
-    if !digits(whole) || (number.contains('.') && !digits(fraction)) {
-        return None;
-    }
-    let mut product: Vec<u64> = Vec::new();
-    let mut carry = 0u64;
-    for digit in whole.bytes().chain(fraction.bytes()).rev() {
-        let n = u64::from(digit - b'0') * scale + carry;
-        product.push(n % 10);
-        carry = n / 10;
-    }
-    while carry > 0 {
-        product.push(carry % 10);
-        carry /= 10;
-    }
-    product.iter().skip(fraction.len()).rev().try_fold(0i64, |ms, d| ms.checked_mul(10)?.checked_add(i64::try_from(*d).ok()?))
-}
-
-#[must_use]
-pub fn duration_text(ms: i64) -> String {
-    let units = [("d", 86_400_000), ("h", 3_600_000), ("m", 60_000), ("s", 1_000)];
-    if ms == 0 {
-        return "0s".to_string();
-    }
-    match units.iter().find(|(_, scale)| ms % scale == 0) {
-        Some((unit, scale)) => format!("{}{unit}", ms / scale),
-        None => format!("{ms}ms"),
     }
 }

@@ -6,8 +6,11 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 use std::time::Duration;
 
 use iron_config::model::{AlarmInfo, Project};
-use iron_domain::publish::{PublishFilter, DEFAULT_PUBLISH_HEARTBEAT_MS};
+use iron_domain::path::TagPath;
+use iron_domain::publish::{PublishFilter, DEFAULT_PUBLISH_HEARTBEAT};
+use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, SampleMessage};
+use iron_domain::TagValue;
 use iron_domain::{Quality, Value};
 use iron_notify::dispatch::{SYSTEM_PRIORITY, TAG_PREFIX};
 use iron_notify::telegram::{API_BASE, PING_VARIABLE, TOKEN_VARIABLE};
@@ -170,8 +173,8 @@ impl Channel for UntilStopped<Box<dyn Channel>> {
         self.inner.send(address, html)
     }
 
-    fn min_interval_ms(&self, address: &str) -> i64 {
-        self.inner.min_interval_ms(address)
+    fn min_interval(&self, address: &str) -> Millis {
+        self.inner.min_interval(address)
     }
 }
 
@@ -254,10 +257,8 @@ pub fn attach(
     let used = channels_in_use(project);
     {
         let mut journal = server.journal();
-        for channel in &used {
-            journal
-                .add_system_alarm(&delivery_alarm_tag(channel), DELIVERY_ALARM, delivery_alarm_info(channel))
-                .map_err(|e| refused(&e))?;
+        for (channel, tag) in used.iter().filter_map(|c| Some((c, delivery_alarm_tag(c)?))) {
+            journal.add_system_alarm(&tag, DELIVERY_ALARM, delivery_alarm_info(channel)).map_err(|e| refused(&e))?;
         }
     }
     server.add_notifier(Box::new(Waking { hook: dispatch.hook(), signal: signal.clone() }));
@@ -298,7 +299,7 @@ struct Fallback {
     server: Weak<Server>,
     clock: Arc<dyn Clock>,
     used: BTreeSet<String>,
-    tags: Vec<String>,
+    tags: Vec<TagPath>,
 }
 
 impl Fallback {
@@ -307,19 +308,18 @@ impl Fallback {
             "iron: notifications: error: the notification thread failed and stopped; no notification is sent until the server restarts, the delivery alarm is raised, and the {TAG_PREFIX}.* tags are BAD"
         );
         let Some(server) = self.server.upgrade() else { return };
-        let now = self.clock.now_ms();
+        let now = self.clock.now();
         let mut messages: Vec<DataMessage> = self
             .tags
             .iter()
             .map(|tag| {
-                let value = tag.ends_with(".failing").then_some(Value::Bool(true));
+                let value = tag.as_str().ends_with(".failing").then_some(Value::Bool(true));
                 DataMessage::Sample(SampleMessage { tag: tag.clone(), value, quality: Quality::Bad, ts: now, clock_suspect: false })
             })
             .collect();
         {
             let journal = server.journal();
-            for channel in &self.used {
-                let tag = delivery_alarm_tag(channel);
+            for tag in self.used.iter().filter_map(|c| delivery_alarm_tag(c)) {
                 if !journal.alarm(&tag, DELIVERY_ALARM).is_some_and(|view| view.state.active) {
                     let transition = AlarmTransition::Active;
                     messages.push(DataMessage::Alarm(AlarmEvent { tag, alarm: DELIVERY_ALARM.to_string(), transition, ts: now }));
@@ -338,7 +338,7 @@ struct Worker {
     clock: Arc<dyn Clock>,
     signal: Arc<Signal>,
     used: BTreeSet<String>,
-    filters: BTreeMap<String, PublishFilter>,
+    filters: BTreeMap<TagPath, PublishFilter>,
 }
 
 impl Worker {
@@ -348,13 +348,13 @@ impl Worker {
             if self.server.strong_count() == 0 {
                 return;
             }
-            let now = self.clock.now_ms();
+            let now = self.clock.now();
             let problem = self.round(now).err();
             if problem.is_some() && problem != last_problem {
                 eprintln!("iron: notifications: error: {}", problem.as_deref().unwrap_or_default());
             }
             let wait = match (&problem, self.dispatch.next_wake(now)) {
-                (None, Some(at)) => Duration::from_millis(u64::try_from(at.saturating_sub(now)).unwrap_or(0)).min(SAMPLE_EVERY),
+                (None, Some(at)) => at.saturating_since(now).to_duration().min(SAMPLE_EVERY),
                 _ => SAMPLE_EVERY,
             };
             last_problem = problem;
@@ -364,7 +364,7 @@ impl Worker {
         }
     }
 
-    fn round(&mut self, now: i64) -> Result<(), String> {
+    fn round(&mut self, now: Timestamp) -> Result<(), String> {
         if self.dispatch.behind() {
             let server = self.server.upgrade().ok_or("the server stopped")?;
             self.dispatch.catch_up(&server.journal()).map_err(|e| e.to_string())?;
@@ -385,17 +385,16 @@ impl Worker {
         pumped
     }
 
-    fn samples(&mut self, now: i64) -> Vec<DataMessage> {
+    fn samples(&mut self, now: Timestamp) -> Vec<DataMessage> {
         let mut messages = Vec::new();
-        for (tag, value) in self.dispatch.system_tags() {
-            let filter =
-                self.filters.entry(tag.clone()).or_insert_with(|| PublishFilter::new(0.0, DEFAULT_PUBLISH_HEARTBEAT_MS, Vec::new()));
+        for TagValue { tag, value } in self.dispatch.system_tags() {
+            let filter = self.filters.entry(tag.clone()).or_insert_with(|| PublishFilter::new(0.0, DEFAULT_PUBLISH_HEARTBEAT, Vec::new()));
             if let Some(stamp) = filter.offer(now, Some(value), Quality::Good) {
                 messages.push(DataMessage::Sample(SampleMessage {
                     tag,
                     value: Some(value),
                     quality: Quality::Good,
-                    ts: stamp.t_ms,
+                    ts: stamp.at,
                     clock_suspect: stamp.restamped,
                 }));
             }
@@ -403,11 +402,11 @@ impl Worker {
         messages
     }
 
-    fn delivery_alarms(&self, server: &Server, now: i64) -> Vec<DataMessage> {
+    fn delivery_alarms(&self, server: &Server, now: Timestamp) -> Vec<DataMessage> {
         let journal = server.journal();
         let mut events = Vec::new();
         for channel in &self.used {
-            let tag = delivery_alarm_tag(channel);
+            let Some(tag) = delivery_alarm_tag(channel) else { continue };
             let active = journal.alarm(&tag, DELIVERY_ALARM).is_some_and(|view| view.state.active);
             let health = self.dispatch.health(channel);
             let raise = health.is_some_and(|h| h.delivery_alarm);

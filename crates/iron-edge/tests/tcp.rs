@@ -3,8 +3,9 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{project, EDGE};
+use common::{areas, edge_id, project};
 use iron_domain::transport::DataMessage;
+use iron_domain::transport::Ownership;
 use iron_domain::{Quality, Value};
 use iron_drivers::modbus::Tcp;
 use iron_edge::{EdgeConfig, ModbusPlan, Plan};
@@ -26,12 +27,12 @@ async fn req_edg_013_a_modbus_tcp_device_feeds_the_server_over_a_real_socket() {
     ];
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let Bus { mut data, edges, .. } =
-        in_process(Config::new("site", "h", vec![(EDGE.to_string(), vec!["a".to_string()])]), clock.clone()).unwrap();
-    let config = EdgeConfig::new(EDGE, vec!["a".to_string()], "h");
+        in_process(Config::new("site", "h", vec![Ownership { edge: edge_id(), areas: areas(&["a".to_string()]) }]), clock.clone()).unwrap();
+    let config = EdgeConfig::new(&edge_id(), areas(&["a".to_string()]), "h");
     let plan = Plan::new(&project(&files), &config).unwrap();
     let port = address.port();
     let dial = move |m: &ModbusPlan| Tcp { host: m.host.clone(), port };
-    let before = clock.now_ms();
+    let before = clock.now();
     let _edge = iron_edge::start(plan, config, clock.clone(), dial, edges, None).unwrap();
     let mut online = false;
     let sample = tokio::time::timeout(Duration::from_secs(10), async {
@@ -48,6 +49,6 @@ async fn req_edg_013_a_modbus_tcp_device_feeds_the_server_over_a_real_socket() {
     .await
     .expect("a sample within 10 s");
     assert_eq!((sample.value, sample.quality), (Some(Value::Number(4242.0)), Quality::Good));
-    assert!(sample.ts >= before && sample.ts <= clock.now_ms());
+    assert!(sample.ts >= before && sample.ts <= clock.now());
     assert!(online, "the connection's system tag is published");
 }

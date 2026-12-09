@@ -25,7 +25,7 @@ fn req_dep_007_an_alarm_journal_written_by_the_released_version_1_opens_unchange
     let before = schema(&path);
     assert_eq!(before.0, 1);
     let journal = AlarmJournal::open(&path, &project()).unwrap();
-    let high = journal.alarm("zone_1.temp", "high").unwrap();
+    let high = journal.alarm(&common::path("zone_1.temp"), "high").unwrap();
     assert!(high.state.active && high.state.unacknowledged, "{high:?}");
     assert!(!journal.entries(0, 100).unwrap().is_empty());
     drop(journal);

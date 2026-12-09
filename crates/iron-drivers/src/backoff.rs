@@ -21,9 +21,9 @@ impl Backoff {
     }
 
     #[must_use]
-    pub fn for_connection(alias: &str) -> Backoff {
+    pub fn for_connection(alias: &iron_domain::path::Alias) -> Backoff {
         let clock = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
-        Backoff::new(INITIAL, CAP, iron_domain::sim::seed(alias) ^ clock)
+        Backoff::new(INITIAL, CAP, iron_domain::sim::seed(alias.as_str()) ^ clock)
     }
 
     pub fn next_delay(&mut self) -> Duration {

@@ -7,7 +7,9 @@ use std::sync::{Arc, Mutex};
 
 use iron_config::model::Project;
 use iron_config::{check, Files};
-use iron_domain::transport::{DataMessage, GapMarker, SampleMessage};
+use iron_domain::path::{AreaName, EdgeId};
+use iron_domain::time::Timestamp;
+use iron_domain::transport::{DataMessage, GapMarker, Ownership, SampleMessage};
 use iron_domain::{Quality, Value};
 use iron_drivers::modbus::Connector;
 use iron_edge::{EdgeConfig, ModbusPlan, Plan, Running, Uplink};
@@ -21,7 +23,15 @@ use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
 
 pub const EDGE: &str = "edge_01";
-pub use iron_testkit::time::T0;
+pub use iron_testkit::time::{at, ms, T0};
+
+pub fn edge_id() -> EdgeId {
+    EdgeId::parse(EDGE).unwrap()
+}
+
+pub fn areas(names: &[String]) -> Vec<AreaName> {
+    names.iter().map(|a| AreaName::parse(a).unwrap()).collect()
+}
 
 pub struct PausedClock {
     epoch: i64,
@@ -40,8 +50,8 @@ impl PausedClock {
 }
 
 impl Clock for PausedClock {
-    fn now_ms(&self) -> i64 {
-        self.epoch + i64::try_from((Instant::now() - self.start).as_millis()).unwrap() + self.step.load(Ordering::SeqCst)
+    fn now(&self) -> Timestamp {
+        at(self.epoch + i64::try_from((Instant::now() - self.start).as_millis()).unwrap() + self.step.load(Ordering::SeqCst))
     }
 }
 
@@ -90,7 +100,12 @@ impl Server {
                     return;
                 }
                 let Some(d) = data.recv().await else { return };
-                log.lock().unwrap().push(Received { at: clock.now_ms(), lane: d.lane, session: d.session, message: d.message.clone() });
+                log.lock().unwrap().push(Received {
+                    at: clock.now().epoch_ms(),
+                    lane: d.lane,
+                    session: d.session,
+                    message: d.message.clone(),
+                });
                 if acking.load(Ordering::SeqCst) {
                     d.ack();
                 }
@@ -123,7 +138,7 @@ impl Server {
         for r in self.received() {
             if let DataMessage::Sample(s) = r.message {
                 if s.tag == tag {
-                    seen.insert(s.ts - T0, (s.value, s.quality));
+                    seen.insert(s.ts.epoch_ms() - T0, (s.value, s.quality));
                 }
             }
         }
@@ -182,7 +197,7 @@ impl Uplink for Switch {
 }
 
 pub fn hello() -> Hello {
-    Hello { edge: EDGE.to_string(), protocol_version: PROTOCOL_VERSION, config_hash: "h".to_string() }
+    Hello { edge: edge_id(), protocol_version: PROTOCOL_VERSION, config_hash: "h".to_string() }
 }
 
 pub struct Site {
@@ -218,18 +233,20 @@ impl Options {
 
 pub fn site(project: &Project, options: Options) -> Site {
     let clock = PausedClock::new();
-    let mut bus_config = Config::new("site", "h", vec![(EDGE.to_string(), options.areas.clone())]);
+    let mut bus_config = Config::new("site", "h", vec![Ownership { edge: edge_id(), areas: areas(&options.areas) }]);
     (options.bus)(&mut bus_config);
     let Bus { data, edges, sessions, .. } = in_process(bus_config, clock.clone()).unwrap();
     let server = Server::spawn(data, clock.clone(), options.server_pace);
     let switch = Switch::new(edges);
-    let mut config = EdgeConfig::new(EDGE, options.areas, "h");
+    let mut config = EdgeConfig::new(&edge_id(), areas(&options.areas), "h");
     (options.config)(&mut config);
     let plan = Plan::new(project, &config).unwrap();
     let devices = options.devices;
     let dial = move |m: &ModbusPlan| {
-        let device =
-            devices.iter().find(|(alias, _)| *alias == m.config.alias).unwrap_or_else(|| panic!("no device for {}", m.config.alias));
+        let device = devices
+            .iter()
+            .find(|(alias, _)| m.config.alias == alias.as_str())
+            .unwrap_or_else(|| panic!("no device for {}", m.config.alias));
         InMemory(device.1.clone())
     };
     let (tx, commands) = mpsc::unbounded_channel();

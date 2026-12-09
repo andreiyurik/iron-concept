@@ -1,7 +1,10 @@
 mod common;
 
-use common::{alarm, forever, gap, open, sample, TempDir};
+use common::{alarm, forever, gap, open, sample, At, TempDir};
 use iron_domain::history::{Bucket, Item, Keep, Retention, Width};
+use iron_domain::path::{AreaName, EdgeId, TagPath};
+use iron_domain::time::{Millis, Timestamp};
+use iron_domain::transport::Ownership;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
 use iron_historian::{persist, Error, Maintained, Storage, Written, BUSY_ATTEMPTS};
 use iron_transport::{in_process, Bus, Config, EdgeConnector, EdgeSession, Hello, Lane, ManualClock, PROTOCOL_VERSION};
@@ -14,12 +17,13 @@ use std::time::Duration;
 const T0: i64 = 1_750_000_000_000;
 
 fn bus() -> Bus {
-    let config = Config::new("site", "h1", vec![("edge_01".to_string(), vec!["a".to_string()])]);
-    in_process(config, Arc::new(ManualClock::new(T0))).unwrap()
+    let config =
+        Config::new("site", "h1", vec![Ownership { edge: EdgeId::parse("edge_01").unwrap(), areas: vec![AreaName::parse("a").unwrap()] }]);
+    in_process(config, Arc::new(ManualClock::new(Timestamp::from_epoch_ms(T0)))).unwrap()
 }
 
 fn connect(edges: &EdgeConnector) -> EdgeSession {
-    edges.connect(Hello { edge: "edge_01".into(), protocol_version: PROTOCOL_VERSION, config_hash: "h1".into() }).unwrap()
+    edges.connect(Hello { edge: EdgeId::parse("edge_01").unwrap(), protocol_version: PROTOCOL_VERSION, config_hash: "h1".into() }).unwrap()
 }
 
 async fn within<T>(work: impl Future<Output = T>) -> T {
@@ -59,13 +63,13 @@ async fn req_trn_008_his_007_stored_data_is_acknowledged_and_durable() {
         drop((edge, commands, edges, sessions));
         let done = writer.await.unwrap().unwrap_or_else(|s| panic!("{}", s.error));
         assert_eq!((done.written.accepted, done.written.stored, done.written.duplicates), (6, 5, 1));
-        let items = done.storage.raw("a.x", T0 - 1000, T0 + 2000).unwrap();
+        let items = done.storage.raw_at("a.x", T0 - 1000, T0 + 2000).unwrap();
         assert_eq!(items.iter().filter(|i| matches!(i, Item::Value { .. })).count(), 3);
         assert!(items.iter().any(|i| matches!(i, Item::Gap(_))));
         drop(done);
         let reopened = open(&dir, forever());
-        assert_eq!(reopened.raw("a.x", T0 - 1000, T0 + 2000).unwrap(), items);
-        assert_eq!(reopened.alarm_events(T0, T0 + 2000).unwrap().len(), 1);
+        assert_eq!(reopened.raw_at("a.x", T0 - 1000, T0 + 2000).unwrap(), items);
+        assert_eq!(reopened.alarm_events_at(T0, T0 + 2000).unwrap().len(), 1);
     })
     .await;
 }
@@ -74,8 +78,8 @@ async fn req_trn_008_his_007_stored_data_is_acknowledged_and_durable() {
 async fn req_his_016_discarded_messages_are_acknowledged_and_counted() {
     within(async {
         let dir = TempDir::new("pipe-discard");
-        let mut storage = open(&dir, Retention { raw: Keep::For(86_400_000), ..forever() });
-        storage.maintain(T0).unwrap();
+        let mut storage = open(&dir, Retention { raw: Keep::For(Millis::from_days(1)), ..forever() });
+        storage.maintain_at(T0).unwrap();
         let Bus { mut data, edges, .. } = bus();
         let mut edge = connect(&edges);
         let old = edge.data.send(Lane::Replay, sample("a.x", T0 - 2 * 86_400_000, 1.0)).await.unwrap();
@@ -100,19 +104,19 @@ impl Storage for Gate {
         Ok(Written { accepted: batch.len(), stored: batch.len(), ..Written::default() })
     }
 
-    fn raw(&self, _: &str, _: i64, _: i64) -> Result<Vec<Item>, Error> {
+    fn raw(&self, _: &TagPath, _: Timestamp, _: Timestamp) -> Result<Vec<Item>, Error> {
         Ok(Vec::new())
     }
 
-    fn rollups(&self, _: &str, _: Width, _: i64, _: i64) -> Result<Vec<Bucket>, Error> {
+    fn rollups(&self, _: &TagPath, _: Width, _: Timestamp, _: Timestamp) -> Result<Vec<Bucket>, Error> {
         Ok(Vec::new())
     }
 
-    fn alarm_events(&self, _: i64, _: i64) -> Result<Vec<AlarmEvent>, Error> {
+    fn alarm_events(&self, _: Timestamp, _: Timestamp) -> Result<Vec<AlarmEvent>, Error> {
         Ok(Vec::new())
     }
 
-    fn maintain(&mut self, _: i64) -> Result<Maintained, Error> {
+    fn maintain(&mut self, _: Timestamp) -> Result<Maintained, Error> {
         Ok(Maintained::default())
     }
 }

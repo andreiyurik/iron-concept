@@ -1,5 +1,5 @@
 use iron_config::yaml::{Kind, Node};
-use iron_core::edit::{apply, path, Edit, Value};
+use iron_core::edit::{apply, path, Edit, Member, Value};
 use iron_core::{Files, Severity};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -9,7 +9,7 @@ fn value(n: &Node) -> Value {
         Kind::Scalar { text, quoted: true } => Value::Text(text.clone()),
         Kind::Scalar { text, quoted: false } => Value::Raw(text.clone()),
         Kind::Seq(items) => Value::Seq(items.iter().map(value).collect()),
-        Kind::Map(entries) => Value::Map(entries.iter().map(|e| (e.key.clone(), value(&e.value))).collect()),
+        Kind::Map(entries) => Value::Map(entries.iter().map(|e| Member::new(e.key.clone(), value(&e.value))).collect()),
     }
 }
 

@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{project, run_for, site, start_edge, InMemory, Options, PausedClock, Server, Site, TempDir, EDGE, T0};
+use common::{areas, at, edge_id, ms, project, run_for, site, start_edge, InMemory, Options, PausedClock, Server, Site, TempDir, EDGE, T0};
+use iron_domain::time::Timestamp;
 use iron_domain::transport::{DataMessage, GapMarker, SampleMessage};
 use iron_domain::Value;
 use iron_edge::store::Store;
@@ -34,13 +35,13 @@ fn configure(path: &Path, capacity: usize) -> impl Fn(&mut EdgeConfig) + 'static
         c.reconnect_initial = Duration::from_millis(100);
         c.reconnect_cap = Duration::from_millis(400);
         c.buffer_path = Some(path.clone());
-        c.buffer_sync_ms = 1_000;
+        c.buffer_sync = ms(1_000);
         c.buffer_capacity = capacity;
     }
 }
 
 fn config(path: &Path, capacity: usize) -> EdgeConfig {
-    let mut config = EdgeConfig::new(EDGE, vec!["zone".to_string()], "h");
+    let mut config = EdgeConfig::new(&edge_id(), areas(&["zone".to_string()]), "h");
     configure(path, capacity)(&mut config);
     config
 }
@@ -67,7 +68,7 @@ fn samples_of(server: &Server, tag: &str, session: Option<u64>) -> Vec<(u64, Lan
         .into_iter()
         .filter(|r| session.is_none_or(|s| r.session == s))
         .filter_map(|r| match r.message {
-            DataMessage::Sample(s) if s.tag == tag => Some((r.session, r.lane, s)),
+            DataMessage::Sample(s) if s.tag.as_str() == tag => Some((r.session, r.lane, s)),
             _ => None,
         })
         .collect()
@@ -77,10 +78,10 @@ fn assert_identity_means_content(server: &Server) {
     let mut seen: BTreeMap<(String, i64), SampleMessage> = BTreeMap::new();
     for r in server.received() {
         if let DataMessage::Sample(s) = r.message {
-            if let Some(first) = seen.get(&(s.tag.clone(), s.ts)) {
+            if let Some(first) = seen.get(&(s.tag.to_string(), s.ts.epoch_ms())) {
                 assert_eq!(first, &s, "two samples with one identity must be the same sample");
             } else {
-                seen.insert((s.tag.clone(), s.ts), s);
+                seen.insert((s.tag.to_string(), s.ts.epoch_ms()), s);
             }
         }
     }
@@ -100,10 +101,10 @@ async fn req_edg_021_031_032_a_restart_replays_messages_in_flight_with_their_ide
     let stopped_at = T0 + 4_500;
     let unacknowledged: Vec<SampleMessage> = samples_of(&server, "zone.level", Some(first_session))
         .into_iter()
-        .filter(|(_, _, s)| s.ts > T0 + 2_500)
+        .filter(|(_, _, s)| s.ts.epoch_ms() > T0 + 2_500)
         .map(|(_, _, s)| s)
         .collect();
-    assert_eq!(unacknowledged.iter().map(|s| s.ts - T0).collect::<Vec<_>>(), [3_000, 4_000]);
+    assert_eq!(unacknowledged.iter().map(|s| s.ts.epoch_ms() - T0).collect::<Vec<_>>(), [3_000, 4_000]);
     run_for(3_000).await;
     server.set_acking(true);
     let restarted_at = T0 + 7_500;
@@ -111,7 +112,7 @@ async fn req_edg_021_031_032_a_restart_replays_messages_in_flight_with_their_ide
     run_for(2_500).await;
     let replayed: Vec<SampleMessage> = samples_of(&server, "zone.level", None)
         .into_iter()
-        .filter(|(session, lane, s)| *session != first_session && *lane == Lane::Replay && s.ts < stopped_at)
+        .filter(|(session, lane, s)| *session != first_session && *lane == Lane::Replay && s.ts.epoch_ms() < stopped_at)
         .map(|(_, _, s)| s)
         .collect();
     assert_eq!(replayed, unacknowledged, "every unacknowledged message comes back once, unchanged");
@@ -121,10 +122,10 @@ async fn req_edg_021_031_032_a_restart_replays_messages_in_flight_with_their_ide
     assert_eq!(
         gap,
         GapMarker {
-            edge: EDGE.to_string(),
-            areas: vec!["zone".to_string()],
-            from: stopped_at + 1,
-            to: restarted_at,
+            edge: edge_id(),
+            areas: areas(&["zone".to_string()]),
+            from: at(stopped_at + 1),
+            to: at(restarted_at),
             alarm_events_lost: false
         }
     );
@@ -149,16 +150,16 @@ async fn req_edg_030_032_a_power_cut_loses_at_most_one_sync_interval_and_reports
     let edge = start_edge(&project, config(&path, 1_000), &switch, clock.clone());
     run_for(3_000).await;
     let (_, gap) = the_gap(&server);
-    assert_eq!((gap.areas.as_slice(), gap.to, gap.alarm_events_lost), (&["zone".to_string()][..], restarted_at, true));
-    let covered = gap.from - 1 - T0;
+    assert_eq!((gap.areas.clone(), gap.to, gap.alarm_events_lost), (areas(&["zone".to_string()]), at(restarted_at), true));
+    let covered = gap.from.epoch_ms() - 1 - T0;
     assert!((cut_at - 1_000..cut_at).contains(&covered), "the loss window {covered}..{cut_at} exceeds one sync interval");
-    let received: Vec<i64> = samples_of(&server, "zone.fast", None).into_iter().map(|(_, _, s)| s.ts - T0).collect();
+    let received: Vec<i64> = samples_of(&server, "zone.fast", None).into_iter().map(|(_, _, s)| s.ts.epoch_ms() - T0).collect();
     let produced: Vec<i64> = (0..).map(|k| k * 250).take_while(|t| *t < cut_at).collect();
     let durable: Vec<i64> = produced.iter().copied().filter(|t| *t <= covered).collect();
     let lost: Vec<i64> = produced.iter().copied().filter(|t| *t > covered).collect();
     assert!(durable.iter().all(|t| received.contains(t)), "durable {durable:?} not all replayed: {received:?}");
     assert!(!lost.is_empty() && lost.iter().all(|t| !received.contains(t)), "lost {lost:?} vs received {received:?}");
-    assert!(lost.iter().all(|t| (gap.from - T0..=gap.to - T0).contains(t)), "{lost:?} outside {gap:?}");
+    assert!(lost.iter().all(|t| (gap.from.epoch_ms() - T0..=gap.to.epoch_ms() - T0).contains(t)), "{lost:?} outside {gap:?}");
     assert_identity_means_content(&server);
     edge.kill().await;
 }
@@ -185,7 +186,7 @@ async fn req_edg_033_a_corrupt_store_is_quarantined_and_acquisition_goes_on() {
     assert_eq!(site.edge.buffer_store(), &BufferStore::Quarantined(dir.join(&quarantined[0])));
     assert!(site.server.gaps().is_empty(), "no downtime is known for a lost store");
     site.edge.kill().await;
-    let reopened = Store::open(&path, T0).unwrap();
+    let reopened = Store::open(&path, at(T0)).unwrap();
     assert!(reopened.quarantined.is_none(), "the fresh store is readable");
 }
 
@@ -214,15 +215,15 @@ async fn req_edg_022_029_the_store_holds_no_more_than_the_capacity_and_keeps_the
     run_for(6_000).await;
     site.edge.shutdown().await;
     assert!(!dir.names().iter().any(|n| n.ends_with("-shm")), "an exclusive store keeps no shared-memory file: {:?}", dir.names());
-    let opened = Store::open(&path, T0 + 10_000).unwrap();
+    let opened = Store::open(&path, at(T0 + 10_000)).unwrap();
     assert!(opened.quarantined.is_none());
     let recovered = opened.recovered;
     assert!(recovered.clean, "a shutdown records a clean stop");
-    assert_eq!(recovered.covered_until, Some(T0 + 6_500));
+    assert_eq!(recovered.covered_until, Some(at(T0 + 6_500)));
     assert_eq!(recovered.image.entries.len(), 5, "{:?}", recovered.image.entries);
     let gap = recovered.image.pending_gap.expect("the overflow's gap marker is stored");
     assert_eq!(gap.areas, ["zone"]);
-    assert!(gap.from >= T0 + 500 && gap.to <= T0 + 6_500, "{gap:?}");
+    assert!(gap.from >= at(T0 + 500) && gap.to <= at(T0 + 6_500), "{gap:?}");
 }
 
 struct SlowFirstReading {
@@ -231,11 +232,11 @@ struct SlowFirstReading {
 }
 
 impl Clock for SlowFirstReading {
-    fn now_ms(&self) -> i64 {
+    fn now(&self) -> Timestamp {
         if !self.read.swap(true, Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(300));
         }
-        self.clock.now_ms()
+        self.clock.now()
     }
 }
 
@@ -255,8 +256,15 @@ async fn req_edg_031_032_nothing_is_acquired_before_the_store_is_open_so_no_fres
     let edge = iron_edge::start(plan, config, slow_open, dial, switch.clone(), None).unwrap();
     run_for(1_500).await;
     let (_, gap) = the_gap(&server);
-    let fresh: Vec<i64> = samples_of(&server, "zone.fast", None).into_iter().map(|(_, _, s)| s.ts).filter(|ts| *ts >= gap.from).collect();
+    let fresh: Vec<i64> = samples_of(&server, "zone.fast", None)
+        .into_iter()
+        .map(|(_, _, s)| s.ts.epoch_ms())
+        .filter(|ts| *ts >= gap.from.epoch_ms())
+        .collect();
     assert!(!fresh.is_empty(), "the restarted edge acquires");
-    assert!(fresh.iter().all(|ts| *ts >= gap.to), "a sample acquired by the new run lies inside its downtime gap {gap:?}: {fresh:?}");
+    assert!(
+        fresh.iter().all(|ts| *ts >= gap.to.epoch_ms()),
+        "a sample acquired by the new run lies inside its downtime gap {gap:?}: {fresh:?}"
+    );
     edge.kill().await;
 }

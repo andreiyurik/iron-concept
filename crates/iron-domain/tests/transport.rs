@@ -1,7 +1,13 @@
+use iron_domain::path::{AreaName, EdgeId, TagPath};
+use iron_domain::time::Timestamp;
 use iron_domain::transport::{
     negotiate, AlarmEvent, AlarmTransition, CommandResult, CommandState, DataMessage, GapMarker, HeartbeatExchange, Identity, SampleMessage,
 };
 use iron_domain::{Quality, Value};
+
+fn at(j: &J) -> Timestamp {
+    Timestamp::from_epoch_ms(j.as_i64().unwrap_or_default())
+}
 use serde_json::Value as J;
 
 fn load() -> J {
@@ -37,27 +43,27 @@ fn state(j: &J) -> CommandState {
 fn data(j: &J) -> DataMessage {
     match j["kind"].as_str().unwrap() {
         "sample" => DataMessage::Sample(SampleMessage {
-            tag: text(j, "tag"),
+            tag: TagPath::parse(&text(j, "tag")).unwrap(),
             value: value(&j["value"]),
             quality: match j["quality"].as_str() {
                 None | Some("GOOD") => Quality::Good,
                 Some("UNCERTAIN") => Quality::Uncertain,
                 Some(_) => Quality::Bad,
             },
-            ts: j["ts"].as_i64().unwrap_or_default(),
+            ts: at(&j["ts"]),
             clock_suspect: false,
         }),
         "alarm" => DataMessage::Alarm(AlarmEvent {
-            tag: text(j, "tag"),
+            tag: TagPath::parse(&text(j, "tag")).unwrap(),
             alarm: text(j, "alarm"),
             transition: if j["transition"] == "RTN" { AlarmTransition::Rtn } else { AlarmTransition::Active },
-            ts: j["ts"].as_i64().unwrap_or_default(),
+            ts: at(&j["ts"]),
         }),
         "gap" => DataMessage::Gap(GapMarker {
-            edge: text(j, "edge"),
-            areas: j["areas"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect(),
-            from: j["from"].as_i64().unwrap_or_default(),
-            to: j["to"].as_i64().unwrap_or_default(),
+            edge: EdgeId::parse(&text(j, "edge")).unwrap(),
+            areas: j["areas"].as_array().unwrap().iter().map(|a| AreaName::parse(a.as_str().unwrap()).unwrap()).collect(),
+            from: at(&j["from"]),
+            to: at(&j["to"]),
             alarm_events_lost: false,
         }),
         other => panic!("not a data message: {other}"),
@@ -66,14 +72,8 @@ fn data(j: &J) -> DataMessage {
 
 fn identity(j: &J) -> Identity {
     if j["kind"] == "result" {
-        CommandResult {
-            id: text(j, "id"),
-            state: state(&j["state"]),
-            observed: value(&j["observed"]),
-            reason: None,
-            ts: j["ts"].as_i64().unwrap(),
-        }
-        .identity()
+        CommandResult { id: text(j, "id"), state: state(&j["state"]), observed: value(&j["observed"]), reason: None, ts: at(&j["ts"]) }
+            .identity()
     } else {
         data(j).identity()
     }
@@ -113,14 +113,19 @@ fn req_trn_006_007_version_negotiation_vectors() {
 fn req_trn_011_area_ownership_vectors() {
     let doc = load();
     let own = &doc["ownership"];
-    let edge = own["edge"].as_str().unwrap();
-    let areas: Vec<String> = own["areas"].as_array().unwrap().iter().map(|a| a.as_str().unwrap().to_string()).collect();
+    let edge = EdgeId::parse(own["edge"].as_str().unwrap()).unwrap();
+    let areas: Vec<AreaName> = own["areas"].as_array().unwrap().iter().map(|a| AreaName::parse(a.as_str().unwrap()).unwrap()).collect();
     for case in own["cases"].as_array().unwrap() {
         let mut message = case["message"].clone();
         if message["kind"] == "alarm" {
             message["alarm"] = J::from("high");
         }
-        assert_eq!(data(&message).sent_by_owner(edge, &areas), case["allowed"].as_bool().unwrap(), "{}", case["name"]);
+        let allowed = case["allowed"].as_bool().unwrap();
+        if message["tag"].as_str().is_some_and(|tag| TagPath::parse(tag).is_err()) {
+            assert!(!allowed, "{}: only a valid path can be published", case["name"]);
+            continue;
+        }
+        assert_eq!(data(&message).sent_by_owner(&edge, &areas), allowed, "{}", case["name"]);
     }
 }
 
@@ -131,7 +136,7 @@ fn req_trn_018_edge_id_vectors() {
     assert!(cases.len() >= 9);
     for case in cases {
         let id = case["id"].as_str().unwrap();
-        assert_eq!(iron_domain::is_path_segment(id), case["valid"].as_bool().unwrap(), "{id}");
+        assert_eq!(EdgeId::parse(id).is_ok(), case["valid"].as_bool().unwrap(), "{id}");
     }
 }
 
@@ -139,9 +144,9 @@ fn req_trn_018_edge_id_vectors() {
 fn req_trn_015_clock_offset_vectors() {
     let doc = load();
     for case in doc["clock_offset"].as_array().unwrap() {
-        let t = |k: &str| case[k].as_i64().unwrap();
+        let t = |k: &str| at(&case[k]);
         let exchange = HeartbeatExchange { t0: t("t0"), t1: t("t1"), t2: t("t2"), t3: t("t3") };
-        assert_eq!(exchange.clock_offset_ms(), t("offset"), "{}", case["name"]);
+        assert_eq!(exchange.clock_offset().as_ms(), case["offset"].as_i64().unwrap(), "{}", case["name"]);
     }
 }
 

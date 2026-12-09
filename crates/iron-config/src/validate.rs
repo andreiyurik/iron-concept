@@ -2,24 +2,22 @@ use crate::diag::{self, Diagnostic, Location, Report, Rule};
 use crate::files::Files;
 use crate::model::{
     AlarmInfo, Connection, Declaration, Field, Liveness, Misplaced, Notifications, Position, Project, Recipient, Setting, Source, Step,
-    Tag, BOOL_DEADBAND, DEFAULT_ADJUSTABLE, DEFAULT_ALARM_DEADBAND, DEFAULT_DEADBAND, DEFAULT_OFF_DELAY_MS, DEFAULT_ON_DELAY_MS,
-    DEFAULT_SCAN_RATE_MS, MAX_PORT, NOTIFICATIONS_FILE, POLICY_NAMES,
+    Tag, BOOL_DEADBAND, DEFAULT_ADJUSTABLE, DEFAULT_ALARM_DEADBAND, DEFAULT_DEADBAND, DEFAULT_OFF_DELAY, DEFAULT_ON_DELAY,
+    DEFAULT_SCAN_RATE, MAX_PORT, NOTIFICATIONS_FILE, POLICY_NAMES,
 };
-use crate::yaml::{self, Entry, Node, Span, Value};
-use iron_domain::alarm::{AlarmDef, Condition, LEVELS};
+use crate::yaml::{self, Entry, Member, Node, Span, Value};
+use iron_domain::alarm::{AlarmDef, Condition, NamedAlarm, LEVELS};
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::{self, ErrorKind, Expr, Type};
 use iron_domain::history::{Keep, Retention};
+use iron_domain::path::{is_path_segment, Alias, CommandPath, TagPath};
 use iron_domain::poll::MAX_REGISTERS;
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::{parse_sim, Generator, GRAMMAR as SIM_GRAMMAR};
-use iron_domain::source::{host_segment, parse_modbus, SourceError, Table};
+use iron_domain::source::{parse_modbus, SourceError, Table};
+use iron_domain::time::Millis;
 use iron_domain::TagType;
 use std::collections::{BTreeMap, BTreeSet};
-
-fn is_segment(name: &str) -> bool {
-    iron_domain::is_path_segment(name)
-}
 
 const SCHEMES: [&str; 10] = ["modbus", "modbus+rtu", "opcua", "s7", "mqtt", "i2c", "gpio", "1wire", "spi", "sim"];
 const TAG_FIELDS: [&str; 12] =
@@ -75,10 +73,18 @@ struct Validator<'a> {
     diags: Vec<Diagnostic>,
     project: Project,
     pending: Vec<Pending>,
-    feedback: Vec<(String, String, Span, String)>,
+    feedback: Vec<FeedbackRef>,
     commands: BTreeSet<String>,
     max_blocks: BTreeMap<String, Option<Option<f64>>>,
     modbus: Vec<ModbusUse>,
+}
+
+#[derive(Clone)]
+struct FeedbackRef {
+    file: String,
+    path: String,
+    span: Span,
+    tag: String,
 }
 
 struct ModbusUse {
@@ -89,7 +95,7 @@ struct ModbusUse {
     width: Option<usize>,
 }
 
-type Alarms = (Vec<(String, AlarmDef)>, BTreeMap<String, AlarmInfo>, Vec<Setting>);
+type Alarms = (Vec<NamedAlarm>, BTreeMap<String, AlarmInfo>, Vec<Setting>);
 
 pub struct Checked {
     pub report: Report,
@@ -186,7 +192,8 @@ impl<'a> Validator<'a> {
     fn declaration(&mut self, file: &str, entry: &Entry, defaults: Vec<Setting>, overrides: Vec<Setting>) -> Option<Declaration> {
         let src = self.files.get(file).map_or("", String::as_str);
         let (line, col) = yaml::line_col(src, entry.key_span.start);
-        let written = entry.value.entries().unwrap_or_default().iter().map(|e| (e.key.clone(), e.value.to_value())).collect();
+        let written =
+            entry.value.entries().unwrap_or_default().iter().map(|e| Member { key: e.key.clone(), value: e.value.to_value() }).collect();
         match Declaration::new(Position { file: file.into(), line, col }, written, defaults, overrides) {
             Ok(declaration) => Some(declaration),
             Err(Misplaced::NoParent(field) | Misplaced::NotWritten(field) | Misplaced::AlreadyWritten(field)) => {
@@ -242,7 +249,7 @@ impl<'a> Validator<'a> {
 
     fn durations(&mut self, file: &str, base: &str, node: &Node, keys: &[&str]) {
         for key in keys {
-            if let Some(n) = node.get(key).filter(|n| n.as_ms().is_none()) {
+            if let Some(n) = node.get(key).filter(|n| n.as_millis().is_none()) {
                 let hint = "Write digits, an optional fraction, and a unit with nothing between: 500ms, 5s, 4.1m, 1h.";
                 self.report(diag::DURATION, file, &format!("{base}.{key}"), n.span, "not a duration", hint);
             }
@@ -386,9 +393,9 @@ impl<'a> Validator<'a> {
                     .or_else(|_| parse_sim(uri).map(Source::Sim))
                     .unwrap_or_else(|_| Source::Unsupported(uri.to_string()))
             });
-            let scan_rate_ms = node.get("source").map(|_| node.get("scan_rate").and_then(Node::as_ms).unwrap_or(DEFAULT_SCAN_RATE_MS));
-            if let (Some(ms), None) = (scan_rate_ms, node.get("scan_rate")) {
-                defaults.push(Setting { field: Field::Direct("scan_rate"), value: Value::Raw(iron_domain::duration_text(ms)) });
+            let scan_rate = node.get("source").map(|_| node.get("scan_rate").and_then(Node::as_millis).unwrap_or(DEFAULT_SCAN_RATE));
+            if let (Some(rate), None) = (scan_rate, node.get("scan_rate")) {
+                defaults.push(Setting { field: Field::Direct("scan_rate"), value: Value::Raw(rate.text()) });
             }
             let mut overrides = Vec::new();
             let written_deadband = node.get("deadband").and_then(Node::as_f64);
@@ -405,25 +412,17 @@ impl<'a> Validator<'a> {
             }
             let text = |key: &str| node.get(key).and_then(Node::as_str).map(str::to_string);
             let (unit, description, signal) = (text("unit"), text("description"), text("signal"));
-            let tag = Tag {
-                ty,
-                unit,
-                description,
-                signal,
-                source,
-                simulate,
-                derived,
-                scan_rate_ms,
-                deadband,
-                range,
-                scaling,
-                alarms,
-                alarm_info,
+            let tag =
+                Tag { ty, unit, description, signal, source, simulate, derived, scan_rate, deadband, range, scaling, alarms, alarm_info };
+            let Ok(tag_path) = TagPath::parse(path) else {
+                let hint = "Give the area and the tag a name each; the path is <area>.<tag>.";
+                self.report(diag::BAD_VALUE, file, path, entry.key_span, "a tag path segment cannot be empty", hint);
+                return;
             };
-            self.project.tags.insert(path.into(), tag);
             if let Some(declaration) = self.declaration(file, entry, defaults, overrides) {
-                self.project.declared.tags.insert(path.into(), declaration);
+                self.project.declared.tags.insert(tag_path.clone(), declaration);
             }
+            self.project.tags.insert(tag_path, tag);
         }
     }
 
@@ -641,8 +640,8 @@ impl<'a> Validator<'a> {
             }
             let text = |key: &str| get(key).and_then(Node::as_str).map(str::to_string);
             let adjustable = get("adjustable").and_then(Node::as_bool).unwrap_or(DEFAULT_ADJUSTABLE);
-            let on_delay_ms = get("on_delay").and_then(Node::as_ms).unwrap_or(DEFAULT_ON_DELAY_MS);
-            let off_delay_ms = get("off_delay").and_then(Node::as_ms).unwrap_or(DEFAULT_OFF_DELAY_MS);
+            let on_delay = get("on_delay").and_then(Node::as_millis).unwrap_or(DEFAULT_ON_DELAY);
+            let off_delay = get("off_delay").and_then(Node::as_millis).unwrap_or(DEFAULT_OFF_DELAY);
             let alarm_deadband = get("deadband").and_then(Node::as_f64).unwrap_or(DEFAULT_ALARM_DEADBAND);
             if a.value.entries().is_some() {
                 let mut default = |field: &'static str, value: String| {
@@ -651,8 +650,8 @@ impl<'a> Validator<'a> {
                     }
                 };
                 default("adjustable", adjustable.to_string());
-                default("on_delay", iron_domain::duration_text(on_delay_ms));
-                default("off_delay", iron_domain::duration_text(off_delay_ms));
+                default("on_delay", on_delay.text());
+                default("off_delay", off_delay.text());
                 if !is_bool {
                     default("deadband", alarm_deadband.to_string());
                 }
@@ -671,8 +670,8 @@ impl<'a> Validator<'a> {
                 infos.insert(a.key.clone(), info);
             }
             if let Some(condition) = condition {
-                let def = AlarmDef { condition, deadband: alarm_deadband, on_delay_ms, off_delay_ms };
-                defs.push((a.key.clone(), def));
+                let def = AlarmDef { condition, deadband: alarm_deadband, on_delay, off_delay };
+                defs.push(NamedAlarm { name: a.key.clone(), def });
             }
         }
         let ordered: Vec<f64> = limits.into_values().collect();
@@ -698,8 +697,8 @@ impl<'a> Validator<'a> {
                     continue;
                 }
                 self.fields(file, &path, fields, &COMMAND_FIELDS, None);
-                if let Some(declaration) = self.declaration(file, cmd, Vec::new(), Vec::new()) {
-                    self.project.declared.commands.insert(path.clone(), declaration);
+                if let (Some(declaration), Ok(command)) = (self.declaration(file, cmd, Vec::new(), Vec::new()), CommandPath::parse(&path)) {
+                    self.project.declared.commands.insert(command, declaration);
                 }
                 let get = |name: &str| cmd.value.get(name);
                 let ty = self.tag_type(diag::COMMAND, file, &path, cmd);
@@ -724,7 +723,8 @@ impl<'a> Validator<'a> {
                 }
                 self.numbers(diag::COMMAND, file, &path, &cmd.value, &["max_step"], (f64::MIN_POSITIVE, f64::INFINITY), false);
                 if let Some(f) = get("feedback_tag") {
-                    self.feedback.push((file.into(), at("feedback_tag"), f.span, f.as_str().unwrap_or_default().into()));
+                    let tag = f.as_str().unwrap_or_default().into();
+                    self.feedback.push(FeedbackRef { file: file.into(), path: at("feedback_tag"), span: f.span, tag });
                 }
             }
         }
@@ -740,9 +740,9 @@ impl<'a> Validator<'a> {
             ("concurrency", (1.0, 64.0)),
         ];
         for c in root.entries().unwrap_or_default() {
-            if !is_segment(&c.key) {
+            if !is_path_segment(&c.key) {
                 let message = format!("connection alias `{}` is not a path segment", c.key);
-                let hint = format!("Use lowercase letters, digits, and `_`, starting with a letter, such as `{}`.", host_segment(&c.key));
+                let hint = format!("Use lowercase letters, digits, and `_`, starting with a letter, such as `{}`.", Alias::of_host(&c.key));
                 self.report(diag::ALIAS_NAME, file, &c.key, c.key_span, &message, &hint);
             }
             let fields = self.section(file, &c.key, c, "a connection");
@@ -752,7 +752,7 @@ impl<'a> Validator<'a> {
                 self.report(diag::CONNECTION, file, &format!("{}.order", c.key), o.span, "unknown byte order", &hint);
             }
             self.durations(file, &c.key, &c.value, &["timeout"]);
-            if c.value.get("timeout").and_then(Node::as_ms) == Some(0) {
+            if c.value.get("timeout").and_then(Node::as_millis) == Some(Millis::ZERO) {
                 let span = c.value.get("timeout").map_or(c.key_span, |t| t.span);
                 self.report(
                     diag::ZERO_TIMEOUT,
@@ -772,7 +772,7 @@ impl<'a> Validator<'a> {
                 port: whole("port").and_then(|n| u16::try_from(n as u64).ok()).unwrap_or(defaults.port),
                 unit: whole("unit").and_then(|n| u8::try_from(n as u64).ok()).unwrap_or(defaults.unit),
                 order: c.value.get("order").and_then(Node::as_str).and_then(ByteOrder::parse).unwrap_or(defaults.order),
-                timeout_ms: c.value.get("timeout").and_then(Node::as_ms).unwrap_or(defaults.timeout_ms),
+                timeout: c.value.get("timeout").and_then(Node::as_millis).unwrap_or(defaults.timeout),
                 retries: whole("retries").and_then(|n| u32::try_from(n as u64).ok()).unwrap_or(defaults.retries),
                 max_block: whole("max_block").and_then(|n| u16::try_from(n as u64).ok()).unwrap_or(defaults.max_block),
                 max_gap: whole("max_gap").and_then(|n| u16::try_from(n as u64).ok()).unwrap_or(defaults.max_gap),
@@ -784,7 +784,7 @@ impl<'a> Validator<'a> {
                 ("port", connection.port.to_string()),
                 ("unit", connection.unit.to_string()),
                 ("order", connection.order.name().to_string()),
-                ("timeout", iron_domain::duration_text(connection.timeout_ms)),
+                ("timeout", connection.timeout.text()),
                 ("retries", connection.retries.to_string()),
                 ("max_block", connection.max_block.to_string()),
                 ("max_gap", connection.max_gap.to_string()),
@@ -794,9 +794,12 @@ impl<'a> Validator<'a> {
                 .filter(|(key, _)| !written(key))
                 .map(|(key, value)| Setting { field: Field::Direct(key), value: Value::Raw(value) })
                 .collect();
-            self.project.connections.insert(c.key.clone(), connection);
-            if let Some(declaration) = self.declaration(file, c, defaults, Vec::new()) {
-                self.project.declared.connections.insert(c.key.clone(), declaration);
+            let declaration = self.declaration(file, c, defaults, Vec::new());
+            if let Ok(alias) = Alias::parse(&c.key) {
+                self.project.connections.insert(alias.clone(), connection);
+                if let Some(declaration) = declaration {
+                    self.project.declared.connections.insert(alias, declaration);
+                }
             }
             for (key, range) in WHOLE {
                 self.numbers(diag::CONNECTION, file, &c.key, &c.value, &[key], range, true);
@@ -835,7 +838,7 @@ impl<'a> Validator<'a> {
                 }
                 let hint = "Write a duration such as 90d or 730d, or `forever`; there is no year unit.";
                 match p.value.as_str().and_then(Keep::parse) {
-                    Some(Keep::For(0)) => {
+                    Some(Keep::For(Millis::ZERO)) => {
                         rejected.insert(p.key.clone());
                         self.report(diag::HISTORIAN, file, &path, p.value.span, "a retention period of zero keeps nothing", hint)
                     }
@@ -937,7 +940,7 @@ impl<'a> Validator<'a> {
         };
         for r in recipients.iter().filter(|r| r.key != SECRET_FIELD) {
             let path = format!("recipients.{}", r.key);
-            if !is_segment(&r.key) {
+            if !is_path_segment(&r.key) {
                 let hint = "A recipient name is a lowercase letter followed by lowercase letters, digits, or '_'.";
                 self.report(diag::NOTIFICATIONS, file, &path, r.key_span, "not a recipient name", hint);
                 continue;
@@ -1024,10 +1027,10 @@ impl<'a> Validator<'a> {
             let message = format!("unknown field '{}'", f.key);
             self.report(diag::NOTIFICATIONS, file, &format!("{at}.{}", f.key), f.key_span, &message, "Known fields: after, notify.");
         }
-        let after_ms = match item.get("after") {
-            None => 0,
+        let after = match item.get("after") {
+            None => Millis::ZERO,
             Some(n) => {
-                let Some(ms) = n.as_ms() else {
+                let Some(after) = n.as_millis() else {
                     self.report(
                         diag::NOTIFICATIONS,
                         file,
@@ -1038,11 +1041,11 @@ impl<'a> Validator<'a> {
                     );
                     return None;
                 };
-                ms
+                after
             }
         };
-        if let Some(previous) = previous.filter(|p| p.after_ms >= after_ms) {
-            let hint = format!("Each step comes after the one before it, which is due after {} ms.", previous.after_ms);
+        if let Some(previous) = previous.filter(|p| p.after >= after) {
+            let hint = format!("Each step comes after the one before it, which is due after {} ms.", previous.after.as_ms());
             let span = item.get("after").map_or(item.span, |n| n.span);
             let message = "steps must be in strictly increasing order of `after`";
             self.report(diag::NOTIFICATIONS, file, &format!("{at}.after"), span, message, &hint);
@@ -1054,7 +1057,7 @@ impl<'a> Validator<'a> {
             return None;
         };
         let notify = self.recipient_list(file, &format!("{at}.notify"), notify, references);
-        Some(Step { after_ms, notify })
+        Some(Step { after, notify })
     }
 
     fn liveness(&mut self, file: &str, e: &Entry, config: &mut Notifications, references: &mut Vec<Reference>) {
@@ -1067,9 +1070,9 @@ impl<'a> Validator<'a> {
         for f in fields.iter().filter(|f| f.key != SECRET_FIELD) {
             let path = format!("liveness.{}", f.key);
             match f.key.as_str() {
-                "every" | "ping_every" => match f.value.as_ms().filter(|ms| *ms > 0) {
-                    Some(ms) if f.key == "every" => liveness.every_ms = ms,
-                    Some(ms) => liveness.ping_every_ms = ms,
+                "every" | "ping_every" => match f.value.as_millis().filter(|span| span.is_positive()) {
+                    Some(span) if f.key == "every" => liveness.every = span,
+                    Some(span) => liveness.ping_every = span,
                     None => {
                         let hint = "Write a duration above zero, such as 24h or 5m.";
                         self.report(diag::NOTIFICATIONS, file, &path, f.value.span, "not a duration above zero", hint);
@@ -1141,7 +1144,7 @@ impl<'a> Validator<'a> {
             while let Some((node, next)) = stack.pop() {
                 let Some(dep) = graph[node].0.get(next).copied() else {
                     visits.insert(node, Visit::Done);
-                    order.push(node.to_string());
+                    order.extend(TagPath::parse(node));
                     continue;
                 };
                 stack.push((node, next + 1));
@@ -1187,7 +1190,7 @@ impl<'a> Validator<'a> {
                 }
                 continue;
             }
-            let segment = host_segment(&u.host);
+            let segment = Alias::of_host(&u.host).into_string();
             let clash = if self.max_blocks.contains_key(&segment) {
                 Some(format!("alias `{segment}`"))
             } else {
@@ -1206,10 +1209,10 @@ impl<'a> Validator<'a> {
     }
 
     fn check_feedback(&mut self) {
-        let missing: Vec<_> = self.feedback.iter().filter(|(.., tag)| !self.project.tags.contains_key(tag)).cloned().collect();
-        for (file, path, span, tag) in missing {
+        let missing: Vec<FeedbackRef> = self.feedback.iter().filter(|f| !self.project.tags.contains_key(f.tag.as_str())).cloned().collect();
+        for f in missing {
             let hint = "Name an existing tag by its full path.";
-            self.report(diag::COMMAND, &file, &path, span, &format!("feedback tag '{tag}' does not exist"), hint);
+            self.report(diag::COMMAND, &f.file, &f.path, f.span, &format!("feedback tag '{}' does not exist", f.tag), hint);
         }
     }
 }

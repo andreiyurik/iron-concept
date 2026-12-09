@@ -1,12 +1,14 @@
-use crate::publish::DEFAULT_PUBLISH_HEARTBEAT_MS;
+use crate::path::TagPath;
+use crate::publish::DEFAULT_PUBLISH_HEARTBEAT;
+use crate::time::{Millis, Timestamp};
 use crate::Quality;
 use std::collections::{BTreeMap, HashMap};
 
-pub const DAY_MS: i64 = 86_400_000;
+pub const DAY: Millis = Millis::from_days(1);
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Stored {
-    pub ts: i64,
+    pub ts: Timestamp,
     pub value: Option<f64>,
     pub quality: Quality,
     pub clock_suspect: bool,
@@ -14,7 +16,7 @@ pub struct Stored {
 
 impl Stored {
     #[must_use]
-    pub fn normalized(ts: i64, value: Option<f64>, quality: Quality, clock_suspect: bool) -> Stored {
+    pub fn normalized(ts: Timestamp, value: Option<f64>, quality: Quality, clock_suspect: bool) -> Stored {
         match value.filter(|v| v.is_finite()) {
             Some(v) => Stored { ts, value: Some(v), quality, clock_suspect },
             None => Stored { ts, value: None, quality: Quality::Bad, clock_suspect },
@@ -36,13 +38,13 @@ impl Stored {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Lost {
-    pub from: i64,
-    pub to: i64,
+    pub from: Timestamp,
+    pub to: Timestamp,
 }
 
 impl Lost {
     #[must_use]
-    pub fn hides(&self, after: i64, at: i64) -> bool {
+    pub fn hides(&self, after: Timestamp, at: Timestamp) -> bool {
         self.from <= at && self.to > after
     }
 }
@@ -51,39 +53,39 @@ impl Lost {
 pub enum Item {
     Value { sample: Stored, carried: bool },
     Gap(Lost),
-    Lapsed(i64),
+    Lapsed(Timestamp),
 }
 
 #[must_use]
-pub fn in_force_for(heartbeat_ms: i64, scan_rate_ms: i64) -> i64 {
-    heartbeat_ms.max(scan_rate_ms).max(1).saturating_mul(2)
+pub fn in_force_for(heartbeat: Millis, scan_rate: Millis) -> Millis {
+    heartbeat.max(scan_rate).max(Millis::ONE).saturating_mul(2)
 }
 
 #[must_use]
-pub fn lapses_at(ts: i64, in_force_ms: i64) -> i64 {
-    ts.saturating_add(in_force_ms.max(1))
+pub fn lapses_at(ts: Timestamp, in_force: Millis) -> Timestamp {
+    ts.saturating_add(in_force.max(Millis::ONE))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InForce {
-    pub default_ms: i64,
-    pub tags: HashMap<String, i64>,
+    pub default: Millis,
+    pub tags: HashMap<TagPath, Millis>,
 }
 
 impl Default for InForce {
     fn default() -> InForce {
-        InForce { default_ms: in_force_for(DEFAULT_PUBLISH_HEARTBEAT_MS, 0), tags: HashMap::new() }
+        InForce { default: in_force_for(DEFAULT_PUBLISH_HEARTBEAT, Millis::ZERO), tags: HashMap::new() }
     }
 }
 
 impl InForce {
     #[must_use]
-    pub fn for_tag(&self, tag: &str) -> i64 {
-        self.tags.get(tag).copied().unwrap_or(self.default_ms).max(1)
+    pub fn for_tag(&self, tag: &TagPath) -> Millis {
+        self.tags.get(tag).copied().unwrap_or(self.default).max(Millis::ONE)
     }
 
     #[must_use]
-    pub fn lapsed(&self, tag: &str, ts: i64, at: i64) -> bool {
+    pub fn lapsed(&self, tag: &TagPath, ts: Timestamp, at: Timestamp) -> bool {
         at >= lapses_at(ts, self.for_tag(tag))
     }
 }
@@ -92,34 +94,34 @@ impl InForce {
 pub struct History<'a> {
     pub samples: &'a [Stored],
     pub gaps: &'a [Lost],
-    pub in_force_for: i64,
+    pub in_force_for: Millis,
 }
 
 impl History<'_> {
-    fn latest_at_or_before(&self, at: i64) -> Option<usize> {
+    fn latest_at_or_before(&self, at: Timestamp) -> Option<usize> {
         self.samples.partition_point(|s| s.ts <= at).checked_sub(1)
     }
 
-    fn expiry(&self, index: usize) -> i64 {
+    fn expiry(&self, index: usize) -> Timestamp {
         lapses_at(self.samples[index].ts, self.in_force_for)
     }
 
-    fn gap_cut(&self, index: usize) -> i64 {
+    fn gap_cut(&self, index: usize) -> Timestamp {
         let ts = self.samples[index].ts;
-        self.gaps.iter().filter(|g| g.to > ts).map(|g| g.from.max(ts)).fold(i64::MAX, i64::min)
+        self.gaps.iter().filter(|g| g.to > ts).map(|g| g.from.max(ts)).fold(Timestamp::MAX, Timestamp::min)
     }
 
-    fn next_ts(&self, index: usize) -> i64 {
-        self.samples.get(index + 1).map_or(i64::MAX, |s| s.ts)
+    fn next_ts(&self, index: usize) -> Timestamp {
+        self.samples.get(index + 1).map_or(Timestamp::MAX, |s| s.ts)
     }
 
     #[must_use]
-    pub fn known_until(&self, index: usize) -> i64 {
+    pub fn known_until(&self, index: usize) -> Timestamp {
         self.next_ts(index).min(self.gap_cut(index)).min(self.expiry(index))
     }
 
     #[must_use]
-    pub fn in_force(&self, at: i64) -> Option<Stored> {
+    pub fn in_force(&self, at: Timestamp) -> Option<Stored> {
         let index = self.latest_at_or_before(at)?;
         let sample = self.samples[index];
         let unknown = at >= self.expiry(index) || self.gaps.iter().any(|g| g.hides(sample.ts, at));
@@ -127,11 +129,11 @@ impl History<'_> {
     }
 
     #[must_use]
-    pub fn raw(&self, from: i64, to: i64) -> Vec<Item> {
+    pub fn raw(&self, from: Timestamp, to: Timestamp) -> Vec<Item> {
         if from >= to {
             return Vec::new();
         }
-        let mut keyed: Vec<(i64, u8, Item)> = Vec::new();
+        let mut keyed: Vec<(Timestamp, u8, Item)> = Vec::new();
         let mut overlapping: Vec<Lost> = self.gaps.iter().copied().filter(|g| g.to >= from && g.from < to).collect();
         overlapping.sort_unstable();
         overlapping.dedup();
@@ -156,11 +158,11 @@ impl History<'_> {
     }
 
     #[must_use]
-    pub fn buckets(&self, start: i64, end: i64, width: Width) -> Vec<Bucket> {
-        let w = width.ms();
+    pub fn buckets(&self, start: Timestamp, end: Timestamp, width: Width) -> Vec<Bucket> {
+        let w = width.span();
         let start = width.floor(start);
         let end = width.ceil(end);
-        let mut acc: BTreeMap<i64, Accumulator> = BTreeMap::new();
+        let mut acc: BTreeMap<Timestamp, Accumulator> = BTreeMap::new();
         if end <= start {
             return Vec::new();
         }
@@ -186,7 +188,7 @@ impl History<'_> {
                 let stop = until.min(bucket_end);
                 let a = acc.entry(bucket).or_insert(Accumulator::EMPTY);
                 a.observe(value);
-                a.hold(value, quality, stop - t);
+                a.hold(value, quality, stop.saturating_since(t));
                 if until <= bucket_end || bucket_end >= end {
                     break;
                 }
@@ -210,12 +212,12 @@ impl Width {
     pub const ALL: [Width; 4] = [Width::OneMinute, Width::FiveMinutes, Width::OneHour, Width::OneDay];
 
     #[must_use]
-    pub fn ms(self) -> i64 {
+    pub fn span(self) -> Millis {
         match self {
-            Width::OneMinute => 60_000,
-            Width::FiveMinutes => 300_000,
-            Width::OneHour => 3_600_000,
-            Width::OneDay => DAY_MS,
+            Width::OneMinute => Millis::from_mins(1),
+            Width::FiveMinutes => Millis::from_mins(5),
+            Width::OneHour => Millis::from_hours(1),
+            Width::OneDay => DAY,
         }
     }
 
@@ -235,26 +237,26 @@ impl Width {
     }
 
     #[must_use]
-    pub fn floor(self, ts: i64) -> i64 {
-        let r = ts.rem_euclid(self.ms());
-        ts.checked_sub(r).unwrap_or_else(|| ts + (self.ms() - r))
+    pub fn floor(self, ts: Timestamp) -> Timestamp {
+        let r = ts.rem_euclid(self.span());
+        ts.checked_sub(r).unwrap_or_else(|| ts.saturating_add(self.span().saturating_sub(r)))
     }
 
     #[must_use]
-    pub fn ceil(self, ts: i64) -> i64 {
+    pub fn ceil(self, ts: Timestamp) -> Timestamp {
         let floor = self.floor(ts);
         if floor >= ts {
             floor
         } else {
-            floor.checked_add(self.ms()).unwrap_or(floor)
+            floor.checked_add(self.span()).unwrap_or(floor)
         }
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Bucket {
-    pub start: i64,
-    pub covered: i64,
+    pub start: Timestamp,
+    pub covered: Millis,
     pub avg: Option<f64>,
     pub min: Option<f64>,
     pub max: Option<f64>,
@@ -266,8 +268,8 @@ pub struct Bucket {
 #[derive(Clone, Copy)]
 struct Accumulator {
     weighted: f64,
-    covered: i64,
-    good: i64,
+    covered: Millis,
+    good: Millis,
     min: Option<f64>,
     max: Option<f64>,
     last: Option<f64>,
@@ -275,7 +277,8 @@ struct Accumulator {
 }
 
 impl Accumulator {
-    const EMPTY: Accumulator = Accumulator { weighted: 0.0, covered: 0, good: 0, min: None, max: None, last: None, count: 0 };
+    const EMPTY: Accumulator =
+        Accumulator { weighted: 0.0, covered: Millis::ZERO, good: Millis::ZERO, min: None, max: None, last: None, count: 0 };
 
     fn observe(&mut self, value: f64) {
         self.min = Some(self.min.map_or(value, |m| m.min(value)));
@@ -283,15 +286,15 @@ impl Accumulator {
         self.last = Some(value);
     }
 
-    fn hold(&mut self, value: f64, quality: Quality, ms: i64) {
-        self.weighted += value * ms as f64;
-        self.covered += ms;
+    fn hold(&mut self, value: f64, quality: Quality, held: Millis) {
+        self.weighted += value * held.as_ms() as f64;
+        self.covered = self.covered.saturating_add(held);
         if quality == Quality::Good {
-            self.good += ms;
+            self.good = self.good.saturating_add(held);
         }
     }
 
-    fn finish(self, start: i64, width: i64) -> Bucket {
+    fn finish(self, start: Timestamp, width: Millis) -> Bucket {
         let quality = if self.good == width {
             Quality::Good
         } else if self.covered == width {
@@ -302,7 +305,7 @@ impl Accumulator {
         Bucket {
             start,
             covered: self.covered,
-            avg: (self.covered > 0).then(|| self.weighted / self.covered as f64),
+            avg: self.covered.is_positive().then(|| self.weighted / self.covered.as_ms() as f64),
             min: self.min,
             max: self.max,
             last: self.last,
@@ -315,15 +318,15 @@ impl Accumulator {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Keep {
     Forever,
-    For(i64),
+    For(Millis),
 }
 
 impl Keep {
     #[must_use]
-    pub fn horizon(self, now: i64) -> Option<i64> {
+    pub fn horizon(self, now: Timestamp) -> Option<Timestamp> {
         match self {
             Keep::Forever => None,
-            Keep::For(ms) => Some(now.saturating_sub(ms)),
+            Keep::For(span) => Some(now.saturating_sub(span)),
         }
     }
 
@@ -332,7 +335,7 @@ impl Keep {
         if text == "forever" {
             Some(Keep::Forever)
         } else {
-            crate::duration_ms(text).map(Keep::For)
+            Millis::parse(text).map(Keep::For)
         }
     }
 
@@ -360,12 +363,12 @@ pub struct Retention {
 impl Default for Retention {
     fn default() -> Retention {
         Retention {
-            raw: Keep::For(90 * DAY_MS),
-            aggregates_1m: Keep::For(730 * DAY_MS),
-            aggregates_5m: Keep::For(730 * DAY_MS),
-            aggregates_1h: Keep::For(1825 * DAY_MS),
+            raw: Keep::For(Millis::from_days(90)),
+            aggregates_1m: Keep::For(Millis::from_days(730)),
+            aggregates_5m: Keep::For(Millis::from_days(730)),
+            aggregates_1h: Keep::For(Millis::from_days(1825)),
             aggregates_1d: Keep::Forever,
-            alarms: Keep::For(1825 * DAY_MS),
+            alarms: Keep::For(Millis::from_days(1825)),
             audit: Keep::Forever,
         }
     }
@@ -403,7 +406,7 @@ impl Retention {
 
     #[must_use]
     pub fn raw_outlives_widest_bucket(&self) -> bool {
-        self.raw.at_least(Keep::For(Width::OneDay.ms()))
+        self.raw.at_least(Keep::For(Width::OneDay.span()))
     }
 
     #[must_use]

@@ -1,12 +1,13 @@
 mod common;
 
 use common::{
-    closed_port, telegram, timeouts, CountingPing, FakeTelegram, Reply, Request, Site, TempDir, DB, HOUR, MINUTE, NOTIFICATIONS, SECOND,
-    T0, TOKEN,
+    at, closed_port, ms, telegram, timeouts, CountingPing, FakeTelegram, Reply, Request, Site, TempDir, DB, HOUR, MINUTE, NOTIFICATIONS,
+    SECOND, T0, TOKEN,
 };
 use iron_domain::alarm_state::Action;
+use iron_domain::path::TagPath;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
-use iron_domain::Value;
+use iron_domain::{TagValue, Value};
 use iron_notify::{Channel, Dispatch, Event, HttpPing, Outcome, Ping, Settings, Telegram};
 use serde_json::Value as Json;
 use std::sync::atomic::Ordering;
@@ -22,7 +23,7 @@ fn visible(html: &str) -> String {
 }
 
 fn tag(site: &Site, name: &str) -> Value {
-    site.dispatch.system_tags().into_iter().find(|(path, _)| path == name).map(|(_, v)| v).unwrap()
+    site.dispatch.system_tags().into_iter().find(|t| t.tag.as_str() == name).map(|t| t.value).unwrap()
 }
 
 fn with_liveness(extra: &str) -> String {
@@ -136,7 +137,7 @@ fn req_ntf_005_shelving_ends_the_episode_without_escalation_or_follow_up() {
     site.active("low", T0);
     site.pump(T0);
     assert_eq!(chats(&tg.take()), vec!["42"]);
-    site.act("low", Action::Shelve { duration_ms: HOUR, reason: "sensor work".into() }, T0 + MINUTE);
+    site.act("low", Action::Shelve { duration: ms(HOUR), reason: "sensor work".into() }, T0 + MINUTE);
     site.pump(T0 + MINUTE);
     site.pump(T0 + 30 * MINUTE);
     assert_eq!(tg.count(), 0);
@@ -279,7 +280,7 @@ fn req_ntf_011_014_waiting_messages_are_combined_in_order_within_the_length_limi
     let mut now = T0 + HOUR;
     while site.dispatch.health("telegram").is_none_or(|h| h.queued > 0 || h.delivered == 0) {
         site.pump(now);
-        now = site.dispatch.next_wake(now).unwrap_or(now).max(now + 1);
+        now = site.next_wake(now).unwrap_or(now).max(now + 1);
         assert!(now < T0 + 2 * HOUR, "the queue drains");
     }
     let requests = tg.take();
@@ -425,13 +426,13 @@ fn req_ntf_018_019_failing_delivery_is_visible_and_raises_the_local_delivery_ala
     site.active("high", T0);
     site.pump(T0);
     let health = site.dispatch.health("telegram").unwrap().clone();
-    assert!(health.failing && health.failing_since == Some(T0) && !health.delivery_alarm, "{health:?}");
+    assert!(health.failing && health.failing_since == Some(at(T0)) && !health.delivery_alarm, "{health:?}");
     assert_eq!(tag(&site, "_iron.server.notify.telegram.failing"), Value::Bool(true));
     assert_eq!(tag(&site, "_iron.server.notify.telegram.queued"), Value::Number(1.0));
     let mut now = T0 + 1;
     while now < T0 + 10 * MINUTE {
         site.pump(now);
-        now = site.dispatch.next_wake(now).unwrap().clamp(now + 1, T0 + 10 * MINUTE);
+        now = site.next_wake(now).unwrap().clamp(now + 1, T0 + 10 * MINUTE);
     }
     assert!(!site.dispatch.health("telegram").unwrap().delivery_alarm);
     site.dispatch.take_events();
@@ -448,7 +449,7 @@ fn req_ntf_018_019_failing_delivery_is_visible_and_raises_the_local_delivery_ala
     tg.take();
     let mut now = T0 + 15 * MINUTE;
     while site.dispatch.health("telegram").unwrap().failing {
-        now = site.dispatch.next_wake(now).unwrap().max(now + 1);
+        now = site.next_wake(now).unwrap().max(now + 1);
         site.pump(now);
     }
     let health = site.dispatch.health("telegram").unwrap().clone();
@@ -472,7 +473,7 @@ fn req_ntf_018_019_failing_delivery_is_visible_and_raises_the_local_delivery_ala
 fn req_ntf_019_a_system_alarm_of_the_server_is_never_routed_to_a_channel() {
     let tg = FakeTelegram::start();
     let mut site = Site::new("system", NOTIFICATIONS, telegram(&tg.base()), Settings::default());
-    let tag = iron_config::model::delivery_alarm_tag("telegram");
+    let tag = iron_config::model::delivery_alarm_tag("telegram").unwrap();
     let info = iron_config::model::AlarmInfo {
         priority: 1,
         message: "delivery fails".into(),
@@ -487,9 +488,9 @@ fn req_ntf_019_a_system_alarm_of_the_server_is_never_routed_to_a_channel() {
         tag,
         alarm: iron_config::model::DELIVERY_ALARM.into(),
         transition: AlarmTransition::Active,
-        ts: T0,
+        ts: at(T0),
     });
-    let entries = site.journal.apply(&[raised], &[], T0).unwrap();
+    let entries = site.journal.apply(&[raised], &[], at(T0)).unwrap();
     assert!(entries.iter().any(|e| e.annunciate), "the system alarm is annunciated in the journal");
     site.tell(&entries, None);
     site.pump(T0);
@@ -502,7 +503,7 @@ fn req_ntf_019_a_system_alarm_of_the_server_is_never_routed_to_a_channel() {
 #[test]
 fn req_ntf_018_the_published_health_tags_are_the_ones_the_manifest_names() {
     let site = Site::new("names", NOTIFICATIONS, telegram(&closed_port()), Settings::default());
-    let published: Vec<String> = site.dispatch.system_tags().into_iter().map(|(tag, _)| tag).collect();
+    let published: Vec<TagPath> = site.dispatch.system_tags().into_iter().map(|TagValue { tag, .. }| tag).collect();
     let named = iron_config::model::notify_health_tags(site.project.notifications.as_ref().unwrap());
     assert_eq!(published, named);
 }
@@ -573,7 +574,7 @@ fn req_ntf_021_an_alive_message_is_sent_on_schedule_and_a_restart_does_not_repea
     site.reopen(telegram(&tg.base()));
     site.pump(T0 + HOUR);
     assert_eq!(tg.count(), 0, "a restart within the interval sends nothing");
-    assert_eq!(site.dispatch.next_wake(T0 + HOUR), Some(T0 + 24 * HOUR));
+    assert_eq!(site.next_wake(T0 + HOUR), Some(T0 + 24 * HOUR));
     site.pump(T0 + 24 * HOUR);
     assert_eq!(tg.take().len(), 1);
 }
@@ -610,18 +611,18 @@ fn req_ntf_001_without_configuration_nothing_is_sent() {
     let mut dispatch = Dispatch::open(&dir.join(DB), &checked.project, vec![telegram(&tg.base())], None, Settings::default()).unwrap();
     let mut journal = iron_server::AlarmJournal::open_in_memory(&checked.project).unwrap();
     let message = iron_domain::transport::DataMessage::Alarm(iron_domain::transport::AlarmEvent {
-        tag: "zone_1.temp".into(),
+        tag: common::temp(),
         alarm: "high".into(),
         transition: iron_domain::transport::AlarmTransition::Active,
-        ts: T0,
+        ts: at(T0),
     });
-    let entries = journal.apply(&[message], &[], T0).unwrap();
+    let entries = journal.apply(&[message], &[], at(T0)).unwrap();
     let mut hook = dispatch.hook();
     for entry in &entries {
         iron_server::Notifier::notify(&mut hook, entry, None, None);
     }
-    dispatch.pump(T0).unwrap();
-    dispatch.pump(T0 + HOUR).unwrap();
+    dispatch.pump(at(T0)).unwrap();
+    dispatch.pump(at(T0 + HOUR)).unwrap();
     assert_eq!(tg.count(), 0);
     assert!(!dispatch.health("telegram").unwrap().failing);
 }
@@ -649,8 +650,8 @@ impl Channel for Scripted {
         }
     }
 
-    fn min_interval_ms(&self, _address: &str) -> i64 {
-        1_000
+    fn min_interval(&self, _address: &str) -> iron_domain::time::Millis {
+        ms(1_000)
     }
 }
 
@@ -676,11 +677,12 @@ fn req_ntf_016_retry_after_is_capped_at_one_hour_and_never_overflows() {
     assert_eq!(op(&tg.take()), 1);
 
     let error = "Too Many Requests".to_string();
-    let channel = Scripted(vec![Outcome::RetryAfter { ms: i64::MAX, error: error.clone() }, Outcome::RetryAfter { ms: -5, error }]);
+    let channel =
+        Scripted(vec![Outcome::RetryAfter { after: ms(i64::MAX), error: error.clone() }, Outcome::RetryAfter { after: ms(-5), error }]);
     let mut site = Site::new("retry_overflow", only_op, Box::new(channel), Settings::default());
     site.active("high", T0);
     site.pump(T0);
-    assert_eq!(site.dispatch.next_wake(T0), Some(T0 + HOUR), "a channel's own value is capped as well");
+    assert_eq!(site.next_wake(T0), Some(T0 + HOUR), "a channel's own value is capped as well");
     site.pump(i64::MAX - 10);
     assert_eq!(site.dispatch.health("telegram").unwrap().queued, 1, "a negative wait still paces");
     site.pump(i64::MAX - 1);
@@ -692,12 +694,12 @@ fn req_ntf_016_retry_after_is_capped_at_one_hour_and_never_overflows() {
 #[test]
 fn req_ntf_023_entries_survive_a_failed_store_commit() {
     let tg = FakeTelegram::start();
-    let settings = Settings { busy_timeout_ms: 10, ..Settings::default() };
+    let settings = Settings { busy_timeout: std::time::Duration::from_millis(10), ..Settings::default() };
     let mut site = Site::new("busy", NOTIFICATIONS, telegram(&tg.base()), settings);
     let blocker = rusqlite::Connection::open(site.dir.join(DB)).unwrap();
     blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
     site.active("high", T0);
-    assert!(site.dispatch.pump(T0).is_err(), "the queue is locked");
+    assert!(site.dispatch.pump(at(T0)).is_err(), "the queue is locked");
     blocker.execute_batch("COMMIT").unwrap();
     site.active("low", T0 + SECOND);
     site.pump(T0 + SECOND);

@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use iron_domain::decode::{decode, ByteOrder};
+use iron_domain::path::Alias;
 use iron_domain::poll::{exception_effect, next_due, plan, Block, Isolation, Limits, Outcome, PlanError, Point};
 use iron_domain::source::Table;
 use iron_domain::{TagType, Value};
@@ -22,7 +23,7 @@ use crate::health::Health;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConnectionConfig {
-    pub alias: String,
+    pub alias: Alias,
     pub unit: u8,
     pub order: ByteOrder,
     pub timeout: Duration,
@@ -32,9 +33,9 @@ pub struct ConnectionConfig {
 
 impl ConnectionConfig {
     #[must_use]
-    pub fn new(alias: &str) -> ConnectionConfig {
+    pub fn new(alias: &Alias) -> ConnectionConfig {
         ConnectionConfig {
-            alias: alias.to_string(),
+            alias: alias.clone(),
             unit: 1,
             order: ByteOrder::Abcd,
             timeout: Duration::from_secs(1),

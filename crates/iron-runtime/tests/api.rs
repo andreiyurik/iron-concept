@@ -2,8 +2,10 @@ mod common;
 
 use common::{eventually, get, known, now_ms, plant, post, request, start};
 use iron_domain::history::Width;
+use iron_domain::path::TagPath;
 use iron_historian::{SqliteHistorian, Storage};
 use iron_server::{AlarmJournal, Record};
+use iron_testkit::time::{at, ms};
 use serde_json::{json, Value};
 
 #[tokio::test(flavor = "multi_thread")]
@@ -125,27 +127,31 @@ async fn req_api_006_history_answers_exactly_the_historian_items_and_buckets() {
     let reader = SqliteHistorian::open(
         &f.data.join("historian.db"),
         iron_domain::history::Retention::default(),
-        iron_domain::history::InForce { default_ms: 120_000, tags: Default::default() },
+        iron_domain::history::InForce { default: ms(120_000), tags: Default::default() },
     )
     .unwrap();
-    let stored = reader.raw("plant.temperature", from, to).unwrap();
+    let tag = TagPath::parse("plant.temperature").unwrap();
+    let stored = reader.raw(&tag, at(from), at(to)).unwrap();
     assert!(stored.len() > 5, "the simulator fed the historian: {}", stored.len());
     assert_eq!(items.len(), stored.len());
     for (item, s) in items.iter().zip(&stored) {
         let iron_domain::history::Item::Value { sample, carried } = s else { panic!("only values here: {s:?}") };
         assert_eq!(item["kind"], "value");
-        assert_eq!(item["ts"], sample.ts);
+        assert_eq!(item["ts"], sample.ts.epoch_ms());
         assert_eq!(item["value"].as_f64(), sample.value);
         assert_eq!(item["quality"], "GOOD");
         assert_eq!(item["carried"], *carried);
     }
-    let (day_from, day_to) = (Width::OneMinute.floor(from) - 600_000, to);
+    let (day_from, day_to) = (Width::OneMinute.floor(at(from)).epoch_ms() - 600_000, to);
     let rollup = get(a, &format!("/api/v1/history?tag=plant.temperature&from={day_from}&to={day_to}&width=1m")).await.json();
     let buckets = rollup["buckets"].as_array().unwrap();
-    let expected = reader.rollups("plant.temperature", Width::OneMinute, day_from, day_to).unwrap();
+    let expected = reader.rollups(&tag, Width::OneMinute, at(day_from), at(day_to)).unwrap();
     assert_eq!(buckets.len(), expected.len());
     for (b, e) in buckets.iter().zip(&expected) {
-        assert_eq!((b["start"].as_i64(), b["covered"].as_i64(), b["count"].as_u64()), (Some(e.start), Some(e.covered), Some(e.count)));
+        assert_eq!(
+            (b["start"].as_i64(), b["covered"].as_i64(), b["count"].as_u64()),
+            (Some(e.start.epoch_ms()), Some(e.covered.as_ms()), Some(e.count))
+        );
     }
     site.shutdown().await.unwrap();
 }
