@@ -98,7 +98,9 @@ these are the rules everything else follows.
   contract's handles and its in-process binding; message types themselves
   are pure and live in `iron-domain`.
   `crates/iron-drivers` holds the protocol drivers (Modbus TCP polling,
-  supervision, connection health) and has no write path yet.
+  supervision, connection health, the read-only `probe`); `iron-core`
+  reaches the probe only through the `Device` function the CLI injects
+  ([ADR 0037](docs/decisions/0037-commissioning-probe.md)).
   `crates/iron-historian` is the storage contract, its SQLite engine, and
   the consumer that stores transport data before acknowledging it; the
   pure query semantics live in `iron-domain::history`.

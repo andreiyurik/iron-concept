@@ -340,13 +340,7 @@ fn candidate<'c>(row: usize, get: &dyn Fn(Field) -> &'c Cell, options: &Options,
             from_datasheet(&address).ok_or_else(|| format!("address '{address}' is neither a source URI nor Modicon notation"))?;
         let host = get(Field::Connection).text().or_else(|| options.connection.clone());
         let host = host.ok_or("no connection: map a column to connection or pass --connection")?;
-        let table = match table {
-            Table::Coil => "coil",
-            Table::Discrete => "discrete",
-            Table::Holding => "holding",
-            Table::Input => "input",
-        };
-        let uri = format!("modbus://{host}/{table}/{at}");
+        let uri = format!("modbus://{host}/{}/{at}", table.name());
         out.conversions.push((row, address, uri.clone()));
         uri
     };

@@ -5,21 +5,11 @@ pub const MAX_PDU_LEN: usize = 253;
 pub const EXCEPTION_FLAG: u8 = 0x80;
 
 #[must_use]
-pub fn function_code(table: Table) -> u8 {
-    match table {
-        Table::Coil => 0x01,
-        Table::Discrete => 0x02,
-        Table::Holding => 0x03,
-        Table::Input => 0x04,
-    }
-}
-
-#[must_use]
 pub fn read_request(transaction: u16, unit: u8, table: Table, start: u16, count: u16) -> [u8; 12] {
     let [t0, t1] = transaction.to_be_bytes();
     let [s0, s1] = start.to_be_bytes();
     let [c0, c1] = count.to_be_bytes();
-    [t0, t1, 0, 0, 0, 6, unit, function_code(table), s0, s1, c0, c1]
+    [t0, t1, 0, 0, 0, 6, unit, table.read_function(), s0, s1, c0, c1]
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -56,7 +46,7 @@ pub fn take_frame(buffer: &mut Vec<u8>) -> Result<Option<Frame>, String> {
 }
 
 pub fn parse_reply(frame: &Frame, table: Table, count: u16) -> Result<Reply, String> {
-    let function = function_code(table);
+    let function = table.read_function();
     let pdu = &frame.pdu;
     if pdu[0] == function | EXCEPTION_FLAG {
         return match pdu[1..] {

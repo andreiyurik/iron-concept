@@ -225,3 +225,18 @@ fn req_agt_010_bytes_that_are_not_utf8_are_answered_and_the_server_goes_on() {
     assert_eq!(lines[0]["error"]["code"], -32700);
     assert_eq!(lines[1]["result"]["protocolVersion"], "2025-11-25");
 }
+
+#[test]
+fn req_agt_011_req_fld_001_the_probe_tool_answers_what_the_cli_answers_and_reads_only() {
+    let dev = iron_testkit::modbus::device();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let host = runtime.block_on(iron_testkit::modbus::listen(dev.clone())).to_string();
+    let dir = scratch("probe");
+    let by_tool = tool_results(&dir, &[("probe", json!({ "host": host, "coil": "0-7", "at": "input/2", "expect": "0" }))]);
+    let by_cli = cli_json(&dir, &["probe", &host, "--coil", "0-7", "--at", "input/2", "--expect", "0", "--json"]);
+    assert_eq!(by_tool[0]["isError"], false);
+    assert_eq!(by_tool[0]["structuredContent"], by_cli);
+    let functions: Vec<u8> = iron_testkit::modbus::requests(&dev).iter().map(|(f, _, _)| *f).collect();
+    assert_eq!(functions, [4, 1, 4, 1]);
+    assert!(iron_testkit::modbus::writes(&dev).is_empty());
+}

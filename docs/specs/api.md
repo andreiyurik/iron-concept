@@ -85,6 +85,9 @@ browser attacks are refused at the door:
 | `GET /api/v1/commands` | the declared commands and the latest journal records |
 | `POST /api/v1/commands` | a command request to the Command Service |
 | `GET /api/v1/commands/{id}` | one command's journal record |
+| `GET /api/v1/field` | the field verification checklist and its progress (pending) |
+| `POST /api/v1/field/{tag}/{step}` | a field verification result for one step (pending) |
+| `POST /api/v1/field/report` | write the commissioning report into the project (pending) |
 
 ### Tags
 
@@ -187,6 +190,33 @@ one of `issued`, `transition`, `final`, `correction`, `ignored`.
   `{"command": record}`, or 404 `unknown_command_id`. The live state of a
   command is read here, never from the WebSocket, which stays read-only
   (`REQ-RWS-007`). `REQ-API-017 integration`
+
+### Field verification
+
+The checklist behind `/field` ([field-verification.md](field-verification.md#the-checklist-field)).
+A **field tag** is `{"tag", "kind", "signal", "unit", "status", "steps"}`:
+`kind` is `AI` or `DI`, `status` is `verified`, `failed`, `skipped`, or
+`pending`, and each step is `{"step", "instruction", "expected",
+"tolerance", "result"}`, where `result` is `null` or
+`{"result", "expected", "tolerance", "actual", "quality", "at", "by",
+"note"}` and `result` is `pass`, `fail`, or `skip`.
+
+- `GET /api/v1/field` MUST answer `{"tags": [...], "summary": {...}}`:
+  the field tags in path order and the number of tags in each status. `REQ-API-018 integration pending`
+- `POST /api/v1/field/{tag}/{step}` with a JSON object body
+  `{"result": "pass" | "fail" | "skip", "note"?: text}` MUST record the
+  result in the session (`REQ-FLD-007`) and answer only after the session
+  file was replaced: 200 with the field tag after it; 404 with code
+  `unknown_tag` or `unknown_step`; 400 with code `bad_body` for any other
+  body; 503 with code `field` when the session cannot be written. `REQ-API-019 integration pending`
+- `POST /api/v1/field/report` with the body `{}` MUST write the report
+  for every field tag into the project (`REQ-FLD-011`) and answer
+  `{"path", "markdown"}`, or 503 with code `field` when it cannot be
+  written. `REQ-API-020 integration pending`
+
+These requests pass the same `Host`, `Origin`, and content-type checks as
+every other (`REQ-API-002`, `REQ-API-003`). They record what a person saw;
+they change no machine state, and nothing in them is a command.
 
 ## The WebSocket
 

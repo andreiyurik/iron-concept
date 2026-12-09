@@ -1,4 +1,5 @@
 use crate::ops::{self, OPERATIONS};
+use crate::probe::Device;
 use serde_json::{json, Map, Value as Json};
 use std::io::{self, BufRead, Read, Write};
 use std::panic::AssertUnwindSafe;
@@ -18,14 +19,16 @@ const META_SERVER: &str = "io.modelcontextprotocol/serverInfo";
 
 const INSTRUCTIONS: &str = "Tools over the IRON project this server was started for. Run validate after every change and treat each \
                             diagnostic as the next instruction. explain answers from the manifest derived from the spec files. generate \
-                            imports an IO list; without map it only proposes the column mapping. No tool sends commands, touches a \
-                            running site, or deploys.";
+                            imports an IO list; without map it only proposes the column mapping. probe reads a live Modbus device with \
+                            read function codes only; use it only where reading that device is allowed. No tool sends commands, \
+                            writes to a device, touches a running site, or deploys.";
 
 pub const MAX_LINE: usize = 16 * 1024 * 1024;
 const CACHE_TTL_MS: u64 = 3_600_000;
 
 pub struct Server {
     root: PathBuf,
+    device: Option<Device>,
     handshake: Option<String>,
 }
 
@@ -60,8 +63,8 @@ fn reply(id: Json, outcome: Result<Json, Failure>) -> String {
 
 impl Server {
     #[must_use]
-    pub fn new(root: &Path) -> Server {
-        Server { root: root.to_path_buf(), handshake: None }
+    pub fn new(root: &Path, device: Option<Device>) -> Server {
+        Server { root: root.to_path_buf(), device, handshake: None }
     }
 
     pub fn serve(&mut self, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
@@ -194,7 +197,7 @@ impl Server {
             Some(Json::Object(a)) => Ok(a),
             Some(_) => Err("arguments must be an object".to_string()),
         };
-        let context = ops::Context::new(ops::Scope::Project(&self.root));
+        let context = ops::Context::new(ops::Scope::Project(&self.root), self.device);
         let run = args.and_then(|a| {
             std::panic::catch_unwind(AssertUnwindSafe(|| ops::run(op, &context, a)))
                 .unwrap_or_else(|_| Err(format!("{name} failed unexpectedly")))
@@ -238,7 +241,7 @@ fn tools(era: &Era) -> Json {
                     "readOnlyHint": !op.effects.writes,
                     "destructiveHint": op.effects.destructive,
                     "idempotentHint": op.effects.idempotent,
-                    "openWorldHint": false,
+                    "openWorldHint": op.effects.reads_device,
                 },
             })
         })

@@ -1,7 +1,9 @@
 use crate::explain::{explain, Query};
 use crate::io_list::{self, Field};
+use crate::probe::{self, Device};
 use crate::project;
 use iron_config::diag::plural;
+use iron_domain::source::Table;
 use serde_json::{json, Map, Value as Json};
 use std::fmt::Write;
 use std::path::Path;
@@ -44,11 +46,13 @@ pub struct Effects {
     pub writes: bool,
     pub destructive: bool,
     pub idempotent: bool,
+    pub reads_device: bool,
 }
 
 impl Effects {
-    pub const READS_PROJECT: Effects = Effects { writes: false, destructive: false, idempotent: true };
-    pub const WRITES_PROJECT: Effects = Effects { writes: true, destructive: true, idempotent: false };
+    pub const READS_PROJECT: Effects = Effects { writes: false, destructive: false, idempotent: true, reads_device: false };
+    pub const WRITES_PROJECT: Effects = Effects { writes: true, destructive: true, idempotent: false, reads_device: false };
+    pub const READS_DEVICE: Effects = Effects { writes: true, destructive: true, idempotent: false, reads_device: true };
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -77,12 +81,13 @@ impl Scope<'_> {
 #[derive(Debug, Clone, Copy)]
 pub struct Context<'a> {
     pub scope: Scope<'a>,
+    pub device: Option<Device>,
 }
 
 impl<'a> Context<'a> {
     #[must_use]
-    pub fn new(scope: Scope<'a>) -> Context<'a> {
-        Context { scope }
+    pub fn new(scope: Scope<'a>, device: Option<Device>) -> Context<'a> {
+        Context { scope, device }
     }
 }
 
@@ -97,7 +102,7 @@ const fn param(name: &'static str, cli: Cli, kind: Kind, placeholder: &'static s
     Param { name, cli, kind, required: false, choices: &[], placeholder, description }
 }
 
-pub const OPERATIONS: [Operation; 3] = [
+pub const OPERATIONS: [Operation; 4] = [
     Operation {
         name: "validate",
         title: "Validate the project",
@@ -162,6 +167,45 @@ pub const OPERATIONS: [Operation; 3] = [
         ],
         effects: Effects::WRITES_PROJECT,
     },
+    Operation {
+        name: "probe",
+        title: "Probe an unknown Modbus TCP device",
+        summary: "read a live device, read function codes only: which addresses answer (default holding 0-15), and with --at or \
+                  --expect TAG=VALUE, which byte order gives the value its display shows; --write corrects a configured tag's order",
+        description: "Read a Modbus TCP device with read function codes 1-4 only, inside fixed caps (64 requests, 256 addresses per \
+                      range, 100 ms apart). `host` is HOST, HOST:PORT, or a connection name from config/connections.yaml. Ranges \
+                      report each address's value or Modbus exception. `at` reads one register pair and decodes it as float32 and \
+                      int32 under every byte order; `expect` (VALUE, or TAG=VALUE for a configured tag's address, type, and scaling) \
+                      ranks them and gives a ready source/type snippet. `write` with TAG=VALUE sets the best order on the tag's \
+                      source through the edit operations. This is traffic on a plant network: use it only where reading is allowed.",
+        params: &[
+            Param {
+                name: "host",
+                cli: Cli::Positional,
+                kind: Kind::Text,
+                required: true,
+                choices: &[],
+                placeholder: "HOST[:PORT]",
+                description: "The device: HOST, HOST:PORT, or a connection name from config/connections.yaml.",
+            },
+            param("unit_id", Cli::Named("--unit-id"), Kind::Text, "N", "The Modbus unit identifier (default 1, or the connection's)."),
+            param("holding", Cli::Named("--holding"), Kind::Text, "A-B", "Holding registers to scan, such as 0-63."),
+            param("input", Cli::Named("--input"), Kind::Text, "A-B", "Input registers to scan."),
+            param("coil", Cli::Named("--coil"), Kind::Text, "A-B", "Coils to scan."),
+            param("discrete", Cli::Named("--discrete"), Kind::Text, "A-B", "Discrete inputs to scan."),
+            param("at", Cli::Named("--at"), Kind::Text, "TABLE/ADDRESS", "A register pair to decode, such as holding/4."),
+            param(
+                "expect",
+                Cli::Named("--expect"),
+                Kind::Text,
+                "[TAG=]VALUE",
+                "The value the device's display shows; TAG=VALUE probes that configured tag's address.",
+            ),
+            param("interval", Cli::Named("--interval"), Kind::Text, "MS", "Milliseconds between requests; never below 100."),
+            param("write", Cli::Named("--write"), Kind::Flag, "", "With --expect TAG=VALUE: set the best order on the tag's source."),
+        ],
+        effects: Effects::READS_DEVICE,
+    },
 ];
 
 #[must_use]
@@ -204,6 +248,21 @@ impl Operation {
             let _ = if p.required { write!(out, " {shown}") } else { write!(out, " [{shown}]") };
         }
         out.push_str(" [--json]");
+        out
+    }
+
+    #[must_use]
+    pub fn help(&self) -> String {
+        let mut out = format!("{} — {}\n\nUsage:\n  {}\n\n{}\n\nArguments:\n", self.name, self.title, self.usage(), self.description);
+        for p in self.params {
+            let shown = match (p.cli, p.kind) {
+                (Cli::Positional, _) => p.placeholder.to_string(),
+                (Cli::Named(flag), Kind::Flag) => flag.to_string(),
+                (Cli::Named(flag), Kind::Text) => format!("{flag} {}", p.placeholder),
+            };
+            let _ = writeln!(out, "  {shown:<24} {}", p.description);
+        }
+        let _ = writeln!(out, "  {:<24} print the answer as JSON (the document the MCP tool returns)", "--json");
         out
     }
 
@@ -269,6 +328,22 @@ pub fn run(op: &Operation, context: &Context, args: &Map<String, Json>) -> Resul
             text("sheet"),
             io_list::Options { area: text("area"), connection: text("connection") },
         ),
+        "probe" => {
+            let device = context.device.ok_or("probe: this build has no device access; run `iron probe` from the iron binary")?;
+            let tables = [("holding", Table::Holding), ("input", Table::Input), ("coil", Table::Coil), ("discrete", Table::Discrete)];
+            let args = probe::Args {
+                host: text("host").unwrap_or_default(),
+                unit_id: text("unit_id"),
+                ranges: tables.iter().filter_map(|(name, table)| Some((*table, text(name)?))).collect(),
+                at: text("at"),
+                expect: text("expect"),
+                interval: text("interval"),
+                write: flag("write"),
+            };
+            let done = probe::run(files(), &args, device)?;
+            project::write(root, &done.changed).map_err(|e| e.to_string())?;
+            Ok(done.outcome)
+        }
         other => Err(format!("unknown operation '{other}'")),
     }
 }
