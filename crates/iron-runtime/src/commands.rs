@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use axum::Router;
-use iron_command::{Definition, Endpoint, Journal, Settings};
+use iron_command::{Commander, Definition, Endpoint, Journal, Settings};
 use iron_config::model::{AlarmInfo, Connection, Project, Source};
 use iron_domain::alarm_state::Role;
 use iron_domain::command::grace;
@@ -27,8 +27,9 @@ pub const CORRECTION_ALARM: &str = "correction";
 pub const CORRECTION_PRIORITY: u8 = 1;
 pub const CORRECTION_TAG_PREFIX: &str = "_iron.server.commands";
 
-fn command_service(mut task: JoinHandle<()>) -> Subsystem {
+fn command_service(mut task: JoinHandle<()>, inbox_held_open: Commander) -> Subsystem {
     Subsystem::spawn("commands", CLOSE_GRACE, move |stop| async move {
+        let _inbox_held_open = inbox_held_open;
         tokio::select! {
             () = stop.asked() => {}
             ended = &mut task => return ended.map_err(|e| e.to_string()),
@@ -155,6 +156,39 @@ pub fn wire(wiring: &Wiring<'_>, plan: Plan, config: EdgeConfig, edges: EdgeConn
     let notice = correction_notice(wiring.server, wiring.clock.clone());
     let running = iron_command::start(definitions, journal, sender, wiring.clock.clone(), feedback, notice, settings)
         .map_err(|e| Error::Refused(format!("cannot start the Command Service: {e}")))?;
+    let service = command_service(running.task, running.commander.clone());
     let beside = iron_command::router(Endpoint::enabled(running.commander));
-    Ok(Wired { edge, beside, service: Some(command_service(running.task)), recovered: running.recovered })
+    Ok(Wired { edge, beside, service: Some(service), recovered: running.recovered })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use iron_transport::{in_process, Bus, Config, SystemClock};
+
+    use super::*;
+    use crate::subsystem::Subsystems;
+
+    #[tokio::test]
+    async fn req_dep_018_the_command_service_runs_until_asked_after_http_drops_its_commander() {
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let Bus { commands, edges, .. } = in_process(Config::new("site", "h", Vec::new()), clock.clone()).unwrap();
+        let settings = Settings {
+            config_hash: "h".to_string(),
+            identity: LOCAL_IDENTITY.to_string(),
+            role: Role::Operator,
+            retention: RESULT_RETENTION,
+        };
+        let feedback: iron_command::FeedbackSource = Arc::new(|_: &str| None);
+        let notice: iron_command::CorrectionNotice = Arc::new(|_: &iron_command::Entry| {});
+        let running =
+            iron_command::start(BTreeMap::new(), Journal::open_in_memory().unwrap(), commands, clock, feedback, notice, settings).unwrap();
+        let mut subsystems = Subsystems::default();
+        subsystems.register(command_service(running.task, running.commander.clone()));
+        drop(running.commander);
+        let stopped = subsystems.run_until(tokio::time::sleep(Duration::from_millis(200))).await;
+        assert_eq!(stopped, Ok(()), "the service ended before it was asked to stop");
+        drop(edges);
+    }
 }

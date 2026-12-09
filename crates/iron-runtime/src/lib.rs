@@ -18,7 +18,7 @@ use iron_domain::sim::Generator;
 use iron_domain::source::SourceError;
 use iron_domain::time::Millis;
 use iron_domain::transport::Ownership;
-use iron_edge::{EdgeConfig, Plan};
+use iron_edge::{EdgeConfig, Plan, Stopped};
 use iron_historian::{SqliteHistorian, Storage};
 use iron_server::api::{self, Api, DevState, History};
 
@@ -419,7 +419,7 @@ async fn launch(
     let (stop, stopping) = watch::channel(None);
     let http = Http { listener, api, beside, closer, stopping: stopping.clone() };
     let parts = Parts { server, history: stores.reader, http, edge, data, clock, notifications, service };
-    let subsystems = start_subsystems(parts);
+    let subsystems = register_subsystems(parts);
     let alive = subsystems.alive();
     let task = tokio::spawn(operate(subsystems, stopping));
     let started = Started { site: &site, hash, address, data_dir: &dir, sim: options.sim, notifying: notifying.as_deref() };
@@ -561,16 +561,16 @@ fn intake(server: Arc<Server>, mut data: DataReceiver) -> Subsystem {
     .returning_unasked_means("the transport closed")
 }
 
-fn edge(mut running: iron_edge::Running) -> Subsystem {
+fn edge(running: iron_edge::Running) -> Subsystem {
     Subsystem::spawn("edge", DRAIN_GRACE + CLOSE_GRACE, move |stop| async move {
-        let unasked = tokio::select! {
-            () = stop.asked() => None,
-            reason = running.ended() => Some(reason),
-        };
-        if !running.shutdown_within(DRAIN_GRACE).await {
-            subsystem::cut_off("edge");
+        match running.run_until(stop.asked(), DRAIN_GRACE).await {
+            Stopped::Drained => Ok(()),
+            Stopped::CutOff => {
+                subsystem::cut_off("edge");
+                Ok(())
+            }
+            Stopped::Ended(reason) => Err(reason),
         }
-        unasked.map_or(Ok(()), Err)
     })
 }
 
@@ -600,16 +600,16 @@ fn http(http: Http) -> Subsystem {
     })
 }
 
-fn start_subsystems(parts: Parts) -> Subsystems {
+fn register_subsystems(parts: Parts) -> Subsystems {
     let Parts { server, history, http: served, edge: running, data, clock, notifications, service } = parts;
     let mut subsystems = Subsystems::default();
-    subsystems.start(maintainer(history, clock));
-    subsystems.start(ticker(server.clone()));
-    subsystems.start(intake(server, data));
-    service.into_iter().for_each(|s| subsystems.start(s));
-    subsystems.start(edge(running));
-    notifications.into_iter().for_each(|s| subsystems.start(s));
-    subsystems.start(http(served));
+    subsystems.register(maintainer(history, clock));
+    subsystems.register(ticker(server.clone()));
+    subsystems.register(intake(server, data));
+    service.into_iter().for_each(|s| subsystems.register(s));
+    subsystems.register(edge(running));
+    notifications.into_iter().for_each(|s| subsystems.register(s));
+    subsystems.register(http(served));
     subsystems
 }
 
@@ -661,12 +661,18 @@ fn listen_for_signals() -> impl Future<Output = &'static str> {
     }
 }
 
-pub fn run(options: Options, ready: impl FnOnce(&Site)) -> Result<(), Error> {
+fn run_to_exit<F: Future<Output = Result<(), Error>>>(work: F) -> Result<(), Error> {
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
         .map_err(|e| Error::Refused(format!("cannot start the async runtime: {e}")))?;
-    runtime.block_on(async move {
+    let ran = runtime.block_on(work);
+    runtime.shutdown_timeout(CLOSE_GRACE);
+    ran
+}
+
+pub fn run(options: Options, ready: impl FnOnce(&Site)) -> Result<(), Error> {
+    run_to_exit(async move {
         let site = start(options).await?;
         let stop = interrupted();
         ready(&site);
@@ -689,7 +695,7 @@ mod tests {
         let journal = AlarmJournal::open_in_memory(&project).unwrap();
         let server = Arc::new(Server::new(&project, &[], DEFAULT_PUBLISH_HEARTBEAT, journal, clock));
         let mut subsystems = Subsystems::default();
-        subsystems.start(intake(server, data));
+        subsystems.register(intake(server, data));
         let stopped = tokio::time::timeout(CLOSE_GRACE, subsystems.run_until(pending())).await.expect("a closed transport stops the site");
         assert_eq!(stopped, Err(Failure { subsystem: "intake", reason: "the transport closed".to_string() }));
     }

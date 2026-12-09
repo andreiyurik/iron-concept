@@ -1,5 +1,6 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fmt;
+use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -109,6 +110,13 @@ impl Task {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stopped {
+    Drained,
+    CutOff,
+    Ended(String),
+}
+
 pub struct Running {
     task: Task,
     shutdown: mpsc::Sender<()>,
@@ -123,10 +131,25 @@ impl Running {
         &self.buffer_store
     }
 
-    pub async fn ended(&mut self) -> String {
+    async fn ended(&mut self) -> String {
         tokio::select! {
             ended = self.task.ended() => ending("the edge agent", ended),
             ended = self.executor.ended() => ending("the command executor", ended),
+        }
+    }
+
+    pub async fn run_until<F: Future<Output = ()>>(mut self, stop: F, drain_bound: Duration) -> Stopped {
+        tokio::select! {
+            () = stop => {}
+            reason = self.ended() => {
+                self.kill().await;
+                return Stopped::Ended(reason);
+            }
+        }
+        if self.shutdown_within(drain_bound).await {
+            Stopped::Drained
+        } else {
+            Stopped::CutOff
         }
     }
 
@@ -141,7 +164,7 @@ impl Running {
         self.drain().await;
     }
 
-    pub async fn shutdown_within(mut self, bound: Duration) -> bool {
+    async fn shutdown_within(mut self, bound: Duration) -> bool {
         self.executor.cancel().await;
         let drained = tokio::time::timeout(bound, self.drain()).await.is_ok();
         self.task.cancel().await;
@@ -736,5 +759,22 @@ mod tests {
         assert!(persistence(true, at(10_000)).persistent(at(13_000)));
         assert!(!persistence(true, at(10_000)).persistent(at(13_001)));
         assert!(!persistence(false, at(10_000)).persistent(at(10_000)));
+    }
+
+    #[tokio::test]
+    async fn req_dep_019_an_executor_that_ends_unasked_is_reported_at_once_without_waiting_for_the_drain() {
+        let (shutdown, never_read) = mpsc::channel(1);
+        let running = Running {
+            task: Task(Some(tokio::spawn(std::future::pending()))),
+            shutdown,
+            buffer_store: BufferStore::Unavailable("not opened".to_string()),
+            executor: Task(Some(tokio::spawn(async {}))),
+            _actuations: None,
+        };
+        let stopped = tokio::time::timeout(Duration::from_secs(1), running.run_until(std::future::pending(), Duration::from_secs(20)))
+            .await
+            .expect("an unasked end is reported before the drain bound");
+        assert_eq!(stopped, Stopped::Ended("the command executor ended".to_string()));
+        drop(never_read);
     }
 }
