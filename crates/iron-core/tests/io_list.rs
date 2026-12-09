@@ -22,7 +22,7 @@ fn rows(n: Option<&Node>) -> Vec<usize> {
 }
 
 #[test]
-fn req_typ_002_to_005_io_list_vectors() {
+fn req_typ_002_to_006_io_list_vectors() {
     let src = std::fs::read_to_string(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../conformance/io-list.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
@@ -32,14 +32,16 @@ fn req_typ_002_to_005_io_list_vectors() {
     for case in cases {
         let name = case.get("name").unwrap().as_str().unwrap();
         let table = case.get("sheet").unwrap().items().unwrap().iter().map(|r| r.items().unwrap().iter().map(cell).collect()).collect();
-        let sheet = sheet("Sheet1", 1, table);
+        let text = |k: &str, default: &str| case.get(k).and_then(Node::as_str).unwrap_or(default).to_string();
+        let (document, sheet_name) = (text("document", "io.xlsx"), text("sheet_name", "Sheet1"));
+        let sheet = sheet(&sheet_name, 1, table);
         let mapping = parse_map(case.get("map").unwrap().as_str().unwrap(), &sheet.headers).unwrap();
         let opt = |k: &str| case.get("options").and_then(|o| o.get(k)).and_then(Node::as_str).map(str::to_string);
         let options = Options { area: opt("area"), connection: opt("connection") };
         let expect = case.get("expect").unwrap();
-        match (import(&files(case.get("files")), &sheet, &mapping, &options), expect.get("diagnostics")) {
+        match (import(&files(case.get("files")), &document, &sheet, &mapping, &options), expect.get("diagnostics")) {
             (Ok(done), None) => {
-                let report = done.report("io.xlsx", "Sheet1");
+                let report = done.report(&document, &sheet_name);
                 let want = files(expect.get("files"));
                 for (file, text) in &want {
                     assert_eq!(

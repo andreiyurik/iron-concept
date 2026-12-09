@@ -208,6 +208,15 @@ impl Candidate {
     fn name(&self) -> String {
         format!("{}.{}", self.area, self.key)
     }
+
+    fn cited(mut self, document: &str, sheet: &str) -> Candidate {
+        if let Value::Map(fields) = &mut self.value {
+            let at = format!("sheet '{sheet}', row {}", self.row);
+            let evidence = vec![Member::new("document", Value::Text(document.into())), Member::new("at", Value::Text(at))];
+            fields.push(Member::new("evidence", Value::Map(evidence)));
+        }
+        self
+    }
 }
 
 #[must_use]
@@ -228,7 +237,7 @@ pub fn key(name: &str) -> String {
     }
 }
 
-pub fn import(files: &Files, sheet: &Sheet, mapping: &Mapping, options: &Options) -> Result<Import, Report> {
+pub fn import(files: &Files, document: &str, sheet: &Sheet, mapping: &Mapping, options: &Options) -> Result<Import, Report> {
     let before = check(files);
     if !before.report.is_valid() {
         return Err(before.report);
@@ -239,7 +248,7 @@ pub fn import(files: &Files, sheet: &Sheet, mapping: &Mapping, options: &Options
     let mut candidates: Vec<Candidate> = Vec::new();
     for (row, cells) in &sheet.rows {
         let get = |field: Field| mapping.iter().find(|(_, f)| **f == field).and_then(|(i, _)| cells.get(*i)).unwrap_or(&Cell::Empty);
-        match candidate(*row, &get, options, &mut out) {
+        match candidate(*row, &get, options, &mut out).map(|c| c.cited(document, &sheet.name)) {
             Err(reason) => out.skipped.push((*row, reason)),
             Ok(c) if before.project.tags.contains_key(c.name().as_str()) => {
                 out.skipped.push((*row, format!("{} already exists; existing tags are never changed", c.name())));

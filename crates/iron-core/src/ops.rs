@@ -307,7 +307,7 @@ fn generate(
         return Ok(Outcome { json, text, ok: true });
     };
     let mapping = io_list::parse_map(&map, &sheet.headers)?;
-    let done = match io_list::import(files, &sheet, &mapping, &options) {
+    let done = match io_list::import(files, &file, &sheet, &mapping, &options) {
         Ok(done) => done,
         Err(report) => {
             return Ok(Outcome { json: report.to_json(), text: format!("{}nothing imported\n", report.text()), ok: false });

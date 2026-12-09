@@ -158,6 +158,11 @@ Normative rules:
   neighbour's alarm, expression, or field. `REQ-AGT-002 integration`
 - Markdown is the default because it is what agents read best and humans
   can read at all; `--json` gives the same pack as JSON.
+- A pack MUST omit `evidence` ([config-lifecycle.md](config-lifecycle.md#evidence-where-a-fact-comes-from))
+  and give only the number of its entries that cite one
+  (`evidence_omitted`); the text of `iron explain <ref>` MUST show the
+  entry's evidence and its alarms', one line each, and the other forms
+  carry it as written. `REQ-AGT-014 integration`
 - A size budget with hierarchical splitting is *deferred* until a real site
   needs it ([deferred.md](../business/deferred.md)); v1 packs are whatever the
   area contains.

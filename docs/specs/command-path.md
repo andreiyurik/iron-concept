@@ -60,6 +60,7 @@ reactor_01:
 | `max_step` | Largest change from the feedback tag's current value; needs `feedback_tag` |
 | `feedback_tag` / `feedback_timeout` | Tag that must reflect the new state, and how long it may take (default 10s); timeout produces a FAILED result |
 | `feedback_tolerance` | How close a numeric feedback value must come to the written value; default 1 % of the `limits` span, exact without `limits` |
+| `evidence` | Which document a fact comes from — [config-lifecycle.md](config-lifecycle.md#evidence-where-a-fact-comes-from) |
 
 `iron validate` MUST reject a command definition the Command Service could
 not carry out as written, each with a code, the file and line, and a hint:
