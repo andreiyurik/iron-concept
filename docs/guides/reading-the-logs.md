@@ -53,7 +53,7 @@ iron[2850760]: info sqlite: store created path=./.iron/buffer.db profile=buffer 
 iron[2850760]: info runtime: site started site=gh version=0.0.0 config=f1e8825e tags=15 connections=2 alarms=16 sources=simulator data_dir=./.iron listen=127.0.0.1:42585 notifications=off
 iron[2850760]: ✅ gh serving http://127.0.0.1:42585 — data in ./.iron
 iron[2850760]: info runtime: site stopping reason=reload
-iron[2850760]: info runtime: site stopped; stores closed
+iron[2850760]: info runtime: site stopped
 iron[2850760]: info runtime: site started site=gh version=0.0.0 config=63b28fbb tags=15 connections=2 alarms=16 sources=simulator data_dir=./.iron listen=127.0.0.1:42585 notifications=off
 iron[2850760]: info runtime: configuration applied generation=2 took_ms=11
 iron[2850760]: ↻ applied configuration 2 in 11 ms
@@ -62,7 +62,7 @@ iron[2850760]: ❌ not applied — the site keeps running the last valid configu
 iron[2850760]: info runtime: configuration files match the running configuration again
 iron[2850760]: info runtime: shutdown requested signal=SIGTERM
 iron[2850760]: info runtime: site stopping reason=shutdown
-iron[2850760]: info runtime: site stopped; stores closed
+iron[2850760]: info runtime: site stopped
 ```
 
 And `iron server` with both controllers pointed at a closed port, filtered

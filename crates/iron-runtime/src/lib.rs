@@ -567,14 +567,10 @@ fn edge(mut running: iron_edge::Running) -> Subsystem {
             () = stop.asked() => None,
             reason = running.ended() => Some(reason),
         };
-        if let Some(reason) = unasked {
-            running.kill().await;
-            return Err(reason);
-        }
         if !running.shutdown_within(DRAIN_GRACE).await {
-            subsystem::cut_off("edge", DRAIN_GRACE);
+            subsystem::cut_off("edge");
         }
-        Ok(())
+        unasked.map_or(Ok(()), Err)
     })
 }
 
@@ -610,8 +606,9 @@ fn start_subsystems(parts: Parts) -> Subsystems {
     subsystems.start(maintainer(history, clock));
     subsystems.start(ticker(server.clone()));
     subsystems.start(intake(server, data));
+    service.into_iter().for_each(|s| subsystems.start(s));
     subsystems.start(edge(running));
-    service.into_iter().chain(notifications).for_each(|s| subsystems.start(s));
+    notifications.into_iter().for_each(|s| subsystems.start(s));
     subsystems.start(http(served));
     subsystems
 }
@@ -623,7 +620,7 @@ async fn stopped(mut stop: watch::Receiver<Option<u16>>) {
 
 async fn operate(subsystems: Subsystems, stopping: watch::Receiver<Option<u16>>) -> Result<(), Error> {
     subsystems.run_until(stopped(stopping)).await.map_err(|failure| Error::Stopped(failure.to_string()))?;
-    log::info!("site stopped; stores closed");
+    log::info!("site stopped");
     Ok(())
 }
 

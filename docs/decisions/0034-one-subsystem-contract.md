@@ -30,10 +30,9 @@ would not notice. The stop order was held only by line order.
 - Panics unwind; the release profile does not set `panic = "abort"`. A
   panic ends the task it happened in and reaches the site as that
   task's `JoinError`, so it is reported like any other unasked end: one
-  `error` line naming the subsystem, the stop order kept, the stores
-  closed. Unwinding also keeps the notifier's contained failure
-  (`REQ-NTF-029`) and the driver's restart after a panic (`REQ-DRV-007`)
-  working, and `iron dev` reload is unaffected: a reload is a requested
+  `error` line naming the subsystem, the stop order kept. Unwinding
+  also keeps the notifier's contained failure (`REQ-NTF-029`) and the
+  driver's restart after a panic (`REQ-DRV-007`) working, and `iron dev` reload is unaffected: a reload is a requested
   stop.
 - The site exposes one `alive` signal — every subsystem runs and no
   stop has begun — for the systemd watchdog to report later.
@@ -57,9 +56,14 @@ would not notice. The stop order was held only by line order.
 - One failing part takes the whole site down for a restart, including
   the parts that worked; the edge buffer covers the gap while it
   restarts (`REQ-EDG-021`).
-- Stopping is sequential, so a slow stop adds up: HTTP, then the edge,
-  then intake. The bounds sum to 70 s, under systemd's default stop
-  timeout of 90 s.
+- Stopping is sequential, so slow stops add up; the sum of the bounds
+  ([deployment.md](../specs/deployment.md#the-single-process-role)) must
+  stay under systemd's default stop timeout of 90 s.
+- The Command Service stops after the edge, so the edge's command
+  executor never runs without the service that journals its outcomes.
+- A cut-off subsystem's tasks are ended, not the work they handed to a
+  thread; joining every blocking store write would need machinery in
+  each store for a case the busy timeout already covers.
 
 ## Revisit when
 

@@ -108,12 +108,16 @@ defaults that let it run with no configuration beyond `config/tags/`:
   seconds are dropped. `REQ-DEP-005 integration`
 - The process MUST run as a fixed list of subsystems, started in this
   order and stopped in the reverse, one at a time: historian maintenance,
-  the schedule (the clock work above), intake, the edge, the Command
-  Service (under `--sim`, [ADR 0031](../decisions/0031-the-first-write-path.md)),
-  the notifier, HTTP. Each stop is bounded — 15 s for HTTP, 20 s for
-  the edge and intake, 5 s for the rest — and a subsystem still running
-  after its bound is cut off with one `warn` line naming it; a cut-off
-  subsystem has let go of its stores before the next one is stopped.
+  the schedule (the clock work above), intake, the Command Service
+  (under `--sim`, [ADR 0031](../decisions/0031-the-first-write-path.md)),
+  the edge, the notifier, HTTP. Each stop is bounded — 15 s for HTTP,
+  25 s for the edge (20 s to drain its buffer, 5 s to end its tasks),
+  20 s for intake, 5 s for the rest, 80 s in all — and a subsystem still
+  running after its bound is cut off with one `warn` line naming it. A
+  cut-off subsystem's tasks have ended before the next one is stopped;
+  work they handed to a thread — a store write in flight, the notifier's
+  delivery — finishes on its own, and the store's busy timeout covers a
+  reopen that meets it.
   ([ADR 0034](../decisions/0034-one-subsystem-contract.md)) `REQ-DEP-018 integration`
 - If a subsystem ends while the process was not asked to stop — it
   returns, fails, or panics — the process MUST log one `error` line
