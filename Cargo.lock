@@ -621,6 +621,7 @@ dependencies = [
  "iron-domain",
  "iron-server",
  "iron-testkit",
+ "log",
  "oneyaml",
  "rusqlite",
  "serde_json",

@@ -230,7 +230,9 @@ outage.
 **At least once, not exactly once.** Telegram's `sendMessage` has no
 idempotency key, so when a request times out after Telegram accepted it, or
 IRON stops between the response and the commit that removes the message,
-the message is sent again. IRON accepts rare duplicates rather than
+the message is sent again. A request abandoned at shutdown
+(`REQ-NTF-028`) is one such case: if Telegram accepts it after the server
+stopped waiting, the next run sends it once more. IRON accepts rare duplicates rather than
 losses: a duplicate alarm costs a glance, a lost one can cost the crop.
 Every message carries its journal sequence number (`#1234`), so a duplicate
 is recognizable. Duplicates the notifier itself could cause are prevented
@@ -276,7 +278,11 @@ edge's own system tags even for an edge named `server`.
 
 `iron server --role all` runs the notifier when `config/notifications.yaml`
 exists, and only then: without the file there is no queue file, no
-thread, and no `notify.…` tag.
+thread, and no `notify.…` tag. `iron dev` runs it the same way: a reload
+stops the notifier of the old configuration with the rest of the site and
+starts one for the new, so one notifier holds `notify.db` at a time; the
+queue, open episodes, and the delivery alarm carry over through the file
+and the journal.
 
 - The server MUST register the notifier's hook with the alarm journal
   before the first batch is taken in, catch up from the journal at start
@@ -294,6 +300,13 @@ thread, and no `notify.…` tag.
   a restart — and MUST return to normal only when the channel stops
   failing, so a restart while delivery still fails does not clear it. It
   informs; it never acts. `REQ-NTF-027 integration`
+- If the delivery thread fails (a panic), the server MUST keep running,
+  raise the delivery alarm of every channel, publish the health tags with
+  quality `BAD` (`failing` as `true`), and print one line saying that no
+  notification is sent until the server restarts. The thread is not
+  restarted: a fault that repeats on every attempt is better shown once,
+  as a standing alarm, than retried in a loop, and a restart of the server
+  is the deliberate retry. `REQ-NTF-029 integration`
 - Shutdown MUST NOT wait for a request in flight longer than the server's
   close grace ([deployment.md](deployment.md#the-single-process-role)):
   the request is abandoned and its message stays queued, to be sent by
