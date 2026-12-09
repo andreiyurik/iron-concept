@@ -7,7 +7,7 @@ fn repo() -> PathBuf {
 }
 
 #[test]
-fn req_alm_004_cmd_012_drv_014_028_exp_001_002_005_rws_002_tag_002_to_007_015_validate_vectors() {
+fn req_alm_004_cfg_012_013_cmd_012_drv_014_028_exp_001_002_005_rws_002_tag_002_to_007_015_validate_vectors() {
     let src = std::fs::read_to_string(repo().join("conformance/validate.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
@@ -343,4 +343,29 @@ fn req_cmd_012_a_command_becomes_a_typed_definition_with_its_defaults_recorded()
     assert_eq!(found, [("IRON-E051", 3, Some("REQ-CMD-012"))]);
     assert!(report.diagnostics[0].hint.contains("read-modify-write"));
     assert!(iron_config::check(&bad).project.commands.is_empty(), "a command that cannot be written stays out of the model");
+}
+
+#[test]
+fn req_cfg_013_evidence_changes_nothing_the_runtime_is_built_from() {
+    let project = |evidence: &str, alarm_evidence: &str| {
+        let tags = format!(
+            "a:\n  t:\n    source: \"modbus://plc_01/holding/0\"\n    type: float32\n    unit: C\n    range: [0, 9]\n{evidence}    alarms:\n      high:\n        limit: 5\n        priority: 2\n        message: m\n{alarm_evidence}"
+        );
+        let commands = format!("a:\n  s:\n    target: \"modbus://plc_01/holding/4\"\n    type: float32\n    unit: C\n{evidence}");
+        let connections = format!("plc_01:\n  host: 10.0.0.5\n{}", evidence.replacen("    ", "  ", 1));
+        let files = Files::from([
+            ("config/tags/a.yaml".to_string(), tags),
+            ("config/commands/a.yaml".to_string(), commands),
+            ("config/connections.yaml".to_string(), connections),
+        ]);
+        let checked = iron_config::check(&files);
+        assert!(checked.report.diagnostics.is_empty(), "{:#?}", checked.report.diagnostics);
+        let p = checked.project;
+        format!("{:?}", (p.tags, p.commands, p.connections, p.derived_order, p.historian, p.notifications))
+    };
+    let cited = project(
+        "    evidence: { document: \"docs/manual.pdf\", at: \"p. 4\", quote: \"40001 setpoint\" }\n",
+        "        evidence: { document: d }\n",
+    );
+    assert_eq!(cited, project("", ""));
 }

@@ -232,3 +232,41 @@ cases:
         config/tags/a.yaml: |
           a:
             temp: { source: "modbus://h/holding/0", unit: °C, type: float32, range: [0, 200] }
+
+  - name: evidence is added by set and kept byte for byte by an edit beside it, in any language
+    requirement: REQ-CFG-007
+    files:
+      config/tags/a.yaml: |
+        a:
+          temp:
+            source: "modbus://h/holding/0"
+            type: float32
+            unit: "°C"
+            range: [0, 200]
+            evidence: { document: "docs/Паспорт датчика.pdf", at: "с. 3" }   # checked on site
+          level:
+            source: "modbus://h/holding/2"
+            type: float32
+            unit: m
+            range: [0, 5]
+    edits:
+      - { op: set, file: config/tags/a.yaml, path: a.temp.range, value: [0, 250] }
+      - { op: set, file: config/tags/a.yaml, path: a.level.evidence, value: { document: "ИО лист.xlsx", at: "sheet 'Насосная', row 12" } }
+    expect:
+      files:
+        config/tags/a.yaml: |
+          a:
+            temp:
+              source: "modbus://h/holding/0"
+              type: float32
+              unit: "°C"
+              range: [0, 250]
+              evidence: { document: "docs/Паспорт датчика.pdf", at: "с. 3" }   # checked on site
+            level:
+              source: "modbus://h/holding/2"
+              type: float32
+              unit: m
+              range: [0, 5]
+              evidence:
+                document: ИО лист.xlsx
+                at: "sheet 'Насосная', row 12"

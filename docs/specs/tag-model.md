@@ -59,6 +59,7 @@ reactor_01:
 | `scaling` | no | Raw→engineering conversion — see [Scaling](#scaling) |
 | `signal` | no | The physical signal (`4-20mA`, `0-10V`, `pt100`, `dry-contact`, …); documentation that also selects the [field verification](field-verification.md) protocol |
 | `alarms` | no | Alarm definitions — semantics in [alarm-engine.md](alarm-engine.md) |
+| `evidence` | no | Which document a fact comes from — [config-lifecycle.md](config-lifecycle.md#evidence-where-a-fact-comes-from) |
 
 ### Source URI schemes
 

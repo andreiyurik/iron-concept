@@ -143,6 +143,10 @@ interactive mapping recognizes without asking twice, are:
   since a wrong type is a plausible-looking wrong number.
 - New tags of an area go into the file that already holds the area, else
   into `config/tags/<area>.yaml`.
+- Every imported tag MUST carry `evidence`
+  ([config-lifecycle.md](config-lifecycle.md#evidence-where-a-fact-comes-from)):
+  `document` the file as given to the command, `at`
+  `sheet '<sheet>', row <row>` with the sheet's row number. `REQ-TYP-006 unit`
 
 ### Rules
 

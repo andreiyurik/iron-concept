@@ -4,6 +4,7 @@
 # { effective: SCOPE }. `expect.json` is matched as a subset: every key it
 # names must be present with that value, and lists must match in full.
 # `expect.absent` lists strings that must not occur anywhere in the answer.
+# `expect.present` lists strings that must occur in the answer's text form.
 # `expect.diagnostics` means the project is invalid and no manifest exists.
 cases:
   - name: a derived tag records its inputs, where it is evaluated, and the defaults it took
@@ -471,3 +472,118 @@ cases:
               - _iron.server.notify.ping.failing
             alarms: [_iron.server.notify.telegram.failing.alarms.delivery]
       absent: ["4242"]
+
+  - name: the manifest carries evidence as written on a tag, an alarm, a command, and a connection
+    requirement: REQ-AGT-014
+    files:
+      config/connections.yaml: |
+        plc_01:
+          host: 10.0.0.5
+          evidence: { document: "PLC-01 Modbus map", at: 3 }
+      config/tags/a.yaml: |
+        a:
+          current:
+            source: "modbus://plc_01/holding/11"
+            type: float32
+            unit: A
+            range: [0, 50]
+            evidence:
+              document: "docs/Паспорта/Насос Н-1.pdf"
+              at: "с. 47, табл. 5"
+              quote: "Ток двигателя, 0,1 А"
+            alarms:
+              high:
+                limit: 40
+                priority: 2
+                message: "Перегрузка"
+                evidence: { document: "ТМ-101-ЭМ лист 5", at: "поз. 3" }
+      config/commands/a.yaml: |
+        a:
+          start:
+            target: "modbus://plc_01/coil/0"
+            type: bool
+            evidence: { document: io.xlsx, at: "sheet 'IO', row 12" }
+    query: manifest
+    expect:
+      json:
+        tags:
+          a.current:
+            config:
+              evidence: { document: "docs/Паспорта/Насос Н-1.pdf", at: "с. 47, табл. 5", quote: "Ток двигателя, 0,1 А" }
+              alarms: { high: { evidence: { document: "ТМ-101-ЭМ лист 5", at: "поз. 3" } } }
+        commands:
+          a.start: { config: { evidence: { document: io.xlsx, at: "sheet 'IO', row 12" } } }
+        connections:
+          plc_01: { config: { evidence: { document: "PLC-01 Modbus map", at: "3" } } }
+
+  - name: explain of one entry shows its evidence and its alarms', one line each
+    requirement: REQ-AGT-014
+    files:
+      config/connections.yaml: |
+        plc_01:
+          host: 10.0.0.5
+          evidence: { document: "PLC-01 Modbus map", at: 3 }
+      config/tags/a.yaml: |
+        a:
+          current:
+            source: "modbus://plc_01/holding/11"
+            type: float32
+            unit: A
+            range: [0, 50]
+            evidence:
+              document: "docs/Паспорта/Насос Н-1.pdf"
+              at: "с. 47, табл. 5"
+              quote: "Ток двигателя, 0,1 А"
+            alarms:
+              high:
+                limit: 40
+                priority: 2
+                message: "Перегрузка"
+                evidence: { document: "ТМ-101-ЭМ лист 5", at: "поз. 3" }
+      config/commands/a.yaml: |
+        a:
+          start:
+            target: "modbus://plc_01/coil/0"
+            type: bool
+            evidence: { document: io.xlsx, at: "sheet 'IO', row 12" }
+    query: { ref: a.current }
+    expect:
+      present:
+        - "evidence    docs/Паспорта/Насос Н-1.pdf · с. 47, табл. 5 · \"Ток двигателя, 0,1 А\""
+        - "evidence    alarm high: ТМ-101-ЭМ лист 5 · поз. 3"
+
+  - name: an area pack omits evidence and counts the entries that cite one
+    requirement: REQ-AGT-014
+    files:
+      config/connections.yaml: |
+        plc_01:
+          host: 10.0.0.5
+          evidence: { document: "PLC-01 Modbus map", at: 3 }
+      config/tags/a.yaml: |
+        a:
+          current:
+            source: "modbus://plc_01/holding/11"
+            type: float32
+            unit: A
+            range: [0, 50]
+            evidence:
+              document: "docs/Паспорта/Насос Н-1.pdf"
+              at: "с. 47, табл. 5"
+              quote: "Ток двигателя, 0,1 А"
+            alarms:
+              high:
+                limit: 40
+                priority: 2
+                message: "Перегрузка"
+                evidence: { document: "ТМ-101-ЭМ лист 5", at: "поз. 3" }
+      config/commands/a.yaml: |
+        a:
+          start:
+            target: "modbus://plc_01/coil/0"
+            type: bool
+            evidence: { document: io.xlsx, at: "sheet 'IO', row 12" }
+    query: { area: a }
+    expect:
+      json: { evidence_omitted: 4 }
+      present: ["Entries citing a source document: 4."]
+      absent: ["evidence:", "\"evidence\"", "Насос", "ТМ-101", "io.xlsx", "PLC-01 Modbus map"]

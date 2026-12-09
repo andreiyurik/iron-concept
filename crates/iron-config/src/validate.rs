@@ -23,9 +23,22 @@ use iron_domain::{TagType, Value as DomainValue};
 use std::collections::{BTreeMap, BTreeSet};
 
 const SCHEMES: [&str; 10] = ["modbus", "modbus+rtu", "opcua", "s7", "mqtt", "i2c", "gpio", "1wire", "spi", "sim"];
-const TAG_FIELDS: [&str; 12] =
-    ["source", "simulate", "derived", "type", "unit", "description", "scan_rate", "deadband", "range", "scaling", "signal", "alarms"];
-const ALARM_FIELDS: [&str; 12] = [
+const TAG_FIELDS: [&str; 13] = [
+    "source",
+    "simulate",
+    "derived",
+    "type",
+    "unit",
+    "description",
+    "scan_rate",
+    "deadband",
+    "range",
+    "scaling",
+    "signal",
+    "alarms",
+    EVIDENCE,
+];
+const ALARM_FIELDS: [&str; 13] = [
     "limit",
     "state",
     "priority",
@@ -38,8 +51,9 @@ const ALARM_FIELDS: [&str; 12] = [
     "cause",
     "consequence",
     "operator_action",
+    EVIDENCE,
 ];
-const COMMAND_FIELDS: [&str; 12] = [
+const COMMAND_FIELDS: [&str; 13] = [
     "target",
     "type",
     "unit",
@@ -52,9 +66,13 @@ const COMMAND_FIELDS: [&str; 12] = [
     "feedback_tag",
     "feedback_timeout",
     "feedback_tolerance",
+    EVIDENCE,
 ];
-const CONNECTION_FIELDS: [&str; 10] =
-    ["host", "port", "unit", "order", "timeout", "retries", "max_block", "max_gap", "concurrency", "serial"];
+const CONNECTION_FIELDS: [&str; 11] =
+    ["host", "port", "unit", "order", "timeout", "retries", "max_block", "max_gap", "concurrency", "serial", EVIDENCE];
+const EVIDENCE: &str = "evidence";
+const EVIDENCE_KEYS: [&str; 3] = ["document", "at", "quote"];
+const QUOTE_MAX_CHARS: usize = 200;
 const ROLES: [&str; 4] = ["viewer", "operator", "engineer", "admin"];
 
 #[derive(Clone, Copy)]
@@ -248,8 +266,36 @@ impl<'a> Validator<'a> {
                     let hint = format!("Known fields: {}.", known.join(", "));
                     self.report(diag::UNKNOWN_FIELD, file, &at, f.key_span, &format!("unknown field '{}'", f.key), &hint);
                 }
+                _ if f.key == EVIDENCE => self.evidence(file, &at, f),
                 _ => {}
             }
+        }
+    }
+
+    fn evidence(&mut self, file: &str, path: &str, field: &Entry) {
+        let hint = format!(
+            "Write `evidence: {{ document: <a path, a URL, or a document code>, at: <p. 47, or sheet and row>, quote: <at most {QUOTE_MAX_CHARS} characters> }}`; only `document` is required."
+        );
+        let Some(keys) = field.value.entries() else {
+            self.report(diag::EVIDENCE, file, path, field.value.span, "`evidence` must be a mapping", &hint);
+            return;
+        };
+        for k in keys {
+            let at = format!("{path}.{}", k.key);
+            let text = k.value.as_str().map(str::trim);
+            let message = if !EVIDENCE_KEYS.contains(&k.key.as_str()) {
+                format!("unknown evidence key '{}'", k.key)
+            } else if text.is_none_or(str::is_empty) {
+                format!("`{}` must be one non-empty value", k.key)
+            } else if k.key == "quote" && text.is_some_and(|q| q.chars().count() > QUOTE_MAX_CHARS) {
+                format!("`quote` is longer than {QUOTE_MAX_CHARS} characters")
+            } else {
+                continue;
+            };
+            self.report(diag::EVIDENCE, file, &at, k.key_span, &message, &hint);
+        }
+        if field.value.get("document").is_none() {
+            self.report(diag::EVIDENCE, file, path, field.key_span, "`evidence` needs a `document`", &hint);
         }
     }
 

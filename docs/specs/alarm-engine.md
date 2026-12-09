@@ -221,6 +221,7 @@ alarms:
 | `suppressed_when` | no | Boolean expression; see flood control below |
 | `adjustable` | no (default `true`) | Whether `limit`, `deadband`, and the delays may be tuned on a running site ([config-lifecycle.md](config-lifecycle.md)) |
 | `cause` / `consequence` / `operator_action` | no | Rationalization; displayed in the alarm detail view |
+| `evidence` | no | Which document a fact comes from — [config-lifecycle.md](config-lifecycle.md#evidence-where-a-fact-comes-from) |
 
 `iron validate` enforces: limits within range, ordering
 (`low_low < low < high < high_high`), priorities in 1–4, and that `limit`
