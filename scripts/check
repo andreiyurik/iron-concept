@@ -23,6 +23,7 @@ def steps(args):
     yield "traceability", [python, "scripts/traceability.py"]
     yield "lint-docs", [python, "scripts/lint-docs.py"]
     yield "crate-graph", [python, "scripts/crate-graph.py"]
+    yield "duplicates", [python, "scripts/duplicates.py"]
     yield "script-tests", [python, "-m", "unittest", "discover", "-q", "-s", "scripts/tests", "-t", "scripts"]
     yield "fmt", ["cargo", "fmt", "--check"]
     yield "clippy", ["cargo", "clippy", "--all-targets", *locked, "--", "-D", "warnings"]

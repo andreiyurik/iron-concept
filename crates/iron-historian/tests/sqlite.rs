@@ -5,16 +5,12 @@ use iron_domain::history::{Bucket, Item, Keep, Lost, Retention, Stored, Width};
 use iron_domain::transport::AlarmTransition;
 use iron_domain::{Quality, Value};
 use iron_historian::{Error, Limits, SqliteHistorian, Storage, SCHEMA_VERSION};
+use iron_testkit::repo::vector;
 use serde_json::Value as J;
 
 const TAG: &str = "a.x";
 const MINUTE: i64 = 60_000;
 const DAY_MS: i64 = 86_400_000;
-
-fn vectors() -> J {
-    let path = format!("{}/../../conformance/historian.yaml", env!("CARGO_MANIFEST_DIR"));
-    oneyaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
-}
 
 fn quality(j: &J) -> Quality {
     match j.as_str() {
@@ -90,7 +86,7 @@ fn values(items: &[Item]) -> Vec<(i64, Option<f64>)> {
 
 #[test]
 fn req_his_001_003_005_006_009_010_the_sqlite_engine_passes_the_raw_vectors() {
-    for case in vectors()["raw"].as_array().unwrap() {
+    for case in vector("historian.yaml")["raw"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let dir = TempDir::new("raw-vectors");
         let mut h = open_with(&dir, forever(), limit(case));
@@ -104,7 +100,7 @@ fn req_his_001_003_005_006_009_010_the_sqlite_engine_passes_the_raw_vectors() {
 
 #[test]
 fn req_his_001_004_011_012_the_sqlite_engine_passes_the_aggregate_vectors_both_stored_and_stale() {
-    for case in vectors()["aggregates"].as_array().unwrap() {
+    for case in vector("historian.yaml")["aggregates"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
         let q = &case["query"];
         let width = Width::parse(q["width"].as_str().unwrap()).unwrap();

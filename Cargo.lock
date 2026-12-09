@@ -559,6 +559,7 @@ dependencies = [
  "iron-edge",
  "iron-runtime",
  "iron-server",
+ "iron-testkit",
  "serde_json",
 ]
 
@@ -575,7 +576,6 @@ dependencies = [
  "iron-testkit",
  "iron-transport",
  "log",
- "oneyaml",
  "rusqlite",
  "serde_json",
  "tokio",
@@ -586,6 +586,7 @@ name = "iron-config"
 version = "0.0.0"
 dependencies = [
  "iron-domain",
+ "iron-testkit",
  "serde",
  "serde_json",
  "yaml-edit",
@@ -598,6 +599,7 @@ dependencies = [
  "calamine",
  "iron-config",
  "iron-domain",
+ "iron-testkit",
  "serde",
  "serde_json",
 ]
@@ -606,7 +608,7 @@ dependencies = [
 name = "iron-domain"
 version = "0.0.0"
 dependencies = [
- "oneyaml",
+ "iron-testkit",
  "serde_json",
 ]
 
@@ -630,7 +632,6 @@ dependencies = [
  "iron-testkit",
  "iron-transport",
  "log",
- "oneyaml",
  "rusqlite",
  "serde_json",
  "tokio",
@@ -644,7 +645,6 @@ dependencies = [
  "iron-sqlite",
  "iron-testkit",
  "iron-transport",
- "oneyaml",
  "rusqlite",
  "serde_json",
  "tokio",
@@ -660,7 +660,6 @@ dependencies = [
  "iron-sqlite",
  "iron-testkit",
  "log",
- "oneyaml",
  "rusqlite",
  "serde_json",
  "ureq",
@@ -722,6 +721,9 @@ name = "iron-testkit"
 version = "0.0.0"
 dependencies = [
  "iron-domain",
+ "iron-sqlite",
+ "oneyaml",
+ "rusqlite",
  "serde_json",
  "tokio",
 ]

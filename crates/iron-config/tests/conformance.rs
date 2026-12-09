@@ -1,14 +1,10 @@
 use iron_config::{validate, Files, Severity};
+use iron_testkit::repo;
 use std::collections::BTreeSet;
-use std::path::PathBuf;
-
-fn repo() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
 
 #[test]
 fn req_alm_004_cfg_012_013_cmd_012_drv_014_028_exp_001_002_005_rws_002_tag_002_to_007_015_validate_vectors() {
-    let src = std::fs::read_to_string(repo().join("conformance/validate.yaml")).unwrap();
+    let src = std::fs::read_to_string(repo::path("conformance/validate.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
     let root = root.unwrap();
@@ -43,7 +39,7 @@ fn req_alm_004_cfg_012_013_cmd_012_drv_014_028_exp_001_002_005_rws_002_tag_002_t
 
 #[test]
 fn greenhouse_example_is_valid() {
-    let files = iron_config::load(&repo().join("examples/greenhouse")).unwrap();
+    let files = iron_config::load(&repo::path("examples/greenhouse")).unwrap();
     let report = validate(&files);
     assert!(report.is_valid(), "{:#?}", report.diagnostics);
     assert_eq!((report.tags, report.commands), (15, 1));

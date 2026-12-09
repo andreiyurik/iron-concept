@@ -9,6 +9,7 @@ use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker
 use iron_domain::{Quality, Value};
 use iron_edge::buffer::{Buffer, Flight, Key};
 use iron_edge::{EdgeConfig, Pipeline, Plan};
+use iron_testkit::repo::vector;
 use serde_json::Value as J;
 
 const EDGE: &str = "edge_01";
@@ -27,12 +28,6 @@ fn at(ms: i64) -> Timestamp {
 
 fn areas(names: &[J]) -> Vec<AreaName> {
     names.iter().map(|a| AreaName::parse(a.as_str().unwrap()).unwrap()).collect()
-}
-
-fn load() -> J {
-    let path = format!("{}/../../conformance/edge.yaml", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    oneyaml::from_str(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
 fn quality(j: &J) -> Quality {
@@ -125,7 +120,7 @@ fn same(got: &DataMessage, want: &DataMessage) -> bool {
 
 #[test]
 fn req_edg_014_to_019_034_pipeline_vectors() {
-    let doc = load();
+    let doc = vector("edge.yaml");
     let cases = doc["pipeline"].as_array().unwrap();
     assert!(cases.len() >= 9);
     for case in cases {
@@ -176,7 +171,7 @@ fn gap(j: &J) -> GapMarker {
 
 #[test]
 fn req_edg_010_020_022_023_028_031_032_buffer_vectors() {
-    let doc = load();
+    let doc = vector("edge.yaml");
     let cases = doc["buffer"].as_array().unwrap();
     assert!(cases.len() >= 9);
     for case in cases {

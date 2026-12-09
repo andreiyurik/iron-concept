@@ -24,3 +24,4 @@ serde_json = "1"
 iron-domain = { path = "../iron-domain" }
 iron-edge = { path = "../iron-edge" }
 iron-server = { path = "../iron-server" }
+iron-testkit = { path = "../iron-testkit" }

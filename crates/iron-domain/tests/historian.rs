@@ -18,13 +18,8 @@ fn at(j: &J) -> Timestamp {
 fn path(text: &str) -> TagPath {
     TagPath::parse(text).unwrap()
 }
+use iron_testkit::repo::vector;
 use serde_json::Value as J;
-
-fn load() -> J {
-    let path = format!("{}/../../conformance/historian.yaml", env!("CARGO_MANIFEST_DIR"));
-    let text = std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
-    oneyaml::from_str(&text).unwrap_or_else(|e| panic!("{path}: {e}"))
-}
 
 fn quality(j: &J) -> Quality {
     match j.as_str() {
@@ -107,7 +102,7 @@ fn same_bucket(got: &Bucket, want: &Bucket) -> bool {
 
 #[test]
 fn req_his_001_003_005_006_009_010_raw_queries_follow_the_vectors() {
-    let doc = load();
+    let doc = vector("historian.yaml");
     let cases = doc["raw"].as_array().unwrap();
     assert!(cases.len() >= 15);
     for case in cases {
@@ -123,7 +118,7 @@ fn req_his_001_003_005_006_009_010_raw_queries_follow_the_vectors() {
 
 #[test]
 fn req_his_001_004_011_aggregates_follow_the_vectors() {
-    let doc = load();
+    let doc = vector("historian.yaml");
     let cases = doc["aggregates"].as_array().unwrap();
     assert!(cases.len() >= 10);
     for case in cases {

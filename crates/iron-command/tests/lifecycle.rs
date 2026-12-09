@@ -19,6 +19,7 @@ use iron_drivers::modbus::Connector;
 use iron_edge::{Commands, EdgeConfig, ModbusPlan, Plan};
 use iron_testkit::dir::TempDir;
 use iron_testkit::modbus::{connect_in_memory, device, writes, Shared};
+use iron_testkit::repo::vector;
 use iron_transport::{in_process, Bus, Clock, CommandSender, Config, EdgeConnector, EdgeSession, ResultError};
 use serde_json::Value as J;
 use tokio::io::DuplexStream;
@@ -58,11 +59,6 @@ impl Connector for InMemory {
     async fn connect(&self) -> io::Result<DuplexStream> {
         connect_in_memory(&self.0).await
     }
-}
-
-fn load() -> J {
-    let path = format!("{}/../../conformance/commands.yaml", env!("CARGO_MANIFEST_DIR"));
-    oneyaml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap()
 }
 
 fn edge_id() -> EdgeId {
@@ -358,7 +354,7 @@ fn names(events: &[&iron_command::journal::Event]) -> Vec<String> {
 
 #[tokio::test(start_paused = true)]
 async fn req_cmd_004_007_008_009_010_011_014_015_018_every_lifecycle_case_ends_as_the_vector_says() {
-    let doc = load();
+    let doc = vector("commands.yaml");
     let cases = doc["lifecycle"].as_array().unwrap();
     assert!(cases.len() >= 18);
     for case in cases {
