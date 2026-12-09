@@ -1,3 +1,4 @@
+use crate::schema::{CONFIG_DIR, TAGS};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
@@ -5,11 +6,12 @@ use std::path::Path;
 pub type Files = BTreeMap<String, String>;
 
 pub fn load(root: &Path) -> io::Result<Files> {
-    if !root.join("config/tags").is_dir() {
-        return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} is not an IRON project: config/tags/ not found", root.display())));
+    let tags = TAGS.location.path();
+    if !root.join(tags).is_dir() {
+        return Err(io::Error::new(io::ErrorKind::NotFound, format!("{} is not an IRON project: {tags} not found", root.display())));
     }
     let mut files = Files::new();
-    walk(root, &root.join("config"), &mut files)?;
+    walk(root, &root.join(CONFIG_DIR), &mut files)?;
     let scenarios = root.join("test/sim/scenarios");
     if scenarios.is_dir() {
         walk(root, &scenarios, &mut files)?;

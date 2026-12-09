@@ -1,8 +1,9 @@
 use iron_config::diag::Report;
 use iron_config::model::{
     channel_variable, delivery_alarm_tag, notify_health_tags, policy_name, Declaration, Field, Notifications, Project, Source, Step,
-    DELIVERY_ALARM, NOTIFICATIONS_FILE, PING_URL_VARIABLE,
+    DELIVERY_ALARM, PING_URL_VARIABLE,
 };
+use iron_config::schema::{self, FieldSpec, Shape, COMMAND_FIELDS, CONNECTION_FIELDS, NOTIFICATIONS, TAG_FIELDS};
 use iron_config::yaml::{self, Member, Value};
 use iron_config::{check, Files};
 use iron_domain::path::TagPath;
@@ -87,7 +88,7 @@ pub fn notifications_json(n: &Notifications) -> Json {
     let policies: Map<String, Json> =
         n.policies.iter().filter_map(|(priority, steps)| Some((policy_name(*priority)?.to_string(), steps_json(steps)))).collect();
     json!({
-        "file": NOTIFICATIONS_FILE,
+        "file": NOTIFICATIONS.location.path(),
         "recipients": n.recipients.iter().map(|(name, r)| (name.clone(), json!({ "channel": r.channel }))).collect::<Map<_, _>>(),
         "policies": policies,
         "liveness": { "every_ms": n.liveness.every.as_ms(), "notify": n.liveness.notify, "ping_every_ms": n.liveness.ping_every.as_ms() },
@@ -243,18 +244,18 @@ impl Manifest {
 impl Declared {
     #[must_use]
     pub fn to_json(&self) -> Json {
-        self.json_with(COMMAND_TYPED)
+        self.json_with(&COMMAND_FIELDS)
     }
 
-    fn json_with(&self, typed: &[&str]) -> Json {
-        json!({ "area": self.area, "owner": self.owner, "file": self.file, "line": self.line, "config": typed_map(&self.config, typed) })
+    fn json_with(&self, fields: &'static [FieldSpec]) -> Json {
+        json!({ "area": self.area, "owner": self.owner, "file": self.file, "line": self.line, "config": typed_map(&self.config, fields) })
     }
 }
 
 impl TagEntry {
     #[must_use]
     pub fn to_json(&self) -> Json {
-        let mut doc = self.at.json_with(TAG_TYPED);
+        let mut doc = self.at.json_with(&TAG_FIELDS);
         doc["defaults"] = json!(self.defaults);
         if let Some(e) = self.evaluated {
             doc["inputs"] = json!(self.inputs);
@@ -271,31 +272,36 @@ impl Connection {
     #[must_use]
     pub fn to_json(&self) -> Json {
         let used_by = json!({ "tags": self.tags, "commands": self.commands });
-        let config = typed_map(&self.config, CONNECTION_TYPED);
+        let config = typed_map(&self.config, &CONNECTION_FIELDS);
         json!({ "file": self.file, "line": self.line, "config": config, "defaults": self.defaults, "used_by": used_by })
     }
 }
 
-pub const TAG_TYPED: &[&str] = &["deadband", "range", "scaling", "raw", "engineering", "limit", "state", "priority", "adjustable"];
-pub const COMMAND_TYPED: &[&str] = &["limits", "max_step", "requires_confirm", "feedback_tolerance"];
-pub const CONNECTION_TYPED: &[&str] = &["port", "unit", "retries", "max_block", "max_gap", "concurrency"];
-
 #[must_use]
-pub fn typed_map(entries: &[Member], typed: &[&str]) -> Json {
-    Json::Object(entries.iter().map(|m| (m.key.clone(), typed_json(&m.value, typed.contains(&m.key.as_str()), typed))).collect())
+pub fn typed_map(entries: &[Member], fields: &'static [FieldSpec]) -> Json {
+    Json::Object(entries.iter().map(|m| (m.key.clone(), typed_json(&m.value, schema::find(fields, &m.key).map(|f| f.shape)))).collect())
 }
 
-fn typed_json(v: &Value, typed: bool, keys: &[&str]) -> Json {
-    match v {
-        Value::Text(t) => json!(t),
-        Value::Raw(t) if !typed => json!(t),
-        Value::Raw(t) => match t.as_str() {
+#[must_use]
+pub fn typed_entries(areas: &[Member], fields: &'static [FieldSpec]) -> Json {
+    let entry = Shape::Named(fields);
+    Json::Object(areas.iter().map(|area| (area.key.clone(), typed_json(&area.value, Some(entry)))).collect())
+}
+
+fn typed_json(v: &Value, shape: Option<Shape>) -> Json {
+    match (v, shape) {
+        (Value::Raw(t), Some(Shape::Number | Shape::Bool)) => match t.as_str() {
             "true" => json!(true),
             "false" => json!(false),
             _ => yaml::number(t).map_or_else(|| json!(t), number_json),
         },
-        Value::Seq(items) => Json::Array(items.iter().map(|i| typed_json(i, typed, keys)).collect()),
-        Value::Map(entries) => typed_map(entries, keys),
+        (Value::Text(t) | Value::Raw(t), _) => json!(t),
+        (Value::Seq(items), _) => Json::Array(items.iter().map(|i| typed_json(i, shape)).collect()),
+        (Value::Map(entries), Some(Shape::Mapping(fields))) => typed_map(entries, fields),
+        (Value::Map(entries), Some(Shape::Named(fields))) => {
+            Json::Object(entries.iter().map(|e| (e.key.clone(), typed_json(&e.value, Some(Shape::Mapping(fields))))).collect())
+        }
+        (Value::Map(entries), _) => typed_map(entries, &[]),
     }
 }
 

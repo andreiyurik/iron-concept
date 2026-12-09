@@ -42,6 +42,7 @@ support are in [../specs/](../specs/).
 | [0033](0033-evidence-for-configuration-facts.md) | Evidence: a configuration fact names the document it comes from | Proposed |
 | [0034](0034-one-subsystem-contract.md) | One subsystem contract, and a site that stops whole | Proposed |
 | [0035](0035-authentication-for-a-farm-site.md) | Authentication for a farm site: local users on the host, cookie sessions, TLS off loopback | Proposed |
+| [0036](0036-one-schema-for-config-files.md) | One schema for the configuration files and their fields | Proposed |
 
 ## Proposing a decision
 

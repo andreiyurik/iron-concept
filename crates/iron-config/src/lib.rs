@@ -2,6 +2,7 @@ pub mod canonical;
 pub mod diag;
 pub mod files;
 pub mod model;
+pub mod schema;
 pub mod validate;
 pub mod yaml;
 

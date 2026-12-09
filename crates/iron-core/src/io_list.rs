@@ -1,7 +1,7 @@
 use crate::edit::{self, Edit, Member, Value};
 use calamine::{Data, Reader};
 use iron_config::diag::Report;
-use iron_config::model::{EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT};
+use iron_config::schema::{EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT, TAGS};
 use iron_config::yaml;
 use iron_config::{check, Files};
 use iron_domain::source::{from_datasheet, parse_modbus, Table};
@@ -214,7 +214,7 @@ impl Candidate {
         if let Value::Map(fields) = &mut self.value {
             let at = format!("sheet '{sheet}', row {}", self.row);
             let evidence = vec![Member::new(EVIDENCE_DOCUMENT, Value::Text(document.into())), Member::new(EVIDENCE_AT, Value::Text(at))];
-            fields.push(Member::new(EVIDENCE, Value::Map(evidence)));
+            fields.push(Member::new(EVIDENCE.name, Value::Map(evidence)));
         }
         self
     }
@@ -365,15 +365,13 @@ fn candidate<'c>(row: usize, get: &dyn Fn(Field) -> &'c Cell, options: &Options,
         }
     };
     let mut fields = vec![Member::new("source", Value::Text(source)), Member::new("type", Value::Raw(ty.clone()))];
-    for (field, name) in
-        [(Field::Description, "description"), (Field::Unit, "unit"), (Field::Signal, "signal"), (Field::ScanRate, "scan_rate")]
-    {
+    for field in [Field::Description, Field::Unit, Field::Signal, Field::ScanRate] {
         if let Some(text) = get(field).text() {
-            fields.push(Member::new(name, Value::Text(text)));
+            fields.push(Member::new(field.name(), Value::Text(text)));
         }
     }
     if let Some(n) = get(Field::Deadband).number() {
-        fields.push(Member::new("deadband", Value::Raw(n.map_err(|t| format!("deadband '{t}' is not a number"))?)));
+        fields.push(Member::new(Field::Deadband.name(), Value::Raw(n.map_err(|t| format!("deadband '{t}' is not a number"))?)));
     }
     if ty != "bool" {
         match (get(Field::RangeMin).number(), get(Field::RangeMax).number()) {
@@ -391,7 +389,7 @@ fn candidate<'c>(row: usize, get: &dyn Fn(Field) -> &'c Cell, options: &Options,
 
 fn areas(files: &Files) -> BTreeMap<String, String> {
     let mut homes = BTreeMap::new();
-    for (file, src) in files.iter().filter(|(f, _)| f.starts_with("config/tags/")) {
+    for (file, src) in files.iter().filter(|(f, _)| TAGS.location.holds(f)) {
         if let (Some(root), _) = yaml::parse(src) {
             for e in root.entries().unwrap_or_default() {
                 homes.entry(e.key.clone()).or_insert_with(|| file.clone());
@@ -410,10 +408,10 @@ fn edits(candidates: &[Candidate], homes: &BTreeMap<String, String>) -> Vec<Edit
             match homes.get(&c.area) {
                 Some(file) => Edit::Add { file: file.clone(), path: vec![c.area.clone()], key: c.key.clone(), value: c.value.clone() },
                 None if started.insert(c.area.clone()) => {
-                    Edit::Add { file: format!("config/tags/{}.yaml", c.area), path: vec![], key: c.area.clone(), value: entry }
+                    Edit::Add { file: format!("{}{}.yaml", TAGS.location.path(), c.area), path: vec![], key: c.area.clone(), value: entry }
                 }
                 None => Edit::Add {
-                    file: format!("config/tags/{}.yaml", c.area),
+                    file: format!("{}{}.yaml", TAGS.location.path(), c.area),
                     path: vec![c.area.clone()],
                     key: c.key.clone(),
                     value: c.value.clone(),

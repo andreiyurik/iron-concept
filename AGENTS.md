@@ -83,8 +83,10 @@ these are the rules everything else follows.
 
 - A Cargo workspace: `crates/iron-domain` is pure logic with **no runtime
   dependencies** and no I/O; keep it that way. `crates/iron-config` holds
-  the project's configuration — loading, the YAML subset reader, the typed
-  `Project`, the validator, and the diagnostic codes — and is the only
+  the project's configuration — loading, the YAML subset reader, the
+  schema of its files and fields
+  ([ADR 0036](docs/decisions/0036-one-schema-for-config-files.md)), the
+  typed `Project`, the validator, and the diagnostic codes — and is the only
   crate that touches the YAML library. `crates/iron-core` is the
   operations layer on top of it (lossless edits, the manifest and explain,
   the MCP operations registry, scaffolding, imports); the manifest is
