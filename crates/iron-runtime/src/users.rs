@@ -113,7 +113,7 @@ pub fn apply(store: &mut Store, change: &Change, password: impl FnOnce() -> Resu
         Change::List => {
             let users = store.users().map_err(failed)?;
             if users.is_empty() {
-                return Ok(format!("no users; {}", iron_auth::FIRST_USER_HINT));
+                return Ok(format!("no users; {}", iron_auth::first_user_hint(None)));
             }
             Ok(users.iter().map(|u| format!("{}\t{}", u.name, u.role.name())).collect::<Vec<_>>().join("\n"))
         }

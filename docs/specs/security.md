@@ -195,8 +195,8 @@ Users are managed on the host with `iron user`, never over HTTP, so
   `--password-stdin`; never from an argument or the environment. `iron
   user` is no MCP tool: credentials never pass through an agent. `REQ-SEC-008 integration`
 - A new password MUST be refused when it is shorter than 8 or longer
-  than 128 characters, equals the user name, or is in a bundled list of at
-  least the 3,000 most common passwords, ignoring case (the bundled list is
+  than 128 characters, or, ignoring case, equals the user name or is in a
+  bundled list of at least the 3,000 most common passwords (the bundled list is
   SecLists' `10k-most-common.txt`, MIT); no composition rule applies
   ([ASVS 5.0](https://github.com/OWASP/ASVS/blob/master/5.0/en/0x15-V6-Authentication.md)
   6.2.1, 6.2.4, 6.2.5, 6.2.9). `REQ-SEC-009 unit`
@@ -211,7 +211,9 @@ Users are managed on the host with `iron user`, never over HTTP, so
 
 - `POST /api/v1/login` with `{"user", "password"}` MUST, for a correct
   pair, start a new session — a token of 128 bits from the operating
-  system's random source, stored only as its SHA-256 in `auth.db` — and
+  system's random source, stored only as its SHA-256 in `auth.db` and
+  found by that hash, so no comparison of the token itself can leak
+  timing — and
   answer 200 with `{"identity", "role"}` and a cookie carrying the token:
   `HttpOnly; SameSite=Lax; Path=/`, and over TLS also `Secure` under the
   name `__Host-iron_session` (`iron_session` otherwise). A wrong password
@@ -223,12 +225,15 @@ Users are managed on the host with `iron user`, never over HTTP, so
 - A session MUST end 12 hours after its last authenticated request for
   operator and above — a viewer's has no idle limit, so a wall screen
   stays logged in — and 30 days after login for every role; activity is
-  recorded at most once a minute. `REQ-SEC-012 unit`
+  recorded at most once a minute. A request carrying `Iron-Background: 1`
+  — the UI's own polls — and a WebSocket's session check are
+  authenticated without counting as activity, so an open dashboard never
+  keeps an operator logged in. `REQ-SEC-012 unit`
 - A session MUST also end at `POST /api/v1/logout`, and every session of
   a user MUST end when the user is removed or the password changed; a
   role change applies at the next request. An ended session is refused as
   no session is, and a WebSocket opened with it is closed within 60
-  seconds. `REQ-SEC-013 integration`
+  seconds with code 4001, upon which the UI shows the login again. `REQ-SEC-013 integration`
 - Failed logins MUST be counted per pair of submitted name and source
   address (an IPv4 address, or the /64 of an IPv6 one), whether or not
   the name is a user. After 5 consecutive failures of one pair, a login
@@ -256,8 +261,9 @@ Users are managed on the host with `iron user`, never over HTTP, so
 - A listener on an address that is not loopback MUST serve HTTPS only,
   TLS 1.2 or 1.3, with the certificate and key of `--tls-cert FILE` and
   `--tls-key FILE`, or else with a self-signed certificate the server
-  makes at its first start in `tls/` in the data directory (key `0600`)
-  and reuses after; it logs the certificate's SHA-256 fingerprint at every
+  makes at its first start in `tls/` in the data directory (key `0600`),
+  naming `localhost`, the listen address, and the host's name, and
+  reuses after; it logs the certificate's SHA-256 fingerprint at every
   start. A pair in `tls/` that cannot be read is refused at start, never
   replaced: a new fingerprint would teach users to click through the
   warning. Plain HTTP is served on loopback only. `REQ-SEC-017 integration`

@@ -37,7 +37,7 @@ pub use assets::has_ui;
 pub use dev::{DevState, Problem};
 pub use serve::{Peer, CLOSE_GRACE, HEADER_READ_TIMEOUT, MAX_CONNECTIONS};
 pub use session::{Access, MAX_HASHING, SESSION_CHECK};
-pub use ws::{GOING_AWAY, MAX_MESSAGE_BYTES, MAX_SOCKETS, SERVICE_RESTART};
+pub use ws::{GOING_AWAY, MAX_MESSAGE_BYTES, MAX_SOCKETS, SERVICE_RESTART, SESSION_ENDED};
 
 pub const API_VERSION: u32 = 1;
 pub const MAX_RAW_RANGE_MS: i64 = 86_400_000;

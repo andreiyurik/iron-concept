@@ -20,3 +20,12 @@ pub fn upgrade_by_a_later_migration(path: &Path, profile: Profile, migrations: &
     assert_eq!(iron_sqlite::schema_version(&conn).unwrap(), later_version);
     conn.query_row(count_kept, [], |r| r.get(0)).unwrap()
 }
+
+pub fn execute(path: &Path, sql: &str) -> usize {
+    Connection::open(path).unwrap().execute(sql, []).unwrap()
+}
+
+#[must_use]
+pub fn single_i64(path: &Path, sql: &str) -> i64 {
+    Connection::open(path).unwrap().query_row(sql, [], |r| r.get(0)).unwrap()
+}

@@ -47,7 +47,8 @@ async fn req_sec_010_016_017_021_off_loopback_the_server_speaks_tls_only_with_a_
     let fingerprint = site.fingerprint.clone().expect("a TLS listener reports its fingerprint");
     let text = log.text();
     assert!(text.contains(&format!("fingerprint_sha256={fingerprint}")), "{text}");
-    assert!(text.contains("no user can log in yet") && text.contains("iron user add NAME --role admin"), "{text}");
+    let command = format!("iron user add NAME --role admin --data-dir {}`", f.data.display());
+    assert!(text.contains("no user can log in yet") && text.contains(&command), "{text}");
     let cert = f.data.join(TLS_DIR).join(CERT_FILE);
     #[cfg(unix)]
     {

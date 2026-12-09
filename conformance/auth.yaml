@@ -28,6 +28,7 @@ passwords:
   - { requirement: REQ-SEC-009, user: anna, password: { repeat: "silo", times: 32 }, expect: accepted }
   - { requirement: REQ-SEC-009, user: anna, password: { repeat: "silo", times: 32, then: "x" }, expect: too_long }
   - { requirement: REQ-SEC-009, user: greenhouse, password: "greenhouse", expect: equals_name }
+  - { requirement: REQ-SEC-009, user: greenhouse, password: "GreenHouse", expect: equals_name }
   - { requirement: REQ-SEC-009, user: anna, password: "password", expect: common }
   - { requirement: REQ-SEC-009, user: anna, password: "Password", expect: common }
   - { requirement: REQ-SEC-009, user: anna, password: "12345678", expect: common }
