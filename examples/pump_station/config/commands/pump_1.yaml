@@ -1,0 +1,12 @@
+# The station's single WRITE surface: start or stop the pump.
+# The controller runs the interlocks; this asks, it does not override.
+# See docs/specs/command-path.md for field semantics.
+pump_1:
+  run:
+    target: modbus://ps_plc/coil/0x0000
+    type: bool
+    requires_role: operator
+    requires_confirm: true
+    cooldown: 10s               # protects the motor from rapid restarts
+    feedback_tag: pump_1.running
+    feedback_timeout: 10s

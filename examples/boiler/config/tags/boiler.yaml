@@ -1,0 +1,86 @@
+# A hot-water boiler. The burner controller runs the firing loop and the
+# safety chain; IRON watches and moves the setpoint.
+boiler:
+  water_temperature:
+    source: modbus://boiler_ctl/input/0x0000
+    simulate: "walk:72:0.3:65:80"
+    type: float32
+    unit: "°C"
+    scan_rate: 2s
+    deadband: 0.2
+    range: [0, 120]
+    alarms:
+      high:
+        limit: 90
+        priority: 2
+        message: "Boiler water hot — check circulation pump"
+        deadband: 2
+      high_high:
+        limit: 95
+        priority: 1
+        message: "Boiler water near the limit thermostat trip"
+        deadband: 2
+
+  pressure:
+    source: modbus://boiler_ctl/input/0x0002
+    simulate: "walk:1.8:0.02:1.5:2.1"
+    type: float32
+    unit: "bar"
+    scan_rate: 2s
+    deadband: 0.02
+    range: [0, 6]
+    alarms:
+      low:
+        limit: 0.8
+        priority: 3
+        message: "System pressure low — top up the water"
+      high:
+        limit: 2.5
+        priority: 2
+        message: "System pressure high — check the expansion vessel"
+        deadband: 0.1
+      high_high:
+        limit: 2.8
+        priority: 1
+        message: "Pressure near the 3 bar relief valve"
+        deadband: 0.1
+
+  flue_temperature:
+    source: modbus://boiler_ctl/input/0x0004
+    simulate: "walk:160:2:130:190"
+    type: float32
+    unit: "°C"
+    scan_rate: 5s
+    deadband: 1
+    range: [0, 400]
+    alarms:
+      high:
+        limit: 240
+        priority: 3
+        message: "Flue gas hot — heat exchanger fouling, service due"
+        deadband: 5
+
+  burner_on:
+    source: modbus://boiler_ctl/discrete/0x0000
+    simulate: "cycle:3m:true:true:false"
+    type: bool
+    scan_rate: 1s
+
+  burner_fault:
+    source: modbus://boiler_ctl/discrete/0x0001
+    simulate: "step:false:false:1s"
+    type: bool
+    scan_rate: 1s
+    alarms:
+      lockout:
+        state: true
+        priority: 1
+        message: "Burner lockout — needs a manual reset at the boiler"
+
+  temperature_setpoint:
+    source: modbus://boiler_ctl/holding/0x0010
+    simulate: "step:72:72:1s"
+    type: float32
+    unit: "°C"
+    scan_rate: 2s
+    range: [0, 120]

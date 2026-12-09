@@ -31,8 +31,8 @@ these are the rules everything else follows.
   specs without its trigger firing; never delete an idea — defer it.
 - **The complexity budget** (`docs/specs/cli.md`): a project containing only
   `config/tags/` is complete; no feature may introduce a new required file.
-- `examples/greenhouse/` must always conform to the current specs — if a spec
-  change breaks it, fix both together.
+- Every project in `examples/` must always conform to the current specs — if
+  a spec change breaks it, fix both together.
 
 ## Naming (do not mix these up)
 

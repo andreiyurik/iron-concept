@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-372 requirements: 313 implemented, 40 pending, 8 untested, 5 review-only, 6 retired.
+373 requirements: 314 implemented, 40 pending, 8 untested, 5 review-only, 6 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -97,6 +97,7 @@ stays here and is never assigned again.
 | `REQ-CLI-008` | integration | implemented | [cli](specs/cli.md) | `iron dev` MUST watch the files `iron validate` reads (`config/` and `test/sim/scenarios/`) and act once they have stopped changing for one poll in… | `dev.spec.ts: REQ-CLI-007 to REQ-CLI-010`, `req_cli_008_a_save_that_validates_but_does_not_start_brings_the_last_valid_configuration_back`, `req_cli_008_a_snapshot_is_acted_on_only_when_a_full_poll_interval_separates_two_reads_that_agree`, `req_cli_008_req_cfg_001_a_valid_save_is_applied_in_process_once_per_burst_and_history_is_kept`, `req_cli_008_when_the_last_valid_configuration_cannot_start_again_iron_dev_exits_with_the_error` |
 | `REQ-CLI-009` | integration | implemented | [cli](specs/cli.md) | A change that does not validate, or that `--set` cannot apply to, MUST NOT be applied: the site keeps running the last configuration that did, and… | `dev.spec.ts: REQ-CLI-007 to REQ-CLI-010`, `req_cli_009_a_project_with_errors_at_start_is_refused_like_iron_server`, `req_cli_009_an_invalid_save_is_not_applied_and_its_diagnostics_are_published_until_fixed` |
 | `REQ-CLI-010` | integration | implemented | [cli](specs/cli.md) | `--scenario` and `--plant` MUST be refused — exit 2, nothing started — with a message that says they are not implemented and what to use instead. | `dev.spec.ts: REQ-CLI-007 to REQ-CLI-010`, `req_cli_010_dev_refuses_scenario_and_plant_with_a_hint_and_starts_nothing` |
+| `REQ-CLI-011` | integration | implemented | [cli](specs/cli.md) | Every tag of a template MUST have a value under `iron dev` with no device attached: a device tag carries `simulate:`, every other tag is `sim://` o… | `req_cli_011_every_tag_of_every_site_template_is_live_under_dev` |
 | `REQ-CMD-001` | integration | implemented | [command-path](specs/command-path.md) | **The edge enforces the TTL itself.** It executes a command only if `issued_at + ttl` has not passed, measured in server time using the session's c… | `conformance/commands.yaml`, `req_cmd_001_005_006_req_rws_008_the_edge_admits_only_a_fresh_declared_matching_command` |
 | `REQ-CMD-002` | integration | implemented | [command-path](specs/command-path.md) | Every command MUST be journaled before it is sent. But "journaled" means a **local append-only journal on the iron-server host** (fsync'd file or l… | `commands.spec.ts: REQ-CMD-002`, `req_cmd_002_a_command_that_cannot_be_journaled_is_refused_and_never_sent` |
 | `REQ-CMD-003` | integration | pending | [command-path](specs/command-path.md) | **Two-factor prompts MUST NOT be configurable on emergency or protective commands.** Forcing an operator to find a phone and type a code while a re… |  |

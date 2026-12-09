@@ -2,10 +2,6 @@ use iron_core::scaffold::{scaffold, Template, AGENTS_MD};
 use iron_testkit::dir::TempDir;
 use iron_testkit::repo;
 
-fn greenhouse_example() -> iron_core::Files {
-    iron_core::project::load(&repo::path("examples/greenhouse")).unwrap()
-}
-
 #[test]
 fn req_cli_002_every_template_validates_and_passes_its_scenarios() {
     for name in Template::NAMES {
@@ -26,16 +22,25 @@ fn req_cli_004_blank_holds_only_tags_and_agents_md() {
 }
 
 #[test]
-fn greenhouse_template_matches_the_example_byte_for_byte() {
-    let mut files = scaffold(Template::Greenhouse).unwrap();
-    assert_eq!(files.remove("AGENTS.md").as_deref(), Some(AGENTS_MD));
-    assert_eq!(files, greenhouse_example());
+fn every_site_template_matches_its_example_byte_for_byte() {
+    for name in ["greenhouse", "pump_station", "boiler"] {
+        let mut files = scaffold(Template::parse(name).unwrap()).unwrap();
+        assert_eq!(files.remove("AGENTS.md").as_deref(), Some(AGENTS_MD));
+        let example = iron_core::project::load(&repo::path(&format!("examples/{name}"))).unwrap();
+        assert_eq!(files, example, "{name}");
+    }
+}
+
+#[test]
+fn every_template_is_named_once_and_parses_back() {
+    assert_eq!(Template::ALL.map(Template::name), Template::NAMES);
+    assert!(Template::ALL.iter().all(|t| Template::parse(t.name()) == Ok(*t)));
 }
 
 #[test]
 fn planned_and_unknown_templates_are_refused_by_name() {
-    assert!(Template::parse("pump_station").unwrap_err().contains("does not exist yet"));
-    assert!(Template::parse("nope").unwrap_err().contains("blank, greenhouse"));
+    assert!(Template::parse("workshop").unwrap_err().contains("does not exist yet"));
+    assert!(Template::parse("nope").unwrap_err().contains("blank, greenhouse, pump_station, boiler"));
 }
 
 #[test]
@@ -45,7 +50,7 @@ fn req_cfg_010_blank_is_exactly_what_its_edit_operations_produce() {
     let edits = Template::Blank.edits();
     assert!(!edits.is_empty());
     assert_eq!(files, iron_core::edit::apply(&iron_core::Files::new(), &edits).unwrap());
-    assert!(Template::Greenhouse.edits().is_empty());
+    assert!([Template::Greenhouse, Template::PumpStation, Template::Boiler].iter().all(|t| t.edits().is_empty()));
 }
 
 #[test]

@@ -1,0 +1,20 @@
+# The tank drains while the pump trips. Verifies the level alarms fire in
+# order and clear with hysteresis. Format: docs/specs/testing.md.
+name: tank_draining
+timeline:
+  - t: 0s
+    set: { station.tank_level: 50.0, pump_1.fault: false }
+  - t: 10s
+    set: { station.tank_level: 18.0 }               # under LOW (20)
+  - t: 20s
+    set: { station.tank_level: 8.0, pump_1.fault: true }   # under LOW_LOW (10), pump trips
+  - t: 30s
+    set: { station.tank_level: 40.0, pump_1.fault: false } # refilled, fault reset
+
+assertions:
+  - at: 15s
+    expect: { station.tank_level.low: active, station.tank_level.low_low: normal }
+  - at: 25s
+    expect: { station.tank_level.low_low: active, pump_1.fault.trip: active }
+  - at: 35s
+    expect: { station.tank_level.low: normal, station.tank_level.low_low: normal, pump_1.fault.trip: normal }

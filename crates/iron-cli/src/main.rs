@@ -7,8 +7,10 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse]
-      scaffold a project in a new directory NAME
+const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse|pump_station|boiler]
+      scaffold a project in a new directory NAME: blank (the default) is one simulated tag;
+      greenhouse, pump_station, and boiler are small sites with simulated tags, alarms,
+      one command, and a test scenario, live under `iron dev` with no device attached
   iron dev [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--set TAG=GENERATOR]... [--log LEVEL]
       run the site on the simulator with a live dashboard, and apply every saved
       change to config/ without a restart; `iron dev --help` for more
@@ -239,7 +241,7 @@ fn new(args: &Args) -> Result<bool, String> {
     let name = match args.positional.as_slice() {
         [name] => name,
         [kind, _] if kind == "plugin" => return Err("`iron new plugin` is not implemented yet".into()),
-        _ => return Err("usage: iron new NAME [--template blank|greenhouse]".into()),
+        _ => return Err("usage: iron new NAME [--template blank|greenhouse|pump_station|boiler]".into()),
     };
     let template = args.option("--template").map_or(Ok(scaffold::Template::DEFAULT), |t| scaffold::Template::parse(&t))?;
     let files = match scaffold::scaffold(template) {
