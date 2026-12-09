@@ -21,6 +21,7 @@ use iron_historian::{SqliteHistorian, Storage};
 use iron_runtime::dev::{self, Debounce, Dev, Event, Events, Launch};
 use iron_runtime::Options;
 use iron_server::{AlarmJournal, Entry, Record};
+use iron_testkit::repo;
 use iron_testkit::time::{at, ms};
 use serde_json::{json, Value};
 use tokio::net::{TcpListener, TcpStream};
@@ -148,6 +149,25 @@ async fn req_cli_007_req_drv_031_dev_is_the_sim_site_reading_simulate_with_set_f
     assert_eq!(std::fs::read_to_string(f.project.join(".iron/.gitignore")).unwrap(), "*\n");
     assert!(f.project.join(".iron").join(iron_runtime::HISTORIAN_FILE).exists());
     dev.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cli_011_every_tag_of_every_site_template_is_live_under_dev() {
+    for name in ["greenhouse", "pump_station", "boiler"] {
+        let files = iron_config::load(&repo::path(&format!("examples/{name}"))).unwrap();
+        let declared = iron_config::validate(&files).tags;
+        let copied: Vec<(&str, &str)> = files.iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+        let f = fixture(&format!("dev-template-{name}"), &copied);
+        let (dev, _) = start(&f).await;
+        let listed = get(dev.address, "/api/v1/tags").await.json();
+        let paths: Vec<&str> = listed["tags"].as_array().unwrap().iter().map(|t| t["path"].as_str().unwrap()).collect();
+        assert_eq!(paths.len(), declared, "{name}: {paths:?}");
+        for path in paths {
+            let sample = known(dev.address, path).await;
+            assert!(sample["quality"] == "GOOD" && !sample["value"].is_null(), "{name}: {path} {sample}");
+        }
+        dev.shutdown().await.unwrap();
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

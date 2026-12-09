@@ -1,3 +1,4 @@
+use iron_core::scaffold::Template;
 use iron_testkit::dir::TempDir;
 use iron_testkit::repo;
 use std::path::{Path, PathBuf};
@@ -110,7 +111,7 @@ fn req_typ_002_003_005_imports_an_io_list() {
 
 #[test]
 fn req_cli_002_a_scaffolded_project_validates_and_runs_its_scenarios() {
-    for template in ["blank", "greenhouse"] {
+    for template in Template::NAMES {
         let tmp = TempDir::new(&format!("cli-scaffold-{template}"));
         let dir = tmp.join("site");
         let path = dir.to_str().unwrap();
@@ -154,10 +155,17 @@ fn req_cli_004_new_defaults_to_blank_with_tags_and_agents_md_only() {
 fn new_refuses_templates_that_do_not_exist_yet() {
     let tmp = TempDir::new("cli-new-planned");
     let dir = tmp.join("site");
-    let (code, _, err) = iron(&["new", dir.to_str().unwrap(), "--template", "pump_station"]);
+    let (code, _, err) = iron(&["new", dir.to_str().unwrap(), "--template", "workshop"]);
     assert_eq!(code, 2);
     assert!(err.contains("does not exist yet"), "{err}");
     assert!(!dir.exists());
+}
+
+#[test]
+fn help_names_every_template() {
+    let (code, out, _) = iron(&["help"]);
+    assert_eq!(code, 0);
+    assert!(out.contains(&format!("--template {}]", Template::NAMES.join("|"))), "{out}");
 }
 
 #[test]

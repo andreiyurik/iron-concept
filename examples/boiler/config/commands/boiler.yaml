@@ -1,0 +1,12 @@
+# The site's single WRITE surface: the flow temperature the burner
+# controller holds. See docs/specs/command-path.md for field semantics.
+boiler:
+  setpoint:
+    target: modbus://boiler_ctl/holding/0x0010
+    type: float32
+    unit: "°C"
+    requires_role: operator
+    limits: [40, 85]            # server rejects outside; the controller clamps too
+    max_step: 10                # move the setpoint in steps, not jumps
+    feedback_tag: boiler.temperature_setpoint
+    feedback_timeout: 10s

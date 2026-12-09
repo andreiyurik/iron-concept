@@ -1,0 +1,21 @@
+# Circulation fails and the water heats up until the burner locks out.
+# Verifies the temperature alarms fire in order and clear with hysteresis.
+# Format: docs/specs/testing.md.
+name: overheat
+timeline:
+  - t: 0s
+    set: { boiler.water_temperature: 75.0, boiler.burner_fault: false }
+  - t: 10s
+    set: { boiler.water_temperature: 91.0 }                              # above HIGH (90)
+  - t: 20s
+    set: { boiler.water_temperature: 96.0, boiler.burner_fault: true }   # above HIGH_HIGH (95), lockout
+  - t: 30s
+    set: { boiler.water_temperature: 87.0 }                              # cooling, past both deadbands
+
+assertions:
+  - at: 15s
+    expect: { boiler.water_temperature.high: active, boiler.water_temperature.high_high: normal }
+  - at: 25s
+    expect: { boiler.water_temperature.high_high: active, boiler.burner_fault.lockout: active }
+  - at: 35s
+    expect: { boiler.water_temperature.high: normal, boiler.water_temperature.high_high: normal, boiler.burner_fault.lockout: active }
