@@ -33,9 +33,9 @@ where
 
 async fn run_beside(subsystem: Subsystem) -> Result<(), Failure> {
     let mut subsystems = Subsystems::default();
-    subsystems.start(until_stopped("before"));
-    subsystems.start(subsystem);
-    subsystems.start(until_stopped("after"));
+    subsystems.register(until_stopped("before"));
+    subsystems.register(subsystem);
+    subsystems.register(until_stopped("after"));
     tokio::time::timeout(NEVER_ENDS, subsystems.run_until(pending())).await.expect("a subsystem that ends unasked stops the site")
 }
 
@@ -73,7 +73,7 @@ async fn req_dep_019_a_subsystem_that_panics_stops_the_site_and_is_named() {
 async fn req_dep_019_a_subsystem_that_fails_while_stopping_fails_the_site() {
     log();
     let mut subsystems = Subsystems::default();
-    subsystems.start(Subsystem::spawn("committer", BOUND, |stop| async move {
+    subsystems.register(Subsystem::spawn("committer", BOUND, |stop| async move {
         stop.asked().await;
         Err("the last commit failed".to_string())
     }));
@@ -94,11 +94,11 @@ fn recording(name: &'static str, order: &Arc<Mutex<Vec<String>>>) -> Subsystem {
 }
 
 #[tokio::test]
-async fn req_dep_018_subsystems_stop_one_at_a_time_in_the_reverse_of_their_start_order() {
+async fn req_dep_018_subsystems_stop_one_at_a_time_in_the_reverse_of_their_registration_order() {
     let order = Arc::new(Mutex::new(Vec::new()));
     let mut subsystems = Subsystems::default();
     for name in ["maintenance", "intake", "edge", "http"] {
-        subsystems.start(recording(name, &order));
+        subsystems.register(recording(name, &order));
     }
     subsystems.run_until(ready(())).await.unwrap();
     let order = order.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -114,7 +114,7 @@ async fn req_dep_018_a_subsystem_still_running_after_its_bound_is_cut_off_with_a
     log();
     let (held, mut released) = oneshot::channel::<()>();
     let mut subsystems = Subsystems::default();
-    subsystems.start(Subsystem::spawn("stubborn", Duration::from_millis(100), move |_: Stop| async move {
+    subsystems.register(Subsystem::spawn("stubborn", Duration::from_millis(100), move |_: Stop| async move {
         let _held = held;
         pending::<Outcome>().await
     }));
@@ -137,9 +137,9 @@ async fn req_dep_020_alive_is_false_once_a_subsystem_ends_unasked() {
     let mut subsystems = Subsystems::default();
     let alive = subsystems.alive();
     let (seen, observed) = oneshot::channel();
-    subsystems.start(observing(alive.clone(), seen));
+    subsystems.register(observing(alive.clone(), seen));
     assert!(*alive.borrow(), "every subsystem runs");
-    subsystems.start(ending("returner", async { Ok(()) }));
+    subsystems.register(ending("returner", async { Ok(()) }));
     tokio::time::timeout(NEVER_ENDS, subsystems.run_until(pending())).await.expect("the site stops").unwrap_err();
     assert!(!observed.await.unwrap(), "alive was already false when the others were asked to stop");
 }

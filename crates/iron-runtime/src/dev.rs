@@ -11,7 +11,7 @@ use iron_server::api::{self, DevState, Problem};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::{interrupted, launch, prepare, raised, Error, Options, Prepared, Rejected, Site, BUFFER_FILE};
+use crate::{interrupted, launch, prepare, raised, run_to_exit, Error, Options, Prepared, Rejected, Site, BUFFER_FILE};
 
 pub const POLL: Duration = Duration::from_millis(250);
 pub const DEV_DIR: &str = ".iron";
@@ -278,11 +278,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
 }
 
 pub fn run(options: Options, ready: impl FnOnce(&Dev), events: Events) -> Result<(), Error> {
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .map_err(|e| Error::Refused(format!("cannot start the async runtime: {e}")))?;
-    runtime.block_on(async move {
+    run_to_exit(async move {
         let dev = start(options, events).await?;
         let stop = interrupted();
         ready(&dev);
