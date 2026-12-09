@@ -76,7 +76,8 @@ fuzz_target!(|data: &[u8]| {
         let mut active = before;
         for transition in detector.update(&def, t, value, quality).into_iter().flatten() {
             assert_ne!(transition.active, active, "a transition that changes nothing");
-            assert!(transition.at <= t && transition.at >= last, "transition at {:?} outside [{last:?}, {t:?}]", transition.at);
+            let latest = t.max(last.saturating_add(Millis::ONE));
+            assert!(transition.at > last && transition.at <= latest, "transition at {:?} outside ({last:?}, {latest:?}]", transition.at);
             active = transition.active;
             last = transition.at;
         }
