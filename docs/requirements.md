@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-286 requirements. Test levels are defined in
+287 requirements. Test levels are defined in
 [specs/testing.md](specs/testing.md); `ci` is a static check, `review`
 is not automatically testable.
 
@@ -204,18 +204,19 @@ is not automatically testable.
 | `REQ-NTF-008` | integration | [notifications](specs/notifications.md) | Each journal entry MUST be routed at most once: an entry told twice, or told again after a restart, queues nothing the second time. The notifier MU… |
 | `REQ-NTF-009` | integration | [notifications](specs/notifications.md) | An alarm message MUST carry the priority, what happened (active, returned to normal, still unacknowledged after a duration, acknowledged by whom),… |
 | `REQ-NTF-010` | unit | [notifications](specs/notifications.md) | Messages are sent with Telegram's `HTML` parse mode. Every `&`, `<`, and `>` in text that comes from configuration or data — tag paths, alarm names… |
-| `REQ-NTF-011` | unit | [notifications](specs/notifications.md) | A message MUST be at most 4096 characters after entity parsing, the `sendMessage` limit; configured text is shortened, with `…`, before it is escap… |
+| `REQ-NTF-011` | unit | [notifications](specs/notifications.md) | A message MUST be at most 4000 UTF-16 code units after entity parsing. The `sendMessage` limit is "1-4096 characters after entities parsing"; the B… |
 | `REQ-NTF-012` | integration | [notifications](specs/notifications.md) | A queued message MUST be durable before the notifier reports it queued, and MUST stay queued until the channel confirms delivery — for Telegram, a… |
 | `REQ-NTF-013` | integration | [notifications](specs/notifications.md) | The queue MUST be bounded (default 1000 messages). When a message would exceed the bound, the message of the lowest priority (numerically highest)… |
 | `REQ-NTF-014` | integration | [notifications](specs/notifications.md) | When several messages are due for one recipient, they MUST be combined, in order, into as few messages as the length limit allows. A flood of alarm… |
 | `REQ-NTF-015` | integration | [notifications](specs/notifications.md) | After a delivery to a recipient, the next one to that recipient MUST wait at least 1 s, or 3 s for a group chat (a negative chat id), following Tel… |
-| `REQ-NTF-016` | integration | [notifications](specs/notifications.md) | A response of HTTP 429 with `parameters.retry_after` MUST hold every delivery to that recipient for at least that many seconds; a 429 without it is… |
+| `REQ-NTF-016` | integration | [notifications](specs/notifications.md) | A response of HTTP 429 with `parameters.retry_after` MUST hold every delivery to that recipient for that many seconds, capped at one hour — a longe… |
 | `REQ-NTF-017` | integration | [notifications](specs/notifications.md) | A transport failure, a timeout, or a 5xx response MUST be retried with backoff: 1 s after the first failed attempt, doubling with every further fai… |
 | `REQ-NTF-018` | integration | [notifications](specs/notifications.md) | The notifier MUST report, for each channel, `failing`, the time it started failing, the last error, and the counts above, and MUST turn `failing` o… |
 | `REQ-NTF-019` | integration | [notifications](specs/notifications.md) | A channel that has been failing for 10 minutes MUST raise the **delivery alarm**: a priority-1 system alarm of the server, shown in the alarm list… |
-| `REQ-NTF-020` | integration | [notifications](specs/notifications.md) | The bot token and the ping URL MUST NOT appear in any log line, error text, health field, or file the notifier writes; an error from the HTTP clien… |
+| `REQ-NTF-020` | integration | [notifications](specs/notifications.md) | The bot token and the ping URL MUST NOT appear in any log line, error text, health field, or file the notifier writes. An error from the HTTP clien… |
 | `REQ-NTF-021` | integration | [notifications](specs/notifications.md) | With `liveness.notify` set, the notifier MUST queue an "IRON is running" message to those recipients whenever none was queued within the last `live… |
 | `REQ-NTF-022` | integration | [notifications](specs/notifications.md) | With `IRON_PING_URL` set, the notifier MUST send an HTTP `GET` to it every `liveness.ping_every` while no delivery alarm is raised. The URL belongs… |
+| `REQ-NTF-023` | integration | [notifications](specs/notifications.md) | The hook MUST hold at most a bounded number of told entries (default 10 000) and never grow beyond it: when it is full it keeps no further entry, r… |
 | `REQ-OPS-001` | ci | [operations](specs/operations.md) | Every role MUST write structured logs (one JSON object per line: time, level, component, message, fields) to stdout. Secrets and command values bey… |
 | `REQ-OPS-002` | ci | [operations](specs/operations.md) | Every role MUST serve `GET /healthz` (the process is alive) and `GET /readyz` (it can do its job: configuration applied, storage writable, transpor… |
 | `REQ-OPS-003` | ci | [operations](specs/operations.md) | Every role MUST serve `GET /metrics` in Prometheus text format, bound to localhost unless configured otherwise. The minimum set: samples received a… |

@@ -1,17 +1,18 @@
-pub const MAX_CHARS: usize = 4096;
+pub const TELEGRAM_LIMIT: usize = 4096;
+pub const MAX_UNITS: usize = 4000;
 pub const ELLIPSIS: char = '…';
 pub const SEPARATOR: &str = "\n\n";
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Text {
     pub html: String,
-    pub chars: usize,
+    pub units: usize,
 }
 
 impl Text {
     pub fn plain(&mut self, text: &str) -> &mut Text {
         self.html.push_str(&escape(text));
-        self.chars += text.chars().count();
+        self.units += text.encode_utf16().count();
         self
     }
 
@@ -28,7 +29,7 @@ impl Text {
 
     pub fn append(&mut self, other: &Text) -> &mut Text {
         self.html.push_str(&other.html);
-        self.chars += other.chars;
+        self.units += other.units;
         self
     }
 

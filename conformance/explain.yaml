@@ -367,3 +367,60 @@ cases:
           plc_01: { used_by: { tags: [boiler.pump], commands: [boiler.pump] } }
         tags:
           boiler.pump: { feedback_for: [boiler.pump] }
+
+  - name: an area pack says who each of its alarms notifies, and when
+    requirement: REQ-AGT-002
+    files:
+      config/tags/a.yaml: |
+        zone_1:
+          temp:
+            source: modbus://plc_01/holding/0x0000
+            type: float32
+            unit: "°C"
+            range: [0, 60]
+            alarms:
+              high: { limit: 40, priority: 1, message: "Zone 1 hot" }
+              low: { limit: 5, priority: 3, message: "Zone 1 cold" }
+      config/notifications.yaml: |
+        recipients:
+          op:
+            telegram: 42
+          boss:
+            telegram: -100777
+        policies:
+          critical:
+            - notify: [op]
+            - after: 5m
+              notify: [boss]
+    query: { area: zone_1 }
+    expect:
+      json:
+        notifications:
+          zone_1.temp.alarms.high: { priority: 1, steps: [{ after_ms: 0, notify: [op] }, { after_ms: 300000, notify: [boss] }] }
+          zone_1.temp.alarms.low: { priority: 3, steps: [] }
+      absent: ["-100777"]
+
+  - name: the manifest carries notification routing but never a chat id
+    requirement: REQ-AGT-006
+    files:
+      config/tags/a.yaml: |
+        zone_1:
+          temp: { source: "modbus://plc_01/holding/0x0000", type: float32, unit: "°C", range: [0, 60] }
+      config/notifications.yaml: |
+        recipients:
+          op:
+            telegram: 4242
+        policies:
+          high:
+            - notify: [op]
+        liveness:
+          notify: [op]
+    query: manifest
+    expect:
+      json:
+        notifications:
+          file: config/notifications.yaml
+          recipients: { op: { channel: telegram } }
+          policies: { high: [{ after_ms: 0, notify: [op] }] }
+          liveness: { every_ms: 86400000, notify: [op], ping_every_ms: 300000 }
+      absent: ["4242"]

@@ -1,5 +1,6 @@
 use crate::diag::Report;
 use crate::edit::Value;
+use crate::model::{Notifications, Step, POLICY_NAMES};
 use crate::validate::{check, Files};
 use crate::yaml::{self, Kind, Node};
 use serde_json::{json, Map, Value as Json};
@@ -60,6 +61,32 @@ pub struct Manifest {
     pub tags: BTreeMap<String, TagEntry>,
     pub commands: BTreeMap<String, Declared>,
     pub connections: BTreeMap<String, Connection>,
+    pub notifications: Option<Notifications>,
+}
+
+pub const NOTIFICATIONS_FILE: &str = "config/notifications.yaml";
+
+#[must_use]
+pub fn policy_name(priority: u8) -> Option<&'static str> {
+    POLICY_NAMES.get(usize::from(priority).checked_sub(1)?).copied()
+}
+
+#[must_use]
+pub fn steps_json(steps: &[Step]) -> Json {
+    Json::Array(steps.iter().map(|s| json!({ "after_ms": s.after_ms, "notify": s.notify })).collect())
+}
+
+#[must_use]
+pub fn notifications_json(n: &Notifications) -> Json {
+    let policies: Map<String, Json> =
+        n.policies.iter().filter_map(|(priority, steps)| Some((policy_name(*priority)?.to_string(), steps_json(steps)))).collect();
+    json!({
+        "file": NOTIFICATIONS_FILE,
+        "recipients": n.recipients.iter().map(|(name, r)| (name.clone(), json!({ "channel": r.channel }))).collect::<Map<_, _>>(),
+        "policies": policies,
+        "liveness": { "every_ms": n.liveness.every_ms, "notify": n.liveness.notify, "ping_every_ms": n.liveness.ping_every_ms },
+        "link": n.link,
+    })
 }
 
 pub fn build(files: &Files) -> Result<Manifest, Report> {
@@ -67,7 +94,7 @@ pub fn build(files: &Files) -> Result<Manifest, Report> {
     if !checked.report.is_valid() {
         return Err(checked.report);
     }
-    let mut m = Manifest::default();
+    let mut m = Manifest { notifications: checked.project.notifications.clone(), ..Manifest::default() };
     let mut expressions: Vec<(String, Vec<String>)> = Vec::new();
     for (file, src) in files.iter().filter(|(f, _)| f.ends_with(".yaml") || f.ends_with(".yml")) {
         let Some(root) = yaml::parse(src).0 else { continue };
@@ -206,6 +233,7 @@ impl Manifest {
             "tags": self.tags.iter().map(|(p, t)| (p.clone(), t.to_json())).collect::<Map<_, _>>(),
             "commands": self.commands.iter().map(|(p, c)| (p.clone(), c.to_json())).collect::<Map<_, _>>(),
             "connections": self.connections.iter().map(|(n, c)| (n.clone(), c.to_json())).collect::<Map<_, _>>(),
+            "notifications": self.notifications.as_ref().map(notifications_json),
             "not_implemented": NOT_IMPLEMENTED,
         })
     }
