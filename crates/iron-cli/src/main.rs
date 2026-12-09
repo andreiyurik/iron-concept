@@ -402,6 +402,7 @@ fn dev(args: &Args) -> ExitCode {
             println!("↻ applied configuration {generation} in {} ms", took.as_millis());
         }
         iron_runtime::dev::Event::Restored => println!("✅ the files match the running configuration again"),
+        iron_runtime::dev::Event::Unchanged => println!("= saved, but the configuration is unchanged; nothing reloaded"),
         iron_runtime::dev::Event::Rejected(iron_runtime::Rejected::Invalid(report)) => {
             print!("{}", report.text());
             println!("❌ not applied — the site keeps running the last valid configuration");

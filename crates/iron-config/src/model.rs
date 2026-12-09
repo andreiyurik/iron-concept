@@ -287,8 +287,6 @@ pub struct Declarations {
     pub tags: BTreeMap<TagPath, Declaration>,
     pub commands: BTreeMap<CommandPath, Declaration>,
     pub connections: BTreeMap<Alias, Declaration>,
-    pub historian: Option<Declaration>,
-    pub notifications: Option<Declaration>,
 }
 
 impl Project {

@@ -1,6 +1,8 @@
-use crate::model::{Declaration, Project};
+use crate::model::{Declaration, Notifications, Project, Step, EVIDENCE};
 use crate::yaml::{Member, Value};
 use iron_domain::fnv::fnv1a_64;
+use iron_domain::history::Retention;
+use iron_domain::time::Millis;
 use std::collections::BTreeMap;
 
 #[must_use]
@@ -10,25 +12,82 @@ pub fn config_hash(project: &Project) -> String {
 
 fn canonical(project: &Project) -> String {
     let declared = &project.declared;
-    let sections = [
-        ("tags", Some(entries(&declared.tags))),
-        ("commands", Some(entries(&declared.commands))),
-        ("connections", Some(entries(&declared.connections))),
-        ("historian", declared.historian.as_ref().map(effective)),
-        ("notifications", declared.notifications.as_ref().map(effective)),
+    let mut document = vec![
+        Member::new("tags", entries(&declared.tags)),
+        Member::new("commands", entries(&declared.commands)),
+        Member::new("connections", entries(&declared.connections)),
+        Member::new("historian", retention(&project.historian)),
     ];
-    let document = sections.into_iter().filter_map(|(name, value)| Some(Member::new(name, value?))).collect();
+    document.extend(project.notifications.as_ref().map(|n| Member::new("notifications", notifications(n))));
     let mut out = String::new();
     encode(&Value::Map(document), &mut out);
     out
 }
 
 fn entries<K: ToString>(declarations: &BTreeMap<K, Declaration>) -> Value {
-    Value::Map(declarations.iter().map(|(name, d)| Member::new(name.to_string(), effective(d))).collect())
+    map(declarations.iter().map(|(name, d)| (name.to_string(), running(d.effective()))))
 }
 
-fn effective(declaration: &Declaration) -> Value {
-    Value::Map(declaration.effective().clone())
+fn running(fields: &[Member]) -> Value {
+    Value::Map(fields.iter().filter(|m| m.key != EVIDENCE).map(running_member).collect())
+}
+
+fn running_member(member: &Member) -> Member {
+    match &member.value {
+        Value::Map(alarms) if member.key == "alarms" => {
+            Member::new("alarms", map(alarms.iter().map(|a| (a.key.clone(), running_alarm(&a.value)))))
+        }
+        _ => member.clone(),
+    }
+}
+
+fn running_alarm(alarm: &Value) -> Value {
+    match alarm {
+        Value::Map(fields) => running(fields),
+        other => other.clone(),
+    }
+}
+
+fn retention(retention: &Retention) -> Value {
+    map(retention.entries().map(|(key, keep)| (key.to_string(), raw(keep.text()))))
+}
+
+fn notifications(n: &Notifications) -> Value {
+    let recipients =
+        n.recipients.iter().map(|(name, r)| (name.clone(), map([pair("channel", raw(&r.channel)), pair("address", raw(&r.address))])));
+    let policies = n.policies.iter().map(|(priority, steps)| (priority.to_string(), Value::Seq(steps.iter().map(step).collect())));
+    let liveness = map([
+        pair("every", duration(n.liveness.every)),
+        pair("notify", names(&n.liveness.notify)),
+        pair("ping_every", duration(n.liveness.ping_every)),
+    ]);
+    let mut members = vec![pair("recipients", map(recipients)), pair("policies", map(policies)), pair("liveness", liveness)];
+    members.extend(n.link.as_ref().map(|link| pair("link", raw(link))));
+    map(members)
+}
+
+fn step(step: &Step) -> Value {
+    map([pair("after", duration(step.after)), pair("notify", names(&step.notify))])
+}
+
+fn names(names: &[String]) -> Value {
+    Value::Seq(names.iter().map(raw).collect())
+}
+
+fn duration(span: Millis) -> Value {
+    raw(span.text())
+}
+
+fn raw(text: impl Into<String>) -> Value {
+    Value::Raw(text.into())
+}
+
+fn pair(key: &str, value: Value) -> (String, Value) {
+    (key.to_string(), value)
+}
+
+fn map(members: impl IntoIterator<Item = (String, Value)>) -> Value {
+    Value::Map(members.into_iter().map(|(key, value)| Member::new(key, value)).collect())
 }
 
 fn encode(value: &Value, out: &mut String) {
