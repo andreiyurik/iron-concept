@@ -4,8 +4,7 @@ use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
-    NewerSchema { found: i64, known: i64 },
-    NotDurable { setting: &'static str, found: String },
+    Open(iron_sqlite::Error),
     Busy(String),
     Database(String),
 }
@@ -20,13 +19,7 @@ impl Error {
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Error::NewerSchema { found, known } => write!(
-                f,
-                "the historian database has schema version {found}, newer than version {known} that this binary knows; upgrade the binary"
-            ),
-            Error::NotDurable { setting, found } => {
-                write!(f, "the historian database refused a durability setting: {setting} is {found}")
-            }
+            Error::Open(e) => write!(f, "the historian database: {e}"),
             Error::Busy(message) => write!(f, "the historian database is busy: {message}"),
             Error::Database(message) => write!(f, "historian database error: {message}"),
         }

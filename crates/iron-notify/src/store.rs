@@ -2,13 +2,15 @@ use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
+use iron_sqlite::{Migration, Profile};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use crate::text::Text;
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const MIGRATIONS: &[Migration] = &[Migration { version: 1, sql: V1 }];
+pub const SCHEMA_VERSION: i64 = iron_sqlite::latest(MIGRATIONS);
 
-const SCHEMA: &str = "
+const V1: &str = "
 CREATE TABLE outbox (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, address TEXT NOT NULL, priority INTEGER NOT NULL,
   html TEXT NOT NULL, units INTEGER NOT NULL, queued_at INTEGER NOT NULL
@@ -26,23 +28,25 @@ CREATE TABLE marks (name TEXT PRIMARY KEY, value INTEGER NOT NULL) WITHOUT ROWID
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
     Database(String),
-    NewerSchema { found: i64, known: i64 },
-    NotDurable { setting: &'static str, found: String },
+    Open(iron_sqlite::Error),
 }
 
 impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             StoreError::Database(e) => write!(f, "notification queue: {e}"),
-            StoreError::NewerSchema { found, known } => {
-                write!(f, "notification queue schema {found} is newer than this binary understands ({known}); upgrade the binary")
-            }
-            StoreError::NotDurable { setting, found } => write!(f, "notification queue: SQLite {setting} is {found}, not durable"),
+            StoreError::Open(e) => write!(f, "notification queue: {e}"),
         }
     }
 }
 
 impl std::error::Error for StoreError {}
+
+impl From<iron_sqlite::Error> for StoreError {
+    fn from(e: iron_sqlite::Error) -> StoreError {
+        StoreError::Open(e)
+    }
+}
 
 impl From<rusqlite::Error> for StoreError {
     fn from(e: rusqlite::Error) -> StoreError {
@@ -91,32 +95,8 @@ pub const LAST_ALIVE: &str = "last_alive";
 
 impl Store {
     pub fn open(path: &Path, busy_timeout_ms: u64) -> Result<Store, StoreError> {
-        let conn = Connection::open(path)?;
-        conn.busy_timeout(Duration::from_millis(busy_timeout_ms))?;
-        let mode: String = conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
-        if !mode.eq_ignore_ascii_case("wal") {
-            return Err(StoreError::NotDurable { setting: "journal_mode", found: mode });
-        }
-        conn.pragma_update(None, "synchronous", "FULL")?;
-        let synchronous: i64 = conn.pragma_query_value(None, "synchronous", |r| r.get(0))?;
-        if synchronous != 2 {
-            return Err(StoreError::NotDurable { setting: "synchronous", found: synchronous.to_string() });
-        }
-        Store::with(conn)
-    }
-
-    fn with(mut conn: Connection) -> Result<Store, StoreError> {
-        let found: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if found > SCHEMA_VERSION {
-            return Err(StoreError::NewerSchema { found, known: SCHEMA_VERSION });
-        }
-        if found < SCHEMA_VERSION {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute_batch(SCHEMA)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-            tx.commit()?;
-        }
-        Ok(Store { conn })
+        let profile = Profile::RECORD.with_busy_timeout(Duration::from_millis(busy_timeout_ms));
+        Ok(Store { conn: iron_sqlite::open(path, profile, MIGRATIONS)? })
     }
 
     pub fn begin(&mut self) -> Result<Batch<'_>, StoreError> {

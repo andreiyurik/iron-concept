@@ -593,6 +593,7 @@ dependencies = [
  "iron-core",
  "iron-domain",
  "iron-drivers",
+ "iron-sqlite",
  "iron-testkit",
  "iron-transport",
  "oneyaml",
@@ -606,6 +607,8 @@ name = "iron-historian"
 version = "0.0.0"
 dependencies = [
  "iron-domain",
+ "iron-sqlite",
+ "iron-testkit",
  "iron-transport",
  "oneyaml",
  "rusqlite",
@@ -620,6 +623,7 @@ dependencies = [
  "iron-core",
  "iron-domain",
  "iron-server",
+ "iron-sqlite",
  "iron-testkit",
  "log",
  "oneyaml",
@@ -658,10 +662,20 @@ dependencies = [
  "iron-core",
  "iron-domain",
  "iron-historian",
+ "iron-sqlite",
+ "iron-testkit",
  "iron-transport",
  "rusqlite",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "iron-sqlite"
+version = "0.0.0"
+dependencies = [
+ "iron-testkit",
+ "rusqlite",
 ]
 
 [[package]]

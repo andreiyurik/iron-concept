@@ -190,7 +190,7 @@ async fn req_edg_033_a_corrupt_store_is_quarantined_and_acquisition_goes_on() {
 #[tokio::test(start_paused = true)]
 async fn req_edg_033_a_store_that_cannot_be_opened_is_left_alone_and_the_buffer_runs_in_memory() {
     let dir = TempDir::new("unavailable");
-    let path: PathBuf = dir.0.clone();
+    let path: PathBuf = dir.path().to_path_buf();
     let site = persistent_site(&path, 1_000);
     run_for(2_500).await;
     assert!(dir.names().is_empty(), "nothing is created or moved");

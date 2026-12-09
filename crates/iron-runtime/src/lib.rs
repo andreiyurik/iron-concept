@@ -38,7 +38,6 @@ pub const HISTORIAN_FILE: &str = "historian.db";
 pub const JOURNAL_FILE: &str = "alarms.db";
 pub const BUFFER_FILE: &str = "buffer.db";
 pub const OWNER_ONLY_DIRECTORY: u32 = 0o700;
-pub const OWNER_ONLY_FILE: u32 = 0o600;
 pub const BUFFER_PATH_VARIABLE: &str = "IRON_BUFFER_PATH";
 pub const BUFFER_SYNC_VARIABLE: &str = "IRON_BUFFER_SYNC";
 pub const LOCAL_IDENTITY: &str = "local";
@@ -249,21 +248,6 @@ fn restrict(_: &Path, _: u32) -> std::io::Result<()> {
     Ok(())
 }
 
-pub(crate) fn owner_only_file(path: &Path) -> std::io::Result<()> {
-    if path.exists() {
-        return Ok(());
-    }
-    let mut options = std::fs::OpenOptions::new();
-    options.create_new(true).append(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(OWNER_ONLY_FILE);
-    }
-    drop(options.open(path)?);
-    restrict(path, OWNER_ONLY_FILE)
-}
-
 #[cfg(unix)]
 fn own_uid() -> std::io::Result<u32> {
     use std::os::unix::fs::MetadataExt;
@@ -321,10 +305,7 @@ fn prepare_data_dir(dir: &Path) -> Result<Option<String>, Error> {
     Ok(None)
 }
 
-fn open_stores(dir: &Path, buffer: &Path, project: &Project) -> Result<Stores, Error> {
-    for file in [dir.join(HISTORIAN_FILE), dir.join(JOURNAL_FILE), buffer.to_path_buf()] {
-        owner_only_file(&file).map_err(|e| Error::Refused(format!("cannot create {}: {e}", file.display())))?;
-    }
+fn open_stores(dir: &Path, project: &Project) -> Result<Stores, Error> {
     let in_force = project.in_force(DEFAULT_PUBLISH_HEARTBEAT_MS);
     let historian = dir.join(HISTORIAN_FILE);
     let refused = |what: &Path, e: &dyn fmt::Display| Error::Refused(format!("cannot open {}: {e}", what.display()));
@@ -384,7 +365,7 @@ async fn launch(
     let address = listener.local_addr().map_err(|e| Error::Refused(e.to_string()))?;
     let buffer_file = options.buffer_path.clone().unwrap_or_else(|| buffer_path(&dir));
     let warnings: Vec<String> = prepare_data_dir(&dir)?.into_iter().collect();
-    let stores = open_stores(&dir, &buffer_file, &project)?;
+    let stores = open_stores(&dir, &project)?;
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
     let owners = ownership(&project);
     let Bus { data, edges, .. } =

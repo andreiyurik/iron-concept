@@ -173,7 +173,7 @@ async fn req_dep_004_an_existing_data_directory_is_checked_never_changed() {
 async fn req_dep_004_a_data_directory_owned_by_another_user_is_refused() {
     use std::os::unix::fs::MetadataExt;
     let f = plant("foreign");
-    let mine = std::fs::metadata(&f.root).unwrap().uid();
+    let mine = std::fs::metadata(f.root.path()).unwrap().uid();
     let foreign = std::path::Path::new("/");
     if std::fs::metadata(foreign).unwrap().uid() == mine {
         return;

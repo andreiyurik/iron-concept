@@ -1,6 +1,6 @@
 [package]
 name = "iron-testkit"
-description = "Test-only fixtures shared by IRON's crates: an in-process Modbus TCP device and a fake Telegram Bot API on loopback. Never a runtime dependency."
+description = "Test-only fixtures shared by IRON's crates: an in-process Modbus TCP device, a fake Telegram Bot API on loopback, self-removing temporary directories, and fixed test times. Never a runtime dependency."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

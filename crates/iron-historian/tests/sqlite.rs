@@ -1,6 +1,6 @@
 mod common;
 
-use common::{alarm, forever, gap, in_force, open, open_with, sample, sample_with, TempDir, HOUR};
+use common::{alarm, forever, gap, in_force, open, open_with, sample, sample_with, TempDir, DB, HOUR};
 use iron_domain::history::{Bucket, Item, Keep, Lost, Retention, Stored, Width, DAY_MS};
 use iron_domain::transport::AlarmTransition;
 use iron_domain::{Quality, Value};
@@ -307,7 +307,7 @@ fn req_his_007_accepted_writes_survive_the_process_dropping_the_database() {
     assert_eq!(h.alarm_events(0, 20).unwrap().len(), 1);
     assert_eq!(h.write(&[sample(TAG, 10, 2.0)]).unwrap().duplicates, 1);
 
-    let check = rusqlite::Connection::open(dir.db()).unwrap();
+    let check = rusqlite::Connection::open(dir.join(DB)).unwrap();
     let mode: String = check.pragma_query_value(None, "journal_mode", |r| r.get(0)).unwrap();
     assert_eq!(mode, "wal");
 }
@@ -316,7 +316,7 @@ fn req_his_007_accepted_writes_survive_the_process_dropping_the_database() {
 fn req_his_007_a_failed_batch_stores_nothing_of_itself() {
     let dir = TempDir::new("atomic");
     let mut h = open(&dir, forever());
-    let saboteur = rusqlite::Connection::open(dir.db()).unwrap();
+    let saboteur = rusqlite::Connection::open(dir.join(DB)).unwrap();
     saboteur
         .execute_batch("CREATE TRIGGER refuse BEFORE INSERT ON samples WHEN NEW.ts = 666 BEGIN SELECT RAISE(ABORT, 'refused'); END;")
         .unwrap();
@@ -334,15 +334,15 @@ fn req_his_007_a_failed_batch_stores_nothing_of_itself() {
 fn req_his_008_a_newer_schema_is_refused_and_left_untouched() {
     let dir = TempDir::new("schema");
     {
-        let newer = rusqlite::Connection::open(dir.db()).unwrap();
+        let newer = rusqlite::Connection::open(dir.join(DB)).unwrap();
         newer.pragma_update(None, "user_version", SCHEMA_VERSION + 1).unwrap();
     }
-    let refused = SqliteHistorian::open(&dir.db(), forever(), in_force(HOUR));
-    assert_eq!(refused.err(), Some(Error::NewerSchema { found: SCHEMA_VERSION + 1, known: SCHEMA_VERSION }));
-    let check = rusqlite::Connection::open(dir.db()).unwrap();
+    let refused = SqliteHistorian::open(&dir.join(DB), forever(), in_force(HOUR));
+    assert_eq!(refused.err(), Some(Error::Open(iron_sqlite::Error::Newer { found: SCHEMA_VERSION + 1, known: SCHEMA_VERSION })));
+    let check = rusqlite::Connection::open(dir.join(DB)).unwrap();
     let mode: String = check.pragma_query_value(None, "journal_mode", |r| r.get(0)).unwrap();
     assert_eq!(mode, "delete");
-    assert!(!dir.path().join("historian.db-wal").exists());
+    assert!(!dir.join("historian.db-wal").exists());
 }
 
 #[test]
@@ -362,7 +362,7 @@ fn req_his_007_ingest_survives_maintenance_from_another_connection() {
     let dir = TempDir::new("concurrent");
     let mut writer = open(&dir, forever());
     writer.write(&[sample(TAG, 0, 0.0)]).unwrap();
-    let path = dir.db();
+    let path = dir.join(DB);
     let maintainer = std::thread::spawn(move || {
         let mut other = SqliteHistorian::open(&path, forever(), in_force(HOUR)).unwrap();
         for round in 0..200 {

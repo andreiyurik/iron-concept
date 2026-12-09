@@ -92,6 +92,11 @@ these are the rules everything else follows.
   `crates/iron-historian` is the storage contract, its SQLite engine, and
   the consumer that stores transport data before acknowledging it; the
   pure query semantics live in `iron-domain::history`.
+  `crates/iron-sqlite` is the one way a local SQLite store is opened —
+  owner-only creation, durability profile, `quick_check`, numbered
+  migrations, refusal of a newer schema
+  ([ADR 0027](docs/decisions/0027-one-way-to-open-a-store.md)); every
+  store opens through it and declares its schema as migrations.
   `crates/iron-server` is the server's READ core (tag engine, intake,
   alarm journal, subscriptions) and the HTTP API, WebSocket, and embedded
   UI ([docs/specs/api.md](docs/specs/api.md)); it never holds a command
