@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iron_config::model::{Project, Source};
-use iron_domain::command::{admit, CommandDef, Execution, SEEN_IDS_KEPT_FOR_TTLS};
+use iron_domain::command::{admit, CommandDef, Execution, READBACK_FAILED, SEEN_IDS_KEPT_FOR_TTLS};
 use iron_domain::decode::{decode, encode, ByteOrder};
 use iron_domain::path::{Alias, CommandPath, TagPath};
 use iron_domain::report::{quoted, Throttle, QUIET};
@@ -172,6 +172,7 @@ struct Awaiting {
     command: CommandPath,
     written: Value,
     until: Instant,
+    unverified: bool,
 }
 
 pub(crate) struct Executor {
@@ -338,7 +339,14 @@ impl Executor {
             return;
         }
         let timeout = feedback_timeout.to_duration();
-        self.awaiting.push(Awaiting { id: command.id, command: command.command, written: value, until: Instant::now() + timeout });
+        let unverified = execution == Execution::ReadBackFailed;
+        self.awaiting.push(Awaiting {
+            id: command.id,
+            command: command.command,
+            written: value,
+            until: Instant::now() + timeout,
+            unverified,
+        });
         self.confirm();
     }
 
@@ -372,7 +380,8 @@ impl Executor {
         self.awaiting = waiting;
         for a in late {
             let observed = self.observed(&a.command).map(|s| s.value);
-            let result = self.result(&a.id, CommandState::Failed, Some("feedback_timeout"), observed);
+            let reason = if a.unverified { READBACK_FAILED } else { "feedback_timeout" };
+            let result = self.result(&a.id, CommandState::Failed, Some(reason), observed);
             self.report(result);
         }
     }

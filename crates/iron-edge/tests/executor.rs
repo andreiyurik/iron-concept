@@ -9,6 +9,7 @@ use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{Command, CommandResult, CommandState, Issuer, Ownership};
 use iron_domain::Value;
 use iron_edge::{Commands, EdgeConfig, ModbusPlan, Plan};
+use iron_testkit::modbus::{device, writes};
 use iron_transport::{in_process, Bus, CommandSender, Config, ManualClock, SessionStatus};
 use log::{LevelFilter, Log, Metadata, Record};
 
@@ -30,7 +31,7 @@ impl Log for Capture {
 
 static CAPTURE: Capture = Capture { lines: Mutex::new(Vec::new()) };
 
-const TAGS: &str = "site:\n  raw: { source: \"sim://step:5:5:1s\", type: float32, unit: \"%\", range: [0, 100], scan_rate: 100ms }\n  position: { derived: \"site.raw * 1\", type: float32, unit: \"%\", range: [0, 100] }\n";
+const TAGS: &str = "site:\n  raw: { source: \"modbus://plc/holding/0x000E\", type: float32, unit: \"%\", range: [0, 100], scan_rate: 100ms }\n  position: { derived: \"site.raw * 1\", type: float32, unit: \"%\", range: [0, 100] }\n";
 const COMMANDS: &str = "site:\n  set: { target: \"modbus://plc/holding/0x0010\", type: float32, unit: \"%\", limits: [0, 100], feedback_tag: site.position, feedback_timeout: 300ms }\n  plain: { target: \"modbus://plc/holding/0x0020\", type: float32, unit: \"%\", limits: [0, 100] }\n";
 
 fn command(id: &str, path: &str, at: Timestamp, awaits_feedback: bool) -> Command {
@@ -68,8 +69,12 @@ async fn req_cmd_005_req_cmd_010_the_executor_rejects_a_repeated_id_and_logs_a_r
     let Bus { commands: mut sender, edges, sessions, .. } = in_process(bus, clock.clone()).unwrap();
     let config = EdgeConfig::new(&edge_id(), areas(&["site".to_string()]), "h");
     let plan = Plan::new(&project, &config).unwrap();
-    let commands = Commands::from_project(&project, &config, true);
-    let dial = |_: &ModbusPlan| -> InMemory { panic!("no device under simulation") };
+    let commands = Commands::from_project(&project, &config, false);
+    let plc = device();
+    let dial = {
+        let plc = plc.clone();
+        move |_: &ModbusPlan| InMemory(plc.clone())
+    };
     let _edge = iron_edge::start_commanding(plan, config, &project, &commands, clock.clone(), dial, edges).unwrap();
     for _ in 0..100 {
         if matches!(sessions.status(&edge_id()), SessionStatus::Live { accepts_commands: true, .. }) {
@@ -83,7 +88,10 @@ async fn req_cmd_005_req_cmd_010_the_executor_rejects_a_repeated_id_and_logs_a_r
     assert!(first.iter().any(|r| r.state == CommandState::Delivered));
     sender.send(command("c-1", "site.plain", start, false)).unwrap();
     let again = results(&mut sender, "c-1", CommandState::Rejected).await;
-    assert_eq!(again.last().unwrap().reason.as_deref(), Some("duplicate"), "the same id is never executed twice");
+    let again: Vec<(CommandState, Option<&str>)> = again.iter().map(|r| (r.state, r.reason.as_deref())).collect();
+    assert_eq!(again, [(CommandState::Rejected, Some("duplicate"))], "the repeat is refused before anything else happens");
+    let to_plain = writes(&plc).iter().filter(|(_, start, _)| *start == 0x20).count();
+    assert_eq!(to_plain, 1, "the same id wrote to the device once");
 
     sender.send(command("c-2", "site.set", start, true)).unwrap();
     results(&mut sender, "c-2", CommandState::Executed).await;

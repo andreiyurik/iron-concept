@@ -65,6 +65,11 @@ lifecycle:
     command: { awaits_feedback: false }
     events: [issue, { write: 40 }, { read_back: failed }]
     expect: { state: FAILED, reason: readback_failed, outcome_unknown: true }
+  - name: an unverified write whose feedback never comes is an unknown outcome, not a plain failure
+    requirement: REQ-CMD-008
+    command: { awaits_feedback: true }
+    events: [issue, { write: 40 }, { read_back: failed }, { wait_feedback_timeout: true }]
+    expect: { state: FAILED, reason: readback_failed, outcome_unknown: true, verified: false }
   - name: feedback tag never reaches the expected state
     requirement: REQ-CMD-007
     events: [issue, { write: 40 }, { read_back: 40 }, { wait_feedback_timeout: true }]
