@@ -1,17 +1,18 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::path::Path;
-use std::time::Duration;
 
 use iron_core::model::{AlarmInfo, Project};
 use iron_domain::alarm_state::{Action, AlarmState, Applied, Change, FloodWindow, Lifecycle, Refusal, Role};
 use iron_domain::expr::Expr;
 use iron_domain::transport::{area, AlarmEvent, AlarmTransition, DataMessage, GapMarker, Identity};
+use iron_sqlite::{Migration, Profile};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
-pub const SCHEMA_VERSION: i64 = 1;
+pub const MIGRATIONS: &[Migration] = &[Migration { version: 1, sql: V1 }];
+pub const SCHEMA_VERSION: i64 = iron_sqlite::latest(MIGRATIONS);
 
-const SCHEMA: &str = "
+const V1: &str = "
 CREATE TABLE journal (
   seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, kind TEXT NOT NULL, annunciate INTEGER NOT NULL,
   tag TEXT, alarm TEXT, state TEXT, transition TEXT, ts INTEGER, late INTEGER, until_ts INTEGER,
@@ -65,8 +66,7 @@ pub struct Entry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum JournalError {
     Database(String),
-    NewerSchema { found: i64, known: i64 },
-    NotDurable { setting: &'static str, found: String },
+    Open(iron_sqlite::Error),
     Failed,
 }
 
@@ -74,16 +74,19 @@ impl fmt::Display for JournalError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             JournalError::Database(e) => write!(f, "alarm journal: {e}"),
-            JournalError::NewerSchema { found, known } => {
-                write!(f, "alarm journal schema {found} is newer than this binary understands ({known}); upgrade the binary")
-            }
-            JournalError::NotDurable { setting, found } => write!(f, "alarm journal: SQLite {setting} is {found}, not durable"),
+            JournalError::Open(e) => write!(f, "alarm journal: {e}"),
             JournalError::Failed => f.write_str("alarm journal: an earlier write failed; restart the server role"),
         }
     }
 }
 
 impl std::error::Error for JournalError {}
+
+impl From<iron_sqlite::Error> for JournalError {
+    fn from(e: iron_sqlite::Error) -> JournalError {
+        JournalError::Open(e)
+    }
+}
 
 impl From<rusqlite::Error> for JournalError {
     fn from(e: rusqlite::Error) -> JournalError {
@@ -167,35 +170,14 @@ fn areas_key(g: &GapMarker) -> String {
 
 impl AlarmJournal {
     pub fn open(path: &Path, project: &Project) -> Result<AlarmJournal, JournalError> {
-        let conn = Connection::open(path)?;
-        conn.busy_timeout(Duration::from_secs(5))?;
-        let mode: String = conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
-        if !mode.eq_ignore_ascii_case("wal") {
-            return Err(JournalError::NotDurable { setting: "journal_mode", found: mode });
-        }
-        conn.pragma_update(None, "synchronous", "FULL")?;
-        let synchronous: i64 = conn.pragma_query_value(None, "synchronous", |r| r.get(0))?;
-        if synchronous != 2 {
-            return Err(JournalError::NotDurable { setting: "synchronous", found: synchronous.to_string() });
-        }
-        AlarmJournal::with(conn, project)
+        AlarmJournal::with(iron_sqlite::open(path, Profile::RECORD, MIGRATIONS)?, project)
     }
 
     pub fn open_in_memory(project: &Project) -> Result<AlarmJournal, JournalError> {
-        AlarmJournal::with(Connection::open_in_memory()?, project)
+        AlarmJournal::with(iron_sqlite::open_in_memory(MIGRATIONS)?, project)
     }
 
-    fn with(mut conn: Connection, project: &Project) -> Result<AlarmJournal, JournalError> {
-        let found: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if found > SCHEMA_VERSION {
-            return Err(JournalError::NewerSchema { found, known: SCHEMA_VERSION });
-        }
-        if found < SCHEMA_VERSION {
-            let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            tx.execute_batch(SCHEMA)?;
-            tx.pragma_update(None, "user_version", SCHEMA_VERSION)?;
-            tx.commit()?;
-        }
+    fn with(conn: Connection, project: &Project) -> Result<AlarmJournal, JournalError> {
         let mut slots = BTreeMap::new();
         for (path, tag) in &project.tags {
             for (name, info) in &tag.alarm_info {

@@ -1,12 +1,12 @@
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 use std::future::Future;
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use iron_runtime::{Options, Site};
+use iron_testkit::dir::TempDir;
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -45,30 +45,14 @@ pub fn connections(port: u16) -> String {
     format!("plc_01:\n  host: 127.0.0.1\n  port: {port}\n  timeout: 200ms\n")
 }
 
-static COUNTER: AtomicU32 = AtomicU32::new(0);
-
-pub fn scratch(what: &str) -> PathBuf {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let dir = std::env::temp_dir().join(format!("iron-runtime-{what}-{}-{n}-{nanos}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
-
 pub struct Fixture {
-    pub root: PathBuf,
+    pub root: TempDir,
     pub project: PathBuf,
     pub data: PathBuf,
 }
 
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
 pub fn fixture(what: &str, files: &[(&str, &str)]) -> Fixture {
-    let root = scratch(what);
+    let root = TempDir::new(&format!("runtime-{what}"));
     let project = root.join("plant");
     for (rel, text) in files {
         let path = project.join(rel);

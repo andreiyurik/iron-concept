@@ -1,42 +1,14 @@
-#![allow(dead_code)]
+#![allow(dead_code, unused_imports)]
 
 use iron_domain::history::{InForce, Keep, Retention};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
 use iron_domain::{Quality, Value};
 use iron_historian::SqliteHistorian;
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
-static NEXT: AtomicU64 = AtomicU64::new(0);
+pub use iron_testkit::dir::TempDir;
+pub use iron_testkit::time::HOUR;
 
-pub struct TempDir(PathBuf);
-
-impl TempDir {
-    pub fn new(label: &str) -> TempDir {
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-        let dir = std::env::temp_dir().join(format!(
-            "iron-historian-{label}-{}-{}-{nanos}",
-            std::process::id(),
-            NEXT.fetch_add(1, Ordering::SeqCst)
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        TempDir(dir)
-    }
-
-    pub fn db(&self) -> PathBuf {
-        self.0.join("historian.db")
-    }
-
-    pub fn path(&self) -> &Path {
-        &self.0
-    }
-}
-
-impl Drop for TempDir {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
-    }
-}
+pub const DB: &str = "historian.db";
 
 pub fn forever() -> Retention {
     Retention {
@@ -50,8 +22,6 @@ pub fn forever() -> Retention {
     }
 }
 
-pub const HOUR: i64 = 3_600_000;
-
 pub fn in_force(ms: i64) -> InForce {
     InForce { default_ms: ms, ..InForce::default() }
 }
@@ -61,7 +31,7 @@ pub fn open(dir: &TempDir, retention: Retention) -> SqliteHistorian {
 }
 
 pub fn open_with(dir: &TempDir, retention: Retention, in_force_ms: i64) -> SqliteHistorian {
-    SqliteHistorian::open(&dir.db(), retention, in_force(in_force_ms)).unwrap()
+    SqliteHistorian::open(&dir.join(DB), retention, in_force(in_force_ms)).unwrap()
 }
 
 pub fn sample(tag: &str, ts: i64, value: f64) -> DataMessage {

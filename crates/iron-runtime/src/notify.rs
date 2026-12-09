@@ -17,7 +17,7 @@ use iron_server::{Notifier, Server, TagState};
 use iron_transport::Clock;
 use tokio::sync::oneshot;
 
-use crate::{owner_only_file, Error};
+use crate::Error;
 
 pub use iron_core::manifest::{delivery_alarm_tag, notify_health_tags, DELIVERY_ALARM};
 
@@ -236,7 +236,6 @@ pub fn attach(
     }
     let path = dir.join(NOTIFY_FILE);
     let refused = |e: &dyn fmt::Display| Error::Refused(format!("cannot open {}: {e}", path.display()));
-    owner_only_file(&path).map_err(|e| Error::Refused(format!("cannot create {}: {e}", path.display())))?;
     let signal = Arc::new(Signal::default());
     let telegram: Box<dyn Channel> = match &options.telegram_override {
         Some(factory) => (factory.0)(),
