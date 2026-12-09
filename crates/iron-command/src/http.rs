@@ -4,29 +4,57 @@ use axum::extract::{Path, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Extension;
 use axum::{Json, Router};
-use iron_domain::auth::Actor;
+use iron_domain::auth::{Actor, Role};
 use iron_domain::path::CommandPath;
+use iron_domain::rule::RulePath;
 use iron_domain::time::Millis;
 use serde_json::{json, Value as JsonValue};
 
-use crate::request::parse;
-use crate::service::{Commander, Definition, SubmitError, Submitted, RECENT};
+use crate::journal::{value_json, ManualChange};
+use crate::request::{parse, parse_manual, ParseError};
+use crate::service::{Commander, Definition, ManualError, SubmitError, Submitted, RECENT};
 
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
 pub const BODY_READ_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn router(commander: Commander) -> Router {
-    Router::new().route("/api/v1/commands", get(list).post(submit)).route("/api/v1/commands/{id}", get(one)).with_state(commander)
+    Router::new()
+        .route("/api/v1/commands", get(list).post(submit))
+        .route("/api/v1/commands/{id}", get(one))
+        .route("/api/v1/manual", post(manual))
+        .with_state(commander)
 }
 
 fn error(status: StatusCode, code: &str, message: &str) -> Response {
     (status, Json(json!({ "error": { "code": code, "message": message } }))).into_response()
 }
 
-fn definition_json(path: &CommandPath, d: &Definition, caller: &Actor) -> JsonValue {
+fn rules_json(path: &CommandPath, d: &Definition, commander: &Commander) -> Vec<JsonValue> {
+    d.rules
+        .iter()
+        .map(|r| {
+            json!({
+                "rule": RulePath::new(path, &r.name).to_string(),
+                "when": r.def.when.text,
+                "until": r.def.until.as_ref().map(|u| u.text.clone()),
+                "on_delay_ms": r.def.on_delay.as_ms(),
+                "off_delay_ms": r.def.off_delay.as_ms(),
+                "value": value_json(Some(r.def.value)),
+                "release": value_json(r.def.release),
+                "manual": commander.held_by(&RulePath::new(path, &r.name)).is_some(),
+            })
+        })
+        .collect()
+}
+
+fn manual_json(changes: &[ManualChange]) -> Vec<JsonValue> {
+    changes.iter().map(ManualChange::to_json).collect()
+}
+
+fn definition_json(path: &CommandPath, d: &Definition, caller: &Actor, commander: &Commander) -> JsonValue {
     let def = &d.def;
     json!({
         "command": path.as_str(),
@@ -43,11 +71,13 @@ fn definition_json(path: &CommandPath, d: &Definition, caller: &Actor) -> JsonVa
         "feedback_timeout_ms": def.awaits_feedback().then_some(def.feedback_timeout.as_ms()),
         "feedback_tolerance": def.awaits_feedback().then(|| def.tolerance()),
         "ttl_ms": def.ttl.as_ms(),
+        "protection": d.protection,
+        "rules": rules_json(path, d, commander),
     })
 }
 
 async fn list(State(commander): State<Commander>, Extension(caller): Extension<Actor>) -> Response {
-    let definitions: Vec<JsonValue> = commander.definitions().iter().map(|(p, d)| definition_json(p, d, &caller)).collect();
+    let definitions: Vec<JsonValue> = commander.definitions().iter().map(|(p, d)| definition_json(p, d, &caller, &commander)).collect();
     match commander.recent(RECENT).await {
         Ok(entries) => {
             let attention: Vec<&str> = entries.iter().filter(|e| !e.corrections().is_empty()).map(|e| e.id.as_str()).collect();
@@ -57,6 +87,7 @@ async fn list(State(commander): State<Commander>, Extension(caller): Extension<A
                 "definitions": definitions,
                 "commands": entries.iter().map(crate::journal::Entry::to_json).collect::<Vec<_>>(),
                 "attention": attention,
+                "manual": manual_json(&commander.in_manual()),
             }))
             .into_response()
         }
@@ -80,23 +111,55 @@ fn json_body(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
 }
 
+async fn parsed<T>(headers: &HeaderMap, body: axum::body::Body, parse: fn(&[u8]) -> Result<T, ParseError>) -> Result<T, Response> {
+    if !json_body(headers) {
+        return Err(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "content_type", "a POST must carry Content-Type: application/json"));
+    }
+    let bytes = match tokio::time::timeout(BODY_READ_TIMEOUT, axum::body::to_bytes(body, MAX_BODY_BYTES)).await {
+        Ok(Ok(bytes)) => bytes,
+        Ok(Err(_)) => return Err(error(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "a request body is at most 64 KiB")),
+        Err(_) => return Err(error(StatusCode::REQUEST_TIMEOUT, "timeout", "the request body did not arrive within 10 s")),
+    };
+    parse(&bytes).map_err(|e| error(StatusCode::BAD_REQUEST, e.code, &e.message))
+}
+
+async fn manual(
+    State(commander): State<Commander>,
+    Extension(caller): Extension<Actor>,
+    headers: HeaderMap,
+    body: axum::body::Body,
+) -> Response {
+    if !caller.role.permits(Role::Operator) {
+        return error(StatusCode::CONFLICT, "role", "putting automation in manual or back needs the operator role");
+    }
+    let request = match parsed(&headers, body, parse_manual).await {
+        Ok(request) => request,
+        Err(refused) => return refused,
+    };
+    match commander.change_manual(request, &caller).await {
+        Ok(now) => Json(json!({ "manual": manual_json(&now) })).into_response(),
+        Err(ManualError::UnknownScope) => error(
+            StatusCode::NOT_FOUND,
+            "unknown_scope",
+            "no rule is declared under this scope; give a rule's path, or its command's or its area's",
+        ),
+        Err(ManualError::Journal(message)) => error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "journal",
+            &format!("nothing changed, because it could not be journaled first: {message}"),
+        ),
+    }
+}
+
 async fn submit(
     State(commander): State<Commander>,
     Extension(caller): Extension<Actor>,
     headers: HeaderMap,
     body: axum::body::Body,
 ) -> Response {
-    if !json_body(&headers) {
-        return error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "content_type", "a POST must carry Content-Type: application/json");
-    }
-    let bytes = match tokio::time::timeout(BODY_READ_TIMEOUT, axum::body::to_bytes(body, MAX_BODY_BYTES)).await {
-        Ok(Ok(bytes)) => bytes,
-        Ok(Err(_)) => return error(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "a command request is at most 64 KiB"),
-        Err(_) => return error(StatusCode::REQUEST_TIMEOUT, "timeout", "the request body did not arrive within 10 s"),
-    };
-    let request = match parse(&bytes) {
+    let request = match parsed(&headers, body, parse).await {
         Ok(request) => request,
-        Err(e) => return error(StatusCode::BAD_REQUEST, e.code, &e.message),
+        Err(refused) => return refused,
     };
     match commander.submit(request, caller).await {
         Ok(Submitted::Issued(entry)) => (StatusCode::ACCEPTED, Json(json!({ "command": entry.to_json(), "duplicate": false }))).into_response(),

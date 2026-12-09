@@ -6,6 +6,7 @@ use iron_domain::auth::Actor;
 use iron_domain::command::{check, hold_value, CommandDef, Recorded, Request, Tracker, OUTCOME_UNKNOWN};
 use iron_domain::path::CommandPath;
 use iron_domain::report::quoted;
+use iron_domain::rule::{NamedRule, RulePath};
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{Command, CommandResult, CommandState, Issuer};
 use iron_domain::{Sample, Value};
@@ -13,12 +14,13 @@ use iron_transport::{Clock, CommandSender};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
-use crate::journal::{Entry, Event, Journal, JournalError, NewCommand};
-use crate::request::SubmitRequest;
+use crate::journal::{Entry, Event, Journal, JournalError, ManualChange, NewCommand};
+use crate::request::{ManualRequest, SubmitRequest};
 
 pub const TICK: Duration = Duration::from_millis(100);
 pub const RECENT: usize = 50;
 pub const SUBMISSION_QUEUE: usize = 32;
+pub const MANUAL: &str = "manual";
 pub const DEADLINE_DETAIL: &str = "no final result by the deadline (TTL plus the grace window, plus feedback_timeout when the command awaits feedback); the write may or may not have happened — check the process before issuing it again";
 pub const CORRECTION_DETAIL: &str = "this result arrived after the outcome was recorded; it corrects the record — check the process";
 
@@ -28,6 +30,15 @@ pub struct Definition {
     pub grace: Millis,
     pub unit: Option<String>,
     pub description: Option<String>,
+    pub protection: Option<String>,
+    pub rules: Vec<NamedRule>,
+}
+
+impl Definition {
+    #[must_use]
+    pub fn new(def: CommandDef, grace: Millis) -> Definition {
+        Definition { def, grace, unit: None, description: None, protection: None, rules: Vec::new() }
+    }
 }
 
 pub type FeedbackSource = Arc<dyn Fn(&str) -> Option<Sample> + Send + Sync>;
@@ -47,6 +58,12 @@ pub enum Submitted {
     Unknown(Entry),
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ManualError {
+    UnknownScope,
+    Journal(String),
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum SubmitError {
     RequestReused(Box<Entry>),
@@ -61,19 +78,29 @@ struct Submission {
 }
 
 pub type Shared = Arc<Mutex<Journal>>;
+pub type InManual = Arc<Mutex<BTreeMap<String, ManualChange>>>;
 
 #[derive(Clone)]
 pub struct Commander {
     submissions: mpsc::Sender<Submission>,
     journal: Shared,
     definitions: Arc<BTreeMap<CommandPath, Definition>>,
+    in_manual: InManual,
+    clock: Arc<dyn Clock>,
+}
+
+fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn held_by(in_manual: &InManual, rule: &RulePath) -> Option<String> {
+    let in_manual = locked(in_manual);
+    rule.held_by(&|scope| in_manual.contains_key(scope))
 }
 
 async fn blocking<T: Send + 'static>(journal: &Shared, f: impl FnOnce(&mut Journal) -> T + Send + 'static) -> Result<T, String> {
     let journal = journal.clone();
-    tokio::task::spawn_blocking(move || f(&mut journal.lock().unwrap_or_else(PoisonError::into_inner)))
-        .await
-        .map_err(|e| format!("the command journal task failed: {e}"))
+    tokio::task::spawn_blocking(move || f(&mut locked(&journal))).await.map_err(|e| format!("the command journal task failed: {e}"))
 }
 
 impl Commander {
@@ -96,6 +123,43 @@ impl Commander {
     pub fn definitions(&self) -> &BTreeMap<CommandPath, Definition> {
         &self.definitions
     }
+
+    #[must_use]
+    pub fn rules(&self) -> Vec<(RulePath, &NamedRule)> {
+        self.definitions.iter().flat_map(|(path, d)| d.rules.iter().map(move |r| (RulePath::new(path, &r.name), r))).collect()
+    }
+
+    #[must_use]
+    pub fn held_by(&self, rule: &RulePath) -> Option<String> {
+        held_by(&self.in_manual, rule)
+    }
+
+    #[must_use]
+    pub fn in_manual(&self) -> Vec<ManualChange> {
+        locked(&self.in_manual).values().cloned().collect()
+    }
+
+    pub async fn change_manual(&self, request: ManualRequest, actor: &Actor) -> Result<Vec<ManualChange>, ManualError> {
+        if !self.rules().iter().any(|(rule, _)| rule.scopes().contains(&request.scope)) {
+            return Err(ManualError::UnknownScope);
+        }
+        let change = ManualChange {
+            scope: request.scope,
+            manual: request.manual,
+            identity: actor.identity.clone(),
+            role: actor.role.name().to_string(),
+            reason: request.reason,
+            ts: self.clock.now(),
+        };
+        let in_manual = self.in_manual.clone();
+        let changed = blocking(&self.journal, move |j| {
+            j.change_manual(&change)?;
+            let now = j.in_manual()?;
+            *locked(&in_manual) = now.iter().map(|c| (c.scope.clone(), c.clone())).collect();
+            Ok::<_, JournalError>(now)
+        });
+        changed.await.map_err(ManualError::Journal)?.map_err(|e| ManualError::Journal(e.to_string()))
+    }
 }
 
 pub struct Running {
@@ -114,6 +178,7 @@ pub fn start(
     settings: Settings,
 ) -> Result<Running, JournalError> {
     let recovered = journal.recover(clock.now())?;
+    let in_manual: InManual = Arc::new(Mutex::new(journal.in_manual()?.into_iter().map(|c| (c.scope.clone(), c)).collect()));
     let journal = Arc::new(Mutex::new(journal));
     let definitions = Arc::new(definitions);
     let (submissions, inbox) = mpsc::channel(SUBMISSION_QUEUE);
@@ -121,14 +186,15 @@ pub fn start(
         definitions: definitions.clone(),
         journal: journal.clone(),
         sender,
-        clock,
+        clock: clock.clone(),
         feedback,
         notice,
         settings,
+        in_manual: in_manual.clone(),
         trackers: HashMap::new(),
     };
     let task = tokio::spawn(service.run(inbox));
-    Ok(Running { commander: Commander { submissions, journal, definitions }, recovered, task })
+    Ok(Running { commander: Commander { submissions, journal, definitions, in_manual, clock }, recovered, task })
 }
 
 struct Service {
@@ -139,6 +205,7 @@ struct Service {
     feedback: FeedbackSource,
     notice: CorrectionNotice,
     settings: Settings,
+    in_manual: InManual,
     trackers: HashMap<String, Tracker>,
 }
 
@@ -240,6 +307,11 @@ impl Service {
             let entry = self.refuse(new, "unknown_command", &message).await?;
             return Ok(Submitted::Unknown(entry));
         };
+        if let Some((rule, scope)) = RulePath::of_identity(&actor.identity).and_then(|r| held_by(&self.in_manual, &r).map(|s| (r, s))) {
+            let message = format!("the rule {rule} sends nothing while {scope} is in manual");
+            let entry = self.refuse(new, MANUAL, &message).await?;
+            return Ok(Submitted::Refused { code: MANUAL.to_string(), message, entry });
+        }
         let def = &definition.def;
         let name = request.command.clone();
         let last_issued_at = self.journal(move |j| j.last_issued_at(&name)).await.map_err(SubmitError::Journal)?;

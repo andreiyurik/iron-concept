@@ -2,15 +2,16 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iron_command::journal::NewCommand;
-use iron_command::{Journal, Settings, SubmitError, SubmitRequest, Submitted};
+use iron_command::{Journal, Running, Settings, SubmitError, SubmitRequest, Submitted};
 use iron_domain::auth::Actor;
 use iron_domain::command::CommandDef;
 use iron_domain::path::{AreaName, CommandPath, EdgeId};
+use iron_domain::rule::NamedRule;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{Hello, Ownership, PROTOCOL_VERSION};
 use iron_domain::{TagType, Value};
 use iron_testkit::dir::TempDir;
-use iron_transport::{in_process, Bus, Config, SystemClock};
+use iron_transport::{in_process, Bus, CommandSender, Config, SystemClock};
 
 fn new_command(request_id: &str) -> NewCommand {
     NewCommand {
@@ -27,6 +28,17 @@ fn new_command(request_id: &str) -> NewCommand {
         role: "operator".to_string(),
         confirmed: true,
     }
+}
+
+fn vent_service(rules: Vec<NamedRule>, journal: &std::path::Path, commands: CommandSender) -> Running {
+    let mut def = CommandDef::new(TagType::Float32);
+    def.limits = Some((0.0, 100.0));
+    let definition = iron_command::Definition { rules, ..iron_command::Definition::new(def, Millis::from_secs(9)) };
+    let definitions = [(CommandPath::parse("site.vent_setpoint").unwrap(), definition)].into_iter().collect();
+    let settings = Settings { config_hash: "h".into(), retention: Millis::from_mins(10) };
+    let feedback: iron_command::FeedbackSource = Arc::new(|_: &str| None);
+    let notice: iron_command::CorrectionNotice = Arc::new(|_: &iron_command::Entry| {});
+    iron_command::start(definitions, Journal::open(journal).unwrap(), commands, Arc::new(SystemClock), feedback, notice, settings).unwrap()
 }
 
 #[test]
@@ -73,21 +85,7 @@ async fn req_cmd_002_a_command_that_cannot_be_journaled_is_refused_and_never_sen
     let ownership = vec![Ownership { edge: edge.clone(), areas: vec![AreaName::parse("site").unwrap()] }];
     let Bus { commands, edges, .. } = in_process(Config::new("site", "h", ownership), Arc::new(SystemClock)).unwrap();
     let mut session = edges.connect(Hello { edge, protocol_version: PROTOCOL_VERSION, config_hash: "h".into() }).unwrap();
-    let mut def = CommandDef::new(TagType::Float32);
-    def.limits = Some((0.0, 100.0));
-    let definition = iron_command::Definition { def, grace: Millis::from_secs(9), unit: None, description: None };
-    let definitions = [(CommandPath::parse("site.vent_setpoint").unwrap(), definition)].into_iter().collect();
-    let settings = Settings { config_hash: "h".into(), retention: Millis::from_mins(10) };
-    let running = iron_command::start(
-        definitions,
-        Journal::open(&path).unwrap(),
-        commands,
-        Arc::new(SystemClock),
-        Arc::new(|_: &str| None),
-        Arc::new(|_: &iron_command::Entry| {}),
-        settings,
-    )
-    .unwrap();
+    let running = vent_service(Vec::new(), &path, commands);
     let request = |id: &str| SubmitRequest {
         command: "site.vent_setpoint".into(),
         value: Value::Number(40.0),
@@ -102,4 +100,44 @@ async fn req_cmd_002_a_command_that_cannot_be_journaled_is_refused_and_never_sen
     assert!(matches!(refused, Err(SubmitError::Journal(_))), "{refused:?}");
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(session.commands.try_recv().is_none(), "nothing is sent that was not journaled first");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_023_the_command_service_refuses_a_rule_in_manual_and_the_journal_keeps_manual_across_reopening() {
+    use iron_command::{ManualError, ManualRequest};
+    use iron_domain::rule::{Condition, RuleDef, RulePath};
+    let dir = TempDir::new("command-journal-manual");
+    let path = dir.join("commands.db");
+    let Bus { commands, .. } = in_process(Config::new("site", "h", Vec::new()), Arc::new(SystemClock)).unwrap();
+    let rule = RuleDef {
+        when: Condition::parse("site.temperature > 28").unwrap(),
+        until: None,
+        on_delay: Millis::ZERO,
+        off_delay: Millis::ZERO,
+        value: Value::Number(40.0),
+        release: None,
+    };
+    let running = vent_service(vec![NamedRule { name: "hot".into(), def: rule }], &path, commands);
+    let command = CommandPath::parse("site.vent_setpoint").unwrap();
+    let rule = RulePath::new(&command, "hot");
+    let manual = |scope: &str, manual: bool| ManualRequest { scope: scope.into(), manual, reason: Some("maintenance".into()) };
+    let commander = &running.commander;
+    let unknown = commander.change_manual(manual("site.other", true), &Actor::local()).await;
+    assert_eq!(unknown, Err(ManualError::UnknownScope));
+    let now = commander.change_manual(manual("site.vent_setpoint", true), &Actor::local()).await.unwrap();
+    assert_eq!(now.iter().map(|c| c.scope.as_str()).collect::<Vec<_>>(), ["site.vent_setpoint"]);
+    let request =
+        |id: &str| SubmitRequest { command: command.to_string(), value: Value::Number(40.0), request_id: id.into(), confirmed: false };
+    let Ok(Submitted::Refused { code, entry, .. }) = commander.submit(request("r-1"), rule.actor()).await else {
+        panic!("a rule in manual must be refused")
+    };
+    let recorded = (code.as_str(), entry.request.identity.as_str(), entry.request.role.as_str());
+    assert_eq!(recorded, ("manual", "rule:site.vent_setpoint.hot", "operator"));
+    let person = commander.submit(request("r-2"), Actor::local()).await;
+    assert!(!matches!(person, Ok(Submitted::Refused { .. })), "manual holds rules, not people: {person:?}");
+    commander.change_manual(manual("site.vent_setpoint", false), &Actor::local()).await.unwrap();
+    commander.change_manual(manual("site", true), &Actor::local()).await.unwrap();
+    drop(running);
+    let reopened = Journal::open(&path).unwrap().in_manual().unwrap();
+    assert_eq!(reopened.iter().map(|c| (c.scope.as_str(), c.identity.as_str())).collect::<Vec<_>>(), [("site", "local")]);
 }

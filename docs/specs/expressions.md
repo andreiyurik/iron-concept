@@ -21,6 +21,7 @@ this one.
 | Expansion | `{…}` inside a device type ([device-types.md](device-types.md)) | Once, by `iron-core`, when instances are expanded | Type parameters, literals | number, or text substituted into the surrounding string |
 | Derived tag | `derived:` on a tag ([tag-model.md](tag-model.md)) | At runtime, whenever an input changes | Tags, literals | number or bool — becomes the tag's value |
 | Alarm suppression | `suppressed_when:` on an alarm ([alarm-engine.md](alarm-engine.md)) | At runtime, by the server | Tags, literals | bool |
+| Rule condition | `when:` and `until:` on a rule ([command-path.md](command-path.md#rules-the-automatic-operator)) | At runtime, by the automatic operator on the READ side; the Command Service evaluates none | Tags, literals | bool |
 
 Nothing else evaluates expressions in v1. Dashboards, mimics, and widgets do
 not: a widget renders values, it never computes them
@@ -117,7 +118,8 @@ integer; `iron validate` rejects `{base + 0.5}` in a register address. `REQ-EXP-
   in [business/deferred.md](../business/deferred.md).
 - **Unit algebra.** `unit` on a derived tag is declared by its author; the
   validator does not check that kPa was computed from °C correctly.
-- **Side effects.** An expression cannot name a command. There is no
+- **Side effects.** An expression cannot name a command; a rule names
+  its command, and its condition only decides when. There is no
   expression context on the WRITE path
   ([read-write-separation.md](read-write-separation.md)).
 

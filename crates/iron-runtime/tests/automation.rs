@@ -1,0 +1,130 @@
+mod common;
+
+use std::net::SocketAddr;
+use std::time::Duration;
+
+use common::{add_user, eventually, fixture, get, login, options, post, post_as, Fixture};
+use iron_domain::auth::Role;
+use serde_json::Value;
+
+const TAGS: &str = r#"
+site:
+  temperature:
+    source: modbus://plc_01/holding/0x0000
+    simulate: "step:20:35:1s"
+    type: float32
+    unit: "C"
+    scan_rate: 100ms
+    range: [-10, 60]
+  vent_position:
+    source: modbus://plc_01/holding/0x000E
+    simulate: "step:10:10:1s"
+    type: float32
+    unit: "%"
+    scan_rate: 100ms
+    range: [0, 100]
+"#;
+
+fn commands(on_delay: &str) -> String {
+    format!(
+        r#"
+site:
+  vent_setpoint:
+    protection: "end-stops"
+    target: modbus://plc_01/holding/0x0010
+    type: float32
+    unit: "%"
+    limits: [0, 100]
+    max_step: 50
+    feedback_tag: site.vent_position
+    feedback_timeout: 2s
+    rules:
+      hot: {{ when: "site.temperature > 28", until: "site.temperature < 26", on_delay: {on_delay}, value: 40, release: 0 }}
+  vent_far:
+    target: modbus://plc_01/holding/0x0012
+    type: float32
+    unit: "%"
+    limits: [0, 100]
+    max_step: 50
+    feedback_tag: site.vent_position
+    protection: "end-stops"
+    rules:
+      hot: {{ when: "site.temperature > 28", on_delay: {on_delay}, value: 100 }}
+"#
+    )
+}
+
+fn site(what: &str, on_delay: &str) -> Fixture {
+    let connections = common::connections(9);
+    let commands = commands(on_delay);
+    fixture(what, &[("config/tags/site.yaml", TAGS), ("config/commands/vent.yaml", &commands), ("config/connections.yaml", &connections)])
+}
+
+async fn sent_by_rules(address: SocketAddr) -> Vec<Value> {
+    let listed = get(address, "/api/v1/commands").await.json();
+    let records = listed["commands"].as_array().cloned().unwrap_or_default();
+    records.into_iter().filter(|r| r["identity"].as_str().is_some_and(|i| i.starts_with("rule:"))).collect()
+}
+
+fn manual(scope: &str, on: bool) -> String {
+    format!(r#"{{"scope":"{scope}","manual":{on},"reason":"maintenance"}}"#)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_020_021_a_rule_sends_once_per_change_as_its_own_identity_and_a_refusal_is_not_retried() {
+    let f = site("automation-edges", "0s");
+    let site = iron_runtime::start(options(&f)).await.unwrap();
+    let a = site.address;
+    let first = eventually("both rules sent", || async { Some(sent_by_rules(a).await).filter(|s| s.len() >= 2) }).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let sent = sent_by_rules(a).await;
+    assert_eq!(sent.len(), 2, "a rule that stays active sends nothing more, and a refusal is not retried: {sent:#?}");
+    assert_eq!(first.len(), 2);
+    let by = |command: &str| sent.iter().find(|r| r["command"] == command).cloned().unwrap();
+    let (vent, far) = (by("site.vent_setpoint"), by("site.vent_far"));
+    assert_eq!((vent["identity"].as_str(), vent["role"].as_str()), (Some("rule:site.vent_setpoint.hot"), Some("operator")));
+    assert_eq!((vent["value"].as_f64(), vent["confirmed"].as_bool()), (Some(40.0), Some(false)));
+    assert_ne!(vent["state"], "REJECTED", "{vent:#?}");
+    assert_eq!((far["state"].as_str(), far["reason"].as_str()), (Some("REJECTED"), Some("max_step")), "{far:#?}");
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_023_api_021_a_rule_in_manual_sends_nothing_and_manual_survives_a_restart() {
+    let f = site("automation-manual", "2s");
+    add_user(&f, "bo", Role::Viewer);
+    let first = iron_runtime::start(options(&f)).await.unwrap();
+    let a = first.address;
+    let held = post(a, "/api/v1/manual", &manual("site.vent_setpoint.hot", true)).await;
+    assert_eq!(held.status, 200, "{}", held.body);
+    assert_eq!(held.json()["manual"][0]["scope"], "site.vent_setpoint.hot");
+    let area = post(a, "/api/v1/manual", &manual("site", true)).await;
+    assert_eq!(area.json()["manual"].as_array().map(Vec::len), Some(2), "{}", area.body);
+    let unknown = post(a, "/api/v1/manual", &manual("site.nothing", true)).await;
+    assert_eq!((unknown.status, unknown.json()["error"]["code"].clone()), (404, Value::from("unknown_scope")));
+    let bad = post(a, "/api/v1/manual", r#"{"scope":"site","manual":"yes"}"#).await;
+    assert_eq!((bad.status, bad.json()["error"]["code"].clone()), (400, Value::from("bad_body")));
+    let bo = login(a, "bo").await;
+    let viewer = post_as(a, &bo, "/api/v1/manual", &manual("site", false)).await;
+    assert_eq!((viewer.status, viewer.json()["error"]["code"].clone()), (409, Value::from("role")));
+    let back = post(a, "/api/v1/manual", &manual("site", false)).await;
+    assert_eq!(back.json()["manual"].as_array().map(Vec::len), Some(1), "{}", back.body);
+    first.shutdown().await.unwrap();
+
+    let second = iron_runtime::start(options(&f)).await.unwrap();
+    let a = second.address;
+    let listed = get(a, "/api/v1/commands").await.json();
+    assert_eq!(listed["manual"][0]["scope"], "site.vent_setpoint.hot", "manual mode survives a restart: {listed:#?}");
+    let vent = listed["definitions"].as_array().unwrap().iter().find(|d| d["command"] == "site.vent_setpoint").cloned().unwrap();
+    assert_eq!((vent["rules"][0]["rule"].as_str(), vent["rules"][0]["manual"].as_bool()), (Some("site.vent_setpoint.hot"), Some(true)));
+    assert_eq!(vent["protection"], "end-stops");
+    tokio::time::sleep(Duration::from_millis(3500)).await;
+    let held_rule = |sent: &[Value]| sent.iter().filter(|r| r["command"] == "site.vent_setpoint").count();
+    assert_eq!(held_rule(&sent_by_rules(a).await), 0, "the rule in manual sent nothing");
+    assert!(sent_by_rules(a).await.iter().any(|r| r["identity"] == "rule:site.vent_far.hot"), "the other rule did act");
+    let released = post(a, "/api/v1/manual", &manual("site.vent_setpoint.hot", false)).await;
+    assert_eq!(released.json()["manual"], Value::Array(Vec::new()));
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(held_rule(&sent_by_rules(a).await), 0, "leaving manual sends nothing; the rule acts at its next change");
+    second.shutdown().await.unwrap();
+}

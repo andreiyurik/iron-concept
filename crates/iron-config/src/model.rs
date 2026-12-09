@@ -8,6 +8,7 @@ use iron_domain::expr::Expr;
 use iron_domain::history::{in_force_for, InForce, Retention};
 use iron_domain::path::{Alias, AreaName, CommandPath, TagPath};
 use iron_domain::poll::MAX_REGISTERS;
+use iron_domain::rule::NamedRule;
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::Generator;
 use iron_domain::source::ModbusSource;
@@ -67,6 +68,8 @@ pub struct Command {
     pub target: Source,
     pub unit: Option<String>,
     pub description: Option<String>,
+    pub protection: Option<String>,
+    pub rules: Vec<NamedRule>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

@@ -554,3 +554,46 @@ fn req_drv_019_literal_host_segments() {
         assert_eq!(Alias::of_host(case["host"].as_str().unwrap()).as_str(), case["segment"].as_str().unwrap(), "{case}");
     }
 }
+
+#[test]
+fn req_cmd_019_rule_evaluation() {
+    use iron_domain::rule::{Condition, RuleDef, RuleState};
+    use std::collections::HashMap;
+    let doc = vector("rules.yaml");
+    let cases = doc["cases"].as_array().unwrap();
+    assert!(cases.len() >= 10);
+    let ms = |j: &J| (j.as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
+    let condition = |j: &J| Condition::parse(j.as_str().unwrap()).unwrap();
+    for case in cases {
+        let (name, r) = (label(case), &case["rule"]);
+        let def = RuleDef {
+            when: condition(&r["when"]),
+            until: r.get("until").map(condition),
+            on_delay: Millis::from_ms(ms(&r["on_delay"])),
+            off_delay: Millis::from_ms(ms(&r["off_delay"])),
+            value: value(&r["value"]),
+            release: r.get("release").map(value),
+        };
+        let mut state = RuleState::default();
+        let mut inputs: HashMap<String, Sample> = HashMap::new();
+        for step in case["steps"].as_array().unwrap() {
+            if let Some(given) = step.get("inputs") {
+                inputs = given
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .map(|(tag, i)| {
+                        let sample = match i.get("value") {
+                            Some(v) => Sample { value: value(v), quality: quality(&i["quality"]) },
+                            None => Sample { value: value(i), quality: Quality::Good },
+                        };
+                        (tag.clone(), sample)
+                    })
+                    .collect();
+            }
+            let sent = state.step(&def, Timestamp::from_epoch_ms(ms(&step["t"])), &|tag| inputs.get(tag).copied());
+            assert_eq!(state.active(), step["active"].as_bool().unwrap(), "{name}: step {step}");
+            assert_eq!(sent, step.get("sends").map(value), "{name}: step {step}");
+        }
+    }
+}

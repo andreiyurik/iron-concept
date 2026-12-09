@@ -10,7 +10,7 @@ Every change IRON makes to the physical world goes through exactly one pipeline.
 There is no second way to write.
 
 ```
-Operator (UI / API)
+Operator (UI / API), or a rule (the automatic operator)
   → Authentication
   → Role check (the site-wide role, security.md)
   → Confirmation (when required)
@@ -267,6 +267,79 @@ command without `limits`, steps after half of `feedback_timeout`, at most
 one second. The whole loop — issue, write, feedback, `CONFIRMED` — is
 visible in development without a device. `REQ-CMD-017 integration`
 
+## Rules: the automatic operator
+
+A rule watches tags and, when its condition starts or stops holding,
+sends one declared command with one literal value — the request an
+operator at a screen would make. It is for a site whose devices run no
+logic of their own ([ADR 0039](../decisions/0039-the-automatic-operator.md)).
+Rules are declared under the command they drive; the file stays optional.
+
+```yaml
+site:
+  vent_setpoint:
+    # ...the command's fields, as above
+    protection: "Vent motor end-stops and thermal relay in the node's cabinet"
+    rules:
+      zone_1_hot:
+        when: "zone_1.air_temperature > 28"
+        until: "zone_1.air_temperature < 26"
+        on_delay: 30s
+        off_delay: 60s
+        value: 50
+        release: 0
+```
+
+| Field | Meaning |
+|---|---|
+| `when` | Bool expression over tags ([expressions.md](expressions.md)): the rule becomes active when it holds; required |
+| `until` | Bool expression: an active rule is released when it holds; without it, when `when` stops holding. Two thresholds are the rule's hysteresis |
+| `on_delay` / `off_delay` | How long the change must hold first, as for an alarm; default `0s` |
+| `value` | Literal the rule sends when it becomes active; required |
+| `release` | Literal it sends when it is released; without it, release sends nothing |
+| `protection` (on the command) | The hardware that limits the equipment when a write is wrong — end-stops, a thermal relay, a float switch |
+
+A rule's path is its command's path and its name
+(`site.vent_setpoint.zone_1_hot`).
+
+- A rule MUST be active or released, released at every start of the
+  server. A released rule wants to become active when `when` holds and
+  `until` does not; an active rule wants to be released when `until`
+  holds, or when `when` stops holding if it has no `until` — so `until`
+  wins when both hold, and two thresholds cannot chatter. A condition
+  counts only when every tag it references is `GOOD`; otherwise the
+  rule neither activates nor releases, and a pending delay starts over.
+  The change takes effect when it was wanted for `on_delay` (to become
+  active) or `off_delay` (to be released), as an alarm's delays
+  (`REQ-ALM-007`). The cases are pinned in
+  [`conformance/rules.yaml`](../../conformance/rules.yaml). `REQ-CMD-019 unit`
+- A rule MUST send a command only when it becomes active (`value`) or is
+  released (`release`) — once per change, never while it stays — as a
+  request to the Command Service with every check of
+  [The Command Service](#the-command-service) and `confirmed` false. A
+  refused request is journaled as `REJECTED` like any other and is not
+  retried; the rule sends again only at its next change. `REQ-CMD-020 integration`
+- A rule MUST act as the identity `rule:<rule path>` with role
+  `operator`, and the journal records exactly those; a user name cannot
+  hold a colon, so no login is a rule. `REQ-CMD-021 integration`
+- `iron validate` MUST reject a rule whose `when` or `until` is not a bool
+  expression over existing tags (the expression codes), that lacks `when`
+  or `value`, or whose `value` or `release` the command would refuse for
+  its type or `limits` (`IRON-E056`); and a rule on a command that
+  requires confirmation or a role above `operator`, which was declared
+  for a person (`IRON-E057`). It MUST warn when a command with rules
+  declares no `protection` (`IRON-W004`). `REQ-CMD-022 unit`
+- An operator MUST be able to put an area, a command, or one rule in
+  **manual**, and take it out again ([api.md](api.md#commands)). While a
+  rule, its command, or its command's area is in manual, the rule MUST
+  NOT send anything, and the Command Service MUST refuse a request from
+  that rule (`manual`). Every change of manual mode is journaled in the
+  command journal — scope, on or off, who, role, reason, time — before it
+  takes effect, survives a restart, and is shown with the command. It is
+  operating state, like shelving, not an adjustment: the config hash does
+  not change. Leaving manual sends nothing; the rule acts at its next
+  change. `REQ-CMD-023 integration`
+
 ## Audit policy — availability over centralized logging
 
 Every command MUST be journaled before it is sent. But "journaled" means a
@@ -314,14 +387,10 @@ Confirmation requirements must scale with *consequence*, but never against
   SCADA UI, if a plant chooses to have one, is a *request* to the PLC's own
   shutdown logic — the PLC sequence is the protection, IRON is one way to ask
   for it.
-- **Not an automation engine.** Scheduled or condition-triggered writes
-  ("every night at 2am close the valve", "open the vent above 30°C") are out
-  of scope for v1: closed-loop logic belongs in a controller next to the
-  process, and IRON supervises it by writing setpoints. A site with no
-  controller at all is therefore not a v1 site
-  ([guides/hardware.md](../guides/hardware.md), Level 1). Supervisory
-  automation is *deferred* with its trigger in
-  [business/deferred.md](../business/deferred.md); if it arrives, it will be
-  explicit declarations in `config/commands/` that run through this same
-  pipeline with a service identity — never side effects of alarms or
-  dashboards.
+- **Not a controller.** A rule ([above](#rules-the-automatic-operator))
+  is an operator that does not sleep: it sends a literal value when a
+  condition changes, through this same pipeline. Closed-loop control,
+  anything faster than a few seconds, and protection belong next to the
+  process ([guides/hardware.md](../guides/hardware.md)). Schedules are
+  deferred with their trigger in [business/deferred.md](../business/deferred.md).
+  Alarms never act, and nothing in an alarm starts a rule.

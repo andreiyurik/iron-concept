@@ -11,6 +11,7 @@ pub mod poll;
 pub mod probe;
 pub mod publish;
 pub mod report;
+pub mod rule;
 pub mod scaling;
 pub mod sim;
 pub mod source;

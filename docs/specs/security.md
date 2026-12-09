@@ -290,6 +290,9 @@ its own certificate authority or domain gives `--tls-cert`.
   as `local` with role `admin`, and the `Host` rule of `REQ-API-002`
   applies; a session, when there is one, is used instead. Nowhere else is
   there an actor without a login. `REQ-SEC-019 integration`
+- A rule acts as its own service identity, `rule:<rule path>` with role
+  `operator` ([command-path.md](command-path.md#rules-the-automatic-operator)),
+  never as a user.
 - Outside simulation, commands MUST be served to a user whose role
   permits them (`REQ-SEC-005`), with the command executor and the
   drivers' write handles in place: authentication lifts the refusal of

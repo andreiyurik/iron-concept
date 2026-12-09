@@ -17,6 +17,7 @@ use iron_server::Server;
 use iron_transport::{Clock, CommandSender, EdgeConnector};
 use tokio::task::JoinHandle;
 
+use crate::automation::Automation;
 use crate::subsystem::Subsystem;
 use crate::{Error, CLOSE_GRACE};
 
@@ -26,11 +27,12 @@ pub const CORRECTION_ALARM: &str = "correction";
 pub const CORRECTION_PRIORITY: u8 = 1;
 pub const CORRECTION_TAG_PREFIX: &str = "_iron.server.commands";
 
-fn command_service(mut task: JoinHandle<()>, inbox_held_open: Commander) -> Subsystem {
+fn command_service(mut task: JoinHandle<()>, inbox_held_open: Commander, automation: Automation) -> Subsystem {
     Subsystem::spawn("commands", CLOSE_GRACE, move |stop| async move {
         let _inbox_held_open = inbox_held_open;
         tokio::select! {
             () = stop.asked() => {}
+            () = automation.run() => {}
             ended = &mut task => return ended.map_err(|e| e.to_string()),
         }
         task.abort();
@@ -61,7 +63,16 @@ pub fn definitions(project: &Project) -> BTreeMap<CommandPath, Definition> {
         .map(|(path, c)| {
             let connection = connection_of(project, &c.target);
             let grace = grace(DEFAULT_HEARTBEAT_INTERVAL, connection.timeout, connection.retries);
-            (path.clone(), Definition { def: c.def.clone(), grace, unit: c.unit.clone(), description: c.description.clone() })
+            (
+                path.clone(),
+                Definition {
+                    unit: c.unit.clone(),
+                    description: c.description.clone(),
+                    protection: c.protection.clone(),
+                    rules: c.rules.clone(),
+                    ..Definition::new(c.def.clone(), grace)
+                },
+            )
         })
         .collect()
 }
@@ -135,16 +146,17 @@ pub fn wire(wiring: &Wiring<'_>, plan: Plan, config: EdgeConfig, edges: EdgeConn
     let edge =
         iron_edge::start_commanding(plan, config, wiring.project, &commands, wiring.clock.clone(), dial, edges).map_err(|e| refused(&e))?;
     let server = Arc::downgrade(wiring.server);
-    let feedback: iron_command::FeedbackSource = Arc::new(move |tag: &str| {
+    let current: iron_command::FeedbackSource = Arc::new(move |tag: &str| {
         let state = server.upgrade()?.current(tag)?;
         state.value.map(|value| Sample { value, quality: state.quality })
     });
     let settings = Settings { config_hash: wiring.hash.to_string(), retention: RESULT_RETENTION };
     register_correction_alarms(wiring.server, wiring.project)?;
     let notice = correction_notice(wiring.server, wiring.clock.clone());
-    let running = iron_command::start(definitions, journal, sender, wiring.clock.clone(), feedback, notice, settings)
+    let running = iron_command::start(definitions, journal, sender, wiring.clock.clone(), current.clone(), notice, settings)
         .map_err(|e| Error::Refused(format!("cannot start the Command Service: {e}")))?;
-    let service = command_service(running.task, running.commander.clone());
+    let automation = Automation::new(running.commander.clone(), current, wiring.clock.clone());
+    let service = command_service(running.task, running.commander.clone(), automation);
     let beside = iron_command::router(running.commander);
     Ok(Wired { edge, beside, service, recovered: running.recovered })
 }
@@ -165,10 +177,19 @@ mod tests {
         let settings = Settings { config_hash: "h".to_string(), retention: RESULT_RETENTION };
         let feedback: iron_command::FeedbackSource = Arc::new(|_: &str| None);
         let notice: iron_command::CorrectionNotice = Arc::new(|_: &iron_command::Entry| {});
-        let running =
-            iron_command::start(BTreeMap::new(), Journal::open_in_memory().unwrap(), commands, clock, feedback, notice, settings).unwrap();
+        let running = iron_command::start(
+            BTreeMap::new(),
+            Journal::open_in_memory().unwrap(),
+            commands,
+            clock.clone(),
+            feedback.clone(),
+            notice,
+            settings,
+        )
+        .unwrap();
+        let automation = Automation::new(running.commander.clone(), feedback, clock);
         let mut subsystems = Subsystems::default();
-        subsystems.register(command_service(running.task, running.commander.clone()));
+        subsystems.register(command_service(running.task, running.commander.clone(), automation));
         drop(running.commander);
         let stopped = subsystems.run_until(tokio::time::sleep(Duration::from_millis(200))).await;
         assert_eq!(stopped, Ok(()), "the service ended before it was asked to stop");

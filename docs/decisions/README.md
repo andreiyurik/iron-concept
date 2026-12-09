@@ -45,6 +45,7 @@ support are in [../specs/](../specs/).
 | [0036](0036-one-schema-for-config-files.md) | One schema for the configuration files and their fields | Proposed |
 | [0037](0037-commissioning-probe.md) | A read-only probe beside the driver, reached by the registry through an injected function | Proposed |
 | [0038](0038-debian-package-and-systemd.md) | A Debian package and a systemd unit for a farm site | Proposed |
+| [0039](0039-the-automatic-operator.md) | The automatic operator: rules that send declared commands through the Command Service | Proposed |
 
 ## Proposing a decision
 

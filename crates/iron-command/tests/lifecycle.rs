@@ -105,7 +105,7 @@ fn definitions(project: &Project, timing: Timing) -> BTreeMap<CommandPath, Defin
         .map(|(path, c)| {
             let mut def: CommandDef = c.def.clone();
             def.ttl = timing.ttl;
-            (path.clone(), Definition { def, grace: timing.grace, unit: None, description: None })
+            (path.clone(), Definition::new(def, timing.grace))
         })
         .collect()
 }

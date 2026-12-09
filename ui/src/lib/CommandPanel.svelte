@@ -135,6 +135,28 @@
     }
   }
 
+  async function setManual(scope: string, manual: boolean): Promise<void> {
+    problem = '';
+    try {
+      const answer = await fetch('/api/v1/manual', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ scope, manual }),
+      });
+      if (!answer.ok) {
+        const body = (await answer.json()) as { error?: { code: string; message: string } };
+        problem = body.error ? `${body.error.code}: ${body.error.message}` : `HTTP ${answer.status}`;
+      }
+    } catch (e) {
+      problem = `No answer from the server (${String(e)}); manual mode may not have changed.`;
+    }
+    await load();
+  }
+
+  function inManual(scope: string): boolean {
+    return (view?.manual ?? []).some((m) => m.scope === scope);
+  }
+
   function time(ts: number): string {
     return new Date(ts).toLocaleTimeString();
   }
@@ -148,6 +170,12 @@
   {#if view && !view.enabled}
     <p class="disabled" data-testid="commands-disabled">{view.reason}</p>
   {:else if view}
+    {#each view.manual as m (m.scope)}
+      <p class="manual" data-testid="manual-scope" data-scope={m.scope}>
+        <strong>Manual:</strong> <code>{m.scope}</code> — rules here send nothing · by {m.identity} at {time(m.ts)}{#if m.reason}: {m.reason}{/if}
+        <button type="button" onclick={() => void setManual(m.scope, false)}>Resume automation</button>
+      </p>
+    {/each}
     {#each view.definitions as def (def.command)}
       {@const entry = entryFor(def)}
       <div class="control" data-testid="command-{def.command}">
@@ -155,6 +183,18 @@
           <code>{def.command}</code>
           {#if def.feedback_tag}<span class="feedback">feedback <code>{def.feedback_tag}</code>: <strong data-testid="feedback-value">{shown(current(def), def.unit)}</strong></span>{/if}
         </div>
+        {#each def.rules as r (r.rule)}
+          <p class="rule" class:held={r.manual} data-testid="rule-{r.rule}">
+            <span class="badge">{r.manual ? 'MANUAL' : 'AUTO'}</span>
+            <code>{r.rule}</code>: when <code>{r.when}</code> → {shown(r.value, def.unit)}{#if r.release !== null}; {#if r.until}until <code>{r.until}</code>{:else}after{/if} → {shown(r.release, def.unit)}{/if}
+            {#if !inManual(r.rule)}
+              <button type="button" onclick={() => void setManual(r.rule, true)}>Disable</button>
+            {/if}
+          </p>
+        {/each}
+        {#if def.rules.length > 0 && !inManual(def.command)}
+          <button type="button" onclick={() => void setManual(def.command, true)} data-testid="manual-button">Take {def.command} in manual</button>
+        {/if}
         {#if !def.allowed}
           <p class="disabled">This command needs the {def.requires_role} role.</p>
         {:else}
@@ -246,6 +286,13 @@
 </section>
 
 <style>
+  .manual {
+    border-left: 3px solid var(--uncertain);
+    padding-left: 0.5rem;
+  }
+  .rule.held {
+    opacity: 0.7;
+  }
   .commands {
     background: var(--panel);
     border: 1px solid var(--line);

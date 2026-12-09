@@ -20,8 +20,8 @@ been run against real devices.** The files exist so that:
 
 Two zones, one Raspberry Pi running the single-binary default
 ([deployment](../../docs/specs/deployment.md)), sensors on two ESP32 Modbus
-nodes, one controllable vent. 15 tags (14 measured, 1 derived), 1 command,
-1 simulation scenario.
+nodes, one controllable vent. 15 tags (14 measured, 1 derived), 1 command with
+one rule, 1 simulation scenario.
 
 ```
 examples/greenhouse/
@@ -37,11 +37,13 @@ examples/greenhouse/
 
 Four things the example makes concrete:
 
-- **Who controls the vent.** Not IRON. The ESP32 node runs the loop that
-  moves the vent toward its setpoint and holds it there; IRON's one command
-  writes that setpoint, and `site.vent_position` reads back what the node
-  did. Switch the Pi off and the greenhouse keeps regulating
-  ([hardware guide](../../docs/guides/hardware.md), Level 1).
+- **Who controls the vent.** The ESP32 node runs the loop that moves the
+  vent toward its setpoint and holds it there; IRON's one command writes
+  that setpoint, and `site.vent_position` reads back what the node did.
+  The rule `zone_1_hot` is the automatic operator: it sends 50 % when
+  zone 1 is above 28 °C and 0 % once it is below 26 °C, through the same
+  checks as a person, and an operator can put it in manual from the UI
+  ([command path](../../docs/specs/command-path.md#rules-the-automatic-operator)).
 - **A computed value is a tag.** `zone_1.vpd` is one `derived:` line — no
   plugin, no widget logic — and carries its own alarm
   ([expressions](../../docs/specs/expressions.md)).
@@ -50,7 +52,8 @@ Four things the example makes concrete:
   humidity that wander, CO2 that rises and falls over two hours, a vent that
   steps through positions — so `iron dev` shows the whole site live with
   no device attached ([ADR 0025](../../docs/decisions/0025-simulation-beside-the-source.md)).
-  The generators are independent: the vent does not follow the temperature.
+  The generators are independent: the vent moves when a command or the rule
+  writes it, not with the temperature.
 - **No implicit scaling.** The nodes publish engineering values in float
   registers, so no tag declares `scaling`; `range` only says what is
   plausible ([tag model](../../docs/specs/tag-model.md)). The byte order of

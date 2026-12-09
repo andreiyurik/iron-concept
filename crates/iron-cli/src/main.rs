@@ -62,7 +62,8 @@ What it does:
   Commands from config/commands/ can be sent from the dashboard: the simulator holds the
   written value and the command's feedback tag moves to it, so you see the whole loop —
   sent, executed, confirmed or failed — and every request in the command journal
-  (GET /api/v1/commands). No device is ever written.
+  (GET /api/v1/commands). No device is ever written. A command's rules act on the
+  simulated values as they would on the real ones; take one in manual from the dashboard.
 
 Options:
   --project DIR          the project (default: the current directory)
