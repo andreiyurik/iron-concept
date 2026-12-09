@@ -538,7 +538,7 @@ impl Dispatch {
             }
             let limit = if state.singly_through.is_some() { 1 } else { rows.len() };
             let dropped = self.store.dropped(&lane)?;
-            let notice = (dropped > 0).then(|| message::dropped_notice(dropped));
+            let notice = (dropped > 0 && state.singly_through.is_none()).then(|| message::dropped_notice(dropped));
             let mut parts: Vec<&Text> = notice.iter().collect();
             let mut used = notice.as_ref().map_or(0, |n| n.units);
             let mut taken = Vec::new();
@@ -551,6 +551,7 @@ impl Dispatch {
                 parts.push(&row.text);
                 taken.push(row.seq);
             }
+            let parts_count = parts.len();
             let combined = Text::joined(&parts);
             let outcome = match self.channels.get_mut(&lane.channel) {
                 Some(channel) => channel.send(&lane.address, &combined.html),
@@ -588,7 +589,7 @@ impl Dispatch {
                         retry_in_ms: next.not_before.saturating_sub(now),
                     });
                 }
-                Outcome::Rejected(error) if taken.len() > 1 => {
+                Outcome::Rejected(error) if state.singly_through.is_none() && parts_count > 1 => {
                     next = LaneState { not_before: paced, failures: 0, failing: true, singly_through: taken.last().copied() };
                     health.last_error = Some(error.clone());
                     let error = format!("{error}; retrying the {} combined messages one by one", taken.len());

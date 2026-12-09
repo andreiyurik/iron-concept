@@ -196,7 +196,9 @@ outage.
   404 MUST NOT be declared undeliverable as a whole: its members are sent
   again one by one, once, and only a member refused on its own is
   undeliverable (`REQ-NTF-017`), so one bad message never takes good ones
-  with it. `REQ-NTF-014 integration`
+  with it. A dropped-messages notice counts as a member: it is held back
+  while members are retried alone and rides with the next delivered
+  message. `REQ-NTF-014 integration`
 - After a delivery to a recipient, the next one to that recipient MUST wait
   at least 1 s, or 3 s for a group chat (a negative chat id), following
   Telegram's published guidance
