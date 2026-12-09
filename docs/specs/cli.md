@@ -190,7 +190,10 @@ implementation.
   configuration is started again on the same listener, the failure is
   published like a refusal below, and the dev status keeps reporting the
   generation that runs. Only when that restart fails too does `iron dev`
-  exit, with status 2 and both errors. `REQ-CLI-008 integration`
+  exit, with status 2 and both errors. A change whose
+  [config hash](config-lifecycle.md#config-hash) equals the running one,
+  such as a comment or a scenario, is not reloaded; the terminal says so.
+  `REQ-CLI-008 integration`
 - A change that does not validate, or that `--set` cannot apply to, MUST
   NOT be applied: the site keeps running the last configuration that did,
   and its diagnostics — the format of `iron validate --json`, with code,

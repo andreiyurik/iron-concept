@@ -67,6 +67,45 @@ cases:
         a:
           temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200], scan_rate: 1s, deadband: 0 }
 
+  - name: a historian default written out or left to the model
+    requirement: REQ-CFG-014
+    same: true
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+    b:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+      config/historian.yaml: |
+        retention: { raw: 90d, audit: forever }
+
+  - name: a notification default written out or left to the model
+    requirement: REQ-CFG-014
+    same: true
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+      config/notifications.yaml: |
+        recipients:
+          shift_operator: { telegram: 123456789 }
+        policies:
+          critical:
+            - notify: [shift_operator]
+    b:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
+      config/notifications.yaml: |
+        recipients:
+          shift_operator: { telegram: 123456789 }
+        policies:
+          critical:
+            - { after: 0s, notify: [shift_operator] }
+        liveness: { every: 24h, ping_every: 5m }
+
   - name: a simulator scenario is not configuration
     requirement: REQ-CFG-015
     same: true
@@ -80,6 +119,25 @@ cases:
           temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
       test/sim/scenarios/hot_day.yaml: |
         name: hot day
+
+  - name: evidence is not configuration
+    requirement: REQ-CFG-015
+    same: true
+    a:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200], alarms: { high: { limit: 80, priority: 2, message: Hot } } }
+    b:
+      config/tags/a.yaml: |
+        a:
+          temp:
+            source: "modbus://h/holding/0"
+            type: float32
+            unit: C
+            range: [0, 200]
+            evidence: { document: "docs/register-map.pdf", at: "p. 4" }
+            alarms:
+              high: { limit: 80, priority: 2, message: Hot, evidence: { document: "P&ID rev. 2" } }
 
   - name: an alarm limit changes
     requirement: REQ-CFG-014

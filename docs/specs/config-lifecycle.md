@@ -25,31 +25,38 @@ identical, which is the normal state of a site.
 
 - The **config hash** is a hash of the effective configuration in its
   expanded, canonical form (after device-type expansion, with adjustments
-  applied). Two targets with the same hash run the same configuration.
+  applied). Two targets with the same hash run the same configuration,
+  though not necessarily with the same run options.
 - The hash MUST be computed from the validated project, never from file
   bytes: comments, blank lines, indentation, flow or block style, the
   order of mapping keys, the quote characters around a string, a default
   written out or left to the model, and which file declares an entry do
-  not change it; any change to a value the model holds does. It errs
-  toward a mismatch: a quoted and an unquoted scalar differ (a quoted
-  number is text), so do two spellings of one value (`40` and `40.0`,
-  `1m` and `60s`), and so does the order of a sequence. Cases are in
+  not change it; any change to a value the model holds does. In tags,
+  commands, and connections it errs toward a mismatch: a quoted and an
+  unquoted scalar differ (a quoted number is text), so do two spellings
+  of one value (`40` and `40.0`, `1m` and `60s`), and so does the order
+  of a sequence. Cases are in
   [`conformance/config-hash.yaml`](../../conformance/config-hash.yaml). `REQ-CFG-014 unit`
 - The hash MUST cover only the configuration that runs: the `config/`
   files the build validates. Simulator scenarios under
-  `test/sim/scenarios/` and run options (`--sim`, `--set`) are not
-  configuration and do not change it. `REQ-CFG-015 unit`
-- **Canonical form.** A tree of the effective fields of every tag,
-  command, and connection (written fields plus the defaults the model
-  fills in), and the historian and notification files as written, under
-  the keys `tags`, `commands`, `connections`, `historian`, and
-  `notifications`. It is encoded with mapping keys in byte order as
-  `{` key value … `}`, a sequence as `[` items `]`, a key as `k<n>:<text>`,
-  an unquoted scalar as `r<n>:<text>`, and a quoted one as `t<n>:<text>`,
-  where `<n>` is the text's length in UTF-8 bytes. The hash is the 64-bit
-  FNV-1a of that encoding, written as 16 lowercase hexadecimal digits. It
-  tells cooperating targets whether they run the same configuration; it is
-  not a cryptographic digest and authenticates nothing.
+  `test/sim/scenarios/`, run options (`--sim`, `--set`), and `evidence`
+  are not configuration and do not change it: a `--sim` run, a run with
+  `--set`, and a real run of one project carry the same hash. `REQ-CFG-015 unit`
+- **Canonical form.** A tree under the keys `tags`, `commands`,
+  `connections`, `historian`, and, when `config/notifications.yaml`
+  exists, `notifications`. A tag, command, or connection is its effective
+  fields: the fields as written plus the defaults the model fills in, less
+  `evidence`. The historian (the seven retention periods) and the
+  notifications (recipients, policies keyed by priority number, liveness,
+  link) come from the typed model with its defaults, every scalar unquoted
+  and a duration in its largest whole unit (`90d`, `5m`, `forever`). It is
+  encoded with mapping keys in byte order as `{` key value … `}`, a
+  sequence as `[` items `]`, a key as `k<n>:<text>`, an unquoted scalar as
+  `r<n>:<text>`, and a quoted one as `t<n>:<text>`, where `<n>` is the
+  text's length in UTF-8 bytes. The hash is the 64-bit FNV-1a of that
+  encoding, written as 16 lowercase hexadecimal digits. It tells
+  cooperating targets whether they run the same configuration; it is not a
+  cryptographic digest and authenticates nothing.
 - Every target records the commit it was deployed from and its current
   config hash. `iron version` and `iron diff` report both ([cli.md](cli.md)).
 - The edge sends its config hash when it opens a session, and every command

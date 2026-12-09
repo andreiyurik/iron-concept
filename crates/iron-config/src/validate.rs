@@ -947,15 +947,7 @@ impl<'a> Validator<'a> {
         }
     }
 
-    fn whole_file(&self, file: &str, root: &Node) -> Option<Declaration> {
-        let src = self.files.get(file).map_or("", String::as_str);
-        let (line, col) = yaml::line_col(src, root.span.start);
-        let written = root.entries().unwrap_or_default().iter().map(|e| Member { key: e.key.clone(), value: e.value.to_value() }).collect();
-        Declaration::new(Position { file: file.into(), line, col }, written, Vec::new(), Vec::new()).ok()
-    }
-
     fn historian(&mut self, file: &str, root: &Node) {
-        self.project.declared.historian = self.whole_file(file, root);
         let mut retention = Retention::default();
         let mut spans: BTreeMap<String, Span> = BTreeMap::new();
         let mut rejected: BTreeSet<String> = BTreeSet::new();
@@ -1020,7 +1012,6 @@ impl<'a> Validator<'a> {
     }
 
     fn notifications(&mut self, file: &str, root: &Node) {
-        self.project.declared.notifications = self.whole_file(file, root);
         self.refuse_secrets(file, "", root);
         let mut config = Notifications::default();
         let Some(entries) = root.entries() else {

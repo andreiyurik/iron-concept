@@ -340,6 +340,14 @@ impl Keep {
     }
 
     #[must_use]
+    pub fn text(self) -> String {
+        match self {
+            Keep::Forever => "forever".to_string(),
+            Keep::For(span) => span.text(),
+        }
+    }
+
+    #[must_use]
     pub fn at_least(self, other: Keep) -> bool {
         match (self, other) {
             (Keep::Forever, _) => true,
@@ -388,6 +396,20 @@ impl Retention {
             "audit" => &mut self.audit,
             _ => return None,
         })
+    }
+
+    #[must_use]
+    pub fn entries(&self) -> [(&'static str, Keep); 7] {
+        let Retention { raw, aggregates_1m, aggregates_5m, aggregates_1h, aggregates_1d, alarms, audit } = *self;
+        [
+            ("raw", raw),
+            ("aggregates_1m", aggregates_1m),
+            ("aggregates_5m", aggregates_5m),
+            ("aggregates_1h", aggregates_1h),
+            ("aggregates_1d", aggregates_1d),
+            ("alarms", alarms),
+            ("audit", audit),
+        ]
     }
 
     pub fn set(&mut self, key: &str, keep: Keep) -> bool {
