@@ -2,6 +2,7 @@ use crate::alarm::{Delays, Detector};
 use crate::auth::{Actor, Role};
 use crate::expr::{self, Expr, ExprError};
 use crate::path::CommandPath;
+use crate::schedule::{At, Crossing, LocalTime, Window};
 use crate::time::{Millis, Timestamp};
 use crate::{Quality, Sample, Value};
 
@@ -31,9 +32,15 @@ impl Condition {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub enum Trigger {
+    Condition { when: Condition, until: Option<Condition> },
+    Window(Window),
+    At(At),
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct RuleDef {
-    pub when: Condition,
-    pub until: Option<Condition>,
+    pub trigger: Trigger,
     pub on_delay: Millis,
     pub off_delay: Millis,
     pub value: Value,
@@ -53,23 +60,38 @@ impl RuleDef {
     }
 
     #[must_use]
-    pub fn wanted(&self, active: bool, inputs: &dyn Fn(&str) -> Option<Sample>) -> Option<bool> {
-        let when = self.when.holds(inputs);
-        let released = match &self.until {
-            Some(until) => until.holds(inputs),
-            None => when.map(|w| !w),
-        };
-        match (active, when) {
-            (true, _) | (false, Some(true)) => released.map(|r| !r),
-            (false, Some(false)) => Some(false),
-            (false, None) => None,
+    pub fn wanted(&self, active: bool, now: Now, inputs: &dyn Fn(&str) -> Option<Sample>) -> Option<bool> {
+        match &self.trigger {
+            Trigger::Condition { when, until } => wanted_by_condition(active, when, until.as_ref(), inputs),
+            Trigger::Window(window) => now.local.map(|local| window.holds(local)),
+            Trigger::At(_) => None,
         }
     }
+}
+
+fn wanted_by_condition(active: bool, when: &Condition, until: Option<&Condition>, inputs: &dyn Fn(&str) -> Option<Sample>) -> Option<bool> {
+    let when = when.holds(inputs);
+    let released = match until {
+        Some(until) => until.holds(inputs),
+        None => when.map(|w| !w),
+    };
+    match (active, when) {
+        (true, _) | (false, Some(true)) => released.map(|r| !r),
+        (false, Some(false)) => Some(false),
+        (false, None) => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Now {
+    pub at: Timestamp,
+    pub local: Option<LocalTime>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RuleState {
     detector: Detector,
+    crossing: Crossing,
 }
 
 impl RuleState {
@@ -78,8 +100,11 @@ impl RuleState {
         self.detector.active
     }
 
-    pub fn step(&mut self, def: &RuleDef, at: Timestamp, inputs: &dyn Fn(&str) -> Option<Sample>) -> Vec<Value> {
-        let changes = self.detector.settle(def.delays(), at, |active| def.wanted(active, inputs));
+    pub fn step(&mut self, def: &RuleDef, now: Now, inputs: &dyn Fn(&str) -> Option<Sample>) -> Vec<Value> {
+        if let Trigger::At(at) = &def.trigger {
+            return if self.crossing.step(at, now.local) { vec![def.value] } else { Vec::new() };
+        }
+        let changes = self.detector.settle(def.delays(), now.at, |active| def.wanted(active, now, inputs));
         changes.into_iter().flatten().filter_map(|change| if change.active { Some(def.value) } else { def.release }).collect()
     }
 }

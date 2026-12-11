@@ -108,9 +108,13 @@ pub const TAG_FIELDS: [FieldSpec; 13] = [
     EVIDENCE,
 ];
 
-pub const RULE_FIELDS: [FieldSpec; 6] = [
+pub const RULE_FIELDS: [FieldSpec; 10] = [
     field("when", Text),
     field("until", Text),
+    field("at", Text),
+    field("from", Text),
+    field("to", Text),
+    field("days", Text),
     field("on_delay", Text),
     field("off_delay", Text),
     field("value", Literal),

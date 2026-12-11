@@ -160,6 +160,24 @@ cases:
               requires_confirm: true
               feedback_tag: pump.running
 
+  - name: a command with a schedule says whose clock it runs on
+    requirement: REQ-CMD-026
+    files:
+      config/tags/a.yaml: |
+        site:
+          lights_on: { source: "modbus://plc_01/coil/0x0001", type: bool }
+      config/commands/a.yaml: |
+        site:
+          lights:
+            target: modbus://plc_01/coil/0x0002
+            type: bool
+            protection: breaker
+            rules:
+              daylight: { from: "06:00", to: "20:00", value: true, release: false }
+    query: { ref: site.lights }
+    expect:
+      present: ["schedules   in the local time of the box that runs iron server, its OS time zone"]
+
   - name: an invalid project has no manifest
     requirement: REQ-AGT-005
     files:

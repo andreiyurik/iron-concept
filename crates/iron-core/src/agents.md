@@ -40,6 +40,7 @@ iron generate tag site.pressure --source 40012 --connection plc_01 --unit bar --
 iron generate alarm site.pressure.high --limit 8 --priority 2 --message "Pressure high"
 iron generate command site.pump_speed --target modbus://plc_01/holding/20 --type float32 --limits "[0, 100]" --protection "motor overload relay"
 iron generate rule site.pump_speed.pressure_high --when "site.pressure > 8" --value 0
+iron generate rule site.pump_speed.night_stop --at 02:00 --days mon-fri --value 0
 ```
 
 `--dry-run` shows the diff first. Read the notes it prints (a converted
@@ -165,6 +166,19 @@ command with `requires_confirm: true` or a role above `operator`
 (IRON-W004). An operator puts a rule, its command, or its area in manual
 from the UI (`POST /api/v1/manual`); a rule in manual sends nothing. A rule
 is not closed-loop control and not protection: those stay in the device.
+
+A rule can run on the clock instead of a condition — a window or a moment
+of the server box's local time (its OS time zone), never both kinds in one
+rule (IRON-E058):
+
+```yaml
+    rules:
+      daylight: { from: "06:00", to: "20:00", days: "mon-fri", value: true, release: false }
+      night_close: { at: "02:00", value: false }   # sent once at 02:00; no release
+```
+
+A window re-asserts its value once when the server starts inside it; a
+missed `at` is never replayed, and nothing fires while the clock is untrusted.
 
 Users are not in the project: they are made on the server's host with
 `iron user add NAME --role viewer|operator|engineer|admin` (the first one

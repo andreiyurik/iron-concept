@@ -94,8 +94,12 @@ export interface CommandDefinition {
 
 export interface RuleDefinition {
   rule: string;
-  when: string;
+  when: string | null;
   until: string | null;
+  at: string | null;
+  from: string | null;
+  to: string | null;
+  days: string[] | null;
   on_delay_ms: number;
   off_delay_ms: number;
   value: number | boolean;

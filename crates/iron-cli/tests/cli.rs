@@ -17,7 +17,7 @@ fn greenhouse() -> String {
 fn valid_project_exits_zero() {
     let (code, out, _) = iron(&["validate", &greenhouse()]);
     assert_eq!(code, 0, "{out}");
-    assert!(out.contains("15 tags, 1 command — valid"), "{out}");
+    assert!(out.contains("15 tags, 2 commands — valid"), "{out}");
 }
 
 #[test]
@@ -140,7 +140,7 @@ fn req_cli_013_014_every_help_example_runs_on_a_new_project_once_and_it_validate
     let (_, help, _) = iron(&["generate", "--help"]);
     let agents = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
     let examples = generator_examples();
-    assert_eq!(examples.len(), 5);
+    assert_eq!(examples.len(), 6);
     for example in &examples {
         let args: Vec<&str> = example[1..].iter().map(String::as_str).collect();
         let line = example.join(" ");

@@ -69,8 +69,8 @@ a rule must be no more powerful than a careful operator at a screen.
 - Leaving manual does not replay a missed change.
 - `iron validate` warns when a command with rules declares no
   `protection`: the hardware that stops the equipment if a rule is wrong.
-- Schedules ("close the valve at 2 am") are not in this slice and stay
-  in [deferred.md](../business/deferred.md).
+- Schedules ("close the valve at 2 am") came later, as rules on the
+  local clock ([ADR 0041](0041-schedules.md)).
 
 ## Revisit when
 

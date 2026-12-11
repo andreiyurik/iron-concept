@@ -13,6 +13,7 @@ pub mod publish;
 pub mod report;
 pub mod rule;
 pub mod scaling;
+pub mod schedule;
 pub mod sim;
 pub mod source;
 pub mod time;

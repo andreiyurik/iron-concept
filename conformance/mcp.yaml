@@ -25,7 +25,7 @@ cases:
               - { name: generate, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }, inputSchema: { type: object, required: [what, name], additionalProperties: false } }
               - { name: probe, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }, inputSchema: { type: object, required: [host], additionalProperties: false } }
       - send: '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"validate","arguments":{}}}'
-        expect: { id: 4, result: { isError: false, structuredContent: { status: ok, tags: 15, commands: 1, diagnostics: [] } } }
+        expect: { id: 4, result: { isError: false, structuredContent: { status: ok, tags: 15, commands: 2, diagnostics: [] } } }
 
   - name: a handshake version the server does not know is answered with the newest one it has
     exchange:
