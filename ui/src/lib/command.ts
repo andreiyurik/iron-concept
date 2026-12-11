@@ -49,7 +49,8 @@ export async function submitCommand(command: string, value: number | boolean, re
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ command, value, request_id: requestId, confirmed: true }),
     });
-    const body = (await answer.json()) as { command?: CommandEntry; error?: { code: string; message: string } };
+    const body = (await answer.json().catch(() => ({}))) as { command?: CommandEntry; error?: { code: string; message: string } };
+    if (!answer.ok && !body.error) return { entry: null, refusal: `HTTP ${answer.status}: the server sent no readable error.`, transportFailed: false };
     return { entry: body.command ?? null, refusal: body.error ? `${body.error.code}: ${body.error.message}` : '', transportFailed: false };
   } catch (e) {
     const refusal = `No answer from the server (${String(e)}): the outcome is unknown. Check the command journal before sending again; Confirm repeats this same request and never writes twice.`;
