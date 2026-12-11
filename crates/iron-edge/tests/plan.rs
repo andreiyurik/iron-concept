@@ -63,3 +63,20 @@ fn req_drv_019_an_edge_acquires_only_its_areas_and_names_literal_hosts_by_their_
     assert_eq!((plan.modbus[0].config.alias.as_str(), plan.modbus[0].host.as_str(), plan.modbus[0].port), ("ip_10_0_0_9", "10.0.0.9", 502));
     assert!(plan.sim.is_empty());
 }
+
+#[test]
+fn req_drv_038_an_edge_refuses_a_plan_whose_process_generators_read_each_other() {
+    let cycle = "north:\n  a: { source: \"sim://follow:north.b:5s\", type: float32, unit: m, range: [0, 9] }\n  b: { source: \"sim://follow:north.a:5s\", type: float32, unit: m, range: [0, 9] }\n  c: { source: \"sim://follow:north.a:5s\", type: float32, unit: m, range: [0, 9] }\n  d: { source: \"sim://sine:0:1:1m\", type: float32, unit: m, range: [0, 9] }\n";
+    let files: iron_config::Files = [("config/tags/t.yaml".to_string(), cycle.to_string())].into();
+    let project = iron_config::check(&files).project;
+    let errors = Plan::new(&project, &config("edge_01", &["north"])).unwrap_err();
+    let tags: Vec<String> = errors.iter().map(|e| e.to_string()).collect();
+    assert_eq!(
+        tags,
+        [
+            "north.a: process generators read each other in a cycle",
+            "north.b: process generators read each other in a cycle",
+            "north.c: process generators read each other in a cycle"
+        ]
+    );
+}

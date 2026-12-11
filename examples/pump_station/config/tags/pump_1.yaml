@@ -2,13 +2,13 @@
 pump_1:
   running:
     source: modbus://ps_plc/discrete/0x0000
-    simulate: "cycle:10m:true:true:false"
+    simulate: "step:false:false:0s"
     type: bool
     scan_rate: 1s
 
   fault:
     source: modbus://ps_plc/discrete/0x0001
-    simulate: "step:false:false:1s"
+    simulate: "calc:pump_1.running && station.tank_level < 5"
     type: bool
     scan_rate: 1s
     alarms:
@@ -16,3 +16,12 @@ pump_1:
         state: true
         priority: 1
         message: "Pump 1 tripped — motor protection or overload"
+
+  motor_current:
+    source: modbus://ps_plc/input/0x0006
+    simulate: "follow:if(pump_1.running, 6 + station.flow * 0.1, 0):2s"
+    type: float32
+    unit: "A"
+    scan_rate: 2s
+    deadband: 0.2
+    range: [0, 40]

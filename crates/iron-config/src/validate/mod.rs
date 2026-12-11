@@ -4,6 +4,7 @@ mod connections;
 mod expressions;
 mod historian;
 mod notifications;
+mod process;
 mod rules;
 mod shared;
 mod tags;
@@ -34,6 +35,7 @@ struct Validator<'a> {
     diags: Vec<Diagnostic>,
     project: Project,
     pending: Vec<Pending>,
+    processes: Vec<process::ProcessSite>,
     feedback: Vec<FeedbackRef>,
     commands: BTreeSet<String>,
     max_blocks: BTreeMap<String, Option<Option<f64>>>,
@@ -86,6 +88,7 @@ pub fn check(files: &Files) -> Checked {
     }
     v.check_expressions();
     v.order_derived();
+    v.check_processes();
     v.check_feedback();
     v.check_modbus_connections();
     v.diags.sort_by_key(|d| (d.location.file.clone(), d.location.line, d.location.col));
@@ -100,6 +103,7 @@ impl<'a> Validator<'a> {
             diags: Vec::new(),
             project: Project::default(),
             pending: Vec::new(),
+            processes: Vec::new(),
             feedback: Vec::new(),
             commands: BTreeSet::new(),
             max_blocks: BTreeMap::new(),

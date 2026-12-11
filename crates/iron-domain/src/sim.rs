@@ -1,4 +1,4 @@
-use crate::expr::Type;
+use crate::expr::{self, Expr, Type};
 use crate::source::SourceError;
 use crate::time::Millis;
 use crate::Value;
@@ -12,10 +12,13 @@ enum Shape {
     Walk { start: f64, step: f64, bounds: Option<(f64, f64)> },
     Step { before: Value, after: Value, at: Millis },
     Cycle { dwell: Millis, values: Vec<Value> },
+    Follow { target: Expr, tau: Millis },
+    Integrate { rate: Expr, start: f64, min: f64, max: f64 },
+    Calc(Expr),
 }
 
 pub const GRAMMAR: &str =
-    "sim://sine:<min>:<max>:<period>, sim://walk:<start>:<step>[:<min>:<max>], sim://step:<before>:<after>:<at>, or sim://cycle:<dwell>:<v1>:<v2>[:<v>…]";
+    "sim://sine:<min>:<max>:<period>, sim://walk:<start>:<step>[:<min>:<max>], sim://step:<before>:<after>:<at>, sim://cycle:<dwell>:<v1>:<v2>[:<v>…], sim://follow:<expr>:<tau>, sim://integrate:<expr>:<start>:<min>:<max>, or sim://calc:<expr>";
 
 pub fn parse_sim(uri: &str) -> Result<Generator, SourceError> {
     Generator::parse(uri.strip_prefix("sim://").ok_or(SourceError::Scheme)?)
@@ -52,6 +55,18 @@ fn duration(text: &str, minimum: Millis) -> Result<Millis, SourceError> {
         return Err(syntax(format!("'{text}' is shorter than {}ms", minimum.as_ms())));
     }
     Ok(span)
+}
+
+fn expression(text: &str) -> Result<Expr, SourceError> {
+    expr::parse(text).map_err(|e| syntax(format!("expression '{text}': {}", e.message)))
+}
+
+fn within(start: f64, min: f64, max: f64, what: &str) -> Result<(), SourceError> {
+    if (min..=max).contains(&start) {
+        Ok(())
+    } else {
+        Err(syntax(format!("{what} start ({start}) must lie within [{min}, {max}]")))
+    }
 }
 
 fn value(text: &str) -> Result<Value, SourceError> {
@@ -97,9 +112,7 @@ impl Generator {
                     [min, max] => {
                         let (min, max) = (number(min)?, number(max)?);
                         ordered(min, max)?;
-                        if !(min..=max).contains(&start) {
-                            return Err(syntax(format!("walk start ({start}) must lie within [{min}, {max}]")));
-                        }
+                        within(start, min, max, "walk")?;
                         Some((min, max))
                     }
                     _ => None,
@@ -114,12 +127,27 @@ impl Generator {
                 Shape::Cycle { dwell, values: values.iter().map(|v| value(v)).collect::<Result<_, _>>()? }
             }
             ("cycle", _) => return Err(syntax("cycle takes a dwell and at least two values: cycle:<dwell>:<v1>:<v2>[:<v>…]")),
-            (other, _) => return Err(syntax(format!("unknown generator '{other}': expected sine, walk, step, or cycle"))),
+            ("follow", [target, tau]) => Shape::Follow { target: expression(target)?, tau: duration(tau, Millis::ONE)? },
+            ("follow", _) => return Err(syntax("follow takes an expression and a time constant: follow:<expr>:<tau>")),
+            ("integrate", [rate, start, min, max]) => {
+                let (start, min, max) = (number(start)?, number(min)?, number(max)?);
+                ordered(min, max)?;
+                within(start, min, max, "integrate")?;
+                Shape::Integrate { rate: expression(rate)?, start, min, max }
+            }
+            ("integrate", _) => {
+                return Err(syntax("integrate takes an expression, a start, and bounds: integrate:<expr>:<start>:<min>:<max>"))
+            }
+            ("calc", [source]) => Shape::Calc(expression(source)?),
+            ("calc", _) => return Err(syntax("calc takes one expression: calc:<expr>")),
+            (other, _) => {
+                return Err(syntax(format!("unknown generator '{other}': expected sine, walk, step, cycle, follow, integrate, or calc")))
+            }
         };
         let values: Vec<Value> = match &shape {
             Shape::Step { before, after, .. } => vec![*before, *after],
             Shape::Cycle { values, .. } => values.clone(),
-            Shape::Sine { .. } | Shape::Walk { .. } => Vec::new(),
+            _ => Vec::new(),
         };
         if values.windows(2).any(|pair| kind(&pair[0]) != kind(&pair[1])) {
             return Err(syntax(format!("{name} values must be all numbers or all true/false")));
@@ -128,51 +156,74 @@ impl Generator {
     }
 
     #[must_use]
-    pub fn kind(&self) -> Type {
+    pub fn kind(&self) -> Option<Type> {
         match &self.0 {
-            Shape::Sine { .. } | Shape::Walk { .. } => Type::Number,
-            Shape::Step { before, .. } => kind(before),
-            Shape::Cycle { values, .. } => values.first().map_or(Type::Number, kind),
+            Shape::Sine { .. } | Shape::Walk { .. } | Shape::Follow { .. } | Shape::Integrate { .. } => Some(Type::Number),
+            Shape::Step { before, .. } => Some(kind(before)),
+            Shape::Cycle { values, .. } => Some(values.first().map_or(Type::Number, kind)),
+            Shape::Calc(_) => None,
         }
     }
 
     #[must_use]
-    pub fn value_at(&self, elapsed: Millis, scan: Millis, seed: u64) -> Value {
-        let at = |span: Millis| u64::try_from(span.as_ms()).unwrap_or(0);
-        let scan_ms = at(scan).max(1);
-        let sample = at(elapsed) / scan_ms;
-        let sample_ms = sample.saturating_mul(scan_ms);
+    pub fn expression(&self) -> Option<&Expr> {
         match &self.0 {
-            Shape::Sine { min, max, period } => {
-                let period = at(*period).max(1);
-                let phase = (sample_ms % period) as f64 / period as f64;
-                Value::Number((min + max) / 2.0 + (max - min) / 2.0 * (std::f64::consts::TAU * phase).sin())
-            }
-            Shape::Walk { start, step, bounds } => {
-                let mut state = seed;
-                let mut v = *start;
-                for _ in 0..sample {
-                    let u = (split_mix(&mut state) >> 11) as f64 / (1u64 << 53) as f64;
-                    v += step * (2.0 * u - 1.0);
-                    if let Some((min, max)) = bounds {
-                        v = v.clamp(*min, *max);
-                    }
-                }
-                Value::Number(v)
-            }
-            Shape::Step { before, after, at: step_at } => {
-                if sample_ms < at(*step_at) {
-                    *before
-                } else {
-                    *after
-                }
-            }
-            Shape::Cycle { dwell, values } => {
-                let index = (sample_ms / at(*dwell).max(1)) % values.len() as u64;
-                values[usize::try_from(index).unwrap_or(0)]
-            }
+            Shape::Follow { target: e, .. } | Shape::Integrate { rate: e, .. } | Shape::Calc(e) => Some(e),
+            _ => None,
         }
     }
+
+    #[must_use]
+    pub fn is_process(&self) -> bool {
+        self.expression().is_some()
+    }
+
+    #[must_use]
+    pub fn refs(&self) -> Vec<&str> {
+        self.expression().map_or_else(Vec::new, Expr::refs)
+    }
+
+    #[must_use]
+    pub fn value_at(&self, elapsed: Millis, scan: Millis, seed: u64) -> Option<Value> {
+        let sample = whole_ms(elapsed) / whole_ms(scan).max(1);
+        match &self.0 {
+            Shape::Walk { start, step, bounds } => {
+                let mut memory = Memory { sample: 0, state: seed, level: None };
+                Some(Value::Number(memory.walk(sample, *start, *step, *bounds)))
+            }
+            _ => self.pure_at(sample, scan),
+        }
+    }
+
+    fn pure_at(&self, sample: u64, scan: Millis) -> Option<Value> {
+        let sample_ms = sample.saturating_mul(whole_ms(scan).max(1));
+        match &self.0 {
+            Shape::Sine { min, max, period } => {
+                let period = whole_ms(*period).max(1);
+                let phase = (sample_ms % period) as f64 / period as f64;
+                Some(Value::Number((min + max) / 2.0 + (max - min) / 2.0 * (std::f64::consts::TAU * phase).sin()))
+            }
+            Shape::Step { before, after, at } => Some(if sample_ms < whole_ms(*at) { *before } else { *after }),
+            Shape::Cycle { dwell, values } => {
+                let index = (sample_ms / whole_ms(*dwell).max(1)) % values.len() as u64;
+                values.get(usize::try_from(index).unwrap_or(0)).copied()
+            }
+            Shape::Walk { .. } | Shape::Follow { .. } | Shape::Integrate { .. } | Shape::Calc(_) => None,
+        }
+    }
+}
+
+fn whole_ms(span: Millis) -> u64 {
+    u64::try_from(span.as_ms()).unwrap_or(0)
+}
+
+pub type Inputs<'a> = &'a dyn Fn(&str) -> Option<Value>;
+
+#[derive(Debug, Clone, PartialEq)]
+struct Memory {
+    sample: u64,
+    state: u64,
+    level: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -180,19 +231,13 @@ pub struct Stepper {
     generator: Generator,
     scan: Millis,
     seed: u64,
-    sample: u64,
-    state: u64,
-    walked: f64,
+    memory: Memory,
 }
 
 impl Generator {
     #[must_use]
     pub fn stepper(&self, scan: Millis, seed: u64) -> Stepper {
-        let start = match &self.0 {
-            Shape::Walk { start, .. } => *start,
-            _ => 0.0,
-        };
-        Stepper { generator: self.clone(), scan: scan.max(Millis::ONE), seed, sample: 0, state: seed, walked: start }
+        Stepper { generator: self.clone(), scan: scan.max(Millis::ONE), seed, memory: Memory { sample: 0, state: seed, level: None } }
     }
 }
 
@@ -202,25 +247,62 @@ impl Stepper {
         self.scan
     }
 
-    pub fn value(&mut self, sample: u64) -> Value {
-        let Shape::Walk { start, step, bounds } = &self.generator.0 else {
-            let elapsed = self.scan.saturating_mul(i64::try_from(sample).unwrap_or(i64::MAX));
-            return self.generator.value_at(elapsed, self.scan, self.seed);
-        };
-        if sample < self.sample {
-            self.sample = 0;
-            self.state = self.seed;
-            self.walked = *start;
+    pub fn value(&mut self, sample: u64, inputs: Inputs) -> Option<Value> {
+        let Stepper { generator, scan, seed, memory } = self;
+        if sample < memory.sample {
+            *memory = Memory { sample: 0, state: *seed, level: None };
         }
-        while self.sample < sample {
-            let u = (split_mix(&mut self.state) >> 11) as f64 / (1u64 << 53) as f64;
-            self.walked += step * (2.0 * u - 1.0);
-            if let Some((min, max)) = bounds {
-                self.walked = self.walked.clamp(*min, *max);
+        let elapsed = scan.as_ms() as f64 / 1000.0 * (sample - memory.sample) as f64;
+        let value = match &generator.0 {
+            Shape::Walk { start, step, bounds } => Some(Value::Number(memory.walk(sample, *start, *step, *bounds))),
+            Shape::Follow { target, tau } => memory.follow(number_of(target, inputs), tau.as_ms() as f64 / 1000.0, elapsed),
+            Shape::Integrate { rate, start, min, max } => {
+                Some(Value::Number(memory.integrate(number_of(rate, inputs), (*start, *min, *max), elapsed)))
             }
-            self.sample += 1;
+            Shape::Calc(source) => source.value(inputs),
+            _ => generator.pure_at(sample, *scan),
+        };
+        memory.sample = sample;
+        value
+    }
+}
+
+impl Memory {
+    fn walk(&mut self, sample: u64, start: f64, step: f64, bounds: Option<(f64, f64)>) -> f64 {
+        let mut v = self.level.unwrap_or(start);
+        for _ in self.sample..sample {
+            let u = (split_mix(&mut self.state) >> 11) as f64 / (1u64 << 53) as f64;
+            v += step * (2.0 * u - 1.0);
+            if let Some((min, max)) = bounds {
+                v = v.clamp(min, max);
+            }
         }
-        Value::Number(self.walked)
+        self.level = Some(v);
+        v
+    }
+
+    fn follow(&mut self, goal: Option<f64>, tau_seconds: f64, elapsed: f64) -> Option<Value> {
+        self.level = match (self.level, goal) {
+            (Some(level), Some(goal)) => Some(goal + (level - goal) * (-elapsed / tau_seconds).exp()),
+            (level, goal) => level.or(goal),
+        };
+        self.level.map(Value::Number)
+    }
+
+    fn integrate(&mut self, rate: Option<f64>, (start, min, max): (f64, f64, f64), elapsed: f64) -> f64 {
+        let level = match (self.level, rate) {
+            (Some(level), Some(rate)) => (level + rate * elapsed).clamp(min, max),
+            (level, _) => level.unwrap_or(start),
+        };
+        self.level = Some(level);
+        level
+    }
+}
+
+fn number_of(e: &Expr, inputs: Inputs) -> Option<f64> {
+    match e.value(inputs)? {
+        Value::Number(n) => Some(n),
+        Value::Bool(_) => None,
     }
 }
 
@@ -230,4 +312,21 @@ fn split_mix(state: &mut u64) -> u64 {
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
     z ^ (z >> 31)
+}
+
+pub fn ranks(dependencies: &[Vec<usize>]) -> Result<Vec<usize>, Vec<usize>> {
+    let count = dependencies.len();
+    let mut ranks = vec![0; count];
+    for _ in 0..=count {
+        let mut changed = false;
+        for (node, needs) in dependencies.iter().enumerate() {
+            let rank = needs.iter().map(|&need| ranks[need] + 1).max().unwrap_or(0);
+            changed |= rank != ranks[node];
+            ranks[node] = rank;
+        }
+        if !changed {
+            return Ok(ranks);
+        }
+    }
+    Err(ranks.iter().enumerate().filter(|(_, &rank)| rank >= count).map(|(node, _)| node).collect())
 }

@@ -50,6 +50,23 @@ parse:
   - { requirement: REQ-DRV-013, source: "sim://cycle:1s:0:10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", valid: false }
   - { requirement: REQ-DRV-013, source: "sim://sine:0:1:.5s", valid: false }
   - { requirement: REQ-DRV-013, source: "sim://sine:0:1:1.s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://follow:a.x:10s", kind: number }
+  - { requirement: REQ-DRV-013, source: "sim://follow:if(a.run, 100, 0):1.5s", kind: number }
+  - { requirement: REQ-DRV-013, source: "sim://integrate:a.rate:0:0:100", kind: number }
+  - { requirement: REQ-DRV-013, source: "sim://integrate:(30 - a.flow) / 6:-5:-10:10", kind: number }
+  - { requirement: REQ-DRV-013, source: "sim://calc:a.x > 1", kind: bool }
+  - { requirement: REQ-DRV-013, source: "sim://calc:a.x * 2", kind: number }
+  - { requirement: REQ-DRV-013, source: "sim://follow:a.x", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://follow:a.x:0s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://follow:a.x:10", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://follow:a.x +:10s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://follow::10s", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://integrate:a.r:0:0", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://integrate:a.r:5:0:1", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://integrate:a.r:0:1:1", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://integrate:a.r:x:0:1", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://calc:", valid: false }
+  - { requirement: REQ-DRV-013, source: "sim://calc:a.x:b.y", valid: false }
 
 # Generator, tag path, scan_rate, and time since the simulator started →
 # value. The value is the one of sample floor(t / scan_rate).
@@ -179,6 +196,77 @@ samples:
     expect:
       - { t: 14s, value: 3 }
       - { t: 15s, value: 1 }
+
+# Process generators read other tags: generator, tag path, scan_rate, and a
+# list of samples in order, each with the values of the tags it reads at that
+# sample → the value. Generators are written as in `samples`.
+process:
+  - name: follow approaches its target as 1 - e^(-t/tau)
+    requirement: REQ-DRV-035
+    generator: "follow:if(a.run, 100, 0):10s"
+    tag: a.t
+    scan_rate: 1s
+    steps:
+      - { t: 0s, inputs: { a.run: false }, value: 0 }
+      - { t: 1s, inputs: { a.run: true }, value: 9.516258196 }
+      - { t: 2s, inputs: { a.run: true }, value: 18.12692469 }
+      - { t: 3s, inputs: { a.run: true }, value: 25.91817793 }
+      - { t: 4s, inputs: { a.run: false }, value: 23.45173720 }
+      - { t: 10s, inputs: { a.run: false }, value: 12.87058626 }
+
+  - name: follow starts at its target, with no transient
+    requirement: REQ-DRV-035
+    generator: "follow:a.x * 2:30s"
+    tag: a.t
+    scan_rate: 1s
+    steps:
+      - { t: 0s, inputs: { a.x: 50 }, value: 100 }
+      - { t: 1s, inputs: { a.x: 50 }, value: 100 }
+
+  - name: integrate adds the rate per second and clamps
+    requirement: REQ-DRV-035
+    generator: "integrate:a.rate:0:0:5"
+    tag: a.t
+    scan_rate: 1s
+    steps:
+      - { t: 0s, inputs: { a.rate: 2 }, value: 0 }
+      - { t: 1s, inputs: { a.rate: 2 }, value: 2 }
+      - { t: 2s, inputs: { a.rate: 2 }, value: 4 }
+      - { t: 3s, inputs: { a.rate: 2 }, value: 5 }
+      - { t: 4s, inputs: { a.rate: -3 }, value: 2 }
+      - { t: 6s, inputs: { a.rate: -1 }, value: 0 }
+      - { t: 7s, inputs: { a.rate: -1 }, value: 0 }
+
+  - name: integrate scales the rate by the scan rate
+    requirement: REQ-DRV-035
+    generator: "integrate:a.rate:10:0:100"
+    tag: a.t
+    scan_rate: 500ms
+    steps:
+      - { t: 0s, inputs: { a.rate: 4 }, value: 10 }
+      - { t: 500ms, inputs: { a.rate: 4 }, value: 12 }
+      - { t: 1s, inputs: { a.rate: 4 }, value: 14 }
+
+  - name: a coupled tank falls while the pump pulls more than flows in
+    requirement: REQ-DRV-035
+    generator: "integrate:(30 - a.flow) / 6 * 100 / 3600:55:0:100"
+    tag: a.level
+    scan_rate: 2s
+    steps:
+      - { t: 0s, inputs: { a.flow: 0 }, value: 55 }
+      - { t: 2s, inputs: { a.flow: 120 }, value: 54.1666667 }
+      - { t: 4s, inputs: { a.flow: 120 }, value: 53.3333333 }
+      - { t: 6s, inputs: { a.flow: 0 }, value: 53.6111111 }
+
+  - name: calc is the expression's value at the sample
+    requirement: REQ-DRV-035
+    generator: "calc:a.run && a.level < 5"
+    tag: a.fault
+    scan_rate: 1s
+    steps:
+      - { t: 0s, inputs: { a.run: true, a.level: 10 }, value: false }
+      - { t: 1s, inputs: { a.run: true, a.level: 4 }, value: true }
+      - { t: 2s, inputs: { a.run: false, a.level: 4 }, value: false }
 
 # Duration text → whole milliseconds, or null when it is not a duration.
 # The syntax is shared by all configuration (tag-model.md#durations).

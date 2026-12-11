@@ -107,6 +107,64 @@ cases:
       - { severity: error, path: a.twice.simulate, requirement: REQ-DRV-030 }
       - { severity: error, path: a.sum.simulate, requirement: REQ-DRV-030 }
 
+  - name: process generators read other simulated tags and are accepted when they fit (REQ-DRV-036)
+    files:
+      config/tags/a.yaml: |
+        a:
+          run: { source: "modbus://10.0.0.5/coil/0", simulate: "cycle:1m:false:true", type: bool }
+          flow: { source: "modbus://10.0.0.5/input/0", simulate: "follow:if(a.run, 100, 0):8s", type: float32, unit: m3/h, range: [0, 120] }
+          level: { source: "sim://integrate:(30 - a.flow) / 6:50:0:100", type: float32, unit: "%", range: [0, 100] }
+          dry: { source: "modbus://10.0.0.5/coil/1", simulate: "calc:a.run && a.level < 5", type: bool }
+    expect: []
+
+  - name: a process generator reading an unknown tag, a tag with no simulation, or a scaled tag is rejected (REQ-DRV-036)
+    files:
+      config/tags/a.yaml: |
+        a:
+          device: { source: "modbus://10.0.0.5/input/0", type: float32, unit: C, range: [0, 50] }
+          scaled: { source: "sim://sine:0:100:1m", type: float32, unit: C, range: [0, 50], scaling: { raw: [0, 100], engineering: [0, 50] } }
+          unknown: { source: "sim://follow:a.nothing:5s", type: float32, unit: C, range: [0, 50] }
+          bare: { source: "sim://follow:a.device:5s", type: float32, unit: C, range: [0, 50] }
+          reads_scaled: { source: "sim://follow:a.scaled:5s", type: float32, unit: C, range: [0, 50] }
+          is_scaled: { source: "sim://follow:a.bare:5s", type: float32, unit: C, range: [0, 50], scaling: { raw: [0, 100], engineering: [0, 50] } }
+    expect:
+      - { severity: error, path: a.unknown.source, requirement: REQ-DRV-036 }
+      - { severity: error, path: a.bare.source, requirement: REQ-DRV-036 }
+      - { severity: error, path: a.reads_scaled.source, requirement: REQ-DRV-036 }
+      - { severity: error, path: a.is_scaled.source, requirement: REQ-DRV-036 }
+
+  - name: a process generator whose expression does not fit is rejected (REQ-DRV-037)
+    files:
+      config/tags/a.yaml: |
+        a:
+          on: { source: "sim://cycle:1m:false:true", type: bool }
+          x: { source: "sim://sine:0:1:1m", type: float32, unit: C, range: [0, 1] }
+          lag_of_bool: { source: "sim://follow:a.on:5s", type: float32, unit: C, range: [0, 50] }
+          lag_mixed: { source: "sim://follow:a.on + 1:5s", type: float32, unit: C, range: [0, 50] }
+          calc_number_on_bool: { source: "sim://calc:a.x + 1", type: bool }
+          calc_bool_on_number: { source: "sim://calc:a.x > 0", type: float32, unit: C, range: [0, 1] }
+          lag_on_bool_tag: { source: "sim://follow:a.x:5s", type: bool }
+    expect:
+      - { severity: error, path: a.lag_of_bool.source, requirement: REQ-DRV-037 }
+      - { severity: error, path: a.lag_mixed.source, requirement: REQ-DRV-037 }
+      - { severity: error, path: a.calc_number_on_bool.source, requirement: REQ-DRV-037 }
+      - { severity: error, path: a.calc_bool_on_number.source, requirement: REQ-DRV-037 }
+      - { severity: error, path: a.lag_on_bool_tag.source, requirement: REQ-DRV-014 }
+
+  - name: process generators that read each other in a cycle are rejected (REQ-DRV-038)
+    files:
+      config/tags/a.yaml: |
+        a:
+          p: { source: "sim://follow:a.q:5s", type: float32, unit: C, range: [0, 50] }
+          q: { source: "sim://integrate:a.p:0:0:50", type: float32, unit: C, range: [0, 50] }
+          self: { source: "sim://follow:a.self:5s", type: float32, unit: C, range: [0, 50] }
+          fine: { source: "sim://follow:a.fixed:5s", type: float32, unit: C, range: [0, 50] }
+          fixed: { source: "sim://sine:0:1:1m", type: float32, unit: C, range: [0, 50] }
+    expect:
+      - { severity: error, path: a.p.source, requirement: REQ-DRV-038 }
+      - { severity: error, path: a.q.source, requirement: REQ-DRV-038 }
+      - { severity: error, path: a.self.source, requirement: REQ-DRV-038 }
+
   - name: a duration has one syntax everywhere
     files:
       config/tags/a.yaml: |

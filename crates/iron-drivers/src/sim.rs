@@ -1,9 +1,9 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
 use iron_domain::poll::Outcome;
-use iron_domain::sim::{Generator, Stepper};
+use iron_domain::sim::{ranks, Generator, Stepper};
 use iron_domain::time::Millis;
 use iron_domain::{TagType, Value};
 use tokio::sync::{mpsc, Mutex as AsyncMutex};
@@ -20,6 +20,17 @@ pub struct SimPoint {
     pub ty: TagType,
     pub scan_rate: Duration,
     pub seed: u64,
+    pub path: String,
+    pub rank: usize,
+}
+
+pub fn rank(points: &mut [SimPoint]) -> Result<(), Vec<usize>> {
+    let position: HashMap<&str, usize> = points.iter().enumerate().map(|(i, p)| (p.path.as_str(), i)).collect();
+    let dependencies: Vec<Vec<usize>> =
+        points.iter().map(|p| p.generator.refs().iter().filter_map(|name| position.get(name).copied()).collect()).collect();
+    let ranks = ranks(&dependencies)?;
+    points.iter_mut().zip(ranks).for_each(|(point, rank)| point.rank = rank);
+    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,7 +110,7 @@ struct Member {
     point: usize,
     ty: TagType,
     stepper: Stepper,
-    last: Option<Value>,
+    rank: usize,
     moving: Option<Moving>,
 }
 
@@ -119,13 +130,15 @@ pub fn spawn_actuated(points: Vec<SimPoint>, events: mpsc::Sender<Event>, actuat
     if !zero.is_empty() {
         return Err(zero);
     }
+    let index: HashMap<String, usize> = points.iter().enumerate().map(|(i, p)| (p.path.clone(), i)).collect();
+    let held = vec![None; points.len()];
     let mut groups: Vec<Group> = Vec::new();
     for (i, p) in points.into_iter().enumerate() {
         let member = Member {
             point: i,
             ty: p.ty,
             stepper: p.generator.stepper(Millis::from_duration(p.scan_rate), p.seed),
-            last: None,
+            rank: p.rank,
             moving: None,
         };
         match groups.iter_mut().find(|g| g.period == p.scan_rate) {
@@ -135,7 +148,7 @@ pub fn spawn_actuated(points: Vec<SimPoint>, events: mpsc::Sender<Event>, actuat
     }
     let health = Arc::new(Health::default());
     health.answered();
-    let task = tokio::spawn(run(groups, events, actuations));
+    let task = tokio::spawn(run(Sim { groups, index, held }, events, actuations));
     Ok(Connection::new(health, task))
 }
 
@@ -147,44 +160,67 @@ fn sample_at(period: Duration, elapsed: Duration) -> u64 {
     u64::try_from(elapsed.as_nanos() / period.as_nanos().max(1)).unwrap_or(u64::MAX)
 }
 
-fn actuate(groups: &mut [Group], actuation: Actuation, now: Instant) {
+fn actuate(groups: &mut [Group], held: &[Option<Value>], actuation: Actuation, now: Instant) {
     for member in groups.iter_mut().flat_map(|g| g.members.iter_mut()).filter(|m| m.point == actuation.point) {
-        let from = member.moving.map(|m| m.value_at(now)).or(member.last).unwrap_or(actuation.target);
+        let from = member.moving.map(|m| m.value_at(now)).or(held[member.point]).unwrap_or(actuation.target);
         let target = member.ty.hold(actuation.target);
         member.moving = Some(Moving { from, target, motion: actuation.motion, since: now });
     }
 }
 
-async fn run(mut groups: Vec<Group>, events: mpsc::Sender<Event>, actuations: Actuations) {
+struct Sim {
+    groups: Vec<Group>,
+    index: HashMap<String, usize>,
+    held: Vec<Option<Value>>,
+}
+
+struct Tick {
+    group: usize,
+    member: usize,
+    sample: u64,
+    at: Instant,
+}
+
+fn due_ticks(groups: &mut [Group], origin: Instant, now: Instant) -> Vec<Tick> {
+    let mut ticks = Vec::new();
+    for (g, group) in groups.iter_mut().enumerate().filter(|(_, g)| origin + offset(g.period, g.next) <= now) {
+        let sample = group.next.max(sample_at(group.period, now - origin));
+        let at = origin + offset(group.period, sample);
+        ticks.extend((0..group.members.len()).map(|member| Tick { group: g, member, sample, at }));
+        group.next = sample + 1;
+    }
+    ticks.sort_by_key(|t| groups[t.group].members[t.member].rank);
+    ticks
+}
+
+fn evaluate(member: &mut Member, sample: u64, now: Instant, index: &HashMap<String, usize>, held: &[Option<Value>]) -> Option<Value> {
+    match &member.moving {
+        Some(moving) => Some(moving.value_at(now)),
+        None => member.stepper.value(sample, &|name| index.get(name).and_then(|&point| held[point])).map(|v| member.ty.hold(v)),
+    }
+}
+
+async fn run(mut sim: Sim, events: mpsc::Sender<Event>, actuations: Actuations) {
     let origin = Instant::now();
     let connection: Arc<str> = Arc::from(CONNECTION);
-    let due = |g: &Group| origin + offset(g.period, g.next);
     let mut inbox = actuations.requests.lock().await;
     loop {
-        let Some(earliest) = groups.iter().map(&due).min() else { return };
+        let Some(earliest) = sim.groups.iter().map(|g| origin + offset(g.period, g.next)).min() else { return };
         tokio::select! {
             biased;
             Some(actuation) = inbox.recv() => {
-                actuate(&mut groups, actuation, Instant::now());
+                actuate(&mut sim.groups, &sim.held, actuation, Instant::now());
                 continue;
             }
             () = tokio::time::sleep_until(earliest) => {}
         }
         let now = Instant::now();
         let mut batches: BTreeMap<Instant, Vec<(usize, Outcome)>> = BTreeMap::new();
-        for group in groups.iter_mut().filter(|g| due(g) <= now) {
-            let sample = group.next.max(sample_at(group.period, now - origin));
-            let at = origin + offset(group.period, sample);
-            let outcomes = batches.entry(at).or_default();
-            for member in &mut group.members {
-                let value = match &member.moving {
-                    Some(moving) => moving.value_at(now),
-                    None => member.ty.hold(member.stepper.value(sample)),
-                };
-                member.last = Some(value);
-                outcomes.push((member.point, Outcome::Value(value)));
-            }
-            group.next = sample + 1;
+        for tick in due_ticks(&mut sim.groups, origin, now) {
+            let member = &mut sim.groups[tick.group].members[tick.member];
+            let value = evaluate(member, tick.sample, now, &sim.index, &sim.held);
+            sim.held[member.point] = value;
+            batches.entry(tick.at).or_default().push((member.point, value.map_or(Outcome::Undecodable, Outcome::Value)));
         }
         for (at, outcomes) in batches {
             if events.send(Event::Reading { connection: Arc::clone(&connection), at, outcomes }).await.is_err() {

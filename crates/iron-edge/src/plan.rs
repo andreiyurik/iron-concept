@@ -51,6 +51,7 @@ pub struct Plan {
 pub enum PlanError {
     UnsupportedSource { tag: TagPath, source: String },
     ZeroScanRate { tag: TagPath },
+    ProcessCycle { tag: TagPath },
 }
 
 impl fmt::Display for PlanError {
@@ -60,6 +61,7 @@ impl fmt::Display for PlanError {
                 write!(f, "{tag}: no driver for source '{source}' yet; the edge acquires modbus:// and sim:// sources")
             }
             PlanError::ZeroScanRate { tag } => write!(f, "{tag}: scan_rate must be at least 1ms"),
+            PlanError::ProcessCycle { tag } => write!(f, "{tag}: process generators read each other in a cycle"),
         }
     }
 }
@@ -135,7 +137,14 @@ impl Plan {
                     entry.tags.push(index);
                 }
                 Source::Sim(generator) => {
-                    plan.sim.push(SimPoint { generator: generator.clone(), ty: tag.ty, scan_rate, seed: seed(path.as_str()) });
+                    plan.sim.push(SimPoint {
+                        generator: generator.clone(),
+                        ty: tag.ty,
+                        scan_rate,
+                        seed: seed(path.as_str()),
+                        path: path.to_string(),
+                        rank: 0,
+                    });
                     plan.sim_tags.push(index);
                 }
                 Source::Unsupported(uri) => {
@@ -147,6 +156,9 @@ impl Plan {
             plan.tags.push(spec(path, tag));
         }
         plan.modbus = modbus.into_values().collect();
+        if let Err(cyclic) = iron_drivers::sim::rank(&mut plan.sim) {
+            errors.extend(cyclic.into_iter().map(|point| PlanError::ProcessCycle { tag: plan.tags[plan.sim_tags[point]].path.clone() }));
+        }
         let local = project.derived_evaluated_by(&config.areas);
         for path in &project.derived_order {
             let Some(tag) = project.tags.get(path) else { continue };
