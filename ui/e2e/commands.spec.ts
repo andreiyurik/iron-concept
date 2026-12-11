@@ -72,3 +72,23 @@ test('REQ-CMD-023: resuming automation leaves manual and sends nothing', async (
   const byRule = page.locator('[data-testid="journal-row"]', { hasText: `rule:${rule}` });
   await expect(byRule).toHaveCount(0);
 });
+
+test('a 502 HTML answer leaves the outcome unknown and Confirm retries with the same request_id', async ({ page }) => {
+  const requestIds: string[] = [];
+  await page.route('**/api/v1/commands', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    requestIds.push(route.request().postDataJSON().request_id);
+    if (requestIds.length === 1) return route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' });
+    return route.abort();
+  });
+  await page.goto('/');
+  const control = page.getByTestId(`command-${vent}`);
+  await expect(control).toBeVisible({ timeout: 20_000 });
+  await control.getByTestId('setpoint-input').fill('40');
+  await control.getByTestId('send-button').click();
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-error')).toContainText('outcome is unknown');
+  await control.getByTestId('confirm-button').click();
+  await expect.poll(() => requestIds.length).toBe(2);
+  expect(requestIds[1]).toBe(requestIds[0]);
+});
