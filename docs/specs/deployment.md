@@ -335,7 +335,7 @@ A site that outgrows one host — remote edges in the OT zone, more than
 NATS JetStream ([ADR 0003](../decisions/0003-nats-jetstream.md)) and
 TimescaleDB ([ADR 0004](../decisions/0004-timescaledb.md)) behind the
 [transport](transport.md) and [storage](historian.md) contracts, deployed
-by Kamal 2 or the package; a cloud instance would be a read-only view of
+over SSH as the package; a cloud instance would be a read-only view of
 it. None of it is built: it is deferred with its trigger, as are split
 roles and firmware images, in [business/deferred.md](../business/deferred.md).
 

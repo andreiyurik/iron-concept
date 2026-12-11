@@ -18,7 +18,7 @@ document contradicts the glossary, the document is wrong — fix one of them.
 | **READ path** | Sensors → edge → transport → storage → UI. Strictly one-directional. Spec: [specs/read-write-separation.md](specs/read-write-separation.md) |
 | **WRITE path / command** | Operator → auth → RBAC → Command Service → audit journal → edge → machine. The only way IRON changes the physical world. Spec: [specs/command-path.md](specs/command-path.md) |
 | **Command Service** | The single component that can cause a write, and only to targets declared in `config/commands/`; the WRITE path's one entry point |
-| **Transport** | The contract between the edge and server roles — message kinds, delivery guarantees, session — with two bindings: in-process channels and NATS JetStream. Spec: [specs/transport.md](specs/transport.md) |
+| **Transport** | The contract between the edge and server roles — message kinds, delivery guarantees, session — with two bindings: in-process channels (built) and NATS JetStream (not built). Spec: [specs/transport.md](specs/transport.md) |
 | **Committed / effective config** | Committed: the spec files at a Git commit. Effective: committed config plus adjustments — what actually runs. Spec: [specs/config-lifecycle.md](specs/config-lifecycle.md) |
 | **Adjustment** | An audited change to an alarm's limit, hysteresis, or delays made on a running site; reported by `iron diff`, returned to Git with `iron diff --pull`. Nothing else is adjustable |
 | **Edit operation** | One of the closed set of `iron-core` operations (`set`, `add`, `remove`) through which every program changes configuration files, losslessly. Spec: [specs/config-lifecycle.md](specs/config-lifecycle.md) |
@@ -28,14 +28,14 @@ document contradicts the glossary, the document is wrong — fix one of them.
 | **Alarm flood** | Annunciation rate exceeding what an operator can process; the alarm engine detects and manages it |
 | **Interlock** | Automatic protective logic in the PLC (or safety PLC) — observed by IRON, never implemented by it |
 | **Safety PLC / SIL** | Certified controller / Safety Integrity Level for functions whose failure harms people. Out of IRON's scope, by design |
-| **Historian** | The time-series store for samples, alarms, and audit — SQLite in the default deployment, TimescaleDB in plant mode, one storage contract. Spec: [specs/historian.md](specs/historian.md) |
+| **Historian** | The time-series store for samples, alarms, and audit — SQLite in the default deployment, TimescaleDB in plant mode (not built), one storage contract. Spec: [specs/historian.md](specs/historian.md) |
 | **LOCF** | Last observation carried forward — how sparse (deadband-filtered) history is read: no row means "unchanged", not "unknown" |
 | **Rollup / continuous aggregate** | Pre-computed time-weighted rollup (1m/5m/1h/1d) serving long trend queries; a continuous aggregate in TimescaleDB, a maintained table in SQLite |
 | **Device type** | Reusable template of tags + alarms + commands + widgets, instantiated per equipment unit (cf. Ignition UDT). Spec: [specs/device-types.md](specs/device-types.md) |
 | **IO list** | The instrument/signal spreadsheet from the electrical designer; importable via `iron generate from-io-list` |
 | **Mimic (mnemonic diagram)** | The P&ID-style operator screen; in IRON, an SVG with `data-iron-*` bindings. Spec: [specs/visual-system.md](specs/visual-system.md) |
 | **Widget** | A pre-built dashboard component (gauge, trend, alarm panel…) bound to tags or commands |
-| **UNS (Unified Namespace)** | The pattern where every data point has one canonical hierarchical address; in IRON that address is the tag path, mapped onto NATS subjects in plant mode |
+| **UNS (Unified Namespace)** | The pattern where every data point has one canonical hierarchical address; in IRON that address is the tag path, mapped onto NATS subjects in plant mode (not built) |
 | **Subject** | A NATS topic, e.g. `data.plant.reactor_01.temperature` (root · site · tag path); authorization is per-subject. Roots: `data`, `alarm`, `cmd`, `result`, `edge` |
 | **OT / IT** | Operational technology (plant floor: PLCs, sensors, VLAN 10) / information technology (servers, VLAN 20) |
 | **PLC** | Programmable logic controller — the device executing control logic in a deterministic scan cycle |
@@ -47,7 +47,7 @@ document contradicts the glossary, the document is wrong — fix one of them.
 | **Drift** | Divergence between the configuration in Git and what actually runs; detected by `iron diff`, which separates attributed adjustments from unexplained drift |
 | **WASM module** | *Deferred.* Sandboxed, language-agnostic in-process extension (stateful calculations, conversions, notification channels) with manifest-declared capabilities; can never publish commands. Spec: [specs/extensions.md](specs/extensions.md) |
 | **Plugin** | A separate program in any language — custom driver, analytics, ML, bridge — connected to IRON with its own scoped credentials; crashes in isolation; can never hold command rights. Declared in `config/plugins/`, scaffolded by `iron new plugin`. Spec: [specs/extensions.md](specs/extensions.md) |
-| **Default deployment (one binary)** | IRON as installed: one `iron` binary, in-process transport, SQLite, no external services; identical configuration format to plant mode, which adds NATS + TimescaleDB when a site outgrows one box. Spec: [specs/deployment.md](specs/deployment.md) |
+| **Default deployment (one binary)** | IRON as installed: one `iron` binary, in-process transport, SQLite, no external services; identical configuration format to plant mode, which would add NATS + TimescaleDB when a site outgrows one box (not built, [deferred](business/deferred.md)). Spec: [specs/deployment.md](specs/deployment.md) |
 | **Requirement identifier** | The permanent name of one MUST (`REQ-CMD-003`), carried inline in its spec with the test level that proves it; listed in the generated [requirements index](requirements.md) |
 | **Conformance vectors** | Language-neutral cases in `conformance/` — inputs and the exact required outputs — that the implementation is written against |
 | **Deferred** | Designed but not in v1; each idea has a trigger that brings it back — [business/deferred.md](business/deferred.md) |
