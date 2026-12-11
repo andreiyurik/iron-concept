@@ -63,7 +63,7 @@ pub fn site_local_time(clock: &dyn Clock, zone: Option<&TimeZone>, at: Timestamp
     local_time(zone?, at)
 }
 
-fn site_zone() -> Option<TimeZone> {
+pub fn site_zone() -> Option<TimeZone> {
     match TimeZone::try_system() {
         Ok(zone) => {
             log::info!("schedules run in the box's time zone zone={}", quoted(zone.iana_name().unwrap_or("unnamed")));
@@ -81,11 +81,11 @@ fn site_zone() -> Option<TimeZone> {
 
 impl Automation {
     #[must_use]
-    pub fn new(commander: Commander, current: FeedbackSource, clock: Arc<dyn Clock>) -> Automation {
+    pub fn new(commander: Commander, current: FeedbackSource, clock: Arc<dyn Clock>, zone_of_site: fn() -> Option<TimeZone>) -> Automation {
         let rules: Vec<Rule> =
             commander.rules().into_iter().map(|(path, named)| Rule { path, def: named.def.clone(), state: RuleState::default() }).collect();
         let scheduled = rules.iter().any(|rule| !matches!(rule.def.trigger, Trigger::Condition { .. }));
-        let zone = if scheduled { site_zone() } else { None };
+        let zone = if scheduled { zone_of_site() } else { None };
         Automation { rules, commander, current, clock, zone, request_ids: RequestIds::new() }
     }
 

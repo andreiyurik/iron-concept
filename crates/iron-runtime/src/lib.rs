@@ -72,6 +72,7 @@ pub struct Options {
     pub notify: NotifyOptions,
     pub tls: Option<tls::Pair>,
     pub clock_check: fn() -> Option<bool>,
+    pub site_zone: fn() -> Option<jiff::tz::TimeZone>,
 }
 
 impl Options {
@@ -87,6 +88,7 @@ impl Options {
             notify: NotifyOptions::from_env(),
             tls: None,
             clock_check: clock::checked,
+            site_zone: automation::site_zone,
         }
     }
 }
@@ -425,7 +427,15 @@ async fn launch(
     if let Some(span) = sync {
         config.buffer_sync = span;
     }
-    let wiring = commands::Wiring { simulated: options.sim, project: &project, hash, dir: &dir, server: &server, clock: clock.clone() };
+    let wiring = commands::Wiring {
+        simulated: options.sim,
+        project: &project,
+        hash,
+        dir: &dir,
+        server: &server,
+        clock: clock.clone(),
+        site_zone: options.site_zone,
+    };
     let commands::Wired { edge, beside, service, recovered } = commands::wire(&wiring, plan, config, edges, sender)?;
     let mut warnings = warnings;
     if !recovered.is_empty() {

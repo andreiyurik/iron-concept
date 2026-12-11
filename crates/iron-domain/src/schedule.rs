@@ -139,8 +139,8 @@ impl Crossing {
     pub fn step(&mut self, at: &At, now: Option<LocalTime>) -> bool {
         let previous = std::mem::replace(&mut self.previous, now);
         let (Some(previous), Some(now)) = (previous, now) else { return false };
-        let crossed = previous.day != now.day || previous.time < at.at;
-        let reached = at.days.has(now.weekday()) && at.at <= now.time && crossed && self.fired_on != Some(now.day);
+        let crossed = previous.day < now.day || previous.time < at.at;
+        let reached = at.days.has(now.weekday()) && at.at <= now.time && crossed && self.fired_on.is_none_or(|fired| now.day > fired);
         if reached {
             self.fired_on = Some(now.day);
         }

@@ -194,12 +194,13 @@
           <p class="rule" data-testid="rule-{r.rule}">
             <span class="badge mode" class:inverted={r.manual}>{r.manual ? 'MANUAL' : 'AUTO'}</span>
             <span>
+              <code>{r.rule}</code>:
               {#if r.when !== null}
-                <code>{r.rule}</code>: when <code>{r.when}</code> → {shown(r.value, def.unit)}{#if r.release !== null}; {#if r.until}until <code>{r.until}</code>{:else}after{/if} → {shown(r.release, def.unit)}{/if}
+                when <code>{r.when}</code> → {shown(r.value, def.unit)}{#if r.release !== null}; {#if r.until}until <code>{r.until}</code>{:else}after{/if} → {shown(r.release, def.unit)}{/if}
               {:else if r.at !== null}
-                <code>{r.rule}</code>: at <code>{r.at}</code>{onDays(r.days)} → {shown(r.value, def.unit)}
+                at <code>{r.at}</code>{onDays(r.days)} → {shown(r.value, def.unit)}
               {:else}
-                <code>{r.rule}</code>: from <code>{r.from}</code>{onDays(r.days)} → {shown(r.value, def.unit)}{#if r.release !== null}; at <code>{r.to}</code> → {shown(r.release, def.unit)}{/if}
+                from <code>{r.from}</code> to <code>{r.to}</code>{onDays(r.days)} → {shown(r.value, def.unit)}{#if r.release !== null}; after → {shown(r.release, def.unit)}{/if}
               {/if}
             </span>
             {#if view.manual_allowed && !r.manual}

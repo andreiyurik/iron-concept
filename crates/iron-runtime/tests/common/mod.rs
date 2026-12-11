@@ -96,6 +96,7 @@ pub fn options(f: &Fixture) -> Options {
     options.data_dir = Some(f.data.clone());
     options.sim = true;
     options.clock_check = || None;
+    options.site_zone = || jiff::tz::TimeZone::posix("UTC0").ok();
     options
 }
 

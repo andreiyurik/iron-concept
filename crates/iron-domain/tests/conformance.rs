@@ -560,12 +560,13 @@ fn rule_def(r: &J) -> iron_domain::rule::RuleDef {
     use iron_domain::schedule::{At, Days, TimeOfDay, Window};
     let ms = |j: &J| (j.as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
     let condition = |j: &J| Condition::parse(j.as_str().unwrap()).unwrap();
-    let time = |j: &J| TimeOfDay::parse_end(j.as_str().unwrap()).unwrap();
+    let start = |j: &J| TimeOfDay::parse(j.as_str().unwrap()).unwrap();
+    let end = |j: &J| TimeOfDay::parse_end(j.as_str().unwrap()).unwrap();
     let days = r.get("days").map_or(Days::EVERY, |d| Days::parse(d.as_str().unwrap()).unwrap());
     let trigger = match (r.get("when"), r.get("at")) {
         (Some(when), _) => Trigger::Condition { when: condition(when), until: r.get("until").map(condition) },
-        (None, Some(at)) => Trigger::At(At { at: time(at), days }),
-        (None, None) => Trigger::Window(Window { from: time(&r["from"]), to: time(&r["to"]), days }),
+        (None, Some(at)) => Trigger::At(At { at: start(at), days }),
+        (None, None) => Trigger::Window(Window { from: start(&r["from"]), to: end(&r["to"]), days }),
     };
     RuleDef {
         trigger,

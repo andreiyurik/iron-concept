@@ -22,7 +22,7 @@ iron-historian = { path = "../iron-historian" }
 iron-notify = { path = "../iron-notify" }
 iron-server = { path = "../iron-server" }
 iron-transport = { path = "../iron-transport" }
-jiff = { version = "1.0.2", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
+jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo"] }
 log = { version = "0.4.35", default-features = false }
 rcgen = { version = "0.14.6", default-features = false, features = ["aws_lc_rs", "pem"] }
 sha2 = { version = "0.10.9", default-features = false }
