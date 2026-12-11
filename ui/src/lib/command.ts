@@ -39,6 +39,7 @@ export function unsuccessful(entry: CommandEntry): boolean {
 export interface Submitted {
   entry: CommandEntry | null;
   refusal: string;
+  transportFailed: boolean;
 }
 
 export async function submitCommand(command: string, value: number | boolean, requestId: string): Promise<Submitted> {
@@ -49,9 +50,9 @@ export async function submitCommand(command: string, value: number | boolean, re
       body: JSON.stringify({ command, value, request_id: requestId, confirmed: true }),
     });
     const body = (await answer.json()) as { command?: CommandEntry; error?: { code: string; message: string } };
-    return { entry: body.command ?? null, refusal: body.error ? `${body.error.code}: ${body.error.message}` : '' };
+    return { entry: body.command ?? null, refusal: body.error ? `${body.error.code}: ${body.error.message}` : '', transportFailed: false };
   } catch (e) {
     const refusal = `No answer from the server (${String(e)}): the outcome is unknown. Check the command journal before sending again; Confirm repeats this same request and never writes twice.`;
-    return { entry: null, refusal };
+    return { entry: null, refusal, transportFailed: true };
   }
 }
