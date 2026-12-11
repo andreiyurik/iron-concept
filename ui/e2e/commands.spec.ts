@@ -81,7 +81,7 @@ test('a 502 HTML answer leaves the outcome unknown and Confirm retries with the 
     if (requestIds.length === 1) return route.fulfill({ status: 502, contentType: 'text/html', body: '<html>Bad Gateway</html>' });
     return route.abort();
   });
-  await page.goto('/');
+  await page.goto('/#/commands');
   const control = page.getByTestId(`command-${vent}`);
   await expect(control).toBeVisible({ timeout: 20_000 });
   await control.getByTestId('setpoint-input').fill('40');

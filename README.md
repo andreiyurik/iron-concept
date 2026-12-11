@@ -59,6 +59,7 @@ Then:
 Five minutes from `iron new` to a live dashboard is a **target**: the CI
 end-to-end test runs this sequence and records its wall time
 ([cli.md](docs/specs/cli.md#iron-new)). Other screens: [overview](docs/assets/screenshots/overview.png),
+[a process mimic](docs/assets/screenshots/mimics.png),
 [alarm summary](docs/assets/screenshots/alarms.png),
 [trends](docs/assets/screenshots/trends.png),
 [a faceplate](docs/assets/screenshots/faceplate.png),
