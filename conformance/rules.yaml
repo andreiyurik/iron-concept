@@ -204,6 +204,18 @@ cases:
       - { local: "2026-10-25T02:30:00", active: false }
       - { local: "2026-10-26T02:30:00", active: false, sends: false }
 
+  - name: an at that fired is not sent again when the local time steps back across midnight
+    requirement: REQ-CMD-024
+    rule: { at: "00:30", value: false }
+    steps:
+      - { local: "2026-12-10T00:29:59", active: false }
+      - { local: "2026-12-10T00:30:00", active: false, sends: false }
+      - { local: "2026-12-11T00:30:00", active: false, sends: false }
+      - { local: "2026-12-11T00:30:10", active: false }
+      - { local: "2026-12-10T23:59:59", active: false }
+      - { local: "2026-12-11T00:30:15", active: false }
+      - { local: "2026-12-12T00:30:00", active: false, sends: false }
+
   - name: a window over the repeated hour stays open through it
     requirement: REQ-CMD-024
     rule: { from: "02:00", to: "03:00", value: 1, release: 0 }

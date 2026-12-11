@@ -166,8 +166,8 @@ cases:
               protection: "breaker"
               rules:
                 daylight:
-                  from: 06:00
-                  to: 20:00
+                  from: "06:00"
+                  to: "20:00"
                   days: mon-fri
                   value: true
                   release: false

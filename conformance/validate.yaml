@@ -541,6 +541,7 @@ cases:
               both: { at: "02:00", from: "06:00", to: "20:00", value: true }
               half: { from: "06:00", value: true }
               lone_days: { days: "mon", value: true }
+              stray_days: { when: "site.temp > 28", days: "mon", value: true }
               late: { at: "24:00", value: false }
               sloppy: { at: "6:00", value: false }
               empty: { from: "06:00", to: "06:00", value: true }
@@ -552,7 +553,8 @@ cases:
       - { severity: error, path: site.lights.rules.delayed.on_delay, requirement: REQ-CMD-027 }
       - { severity: error, path: site.lights.rules.both, requirement: REQ-CMD-027 }
       - { severity: error, path: site.lights.rules.half, requirement: REQ-CMD-027 }
-      - { severity: error, path: site.lights.rules.lone_days, requirement: REQ-CMD-027 }
+      - { severity: error, path: site.lights.rules.lone_days.days, requirement: REQ-CMD-027 }
+      - { severity: error, path: site.lights.rules.stray_days.days, requirement: REQ-CMD-027 }
       - { severity: error, path: site.lights.rules.late.at, requirement: REQ-CMD-027 }
       - { severity: error, path: site.lights.rules.sloppy.at, requirement: REQ-CMD-027 }
       - { severity: error, path: site.lights.rules.empty.to, requirement: REQ-CMD-027 }
