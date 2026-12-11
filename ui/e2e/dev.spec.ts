@@ -56,7 +56,7 @@ test('REQ-CLI-007 to REQ-CLI-010: iron new, then iron dev — a live dashboard, 
     });
 
     await test.step('every greenhouse tag has a simulation, and values change', async () => {
-      await expect(page.getByText('unknown', { exact: true })).toHaveCount(0, { timeout: 30_000 });
+      await expect(page.getByText('UNKNOWN', { exact: true })).toHaveCount(0, { timeout: 30_000 });
       const first = await value.textContent();
       await expect(value).not.toHaveText(first ?? '', { timeout: 30_000 });
     });

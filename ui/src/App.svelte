@@ -34,6 +34,7 @@
 
   interface Area {
     name: string;
+    count: number;
     groups: Group[];
   }
 
@@ -52,7 +53,8 @@
     }
     const out: Area[] = [];
     for (const [name, groups] of byArea) {
-      out.push({ name, groups: [...groups].map(([g, tags]) => ({ name: g, tags })) });
+      const grouped = [...groups].map(([g, tags]) => ({ name: g, tags }));
+      out.push({ name, count: grouped.reduce((n, g) => n + g.tags.length, 0), groups: grouped });
     }
     return out;
   });
@@ -67,111 +69,110 @@
 {#if session === null}
   <Login onlogin={enter} />
 {:else if session}
-<header class="top">
-  <h1>IRON <span class="site">{live.site}</span></h1>
-  <p class="connection {live.connection}" role="status" data-testid="connection">
-    {#if live.dev}<span class="dev" data-testid="dev-generation" title="iron dev: configuration {live.dev.config}"
-        >dev · configuration {live.dev.generation}</span
-      >{/if}
-    {status}
-  </p>
-  <p class="who" data-testid="session">
-    {session.identity} · {session.role}
-    {#if session.identity !== 'local'}<button type="button" onclick={logout}>Log out</button>{/if}
-  </p>
-</header>
+  <header class="top">
+    <h1><span class="mark">IRON</span> <span class="site">{live.site}</span></h1>
+    <p class="connection" class:lost={live.connection === 'reconnecting' || live.connection === 'incompatible'} role="status" data-testid="connection">
+      {#if live.dev}<span class="dev" data-testid="dev-generation" title="iron dev: configuration {live.dev.config}"
+          >dev · configuration {live.dev.generation}</span
+        >{/if}
+      {status}
+    </p>
+    <p class="who" data-testid="session">
+      <span>{session.identity} · {session.role}</span>
+      {#if session.identity !== 'local'}<button type="button" onclick={logout}>Log out</button>{/if}
+    </p>
+  </header>
 
-{#if live.dev && live.dev.status !== 'ok'}
-  <DevOverlay dev={live.dev} />
-{/if}
-
-<main>
-  {#if live.problem}
-    <p class="problem" role="alert">{live.problem}</p>
+  {#if live.dev && live.dev.status !== 'ok'}
+    <DevOverlay dev={live.dev} />
   {/if}
 
-  <AlarmList alarms={Object.values(live.alarms)} flood={live.flood} onacknowledge={(a) => live.act(a, 'acknowledge')} />
+  <main>
+    {#if live.problem}
+      <p class="banner fault-text" role="alert">{live.problem}</p>
+    {/if}
 
-  <CommandPanel states={live.states} />
+    <AlarmList alarms={Object.values(live.alarms)} flood={live.flood} onacknowledge={(a) => live.act(a, 'acknowledge')} />
 
-  {#each areas as area (area.name)}
-    <section class="area" aria-labelledby="area-{area.name}" data-testid="area-{area.name}">
-      <h2 id="area-{area.name}">{area.name}</h2>
-      {#each area.groups as group (group.name)}
-        {#if group.name}<h3>{group.name}</h3>{/if}
-        <div class="grid">
-          {#each group.tags as tag (tag.path)}
-            <TagCard {tag} state={live.states[tag.path] ?? null} points={live.series[tag.path] ?? []} now={live.now} />
-          {/each}
-        </div>
-      {/each}
-    </section>
-  {/each}
-</main>
+    {#each areas as area (area.name)}
+      <section class="panel area" aria-labelledby="area-{area.name}" data-testid="area-{area.name}">
+        <h2 class="panel-title" id="area-{area.name}">
+          {area.name}
+          <span class="muted">{area.count} {area.count === 1 ? 'tag' : 'tags'}</span>
+        </h2>
+        {#each area.groups as group (group.name)}
+          {#if group.name}<h3 class="subheading">{group.name}</h3>{/if}
+          <div class="grid">
+            {#each group.tags as tag (tag.path)}
+              <TagCard {tag} state={live.states[tag.path] ?? null} points={live.series[tag.path] ?? []} now={live.now} />
+            {/each}
+          </div>
+        {/each}
+      </section>
+    {/each}
+
+    <CommandPanel states={live.states} />
+  </main>
 {/if}
 
 <style>
   .top {
+    position: sticky;
+    top: 0;
+    z-index: 20;
     display: flex;
+    flex-wrap: wrap;
     justify-content: space-between;
     align-items: center;
-    padding: 0.6rem 1.25rem;
+    gap: var(--space-2) var(--space-5);
+    padding: var(--space-3) var(--space-5);
     border-bottom: 1px solid var(--line);
-    background: var(--panel);
+    background: var(--surface);
   }
   h1 {
-    margin: 0;
-    font-size: 1.2rem;
-    letter-spacing: 0.05em;
+    font-size: var(--text-lg);
+    font-weight: 600;
+  }
+  .mark {
+    font-weight: 800;
+    letter-spacing: 0.12em;
   }
   .site {
-    font-weight: 400;
+    margin-left: var(--space-2);
     color: var(--muted);
-    margin-left: 0.5rem;
   }
-  .connection {
-    margin: 0;
-    font-size: 0.85rem;
-  }
-  .dev {
-    color: var(--muted);
-    margin-right: 0.75rem;
-  }
+  .connection,
   .who {
-    margin: 0;
-    font-size: 0.85rem;
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
     color: var(--muted);
+    font-size: var(--text-sm);
   }
-  .connection.live {
-    color: var(--good);
-  }
-  .connection.reconnecting,
-  .connection.incompatible {
-    color: var(--alarm);
+  .connection.lost {
+    color: var(--fault);
     font-weight: 700;
   }
   main {
-    padding: 1rem 1.25rem 2rem;
     display: flex;
     flex-direction: column;
-    gap: 1.25rem;
-  }
-  .problem {
-    margin: 0;
-    color: var(--alarm);
-  }
-  .area h2 {
-    font-size: 1.05rem;
-    margin: 0 0 0.5rem;
-  }
-  .area h3 {
-    font-size: 0.95rem;
-    color: var(--muted);
-    margin: 0.75rem 0 0.4rem;
+    gap: var(--space-5);
+    max-width: 1600px;
+    margin: 0 auto;
+    padding: var(--space-5);
   }
   .grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-    gap: 0.75rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
+    gap: var(--space-3);
+  }
+  @media (max-width: 640px) {
+    main {
+      padding: var(--space-3);
+      gap: var(--space-4);
+    }
+    .top {
+      padding: var(--space-2) var(--space-3);
+    }
   }
 </style>
