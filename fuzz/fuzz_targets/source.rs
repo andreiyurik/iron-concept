@@ -58,11 +58,14 @@ fuzz_target!(|data: &[u8]| {
         let expected = generator.kind();
         let seed = seed(&src);
         for (t_ms, scan_ms) in [(0, 1000), (1, 1), (999, 1000), (60_000, 1000), (i64::MAX, i64::MAX), (i64::MAX, 1 << 60)] {
-            assert_eq!(kind(generator.value_at(Millis::from_ms(t_ms), Millis::from_ms(scan_ms), seed)), expected);
+            let value = generator.value_at(Millis::from_ms(t_ms), Millis::from_ms(scan_ms), seed);
+            assert_eq!(value.map(kind), expected.filter(|_| !generator.is_process()));
         }
         let mut stepper = generator.stepper(Millis::from_ms(250), seed);
         for sample in [3, 1, 40, 0] {
-            assert_eq!(kind(stepper.value(sample)), expected);
+            if !generator.is_process() {
+                assert_eq!(stepper.value(sample, &|_| None).map(kind), expected);
+            }
         }
     }
 
