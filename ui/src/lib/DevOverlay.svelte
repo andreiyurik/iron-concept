@@ -37,9 +37,6 @@
 
 <style>
   .overlay {
-    position: sticky;
-    top: 0;
-    z-index: 30;
     max-height: 50vh;
     overflow-y: auto;
     padding: var(--space-3) var(--space-5);

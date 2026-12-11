@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Locator, test } from '@playwright/test';
 import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { arch, cpus, platform, tmpdir } from 'node:os';
@@ -10,6 +10,12 @@ const environment =
   process.env.IRON_E2E_ENVIRONMENT ?? `${platform()} ${arch()}, ${cpus().length} CPUs, binary ${binary}`;
 const temperature = 'zone_1.air_temperature';
 const label = 'Tomato house air, edited live';
+
+async function box(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  const found = await locator.boundingBox();
+  if (!found) throw new Error(`${String(locator)} is not rendered`);
+  return found;
+}
 
 async function healthy(base: string, child: ChildProcess, log: () => string): Promise<void> {
   const deadline = Date.now() + 60_000;
@@ -85,6 +91,17 @@ test('REQ-CLI-007 to REQ-CLI-010: iron new, then iron dev — a live dashboard, 
       await expect(page.getByText(label)).toBeVisible();
       await expect(page.getByTestId('dev-generation')).toHaveText('dev · configuration 2');
       await page.screenshot({ path: `${artifacts}/dev-overlay.png`, fullPage: true });
+    });
+
+    await test.step('REQ-VIS-005: scrolled down, the overlay sits below the header and never covers the connection state', async () => {
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+      const header = await box(page.getByRole('banner'));
+      const overlay = await box(page.getByTestId('dev-overlay'));
+      expect(header.y).toBe(0);
+      expect(overlay.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+      await expect(page.getByTestId('connection')).toBeVisible();
+      await page.evaluate(() => window.scrollTo(0, 0));
     });
 
     await test.step('REQ-VIS-005: fixing the file clears the overlay', async () => {

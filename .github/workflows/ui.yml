@@ -53,7 +53,7 @@ jobs:
           IRON_BIN: ../target/debug/iron
           IRON_SCREENSHOTS: e2e-artifacts/screenshots
           IRON_SCREENSHOT_WARMUP_S: '5'
-        run: timeout 900 npx playwright test --config playwright.screenshots.config.ts
+        run: timeout 420 npx playwright test --config playwright.screenshots.config.ts
       - name: Report the measured time from iron new to the first live value
         if: always()
         run: cat ui/e2e-artifacts/time-to-first-value.txt >> "$GITHUB_STEP_SUMMARY" || true
