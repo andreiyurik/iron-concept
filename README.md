@@ -71,6 +71,16 @@ runtimes, or a vendor between you and your own plant.
 > deliberately small; what waits, and what brings it back, is in
 > [deferred.md](docs/business/deferred.md).
 
+![The dashboard of the greenhouse example on simulated sources: alarms, areas, and tag cards](docs/assets/screenshots/overview.png)
+
+The greenhouse example on simulated sources — also its
+[alarms](docs/assets/screenshots/alarms.png),
+[commands with a rule in manual](docs/assets/screenshots/commands.png),
+[login](docs/assets/screenshots/login.png),
+[dark scheme](docs/assets/screenshots/overview-dark.png), and
+[tablet](docs/assets/screenshots/tablet.png) views. `npm ci && npm run screenshots`
+in `ui/` regenerates them.
+
 ---
 
 ## Why this exists

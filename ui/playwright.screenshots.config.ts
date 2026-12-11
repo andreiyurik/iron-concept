@@ -4,7 +4,6 @@ import e2e, { ironServer } from './playwright.config';
 export default defineConfig({
   ...e2e,
   testDir: './screenshots',
-  timeout: 900_000,
   webServer: ironServer([
     'zone_1.air_temperature=sine:24:40:240s',
     'zone_1.humidity=walk:74:1.2:55:88',
