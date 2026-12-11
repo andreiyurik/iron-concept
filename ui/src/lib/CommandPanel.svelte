@@ -34,9 +34,13 @@
     }
   }
 
+  function manualScopesOf(def: CommandDefinition): string[] {
+    return [def.command.split('.')[0], def.command, ...def.rules.map((r) => r.rule)];
+  }
+
   let definitions = $derived((view?.definitions ?? []).filter((def) => !scope || scope(def)));
   let manual = $derived(
-    (view?.manual ?? []).filter((m) => !scope || definitions.some((d) => d.command === m.scope || d.rules.some((r) => r.rule === m.scope))),
+    (view?.manual ?? []).filter((m) => !scope || definitions.some((d) => manualScopesOf(d).includes(m.scope))),
   );
   let journal = $derived((view?.commands ?? []).filter((c) => !scope || definitions.some((d) => d.command === c.command)));
 

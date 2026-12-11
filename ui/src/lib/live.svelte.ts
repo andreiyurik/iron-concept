@@ -153,7 +153,7 @@ export class Live {
     );
   }
 
-  async act(alarm: AlarmView, action: 'acknowledge'): Promise<void> {
+  async act(alarm: AlarmView, action: 'acknowledge'): Promise<boolean> {
     const path = `/api/v1/alarms/${encodeURIComponent(alarm.tag)}/${encodeURIComponent(alarm.alarm)}/${action}`;
     try {
       const answer = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
@@ -161,11 +161,12 @@ export class Live {
       if (answer.ok) {
         this.alarms[alarmKey(body.alarm)] = body.alarm as AlarmView;
         this.problem = '';
-      } else {
-        this.problem = `Could not ${action} ${alarm.tag} ${alarm.alarm}: ${body.error?.message ?? answer.status}`;
+        return true;
       }
+      this.problem = `Could not ${action} ${alarm.tag} ${alarm.alarm}: ${body.error?.message ?? answer.status}`;
     } catch (e) {
       this.problem = `Could not ${action} ${alarm.tag} ${alarm.alarm}: ${String(e)}`;
     }
+    return false;
   }
 }

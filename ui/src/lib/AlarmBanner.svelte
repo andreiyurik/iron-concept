@@ -16,13 +16,13 @@
     {#each counts as c (c.priority)}
       <span class="count"><PriorityMark priority={c.priority} unacknowledged={c.unacknowledged} /> <b>{c.total}</b></span>
     {:else}
-      <span class="none">No active alarms</span>
+      <span class="none">No outstanding alarms</span>
     {/each}
   </span>
   {#if top}
     <span class="newest" data-testid="alarm-banner-newest">
       <PriorityMark priority={top.priority} unacknowledged={top.unacknowledged} />
-      <span class="when">{top.since === null ? '' : dateTime(top.since, now)}</span>
+      <span class="when">{top.since === null ? '' : `${top.state === 'UNACK_RTN' ? 'returned ' : ''}${dateTime(top.since, now)}`}</span>
       <b>{tagLabel(top.tag)}</b>
       <span class="message">{top.message}</span>
       <span class="state">{STATE_WORDS[top.state]}</span>

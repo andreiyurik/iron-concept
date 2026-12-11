@@ -82,6 +82,27 @@ test('REQ-VIS-009: the alarm summary filters by priority and acknowledges only w
   await expect(page.getByTestId('alarm-list')).toContainText('No alarms match the filter.');
 });
 
+test('REQ-VIS-009: a failed acknowledgement is reported and the remaining alarms are still acknowledged', async ({ page }) => {
+  await injectMessages(page, onlyAlarms([alarmOf(alarmTag, 'injected_p1', 1, true), alarmOf(otherTag, 'injected_p2', 2, true)]));
+  await page.route('**/api/v1/alarms/**/acknowledge', async (route) => {
+    const url = route.request().url();
+    if (url.includes('injected_p1')) return route.fulfill({ status: 500, json: { error: { message: 'refused' } } });
+    return route.fulfill({ json: { alarm: { ...alarmOf(otherTag, 'injected_p2', 2, false), message: 'acknowledged' } } });
+  });
+  await page.goto('/#/alarms');
+  await page.getByTestId('ack-all').click();
+  await expect(page.getByTestId(`alarm-state-${otherTag}/injected_p2`)).toHaveText('Active, acknowledged');
+  await expect(page.getByTestId('ack-failed')).toContainText('1 alarm could not be acknowledged');
+  await expect(page.getByTestId('ack-all')).toBeEnabled();
+});
+
+test('REQ-VIS-008: a returned alarm is dated as returned in the banner', async ({ page }) => {
+  const returned = { ...alarmOf(alarmTag, 'injected_rtn', 2, true), state: 'UNACK_RTN' as const, active: false };
+  await injectMessages(page, onlyAlarms([returned]));
+  await page.goto('/#/overview');
+  await expect(page.getByTestId('alarm-banner-newest')).toContainText('returned');
+});
+
 test('REQ-VIS-011: a trend of several pens reads the historian and a range change reads rollups', async ({ page }) => {
   await page.goto(`/#/trends/${encodeURIComponent(pens.join(','))}`);
   const chart = page.getByTestId('trend-chart');

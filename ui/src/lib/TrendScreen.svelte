@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Area } from './areas';
-  import type { TagInfo } from './types';
+  import type { Point, TagInfo } from './types';
   import { humanize, tagLabel } from './display';
   import { fetchPoints } from './history';
   import { router } from './route.svelte';
@@ -11,11 +11,13 @@
 
   let range = $state(RANGES[0]);
   let follow = $state(true);
-  let loaded = $state<{ from: number; to: number; data: Columns }>({ from: 0, to: 0, data: [[]] });
+  let loaded = $state<{ paths: string[]; from: number; to: number; data: Columns }>({ paths: [], from: 0, to: 0, data: [[]] });
+  let lastPoints = new Map<string, Point[]>();
   let unavailable = $state(0);
   let generation = 0;
 
   let selected = $derived(param.split(',').filter((path) => byPath.has(path)).slice(0, MAX_PENS));
+  let loadedForSelection = $derived(loaded.paths.join(',') === selected.join(','));
   let pens = $derived(selected.map((path) => ({ path, label: tagLabel(path), unit: byPath.get(path)?.unit ?? null })));
 
   function choose(path: string, on: boolean): void {
@@ -29,7 +31,9 @@
     const results = await Promise.all(paths.map((path) => fetchPoints(path, from, to, chosen.width)));
     if (mine !== generation) return;
     unavailable = results.filter((r) => r === null).length;
-    loaded = { from, to, data: align(results.map((r) => r ?? []), from, to) };
+    const kept = results.map((points, index) => points ?? lastPoints.get(paths[index]) ?? []);
+    lastPoints = new Map(paths.map((path, index) => [path, kept[index]]));
+    loaded = { paths, from, to, data: align(kept, from, to) };
   }
 
   $effect(() => {
@@ -37,7 +41,8 @@
     const chosen = range;
     if (paths.length === 0) {
       generation++;
-      loaded = { from: 0, to: 0, data: [[]] };
+      loaded = { paths: [], from: 0, to: 0, data: [[]] };
+      lastPoints = new Map();
       return;
     }
     void refresh(paths, chosen);
@@ -85,8 +90,10 @@
     {/if}
     {#if pens.length === 0}
       <p class="muted" data-testid="trend-empty">Choose up to {MAX_PENS} tags to plot.</p>
-    {:else}
+    {:else if loadedForSelection}
       <TrendChart {pens} data={loaded.data} from={loaded.from} to={loaded.to} />
+    {:else}
+      <p class="muted">Loading history…</p>
     {/if}
   </section>
 </div>
