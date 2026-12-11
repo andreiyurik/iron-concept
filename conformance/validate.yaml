@@ -768,3 +768,130 @@ cases:
                 evidence: { document: d, quote: "Регистр 40012 содержит ток двигателя насоса Н-1 в десятых долях ампера; Регистр 40012 содержит ток двигателя насоса Н-1 в десятых долях ампера; Регистр 40012 содержит ток двигателя насоса Н-1 в десяты." }
     expect:
       - { severity: error, path: a.x.alarms.trip.evidence.quote, requirement: REQ-CFG-012 }
+
+  - name: a mimic with every binding kind is valid
+    requirement: REQ-VIS-010
+    files:
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
+          running: { source: "modbus://h/coil/0", type: bool }
+      config/commands/a.yaml: |
+        a:
+          start: { target: "modbus://h/coil/0", type: bool }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+          <title>Plant</title>
+          <text data-iron-tag="a.level" data-iron-format="%.1f %%">--</text>
+          <rect data-iron-tag="a.level" data-iron-fill="vertical" data-iron-range="[0, 100]" data-iron-color-map="0:#2563eb 100:#dc2626" x="0" y="0" width="10" height="50"/>
+          <circle data-iron-tag="a.running" data-iron-class-true="on" data-iron-class-false="off" data-iron-animate-true="spin" data-iron-visible-true="" r="4"/>
+          <rect data-iron-quality="a.level" width="10" height="10"/>
+          <rect data-iron-command="a.start" data-iron-command-value="true" width="10" height="10"/>
+        </svg>
+    expect: []
+
+  - name: a mimic binds a tag or a command that does not exist
+    requirement: REQ-VIS-011
+    files:
+      config/tags/a.yaml: |
+        a:
+          running: { source: "modbus://h/coil/0", type: bool }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg">
+          <text data-iron-tag="a.nope">--</text>
+          <rect data-iron-command="a.nope_cmd" data-iron-command-value="true"/>
+        </svg>
+    expect:
+      - { severity: error, path: a.nope, requirement: REQ-VIS-011 }
+      - { severity: error, path: a.nope_cmd, requirement: REQ-VIS-012 }
+
+  - name: a mimic switches a number on true or false and scales a bool
+    requirement: REQ-VIS-011
+    files:
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
+          running: { source: "modbus://h/coil/0", type: bool }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg">
+          <circle data-iron-tag="a.level" data-iron-class-true="on"/>
+          <rect data-iron-tag="a.running" data-iron-color-map="0:#000000 1:#ffffff"/>
+        </svg>
+    expect:
+      - { severity: error, path: a.level, requirement: REQ-VIS-011 }
+      - { severity: error, path: a.running, requirement: REQ-VIS-011 }
+
+  - name: a mimic sends a value the command cannot take
+    requirement: REQ-VIS-012
+    files:
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
+      config/commands/a.yaml: |
+        a:
+          start: { target: "modbus://h/coil/0", type: bool }
+          setpoint: { target: "modbus://h/holding/0", type: float32, limits: [0, 10] }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg">
+          <rect data-iron-command="a.start" data-iron-command-value="7"/>
+          <rect data-iron-command="a.setpoint" data-iron-command-value="11"/>
+        </svg>
+    expect:
+      - { severity: error, path: a.start, requirement: REQ-VIS-012 }
+      - { severity: error, path: a.setpoint, requirement: REQ-VIS-012 }
+
+  - name: a mimic with a script, a handler, and an external reference
+    requirement: REQ-VIS-008
+    files:
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg">
+          <script>alert(1)</script>
+          <rect onclick="alert(1)" width="1" height="1"/>
+          <use href="https://example.com/x.svg#a"/>
+          <rect style="fill:url(https://example.com/a.png)" width="1" height="1"/>
+        </svg>
+    expect:
+      - { severity: error, path: script, requirement: REQ-VIS-008 }
+      - { severity: error, path: onclick, requirement: REQ-VIS-008 }
+      - { severity: error, path: href, requirement: REQ-VIS-008 }
+      - { severity: error, path: style, requirement: REQ-VIS-008 }
+
+  - name: a mimic with an unknown binding attribute and a value that does not parse
+    requirement: REQ-VIS-010
+    files:
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg">
+          <text data-iron-tag="a.level" data-iron-colour="red">--</text>
+          <text data-iron-tag="a.level" data-iron-format="%d and %d">--</text>
+        </svg>
+    expect:
+      - { severity: error, path: data-iron-colour, requirement: REQ-VIS-010 }
+      - { severity: error, path: data-iron-format, requirement: REQ-VIS-010 }
+
+  - name: a mimic that is not well-formed XML
+    requirement: REQ-VIS-008
+    files:
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg"><g></svg>
+    expect:
+      - { severity: error, path: xml, requirement: REQ-VIS-008 }
+
+  - name: a mimic file name that is not an address
+    requirement: REQ-VIS-008
+    files:
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
+      config/mimics/Pump.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg"/>
+    expect:
+      - { severity: error, path: "" }

@@ -1,4 +1,5 @@
-use crate::schema::{CONFIG_DIR, SCENARIOS_DIR, TAGS};
+use crate::mimic;
+use crate::schema::{self, CONFIG_DIR, SCENARIOS_DIR, TAGS};
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
@@ -26,11 +27,15 @@ fn walk(root: &Path, dir: &Path, files: &mut Files) -> io::Result<()> {
         let path = entry.path();
         if path.is_dir() {
             walk(root, &path, files)?;
-        } else if path.extension().is_some_and(|e| e == "yaml" || e == "yml") {
+        } else {
             let rel: Vec<String> =
                 path.strip_prefix(root).unwrap_or(&path).components().map(|c| c.as_os_str().to_string_lossy().into_owned()).collect();
+            let rel = rel.join("/");
+            if !(schema::is_yaml(&rel) || mimic::is_mimic_file(&rel)) {
+                continue;
+            }
             let text = std::fs::read_to_string(&path).map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", path.display())))?;
-            files.insert(rel.join("/"), text);
+            files.insert(rel, text);
         }
     }
     Ok(())

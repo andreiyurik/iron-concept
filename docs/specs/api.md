@@ -85,6 +85,8 @@ browser attacks are refused at the door:
 | `POST /api/v1/alarms/{tag}/{alarm}/{action}` | an operator action on one alarm |
 | `GET /api/v1/ws` | the WebSocket |
 | `GET /api/v1/dev` | the `iron dev` status; 404 `not_found` from a server that is not `iron dev` |
+| `GET /api/v1/mimics` | the project's mimics, `{"name", "title"}` each |
+| `GET /api/v1/mimics/{name}` | one mimic as sanitized SVG |
 | `GET /api/v1/commands` | the declared commands and the latest journal records |
 | `POST /api/v1/commands` | a command request to the Command Service |
 | `GET /api/v1/commands/{id}` | one command's journal record |
@@ -154,6 +156,20 @@ default), `1m`, `5m`, `1h`, or `1d`.
 An operator action changes alarm state, never machine state; it is not a
 command and does not pass the WRITE path
 ([alarm-engine.md](alarm-engine.md#alarm-state-machine-isa-182)).
+
+### Mimics
+
+- `GET /api/v1/mimics` MUST answer `{"mimics": [{"name", "title"}]}` ordered
+  by name, `title` being the mimic's own `<title>` or its name, and an empty
+  list for a project without mimics. `GET /api/v1/mimics/{name}` MUST answer
+  the validated mimic's sanitized SVG as `image/svg+xml`, or 404
+  `unknown_mimic`. Both are READ: they hold no handle that writes
+  ([visual-system.md](visual-system.md#layer-2--svg-mimics)).
+  `REQ-API-023 integration`
+- Under `iron dev` a saved mimic MUST be served after the reload like any
+  saved configuration, and a save that does not validate MUST leave the last
+  valid mimic served while the diagnostics are published
+  ([cli.md](cli.md#iron-dev)). `REQ-API-024 integration`
 
 ### Commands
 

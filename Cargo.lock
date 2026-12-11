@@ -716,6 +716,7 @@ version = "0.0.0"
 dependencies = [
  "iron-domain",
  "iron-testkit",
+ "quick-xml",
  "serde",
  "serde_json",
  "yaml-edit",

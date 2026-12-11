@@ -233,7 +233,8 @@ Checks: source URI syntax and protocol addressing
 ([protocol-drivers.md](protocol-drivers.md)), alarm limit ordering and range
 containment, type constraints, expression typing and reference resolution
 with no cycles among derived tags ([expressions.md](expressions.md)),
-command references, mimic/dashboard tag bindings (`--mimics`), device-type
+command references, mimic tag and command bindings
+([visual-system.md](visual-system.md#layer-2--svg-mimics)), dashboard tag bindings, device-type
 expansion, area ownership across edge targets. Reachability problems are
 warnings when the target is expected offline (`--offline`). Diagnostic
 format: [agent-interface.md](agent-interface.md).

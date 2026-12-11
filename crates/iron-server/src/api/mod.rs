@@ -1,6 +1,7 @@
 mod assets;
 mod dev;
 mod json;
+mod mimics;
 mod serve;
 mod session;
 mod ws;
@@ -158,6 +159,8 @@ pub fn router_with(api: Arc<Api>, beside: Router) -> Router {
         .route("/api/v1/alarms/{tag}/{alarm}/{action}", post(act))
         .route("/api/v1/ws", get(ws::upgrade))
         .route("/api/v1/dev", get(dev::state))
+        .route("/api/v1/mimics", get(mimics::list))
+        .route("/api/v1/mimics/{name}", get(mimics::one))
         .fallback(assets::serve)
         .with_state(api.clone())
         .merge(beside)

@@ -1,3 +1,4 @@
+use crate::mimic::Mimic;
 use crate::schema::POLICIES;
 use crate::yaml::{Member, Value};
 use iron_domain::alarm::NamedAlarm;
@@ -172,6 +173,7 @@ pub struct Project {
     pub connections: BTreeMap<Alias, Connection>,
     pub historian: Retention,
     pub notifications: Option<Notifications>,
+    pub mimics: BTreeMap<String, Mimic>,
     pub declared: Declarations,
 }
 

@@ -108,6 +108,12 @@ rules! {
     SECRET_IN_CONFIG = "IRON-E091", Some("REQ-NTF-002"), "specs/notifications.md";
     MISSING_SECRET   = "IRON-E092", Some("REQ-NTF-024"), "specs/notifications.md";
     EVIDENCE         = "IRON-E100", Some("REQ-CFG-012"), "specs/config-lifecycle.md";
+    MIMIC_XML        = "IRON-E110", Some("REQ-VIS-008"), "specs/visual-system.md";
+    MIMIC_UNSAFE     = "IRON-E111", Some("REQ-VIS-008"), "specs/visual-system.md";
+    MIMIC_UNKNOWN_BINDING = "IRON-E112", Some("REQ-VIS-010"), "specs/visual-system.md";
+    MIMIC_BINDING_VALUE   = "IRON-E113", Some("REQ-VIS-010"), "specs/visual-system.md";
+    MIMIC_TAG        = "IRON-E114", Some("REQ-VIS-011"), "specs/visual-system.md";
+    MIMIC_COMMAND    = "IRON-E115", Some("REQ-VIS-012"), "specs/visual-system.md";
     NOT_IMPLEMENTED  = "IRON-E900", None, "business/roadmap.md";
     MISSING_UNIT     = "IRON-W001", None, "specs/tag-model.md";
     RETENTION_ORDER  = "IRON-W002", Some("REQ-HIS-014"), "specs/historian.md";

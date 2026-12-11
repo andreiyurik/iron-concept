@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200" font-family="sans-serif" font-size="14">
+  <title>Greenhouse overview</title>
+  <text id="temperature" data-iron-tag="zone_1.air_temperature" data-iron-format="%.1f °C" x="20" y="30">--</text>
+  <rect id="temperature-swatch" data-iron-tag="zone_1.air_temperature" data-iron-color-map="10:#2563eb 25:#16a34a 40:#dc2626"
+        x="120" y="14" width="24" height="20" fill="#9ca3af"/>
+  <rect x="20" y="60" width="40" height="100" fill="none" stroke="#374151"/>
+  <rect id="humidity" data-iron-tag="zone_1.humidity" data-iron-fill="vertical" data-iron-range="[0, 100]"
+        x="21" y="61" width="38" height="98" fill="#9ca3af"/>
+  <text id="humidity-text" data-iron-tag="zone_1.humidity" data-iron-format="%d %%RH" x="70" y="115">--</text>
+  <circle id="pump" data-iron-tag="site.irrigation_pump_running" data-iron-class-true="fill-green-500" data-iron-class-false="fill-gray-400"
+          cx="260" cy="110" r="25" fill="#9ca3af" stroke="#374151"/>
+  <g id="vent-open" data-iron-command="site.vent_setpoint" data-iron-command-value="40">
+    <rect x="300" y="60" width="90" height="36" rx="6" fill="#f3f4f6" stroke="#374151"/>
+    <text x="345" y="83" text-anchor="middle">VENT 40</text>
+  </g>
+</svg>
