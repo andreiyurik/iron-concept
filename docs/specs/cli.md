@@ -163,7 +163,8 @@ iron dev --scenario morning_startup                 # not implemented yet: refus
 iron dev --plant                                    # not implemented yet: refused
 ```
 
-Generators: `sine`, `walk`, `step`, and `cycle`, with the grammar in
+Generators: `sine`, `walk`, `step`, and `cycle`, and the process generators
+`follow`, `integrate`, and `calc` that read other tags (a tag's `simulate:` only), with the grammar in
 [protocol-drivers.md](protocol-drivers.md#simulator-addressing); `--set`
 takes the same generator text without `sim://`. The simulator is
 the same `iron-edge` code with `sim://` sources — not a toy parallel

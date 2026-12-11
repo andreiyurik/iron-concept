@@ -596,3 +596,50 @@ async fn current_system(a: SocketAddr, tag: &str) -> Option<Value> {
     let answer = get(a, &format!("/api/v1/current?tag={tag}")).await;
     (answer.status == 200).then(|| answer.json()["tags"][tag]["value"].clone()).filter(|v| !v.is_null())
 }
+
+#[test]
+fn req_drv_039_set_takes_no_process_generator() {
+    let files = iron_config::load(&repo::path("examples/pump_station")).unwrap();
+    let mut project = iron_config::check(&files).project;
+    let refused = iron_runtime::simulate(&mut project, &["station.flow=follow:pump_1.running:5s".to_string()]).unwrap_err();
+    assert!(refused.contains("follow, integrate, and calc"), "{refused}");
+    assert!(iron_runtime::simulate(&mut project, &["station.flow=sine:0:100:1m".to_string()]).is_ok());
+}
+
+const COUPLED: &str = r#"
+plant:
+  run:
+    source: sim://step:false:true:1s
+    type: bool
+    scan_rate: 100ms
+  flow:
+    source: sim://follow:if(plant.run, 100, 0):300ms
+    type: float64
+    unit: m3/h
+    scan_rate: 100ms
+    range: [0, 120]
+  level:
+    source: sim://integrate:(10 - plant.flow):50:0:100
+    type: float64
+    unit: pct
+    scan_rate: 100ms
+    range: [0, 100]
+  dry:
+    source: sim://calc:plant.run && plant.level < 5
+    type: bool
+    scan_rate: 100ms
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_drv_035_under_dev_a_running_pump_draws_the_tank_down_until_it_trips_dry() {
+    let f = fixture("dev-coupled", &[("config/tags/plant.yaml", COUPLED)]);
+    let (dev, _) = start(&f).await;
+    let a = dev.address;
+    assert_eq!(known(a, "plant.dry").await["value"], json!(false));
+    let tripped =
+        eventually("the dry-run trip", || async { Some(known(a, "plant.dry").await).filter(|s| s["value"] == json!(true)) }).await;
+    assert_eq!(tripped["quality"], json!("GOOD"));
+    assert!(known(a, "plant.flow").await["value"].as_f64().unwrap() > 90.0);
+    assert!(known(a, "plant.level").await["value"].as_f64().unwrap() < 5.0);
+    dev.shutdown().await.unwrap();
+}

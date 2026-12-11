@@ -166,6 +166,9 @@ the generator grammar is defined.
 | `walk:<start>:<step>[:<min>:<max>]` | number | A random walk: `start` at the first sample, then each sample adds `step · (2u − 1)` with `u` uniform in `[0, 1)`, clamped to `[min, max]` when given |
 | `step:<before>:<after>:<at>` | number or bool | `before` while `t < at`, `after` from `at` on |
 | `cycle:<dwell>:<v1>:<v2>[:<v>…]` | number or bool | `v1`, `v2`, … in turn, each held for `dwell`, repeating |
+| `follow:<expr>:<tau>` | number | A process generator: the first sample is `<expr>`'s value, then each sample moves a first-order lag toward it, `target + (previous − target) · e^(−Δt/tau)` with `Δt` the time since the previous sample |
+| `integrate:<expr>:<start>:<min>:<max>` | number | A process generator: `start` at the first sample, then each sample adds `<expr>` (a rate per second) times `Δt`, clamped to `[min, max]` |
+| `calc:<expr>` | number or bool | A process generator: `<expr>`'s value at the sample |
 
 - A number is written `[-]digits[.digits]` (`20`, `-4.5`) and lies within
   ±10¹⁵ — checked on the value after it is parsed to a 64-bit float, so no
@@ -200,6 +203,37 @@ the generator grammar is defined.
   [edge-agent.md](edge-agent.md)); with no `scaling` the generator's value
   is the engineering value. The hand-off is part of the `iron-edge`
   acquisition loop ([edge-agent.md](edge-agent.md#acquisition-pipeline)). `REQ-DRV-016 integration`
+
+### Process generators
+
+`follow`, `integrate`, and `calc` make a simulated plant behave as a
+coupled one: a pump that runs draws a tank down. `<expr>` is the one
+expression language ([expressions.md](expressions.md)); it reads other
+tags by path and may not contain `:`. Why an expression and not a second
+mini-language: [ADR 0042](../decisions/0042-process-simulation.md).
+
+- A process generator MUST read the value the simulator holds for each tag
+  it references, as held by the tag `type` and before `scaling`, and MUST
+  be a pure function of its text, the sample index, and those values.
+  Within a wake-up the simulator evaluates points so that a tag is
+  evaluated after every tag it reads; the same wake-up's value of a read tag
+  is the one used. A read tag on a slower scan rate supplies its latest
+  value. When the expression cannot be evaluated the generator keeps its
+  previous value, and has none — a `BAD` reading — until it can.
+  Process samples are pinned in `conformance/sim.yaml`. `REQ-DRV-035 unit`
+- `iron validate` MUST reject a process generator that reads a tag that does
+  not exist, has no simulation (a `sim://` source or `simulate`), or has
+  `scaling`, and one on a tag that has `scaling` (`IRON-E027`). `REQ-DRV-036 unit`
+- `iron validate` MUST reject a process generator whose expression is not
+  well typed, whose type is not a number for `follow` and `integrate`, or
+  whose type does not match a `calc` tag's `type` (`IRON-E028`);
+  `REQ-DRV-014` applies to `follow` and `integrate` on a `bool` tag. `REQ-DRV-037 unit`
+- `iron validate` MUST reject process generators that read each other,
+  directly or through others, naming each tag on or behind the cycle
+  (`IRON-E029`); the edge MUST refuse a plan that contains one. `REQ-DRV-038 unit`
+- A process generator MUST only feed acquisition under `--sim` and
+  `iron dev`: it writes to no device and acts on nothing. `--set` MUST
+  refuse a process generator, because it names tags in the project's files. `REQ-DRV-039 unit`
 
 ### Simulating a device tag
 

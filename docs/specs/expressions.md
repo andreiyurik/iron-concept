@@ -22,6 +22,7 @@ this one.
 | Derived tag | `derived:` on a tag ([tag-model.md](tag-model.md)) | At runtime, whenever an input changes | Tags, literals | number or bool — becomes the tag's value |
 | Alarm suppression | `suppressed_when:` on an alarm ([alarm-engine.md](alarm-engine.md)) | At runtime, by the server | Tags, literals | bool |
 | Rule condition | `when:` and `until:` on a rule ([command-path.md](command-path.md#rules-the-automatic-operator)) | At runtime, by the automatic operator on the READ side; the Command Service evaluates none | Tags, literals | bool |
+| Process generator | `follow`, `integrate`, `calc` in a tag's `simulate:` or `sim://` source ([protocol-drivers.md](protocol-drivers.md#process-generators)) | In the simulator only, each sample | Simulated tags, literals | number or bool — becomes the simulated signal |
 
 Nothing else evaluates expressions in v1. Dashboards, mimics, and widgets do
 not: a widget renders values, it never computes them

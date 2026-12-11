@@ -145,6 +145,7 @@ impl Validator<'_> {
                 self.report(diag::BAD_VALUE, file, path, entry.key_span, "a tag path segment cannot be empty", hint);
                 return;
             };
+            self.note_process(file, path, node, &tag_path, &tag);
             if let Some(declaration) = self.declaration(file, entry, defaults, overrides) {
                 self.project.declared.tags.insert(tag_path.clone(), declaration);
             }
@@ -188,10 +189,10 @@ impl Validator<'_> {
     ) -> bool {
         match parsed {
             Ok(generator) => {
-                if !ty.is_some_and(|t| t.expr_type() != generator.kind()) {
+                let Some(kind) = generator.kind().filter(|k| ty.is_some_and(|t| t.expr_type() != *k)) else {
                     return true;
-                }
-                let (message, hint) = match generator.kind() {
+                };
+                let (message, hint) = match kind {
                     Type::Bool => {
                         ("this generator produces true/false, but the tag is numeric", "Use numeric values, or make the tag `type: bool`.")
                     }

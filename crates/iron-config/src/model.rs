@@ -62,6 +62,16 @@ pub struct Tag {
     pub alarm_info: BTreeMap<String, AlarmInfo>,
 }
 
+impl Tag {
+    #[must_use]
+    pub fn simulation(&self) -> Option<&Generator> {
+        match (&self.source, &self.simulate) {
+            (Some(Source::Sim(generator)), _) | (_, Some(generator)) => Some(generator),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Command {
     pub def: CommandDef,

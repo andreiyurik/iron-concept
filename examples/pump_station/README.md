@@ -11,7 +11,7 @@ own register map.
 ```
 config/
   tags/station.yaml       tank level (4 alarms) · discharge pressure · flow
-  tags/pump_1.yaml        running · fault (trip alarm)
+  tags/pump_1.yaml        running · fault (trip alarm) · motor current
   commands/pump_1.yaml    pump_1.run — start/stop, confirmed, 10 s cooldown, feedback pump_1.running
   connections.yaml        the controller
 test/sim/scenarios/
@@ -22,3 +22,9 @@ The controller owns the interlocks (dry-run, overload); IRON's command asks
 it to run the pump and `pump_1.running` confirms it
 ([command-path](../../docs/specs/command-path.md)). Every device tag carries
 a `simulate:` generator ([ADR 0025](../../docs/decisions/0025-simulation-beside-the-source.md)).
+
+Under `iron dev` the tags move as one process
+([ADR 0042](../../docs/decisions/0042-process-simulation.md)): start the pump
+and flow ramps to about 120 m³/h, pressure and motor current follow, and the
+tank level falls; a minute and a half later the level alarms fire and the
+trip alarm with them; stop it and the level recovers.

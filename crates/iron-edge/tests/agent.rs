@@ -45,7 +45,7 @@ async fn req_drv_016_simulated_values_reach_the_server_as_good_samples() {
     run_for(4_400).await;
     let sine = Generator::parse("sine:20:180:60s").unwrap();
     let want: Vec<_> = (0..5)
-        .map(|k| (k * 1000, Some(TagType::Float32.hold(sine.value_at(ms(k * 1000), ms(1000), seed("a.temp")))), Quality::Good))
+        .map(|k| (k * 1000, Some(TagType::Float32.hold(sine.value_at(ms(k * 1000), ms(1000), seed("a.temp")).unwrap())), Quality::Good))
         .collect();
     assert_eq!(site.server.samples("a.temp"), want);
     assert_eq!(
@@ -56,7 +56,7 @@ async fn req_drv_016_simulated_values_reach_the_server_as_good_samples() {
     let mut last = None;
     let mut published = Vec::new();
     for k in 0..9u64 {
-        let held = TagType::Int16.hold(walk.value_at(ms(i64::try_from(k).unwrap() * 500), ms(500), seed("a.count")));
+        let held = TagType::Int16.hold(walk.value_at(ms(i64::try_from(k).unwrap() * 500), ms(500), seed("a.count")).unwrap());
         if last != Some(held) {
             published.push((k as i64 * 500, Some(held), Quality::Good));
             last = Some(held);
@@ -207,7 +207,7 @@ async fn req_edg_008_020_024_a_lost_link_is_buffered_and_replayed_with_original_
     run_for(3_000).await;
     let walk = Generator::parse("walk:0:1").unwrap();
     let want: Vec<_> =
-        (0..12).map(|k| (k * 1000, Some(walk.value_at(ms(k * 1000), ms(1000), seed("zone.level"))), Quality::Good)).collect();
+        (0..12).map(|k| (k * 1000, Some(walk.value_at(ms(k * 1000), ms(1000), seed("zone.level")).unwrap()), Quality::Good)).collect();
     assert_eq!(site.server.samples("zone.level"), want);
     let lanes: Vec<(i64, Lane)> = site
         .server
