@@ -89,10 +89,10 @@
     const value = parsed(def);
     if (value === null) return;
     sending = true;
-    const { entry, refusal } = await submitCommand(def.command, value, requestId);
+    const { entry, refusal, transportFailed } = await submitCommand(def.command, value, requestId);
     if (entry) latest[def.command] = entry.id;
     refusals[def.command] = refusal;
-    confirming = null;
+    if (!transportFailed) confirming = null;
     if (!(await load()) && entry) {
       refusals[def.command] = 'Sent; refreshing the journal failed — it retries, and the record will appear below.';
     }

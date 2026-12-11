@@ -209,7 +209,12 @@ impl State {
                 continue;
             };
             let key = attribute.key.as_ref().to_string();
-            let value = attribute.normalized_value(XmlVersion::Implicit1_0).map(|v| v.into_owned()).unwrap_or_default();
+            let Ok(value) = attribute.normalized_value(XmlVersion::Implicit1_0).map(|v| v.into_owned()) else {
+                let message = format!("the attribute {} uses an entity that is not defined", key);
+                let hint = "Use only &amp; &lt; &gt; &quot; &apos; and numeric references.";
+                self.finding(diag::MIMIC_UNSAFE, at, &key, message, hint.into());
+                continue;
+            };
             match key.strip_prefix(PREFIX) {
                 Some(binding) => bindings.push((binding.to_string(), value.clone())),
                 None if self.allowed(&kept.name, &key, &value) => {}
@@ -383,6 +388,7 @@ mod tests {
             "<style>rect{fill:red}</style>",
             "<a href=\"javascript:alert(1)\"><rect/></a>",
             "<rect xlink:href=\"x\"/>",
+            "<rect fill=\"&nope;\"/>",
         ];
         for inner in hostile {
             let reading = read(&svg(inner));

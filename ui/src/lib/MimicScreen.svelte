@@ -33,7 +33,11 @@
   let current = $derived(listed.find((m) => m.name === chosen) ?? listed[0] ?? null);
 
   function readHash(): string {
-    return decodeURIComponent(location.hash.replace(/^#mimic\//, ''));
+    try {
+      return decodeURIComponent(location.hash.replace(/^#mimic\//, ''));
+    } catch {
+      return '';
+    }
   }
 
   async function loadList(): Promise<void> {
@@ -50,7 +54,9 @@
     try {
       const answer = await getInBackground(`/api/v1/mimics/${encodeURIComponent(name)}`);
       if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
-      svg = await answer.text();
+      const text = await answer.text();
+      if (current?.name !== name) return;
+      svg = text;
       problem = '';
     } catch (e) {
       problem = `Cannot read the mimic ${name} (${String(e)}).`;
@@ -66,30 +72,41 @@
     if (current) void loadDrawing(current.name);
   });
 
+  function stopFollowing(): void {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  }
+
   function ask(command: string, value: number | boolean): void {
+    stopFollowing();
     refusal = '';
     entry = null;
     pending = { command, value, requestId: crypto.randomUUID() };
   }
 
   async function follow(id: string): Promise<void> {
+    let followed: CommandEntry;
     try {
       const answer = await getInBackground(`/api/v1/commands/${encodeURIComponent(id)}`);
-      if (answer.ok) entry = ((await answer.json()) as { command: CommandEntry }).command;
+      if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+      followed = ((await answer.json()) as { command: CommandEntry }).command;
     } catch {
-      refusal = 'Cannot read the command record; it is in the command journal below.';
+      if (entry?.id === id) refusal = 'Cannot read the command record; it is in the command journal.';
       return;
     }
-    if (entry && !entry.final) timer = setTimeout(() => void follow(id), POLL_MS);
+    if (entry?.id !== id) return;
+    entry = followed;
+    if (!followed.final) timer = setTimeout(() => void follow(id), POLL_MS);
   }
 
   async function confirm(): Promise<void> {
     if (!pending) return;
     sending = true;
     const result = await submitCommand(pending.command, pending.value, pending.requestId);
+    stopFollowing();
     refusal = result.refusal;
     entry = result.entry;
-    pending = null;
+    if (!result.transportFailed) pending = null;
     sending = false;
     if (result.entry) void follow(result.entry.id);
   }
@@ -99,7 +116,7 @@
   }
 
   onDestroy(() => {
-    if (timer) clearTimeout(timer);
+    stopFollowing();
   });
 </script>
 
