@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -9,6 +9,8 @@ const binary = resolve(process.env.IRON_BIN ?? '../target/debug/iron');
 if (!process.env.IRON_E2E_ROOT) {
   const root = mkdtempSync(join(tmpdir(), 'iron-e2e-'));
   execFileSync(binary, ['new', join(root, 'greenhouse'), '--template', 'greenhouse'], { stdio: 'inherit' });
+  mkdirSync(join(root, 'greenhouse/config/mimics'));
+  copyFileSync(resolve('e2e/fixtures/overview.svg'), join(root, 'greenhouse/config/mimics/overview.svg'));
   process.env.IRON_E2E_ROOT = root;
   process.env.IRON_E2E_PORT ??= String(41000 + Math.floor(Math.random() * 8000));
 }

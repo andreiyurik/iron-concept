@@ -172,7 +172,10 @@ deps), fed by the historian's rollups with LOCF semantics
 
 ## Layer 2 — SVG mimics
 
-Any SVG element binds to a tag with `data-iron-*` attributes:
+Any SVG element binds to a tag with `data-iron-*` attributes. A mimic is the
+optional file `config/mimics/<name>.svg`; the name, a lowercase path segment,
+is the screen's address. No project needs one
+([cli.md](cli.md)).
 
 ```svg
 <text data-iron-tag="reactor_01.temperature" data-iron-format="%.1f °C">--.-</text>
@@ -185,39 +188,89 @@ Any SVG element binds to a tag with `data-iron-*` attributes:
       data-iron-fill="vertical" data-iron-range="[0, 100]"
       x="500" y="100" width="100" height="300"/>
 
-<!-- WRITE: references a command, runs the full command path -->
-<rect data-iron-command="pump_01.start_cmd" class="command-button"/>
+<g data-iron-command="pump_01.start_cmd" data-iron-command-value="true">
+  <rect class="command-button" width="90" height="40"/>
+  <text>START</text>
+</g>
 ```
 
 ### Binding contract
 
-| Attribute | Purpose |
-|---|---|
-| `data-iron-tag` | Bind element to a tag |
-| `data-iron-format` | Printf-style text format |
-| `data-iron-class-true/false` | CSS class toggled by boolean |
-| `data-iron-animate-true/false` | CSS animation toggled by boolean |
-| `data-iron-fill` + `data-iron-range` | Proportional fill (tank level) |
-| `data-iron-color-map` | Value→color gradient |
-| `data-iron-visible-true/false` | Show/hide |
-| `data-iron-quality` | Quality badge/border rendering |
-| `data-iron-command` (+`-value`) | Click sends a command via the WRITE path |
+| Attribute | Value | Effect |
+|---|---|---|
+| `data-iron-tag` | a tag path | binds the element to the tag |
+| `data-iron-format` | printf text with exactly one `%d`, `%f`, or `%s` (flags, width, `.precision`; `%%` is a percent sign) | the text of a `text` or `tspan` |
+| `data-iron-class-true` / `-false` | class names | added while a bool tag has that value |
+| `data-iron-animate-true` / `-false` | `spin`, `pulse`, or `flow` | the animation runs while a bool tag has that value |
+| `data-iron-fill` + `data-iron-range` | `vertical` or `horizontal`, and `[min, max]` | a `rect` with numeric `x`, `y`, `width`, `height` is sized by a numeric tag: vertical grows from the bottom, horizontal from the left |
+| `data-iron-color-map` | two or more `value:#rrggbb` stops, values ascending | the fill, interpolated linearly between stops and clamped outside them |
+| `data-iron-visible-true` / `-false` | empty or `true` | the element is shown only while a bool tag has that value |
+| `data-iron-quality` | a tag path | the element shows that tag's quality: a `text` names it unless it is `GOOD` |
+| `data-iron-command` + `data-iron-command-value` | a command path; a number or `true`/`false` | a click asks for confirmation, then sends the value |
 
-Mechanics: one `Mimic` Svelte component loads the SVG, extracts bound
-elements, subscribes to exactly those tags over the WebSocket, and patches
-each bound attribute reactively when its tag changes. Re-rendering the whole
-SVG per update is rejected by design: 200 bound elements at 10Hz would mean
-2,000 full re-renders/sec; a bound element updates three attributes.
+Mechanics: one `Mimic` Svelte component parses the SVG once, collects the
+bound elements, and patches a bound element's attributes when its own tag
+changes. Re-rendering the whole SVG per update is rejected by design: 200
+bound elements at 10Hz would mean 2,000 full re-renders/sec; a bound
+element updates three attributes. Classes resolve against the UI's
+stylesheet, which ships `fill-green-500`, `fill-red-500`, `fill-amber-500`,
+and `fill-gray-400`; a class it does not define has no effect.
 
-Workflow: draw in Inkscape/Figma (or generate with AI) → add bindings →
-`iron validate --mimics` confirms every referenced tag exists → commit SVG to
-Git. IRON ships a standard symbol library (pumps, valves, tanks, motors,
-pipes, instruments) with binding placeholders.
+Normative:
+
+- A mimic MUST be well-formed XML of at most 1 MiB whose root is `svg`, and
+  MUST draw only from the allowlist: the elements `svg g defs title desc
+  rect circle ellipse line polyline polygon path text tspan linearGradient
+  radialGradient stop clipPath use`; geometry and presentation attributes,
+  `id`, `class`, `data-iron-*`; a `style` of presentation properties whose
+  values call no function but `rgb`, `rgba`, `hsl`, and `hsla`; and `href`
+  only on `use` and only to `#id`, `url()` only to `#id`. A script, a
+  `foreignObject`, an event handler, a `style` element, a DOCTYPE, a
+  processing instruction, an undefined entity, or anything else outside the
+  allowlist MUST be a validation error (`IRON-E110`, `IRON-E111`): a mimic
+  is untrusted markup and nothing is dropped silently. Comments and the XML
+  declaration are not content and are not reported. `REQ-VIS-008 unit`
+- `iron server` MUST serve only the sanitized form of a mimic that
+  validated, and MUST NOT start with one that did not, so no script, event
+  handler, or external reference reaches a browser. `REQ-VIS-009 integration`
+- An attribute of the table above MUST carry a value of its form, an
+  attribute `data-iron-*` outside the table is an error, and an attribute
+  that needs a companion (`format` on a `text`, `fill` with `range` on a
+  `rect`, a tag for every attribute but `tag`, `quality`, and `command`; a
+  `command-value` for every `command`) MUST have it (`IRON-E112`,
+  `IRON-E113`). `REQ-VIS-010 unit`
+- Every tag a mimic names MUST exist, and its type MUST fit: `class`,
+  `animate`, and `visible` read a bool tag; `fill` and `color-map` read a
+  numeric one (`IRON-E114`). `REQ-VIS-011 unit`
+- Every command a mimic names MUST exist, and its `command-value` MUST be
+  of the command's type and inside its `limits` (`IRON-E115`).
+  `REQ-VIS-012 unit`
+- A bound element whose tag is `BAD` or has no value MUST show that in text
+  (`BAD`, `NO VALUE`) and be drawn as a fault, with its fill, class, and
+  animation reset; an `UNCERTAIN` value MUST be shown with its quality named
+  beside it — never a plausible stale number. `REQ-VIS-013 integration`
+- A mimic MUST NOT write. A click on a command element MUST open a
+  confirmation naming the command and the value, MUST send nothing until it
+  is confirmed, and then MUST submit the request to the Command Service
+  ([api.md](api.md#commands)) and show its lifecycle. `REQ-VIS-014 integration`
+
+Workflow: draw in Inkscape/Figma (or generate with AI), export plain SVG,
+add bindings, `iron validate` confirms every referenced tag and command
+exists, commit the SVG to Git. `iron dev` reloads a saved mimic.
+
+> **Status:** built. `config/mimics/*.svg` is validated, served by
+> [api.md](api.md#mimics), and drawn live by the `Mimic` component;
+> `examples/pump_station` carries a sample (tank, pump, pipe, two values, a
+> run and a stop button). Not built: the standard symbol library, and the
+> screen subscribing to only its own tags — the page holds one socket for
+> every tag and the `Mimic` reads its own from it. `iron explain` does not
+> list mimics yet. The UI's entry point is a small panel with a tab per
+> mimic (`#mimic/<name>`) above the dashboard.
 
 ## Layer 3 — Visual editor (deferred)
 
 Inkscape, Figma, or an AI drawing an SVG with `data-iron-*` attributes already
-*is* the editor: the file format is the contract, and `iron validate --mimics`
+*is* the editor: the file format is the contract, and `iron validate`
 checks it. A built-in drag-and-drop editor — palette, tag-binding panel, pipe
 auto-routing, snap/align, undo/redo, save → Git — is designed as a Svelte
 application served only to design-time roles, never touching live plant

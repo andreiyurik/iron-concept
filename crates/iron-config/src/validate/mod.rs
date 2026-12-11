@@ -3,6 +3,7 @@ mod commands;
 mod connections;
 mod expressions;
 mod historian;
+mod mimics;
 mod notifications;
 mod process;
 mod rules;
@@ -91,6 +92,7 @@ pub fn check(files: &Files) -> Checked {
     v.check_processes();
     v.check_feedback();
     v.check_modbus_connections();
+    v.mimics();
     v.diags.sort_by_key(|d| (d.location.file.clone(), d.location.line, d.location.col));
     let report = Report { tags: v.project.tags.len(), commands: v.commands.len(), diagnostics: v.diags };
     Checked { report, project: v.project }

@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" font-family="sans-serif" font-size="14">
+  <title>Pump station</title>
+
+  <rect x="40" y="40" width="120" height="200" fill="none" stroke="#6b7280" stroke-width="3"/>
+  <rect data-iron-tag="station.tank_level" data-iron-fill="vertical" data-iron-range="[0, 100]"
+        x="43" y="43" width="114" height="194" fill="#9ca3af"/>
+  <text x="100" y="30" text-anchor="middle" font-weight="bold">Tank</text>
+  <text data-iron-tag="station.tank_level" data-iron-format="%.0f %%" x="100" y="265" text-anchor="middle">--</text>
+  <text data-iron-quality="station.tank_level" x="100" y="285" text-anchor="middle">NO VALUE</text>
+
+  <path d="M160 220 H230" fill="none" stroke="#6b7280" stroke-width="8"/>
+  <circle data-iron-tag="pump_1.running" data-iron-class-true="fill-green-500" data-iron-class-false="fill-gray-400"
+          cx="260" cy="220" r="30" fill="#9ca3af" stroke="#374151" stroke-width="3"/>
+  <path d="M260 190 L285 220 L260 250" fill="none" stroke="#374151" stroke-width="3"/>
+  <text x="260" y="175" text-anchor="middle" font-weight="bold">Pump 1</text>
+  <circle data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"
+          cx="300" cy="190" r="8" fill="#ef4444" stroke="#374151"/>
+
+  <path data-iron-tag="pump_1.running" data-iron-animate-true="flow" d="M290 220 H600" fill="none" stroke="#6b7280" stroke-width="8"/>
+  <text data-iron-tag="station.discharge_pressure" data-iron-format="%.1f bar" x="420" y="200" text-anchor="middle">--</text>
+  <text data-iron-tag="station.flow" data-iron-format="%.0f m³/h" x="520" y="200" text-anchor="middle">--</text>
+
+  <g data-iron-command="pump_1.run" data-iron-command-value="true">
+    <rect x="360" y="60" width="90" height="40" rx="6" fill="#f3f4f6" stroke="#374151" stroke-width="2"/>
+    <text x="405" y="86" text-anchor="middle" font-weight="bold">RUN</text>
+  </g>
+  <g data-iron-command="pump_1.run" data-iron-command-value="false">
+    <rect x="470" y="60" width="90" height="40" rx="6" fill="#f3f4f6" stroke="#374151" stroke-width="2"/>
+    <text x="515" y="86" text-anchor="middle" font-weight="bold">STOP</text>
+  </g>
+</svg>

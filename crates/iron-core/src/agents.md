@@ -220,6 +220,25 @@ A nearly full data disk raises the priority-1 alarm `full` on
 `_iron.server.historian.full`, notified like any priority-1 alarm: history
 pauses, alarms and notifications do not.
 
+## Mimics (`config/mimics/*.svg`, optional)
+
+A process picture the operator sees live. Draw plain SVG, then bind elements
+with `data-iron-*` attributes; `iron validate` checks every tag and command.
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 100">
+  <text data-iron-tag="station.tank_level" data-iron-format="%.0f %%" x="10" y="20">--</text>
+  <circle data-iron-tag="pump_1.running" data-iron-class-true="fill-green-500"
+          data-iron-class-false="fill-gray-400" cx="60" cy="60" r="20"/>
+  <g data-iron-command="pump_1.run" data-iron-command-value="true"><rect x="100" y="40" width="60" height="30"/></g>
+</svg>
+```
+
+Scripts, event handlers, external references, and editor metadata are errors
+(IRON-E110, IRON-E111): export plain SVG. A button only asks; the operator
+confirms and the Command Service writes. The attributes are listed in
+docs/specs/visual-system.md of the IRON repository, or in the IRON-E112 hint.
+
 ## The file format
 
 Plain YAML, restricted: block and one-line flow mappings and sequences,

@@ -643,3 +643,32 @@ async fn req_drv_035_under_dev_a_running_pump_draws_the_tank_down_until_it_trips
     assert!(known(a, "plant.level").await["value"].as_f64().unwrap() < 5.0);
     dev.shutdown().await.unwrap();
 }
+
+fn write_mimic(f: &Fixture, text: &str) {
+    std::fs::create_dir_all(f.project.join("config/mimics")).unwrap();
+    std::fs::write(f.project.join("config/mimics/overview.svg"), text).unwrap();
+}
+
+fn drawing(inner: &str) -> String {
+    format!("<svg xmlns=\"http://www.w3.org/2000/svg\"><title>{inner}</title></svg>")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_api_024_dev_reloads_a_saved_mimic_and_keeps_the_last_valid_one_while_a_save_is_invalid() {
+    let f = fixture("dev-mimic", &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))]);
+    write_mimic(&f, &drawing("First"));
+    let (dev, _) = start(&f).await;
+    let a = dev.address;
+    let title = |a: SocketAddr| async move { get(a, "/api/v1/mimics").await.json()["mimics"][0]["title"].clone() };
+    assert_eq!(title(a).await, "First");
+
+    write_mimic(&f, &drawing("Second"));
+    status_until(a, "generation 2", |s| s["generation"] == 2).await;
+    assert_eq!(title(a).await, "Second");
+
+    write_mimic(&f, "<svg xmlns=\"http://www.w3.org/2000/svg\"><script/></svg>");
+    let now = status_until(a, "the invalid mimic reported", |s| s["status"] == "invalid").await;
+    assert_eq!(now["diagnostics"][0]["code"], "IRON-E111");
+    assert_eq!((now["generation"].clone(), title(a).await), (json!(2), json!("Second")));
+    dev.shutdown().await.unwrap();
+}

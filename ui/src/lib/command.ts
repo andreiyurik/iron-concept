@@ -1,0 +1,57 @@
+import type { CommandEntry } from './types';
+
+const UNKNOWN_TEXT = 'outcome unknown — the write may or may not have happened; check the process';
+
+export function shown(value: number | boolean | null | undefined, unit: string | null): string {
+  if (value === null || value === undefined) return '—';
+  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  const text = Number.isInteger(value) ? String(value) : value.toFixed(2);
+  return unit ? `${text} ${unit}` : text;
+}
+
+export function describe(entry: CommandEntry): string {
+  const reason = entry.reason ? ` (${entry.reason})` : '';
+  switch (entry.state) {
+    case 'ISSUED':
+      return 'sent — waiting for the edge';
+    case 'DELIVERED':
+      return 'delivered — writing to the device';
+    case 'EXECUTED':
+      if (entry.events.some((e) => e.reason === 'readback_failed')) {
+        return 'read-back failed — the write may have happened; awaiting feedback';
+      }
+      return entry.final ? 'written and read back' : 'written — awaiting feedback';
+    case 'CONFIRMED':
+      return 'succeeded — the feedback reached the new value';
+    case 'REJECTED':
+      return `rejected${reason} — nothing was written`;
+    case 'EXPIRED':
+      return `expired${reason} — the edge did not execute it`;
+    case 'FAILED':
+      return entry.outcome_unknown ? UNKNOWN_TEXT : `failed${reason}`;
+  }
+}
+
+export function unsuccessful(entry: CommandEntry): boolean {
+  return entry.outcome_unknown || entry.state === 'FAILED' || entry.state === 'REJECTED' || entry.state === 'EXPIRED';
+}
+
+export interface Submitted {
+  entry: CommandEntry | null;
+  refusal: string;
+}
+
+export async function submitCommand(command: string, value: number | boolean, requestId: string): Promise<Submitted> {
+  try {
+    const answer = await fetch('/api/v1/commands', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ command, value, request_id: requestId, confirmed: true }),
+    });
+    const body = (await answer.json()) as { command?: CommandEntry; error?: { code: string; message: string } };
+    return { entry: body.command ?? null, refusal: body.error ? `${body.error.code}: ${body.error.message}` : '' };
+  } catch (e) {
+    const refusal = `No answer from the server (${String(e)}): the outcome is unknown. Check the command journal before sending again; Confirm repeats this same request and never writes twice.`;
+    return { entry: null, refusal };
+  }
+}
