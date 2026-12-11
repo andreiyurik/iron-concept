@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 640" width="960" height="640" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <defs>
+    <marker id="write" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f0883e"/></marker>
+    <marker id="refuse" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f85149"/></marker>
+    <marker id="read" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3fb950"/></marker>
+  </defs>
+  <rect width="960" height="640" rx="12" fill="#0d1117"/>
+
+  <text x="480" y="40" text-anchor="middle" font-size="21" font-weight="700" fill="#e6edf3">The command path — the one way IRON writes</text>
+  <text x="480" y="64" text-anchor="middle" font-size="12.5" fill="#8b949e">A person and a rule take the same road: every check, one journal, one executor, one write, then proof from the read-back.</text>
+
+  <rect x="30" y="100" width="210" height="80" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+  <text x="135" y="128" text-anchor="middle" font-size="15" font-weight="700" fill="#e6edf3">Operator</text>
+  <text x="135" y="149" text-anchor="middle" font-size="11.5" fill="#8b949e">a button on the dashboard</text>
+  <text x="135" y="166" text-anchor="middle" font-size="11.5" fill="#8b949e">acts as their own user and role</text>
+
+  <rect x="30" y="200" width="210" height="80" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+  <text x="135" y="228" text-anchor="middle" font-size="15" font-weight="700" fill="#e6edf3">Rule or schedule</text>
+  <text x="135" y="249" text-anchor="middle" font-size="11.5" fill="#8b949e">declared under the command</text>
+  <text x="135" y="266" text-anchor="middle" font-size="11.5" fill="#8b949e">acts as rule:&lt;path&gt;, role operator</text>
+
+  <line x1="240" y1="140" x2="286" y2="140" stroke="#f0883e" stroke-width="2" marker-end="url(#write)"/>
+  <line x1="240" y1="240" x2="286" y2="240" stroke="#f0883e" stroke-width="2" marker-end="url(#write)"/>
+
+  <rect x="290" y="100" width="300" height="235" rx="10" fill="#1d150e" stroke="#f0883e" stroke-width="2"/>
+  <text x="440" y="128" text-anchor="middle" font-size="16" font-weight="700" fill="#ffa657">Command Service</text>
+  <text x="440" y="148" text-anchor="middle" font-size="11.5" fill="#8b949e">refuses, naming the reason, when:</text>
+  <g font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#e6edf3">
+    <text x="308" y="176">· role below requires_role</text>
+    <text x="308" y="198">· confirmation required, not given</text>
+    <text x="308" y="220">· inside the cooldown</text>
+    <text x="308" y="242">· wrong type, outside limits</text>
+    <text x="308" y="264">· beyond max_step from GOOD feedback</text>
+    <text x="308" y="286">· in manual mode (a rule's request)</text>
+    <text x="308" y="308">· request_id already used</text>
+  </g>
+
+  <line x1="440" y1="335" x2="440" y2="376" stroke="#f85149" stroke-width="2" marker-end="url(#refuse)"/>
+  <text x="450" y="361" font-size="11" fill="#ff7b72">refused</text>
+  <rect x="290" y="380" width="300" height="64" rx="8" fill="#1f1214" stroke="#f85149" stroke-width="1.5"/>
+  <text x="440" y="406" text-anchor="middle" font-size="14" font-weight="700" fill="#ff7b72">REJECTED</text>
+  <text x="440" y="427" text-anchor="middle" font-size="11.5" fill="#8b949e">journaled with its reason · nothing is sent</text>
+
+  <line x1="590" y1="135" x2="616" y2="135" stroke="#f0883e" stroke-width="2" marker-end="url(#write)"/>
+  <rect x="620" y="100" width="310" height="70" rx="8" fill="#161b22" stroke="#f0883e" stroke-width="1.5"/>
+  <text x="775" y="127" text-anchor="middle" font-size="14" font-weight="700" fill="#e6edf3">Command journal</text>
+  <text x="775" y="149" text-anchor="middle" font-size="11.5" fill="#8b949e">append-only SQLite · ISSUED, then every state</text>
+
+  <line x1="775" y1="170" x2="775" y2="196" stroke="#f0883e" stroke-width="2" marker-end="url(#write)"/>
+  <text x="787" y="189" font-size="10.5" fill="#8b949e">transport, at most once</text>
+  <rect x="620" y="200" width="310" height="70" rx="8" fill="#161b22" stroke="#f0883e" stroke-width="1.5"/>
+  <text x="775" y="227" text-anchor="middle" font-size="14" font-weight="700" fill="#e6edf3">Edge executor</text>
+  <text x="775" y="249" text-anchor="middle" font-size="11.5" fill="#8b949e">the only holder of a write handle</text>
+
+  <line x1="775" y1="270" x2="775" y2="296" stroke="#f0883e" stroke-width="2" marker-end="url(#write)"/>
+  <rect x="620" y="300" width="310" height="70" rx="8" fill="#161b22" stroke="#f0883e" stroke-width="1.5"/>
+  <text x="775" y="327" text-anchor="middle" font-size="14" font-weight="700" fill="#e6edf3">Modbus write → EXECUTED</text>
+  <text x="775" y="349" text-anchor="middle" font-size="11.5" fill="#8b949e">sent once, never re-sent (simulator in iron dev)</text>
+
+  <line x1="775" y1="370" x2="775" y2="396" stroke="#3fb950" stroke-width="2" marker-end="url(#read)"/>
+  <rect x="620" y="400" width="310" height="70" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+  <text x="775" y="427" text-anchor="middle" font-size="14" font-weight="700" fill="#e6edf3">Read-back of the feedback tag</text>
+  <text x="775" y="449" text-anchor="middle" font-size="11.5" fill="#8b949e">on the READ path: GOOD and within tolerance?</text>
+
+  <line x1="697" y1="470" x2="697" y2="506" stroke="#3fb950" stroke-width="2" marker-end="url(#read)"/>
+  <text x="705" y="493" font-size="11" fill="#7ee787">yes</text>
+  <line x1="853" y1="470" x2="853" y2="506" stroke="#f85149" stroke-width="2" marker-end="url(#refuse)"/>
+  <text x="861" y="493" font-size="11" fill="#ff7b72">no</text>
+  <rect x="620" y="510" width="150" height="60" rx="8" fill="#0f2417" stroke="#3fb950" stroke-width="2"/>
+  <text x="695" y="536" text-anchor="middle" font-size="14" font-weight="700" fill="#7ee787">CONFIRMED</text>
+  <text x="695" y="556" text-anchor="middle" font-size="11" fill="#8b949e">the state is proven</text>
+  <rect x="780" y="510" width="150" height="60" rx="8" fill="#1f1214" stroke="#f85149" stroke-width="1.5"/>
+  <text x="855" y="536" text-anchor="middle" font-size="14" font-weight="700" fill="#ff7b72">FAILED</text>
+  <text x="855" y="556" text-anchor="middle" font-size="11" fill="#8b949e">timeout or mismatch</text>
+
+  <rect x="30" y="476" width="560" height="94" rx="8" fill="none" stroke="#6e7681" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="50" y="503" font-size="14" font-weight="700" fill="#e6edf3">Never on this path</text>
+  <text x="50" y="526" font-size="12" fill="#c9d1d9">an alarm · an expression · a display or trend · an MCP tool · an LLM</text>
+  <text x="50" y="548" font-size="12" fill="#c9d1d9">A write that may have happened is never reported as not done.</text>
+
+  <text x="480" y="608" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#8b949e">ISSUED → DELIVERED → EXECUTED → CONFIRMED  |  REJECTED · FAILED · EXPIRED — every state journaled</text>
+  <text x="480" y="628" text-anchor="middle" font-size="11" fill="#6e7681">docs/specs/command-path.md · ADR 0031 (the write path) · ADR 0039 (rules) · ADR 0041 (schedules)</text>
+</svg>
