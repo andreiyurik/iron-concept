@@ -1,198 +1,107 @@
-<svg viewBox="0 0 900 1050" xmlns="http://www.w3.org/2000/svg" style="font-family: system-ui, -apple-system, sans-serif; background: #0d1117;">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 720" width="960" height="720" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <defs>
-    <linearGradient id="layer5" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#1a1a2e"/>
-      <stop offset="100%" stop-color="#16213e"/>
-    </linearGradient>
-    <linearGradient id="layer4" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#0f3460"/>
-      <stop offset="100%" stop-color="#1a1a6e"/>
-    </linearGradient>
-    <linearGradient id="layer3" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#533483"/>
-      <stop offset="100%" stop-color="#0f3460"/>
-    </linearGradient>
-    <linearGradient id="layer2" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#e94560"/>
-      <stop offset="100%" stop-color="#533483"/>
-    </linearGradient>
-    <linearGradient id="layer1" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#ec4a0f"/>
-      <stop offset="100%" stop-color="#e94560"/>
-    </linearGradient>
-    <filter id="shadow">
-      <feDropShadow dx="0" dy="2" stdDeviation="3" flood-opacity="0.3"/>
-    </filter>
+    <marker id="read" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#3fb950"/></marker>
+    <marker id="write" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#f0883e"/></marker>
+    <marker id="plain" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#8b949e"/></marker>
   </defs>
+  <rect width="960" height="720" rx="12" fill="#0d1117"/>
 
-  <!-- Title -->
-  <text x="450" y="35" text-anchor="middle" font-size="22" font-weight="700" fill="#e0e0e0">IRON — the "Rails for Industrial Automation" architecture</text>
-  <text x="450" y="55" text-anchor="middle" font-size="12" fill="#999">Open-Source · Fault-Tolerant · Convention over Configuration</text>
-  <text x="450" y="70" text-anchor="middle" font-size="10" fill="#e0a060">Solid = committed SCADA scope   ·   Dashed = long-term exploration (roadmap Phase 3+)</text>
+  <text x="480" y="38" text-anchor="middle" font-size="21" font-weight="700" fill="#e6edf3">IRON architecture — one binary, one box, two separate paths</text>
+  <text x="480" y="62" text-anchor="middle" font-size="12.5" fill="#8b949e">Solid: built and tested in CI. Dashed: specified or exploration, not built.</text>
 
-  <!-- LAYER 5: DevOps & CLI -->
-  <rect x="30" y="75" width="840" height="140" rx="12" fill="url(#layer5)" filter="url(#shadow)" opacity="0.95"/>
-  <text x="50" y="100" font-size="11" font-weight="700" fill="#e94560" letter-spacing="2">LAYER 5</text>
-  <text x="140" y="100" font-size="14" font-weight="700" fill="#fff">DevOps &amp; CLI — the «iron» command</text>
+  <g font-size="11" fill="#8b949e" text-anchor="middle">
+    <rect x="30" y="85" width="280" height="62" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+    <text x="170" y="110" font-size="14" font-weight="700" fill="#e6edf3">Browser</text>
+    <text x="170" y="130">Svelte dashboard, embedded in the binary</text>
+    <rect x="340" y="85" width="280" height="62" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+    <text x="480" y="110" font-size="14" font-weight="700" fill="#e6edf3">CLI</text>
+    <text x="480" y="130">new · dev · validate · test · probe · generate · user</text>
+    <rect x="650" y="85" width="280" height="62" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+    <text x="790" y="110" font-size="14" font-weight="700" fill="#e6edf3">Your agent, over MCP</text>
+    <text x="790" y="130">validate · explain · generate · probe — no model inside</text>
+  </g>
 
-  <rect x="50" y="112" width="160" height="45" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.15)"/>
-  <text x="130" y="133" text-anchor="middle" font-size="11" font-weight="600" fill="#4fc3f7">iron new my_plant</text>
-  <text x="130" y="148" text-anchor="middle" font-size="9" fill="#aaa">Project generator</text>
+  <rect x="20" y="170" width="920" height="390" rx="12" fill="none" stroke="#6e7681" stroke-width="1.5"/>
+  <text x="38" y="194" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="14" font-weight="700" fill="#e6edf3">iron</text>
+  <text x="80" y="194" font-size="12" fill="#8b949e">one Rust binary · iron server runs the site in one process under systemd</text>
 
-  <rect x="220" y="112" width="160" height="45" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.15)"/>
-  <text x="300" y="133" text-anchor="middle" font-size="11" font-weight="600" fill="#4fc3f7">iron agent · iron explain</text>
-  <text x="300" y="148" text-anchor="middle" font-size="9" fill="#aaa">Agent interface, CLI parity</text>
+  <text x="40" y="224" font-size="12" font-weight="700" fill="#7ee787" letter-spacing="1">READ PATH</text>
+  <g font-size="11" fill="#8b949e" text-anchor="middle">
+    <rect x="40" y="236" width="170" height="64" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+    <text x="125" y="260" font-size="13.5" font-weight="700" fill="#e6edf3">edge</text>
+    <text x="125" y="279">Modbus TCP poll · quality</text>
+    <text x="125" y="293">deadband · disk buffer</text>
+    <rect x="240" y="236" width="170" height="64" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+    <text x="325" y="260" font-size="13.5" font-weight="700" fill="#e6edf3">transport</text>
+    <text x="325" y="279">one contract</text>
+    <text x="325" y="293">in-process binding</text>
+    <rect x="440" y="236" width="170" height="64" rx="8" fill="#161b22" stroke="#3fb950" stroke-width="1.5"/>
+    <text x="525" y="260" font-size="13.5" font-weight="700" fill="#e6edf3">tag engine</text>
+    <text x="525" y="279">current state of every tag</text>
+    <text x="525" y="293">subscriptions</text>
 
-  <rect x="390" y="112" width="160" height="45" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.15)"/>
-  <text x="470" y="133" text-anchor="middle" font-size="11" font-weight="600" fill="#4fc3f7">apt install iron.deb</text>
-  <text x="470" y="148" text-anchor="middle" font-size="9" fill="#aaa">systemd, watchdog, rollback</text>
+    <rect x="40" y="320" width="170" height="56" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+    <text x="125" y="343" font-size="13" font-weight="700" fill="#e6edf3">historian</text>
+    <text x="125" y="362">SQLite</text>
+    <rect x="240" y="320" width="170" height="56" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+    <text x="325" y="343" font-size="13" font-weight="700" fill="#e6edf3">alarms</text>
+    <text x="325" y="362">ISA-18.2 journal · never act</text>
+    <rect x="440" y="320" width="170" height="56" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+    <text x="525" y="343" font-size="13" font-weight="700" fill="#e6edf3">notifier</text>
+    <text x="525" y="362">Telegram · escalation</text>
 
-  <rect x="560" y="112" width="130" height="45" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.15)"/>
-  <text x="625" y="133" text-anchor="middle" font-size="11" font-weight="600" fill="#4fc3f7">Git + CI/CD</text>
-  <text x="625" y="148" text-anchor="middle" font-size="9" fill="#aaa">IaC, versioning</text>
+    <rect x="40" y="396" width="570" height="48" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+    <text x="325" y="416" font-size="13" font-weight="700" fill="#e6edf3">HTTP API · WebSocket · login</text>
+    <text x="325" y="434">users and roles in auth.db · Argon2id · sessions · HTTPS off loopback</text>
+  </g>
+  <line x1="210" y1="268" x2="236" y2="268" stroke="#3fb950" stroke-width="2" marker-end="url(#read)"/>
+  <line x1="410" y1="268" x2="436" y2="268" stroke="#3fb950" stroke-width="2" marker-end="url(#read)"/>
 
-  <rect x="700" y="112" width="155" height="45" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.15)"/>
-  <text x="778" y="133" text-anchor="middle" font-size="11" font-weight="600" fill="#4fc3f7">iron test --sim</text>
-  <text x="778" y="148" text-anchor="middle" font-size="9" fill="#aaa">SIL / HIL testing</text>
+  <line x1="640" y1="215" x2="640" y2="450" stroke="#30363d" stroke-width="1.5" stroke-dasharray="4 4"/>
 
-  <text x="450" y="200" text-anchor="middle" font-size="10" fill="#888">YAML specs · one «iron» binary = CLI + server + simulator + MCP · device types and plugins as "gems"</text>
+  <text x="660" y="224" font-size="12" font-weight="700" fill="#ffa657" letter-spacing="1">WRITE PATH</text>
+  <g font-size="11" fill="#8b949e" text-anchor="middle">
+    <rect x="660" y="236" width="260" height="64" rx="8" fill="#1d150e" stroke="#f0883e" stroke-width="2"/>
+    <text x="790" y="260" font-size="13.5" font-weight="700" fill="#ffa657">Command Service</text>
+    <text x="790" y="279">role · limits · max_step · cooldown · manual</text>
+    <text x="790" y="293">append-only journal · rules and schedules</text>
+    <rect x="660" y="320" width="260" height="56" rx="8" fill="#161b22" stroke="#f0883e" stroke-width="1.5"/>
+    <text x="790" y="343" font-size="13" font-weight="700" fill="#e6edf3">edge executor</text>
+    <text x="790" y="362">the only holder of a write handle</text>
+    <rect x="660" y="396" width="260" height="48" rx="8" fill="none" stroke="#f0883e" stroke-width="1"/>
+    <text x="790" y="416" fill="#c9d1d9">only these crates reach a write handle:</text>
+    <text x="790" y="434" fill="#c9d1d9">checked on the crate graph in CI</text>
+  </g>
+  <line x1="790" y1="300" x2="790" y2="316" stroke="#f0883e" stroke-width="2" marker-end="url(#write)"/>
 
-  <!-- LAYER 4: HMI / Visualization -->
-  <rect x="30" y="225" width="840" height="145" rx="12" fill="url(#layer4)" filter="url(#shadow)" opacity="0.95"/>
-  <text x="50" y="250" font-size="11" font-weight="700" fill="#e94560" letter-spacing="2">LAYER 4</text>
-  <text x="140" y="250" font-size="14" font-weight="700" fill="#fff">HMI / Visualization — Svelte 5 + TypeScript, embedded in the binary</text>
+  <g font-size="11" fill="#8b949e" text-anchor="middle">
+    <rect x="40" y="464" width="280" height="76" rx="8" fill="#0d1a2b" stroke="#58a6ff" stroke-width="1.5"/>
+    <text x="180" y="487" font-size="13" font-weight="700" fill="#79c0ff">iron-config</text>
+    <text x="180" y="506">YAML subset · schema · validator</text>
+    <text x="180" y="522">diagnostic codes · typed project</text>
+    <rect x="340" y="464" width="280" height="76" rx="8" fill="#0d1a2b" stroke="#58a6ff" stroke-width="1.5"/>
+    <text x="480" y="487" font-size="13" font-weight="700" fill="#79c0ff">iron-core</text>
+    <text x="480" y="506">lossless edits · manifest · explain</text>
+    <text x="480" y="522">generate · probe · the MCP registry</text>
+    <rect x="640" y="464" width="280" height="76" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+    <text x="780" y="487" font-size="13" font-weight="700" fill="#e6edf3">iron-domain</text>
+    <text x="780" y="506">pure logic, no I/O: quality, deadband,</text>
+    <text x="780" y="522">ISA-18.2, expressions, command rules</text>
+  </g>
 
-  <rect x="50" y="265" width="190" height="50" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.15)"/>
-  <text x="145" y="285" text-anchor="middle" font-size="12" font-weight="600" fill="#81c784">Svelte Dashboards</text>
-  <text x="145" y="300" text-anchor="middle" font-size="9" fill="#aaa">Widgets, runes = tags</text>
+  <rect x="30" y="574" width="430" height="50" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+  <text x="245" y="597" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">Modbus TCP devices, or the simulator</text>
+  <text x="245" y="614" text-anchor="middle" font-size="11" fill="#8b949e">control loops stay in the device; IRON supervises</text>
+  <rect x="490" y="574" width="440" height="50" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1.5"/>
+  <text x="710" y="597" text-anchor="middle" font-size="13" font-weight="700" fill="#e6edf3">.deb · systemd · watchdog · rollback copy</text>
+  <text x="710" y="614" text-anchor="middle" font-size="11" fill="#8b949e">amd64 install tested in CI · arm64 built, not yet run on hardware</text>
 
-  <rect x="250" y="265" width="170" height="50" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.15)"/>
-  <text x="335" y="285" text-anchor="middle" font-size="12" font-weight="600" fill="#81c784">SVG Process Graphics</text>
-  <text x="335" y="300" text-anchor="middle" font-size="9" fill="#aaa">One Mimic component, data-iron-*</text>
-
-  <rect x="430" y="265" width="150" height="50" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.15)"/>
-  <text x="505" y="285" text-anchor="middle" font-size="12" font-weight="600" fill="#81c784">Trend Charts</text>
-  <text x="505" y="300" text-anchor="middle" font-size="9" fill="#aaa">uPlot, continuous aggregates</text>
-
-  <rect x="590" y="265" width="130" height="50" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.15)"/>
-  <text x="655" y="285" text-anchor="middle" font-size="12" font-weight="600" fill="#81c784">PWA + Mobile</text>
-  <text x="655" y="300" text-anchor="middle" font-size="9" fill="#aaa">Offline, push alerts</text>
-
-  <rect x="730" y="265" width="125" height="50" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(255,255,255,0.15)"/>
-  <text x="793" y="285" text-anchor="middle" font-size="12" font-weight="600" fill="#81c784">Grafana</text>
-  <text x="793" y="300" text-anchor="middle" font-size="9" fill="#aaa">Dashboards, KPI</text>
-
-  <text x="450" y="355" text-anchor="middle" font-size="10" fill="#888">Typed WebSocket · Responsive · Drag-and-drop mimic editor (design-time, Svelte)</text>
-
-  <!-- LAYER 3: SCADA Server -->
-  <rect x="30" y="380" width="840" height="170" rx="12" fill="url(#layer3)" filter="url(#shadow)" opacity="0.95"/>
-  <text x="50" y="405" font-size="11" font-weight="700" fill="#e94560" letter-spacing="2">LAYER 3</text>
-  <text x="140" y="405" font-size="14" font-weight="700" fill="#fff">SCADA Server — Rust (iron-server, same workspace as the edge)</text>
-
-  <rect x="50" y="420" width="175" height="55" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(233,69,96,0.4)"/>
-  <text x="138" y="440" text-anchor="middle" font-size="11" font-weight="600" fill="#ff8a65">Tag Engine</text>
-  <text x="138" y="455" text-anchor="middle" font-size="9" fill="#ccc">Sharded state, fan-out per sub</text>
-  <text x="138" y="467" text-anchor="middle" font-size="9" fill="#ccc">Restart + JetStream replay</text>
-
-  <rect x="235" y="420" width="155" height="55" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(233,69,96,0.4)"/>
-  <text x="313" y="440" text-anchor="middle" font-size="11" font-weight="600" fill="#ff8a65">Alarm Engine</text>
-  <text x="313" y="455" text-anchor="middle" font-size="9" fill="#ccc">ISA-18.2 alarming</text>
-  <text x="313" y="467" text-anchor="middle" font-size="9" fill="#ccc">Escalation, acknowledgement</text>
-
-  <rect x="400" y="420" width="160" height="55" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(233,69,96,0.4)"/>
-  <text x="480" y="440" text-anchor="middle" font-size="11" font-weight="600" fill="#ff8a65">Historian</text>
-  <text x="480" y="455" text-anchor="middle" font-size="9" fill="#ccc">PostgreSQL + TimescaleDB</text>
-  <text x="480" y="467" text-anchor="middle" font-size="9" fill="#ccc">Compression, aggregates</text>
-
-  <rect x="570" y="420" width="145" height="55" rx="6" fill="rgba(255,255,255,0.08)" stroke="rgba(233,69,96,0.4)"/>
-  <text x="643" y="440" text-anchor="middle" font-size="11" font-weight="600" fill="#ff8a65">RBAC + Audit</text>
-  <text x="643" y="455" text-anchor="middle" font-size="9" fill="#ccc">Operator / Engineer / Admin</text>
-  <text x="643" y="467" text-anchor="middle" font-size="9" fill="#ccc">Full action log</text>
-
-  <rect x="725" y="420" width="130" height="55" rx="6" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.5)" stroke-dasharray="6 4"/>
-  <text x="790" y="438" text-anchor="middle" font-size="11" font-weight="600" fill="#ffb59e">Recipe Mgmt</text>
-  <text x="790" y="452" text-anchor="middle" font-size="9" fill="#ccc">ISA-88 · batch control</text>
-  <text x="790" y="466" text-anchor="middle" font-size="8" font-weight="700" fill="#e0a060" letter-spacing="0.5">◇ FUTURE SCOPE</text>
-
-  <text x="450" y="535" text-anchor="middle" font-size="10" fill="#ddd">iron-domain shared with edge and simulator · in-memory tag state · MCP server · Command Service as a separate crate</text>
-
-  <!-- LAYER 2: Edge Gateway -->
-  <rect x="30" y="560" width="840" height="145" rx="12" fill="url(#layer2)" filter="url(#shadow)" opacity="0.95"/>
-  <text x="50" y="585" font-size="11" font-weight="700" fill="#fff" letter-spacing="2">LAYER 2</text>
-  <text x="140" y="585" font-size="14" font-weight="700" fill="#fff">Edge Gateway — Rust Agent (iron-edge)</text>
-
-  <rect x="50" y="600" width="180" height="50" rx="6" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.25)"/>
-  <text x="140" y="620" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Protocol Translation</text>
-  <text x="140" y="635" text-anchor="middle" font-size="9" fill="#ddd">Modbus · OPC-UA · S7 · MQTT</text>
-
-  <rect x="240" y="600" width="165" height="50" rx="6" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.25)"/>
-  <text x="323" y="620" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Store &amp; Forward</text>
-  <text x="323" y="635" text-anchor="middle" font-size="9" fill="#ddd">SQLite buffer when link drops</text>
-
-  <rect x="415" y="600" width="155" height="50" rx="6" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.25)"/>
-  <text x="493" y="620" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">OTA Updates</text>
-  <text x="493" y="635" text-anchor="middle" font-size="9" fill="#ddd">A/B immutable images</text>
-
-  <rect x="580" y="600" width="140" height="50" rx="6" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.25)"/>
-  <text x="650" y="620" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Deadband Filter</text>
-  <text x="650" y="635" text-anchor="middle" font-size="9" fill="#ddd">−90% traffic to server</text>
-
-  <rect x="730" y="600" width="125" height="50" rx="6" fill="rgba(255,255,255,0.12)" stroke="rgba(255,255,255,0.25)"/>
-  <text x="793" y="620" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">VPN/WireGuard</text>
-  <text x="793" y="635" text-anchor="middle" font-size="9" fill="#ddd">Secure tunnel</text>
-
-  <text x="450" y="693" text-anchor="middle" font-size="10" fill="#ddd">Rust Agent · GOOD/UNCERTAIN/BAD data quality · Autonomous operation when the link drops</text>
-
-  <!-- LAYER 1: PLC Runtime -->
-  <rect x="30" y="710" width="840" height="155" rx="12" fill="url(#layer1)" filter="url(#shadow)" opacity="0.7" stroke="#fff" stroke-width="2" stroke-dasharray="9 5"/>
-  <text x="50" y="735" font-size="11" font-weight="700" fill="#fff" letter-spacing="2">LAYER 1</text>
-  <text x="140" y="735" font-size="14" font-weight="700" fill="#fff">PLC Runtime — Rust + Linux PREEMPT_RT</text>
-  <rect x="500" y="723" width="205" height="17" rx="8" fill="rgba(255,255,255,0.92)"/>
-  <text x="510" y="735" font-size="10" font-weight="700" fill="#c43a0c">◇ EXPLORATION · NOT COMMITTED SCOPE</text>
-
-  <rect x="50" y="750" width="170" height="55" rx="6" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.3)"/>
-  <text x="135" y="770" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Rust PLC Engine</text>
-  <text x="135" y="785" text-anchor="middle" font-size="9" fill="#eee">Deterministic cycle</text>
-  <text x="135" y="797" text-anchor="middle" font-size="9" fill="#eee">1–10ms scan time</text>
-
-  <rect x="230" y="750" width="165" height="55" rx="6" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.3)"/>
-  <text x="313" y="770" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">ST → Rust Compiler</text>
-  <text x="313" y="785" text-anchor="middle" font-size="9" fill="#eee">IEC 61131-3 ST</text>
-  <text x="313" y="797" text-anchor="middle" font-size="9" fill="#eee">compiled to native</text>
-
-  <rect x="405" y="750" width="155" height="55" rx="6" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.3)"/>
-  <text x="483" y="770" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">I/O Drivers</text>
-  <text x="483" y="785" text-anchor="middle" font-size="9" fill="#eee">Modbus · EtherCAT</text>
-  <text x="483" y="797" text-anchor="middle" font-size="9" fill="#eee">CANopen · PROFINET</text>
-
-  <rect x="570" y="750" width="140" height="55" rx="6" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.3)"/>
-  <text x="640" y="770" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">OPC-UA Server</text>
-  <text x="640" y="785" text-anchor="middle" font-size="9" fill="#eee">open62541 via FFI</text>
-  <text x="640" y="797" text-anchor="middle" font-size="9" fill="#eee">Standard interface</text>
-
-  <rect x="720" y="750" width="135" height="55" rx="6" fill="rgba(255,255,255,0.15)" stroke="rgba(255,255,255,0.3)"/>
-  <text x="788" y="770" text-anchor="middle" font-size="11" font-weight="600" fill="#fff">Safety Layer</text>
-  <text x="788" y="785" text-anchor="middle" font-size="9" fill="#eee">Watchdog · Heartbeat</text>
-  <text x="788" y="797" text-anchor="middle" font-size="9" fill="#eee">Graceful degradation</text>
-
-  <text x="450" y="850" text-anchor="middle" font-size="10" fill="#ddd">RevPi · BeagleBone · Industrial RPi · x86 IPC · No GC = predictable latency</text>
-
-  <!-- Communication protocols bar -->
-  <rect x="30" y="875" width="840" height="45" rx="8" fill="rgba(76,175,80,0.15)" stroke="rgba(76,175,80,0.4)"/>
-  <text x="450" y="895" text-anchor="middle" font-size="11" font-weight="600" fill="#81c784">Protocols: MQTT · OPC-UA · Modbus TCP/RTU · S7 · NATS · EtherCAT · DNP3 · BACnet</text>
-  <text x="450" y="910" text-anchor="middle" font-size="10" fill="#aaa">TLS everywhere · mTLS between nodes · Certificate-based device auth</text>
-
-  <!-- Hardware targets -->
-  <rect x="30" y="930" width="840" height="40" rx="8" fill="rgba(255,152,0,0.12)" stroke="rgba(255,152,0,0.35)"/>
-  <text x="450" y="955" text-anchor="middle" font-size="11" font-weight="600" fill="#ffb74d">Hardware: RevPi Connect · BeagleBone AI · Raspberry Pi CM4 Industrial · x86 IPC · Any ARM64/x86</text>
-
-  <!-- Arrows between layers -->
-  <line x1="450" y1="215" x2="450" y2="225" stroke="#666" stroke-width="1.5" stroke-dasharray="4"/>
-  <line x1="450" y1="370" x2="450" y2="380" stroke="#666" stroke-width="1.5" stroke-dasharray="4"/>
-  <line x1="450" y1="550" x2="450" y2="560" stroke="#666" stroke-width="1.5" stroke-dasharray="4"/>
-  <line x1="450" y1="700" x2="450" y2="710" stroke="#666" stroke-width="1.5" stroke-dasharray="4"/>
-
-  <!-- Scale labels -->
-  <text x="450" y="990" text-anchor="middle" font-size="13" font-weight="700" fill="#ccc">Farm (1 node) → Plant (cluster) → Enterprise (federation)</text>
-  <text x="450" y="1010" text-anchor="middle" font-size="10" fill="#888">One codebase · Scale by adding nodes · Stateless servers behind NATS</text>
+  <rect x="20" y="642" width="920" height="62" rx="10" fill="none" stroke="#6e7681" stroke-width="1.5" stroke-dasharray="6 4"/>
+  <text x="38" y="666" font-size="12" font-weight="700" fill="#8b949e" letter-spacing="1">NOT BUILT</text>
+  <g font-size="11.5" fill="#8b949e">
+    <text x="140" y="666">plant tier: remote edges, NATS JetStream, TimescaleDB</text>
+    <text x="510" y="666">cloud instance · OPC-UA and S7 drivers</text>
+    <text x="140" y="688">deploy over SSH · field checklist · drift</text>
+    <text x="510" y="688">PLC runtime: exploration, not committed scope</text>
+  </g>
 </svg>
