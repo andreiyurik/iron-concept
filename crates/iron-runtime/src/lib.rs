@@ -172,7 +172,12 @@ pub fn simulate(project: &mut Project, sets: &[String]) -> Result<(), String> {
         let generator = Generator::parse(text).map_err(|e| {
             format!("--set {set}: {}; the grammar is sine:<min>:<max>:<period>, walk:<start>:<step>[:<min>:<max>], step:<before>:<after>:<at>, or cycle:<dwell>:<v1>:<v2>[:<v>…]", generator_error(&e))
         })?;
-        if generator.kind() != spec.ty.expr_type() {
+        if generator.is_process() {
+            return Err(format!(
+                "--set {set}: follow, integrate, and calc read other tags; write them as the tag's `simulate:` in its file"
+            ));
+        }
+        if generator.kind() != Some(spec.ty.expr_type()) {
             return Err(format!("--set {set}: the generator's values do not match the type of '{tag}'"));
         }
         spec.source = Some(Source::Sim(generator));

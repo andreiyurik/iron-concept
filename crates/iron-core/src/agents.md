@@ -97,6 +97,11 @@ zone_1:
   the device. Give every new device tag one so the dashboard is live in
   development; a tag without one shows as unknown there. Not on a derived
   tag, and not beside a `sim://` source.
+- To make simulated tags react to each other, use a process generator in
+  `simulate:`: `follow:<expr>:<tau>` (lag toward an expression),
+  `integrate:<expr>:<start>:<min>:<max>` (the expression is a rate per
+  second), `calc:<expr>` (a number or bool). The expression reads other
+  simulated tags by path; no cycles, no `scaling`.
 
 ## Evidence: where a fact comes from
 

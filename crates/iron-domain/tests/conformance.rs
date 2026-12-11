@@ -316,6 +316,10 @@ fn same(case: &J, got: Value, want: &J, label: &str) {
     }
 }
 
+fn kind_of(generator: &Generator) -> Type {
+    generator.kind().unwrap_or_else(|| generator.expression().unwrap().check(&|_| Some(Type::Number)).unwrap())
+}
+
 #[test]
 fn req_drv_013_sim_source_grammar() {
     let doc = vector("sim.yaml");
@@ -326,7 +330,7 @@ fn req_drv_013_sim_source_grammar() {
         match (parse_sim(source), case["kind"].as_str()) {
             (Ok(g), Some(kind)) => {
                 let want = if kind == "bool" { Type::Bool } else { Type::Number };
-                assert_eq!(g.kind(), want, "{source}");
+                assert_eq!(kind_of(&g), want, "{source}");
             }
             (Err(SourceError::Syntax(_)), None) => assert_eq!(case["valid"], J::Bool(false), "{source}"),
             (got, _) => panic!("{source}: got {got:?}"),
@@ -346,7 +350,7 @@ fn req_drv_015_sim_values_are_deterministic() {
         let scan = ms(&case["scan_rate"]);
         for point in case["expect"].as_array().unwrap() {
             let t = ms(&point["t"]);
-            same(case, generator.value_at(span(t), span(scan), seed), &point["value"], &format!("{name} at {t}ms"));
+            same(case, generator.value_at(span(t), span(scan), seed).unwrap(), &point["value"], &format!("{name} at {t}ms"));
         }
         let mut points: Vec<&J> = case["expect"].as_array().unwrap().iter().collect();
         points.sort_by_key(|p| ms(&p["t"]));
@@ -354,14 +358,51 @@ fn req_drv_015_sim_values_are_deterministic() {
         for point in points {
             let t = ms(&point["t"]);
             for k in 0..=t / scan.max(1) {
-                let stepped = stepper.value(k);
+                let stepped = stepper.value(k, &|_| None);
                 assert_eq!(stepped, generator.value_at(span(k * scan), span(scan), seed), "{name}: stepper at sample {k}");
             }
-            same(case, stepper.value(t / scan.max(1)), &point["value"], &format!("{name}: stepper at {t}ms"));
+            same(case, stepper.value(t / scan.max(1), &|_| None).unwrap(), &point["value"], &format!("{name}: stepper at {t}ms"));
         }
-        let back = stepper.value(0);
+        let back = stepper.value(0, &|_| None);
         assert_eq!(back, generator.value_at(Millis::ZERO, span(scan), seed), "{name}: a stepper moved back starts over");
     }
+}
+
+#[test]
+fn req_drv_035_process_generators_follow_their_inputs_deterministically() {
+    let doc = vector("sim.yaml");
+    let cases = doc["process"].as_array().unwrap();
+    assert!(cases.len() >= 5);
+    for case in cases {
+        let name = label(case);
+        let generator = Generator::parse(case["generator"].as_str().unwrap()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let scan = ms(&case["scan_rate"]);
+        let mut stepper = generator.stepper(span(scan), sim_seed(case["tag"].as_str().unwrap()));
+        for step in case["steps"].as_array().unwrap() {
+            let t = ms(&step["t"]);
+            let read = |tag: &str| step["inputs"].get(tag).map(value);
+            let got = stepper.value(t / scan, &read).unwrap_or_else(|| panic!("{name} at {t}ms: no value"));
+            same(case, got, &step["value"], &format!("{name} at {t}ms"));
+        }
+    }
+}
+
+#[test]
+fn req_drv_035_a_process_generator_without_a_value_yields_none_until_it_has_one() {
+    let follow = Generator::parse("follow:a.x:10s").unwrap();
+    let mut stepper = follow.stepper(span(1000), 0);
+    assert_eq!(stepper.value(0, &|_| None), None);
+    assert_eq!(stepper.value(1, &|_| Some(Value::Number(4.0))), Some(Value::Number(4.0)));
+    assert_eq!(stepper.value(2, &|_| None), Some(Value::Number(4.0)));
+}
+
+#[test]
+fn req_drv_038_ranks_put_every_generator_after_the_ones_it_reads() {
+    use iron_domain::sim::ranks;
+    assert_eq!(ranks(&[vec![1], vec![2], vec![], vec![0, 2]]), Ok(vec![2, 1, 0, 3]));
+    assert_eq!(ranks(&[vec![], vec![]]), Ok(vec![0, 0]));
+    assert_eq!(ranks(&[vec![1], vec![0], vec![]]), Err(vec![0, 1]));
+    assert_eq!(ranks(&[vec![0]]), Err(vec![0]));
 }
 
 #[test]

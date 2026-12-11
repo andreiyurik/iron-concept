@@ -54,7 +54,8 @@ What it does:
   Runs what `iron server --role all --sim` runs — acquisition, history, alarms, and the
   dashboard on http://127.0.0.1:4000 — with the simulator as the only source: no device
   connection is ever opened. A tag reads its `simulate:` generator (or its sim:// source);
-  a tag with neither shows as unknown.
+  a tag with neither shows as unknown. A `simulate:` may also be follow, integrate, or calc,
+  which read other tags, so a running pump can draw a tank down.
   It watches config/ and test/sim/scenarios/. A saved file that validates is applied
   live: the dashboard reconnects and shows the change, history and alarm state are kept.
   A file with errors is not applied: the site keeps the last good configuration and the
