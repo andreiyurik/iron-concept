@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-397 requirements: 339 implemented, 40 pending, 7 untested, 5 review-only, 6 retired.
+399 requirements: 340 implemented, 40 pending, 7 untested, 6 review-only, 6 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -400,6 +400,8 @@ stays here and is never assigned again.
 | `REQ-TST-008` | ci | implemented | [testing](specs/testing.md) | A RustSec advisory — vulnerability, unsound, or unmaintained — against any crate in the graph, or a yanked crate version in the lockfile, MUST fail… | `test_req_tst_008_advisories_and_yanked_versions_fail` |
 | `REQ-TST-009` | ci | implemented | [testing](specs/testing.md) | Crates MUST come from crates.io only; a git dependency or another registry fails CI. | `test_req_tst_009_crates_come_from_crates_io_only` |
 | `REQ-TST-010` | review | review | [testing](specs/testing.md) | An exception MUST be an entry in `deny.toml` that names one crate (a license allowed for that crate alone) or one advisory identifier (an ignored a… |  |
+| `REQ-TST-011` | ci | implemented | [testing](specs/testing.md) | The soak MUST fail when any sample could not be taken or found the service not running; when systemd restarted it or its watchdog fired; when resid… | `test_req_tst_011_a_history_gap_a_lapse_or_an_empty_window_fails`, `test_req_tst_011_a_restart_or_a_watchdog_timeout_fails`, `test_req_tst_011_a_rule_command_that_ends_unconfirmed_or_none_at_all_fails`, `test_req_tst_011_a_steady_run_passes_every_check`, `test_req_tst_011_an_error_line_in_the_log_fails`, `test_req_tst_011_an_unreachable_sample_or_a_stopped_service_fails`, `test_req_tst_011_growth_counts_only_after_warm_up_and_fails_beyond_the_bound`, `test_req_tst_011_the_guest_runs_the_greenhouse_on_the_simulator_with_the_rule_driven` |
+| `REQ-TST-012` | review | review | [testing](specs/testing.md) | A soak result MUST be published as a measurement of the environment it names — host CPU, hypervisor, VM size, guest OS, image, and package version,… |  |
 | `REQ-TYP-001` | unit | pending | [device-types](specs/device-types.md) | A type MUST keep tags and commands in separate sections; expansion writes them to separate config trees, preserving READ/WRITE separation. |  |
 | `REQ-TYP-002` | unit | implemented | [device-types](specs/device-types.md) | An address that is already a source URI is used as written. An address in Modicon datasheet notation becomes a Modbus source on the row's connectio… | `conformance/io-list.yaml`, `req_typ_002_003_005_imports_an_io_list`, `req_typ_002_to_006_io_list_vectors` |
 | `REQ-TYP-003` | integration | implemented | [device-types](specs/device-types.md) | The importer MUST write only through the edit operations (config-lifecycle.md), and MUST NOT change or replace a tag that already exists: a row nam… | `conformance/io-list.yaml`, `req_typ_002_003_005_imports_an_io_list`, `req_typ_002_to_006_io_list_vectors` |

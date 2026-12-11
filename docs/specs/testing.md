@@ -298,6 +298,31 @@ Duplicate versions of a crate are not banned: no duplicate in the graph is
 a correctness risk today, and a ban costs churn on every upgrade. A ban is
 added, with its reason in the pull request, when a duplicate becomes one.
 
+## Soak
+
+A soak runs the package for days, not seconds: what grows, what restarts,
+and what goes missing only shows over time. `scripts/soak.py run <deb>`
+boots a Debian cloud image under QEMU/KVM on x86_64, installs the package
+as a site would ([deployment.md](deployment.md#the-package)), runs the
+greenhouse template on the simulator with zone 1's temperature swinging
+across the vent rule's thresholds, and samples it every few minutes. It
+writes `samples.jsonl`, `samples.csv`, and `report.md` under `target/soak/`.
+It needs a host with KVM and is run by hand, never in CI.
+
+- The soak MUST fail when any sample could not be taken or found the
+  service not running; when systemd restarted it or its watchdog fired;
+  when resident memory or open file descriptors, after a warm-up, grew
+  beyond the bounds the run states; when a history window between two
+  samples holds a gap, a lapse, or no value; when no rule command was
+  issued, or one ended in any state but `CONFIRMED`; or when the process
+  log holds an error line. `REQ-TST-011 ci`
+- A soak result MUST be published as a measurement of the environment it
+  names — host CPU, hypervisor, VM size, guest OS, image, and package
+  version, as `report.md` lists them — and never as the performance of
+  other hardware: a run in an x86_64 VM says nothing about an arm64 board.
+  A release is called soak-tested only after a 72 h run of its own package
+  passed. `REQ-TST-012 review`
+
 ## CI pipeline
 
 ```yaml
