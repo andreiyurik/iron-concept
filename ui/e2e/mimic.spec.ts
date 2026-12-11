@@ -65,3 +65,32 @@ test('REQ-VIS-014: a mimic button asks for confirmation, and only Confirm sends 
   expect(sent).toHaveLength(1);
   expect(JSON.parse(sent[0])).toMatchObject({ command: 'site.vent_setpoint', value: 40, confirmed: true });
 });
+
+test('REQ-VIS-014: after a network failure Confirm stays and the retry carries the same request_id', async ({ page }) => {
+  const requestIds: string[] = [];
+  let aborted = false;
+  await page.route('**/api/v1/commands', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    requestIds.push((JSON.parse(route.request().postData() ?? '{}') as { request_id: string }).request_id);
+    if (!aborted) {
+      aborted = true;
+      return route.abort();
+    }
+    return route.continue();
+  });
+  await page.goto('/');
+  await page.getByTestId('mimic').locator('#vent-open').click();
+  const button = page.getByTestId('mimic-confirm-button');
+  await button.click();
+  await expect(page.getByTestId('mimic-command-error')).toContainText('No answer from the server');
+  await expect(button).toBeVisible();
+  await button.click();
+  await expect(page.getByTestId('mimic-command-state')).toHaveAttribute('data-state', 'CONFIRMED', { timeout: 40_000 });
+  expect(requestIds).toHaveLength(2);
+  expect(requestIds[1]).toBe(requestIds[0]);
+});
+
+test('a malformed escape in the mimic hash still renders the dashboard', async ({ page }) => {
+  await page.goto('/#mimic/%E0%A4%A');
+  await expect(page.getByTestId('mimic').locator('#temperature')).toHaveText(/^\d+\.\d °C$/, { timeout: 20_000 });
+});
