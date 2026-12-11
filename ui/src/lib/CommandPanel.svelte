@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
+  import { describe, shown, submitCommand, unsuccessful } from './command';
   import { getInBackground } from './session';
   import type { CommandDefinition, CommandEntry, CommandsView, TagState } from './types';
 
@@ -7,7 +8,6 @@
 
   const OPEN_POLL_MS = 500;
   const IDLE_POLL_MS = 3000;
-  const UNKNOWN_TEXT = 'outcome unknown — the write may or may not have happened; check the process';
 
   let view = $state<CommandsView | null>(null);
   let problem = $state('');
@@ -57,13 +57,6 @@
     return state.value;
   }
 
-  function shown(value: number | boolean | null | undefined, unit: string | null): string {
-    if (value === null || value === undefined) return '—';
-    if (typeof value === 'boolean') return value ? 'true' : 'false';
-    const text = Number.isInteger(value) ? String(value) : value.toFixed(2);
-    return unit ? `${text} ${unit}` : text;
-  }
-
   function onDays(days: string[] | null): string {
     return days === null || days.length === 7 ? '' : ` on ${days.join(', ')}`;
   }
@@ -82,29 +75,6 @@
     return (id ? commands.find((c) => c.id === id) : undefined) ?? commands.find((c) => c.command === def.command) ?? null;
   }
 
-  function describe(entry: CommandEntry): string {
-    const reason = entry.reason ? ` (${entry.reason})` : '';
-    switch (entry.state) {
-      case 'ISSUED':
-        return 'sent — waiting for the edge';
-      case 'DELIVERED':
-        return 'delivered — writing to the device';
-      case 'EXECUTED':
-        if (entry.events.some((e) => e.reason === 'readback_failed')) {
-          return 'read-back failed — the write may have happened; awaiting feedback';
-        }
-        return entry.final ? 'written and read back' : 'written — awaiting feedback';
-      case 'CONFIRMED':
-        return 'succeeded — the feedback reached the new value';
-      case 'REJECTED':
-        return `rejected${reason} — nothing was written`;
-      case 'EXPIRED':
-        return `expired${reason} — the edge did not execute it`;
-      case 'FAILED':
-        return entry.outcome_unknown ? UNKNOWN_TEXT : `failed${reason}`;
-    }
-  }
-
   function ask(def: CommandDefinition): void {
     refusals[def.command] = '';
     if (parsed(def) === null) {
@@ -119,24 +89,14 @@
     const value = parsed(def);
     if (value === null) return;
     sending = true;
-    try {
-      const answer = await fetch('/api/v1/commands', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ command: def.command, value, request_id: requestId, confirmed: true }),
-      });
-      const body = (await answer.json()) as { command?: CommandEntry; error?: { code: string; message: string } };
-      if (body.command) latest[def.command] = body.command.id;
-      refusals[def.command] = body.error ? `${body.error.code}: ${body.error.message}` : '';
-      confirming = null;
-      if (!(await load()) && body.command) {
-        refusals[def.command] = 'Sent; refreshing the journal failed — it retries, and the record will appear below.';
-      }
-    } catch (e) {
-      refusals[def.command] = `No answer from the server (${String(e)}): the outcome is unknown. Check the command journal below before sending again; Confirm repeats this same request and never writes twice.`;
-    } finally {
-      sending = false;
+    const { entry, refusal } = await submitCommand(def.command, value, requestId);
+    if (entry) latest[def.command] = entry.id;
+    refusals[def.command] = refusal;
+    confirming = null;
+    if (!(await load()) && entry) {
+      refusals[def.command] = 'Sent; refreshing the journal failed — it retries, and the record will appear below.';
     }
+    sending = false;
   }
 
   async function setManual(scope: string, manual: boolean): Promise<void> {
@@ -155,10 +115,6 @@
       problem = `No answer from the server (${String(e)}); manual mode may not have changed.`;
     }
     await load();
-  }
-
-  function unsuccessful(entry: CommandEntry): boolean {
-    return entry.outcome_unknown || entry.state === 'FAILED' || entry.state === 'REJECTED' || entry.state === 'EXPIRED';
   }
 
   function time(ts: number): string {

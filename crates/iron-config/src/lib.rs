@@ -1,6 +1,8 @@
+pub mod binding;
 pub mod canonical;
 pub mod diag;
 pub mod files;
+pub mod mimic;
 pub mod model;
 pub mod schema;
 pub mod validate;

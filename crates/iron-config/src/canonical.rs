@@ -20,6 +20,9 @@ fn canonical(project: &Project) -> String {
         Member::new("historian", retention(&project.historian)),
     ];
     document.extend(project.notifications.as_ref().map(|n| Member::new("notifications", notifications(n))));
+    if !project.mimics.is_empty() {
+        document.push(Member::new("mimics", map(project.mimics.iter().map(|(name, m)| (name.clone(), Value::Text(m.svg.clone()))))));
+    }
     let mut out = String::new();
     encode(&Value::Map(document), &mut out);
     out

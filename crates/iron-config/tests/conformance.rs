@@ -3,7 +3,7 @@ use iron_testkit::repo;
 use std::collections::BTreeSet;
 
 #[test]
-fn req_alm_004_cfg_012_013_cmd_012_022_027_drv_001_014_028_034_036_037_038_exp_001_002_005_rws_002_sec_006_tag_002_to_007_015_validate_vectors(
+fn req_alm_004_cfg_012_013_cmd_012_022_027_drv_001_014_028_034_036_037_038_exp_001_002_005_rws_002_sec_006_tag_002_to_007_015_vis_008_to_012_validate_vectors(
 ) {
     let src = std::fs::read_to_string(repo::path("conformance/validate.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
@@ -407,4 +407,31 @@ fn req_cfg_014_015_cosmetic_edits_keep_the_config_hash_and_meaningful_edits_chan
         let (a, b) = (hash_of_valid(name, &files_of(case.get("a").unwrap())), hash_of_valid(name, &files_of(case.get("b").unwrap())));
         assert_eq!(a == b, same, "case '{name}': {a} and {b}");
     }
+}
+
+fn mimic_project(drawing: &str) -> Files {
+    let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\"><title>Plant</title>{drawing}</svg>");
+    Files::from([
+        ("config/tags/a.yaml".to_string(), "a:\n  level: { source: \"modbus://h/input/0\", type: float32, range: [0, 100] }\n".to_string()),
+        ("config/mimics/plant.svg".to_string(), svg),
+    ])
+}
+
+#[test]
+fn req_vis_008_a_valid_mimic_joins_the_model_sanitized_and_an_invalid_one_does_not() {
+    let valid = iron_config::check(&mimic_project("<text data-iron-tag=\"a.level\">--</text><!-- note -->"));
+    assert!(valid.report.is_valid(), "{:#?}", valid.report.diagnostics);
+    let mimic = &valid.project.mimics["plant"];
+    assert_eq!(mimic.title.as_deref(), Some("Plant"));
+    assert!(mimic.svg.contains("data-iron-tag=\"a.level\"") && !mimic.svg.contains("note"));
+    let invalid = iron_config::check(&mimic_project("<script>alert(1)</script>"));
+    assert!(!invalid.report.is_valid());
+    assert!(invalid.project.mimics.is_empty());
+}
+
+#[test]
+fn req_cfg_014_a_mimic_edit_changes_the_config_hash() {
+    let hash = |drawing: &str| hash_of_valid("mimic", &mimic_project(drawing));
+    assert_ne!(hash("<rect id=\"a\"/>"), hash("<rect id=\"b\"/>"));
+    assert_eq!(hash("<rect id=\"a\"/>"), hash("<rect id=\"a\"/>"));
 }

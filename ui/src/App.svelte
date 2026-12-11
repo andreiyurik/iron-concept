@@ -4,6 +4,7 @@
   import CommandPanel from './lib/CommandPanel.svelte';
   import DevOverlay from './lib/DevOverlay.svelte';
   import Login from './lib/Login.svelte';
+  import MimicScreen from './lib/MimicScreen.svelte';
   import TagCard from './lib/TagCard.svelte';
   import type { TagInfo } from './lib/types';
 
@@ -94,6 +95,8 @@
     {/if}
 
     <AlarmList alarms={Object.values(live.alarms)} flood={live.flood} onacknowledge={(a) => live.act(a, 'acknowledge')} />
+
+    <MimicScreen states={live.states} generation={live.dev?.generation ?? 0} />
 
     {#each areas as area (area.name)}
       <section class="panel area" aria-labelledby="area-{area.name}" data-testid="area-{area.name}">

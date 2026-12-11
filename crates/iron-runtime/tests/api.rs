@@ -267,3 +267,58 @@ async fn req_dep_003_the_single_process_edge_is_local_and_owns_every_area() {
     assert!(known(site.address, "plant.temperature").await.is_object(), "the edge acquires the plant area");
     site.shutdown().await.unwrap();
 }
+
+const MIMIC: &str = "<?xml version=\"1.0\"?>
+<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\">
+  <title>Plant overview</title><!-- <script>alert(1)</script> -->
+  <text data-iron-tag=\"plant.level\" data-iron-format=\"%.0f %%\">--</text>
+  <text>&lt;script&gt;alert(1)&lt;/script&gt;</text>
+</svg>";
+
+fn with_mimic(what: &str, svg: &str) -> common::Fixture {
+    common::fixture(
+        what,
+        &[
+            ("config/tags/plant.yaml", common::TAGS),
+            ("config/connections.yaml", &common::connections(9)),
+            ("config/mimics/overview.svg", svg),
+        ],
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_api_023_mimics_are_listed_and_served_as_the_sanitized_svg() {
+    let f = with_mimic("mimics", MIMIC);
+    let site = start(&f).await;
+    let a = site.address;
+    let listed = get(a, "/api/v1/mimics").await.json();
+    assert_eq!(listed, json!({ "mimics": [{ "name": "overview", "title": "Plant overview" }] }));
+    let one = get(a, "/api/v1/mimics/overview").await;
+    assert_eq!((one.status, one.header("content-type").as_deref()), (200, Some("image/svg+xml")));
+    assert!(one.body.contains("data-iron-tag=\"plant.level\""), "{}", one.body);
+    assert!(!one.body.contains("<?xml") && !one.body.contains("<script") && !one.body.contains("alert(1)</script"), "{}", one.body);
+    let missing = get(a, "/api/v1/mimics/nothing").await;
+    assert_eq!((missing.status, missing.json()["error"]["code"].clone()), (404, json!("unknown_mimic")));
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_api_023_a_project_without_mimics_lists_none() {
+    let f = plant("no-mimics");
+    let site = start(&f).await;
+    assert_eq!(get(site.address, "/api/v1/mimics").await.json(), json!({ "mimics": [] }));
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_vis_009_a_mimic_with_script_handler_or_external_reference_never_reaches_a_browser() {
+    for (name, hostile) in [
+        ("script", "<script>alert(1)</script>"),
+        ("handler", "<rect onload=\"alert(1)\" width=\"1\" height=\"1\"/>"),
+        ("external", "<image href=\"https://evil.example/x.png\" width=\"1\" height=\"1\"/>"),
+    ] {
+        let svg = format!("<svg xmlns=\"http://www.w3.org/2000/svg\">{hostile}</svg>");
+        let f = with_mimic(&format!("hostile-{name}"), &svg);
+        assert!(iron_runtime::start(common::options(&f)).await.is_err(), "{name}: the site started with a hostile mimic");
+    }
+}
