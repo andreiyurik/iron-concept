@@ -416,6 +416,7 @@ name = "iron-config"
 version = "0.0.0"
 dependencies = [
  "iron-domain",
+ "quick-xml",
  "serde",
  "serde_json",
  "yaml-edit",
