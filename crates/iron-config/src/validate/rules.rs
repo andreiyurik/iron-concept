@@ -5,8 +5,12 @@ use crate::yaml::{Entry, Node};
 use iron_domain::command::{check_value, CommandDef};
 use iron_domain::expr::Type;
 use iron_domain::path::TagPath;
-use iron_domain::rule::{Condition, NamedRule, RuleDef, DEFAULT_DELAY, ROLE};
+use iron_domain::rule::{Condition, NamedRule, RuleDef, Trigger, DEFAULT_DELAY, ROLE};
+use iron_domain::schedule::{At, Days, TimeOfDay, Window};
 use iron_domain::Value;
+
+const SCHEDULE_KEYS: [&str; 4] = ["at", "from", "to", "days"];
+const CONDITION_KEYS: [&str; 4] = ["when", "until", "on_delay", "off_delay"];
 
 impl Validator<'_> {
     pub(super) fn rules(&mut self, file: &str, command: &str, node: &Node, def: Option<&CommandDef>) -> Vec<NamedRule> {
@@ -42,15 +46,7 @@ impl Validator<'_> {
         self.fields(file, &path, fields, &RULE_FIELDS, None);
         self.durations(file, &path, &rule.value, &["on_delay", "off_delay"]);
         let get = |name: &str| rule.value.get(name);
-        let when = match get("when") {
-            Some(node) => self.condition(file, &format!("{path}.when"), node),
-            None => {
-                let hint = "Add `when:` — a bool expression over tags, such as \"zone_1.air_temperature > 28\".";
-                self.report(diag::RULE, file, &path, rule.key_span, "a rule needs `when`", hint);
-                None
-            }
-        };
-        let until = get("until").and_then(|node| self.condition(file, &format!("{path}.until"), node));
+        let trigger = self.trigger(file, &path, rule);
         let value = match get("value") {
             Some(node) => self.literal(file, &format!("{path}.value"), node, def),
             None => {
@@ -61,8 +57,88 @@ impl Validator<'_> {
         };
         let release = get("release").and_then(|node| self.literal(file, &format!("{path}.release"), node, def));
         let delay = |name: &str| get(name).and_then(Node::as_millis).unwrap_or(DEFAULT_DELAY);
-        let def = RuleDef { when: when?, until, on_delay: delay("on_delay"), off_delay: delay("off_delay"), value: value?, release };
+        let def = RuleDef { trigger: trigger?, on_delay: delay("on_delay"), off_delay: delay("off_delay"), value: value?, release };
         Some(NamedRule { name: rule.key.clone(), def })
+    }
+
+    fn trigger(&mut self, file: &str, path: &str, rule: &Entry) -> Option<Trigger> {
+        let get = |name: &str| rule.value.get(name);
+        if SCHEDULE_KEYS.iter().any(|key| get(key).is_some()) {
+            return self.schedule(file, path, rule);
+        }
+        let Some(when) = get("when") else {
+            let hint = "Add `when:` — a bool expression over tags, such as \"zone_1.air_temperature > 28\" — or a schedule: `at: \"02:00\"`, or `from: \"06:00\"` and `to: \"20:00\"`.";
+            self.report(diag::RULE, file, path, rule.key_span, "a rule needs `when` or a schedule", hint);
+            return None;
+        };
+        let when = self.condition(file, &format!("{path}.when"), when);
+        let until = get("until").and_then(|node| self.condition(file, &format!("{path}.until"), node));
+        Some(Trigger::Condition { when: when?, until })
+    }
+
+    fn schedule(&mut self, file: &str, path: &str, rule: &Entry) -> Option<Trigger> {
+        let get = |name: &str| rule.value.get(name);
+        if let Some((key, node)) = CONDITION_KEYS.iter().find_map(|key| get(key).map(|node| (key, node))) {
+            let hint = "A rule is a condition (`when`) or a schedule (`at`, or `from` and `to`), not both; make it two rules.";
+            self.report(
+                diag::RULE_SCHEDULE,
+                file,
+                &format!("{path}.{key}"),
+                node.span,
+                &format!("`{key}` does not apply to a schedule"),
+                hint,
+            );
+            return None;
+        }
+        let days = match get("days") {
+            Some(node) => {
+                self.schedule_part(file, &format!("{path}.days"), node, Days::parse, "Write days such as \"mon-fri\" or \"sat,sun\".")
+            }
+            None => Some(Days::EVERY),
+        };
+        let time_hint = "Write a local time as \"HH:MM\", from \"00:00\" to \"23:59\"; `to` may also be \"24:00\".";
+        match (get("at"), get("from"), get("to")) {
+            (Some(at), None, None) => {
+                if let Some(release) = get("release") {
+                    let hint = "An `at` sends `value` once; use a window (`from` and `to`) to send `release` when it closes.";
+                    self.report(
+                        diag::RULE_SCHEDULE,
+                        file,
+                        &format!("{path}.release"),
+                        release.span,
+                        "`release` does not apply to an `at`",
+                        hint,
+                    );
+                    return None;
+                }
+                let at = self.schedule_part(file, &format!("{path}.at"), at, TimeOfDay::parse, time_hint);
+                Some(Trigger::At(At { at: at?, days: days? }))
+            }
+            (None, Some(from_node), Some(to_node)) => {
+                let from = self.schedule_part(file, &format!("{path}.from"), from_node, TimeOfDay::parse, time_hint);
+                let to = self.schedule_part(file, &format!("{path}.to"), to_node, TimeOfDay::parse_end, time_hint);
+                if from.is_some() && from == to {
+                    let hint = "Give the window a length; for the whole day write from: \"00:00\" and to: \"24:00\".";
+                    self.report(diag::RULE_SCHEDULE, file, &format!("{path}.to"), to_node.span, "`to` equals `from`", hint);
+                    return None;
+                }
+                Some(Trigger::Window(Window { from: from?, to: to?, days: days? }))
+            }
+            _ => {
+                let hint = "Write `at: \"02:00\"` for one moment, or `from: \"06:00\"` and `to: \"20:00\"` for a window.";
+                self.report(diag::RULE_SCHEDULE, file, path, rule.key_span, "a schedule is `at`, or `from` and `to`", hint);
+                None
+            }
+        }
+    }
+
+    fn schedule_part<T>(&mut self, file: &str, path: &str, node: &Node, parse: fn(&str) -> Option<T>, hint: &str) -> Option<T> {
+        let parsed = node.as_str().and_then(parse);
+        if parsed.is_none() {
+            let field = path.rsplit('.').next().unwrap_or(path);
+            self.report(diag::RULE_SCHEDULE, file, path, node.span, &format!("not a valid `{field}`"), hint);
+        }
+        parsed
     }
 
     fn condition(&mut self, file: &str, path: &str, node: &Node) -> Option<Condition> {

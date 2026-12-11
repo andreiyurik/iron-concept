@@ -1,0 +1,15 @@
+# Grow lights on a contactor driven by node 2. A schedule is a rule with a
+# time window instead of a condition (docs/specs/command-path.md, "Schedules"):
+# lights on at 06:00, off at 20:00, in the box's local time.
+site:
+  grow_lights:
+    target: modbus://gh_node_2/coil/0x0012
+    type: bool
+    requires_role: operator
+    protection: "Lamp circuit breaker and contactor in node 2's cabinet"
+    rules:
+      daylight:
+        from: "06:00"
+        to: "20:00"
+        value: true
+        release: false

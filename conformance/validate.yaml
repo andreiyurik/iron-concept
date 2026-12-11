@@ -521,6 +521,45 @@ cases:
       - { severity: error, path: site.pump.rules, requirement: REQ-CMD-022 }
       - { severity: error, path: site.heater.rules, requirement: REQ-CMD-022 }
 
+  - name: a schedule is at, or from and to, in local HH:MM on named days, and nothing of a condition
+    files:
+      config/tags/t.yaml: |
+        site:
+          temp: { source: "modbus://plc/holding/0x0000", type: float32, unit: "C", range: [-10, 60] }
+      config/commands/c.yaml: |
+        site:
+          lights:
+            target: "modbus://plc/coil/0x0001"
+            type: bool
+            protection: "breaker"
+            rules:
+              day: { from: "06:00", to: "20:00", days: "mon-fri", value: true, release: false }
+              weekend: { from: "00:00", to: "24:00", days: "sat,sun", value: true, release: false }
+              night: { at: "02:00", value: false }
+              mixed: { at: "02:00", when: "site.temp > 28", value: false }
+              delayed: { from: "06:00", to: "20:00", on_delay: 5s, value: true }
+              both: { at: "02:00", from: "06:00", to: "20:00", value: true }
+              half: { from: "06:00", value: true }
+              lone_days: { days: "mon", value: true }
+              late: { at: "24:00", value: false }
+              sloppy: { at: "6:00", value: false }
+              empty: { from: "06:00", to: "06:00", value: true }
+              someday: { from: "06:00", to: "20:00", days: "weekdays", value: true }
+              undo: { at: "02:00", value: false, release: true }
+              nothing: { value: true }
+    expect:
+      - { severity: error, path: site.lights.rules.mixed.when, requirement: REQ-CMD-027 }
+      - { severity: error, path: site.lights.rules.delayed.on_delay, requirement: REQ-CMD-027 }
+      - { severity: error, path: site.lights.rules.both, requirement: REQ-CMD-027 }
+      - { severity: error, path: site.lights.rules.half, requirement: REQ-CMD-027 }
+      - { severity: error, path: site.lights.rules.lone_days, requirement: REQ-CMD-027 }
+      - { severity: error, path: site.lights.rules.late.at, requirement: REQ-CMD-027 }
+      - { severity: error, path: site.lights.rules.sloppy.at, requirement: REQ-CMD-027 }
+      - { severity: error, path: site.lights.rules.empty.to, requirement: REQ-CMD-027 }
+      - { severity: error, path: site.lights.rules.someday.days, requirement: REQ-CMD-027 }
+      - { severity: error, path: site.lights.rules.undo.release, requirement: REQ-CMD-027 }
+      - { severity: error, path: site.lights.rules.nothing, requirement: REQ-CMD-022 }
+
   - name: no driver writes a non-Modbus target
     files:
       config/commands/c.yaml: |

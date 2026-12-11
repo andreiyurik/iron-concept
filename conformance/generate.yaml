@@ -142,6 +142,36 @@ cases:
                   value: true
                   release: false
 
+  - name: a schedule rule is a rule with a time window instead of a condition
+    requirement: REQ-CLI-013
+    files:
+      config/tags/site.yaml: |
+        site:
+          lights_on: { source: "modbus://plc_01/coil/5", type: bool }
+      config/commands/site.yaml: |
+        site:
+          grow_lights:
+            target: modbus://plc_01/coil/4
+            type: bool
+            protection: "breaker"
+    generate: { what: rule, name: site.grow_lights.daylight, from: "06:00", to: "20:00", days: "mon-fri", value: "true", release: "false" }
+    expect:
+      notes: 0
+      files:
+        config/commands/site.yaml: |
+          site:
+            grow_lights:
+              target: modbus://plc_01/coil/4
+              type: bool
+              protection: "breaker"
+              rules:
+                daylight:
+                  from: 06:00
+                  to: 20:00
+                  days: mon-fri
+                  value: true
+                  release: false
+
   - name: a connection joins connections.yaml, every comment kept
     requirement: REQ-CLI-013
     files:

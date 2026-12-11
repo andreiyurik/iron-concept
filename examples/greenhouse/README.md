@@ -20,8 +20,8 @@ been run against real devices.** The files exist so that:
 
 Two zones, one Raspberry Pi running the single-binary default
 ([deployment](../../docs/specs/deployment.md)), sensors on two ESP32 Modbus
-nodes, one controllable vent. 15 tags (14 measured, 1 derived), 1 command with
-one rule, 1 simulation scenario.
+nodes, one controllable vent, grow lights on a contactor. 15 tags (14 measured,
+1 derived), 2 commands with one rule each, 1 simulation scenario.
 
 ```
 examples/greenhouse/
@@ -29,7 +29,8 @@ examples/greenhouse/
     tags/zone_1.yaml       air temp · humidity · VPD (derived) · soil moisture ×2 · CO2
     tags/zone_2.yaml       air temp · humidity · soil moisture ×2
     tags/site.yaml         outdoor temp · water tank level · pump running · power ok · vent position
-    commands/vent.yaml     the one WRITE surface — deliberately separate
+    commands/vent.yaml     the vent setpoint and its rule — the WRITE surface, deliberately separate
+    commands/lights.yaml   the grow lights and their schedule
     connections.yaml       the two nodes: address, unit id, byte order (optional file)
   test/sim/scenarios/
     frost_night.yaml       outdoor temp falls below zero → frost alarm fires
@@ -44,6 +45,9 @@ Four things the example makes concrete:
   zone 1 is above 28 °C and 0 % once it is below 26 °C, through the same
   checks as a person, and an operator can put it in manual from the UI
   ([command path](../../docs/specs/command-path.md#rules-the-automatic-operator)).
+  The rule `daylight` is a schedule: it switches the grow lights on at
+  06:00 and off at 20:00 in the box's local time
+  ([schedules](../../docs/specs/command-path.md#schedules)).
 - **A computed value is a tag.** `zone_1.vpd` is one `derived:` line — no
   plugin, no widget logic — and carries its own alarm
   ([expressions](../../docs/specs/expressions.md)).

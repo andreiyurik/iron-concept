@@ -9,7 +9,7 @@ use axum::Extension;
 use axum::{Json, Router};
 use iron_domain::auth::{Actor, Role};
 use iron_domain::path::CommandPath;
-use iron_domain::rule::RulePath;
+use iron_domain::rule::{RulePath, Trigger};
 use iron_domain::time::Millis;
 use serde_json::{json, Value as JsonValue};
 
@@ -36,18 +36,51 @@ fn rules_json(path: &CommandPath, d: &Definition, commander: &Commander) -> Vec<
     d.rules
         .iter()
         .map(|r| {
+            let rule = RulePath::new(path, &r.name);
+            let t = TriggerFields::of(&r.def.trigger);
             json!({
-                "rule": RulePath::new(path, &r.name).to_string(),
-                "when": r.def.when.text,
-                "until": r.def.until.as_ref().map(|u| u.text.clone()),
+                "rule": rule.to_string(),
+                "when": t.when,
+                "until": t.until,
+                "at": t.at,
+                "from": t.from,
+                "to": t.to,
+                "days": t.days,
                 "on_delay_ms": r.def.on_delay.as_ms(),
                 "off_delay_ms": r.def.off_delay.as_ms(),
                 "value": value_json(Some(r.def.value)),
                 "release": value_json(r.def.release),
-                "manual": commander.held_by(&RulePath::new(path, &r.name)).is_some(),
+                "manual": commander.held_by(&rule).is_some(),
             })
         })
         .collect()
+}
+
+#[derive(Default)]
+struct TriggerFields {
+    when: Option<String>,
+    until: Option<String>,
+    at: Option<String>,
+    from: Option<String>,
+    to: Option<String>,
+    days: Option<Vec<&'static str>>,
+}
+
+impl TriggerFields {
+    fn of(trigger: &Trigger) -> TriggerFields {
+        match trigger {
+            Trigger::Condition { when, until } => {
+                TriggerFields { when: Some(when.text.clone()), until: until.as_ref().map(|u| u.text.clone()), ..TriggerFields::default() }
+            }
+            Trigger::At(at) => TriggerFields { at: Some(at.at.to_string()), days: Some(at.days.names()), ..TriggerFields::default() },
+            Trigger::Window(w) => TriggerFields {
+                from: Some(w.from.to_string()),
+                to: Some(w.to.to_string()),
+                days: Some(w.days.names()),
+                ..TriggerFields::default()
+            },
+        }
+    }
 }
 
 fn may_change_manual(caller: &Actor) -> bool {

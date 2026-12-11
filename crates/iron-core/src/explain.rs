@@ -324,6 +324,9 @@ fn alarm_summary(alarms: &Value) -> Option<String> {
     Some(shown.join(" · "))
 }
 
+pub const SCHEDULE_TIME: &str =
+    "in the local time of the box that runs iron server, its OS time zone; held while its clock is untrusted (command-path.md#schedules)";
+
 pub const COMMANDS_SERVED: &str =
     "to a logged-in user whose role permits it; under iron dev and iron server --sim on loopback, to the simulator as `local` (security.md)";
 
@@ -354,11 +357,19 @@ fn command_text(name: &str, d: &Declared) -> String {
     for (_, evidence) in evidence {
         line(&mut out, EVIDENCE.name, &evidence);
     }
+    if has_schedule(&d.config) {
+        line(&mut out, "schedules", SCHEDULE_TIME);
+    }
     line(&mut out, "served", COMMANDS_SERVED);
     line(&mut out, "owned by", &format!("{} (area {})", d.owner, d.area));
     line(&mut out, "declared", &format!("{}:{}", d.file, d.line));
     line(&mut out, "not built", &not_built());
     out
+}
+
+fn has_schedule(config: &[Member]) -> bool {
+    let Some(Value::Map(rules)) = member(config, "rules") else { return false };
+    rules.iter().any(|rule| matches!(&rule.value, Value::Map(fields) if member(fields, "at").or_else(|| member(fields, "from")).is_some()))
 }
 
 fn without_evidence(config: &[Member], omitted: &mut usize) -> Vec<Member> {

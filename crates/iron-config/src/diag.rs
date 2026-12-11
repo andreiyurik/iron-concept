@@ -90,6 +90,7 @@ rules! {
     COMMAND_ROLE     = "IRON-E055", Some("REQ-SEC-006"), "specs/security.md";
     RULE             = "IRON-E056", Some("REQ-CMD-022"), "specs/command-path.md";
     RULE_AUTHORITY   = "IRON-E057", Some("REQ-CMD-022"), "specs/command-path.md";
+    RULE_SCHEDULE    = "IRON-E058", Some("REQ-CMD-027"), "specs/command-path.md";
     CONNECTION       = "IRON-E060", None, "specs/protocol-drivers.md";
     CONNECTION_BLOCK = "IRON-E061", Some("REQ-DRV-020"), "specs/protocol-drivers.md";
     HOST_SEGMENT     = "IRON-E062", Some("REQ-DRV-019"), "specs/protocol-drivers.md";

@@ -3,7 +3,7 @@ use iron_testkit::repo;
 use std::collections::BTreeSet;
 
 #[test]
-fn req_alm_004_cfg_012_013_cmd_012_022_drv_001_014_028_034_exp_001_002_005_rws_002_sec_006_tag_002_to_007_015_validate_vectors() {
+fn req_alm_004_cfg_012_013_cmd_012_022_027_drv_001_014_028_034_exp_001_002_005_rws_002_sec_006_tag_002_to_007_015_validate_vectors() {
     let src = std::fs::read_to_string(repo::path("conformance/validate.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
@@ -42,7 +42,7 @@ fn greenhouse_example_is_valid() {
     let files = iron_config::load(&repo::path("examples/greenhouse")).unwrap();
     let report = validate(&files);
     assert!(report.is_valid(), "{:#?}", report.diagnostics);
-    assert_eq!((report.tags, report.commands), (15, 1));
+    assert_eq!((report.tags, report.commands), (15, 2));
     assert!(report.diagnostics.is_empty(), "no warnings expected: {:#?}", report.diagnostics);
 }
 
