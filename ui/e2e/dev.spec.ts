@@ -48,7 +48,7 @@ test('REQ-CLI-007 to REQ-CLI-010: iron new, then iron dev — a live dashboard, 
 
   try {
     await healthy(base, dev, () => output);
-    await page.goto(`${base}/`);
+    await page.goto(`${base}/#/area/zone_1`);
     const value = page.getByTestId(`value-${temperature}`);
 
     await test.step('the dashboard shows a live simulated value; the wall time from iron new is measured', async () => {
@@ -93,15 +93,13 @@ test('REQ-CLI-007 to REQ-CLI-010: iron new, then iron dev — a live dashboard, 
       await page.screenshot({ path: `${artifacts}/dev-overlay.png`, fullPage: true });
     });
 
-    await test.step('REQ-VIS-005: scrolled down, the overlay sits below the header and never covers the connection state', async () => {
-      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-      expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+    await test.step('REQ-VIS-005: the overlay sits below the header and the alarm banner and never covers the connection state', async () => {
       const header = await box(page.getByRole('banner'));
+      const banner = await box(page.getByTestId('alarm-banner'));
       const overlay = await box(page.getByTestId('dev-overlay'));
       expect(header.y).toBe(0);
-      expect(overlay.y).toBeGreaterThanOrEqual(header.y + header.height - 1);
+      expect(overlay.y).toBeGreaterThanOrEqual(banner.y + banner.height - 1);
       await expect(page.getByTestId('connection')).toBeVisible();
-      await page.evaluate(() => window.scrollTo(0, 0));
     });
 
     await test.step('REQ-VIS-005: fixing the file clears the overlay', async () => {

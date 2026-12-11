@@ -11,6 +11,7 @@ export interface AlarmInfo {
   name: string;
   priority: number;
   message: string;
+  limit: number | null;
 }
 
 export interface TagInfo {
@@ -41,12 +42,19 @@ export interface AlarmView {
   out_of_service: boolean;
   suppressed: boolean;
   annunciated: boolean;
+  since: number | null;
 }
 
 export type HistoryItem =
   | { kind: 'value'; ts: number; value: number | null; quality: Quality; clock_suspect: boolean; carried: boolean }
   | { kind: 'gap'; from: number; to: number }
   | { kind: 'lapse'; ts: number };
+
+export interface Bucket {
+  start: number;
+  avg: number | null;
+  quality: Quality;
+}
 
 export interface Point {
   ts: number;

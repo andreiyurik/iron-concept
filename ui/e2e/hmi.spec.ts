@@ -1,0 +1,142 @@
+import { expect, test } from '@playwright/test';
+import type { AlarmView, ServerMessage } from '../src/lib/types';
+import { alarmOf, injectMessages } from './inject';
+
+const vent = 'site.vent_setpoint';
+const feedback = 'site.vent_position';
+const alarmTag = 'site.outdoor_temperature';
+const otherTag = 'zone_1.humidity';
+const areas = ['site', 'zone_1', 'zone_2'];
+const screens = ['overview', ...areas.map((a) => `area-${a}`), 'trends', 'alarms', 'commands'];
+const pens = ['zone_1.air_temperature', 'zone_1.humidity'];
+
+function onlyAlarms(alarms: AlarmView[]): (message: ServerMessage) => ServerMessage | null {
+  return (message) => {
+    if (message.type === 'snapshot') return { ...message, alarms };
+    return message.type === 'alarm' ? null : message;
+  };
+}
+
+test('REQ-VIS-008, REQ-VIS-014: the top bar and the alarm banner stay on every screen, and navigation reaches each', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByTestId('connection')).toHaveText('live', { timeout: 20_000 });
+  for (const screen of screens) {
+    await page.getByTestId(`nav-${screen}`).click();
+    for (const always of ['site', 'clock', 'clock-trust', 'connection', 'session', 'alarm-banner']) {
+      await expect(page.getByTestId(always), `${always} on ${screen}`).toBeVisible();
+    }
+    await expect(page.locator('main')).toHaveAttribute('data-testid', `screen-${screen.split('-')[0]}`);
+  }
+  await expect(page.getByTestId('site')).not.toBeEmpty();
+  await expect(page.getByTestId('clock-trust')).toHaveText('samples trusted');
+});
+
+test('REQ-VIS-008: the banner counts alarms by priority, shows the most urgent, and jumps to the alarm summary', async ({ page }) => {
+  await injectMessages(page, onlyAlarms([alarmOf(alarmTag, 'injected_p3', 3, true), alarmOf(alarmTag, 'injected_p1', 1, true)]));
+  await page.goto('/#/area/zone_1');
+  const banner = page.getByTestId('alarm-banner');
+  await expect(banner.getByTestId('alarm-counts')).toContainText('P1');
+  await expect(banner.getByTestId('alarm-counts')).toContainText('P3');
+  await expect(banner.getByTestId('alarm-banner-newest')).toContainText('P1');
+  await expect(banner.getByTestId('alarm-banner-newest')).toContainText('Active, unacknowledged');
+  await banner.getByTestId('alarm-banner-jump').click();
+  await expect(page.getByTestId('alarm-list')).toBeVisible();
+});
+
+test('REQ-VIS-009: the alarm summary filters by priority and acknowledges only what is visible', async ({ page }) => {
+  const acknowledged: string[] = [];
+  await injectMessages(
+    page,
+    onlyAlarms([
+      alarmOf(alarmTag, 'injected_p1', 1, true),
+      alarmOf(alarmTag, 'injected_p2', 2, true),
+      alarmOf(alarmTag, 'injected_p2_acknowledged', 2, false),
+      alarmOf(otherTag, 'injected_p3', 3, true),
+    ]),
+  );
+  await page.route('**/api/v1/alarms/**/acknowledge', async (route) => {
+    const [, tag, alarm] = new URL(route.request().url()).pathname.match(/alarms\/([^/]+)\/([^/]+)\/acknowledge/) ?? [];
+    acknowledged.push(`${tag}/${alarm}`);
+    await route.fulfill({ json: { alarm: { ...alarmOf(tag, alarm, 2, false), message: 'acknowledged' } } });
+  });
+  await page.goto('/#/alarms');
+  await expect(page.getByTestId(`alarm-${alarmTag}/injected_p1`)).toBeVisible();
+
+  await page.getByTestId('filter-p2').click();
+  await expect(page.getByTestId(`alarm-${alarmTag}/injected_p1`)).toHaveCount(0);
+  await expect(page.getByTestId(`alarm-state-${alarmTag}/injected_p2`)).toHaveText('Active, unacknowledged');
+  await expect(page.getByTestId(`alarm-state-${alarmTag}/injected_p2_acknowledged`)).toHaveText('Active, acknowledged');
+  await expect(page.getByTestId('alarm-list')).not.toContainText('UNACK_ACTIVE');
+
+  await page.getByTestId('ack-all').click();
+  await expect(page.getByTestId(`alarm-state-${alarmTag}/injected_p2`)).toHaveText('Active, acknowledged');
+  expect(acknowledged).toEqual(['site.outdoor_temperature/injected_p2']);
+  await expect(page.getByTestId('ack-all')).toBeDisabled();
+
+  await page.getByTestId('filter-p2').click();
+  await expect(page.getByTestId(`alarm-${otherTag}/injected_p3`)).toBeVisible();
+  await page.getByTestId('filter-area').selectOption('zone_1');
+  await expect(page.getByTestId(`alarm-${alarmTag}/injected_p1`)).toHaveCount(0);
+  await expect(page.getByTestId(`alarm-${otherTag}/injected_p3`)).toBeVisible();
+  await page.getByTestId('filter-p1').click();
+  await expect(page.getByTestId('alarm-list')).toContainText('No alarms match the filter.');
+});
+
+test('REQ-VIS-011: a trend of several pens reads the historian and a range change reads rollups', async ({ page }) => {
+  await page.goto(`/#/trends/${encodeURIComponent(pens.join(','))}`);
+  const chart = page.getByTestId('trend-chart');
+  await expect(chart).toHaveAttribute('data-series', '2');
+  await expect(chart).toHaveAttribute('data-points', /^([3-9]|\d{2,})$/, { timeout: 30_000 });
+  await expect(chart.locator('canvas')).toBeVisible();
+  for (const pen of pens) await expect(page.getByTestId(`pen-value-${pen}`)).not.toHaveText('—');
+
+  const rollup = page.waitForRequest((r) => r.url().includes('/api/v1/history') && r.url().includes('width=1m'));
+  await page.getByTestId('range-8h').click();
+  await rollup;
+
+  await page.getByTestId(`pen-choice-${pens[1]}`).uncheck();
+  await expect(chart).toHaveAttribute('data-series', '1');
+  await expect(page).toHaveURL(new RegExp(encodeURIComponent(pens[0])));
+});
+
+test('REQ-VIS-012: a faceplate shows the tag, its alarms and its command, and the command passes the confirm step', async ({ page }) => {
+  await page.goto('/#/area/site');
+  await expect(page.getByTestId('connection')).toHaveText('live', { timeout: 20_000 });
+  await page.getByTestId(`tag-${feedback}`).getByRole('button', { name: 'Vent position' }).click();
+  const faceplate = page.getByTestId('faceplate');
+  await expect(faceplate).toBeVisible();
+  await expect(faceplate.getByTestId('faceplate-trend')).toHaveAttribute('href', `#/trends/${feedback}`);
+  await expect(page.getByTestId(`tag-${feedback}`)).toBeVisible();
+
+  const control = faceplate.getByTestId(`command-${vent}`);
+  await expect(control).toBeVisible({ timeout: 20_000 });
+  const posts: string[] = [];
+  page.on('request', (r) => {
+    if (r.method() === 'POST' && r.url().endsWith('/api/v1/commands')) posts.push(r.url());
+  });
+  await control.getByTestId('setpoint-input').fill('30');
+  await control.getByTestId('send-button').click();
+  await expect(control.getByTestId('confirm-step')).toBeVisible();
+  expect(posts).toEqual([]);
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-state')).toHaveAttribute('data-state', 'CONFIRMED', { timeout: 40_000 });
+  expect(posts).toHaveLength(1);
+
+  await page.getByTestId('nav-overview').click();
+  await expect(faceplate).toHaveCount(0);
+});
+
+test('REQ-VIS-012: a faceplate of a tag no command targets says so', async ({ page }) => {
+  await page.goto('/#/area/zone_1');
+  await page.getByTestId('tag-zone_1.humidity').getByRole('button', { name: 'Humidity' }).click();
+  await expect(page.getByTestId('faceplate').getByTestId('no-commands')).toBeVisible();
+  await expect(page.getByTestId('faceplate-alarms')).toContainText('limit 90 %RH');
+  await page.getByTestId('faceplate-close').click();
+  await expect(page.getByTestId('faceplate')).toHaveCount(0);
+});
+
+test('REQ-VIS-013: a tag is named from its path with acronyms in capitals', async ({ page }) => {
+  await page.goto('/#/area/zone_1');
+  await expect(page.getByTestId('tag-zone_1.vpd').getByRole('button', { name: 'VPD' })).toBeVisible();
+  await expect(page.getByTestId('tag-zone_1.air_temperature').getByRole('button', { name: 'Air temperature' })).toBeVisible();
+});

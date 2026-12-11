@@ -55,18 +55,62 @@ to the screen itself:
   without an explicit dashboard file — WRITE surfaces are always deliberate
   ([read-write-separation.md](read-write-separation.md)).
 
-> **Status:** a first auto-dashboard exists, served by `iron server`
-> ([cli.md](cli.md#iron-server)) and built only on [api.md](api.md): one
-> section per area, a card per tag with its value, unit, quality badge
-> (`GOOD`, `UNCERTAIN`, `BAD`, or unknown when the value lapsed or never
-> arrived), a clock-suspect marker, and a sparkline of the last ten minutes
-> drawn as steps from the historian's raw items; and the alarm list with
-> acknowledge, and the command panel whose rules show `AUTO` or an
-> inverted `MANUAL`. Light and dark follow the browser's color scheme.
-> Gauges, status widgets, uPlot trends, and dashboard files
-> are not built. The sparkline is hand-drawn SVG, not uPlot: a sparkline
-> has no axes or zoom, and uPlot arrives with the trend widget. The UI's
-> source, build, and embedding: [ADR 0022](../decisions/0022-ui-build-and-embedding.md).
+> **Status:** the auto-dashboard is a control-room shell served by
+> `iron server` ([cli.md](cli.md#iron-server)) and built only on
+> [api.md](api.md): the screens of [the shell](#the-shell-and-its-screens),
+> a card per tag with its value, unit, quality badge (`GOOD`, `UNCERTAIN`,
+> `BAD`, or unknown when the value lapsed or never arrived), a
+> clock-suspect marker, and a sparkline of the last ten minutes drawn as
+> steps; the alarm summary; the faceplate; uPlot trends; and the command
+> panel whose rules show `AUTO` or an inverted `MANUAL`. Light and dark
+> follow the browser's color scheme. Gauges, status widgets, mimics,
+> dashboard files, an event screen, trend zoom and a marker for `UNCERTAIN`
+> trend samples are not built. The sparkline is hand-drawn SVG, not uPlot:
+> it has no axes. The UI's source, build, and embedding:
+> [ADR 0022](../decisions/0022-ui-build-and-embedding.md).
+
+### The shell and its screens
+
+The auto-dashboard follows ISA-101 practice: a grey palette, color only
+for the abnormal ([REQ-VIS-006](#layer-1--widget-dashboards)), dense
+tabular numerals. Screens are reached by the URL hash, with no router
+dependency.
+
+- Every screen MUST keep a top bar — the site, the browser's clock with
+  the clock-trust state (a count of tags whose samples are `clock_suspect`,
+  or "samples trusted"), the connection state, and the user with role —
+  and an alarm banner. The banner MUST show the count of outstanding
+  alarms (annunciated and not `NORMAL`) by priority and the most urgent
+  one, an unacknowledged alarm before an acknowledged one, then the
+  higher priority, then the newer, and MUST link to the alarm summary.
+  `REQ-VIS-008 integration`
+- Navigation MUST reach the overview, one screen per area, the trends,
+  the alarm summary, and the commands. The area screen MUST render every
+  tag of its area. `REQ-VIS-014 integration`
+- The alarm summary MUST show for each alarm its time (`since`,
+  [api.md](api.md#alarms)), priority, area and tag, description, the
+  tag's value beside the alarm's limit, and its state in an operator's
+  words, never the lifecycle code; MUST filter by priority and by area;
+  and MUST acknowledge one alarm or every unacknowledged alarm that is
+  visible, through the alarm endpoint, which holds the permission.
+  `REQ-VIS-009 integration`
+- Each priority MUST have a mark whose shape differs from every other's,
+  so no priority depends on color alone. `REQ-VIS-010 integration`
+- The trend screen MUST plot up to six tags over 10 minutes, 1 hour,
+  8 hours, or 24 hours from `GET /api/v1/history` — raw items to one
+  hour, one-minute rollups beyond — each held until its next sample, and
+  MUST break the line at a `BAD` sample, a gap, or a `BAD` bucket instead
+  of drawing through it. Normal pens are neutral and told apart by line
+  style. `REQ-VIS-011 integration`
+- Opening a tag MUST show a faceplate with its value and quality, a
+  trend, its alarms with their limits and states, and the commands that
+  name it as their command or feedback tag. Those commands MUST use the
+  command panel's confirm step; the faceplate sends nothing itself.
+  `REQ-VIS-012 integration`
+- A tag's display name MUST be its last path segment in words, with
+  acronyms and letter-digit codes in capitals (`co2` is `CO2`); the
+  tag's `description` is shown beside it, because the tag model has no
+  separate label ([tag-model.md](tag-model.md)). `REQ-VIS-013 unit`
 
 ### The `iron dev` overlay
 
@@ -264,8 +308,8 @@ exists, commit the SVG to Git. `iron dev` reloads a saved mimic.
 > run and a stop button). Not built: the standard symbol library, and the
 > screen subscribing to only its own tags — the page holds one socket for
 > every tag and the `Mimic` reads its own from it. `iron explain` does not
-> list mimics yet. The UI's entry point is a small panel with a tab per
-> mimic (`#mimic/<name>`) above the dashboard.
+> list mimics yet. The UI's entry point is the Mimics screen of the shell, a tab per
+> mimic (`#/mimics/<name>`).
 
 ## Layer 3 — Visual editor (deferred)
 

@@ -1,0 +1,88 @@
+import type { AlarmView, CommandStateName, Lifecycle, TagInfo, TagState } from './types';
+
+const ACRONYMS = new Set(['ph', 'ec', 'pid', 'plc', 'vpd', 'hvac', 'vfd', 'rtc', 'ntp']);
+const LETTERS_THEN_DIGITS = /^[a-z]{1,3}\d+$/;
+
+const number = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
+
+export const STATE_WORDS: Record<Lifecycle, string> = {
+  NORMAL: 'Normal',
+  UNACK_ACTIVE: 'Active, unacknowledged',
+  ACK_ACTIVE: 'Active, acknowledged',
+  UNACK_RTN: 'Returned to normal, unacknowledged',
+};
+
+export const COMMAND_STATE_WORDS: Record<CommandStateName, string> = {
+  ISSUED: 'Sent',
+  DELIVERED: 'Delivered',
+  EXECUTED: 'Written',
+  CONFIRMED: 'Confirmed',
+  REJECTED: 'Rejected',
+  FAILED: 'Failed',
+  EXPIRED: 'Expired',
+};
+
+export const PRIORITY_NAMES: Record<number, string> = { 1: 'Critical', 2: 'High', 3: 'Medium', 4: 'Low' };
+
+function word(text: string): string {
+  return ACRONYMS.has(text) || LETTERS_THEN_DIGITS.test(text) ? text.toUpperCase() : text;
+}
+
+export function humanize(segment: string): string {
+  const text = segment.split('_').map(word).join(' ');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function tagLabel(path: string): string {
+  return humanize(path.slice(path.lastIndexOf('.') + 1));
+}
+
+export function formatValue(state: TagState | null | undefined): string {
+  if (!state || state.quality === 'BAD' || state.value === null) return '—';
+  if (typeof state.value === 'boolean') return state.value ? 'true' : 'false';
+  return number.format(state.value);
+}
+
+export function formatLimit(limit: number | null, unit: string | null): string {
+  if (limit === null) return '';
+  return unit ? `${number.format(limit)} ${unit}` : number.format(limit);
+}
+
+export function limitOf(tag: TagInfo | undefined, alarm: string): number | null {
+  return tag?.alarms.find((a) => a.name === alarm)?.limit ?? null;
+}
+
+export function clockTime(ts: number): string {
+  return new Date(ts).toLocaleTimeString('en-GB');
+}
+
+export function dateTime(ts: number, now: number): string {
+  const day = (t: number) => new Date(t).toLocaleDateString('en-CA');
+  return day(ts) === day(now) ? clockTime(ts) : `${day(ts)} ${clockTime(ts)}`;
+}
+
+export function outstanding(alarms: AlarmView[]): AlarmView[] {
+  return alarms.filter((a) => a.state !== 'NORMAL' && a.annunciated);
+}
+
+export interface PriorityCount {
+  priority: number;
+  total: number;
+  unacknowledged: boolean;
+}
+
+export function countByPriority(alarms: AlarmView[]): PriorityCount[] {
+  return [1, 2, 3, 4]
+    .map((priority) => {
+      const ofPriority = alarms.filter((a) => a.priority === priority);
+      return { priority, total: ofPriority.length, unacknowledged: ofPriority.some((a) => a.unacknowledged) };
+    })
+    .filter((c) => c.total > 0);
+}
+
+export function mostUrgent(alarms: AlarmView[]): AlarmView | null {
+  const [first] = [...alarms].sort(
+    (a, b) => Number(b.unacknowledged) - Number(a.unacknowledged) || a.priority - b.priority || (b.since ?? 0) - (a.since ?? 0),
+  );
+  return first ?? null;
+}

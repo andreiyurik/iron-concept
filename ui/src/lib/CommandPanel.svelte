@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { describe, shown, submitCommand, unsuccessful } from './command';
+  import { COMMAND_STATE_WORDS } from './display';
   import { getInBackground } from './session';
   import type { CommandDefinition, CommandEntry, CommandsView, TagState } from './types';
 
-  let { states }: { states: Record<string, TagState | null> } = $props();
+  let { states, scope }: { states: Record<string, TagState | null>; scope?: (def: CommandDefinition) => boolean } = $props();
 
   const OPEN_POLL_MS = 500;
   const IDLE_POLL_MS = 3000;
@@ -32,6 +33,12 @@
       return false;
     }
   }
+
+  let definitions = $derived((view?.definitions ?? []).filter((def) => !scope || scope(def)));
+  let manual = $derived(
+    (view?.manual ?? []).filter((m) => !scope || definitions.some((d) => d.command === m.scope || d.rules.some((r) => r.rule === m.scope))),
+  );
+  let journal = $derived((view?.commands ?? []).filter((c) => !scope || definitions.some((d) => d.command === c.command)));
 
   function anyOpen(): boolean {
     return (view?.commands ?? []).some((c) => !c.final);
@@ -130,7 +137,7 @@
   {#if view && !view.enabled}
     <p class="muted" data-testid="commands-disabled">{view.reason}</p>
   {:else if view}
-    {#each view.manual as m (m.scope)}
+    {#each manual as m (m.scope)}
       <p class="banner manual" data-testid="manual-scope" data-scope={m.scope}>
         <span class="badge inverted">MANUAL</span>
         <span><code>{m.scope}</code> — rules here send nothing · by {m.identity} at {time(m.ts)}{#if m.reason}: {m.reason}{/if}</span>
@@ -139,7 +146,10 @@
         {/if}
       </p>
     {/each}
-    {#each view.definitions as def (def.command)}
+    {#if scope && definitions.length === 0}
+      <p class="muted" data-testid="no-commands">No command targets this tag.</p>
+    {/if}
+    {#each definitions as def (def.command)}
       {@const entry = entryFor(def)}
       <div class="control" data-testid="command-{def.command}">
         <div class="head">
@@ -214,7 +224,7 @@
           {/if}
           {#if entry}
             <p class="state" class:fault-text={unsuccessful(entry)} aria-live="polite" data-testid="command-state" data-state={entry.state}>
-              <span class="badge" class:fault={unsuccessful(entry)}>{entry.state}</span>
+              <span class="badge" class:fault={unsuccessful(entry)}>{COMMAND_STATE_WORDS[entry.state]}</span>
               {shown(entry.value, def.unit)} · {describe(entry)}{#if entry.corrections > 0}<span class="badge fault correction"
                   >{entry.corrections} correction(s) arrived later — see the journal</span
                 >{/if}
@@ -223,32 +233,34 @@
         {/if}
       </div>
     {/each}
-    <h3 class="subheading">Journal</h3>
-    {#if view.commands.length === 0}
-      <p class="muted">No commands yet.</p>
-    {:else}
-      <div class="table-scroll">
-        <table>
-          <thead>
-            <tr><th scope="col">Time</th><th scope="col">Command</th><th scope="col">Value</th><th scope="col">State</th><th scope="col">Reason</th><th scope="col">Who</th></tr>
-          </thead>
-          <tbody>
-            {#each view.commands as c (c.id)}
-              <tr data-testid="journal-row" data-command={c.command} data-state={c.state}>
-                <td>{time(c.issued_at)}</td>
-                <td><code>{c.command}</code></td>
-                <td data-testid="journal-value">{shown(c.value, null)}</td>
-                <td class:fault-text={unsuccessful(c)}><code>{c.state}</code>{#if !c.final}<span class="muted"> (open)</span>{/if}</td>
-                <td class:fault-text={unsuccessful(c)}>
-                  {c.outcome_unknown ? 'outcome unknown' : (c.reason ?? '')}
-                  {#if c.corrections > 0}<span class="badge fault correction" data-testid="journal-correction">{c.corrections} correction(s)</span>{/if}
-                </td>
-                <td>{c.identity} ({c.role})</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
+    {#if !scope || definitions.length > 0}
+      <h3 class="subheading">Journal</h3>
+      {#if journal.length === 0}
+        <p class="muted">No commands yet.</p>
+      {:else}
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr><th scope="col">Time</th><th scope="col">Command</th><th scope="col">Value</th><th scope="col">State</th><th scope="col">Reason</th><th scope="col">Who</th></tr>
+            </thead>
+            <tbody>
+              {#each journal as c (c.id)}
+                <tr data-testid="journal-row" data-command={c.command} data-state={c.state}>
+                  <td>{time(c.issued_at)}</td>
+                  <td><code>{c.command}</code></td>
+                  <td data-testid="journal-value">{shown(c.value, null)}</td>
+                  <td class:fault-text={unsuccessful(c)}>{COMMAND_STATE_WORDS[c.state]}{#if !c.final}<span class="muted"> (open)</span>{/if}</td>
+                  <td class:fault-text={unsuccessful(c)}>
+                    {c.outcome_unknown ? 'outcome unknown' : (c.reason ?? '')}
+                    {#if c.corrections > 0}<span class="badge fault correction" data-testid="journal-correction">{c.corrections} correction(s)</span>{/if}
+                  </td>
+                  <td>{c.identity} ({c.role})</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
     {/if}
   {/if}
 </section>

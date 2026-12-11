@@ -82,7 +82,7 @@ async fn req_api_004_tags_lists_every_configured_tag() {
         &json!({
             "path": "plant.level", "area": "plant", "type": "float64", "unit": "%", "description": null,
             "range": [0.0, 100.0], "origin": "source",
-            "alarms": [{ "name": "high", "priority": 2, "message": "Level high" }]
+            "alarms": [{ "name": "high", "priority": 2, "message": "Level high", "limit": 80.0 }]
         })
     );
     assert_eq!(tags["tags"][0]["origin"], "derived");
@@ -206,6 +206,7 @@ async fn req_api_008_alarms_lists_every_configured_alarm_with_its_state() {
     .await;
     assert_eq!(active["state"], "UNACK_ACTIVE");
     assert_eq!(active["annunciated"], true);
+    assert!(active["since"].as_i64().is_some_and(|ts| ts > 0), "{active}");
     assert_eq!(active["shelved_until"], Value::Null);
     site.shutdown().await.unwrap();
 }

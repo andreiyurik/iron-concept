@@ -14,7 +14,7 @@
 
 </div>
 
-![The greenhouse template on simulated sources: alarms, areas, and live tag cards](docs/assets/screenshots/overview.png)
+![The greenhouse template on simulated sources: navigation, an alarm banner, and live tag cards](docs/assets/screenshots/area.png)
 
 IRON monitors and records a site — a greenhouse, a pump station, a small
 plant — alarms on it, notifies people, and lets an operator (or a declared
@@ -58,10 +58,13 @@ Then:
 
 Five minutes from `iron new` to a live dashboard is a **target**: the CI
 end-to-end test runs this sequence and records its wall time
-([cli.md](docs/specs/cli.md#iron-new)). Other screens: [alarms](docs/assets/screenshots/alarms.png),
+([cli.md](docs/specs/cli.md#iron-new)). Other screens: [overview](docs/assets/screenshots/overview.png),
+[alarm summary](docs/assets/screenshots/alarms.png),
+[trends](docs/assets/screenshots/trends.png),
+[a faceplate](docs/assets/screenshots/faceplate.png),
 [commands with a rule in manual](docs/assets/screenshots/commands.png),
 [login](docs/assets/screenshots/login.png),
-[dark](docs/assets/screenshots/overview-dark.png),
+[dark](docs/assets/screenshots/area-dark.png),
 [tablet](docs/assets/screenshots/tablet.png) (`npm run screenshots` in `ui/`
 regenerates them).
 

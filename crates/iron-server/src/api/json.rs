@@ -1,4 +1,5 @@
 use iron_config::model::{Project, Tag};
+use iron_domain::alarm::Condition;
 use iron_domain::history::{Bucket, Item, Stored};
 use iron_domain::path::{AreaName, TagPath};
 use iron_domain::{Quality, Value};
@@ -31,9 +32,19 @@ pub fn state(s: Option<&TagState>) -> Json {
     )
 }
 
+fn alarm_limit(tag: &Tag, name: &str) -> Option<f64> {
+    match tag.alarms.iter().find(|a| a.name == name)?.def.condition {
+        Condition::High(limit) | Condition::Low(limit) => Some(limit),
+        Condition::State(_) => None,
+    }
+}
+
 fn tag(path: &TagPath, tag: &Tag) -> Json {
-    let alarms: Vec<Json> =
-        tag.alarm_info.iter().map(|(name, info)| json!({ "name": name, "priority": info.priority, "message": info.message })).collect();
+    let alarms: Vec<Json> = tag
+        .alarm_info
+        .iter()
+        .map(|(name, info)| json!({ "name": name, "priority": info.priority, "message": info.message, "limit": alarm_limit(tag, name) }))
+        .collect();
     json!({
         "path": path.as_str(),
         "area": path.area().as_str(),
@@ -68,6 +79,7 @@ pub fn alarm(view: &AlarmView) -> Json {
         "out_of_service": s.out_of_service,
         "suppressed": s.suppressed,
         "annunciated": s.annunciated(),
+        "since": s.condition_ts.map(|t| t.epoch_ms()),
     })
 }
 

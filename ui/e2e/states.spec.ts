@@ -1,10 +1,11 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import type { AlarmView, ServerMessage, TagState } from '../src/lib/types';
+import type { ServerMessage, TagState } from '../src/lib/types';
+import { alarmOf, injectMessages } from './inject';
 
 const bad = 'zone_2.humidity';
 const suspect = 'zone_2.soil_moisture_tray_a';
 const absent = 'zone_2.soil_moisture_tray_b';
-const good = 'zone_1.humidity';
+const good = 'zone_2.air_temperature';
 const alarmTag = 'site.outdoor_temperature';
 
 function overridden(now: number): Record<string, TagState | null> {
@@ -15,28 +16,9 @@ function overridden(now: number): Record<string, TagState | null> {
   };
 }
 
-function alarmOf(alarm: string, priority: number, unacknowledged: boolean): AlarmView {
-  return {
-    tag: alarmTag,
-    alarm,
-    priority,
-    message: `Injected priority ${priority}`,
-    cause: null,
-    consequence: null,
-    operator_action: null,
-    state: unacknowledged ? 'UNACK_ACTIVE' : 'ACK_ACTIVE',
-    active: true,
-    unacknowledged,
-    shelved_until: null,
-    out_of_service: false,
-    suppressed: false,
-    annunciated: true,
-  };
-}
-
 const injectedAlarms = [
-  ...[1, 2, 3, 4].map((p) => alarmOf(`injected_p${p}`, p, true)),
-  alarmOf('injected_acknowledged', 2, false),
+  ...[1, 2, 3, 4].map((p) => alarmOf(alarmTag, `injected_p${p}`, p, true)),
+  alarmOf(alarmTag, 'injected_acknowledged', 2, false),
 ];
 
 function rewrite(message: ServerMessage): ServerMessage | null {
@@ -49,16 +31,6 @@ function rewrite(message: ServerMessage): ServerMessage | null {
   }
   if ((message.type === 'tag' || message.type === 'unknown') && message.tag in overridden(0)) return null;
   return message;
-}
-
-async function injectStates(page: Page): Promise<void> {
-  await page.routeWebSocket('**/api/v1/ws', (ws) => {
-    const server = ws.connectToServer();
-    server.onMessage((data) => {
-      const changed = rewrite(JSON.parse(String(data)) as ServerMessage);
-      if (changed) ws.send(JSON.stringify(changed));
-    });
-  });
 }
 
 async function resolved(page: Page, token: string): Promise<string> {
@@ -89,8 +61,8 @@ test("the login screen: the form, and the server's refusal shown in words", asyn
 
 test.describe('states the server reports, injected into the live WebSocket', () => {
   test.beforeEach(async ({ page }) => {
-    await injectStates(page);
-    await page.goto('/');
+    await injectMessages(page, rewrite);
+    await page.goto('/#/area/zone_2');
     await expect(page.getByTestId('connection')).toHaveText('live', { timeout: 20_000 });
   });
 
@@ -129,18 +101,22 @@ test.describe('states the server reports, injected into the live WebSocket', () 
     expect(await style(page.getByTestId(`quality-${absent}`), 'color')).toBe(fault);
   });
 
-  test('REQ-VIS-007: each alarm priority has its own color and label; unacknowledged is filled, acknowledged outlined', async ({
+  test('REQ-VIS-007, REQ-VIS-010: each alarm priority has its own color, shape and label; unacknowledged is filled, acknowledged outlined', async ({
     page,
   }) => {
+    await page.goto('/#/alarms');
     const tones: string[] = [];
+    const shapes: string[] = [];
     for (const p of [1, 2, 3, 4]) {
       const mark = page.getByTestId(`priority-${alarmTag}/injected_p${p}`);
       await expect(mark).toHaveText(`P${p}`);
       const tone = await resolved(page, `--p${p}`);
       expect(await style(mark, 'background-color')).toBe(tone);
       tones.push(tone);
+      shapes.push(await mark.locator('svg').innerHTML());
     }
     expect(new Set(tones).size).toBe(4);
+    expect(new Set(shapes).size).toBe(4);
     expect(tones).not.toContain(await resolved(page, '--fault'));
 
     const acknowledged = page.getByTestId(`priority-${alarmTag}/injected_acknowledged`);
