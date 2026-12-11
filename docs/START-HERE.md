@@ -16,9 +16,9 @@ on GitHub and opens as an [Obsidian](https://obsidian.md) vault (open the
 Start with [the problem](vision/problem.md) — why this doesn't already exist
 cheaply — then meet [Bakyt](vision/personas.md), whose situation is probably
 yours. Then see what the hardware costs at
-[Level 1 of the hardware guide](guides/hardware.md). Honest status: you can't
-run IRON yet. Star the repo and watch; the first prototype targets exactly
-your use case.
+[Level 1 of the hardware guide](guides/hardware.md). Honest status: you can run
+the greenhouse on the simulator today — [the quickstart](guides/quickstart.md)
+— but IRON has never run against a real device.
 
 **🏭 "I'm an automation engineer or integrator"**
 Read [beliefs](vision/beliefs.md) to see if we share values, then go straight
@@ -111,7 +111,7 @@ docs/
   ../examples/greenhouse/  ← a complete example site in the target format
   ../conformance/          ← test vectors: inputs and required outputs
   business/                ← model, economics, roadmap, deferred (ideas with triggers)
-  guides/                  ← hardware selection, TDD practice
+  guides/                  ← quickstart, hardware selection, TDD practice
 ```
 
 ## Reading orders

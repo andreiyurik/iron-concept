@@ -31,6 +31,7 @@ crate_graph = load("crate_graph", "scripts/crate-graph.py")
 duplicates = load("duplicates", "scripts/duplicates.py")
 package_deb = load("package_deb", "scripts/package-deb.py")
 deb_smoke = load("deb_smoke", "scripts/deb-smoke.py")
+soak = load("soak", "scripts/soak.py")
 
 
 def text(path):
@@ -440,6 +441,68 @@ class TestPackageDeb(unittest.TestCase):
         control = package_deb.control("1.2.3", "arm64", "2.35", 9000)
         self.assertIn("Version: 1.2.3\nArchitecture: arm64\n", control)
         self.assertIn("Depends: libc6 (>= 2.35), libgcc-s1, systemd\n", control)
+
+
+def soak_sample(minute, **changes):
+    sample = {
+        "ts_ms": minute * 60_000,
+        "running": True,
+        "restarts": 0,
+        "watchdog": 0,
+        "rss_kib": 14_000,
+        "fds": 27,
+        "log_errors": 0,
+        "commands": [["cmd-000001", "CONFIRMED", True]],
+        "history": None if minute == 0 else {"value": 30, "gap": 0, "lapse": 0},
+    }
+    sample.update(changes)
+    return sample
+
+
+class TestSoak(unittest.TestCase):
+    bounds = soak.Bounds(warmup_s=600, rss_growth_kib=32 * 1024, fd_growth=8)
+
+    def failed(self, *changed):
+        samples = [soak_sample(minute) for minute in range(0, 30, 5)]
+        for index, sample in changed:
+            samples[index] = sample
+        return [name.split(" ")[0:3] for name, ok, _ in soak.checks(samples, self.bounds) if not ok]
+
+    def test_req_tst_011_a_steady_run_passes_every_check(self):
+        self.assertEqual(self.failed(), [])
+
+    def test_req_tst_011_an_unreachable_sample_or_a_stopped_service_fails(self):
+        self.assertEqual(self.failed((3, {"ts_ms": 900_000, "running": False, "unreachable": "timeout"}))[0], ["every", "sample", "reached"])
+        self.assertIn(["every", "sample", "reached"], self.failed((3, soak_sample(15, running=False))))
+
+    def test_req_tst_011_a_restart_or_a_watchdog_timeout_fails(self):
+        self.assertEqual(self.failed((4, soak_sample(20, restarts=1))), [["no", "restart", "and"]])
+        self.assertEqual(self.failed((4, soak_sample(20, watchdog=1))), [["no", "restart", "and"]])
+
+    def test_req_tst_011_growth_counts_only_after_warm_up_and_fails_beyond_the_bound(self):
+        self.assertEqual(self.failed((0, soak_sample(0, rss_kib=1_000, fds=3))), [])
+        self.assertEqual(self.failed((5, soak_sample(25, rss_kib=14_000 + 32 * 1024 + 1))), [["RSS", "grew", "at"]])
+        self.assertEqual(self.failed((5, soak_sample(25, fds=27 + 9))), [["open", "fds", "grew"]])
+
+    def test_req_tst_011_a_history_gap_a_lapse_or_an_empty_window_fails(self):
+        self.assertEqual(self.failed((2, soak_sample(10, history={"value": 30, "gap": 1, "lapse": 0}))), [["history", "is", "continuous"]])
+        self.assertEqual(self.failed((2, soak_sample(10, history={"value": 0, "gap": 0, "lapse": 0}))), [["history", "is", "continuous"]])
+        self.assertEqual(self.failed((2, soak_sample(10, history={"value": 30, "gap": 0, "lapse": 1}))), [["history", "is", "continuous"]])
+
+    def test_req_tst_011_a_rule_command_that_ends_unconfirmed_or_none_at_all_fails(self):
+        failed = soak_sample(25, commands=[["cmd-000002", "FAILED", True], ["cmd-000001", "CONFIRMED", True]])
+        self.assertEqual(self.failed((5, failed)), [["rule", "commands", "were"]])
+        in_flight = soak_sample(25, commands=[["cmd-000002", "ISSUED", False]])
+        self.assertEqual(self.failed((5, in_flight)), [])
+        none = [(index, soak_sample(index * 5, commands=[])) for index in range(6)]
+        self.assertEqual(self.failed(*none), [["rule", "commands", "were"]])
+
+    def test_req_tst_011_an_error_line_in_the_log_fails(self):
+        self.assertEqual(self.failed((5, soak_sample(25, log_errors=1))), [["no", "error", "in"]])
+
+    def test_req_tst_011_the_guest_runs_the_greenhouse_on_the_simulator_with_the_rule_driven(self):
+        self.assertIn("--sim --set zone_1.air_temperature=sine:", soak.drop_in_text())
+        self.assertTrue(soak.drop_in_text().startswith("[Service]\nExecStart=\nExecStart=/usr/bin/iron server --project /etc/iron/project"))
 
 
 if __name__ == "__main__":
