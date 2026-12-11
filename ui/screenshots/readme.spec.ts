@@ -47,6 +47,10 @@ test('every screen of the greenhouse on the simulator, in both themes', async ({
   await expect(page.getByTestId('overview')).toBeVisible();
   await shootBothThemes(page, 'overview');
 
+  await page.getByTestId('nav-mimics').click();
+  await expect(page.getByTestId('mimic').locator('#temperature')).toHaveText(/^\d+\.\d °C$/, { timeout: 20_000 });
+  await shootBothThemes(page, 'mimics');
+
   await page.getByTestId('nav-alarms').click();
   await expect(page.locator('[data-testid="alarm-list"] tbody tr').first()).toBeVisible();
   await shootBothThemes(page, 'alarms');
