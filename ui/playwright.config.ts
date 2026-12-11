@@ -17,6 +17,24 @@ const root = process.env.IRON_E2E_ROOT;
 const port = process.env.IRON_E2E_PORT;
 const base = `http://127.0.0.1:${port}`;
 
+export function ironServer(generators: string[]) {
+  return {
+    command: [
+      `"${binary}" server --role all`,
+      `--project "${join(root, 'greenhouse')}"`,
+      `--data-dir "${join(root, 'data')}"`,
+      `--listen 127.0.0.1:${port}`,
+      '--sim',
+      ...generators.map((g) => `--set ${g}`),
+    ].join(' '),
+    url: `${base}/api/v1/health`,
+    timeout: 60_000,
+    reuseExistingServer: false,
+    stdout: 'pipe' as const,
+    stderr: 'pipe' as const,
+  };
+}
+
 export default defineConfig({
   testDir: './e2e',
   timeout: 90_000,
@@ -25,22 +43,10 @@ export default defineConfig({
   reporter: [['list']],
   use: { baseURL: base, trace: 'retain-on-failure' },
   projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 1000 } } }],
-  webServer: {
-    command: [
-      `"${binary}" server --role all`,
-      `--project "${join(root, 'greenhouse')}"`,
-      `--data-dir "${join(root, 'data')}"`,
-      `--listen 127.0.0.1:${port}`,
-      '--sim',
-      '--set zone_1.air_temperature=sine:30:42:60s',
-      '--set zone_1.humidity=walk:70:2:40:95',
-      '--set site.outdoor_temperature=sine:-5:15:120s',
-      '--set site.irrigation_pump_running=cycle:10s:false:true',
-    ].join(' '),
-    url: `${base}/api/v1/health`,
-    timeout: 60_000,
-    reuseExistingServer: false,
-    stdout: 'pipe',
-    stderr: 'pipe',
-  },
+  webServer: ironServer([
+    'zone_1.air_temperature=sine:30:42:60s',
+    'zone_1.humidity=walk:70:2:40:95',
+    'site.outdoor_temperature=sine:-5:15:120s',
+    'site.irrigation_pump_running=cycle:10s:false:true',
+  ]),
 });
