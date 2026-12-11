@@ -59,7 +59,11 @@
   bind:this={host}
   data-testid="mimic"
   onclick={(e) => ask(e.target)}
-  onkeydown={(e) => (e.key === 'Enter' || e.key === ' ') && ask(e.target)}
+  onkeydown={(e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    e.preventDefault();
+    ask(e.target);
+  }}
 ></div>
 
 <style>
