@@ -7,8 +7,6 @@ type: guide
 
 ![IRON Hardware Tiers](../assets/hardware-tiers.svg)
 
-> Interactive diagram: [Hardware Tiers by Level](../assets/hardware-tiers.html)
-
 Traditional SCADA buys expensive proprietary hardware because "it's more
 reliable." In reality, reliability comes from **redundancy architecture**, not
 from a price tag: two cheap servers with automatic failover beat one expensive
