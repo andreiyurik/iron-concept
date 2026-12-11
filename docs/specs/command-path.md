@@ -323,8 +323,8 @@ A rule's path is its command's path and its name
   `operator`, and the journal records exactly those; a user name cannot
   hold a colon, so no login is a rule. `REQ-CMD-021 integration`
 - `iron validate` MUST reject a rule whose `when` or `until` is not a bool
-  expression over existing tags (the expression codes), that lacks `when`
-  or `value`, or whose `value` or `release` the command would refuse for
+  expression over existing tags (the expression codes), that lacks `value`
+  or both `when` and a [schedule](#schedules), or whose `value` or `release` the command would refuse for
   its type or `limits` (`IRON-E056`); and a rule on a command that
   requires confirmation or a role above `operator`, which was declared
   for a person (`IRON-E057`). It MUST warn when a command with rules
@@ -339,6 +339,70 @@ A rule's path is its command's path and its name
   operating state, like shelving, not an adjustment: the config hash does
   not change. Leaving manual sends nothing; the rule acts at its next
   change. `REQ-CMD-023 integration`
+
+### Schedules
+
+A rule may run on the clock instead of on tags: in place of `when` it
+names a window or a moment of the site's local time, as plain data, not
+an expression ([ADR 0041](../decisions/0041-schedules.md)).
+
+```yaml
+site:
+  grow_lights:
+    # ...the command's fields
+    rules:
+      daylight:
+        from: "06:00"
+        to: "20:00"
+        days: "mon-fri"
+        value: true
+        release: false
+  drain_valve:
+    # ...the command's fields
+    rules:
+      night_close:
+        at: "02:00"
+        value: false
+```
+
+| Field | Meaning |
+|---|---|
+| `from` / `to` | A window of local time, `"HH:MM"`; `to` may be `"24:00"`, and a `to` before `from` ends the next day. The rule is active inside it: it sends `value` when the window opens and `release` when it closes |
+| `at` | A moment of local time, `"HH:MM"`: the rule sends `value` when it comes; `release` does not apply |
+| `days` | The days a window opens or an `at` comes: names `mon` to `sun`, ranges, and commas (`"mon-fri"`, `"sat,sun"`); every day without it |
+
+Everything else about rules holds for a schedule: it sends once per
+change through every check, as `rule:<path>`, and not in manual.
+
+- A window rule MUST be active exactly while the site's local time is
+  inside one of its windows, changing as `REQ-CMD-019` with no delay. An
+  `at` rule MUST send `value` at the first evaluation whose local time is
+  at or after `at` on one of its days when the evaluation before it — in
+  the same run, with a trusted clock — was before `at` or on an earlier
+  day, and at most once per local date. So in a DST gap a window or an
+  `at` inside the skipped hour takes effect at the first local time after
+  it, and a window wholly inside it does not hold that day; in a repeated
+  hour an `at` fires once and a window holds whenever the local clock
+  reads inside it, so one wholly inside the repeated hour opens twice.
+  The cases are pinned in [`conformance/rules.yaml`](../../conformance/rules.yaml). `REQ-CMD-024 unit`
+- While the clock is untrusted ([deployment.md](deployment.md#the-clock))
+  a schedule MUST neither activate nor release and MUST NOT send an `at`;
+  a clock whose trust cannot be checked counts as trusted, as for
+  samples. Missed schedules are never replayed: a server that starts —
+  after a power cut or any restart — or whose clock becomes trusted
+  inside a window sends that window's `value` once, outside one sends
+  nothing, and an `at` whose time passed while the server was down or
+  its clock untrusted is not sent. `REQ-CMD-025 unit`
+- The site's local time MUST be the server box's OS time zone — `TZ`,
+  else `/etc/localtime`, set with `timedatectl set-timezone` — read at
+  start and named in the log. When it cannot be determined, schedules
+  send nothing for the run and the log says so. `iron explain` names this
+  time base for every command with a schedule. `REQ-CMD-026 unit`
+- `iron validate` MUST reject a schedule that is not exactly `at`, or
+  `from` and `to`; a time not `"HH:MM"` (`"24:00"` only as `to`); a `to`
+  equal to its `from`; `days` that are not names, ranges, and commas;
+  `release` on an `at`; and `when`, `until`, `on_delay`, or `off_delay`
+  on a schedule (`IRON-E058`). `REQ-CMD-027 unit`
 
 ## Audit policy — availability over centralized logging
 

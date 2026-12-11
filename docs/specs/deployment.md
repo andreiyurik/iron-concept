@@ -111,6 +111,9 @@ answer ([guides/hardware.md](../guides/hardware.md); why:
   and every 10 s until the clock is trusted, then keeps it trusted for
   the run. Where neither check can run — no `timedatectl`, not Linux —
   the clock's trust is unknown (`REQ-EDG-012`). `REQ-DEP-024 unit`
+- The box's OS time zone is the site's: schedules run on it
+  ([command-path.md](command-path.md#schedules)), so set it with
+  `timedatectl set-timezone` when the box is installed.
 - The unit is ordered after `time-set.target`, so the clock restored from
   the last shutdown is in place before the first sample, and not after
   `time-sync.target`: waiting for NTP would keep an offline site from

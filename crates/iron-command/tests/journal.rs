@@ -105,13 +105,12 @@ async fn req_cmd_002_a_command_that_cannot_be_journaled_is_refused_and_never_sen
 #[tokio::test(flavor = "multi_thread")]
 async fn req_cmd_023_the_command_service_refuses_a_rule_in_manual_and_the_journal_keeps_manual_across_reopening() {
     use iron_command::{ManualError, ManualRequest};
-    use iron_domain::rule::{Condition, RuleDef, RulePath};
+    use iron_domain::rule::{Condition, RuleDef, RulePath, Trigger};
     let dir = TempDir::new("command-journal-manual");
     let path = dir.join("commands.db");
     let Bus { commands, .. } = in_process(Config::new("site", "h", Vec::new()), Arc::new(SystemClock)).unwrap();
     let rule = RuleDef {
-        when: Condition::parse("site.temperature > 28").unwrap(),
-        until: None,
+        trigger: Trigger::Condition { when: Condition::parse("site.temperature > 28").unwrap(), until: None },
         on_delay: Millis::ZERO,
         off_delay: Millis::ZERO,
         value: Value::Number(40.0),

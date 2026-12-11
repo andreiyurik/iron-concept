@@ -25,7 +25,7 @@ site:
     range: [0, 100]
 "#;
 
-fn commands(on_delay: &str) -> String {
+fn vent_setpoint(rule: &str) -> String {
     format!(
         r#"
 site:
@@ -39,8 +39,16 @@ site:
     feedback_tag: site.vent_position
     feedback_timeout: 2s
     rules:
-      hot: {{ when: "site.temperature > 28", until: "site.temperature < 26", on_delay: {on_delay}, value: 40, release: 0 }}
-  vent_far:
+      {rule}
+"#
+    )
+}
+
+fn commands(on_delay: &str) -> String {
+    let hot =
+        format!(r#"hot: {{ when: "site.temperature > 28", until: "site.temperature < 26", on_delay: {on_delay}, value: 40, release: 0 }}"#);
+    format!(
+        r#"{}  vent_far:
     target: modbus://plc_01/holding/0x0012
     type: float32
     unit: "%"
@@ -50,14 +58,18 @@ site:
     protection: "end-stops"
     rules:
       hot: {{ when: "site.temperature > 28", on_delay: {on_delay}, value: 100 }}
-"#
+"#,
+        vent_setpoint(&hot)
     )
 }
 
-fn site(what: &str, on_delay: &str) -> Fixture {
+fn project(what: &str, commands: &str) -> Fixture {
     let connections = common::connections(9);
-    let commands = commands(on_delay);
-    fixture(what, &[("config/tags/site.yaml", TAGS), ("config/commands/vent.yaml", &commands), ("config/connections.yaml", &connections)])
+    fixture(what, &[("config/tags/site.yaml", TAGS), ("config/commands/vent.yaml", commands), ("config/connections.yaml", &connections)])
+}
+
+fn site(what: &str, on_delay: &str) -> Fixture {
+    project(what, &commands(on_delay))
 }
 
 async fn sent_by_rules(address: SocketAddr) -> Vec<Value> {
@@ -128,5 +140,33 @@ async fn req_cmd_023_api_021_a_rule_in_manual_sends_nothing_and_manual_survives_
     assert_eq!(released.json()["manual"], Value::Array(Vec::new()));
     tokio::time::sleep(Duration::from_millis(1000)).await;
     assert_eq!(held_rule(&sent_by_rules(a).await), 0, "leaving manual sends nothing; the rule acts at its next change");
+    second.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_021_023_025_api_022_a_schedule_reasserts_its_window_once_at_start_as_its_rule_and_manual_holds_it() {
+    let f = project("automation-schedule", &vent_setpoint(r#"all_day: { from: "00:00", to: "24:00", value: 40, release: 0 }"#));
+    let first = iron_runtime::start(options(&f)).await.unwrap();
+    let a = first.address;
+    eventually("the schedule sent", || async { Some(sent_by_rules(a).await).filter(|s| !s.is_empty()) }).await;
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    let sent = sent_by_rules(a).await;
+    assert_eq!(sent.len(), 1, "a window re-asserts its value once at start, then sends nothing while it stays open: {sent:#?}");
+    assert_eq!((sent[0]["identity"].as_str(), sent[0]["value"].as_f64()), (Some("rule:site.vent_setpoint.all_day"), Some(40.0)));
+    let listed = get(a, "/api/v1/commands").await.json();
+    let rule = listed["definitions"][0]["rules"][0].clone();
+    assert_eq!(
+        (rule["from"].as_str(), rule["to"].as_str(), rule["when"].clone()),
+        (Some("00:00"), Some("24:00"), Value::Null),
+        "{rule:#?}"
+    );
+    assert_eq!(rule["days"].as_array().map(Vec::len), Some(7), "{rule:#?}");
+    let held = post(a, "/api/v1/manual", &manual("site.vent_setpoint.all_day", true)).await;
+    assert_eq!(held.status, 200, "{}", held.body);
+    first.shutdown().await.unwrap();
+
+    let second = iron_runtime::start(options(&f)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(sent_by_rules(second.address).await.len(), 1, "a schedule in manual sends nothing at start");
     second.shutdown().await.unwrap();
 }

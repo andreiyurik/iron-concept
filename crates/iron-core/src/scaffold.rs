@@ -22,6 +22,7 @@ macro_rules! example {
 
 const GREENHOUSE: ExampleFiles = example!("greenhouse":
     "config/connections.yaml",
+    "config/commands/lights.yaml",
     "config/commands/vent.yaml",
     "config/tags/site.yaml",
     "config/tags/zone_1.yaml",

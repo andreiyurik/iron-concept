@@ -190,7 +190,8 @@ one of `issued`, `transition`, `final`, `correction`, `ignored`.
   "definitions", "commands", "attention", "manual", "manual_allowed"}`: whether commands are served
   and, when not, why; every declared command with its effective
   definition, its `protection`, and its `rules` (`{"rule", "when",
-  "until", "on_delay_ms", "off_delay_ms", "value", "release", "manual"}`,
+  "until", "at", "from", "to", "days", "on_delay_ms", "off_delay_ms",
+  "value", "release", "manual"}`,
   `manual` true when the rule, its command, or its area is in manual);
   the 50 latest records, newest first; the ids among them
   that carry a correction; every scope in manual,
@@ -200,6 +201,10 @@ one of `issued`, `transition`, `final`, `correction`, `ignored`.
   command is read here, never from the WebSocket, which stays read-only
   (`REQ-RWS-007`). `REQ-API-017 integration`
 
+- A rule in that list MUST carry either `when` and `until` (a condition)
+  or `at`, or `from` and `to`, with `days` the day names it runs on (a
+  [schedule](command-path.md#schedules)); the fields of the other kind
+  are null. `REQ-API-022 integration`
 - `POST /api/v1/manual` with the JSON body `{"scope", "manual",
   "reason"}` — `scope` the path of a rule, or of the command or the
   area it is declared under, `manual` true or false, `reason` optional text of at most

@@ -4,6 +4,13 @@
 # `sends` the value it sends at that step, absent when it sends nothing,
 # a list when it changed twice within the step.
 # Quality defaults to GOOD. Spec: docs/specs/command-path.md, "Rules".
+#
+# A schedule rule's steps give `local` instead: the site's local time as
+# the box reads it (`null` while the clock is not trusted), so a DST
+# change is the local time jumping. 2026-12-11 is a Friday; Europe's
+# 2026 changes are 2026-03-29 (02:00 jumps to 03:00) and 2026-10-25
+# (03:00 falls back to 02:00). Each case starts from a fresh state, as
+# the server does at every start.
 cases:
   - name: sends once when it becomes active, and nothing while it stays
     requirement: REQ-CMD-019
@@ -112,3 +119,155 @@ cases:
     steps:
       - { t: 0, inputs: { t.temp: 29 }, active: false }
       - { t: 15, inputs: { t.temp: 27 }, active: false, sends: 50 }
+
+  - name: a window sends value when it opens and release when it closes, once each, on its days only
+    requirement: REQ-CMD-024
+    rule: { from: "06:00", to: "20:00", days: "mon-fri", value: true, release: false }
+    steps:
+      - { local: "2026-12-11T05:59:59", active: false }
+      - { local: "2026-12-11T06:00:00", active: true, sends: true }
+      - { local: "2026-12-11T12:00:00", active: true }
+      - { local: "2026-12-11T19:59:59", active: true }
+      - { local: "2026-12-11T20:00:00", active: false, sends: false }
+      - { local: "2026-12-12T06:00:00", active: false }
+      - { local: "2026-12-14T06:00:00", active: true, sends: true }
+
+  - name: a window that crosses midnight belongs to the day it opens
+    requirement: REQ-CMD-024
+    rule: { from: "22:00", to: "02:00", days: "fri", value: 1, release: 0 }
+    steps:
+      - { local: "2026-12-10T23:00:00", active: false }
+      - { local: "2026-12-11T01:00:00", active: false }
+      - { local: "2026-12-11T22:00:00", active: true, sends: 1 }
+      - { local: "2026-12-12T01:59:59", active: true }
+      - { local: "2026-12-12T02:00:00", active: false, sends: 0 }
+      - { local: "2026-12-12T22:00:00", active: false }
+
+  - name: a whole-day window holds across midnight without a change
+    requirement: REQ-CMD-024
+    rule: { from: "00:00", to: "24:00", value: 1, release: 0 }
+    steps:
+      - { local: "2026-12-11T23:59:59", active: true, sends: 1 }
+      - { local: "2026-12-12T00:00:00", active: true }
+
+  - name: an at sends value once at its time, and again the next day
+    requirement: REQ-CMD-024
+    rule: { at: "02:00", value: false }
+    steps:
+      - { local: "2026-12-11T01:59:59", active: false }
+      - { local: "2026-12-11T02:00:00", active: false, sends: false }
+      - { local: "2026-12-11T02:00:01", active: false }
+      - { local: "2026-12-11T09:00:00", active: false }
+      - { local: "2026-12-12T01:59:59", active: false }
+      - { local: "2026-12-12T02:00:00", active: false, sends: false }
+
+  - name: an at at midnight fires when the day turns, and an at not on its days does not
+    requirement: REQ-CMD-024
+    rule: { at: "00:00", days: "sat,sun", value: 0 }
+    steps:
+      - { local: "2026-12-10T23:59:59", active: false }
+      - { local: "2026-12-11T00:00:00", active: false }
+      - { local: "2026-12-11T23:59:59", active: false }
+      - { local: "2026-12-12T00:00:00", active: false, sends: 0 }
+
+  - name: an at inside the skipped hour of a DST gap fires at the first local time after it
+    requirement: REQ-CMD-024
+    rule: { at: "02:30", value: false }
+    steps:
+      - { local: "2026-03-29T01:59:59", active: false }
+      - { local: "2026-03-29T03:00:00", active: false, sends: false }
+      - { local: "2026-03-29T03:00:01", active: false }
+
+  - name: a window that opens inside a DST gap opens when the gap ends
+    requirement: REQ-CMD-024
+    rule: { from: "02:30", to: "06:00", value: 1, release: 0 }
+    steps:
+      - { local: "2026-03-29T01:59:59", active: false }
+      - { local: "2026-03-29T03:00:00", active: true, sends: 1 }
+      - { local: "2026-03-29T06:00:00", active: false, sends: 0 }
+
+  - name: a window wholly inside a DST gap does not hold that day
+    requirement: REQ-CMD-024
+    rule: { from: "02:00", to: "02:45", value: 1, release: 0 }
+    steps:
+      - { local: "2026-03-29T01:59:59", active: false }
+      - { local: "2026-03-29T03:00:00", active: false }
+
+  - name: an at in the repeated hour of a DST change fires once that day
+    requirement: REQ-CMD-024
+    rule: { at: "02:30", value: false }
+    steps:
+      - { local: "2026-10-25T02:29:59", active: false }
+      - { local: "2026-10-25T02:30:00", active: false, sends: false }
+      - { local: "2026-10-25T02:59:59", active: false }
+      - { local: "2026-10-25T02:00:00", active: false }
+      - { local: "2026-10-25T02:30:00", active: false }
+      - { local: "2026-10-26T02:30:00", active: false, sends: false }
+
+  - name: a window over the repeated hour stays open through it
+    requirement: REQ-CMD-024
+    rule: { from: "02:00", to: "03:00", value: 1, release: 0 }
+    steps:
+      - { local: "2026-10-25T01:59:59", active: false }
+      - { local: "2026-10-25T02:00:00", active: true, sends: 1 }
+      - { local: "2026-10-25T02:59:59", active: true }
+      - { local: "2026-10-25T02:00:00", active: true }
+      - { local: "2026-10-25T03:00:00", active: false, sends: 0 }
+
+  - name: a window inside the repeated hour holds each time the local clock reads it
+    requirement: REQ-CMD-024
+    rule: { from: "02:00", to: "02:30", value: 1, release: 0 }
+    steps:
+      - { local: "2026-10-25T02:00:00", active: true, sends: 1 }
+      - { local: "2026-10-25T02:30:00", active: false, sends: 0 }
+      - { local: "2026-10-25T02:00:00", active: true, sends: 1 }
+      - { local: "2026-10-25T02:30:00", active: false, sends: 0 }
+
+  - name: an at passed while the clock is not trusted is not sent when it becomes trusted
+    requirement: REQ-CMD-025
+    rule: { at: "02:00", value: false }
+    steps:
+      - { local: null, active: false }
+      - { local: null, active: false }
+      - { local: "2026-12-11T02:00:05", active: false }
+      - { local: "2026-12-11T03:00:00", active: false }
+      - { local: "2026-12-12T02:00:00", active: false, sends: false }
+
+  - name: an at whose time comes while the clock is not trusted is not sent
+    requirement: REQ-CMD-025
+    rule: { at: "02:00", value: false }
+    steps:
+      - { local: "2026-12-11T01:59:59", active: false }
+      - { local: null, active: false }
+      - { local: "2026-12-11T02:00:01", active: false }
+
+  - name: a window neither opens nor closes while the clock is not trusted, then acts on the current time once
+    requirement: REQ-CMD-025
+    rule: { from: "06:00", to: "20:00", value: true, release: false }
+    steps:
+      - { local: null, active: false }
+      - { local: "2026-12-11T10:00:00", active: true, sends: true }
+      - { local: null, active: true }
+      - { local: "2026-12-11T21:00:00", active: false, sends: false }
+
+  - name: after a restart a window re-asserts the value of the window it is in, once
+    requirement: REQ-CMD-025
+    rule: { from: "06:00", to: "20:00", value: true, release: false }
+    steps:
+      - { local: "2026-12-11T10:00:00", active: true, sends: true }
+      - { local: "2026-12-11T10:00:01", active: true }
+
+  - name: after a restart outside its window a window sends nothing, not even release
+    requirement: REQ-CMD-025
+    rule: { from: "06:00", to: "20:00", value: true, release: false }
+    steps:
+      - { local: "2026-12-11T21:00:00", active: false }
+      - { local: "2026-12-11T21:00:01", active: false }
+
+  - name: after a restart an at whose time passed while the server was down is not replayed
+    requirement: REQ-CMD-025
+    rule: { at: "02:00", value: false }
+    steps:
+      - { local: "2026-12-11T02:30:00", active: false }
+      - { local: "2026-12-11T02:30:01", active: false }
+      - { local: "2026-12-12T02:00:00", active: false, sends: false }

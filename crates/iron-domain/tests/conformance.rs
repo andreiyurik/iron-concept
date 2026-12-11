@@ -555,25 +555,45 @@ fn req_drv_019_literal_host_segments() {
     }
 }
 
-#[test]
-fn req_cmd_019_rule_evaluation() {
-    use iron_domain::rule::{Condition, RuleDef, RuleState};
-    use std::collections::HashMap;
-    let doc = vector("rules.yaml");
-    let cases = doc["cases"].as_array().unwrap();
-    assert!(cases.len() >= 10);
+fn rule_def(r: &J) -> iron_domain::rule::RuleDef {
+    use iron_domain::rule::{Condition, RuleDef, Trigger};
+    use iron_domain::schedule::{At, Days, TimeOfDay, Window};
     let ms = |j: &J| (j.as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
     let condition = |j: &J| Condition::parse(j.as_str().unwrap()).unwrap();
-    for case in cases {
-        let (name, r) = (label(case), &case["rule"]);
-        let def = RuleDef {
-            when: condition(&r["when"]),
-            until: r.get("until").map(condition),
-            on_delay: Millis::from_ms(ms(&r["on_delay"])),
-            off_delay: Millis::from_ms(ms(&r["off_delay"])),
-            value: value(&r["value"]),
-            release: r.get("release").map(value),
-        };
+    let time = |j: &J| TimeOfDay::parse_end(j.as_str().unwrap()).unwrap();
+    let days = r.get("days").map_or(Days::EVERY, |d| Days::parse(d.as_str().unwrap()).unwrap());
+    let trigger = match (r.get("when"), r.get("at")) {
+        (Some(when), _) => Trigger::Condition { when: condition(when), until: r.get("until").map(condition) },
+        (None, Some(at)) => Trigger::At(At { at: time(at), days }),
+        (None, None) => Trigger::Window(Window { from: time(&r["from"]), to: time(&r["to"]), days }),
+    };
+    RuleDef {
+        trigger,
+        on_delay: Millis::from_ms(ms(&r["on_delay"])),
+        off_delay: Millis::from_ms(ms(&r["off_delay"])),
+        value: value(&r["value"]),
+        release: r.get("release").map(value),
+    }
+}
+
+fn local_time(j: &J) -> Option<iron_domain::schedule::LocalTime> {
+    use iron_domain::schedule::{LocalTime, TimeOfDay};
+    let text = j.as_str()?;
+    let (date, time) = text.split_once('T').unwrap();
+    let date: Vec<u32> = date.split('-').map(|n| n.parse().unwrap()).collect();
+    let time: Vec<u32> = time.split(':').map(|n| n.parse().unwrap()).collect();
+    let of_day = TimeOfDay::of_seconds(time[0] * 3600 + time[1] * 60 + time[2]).unwrap();
+    Some(LocalTime::new(i64::from(date[0]), date[1], date[2], of_day))
+}
+
+fn rule_cases(requirement: &str) -> usize {
+    use iron_domain::rule::{Now, RuleState};
+    use std::collections::HashMap;
+    let doc = vector("rules.yaml");
+    let cases: Vec<&J> = doc["cases"].as_array().unwrap().iter().filter(|c| c["requirement"] == requirement).collect();
+    let ms = |j: &J| (j.as_f64().unwrap_or(0.0) * 1000.0).round() as i64;
+    for case in &cases {
+        let (name, def) = (label(case), rule_def(&case["rule"]));
         let mut state = RuleState::default();
         let mut inputs: HashMap<String, Sample> = HashMap::new();
         for step in case["steps"].as_array().unwrap() {
@@ -591,7 +611,8 @@ fn req_cmd_019_rule_evaluation() {
                     })
                     .collect();
             }
-            let sent = state.step(&def, Timestamp::from_epoch_ms(ms(&step["t"])), &|tag| inputs.get(tag).copied());
+            let now = Now { at: Timestamp::from_epoch_ms(ms(&step["t"])), local: local_time(&step["local"]) };
+            let sent = state.step(&def, now, &|tag| inputs.get(tag).copied());
             assert_eq!(state.active(), step["active"].as_bool().unwrap(), "{name}: step {step}");
             let expected: Vec<Value> = match step.get("sends") {
                 None => Vec::new(),
@@ -601,4 +622,20 @@ fn req_cmd_019_rule_evaluation() {
             assert_eq!(sent, expected, "{name}: step {step}");
         }
     }
+    cases.len()
+}
+
+#[test]
+fn req_cmd_019_rule_evaluation() {
+    assert!(rule_cases("REQ-CMD-019") >= 10);
+}
+
+#[test]
+fn req_cmd_024_a_schedule_fires_once_at_its_boundary_and_follows_the_local_clock_through_dst() {
+    assert!(rule_cases("REQ-CMD-024") >= 11);
+}
+
+#[test]
+fn req_cmd_025_an_untrusted_clock_or_a_restart_never_fires_a_missed_at_and_a_window_reasserts_once() {
+    assert!(rule_cases("REQ-CMD-025") >= 6);
 }

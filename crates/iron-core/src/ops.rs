@@ -196,6 +196,7 @@ pub const OPERATIONS: [Operation; 4] = [
             "iron generate alarm site.pressure.high --limit 8 --priority 2 --message \"Pressure high\"",
             "iron generate command site.pump_speed --target modbus://plc_01/holding/20 --type float32 --limits \"[0, 100]\" --protection \"motor overload relay\"",
             "iron generate rule site.pump_speed.pressure_high --when \"site.pressure > 8\" --value 0",
+            "iron generate rule site.pump_speed.night_stop --at 02:00 --days mon-fri --value 0",
             "iron generate from-io-list IO_List.xlsx --area boiler --connection plc_01",
         ],
         effects: Effects::WRITES_PROJECT,

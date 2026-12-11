@@ -47,6 +47,7 @@ support are in [../specs/](../specs/).
 | [0038](0038-debian-package-and-systemd.md) | A Debian package and a systemd unit for a farm site | Proposed |
 | [0039](0039-the-automatic-operator.md) | The automatic operator: rules that send declared commands through the Command Service | Proposed |
 | [0040](0040-an-untrusted-clock-and-a-full-disk.md) | An untrusted clock is marked; a full disk pauses history, never alarms | Proposed |
+| [0041](0041-schedules.md) | Schedules: rules that run on the box's local clock | Proposed |
 
 ## Proposing a decision
 
