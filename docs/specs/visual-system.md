@@ -83,34 +83,34 @@ dependency.
   alarms (annunciated and not `NORMAL`) by priority and the most urgent
   one, an unacknowledged alarm before an acknowledged one, then the
   higher priority, then the newer, and MUST link to the alarm summary.
-  `REQ-VIS-008 integration`
+  `REQ-VIS-015 integration`
 - Navigation MUST reach the overview, one screen per area, the trends,
   the alarm summary, and the commands. The area screen MUST render every
-  tag of its area. `REQ-VIS-014 integration`
+  tag of its area. `REQ-VIS-021 integration`
 - The alarm summary MUST show for each alarm its time (`since`,
   [api.md](api.md#alarms)), priority, area and tag, description, the
   tag's value beside the alarm's limit, and its state in an operator's
   words, never the lifecycle code; MUST filter by priority and by area;
   and MUST acknowledge one alarm or every unacknowledged alarm that is
   visible, through the alarm endpoint, which holds the permission.
-  `REQ-VIS-009 integration`
+  `REQ-VIS-016 integration`
 - Each priority MUST have a mark whose shape differs from every other's,
-  so no priority depends on color alone. `REQ-VIS-010 integration`
+  so no priority depends on color alone. `REQ-VIS-017 integration`
 - The trend screen MUST plot up to six tags over 10 minutes, 1 hour,
   8 hours, or 24 hours from `GET /api/v1/history` — raw items to one
   hour, one-minute rollups beyond — each held until its next sample, and
   MUST break the line at a `BAD` sample, a gap, or a `BAD` bucket instead
   of drawing through it. Normal pens are neutral and told apart by line
-  style. `REQ-VIS-011 integration`
+  style. `REQ-VIS-018 integration`
 - Opening a tag MUST show a faceplate with its value and quality, a
   trend, its alarms with their limits and states, and the commands that
   name it as their command or feedback tag. Those commands MUST use the
   command panel's confirm step; the faceplate sends nothing itself.
-  `REQ-VIS-012 integration`
+  `REQ-VIS-019 integration`
 - A tag's display name MUST be its last path segment in words, with
   acronyms and letter-digit codes in capitals (`co2` is `CO2`); the
   tag's `description` is shown beside it, because the tag model has no
-  separate label ([tag-model.md](tag-model.md)). `REQ-VIS-013 unit`
+  separate label ([tag-model.md](tag-model.md)). `REQ-VIS-020 unit`
 
 ### The `iron dev` overlay
 

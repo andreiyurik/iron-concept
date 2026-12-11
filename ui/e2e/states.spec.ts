@@ -101,7 +101,7 @@ test.describe('states the server reports, injected into the live WebSocket', () 
     expect(await style(page.getByTestId(`quality-${absent}`), 'color')).toBe(fault);
   });
 
-  test('REQ-VIS-007, REQ-VIS-010: each alarm priority has its own color, shape and label; unacknowledged is filled, acknowledged outlined', async ({
+  test('REQ-VIS-007, REQ-VIS-017: each alarm priority has its own color, shape and label; unacknowledged is filled, acknowledged outlined', async ({
     page,
   }) => {
     await page.goto('/#/alarms');
