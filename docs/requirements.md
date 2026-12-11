@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-390 requirements: 331 implemented, 40 pending, 8 untested, 5 review-only, 6 retired.
+392 requirements: 334 implemented, 40 pending, 7 untested, 5 review-only, 6 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -402,7 +402,9 @@ stays here and is never assigned again.
 | `REQ-TYP-005` | integration | implemented | [device-types](specs/device-types.md) | Every row that was not imported MUST appear in the report (`import-report.md` in the project root) with its sheet row number and the reason. | `conformance/io-list.yaml`, `req_typ_002_003_005_imports_an_io_list`, `req_typ_002_to_006_io_list_vectors` |
 | `REQ-TYP-006` | unit | implemented | [device-types](specs/device-types.md) | Every imported tag MUST carry `evidence` (config-lifecycle.md): `document` the file's path relative to the project root, or only its name when it l… | `conformance/io-list.yaml`, `req_typ_002_to_006_io_list_vectors`, `req_typ_006_a_file_outside_the_project_is_cited_by_its_name_never_its_path`, `req_typ_006_generate_cites_an_io_list_given_by_its_absolute_path_by_its_project_path` |
 | `REQ-VIS-001` | unit | implemented | [visual-system](specs/visual-system.md) | The auto-dashboard MUST require zero configuration and MUST render every tag of the area — nothing silently hidden. | `dashboard.spec.ts: REQ-VIS-001` |
-| `REQ-VIS-002` | unit | untested | [visual-system](specs/visual-system.md) | Display widgets MUST render quality: a `BAD` value is visually distinct, never displayed as a plausible number. |  |
+| `REQ-VIS-002` | unit | implemented | [visual-system](specs/visual-system.md) | Display widgets MUST render quality: a `BAD` value is visually distinct, never displayed as a plausible number. | `states.spec.ts: REQ-VIS-002` |
 | `REQ-VIS-003` | unit | pending | [visual-system](specs/visual-system.md) | Control widgets MUST reference a command definition; binding a control widget to a tag is a validation error. |  |
 | `REQ-VIS-004` | unit | untested | [visual-system](specs/visual-system.md) | A widget MUST NOT compute plant-meaningful values. If a number deserves display, it deserves to be a tag — with quality, history, and alarms — and… |  |
 | `REQ-VIS-005` | integration | implemented | [visual-system](specs/visual-system.md) | While the dev status (api.md) is not `ok`, the dashboard MUST show every diagnostic with its code, `file:line:col`, tag path, message, and `hint`,… | `dev.spec.ts: REQ-VIS-005` |
+| `REQ-VIS-006` | integration | implemented | [visual-system](specs/visual-system.md) | Normal state MUST render in neutral greys only — a `GOOD` value, a live connection, a trend, an automatic rule, a successful command. Hue is reserv… | `states.spec.ts: REQ-VIS-006` |
+| `REQ-VIS-007` | integration | implemented | [visual-system](specs/visual-system.md) | The alarm list MUST show each alarm's priority as text (`P1`–`P4`) in a color of its own, distinct for each of the four priorities and from the fau… | `states.spec.ts: REQ-VIS-007` |

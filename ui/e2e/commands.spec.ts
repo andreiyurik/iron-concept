@@ -12,6 +12,9 @@ test('REQ-CMD-023: the vent\'s rule is shown, and disabled into manual before it
   await shown.getByRole('button', { name: 'Disable' }).click();
   await expect(page.locator(`[data-testid="manual-scope"][data-scope="${rule}"]`)).toBeVisible();
   await expect(shown).toContainText('MANUAL');
+  const mode = shown.getByText('MANUAL', { exact: true });
+  const inverted = await mode.evaluate((e) => [getComputedStyle(e).backgroundColor, getComputedStyle(document.body).color]);
+  expect(inverted[0]).toBe(inverted[1]);
 });
 
 test('the vent: set to 40 %, confirmed by its feedback, and journaled', async ({ page }) => {

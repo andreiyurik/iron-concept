@@ -29,125 +29,100 @@
   }
 </script>
 
-<section class="alarms" aria-labelledby="alarms-heading">
-  <h2 id="alarms-heading">
+<section class="panel" aria-labelledby="alarms-heading" data-testid="alarm-list">
+  <h2 class="panel-title" id="alarms-heading">
     Alarms
-    <span class="count" class:waiting={waiting > 0} aria-live="polite" data-testid="alarm-count"
-      >{waiting} unacknowledged</span
-    >
+    <span class="muted" class:waiting={waiting > 0} aria-live="polite" data-testid="alarm-count">{waiting} unacknowledged</span>
   </h2>
   {#if flood.length}
-    <p class="flood" role="alert">Alarm flood in {flood.join(', ')} — alarms are sorted by priority.</p>
+    <p class="banner flood" role="alert">Alarm flood in {flood.join(', ')} — alarms are sorted by priority.</p>
   {/if}
   {#if shown.length === 0}
-    <p class="none">No active alarms.</p>
+    <p class="muted">No active alarms.</p>
   {:else}
-    <table>
-      <thead>
-        <tr><th scope="col">Priority</th><th scope="col">Alarm</th><th scope="col">Message</th><th scope="col">State</th><th scope="col"><span class="hidden">Action</span></th></tr>
-      </thead>
-      <tbody>
-        {#each shown as a (alarmKey(a))}
-          <tr class="p{a.priority}" class:unack={a.unacknowledged} data-testid="alarm-{alarmKey(a)}">
-            <td><span class="priority">P{a.priority}</span></td>
-            <td><code>{a.tag}</code> {a.alarm}</td>
-            <td>{a.message}{#each flags(a) as f}<span class="flag">{f}</span>{/each}</td>
-            <td data-testid="alarm-state-{alarmKey(a)}">{a.state}</td>
-            <td>
-              {#if a.unacknowledged}
-                <button
-                  type="button"
-                  onclick={() => onacknowledge(a)}
-                  aria-label="Acknowledge {a.tag} {a.alarm}"
-                  data-testid="ack-{alarmKey(a)}">Acknowledge</button
-                >
-              {/if}
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th scope="col">Priority</th><th scope="col">Alarm</th><th scope="col">Message</th><th scope="col">State</th><th scope="col"><span class="visually-hidden">Action</span></th></tr>
+        </thead>
+        <tbody>
+          {#each shown as a (alarmKey(a))}
+            <tr class="p{a.priority}" class:unack={a.unacknowledged} data-testid="alarm-{alarmKey(a)}">
+              <td><span class="priority" data-testid="priority-{alarmKey(a)}">P{a.priority}</span></td>
+              <td><code>{a.tag}</code> {a.alarm}</td>
+              <td>{a.message}{#each flags(a) as f}<span class="badge flag">{f}</span>{/each}</td>
+              <td><code data-testid="alarm-state-{alarmKey(a)}">{a.state}</code></td>
+              <td class="action">
+                {#if a.unacknowledged}
+                  <button
+                    type="button"
+                    onclick={() => onacknowledge(a)}
+                    aria-label="Acknowledge {a.tag} {a.alarm}"
+                    data-testid="ack-{alarmKey(a)}">Acknowledge</button
+                  >
+                {/if}
+              </td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {/if}
 </section>
 
 <style>
-  .alarms {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    padding: 0.75rem 1rem;
-  }
-  h2 {
-    margin: 0 0 0.5rem;
-    font-size: 1.1rem;
-    display: flex;
-    gap: 0.75rem;
-    align-items: baseline;
-  }
-  .count {
-    font-size: 0.85rem;
-    color: var(--muted);
-  }
-  .count.waiting {
-    color: var(--alarm);
+  .waiting {
+    color: var(--text);
     font-weight: 700;
   }
   .flood {
-    color: var(--alarm);
+    margin-bottom: var(--space-3);
+    border-left-color: var(--p1);
     font-weight: 700;
   }
-  .none {
-    margin: 0;
-    color: var(--muted);
+  tr.p1 {
+    --tone: var(--p1);
+    --on-tone: var(--on-p1);
   }
-  table {
-    width: 100%;
-    border-collapse: collapse;
-    font-size: 0.9rem;
+  tr.p2 {
+    --tone: var(--p2);
+    --on-tone: var(--on-p2);
   }
-  th,
+  tr.p3 {
+    --tone: var(--p3);
+    --on-tone: var(--on-p3);
+  }
+  tr.p4 {
+    --tone: var(--p4);
+    --on-tone: var(--on-p4);
+  }
+  td:first-child {
+    border-left: 4px solid var(--tone);
+  }
   td {
-    text-align: left;
-    padding: 0.35rem 0.5rem;
-    border-top: 1px solid var(--line);
-    vertical-align: top;
+    vertical-align: middle;
   }
   tr.unack td {
     font-weight: 600;
   }
-  tr.p1 .priority {
-    background: var(--alarm);
-    color: #fff;
-  }
   .priority {
     display: inline-block;
-    padding: 0 0.35rem;
-    border-radius: 3px;
-    border: 1px solid var(--alarm);
+    min-width: 2.5rem;
+    padding: 0.1rem var(--space-2);
+    border: 2px solid var(--tone);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    font-weight: 800;
+    text-align: center;
+  }
+  tr.unack .priority {
+    background: var(--tone);
+    color: var(--on-tone);
   }
   .flag {
-    margin-left: 0.5rem;
-    font-size: 0.8rem;
-    color: var(--muted);
+    margin-left: var(--space-2);
   }
-  .hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-  }
-  button {
-    font: inherit;
-    padding: 0.2rem 0.7rem;
-    border-radius: 4px;
-    border: 1px solid var(--accent);
-    background: var(--panel-2);
-    color: var(--text);
-    cursor: pointer;
-  }
-  button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
+  .action {
+    text-align: right;
   }
 </style>

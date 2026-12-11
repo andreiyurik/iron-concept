@@ -23,6 +23,7 @@
     {#each dev.diagnostics as d, i (i)}
       <li class={d.severity} data-testid="diagnostic-{d.code}">
         <p class="where">
+          <span class="badge">{d.severity}</span>
           <code class="code">{d.code}</code>
           <code data-testid="diagnostic-location">{d.location.file}:{d.location.line}:{d.location.col}</code>
           {#if d.location.path}<span class="path">{d.location.path}</span>{/if}
@@ -38,66 +39,61 @@
   .overlay {
     position: sticky;
     top: 0;
-    z-index: 10;
+    z-index: 30;
     max-height: 50vh;
     overflow-y: auto;
-    margin: 0;
-    padding: 0.75rem 1.25rem;
-    background: #2a1416;
-    border-bottom: 2px solid var(--alarm);
+    padding: var(--space-3) var(--space-5);
+    border-bottom: 3px solid var(--fault);
+    background: var(--surface);
+    box-shadow: var(--shadow);
   }
   h2 {
-    margin: 0 0 0.25rem;
-    font-size: 1rem;
-    color: var(--alarm);
+    margin-bottom: var(--space-1);
+    color: var(--fault);
+    font-size: var(--text-md);
   }
   .keeps,
   .message {
-    margin: 0 0 0.5rem;
+    margin-bottom: var(--space-2);
     color: var(--muted);
-    font-size: 0.9rem;
+    font-size: var(--text-sm);
   }
   .message {
     color: var(--text);
   }
   ol {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
     margin: 0;
     padding: 0;
     list-style: none;
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
   }
   li {
-    padding: 0.4rem 0.6rem;
-    background: var(--panel);
-    border-left: 3px solid var(--alarm);
+    padding: var(--space-2) var(--space-3);
+    border-left: 4px solid var(--fault);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
   }
   li.warning {
-    border-left-color: var(--uncertain);
-  }
-  p {
-    margin: 0;
+    border-left-style: dashed;
   }
   .where {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.6rem;
+    gap: var(--space-3);
     align-items: baseline;
   }
   .code {
-    color: var(--alarm);
+    color: var(--fault);
     font-weight: 700;
   }
-  li.warning .code {
-    color: var(--uncertain);
-  }
   .path,
-  .req {
+  .req,
+  .hint {
     color: var(--muted);
   }
   .hint {
-    color: var(--muted);
-    font-size: 0.9rem;
+    font-size: var(--text-sm);
   }
 </style>

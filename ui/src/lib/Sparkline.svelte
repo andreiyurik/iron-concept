@@ -45,8 +45,7 @@
 <svg
   class="sparkline"
   viewBox="0 0 {width} {height}"
-  width={width}
-  height={height}
+  preserveAspectRatio="none"
   role="img"
   aria-label="{label}: trend of the last 10 minutes, {count} samples, drawn as steps"
   data-points={count}
@@ -60,14 +59,16 @@
 <style>
   .sparkline {
     display: block;
-    max-width: 100%;
+    width: 100%;
+    height: 40px;
+    border-radius: var(--radius-sm);
   }
   .frame {
-    fill: var(--panel-2);
+    fill: var(--surface-2);
   }
   .line {
     fill: none;
-    stroke: var(--accent);
+    stroke: var(--trend);
     stroke-width: 1.5;
     vector-effect: non-scaling-stroke;
   }

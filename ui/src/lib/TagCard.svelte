@@ -6,8 +6,8 @@
 
   const number = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
 
-  let name = $derived(tag.path.slice(tag.path.lastIndexOf('.') + 1));
-  let quality = $derived(state ? state.quality : 'unknown');
+  let name = $derived(tag.path.slice(tag.path.lastIndexOf('.') + 1).replaceAll('_', ' '));
+  let quality = $derived(state ? state.quality : 'UNKNOWN');
   let shown = $derived.by(() => {
     if (!state || state.quality === 'BAD' || state.value === null) return '—';
     if (typeof state.value === 'boolean') return state.value ? 'true' : 'false';
@@ -16,19 +16,25 @@
   let age = $derived(state ? Math.max(0, Math.round((now - state.ts) / 1000)) : null);
 </script>
 
-<article class="card" class:bad={quality === 'BAD'} class:unknown={quality === 'unknown'} data-testid="tag-{tag.path}">
+<article class="card {quality.toLowerCase()}" data-testid="tag-{tag.path}">
   <header>
     <h4 title={tag.path}>{name}</h4>
-    <span class="badge {quality.toLowerCase()}" data-testid="quality-{tag.path}">{quality}</span>
+    <span
+      class="badge"
+      class:fault={quality !== 'GOOD'}
+      class:solid={quality === 'BAD'}
+      class:dashed={quality === 'UNKNOWN'}
+      data-testid="quality-{tag.path}">{quality}</span
+    >
   </header>
-  <p class="value">
+  <p class="value" class:absent={shown === '—'}>
     <span data-testid="value-{tag.path}">{shown}</span>
     {#if tag.unit && shown !== '—'}<span class="unit">{tag.unit}</span>{/if}
   </p>
   <p class="meta">
     {#if state?.clock_suspect}
-      <span class="suspect" data-testid="suspect-{tag.path}" title="The source's clock may be wrong; the timestamp is not trusted"
-        >clock suspect</span
+      <span class="badge fault" data-testid="suspect-{tag.path}" title="The source's clock may be wrong; the timestamp is not trusted"
+        >CLOCK SUSPECT</span
       >
     {/if}
     {#if age !== null}<span>{age}s ago</span>{:else}<span>no value</span>{/if}
@@ -42,74 +48,59 @@
 
 <style>
   .card {
-    background: var(--panel);
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    padding: 0.6rem 0.75rem;
     display: flex;
     flex-direction: column;
-    gap: 0.3rem;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
   }
   .card.bad {
-    border-color: var(--bad);
+    border: 2px solid var(--fault);
+  }
+  .card.uncertain {
+    border-color: var(--fault);
   }
   .card.unknown {
-    opacity: 0.75;
+    border-style: dashed;
   }
   header {
     display: flex;
     justify-content: space-between;
     align-items: baseline;
-    gap: 0.5rem;
+    gap: var(--space-2);
   }
   h4 {
-    margin: 0;
-    font-size: 0.95rem;
+    font-size: var(--text-sm);
     font-weight: 600;
     overflow-wrap: anywhere;
   }
+  h4::first-letter {
+    text-transform: uppercase;
+  }
   .value {
-    margin: 0;
-    font-size: 1.6rem;
+    font-size: var(--text-value);
+    font-weight: 600;
+    line-height: 1.1;
     font-variant-numeric: tabular-nums;
   }
-  .unit {
-    font-size: 0.95rem;
-    margin-left: 0.25rem;
+  .value.absent {
     color: var(--muted);
+  }
+  .unit {
+    margin-left: var(--space-1);
+    color: var(--muted);
+    font-size: var(--text-md);
+    font-weight: 400;
   }
   .meta,
   .description {
-    margin: 0;
-    font-size: 0.8rem;
-    color: var(--muted);
     display: flex;
-    gap: 0.6rem;
     flex-wrap: wrap;
-  }
-  .badge {
-    font-size: 0.72rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    padding: 0.1rem 0.4rem;
-    border-radius: 3px;
-    border: 1px solid currentColor;
-  }
-  .badge.good {
-    color: var(--good);
-  }
-  .badge.uncertain {
-    color: var(--uncertain);
-  }
-  .badge.bad {
-    color: var(--bad);
-  }
-  .badge.unknown {
+    align-items: center;
+    gap: var(--space-2);
     color: var(--muted);
-    border-style: dashed;
-  }
-  .suspect {
-    color: var(--uncertain);
-    font-weight: 600;
+    font-size: var(--text-xs);
   }
 </style>
