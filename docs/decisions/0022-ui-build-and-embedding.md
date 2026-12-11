@@ -78,4 +78,5 @@ dashboard.
 `iron` is published to crates.io or packaged for release — then either the
 packaging step builds the UI, or the bundle is committed with a CI check
 that it matches a fresh build. Or the UI grows a dependency whose licence
-or size needs a decision of its own (uPlot arrives with the trend widget).
+or size needs a decision of its own. uPlot (MIT, pinned in `ui/package.json`)
+arrived with the trend screen: about 50 kB of the 150 kB bundle.

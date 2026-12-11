@@ -1,12 +1,20 @@
 <script lang="ts">
   import { Live } from './lib/live.svelte';
-  import AlarmList from './lib/AlarmList.svelte';
+  import { areasOf } from './lib/areas';
+  import { router } from './lib/route.svelte';
+  import { navigation } from './lib/screens';
+  import AlarmBanner from './lib/AlarmBanner.svelte';
+  import AlarmScreen from './lib/AlarmScreen.svelte';
+  import AreaScreen from './lib/AreaScreen.svelte';
   import CommandPanel from './lib/CommandPanel.svelte';
   import DevOverlay from './lib/DevOverlay.svelte';
+  import Faceplate from './lib/Faceplate.svelte';
   import Login from './lib/Login.svelte';
   import MimicScreen from './lib/MimicScreen.svelte';
-  import TagCard from './lib/TagCard.svelte';
-  import type { TagInfo } from './lib/types';
+  import Nav from './lib/Nav.svelte';
+  import Overview from './lib/Overview.svelte';
+  import TopBar from './lib/TopBar.svelte';
+  import TrendScreen from './lib/TrendScreen.svelte';
 
   interface Session {
     identity: string;
@@ -15,6 +23,7 @@
 
   const live = new Live();
   let session = $state<Session | null | undefined>(undefined);
+  let selected = $state<string | null>(null);
 
   async function enter(): Promise<void> {
     const answer = await fetch('/api/v1/session');
@@ -28,157 +37,120 @@
     location.reload();
   }
 
-  interface Group {
-    name: string;
-    tags: TagInfo[];
-  }
+  let areas = $derived(areasOf(live.tags));
+  let route = $derived(router.current);
+  let area = $derived(route.screen === 'area' ? areas.find((a) => a.name === route.param) : undefined);
+  let faceplateTag = $derived(selected ? live.byPath.get(selected) : undefined);
+  let suspectSamples = $derived(Object.values(live.states).filter((s) => s?.clock_suspect).length);
+  let alarms = $derived(Object.values(live.alarms));
 
-  interface Area {
-    name: string;
-    count: number;
-    groups: Group[];
-  }
-
-  function objectOf(path: string): string {
-    const parts = path.split('.');
-    return parts.slice(1, -1).join('.');
-  }
-
-  let areas = $derived.by(() => {
-    const byArea = new Map<string, Map<string, TagInfo[]>>();
-    for (const tag of live.tags) {
-      const groups = byArea.get(tag.area) ?? new Map<string, TagInfo[]>();
-      const object = objectOf(tag.path);
-      groups.set(object, [...(groups.get(object) ?? []), tag]);
-      byArea.set(tag.area, groups);
-    }
-    const out: Area[] = [];
-    for (const [name, groups] of byArea) {
-      const grouped = [...groups].map(([g, tags]) => ({ name: g, tags }));
-      out.push({ name, count: grouped.reduce((n, g) => n + g.tags.length, 0), groups: grouped });
-    }
-    return out;
+  $effect(() => {
+    void route;
+    selected = null;
   });
-
-  let status = $derived(
-    { connecting: 'connecting…', live: 'live', reconnecting: 'connection lost — reconnecting…', incompatible: 'incompatible server' }[
-      live.connection
-    ],
-  );
 </script>
 
 {#if session === null}
   <Login onlogin={enter} />
 {:else if session}
-  <div class="chrome">
-    <header class="top">
-      <h1><span class="mark">IRON</span> <span class="site">{live.site}</span></h1>
-      <p class="connection" class:lost={live.connection === 'reconnecting' || live.connection === 'incompatible'} role="status" data-testid="connection">
-        {#if live.dev}<span class="dev" data-testid="dev-generation" title="iron dev: configuration {live.dev.config}"
-            >dev · configuration {live.dev.generation}</span
-          >{/if}
-        {status}
-      </p>
-      <p class="who" data-testid="session">
-        <span>{session.identity} · {session.role}</span>
-        {#if session.identity !== 'local'}<button type="button" onclick={logout}>Log out</button>{/if}
-      </p>
-    </header>
+  <div class="shell">
+    <TopBar
+      site={live.site}
+      now={live.now}
+      connection={live.connection}
+      dev={live.dev}
+      identity={session.identity}
+      role={session.role}
+      {suspectSamples}
+      onlogout={logout}
+    />
+    <AlarmBanner {alarms} flood={live.flood} now={live.now} />
     {#if live.dev && live.dev.status !== 'ok'}
       <DevOverlay dev={live.dev} />
     {/if}
+
+    <div class="body">
+      <Nav items={navigation(areas)} {route} />
+      <main data-testid="screen-{route.screen}">
+        {#if live.problem}
+          <p class="banner fault-text" role="alert">{live.problem}</p>
+        {/if}
+
+        {#if route.screen === 'area' && area}
+          <AreaScreen {area} states={live.states} series={live.series} {alarms} now={live.now} {selected} onselect={(path) => (selected = path)} />
+        {:else if route.screen === 'trends'}
+          <TrendScreen {areas} byPath={live.byPath} param={route.param} />
+        {:else if route.screen === 'alarms'}
+          <AlarmScreen
+            {alarms}
+            flood={live.flood}
+            tags={live.byPath}
+            states={live.states}
+            now={live.now}
+            onacknowledge={(a) => live.act(a, 'acknowledge')}
+            onselect={(path) => (selected = path)}
+          />
+        {:else if route.screen === 'mimics'}
+          <MimicScreen states={live.states} generation={live.dev?.generation ?? 0} param={route.param} />
+        {:else if route.screen === 'commands'}
+          <CommandPanel states={live.states} />
+        {:else}
+          <Overview {areas} states={live.states} {alarms} />
+        {/if}
+      </main>
+      {#if faceplateTag}
+        <div class="side">
+          <Faceplate
+            tag={faceplateTag}
+            states={live.states}
+            points={live.series[faceplateTag.path] ?? []}
+            alarms={alarms.filter((a) => a.tag === faceplateTag.path)}
+            now={live.now}
+            onclose={() => (selected = null)}
+          />
+        </div>
+      {/if}
+    </div>
   </div>
-
-  <main>
-    {#if live.problem}
-      <p class="banner fault-text" role="alert">{live.problem}</p>
-    {/if}
-
-    <AlarmList alarms={Object.values(live.alarms)} flood={live.flood} onacknowledge={(a) => live.act(a, 'acknowledge')} />
-
-    <MimicScreen states={live.states} generation={live.dev?.generation ?? 0} />
-
-    {#each areas as area (area.name)}
-      <section class="panel area" aria-labelledby="area-{area.name}" data-testid="area-{area.name}">
-        <h2 class="panel-title" id="area-{area.name}">
-          {area.name}
-          <span class="muted">{area.count} {area.count === 1 ? 'tag' : 'tags'}</span>
-        </h2>
-        {#each area.groups as group (group.name)}
-          {#if group.name}<h3 class="subheading">{group.name}</h3>{/if}
-          <div class="grid">
-            {#each group.tags as tag (tag.path)}
-              <TagCard {tag} state={live.states[tag.path] ?? null} points={live.series[tag.path] ?? []} now={live.now} />
-            {/each}
-          </div>
-        {/each}
-      </section>
-    {/each}
-
-    <CommandPanel states={live.states} />
-  </main>
 {/if}
 
 <style>
-  .chrome {
-    position: sticky;
-    top: 0;
-    z-index: 20;
-  }
-  .top {
+  .shell {
     display: flex;
-    flex-wrap: wrap;
-    justify-content: space-between;
-    align-items: center;
-    gap: var(--space-2) var(--space-5);
-    padding: var(--space-3) var(--space-5);
-    border-bottom: 1px solid var(--line);
-    background: var(--surface);
+    flex-direction: column;
+    height: 100dvh;
   }
-  h1 {
-    font-size: var(--text-lg);
-    font-weight: 600;
-  }
-  .mark {
-    font-weight: 800;
-    letter-spacing: 0.12em;
-  }
-  .site {
-    margin-left: var(--space-2);
-    color: var(--muted);
-  }
-  .connection,
-  .who {
+  .body {
     display: flex;
-    align-items: center;
-    gap: var(--space-3);
-    color: var(--muted);
-    font-size: var(--text-sm);
-  }
-  .connection.lost {
-    color: var(--fault);
-    font-weight: 700;
+    flex: 1;
+    min-height: 0;
   }
   main {
     display: flex;
+    flex: 1;
     flex-direction: column;
-    gap: var(--space-5);
-    max-width: 1600px;
-    margin: 0 auto;
-    padding: var(--space-5);
-  }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
     gap: var(--space-3);
+    min-width: 0;
+    padding: var(--space-3);
+    overflow: auto;
   }
-  @media (max-width: 640px) {
-    main {
-      padding: var(--space-3);
-      gap: var(--space-4);
+  .side {
+    flex: none;
+    width: 26rem;
+    overflow: auto;
+    border-left: 1px solid var(--line);
+    background: var(--surface);
+  }
+  @media (max-width: 720px) {
+    .body {
+      flex-direction: column;
     }
-    .top {
-      padding: var(--space-2) var(--space-3);
+    .side {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      width: auto;
+      border: none;
     }
   }
 </style>

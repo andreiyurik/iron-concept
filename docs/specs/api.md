@@ -101,7 +101,8 @@ browser attacks are refused at the door:
   `{"path", "area", "type", "unit", "description", "range", "origin",
   "alarms"}`, where `origin` is `source` or `derived`, `range` is
   `[min, max]` or `null`, `unit` and `description` are `null` when the tag
-  has none, and `alarms` lists `{"name", "priority", "message"}`. It is
+  has none, and `alarms` lists `{"name", "priority", "message", "limit"}`
+  with `limit` the alarm's threshold, `null` for a state alarm. It is
   what a client needs to lay out a screen with zero configuration
   (`REQ-VIS-001`). `REQ-API-004 integration`
 
@@ -141,7 +142,10 @@ default), `1m`, `5m`, `1h`, or `1d`.
   the alarm view of every configured alarm and of the server's own system
   alarms (the delivery alarm, [notifications.md](notifications.md#in-the-server);
   the historian's `full`, [historian.md](historian.md#when-the-data-disk-is-nearly-full)),
-  ordered by tag and alarm name, and the areas in flood (`REQ-ALM-022`). `REQ-API-008 integration`
+  ordered by tag and alarm name, and the areas in flood (`REQ-ALM-022`).
+  The view carries `since`, the time of the alarm's latest condition
+  change (activation or return to normal) in epoch milliseconds, `null`
+  for an alarm that never was active. `REQ-API-008 integration`
 - `POST /api/v1/alarms/{tag}/{alarm}/{action}`, with `action` one of
   `acknowledge`, `shelve`, `unshelve`, `remove-from-service`, and
   `return-to-service`, and a JSON object body — `{"duration_ms", "reason"}`

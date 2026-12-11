@@ -1,5 +1,6 @@
+import { fetchPoints } from './history';
 import { getInBackground, SESSION_ENDED, sessionEnded } from './session';
-import type { AlarmView, DevStatus, HistoryItem, Point, ServerMessage, TagInfo, TagState } from './types';
+import type { AlarmView, DevStatus, Point, ServerMessage, TagInfo, TagState } from './types';
 
 export const WINDOW_MS = 10 * 60 * 1000;
 const PROTOCOL = 1;
@@ -13,20 +14,6 @@ export function alarmKey(a: { tag: string; alarm: string }): string {
   return `${a.tag}/${a.alarm}`;
 }
 
-function toPoints(items: HistoryItem[]): Point[] {
-  const points: Point[] = [];
-  for (const item of items) {
-    if (item.kind === 'value') {
-      points.push({ ts: item.ts, value: item.quality === 'BAD' ? null : item.value });
-    } else if (item.kind === 'gap') {
-      points.push({ ts: item.from, value: null });
-    } else {
-      points.push({ ts: item.ts, value: null });
-    }
-  }
-  return points;
-}
-
 function numeric(state: TagState | null): number | null {
   if (!state || state.quality === 'BAD' || state.value === null) return null;
   return typeof state.value === 'boolean' ? (state.value ? 1 : 0) : state.value;
@@ -35,6 +22,7 @@ function numeric(state: TagState | null): number | null {
 export class Live {
   site = $state('');
   tags = $state<TagInfo[]>([]);
+  byPath = $derived(new Map(this.tags.map((t) => [t.path, t])));
   states = $state<Record<string, TagState | null>>({});
   series = $state<Record<string, Point[]>>({});
   alarms = $state<Record<string, AlarmView>>({});
@@ -156,17 +144,11 @@ export class Live {
     const from = to - WINDOW_MS;
     await Promise.all(
       this.tags.map(async (tag) => {
-        try {
-          const answer = await getInBackground(`/api/v1/history?tag=${encodeURIComponent(tag.path)}&from=${from}&to=${to + 1}`);
-          if (!answer.ok) return;
-          const body = (await answer.json()) as { items: HistoryItem[] };
-          const history = toPoints(body.items);
-          const newest = history[history.length - 1]?.ts ?? 0;
-          const live = (this.series[tag.path] ?? []).filter((p) => p.ts > newest);
-          this.series[tag.path] = [...history, ...live];
-        } catch {
-          return;
-        }
+        const history = await fetchPoints(tag.path, from, to + 1, 'raw');
+        if (!history) return;
+        const newest = history[history.length - 1]?.ts ?? 0;
+        const live = (this.series[tag.path] ?? []).filter((p) => p.ts > newest);
+        this.series[tag.path] = [...history, ...live];
       }),
     );
   }

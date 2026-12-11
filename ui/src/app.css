@@ -8,25 +8,25 @@
   --space-5: 1.5rem;
   --space-6: 2rem;
 
-  --radius: 10px;
-  --radius-sm: 6px;
+  --radius: 3px;
+  --radius-sm: 2px;
 
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
-  --text-xs: 0.75rem;
-  --text-sm: 0.875rem;
-  --text-md: 1rem;
-  --text-lg: 1.25rem;
-  --text-value: 2rem;
+  --text-xs: 0.6875rem;
+  --text-sm: 0.8125rem;
+  --text-md: 0.875rem;
+  --text-lg: 1rem;
+  --text-value: 1.5rem;
 
-  --bg: #e8eaed;
-  --surface: #f6f7f8;
-  --surface-2: #e1e4e8;
-  --line: #cbd0d6;
-  --text: #1c2127;
-  --muted: #5a6470;
-  --trend: #66707c;
-  --shadow: 0 1px 2px rgb(16 24 32 / 0.06), 0 1px 1px rgb(16 24 32 / 0.04);
+  --bg: #cfd3d8;
+  --surface: #e4e7ea;
+  --surface-2: #d3d7dc;
+  --line: #a9afb7;
+  --text: #1a1e23;
+  --muted: #444d58;
+  --trend: #4d5762;
+  --shadow: none;
 
   --fault: #00749c;
 
@@ -42,10 +42,10 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111418;
-    --surface: #1a1e23;
-    --surface-2: #242a31;
-    --line: #313840;
+    --bg: #14171b;
+    --surface: #1d2126;
+    --surface-2: #272d34;
+    --line: #3a424b;
     --text: #e4e7eb;
     --muted: #98a2ae;
     --trend: #a3acb7;
@@ -64,7 +64,8 @@ body {
   color: var(--text);
   font-family: var(--font-sans);
   font-size: var(--text-md);
-  line-height: 1.4;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -86,7 +87,7 @@ code {
   border: 1px solid var(--line);
   border-radius: var(--radius);
   box-shadow: var(--shadow);
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-3) var(--space-4);
 }
 
 .panel-title {
@@ -162,8 +163,8 @@ button {
   font: inherit;
   font-size: var(--text-sm);
   font-weight: 600;
-  min-height: 2.25rem;
-  padding: var(--space-1) var(--space-4);
+  min-height: 1.75rem;
+  padding: var(--space-1) var(--space-3);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
   background: var(--surface-2);
@@ -189,7 +190,7 @@ button:disabled {
 input,
 select {
   font: inherit;
-  min-height: 2.25rem;
+  min-height: 1.75rem;
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--line);
   border-radius: var(--radius-sm);
@@ -222,7 +223,7 @@ th {
 
 th,
 td {
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
   border-top: 1px solid var(--line);
   text-align: left;
   vertical-align: top;

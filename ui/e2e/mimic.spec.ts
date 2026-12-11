@@ -19,7 +19,7 @@ async function overrideHumidity(page: Page, state: TagState | null): Promise<voi
 }
 
 test('a mimic shows live values, colors, fills and classes from the tags it binds', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/mimics');
   const mimic = page.getByTestId('mimic');
   await expect(mimic.locator('#temperature')).toHaveText(/^\d+\.\d °C$/, { timeout: 20_000 });
   await expect(mimic.locator('#temperature-swatch')).toHaveAttribute('style', /fill: rgb\(/);
@@ -34,7 +34,7 @@ test('REQ-VIS-013: a BAD tag in a mimic is named in text and drawn as a fault, n
   page,
 }) => {
   await overrideHumidity(page, { value: 61.5, quality: 'BAD', ts: Date.now(), clock_suspect: false });
-  await page.goto('/');
+  await page.goto('/#/mimics');
   const mimic = page.getByTestId('mimic');
   await expect(mimic.locator('#humidity-text')).toHaveText('BAD', { timeout: 20_000 });
   await expect(mimic.locator('#humidity-text')).not.toContainText('61');
@@ -44,7 +44,7 @@ test('REQ-VIS-013: a BAD tag in a mimic is named in text and drawn as a fault, n
 
 test('REQ-VIS-013: a tag with no value yet is named NO VALUE in a mimic', async ({ page }) => {
   await overrideHumidity(page, null);
-  await page.goto('/');
+  await page.goto('/#/mimics');
   await expect(page.getByTestId('mimic').locator('#humidity-text')).toHaveText('NO VALUE', { timeout: 20_000 });
   await expect(page.getByTestId('mimic').locator('#humidity')).toHaveAttribute('data-quality', 'UNKNOWN');
 });
@@ -54,7 +54,7 @@ test('REQ-VIS-014: a mimic button asks for confirmation, and only Confirm sends 
 }) => {
   const sent: string[] = [];
   page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/api/v1/commands') && sent.push(r.postData() ?? ''));
-  await page.goto('/');
+  await page.goto('/#/mimics');
   await page.getByTestId('mimic').locator('#vent-open').click();
   const confirm = page.getByTestId('mimic-confirm');
   await expect(confirm).toContainText('site.vent_setpoint');
@@ -78,7 +78,7 @@ test('REQ-VIS-014: after a network failure Confirm stays and the retry carries t
     }
     return route.continue();
   });
-  await page.goto('/');
+  await page.goto('/#/mimics');
   await page.getByTestId('mimic').locator('#vent-open').click();
   const button = page.getByTestId('mimic-confirm-button');
   await button.click();

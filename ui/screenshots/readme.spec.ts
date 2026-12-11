@@ -6,12 +6,21 @@ const out = resolve(process.env.IRON_SCREENSHOTS ?? '../docs/assets/screenshots'
 const warmupMs = Number(process.env.IRON_SCREENSHOT_WARMUP_S ?? '360') * 1000;
 const vent = 'site.vent_setpoint';
 const rule = `${vent}.zone_1_hot`;
+const pens = ['zone_1.air_temperature', 'zone_1.humidity', 'zone_1.vpd', 'site.outdoor_temperature'];
 const desktop = { width: 1400, height: 1000 };
 const zone1HotFiresWithinMs = 120_000;
 const afterWarmupMs = 240_000;
 
 async function shoot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${out}/${name}.png`, animations: 'disabled' });
+}
+
+async function shootBothThemes(page: Page, name: string): Promise<void> {
+  await page.emulateMedia({ colorScheme: 'light' });
+  await shoot(page, name);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await shoot(page, `${name}-dark`);
+  await page.emulateMedia({ colorScheme: 'light' });
 }
 
 test.beforeAll(() => mkdirSync(out, { recursive: true }));
@@ -24,22 +33,37 @@ test('login', async ({ page }) => {
   await shoot(page, 'login');
 });
 
-test('overview, alarms, and commands of the greenhouse on the simulator', async ({ page }) => {
+test('every screen of the greenhouse on the simulator, in both themes', async ({ page }) => {
   test.setTimeout(warmupMs + afterWarmupMs);
   await page.setViewportSize(desktop);
-  await page.goto('/');
+  await page.goto('/#/area/zone_1');
   await expect(page.getByTestId('connection')).toHaveText('live', { timeout: 20_000 });
   await page.waitForTimeout(warmupMs);
-  const alarms = page.getByTestId('alarm-list');
-  await expect(alarms.locator('tbody tr').first()).toBeVisible({ timeout: zone1HotFiresWithinMs });
+  await expect(page.getByTestId('alarm-banner-newest')).toBeVisible({ timeout: zone1HotFiresWithinMs });
 
-  await shoot(page, 'overview');
-  await alarms.screenshot({ path: `${out}/alarms.png`, animations: 'disabled' });
+  await shootBothThemes(page, 'area');
 
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await shoot(page, 'overview-dark');
-  await page.emulateMedia({ colorScheme: 'light' });
+  await page.getByTestId('nav-overview').click();
+  await expect(page.getByTestId('overview')).toBeVisible();
+  await shootBothThemes(page, 'overview');
 
+  await page.getByTestId('nav-alarms').click();
+  await expect(page.locator('[data-testid="alarm-list"] tbody tr').first()).toBeVisible();
+  await shootBothThemes(page, 'alarms');
+
+  await page.goto(`/#/trends/${encodeURIComponent(pens.join(','))}`);
+  await expect(page.getByTestId('trend-chart')).toHaveAttribute('data-points', /^([3-9]|\d{2,})$/);
+  await expect(page.getByTestId('trend-chart').locator('canvas')).toBeVisible();
+  await page.waitForTimeout(3000);
+  await shootBothThemes(page, 'trends');
+
+  await page.goto('/#/area/site');
+  await page.getByTestId('tag-site.vent_position').getByRole('button', { name: 'Vent position' }).click();
+  await expect(page.getByTestId(`command-${vent}`)).toBeVisible({ timeout: 20_000 });
+  await shoot(page, 'faceplate');
+  await page.getByTestId('faceplate-close').click();
+
+  await page.getByTestId('nav-commands').click();
   const panel = page.getByTestId('command-panel');
   await page.getByTestId(`rule-${rule}`).getByRole('button', { name: 'Disable' }).click();
   await expect(page.locator(`[data-testid="manual-scope"][data-scope="${rule}"]`)).toBeVisible();
@@ -51,6 +75,6 @@ test('overview, alarms, and commands of the greenhouse on the simulator', async 
   await panel.screenshot({ path: `${out}/commands.png`, animations: 'disabled' });
 
   await page.setViewportSize({ width: 820, height: 1180 });
-  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.goto('/#/area/zone_1');
   await shoot(page, 'tablet');
 });

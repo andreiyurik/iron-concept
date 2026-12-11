@@ -6,7 +6,7 @@ const vent = 'site.vent_setpoint';
 const rule = `${vent}.zone_1_hot`;
 
 test('REQ-CMD-023: the vent\'s rule is shown, and disabled into manual before it acts, so a person sets the vent', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/commands');
   const shown = page.getByTestId(`rule-${rule}`);
   await expect(shown).toContainText('AUTO', { timeout: 20_000 });
   await shown.getByRole('button', { name: 'Disable' }).click();
@@ -19,7 +19,7 @@ test('REQ-CMD-023: the vent\'s rule is shown, and disabled into manual before it
 
 test('the vent: set to 40 %, confirmed by its feedback, and journaled', async ({ page }) => {
   mkdirSync(artifacts, { recursive: true });
-  await page.goto('/');
+  await page.goto('/#/commands');
   await expect(page.getByTestId('connection')).toHaveText('live', { timeout: 20_000 });
   const control = page.getByTestId(`command-${vent}`);
   await expect(control).toBeVisible({ timeout: 20_000 });
@@ -51,7 +51,7 @@ test('the vent: set to 40 %, confirmed by its feedback, and journaled', async ({
 });
 
 test('a setpoint outside the limits is refused by the Command Service and nothing is sent', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/commands');
   const control = page.getByTestId(`command-${vent}`);
   await expect(control).toBeVisible({ timeout: 20_000 });
   await control.getByTestId('setpoint-input').fill('150');
@@ -64,7 +64,7 @@ test('a setpoint outside the limits is refused by the Command Service and nothin
 });
 
 test('REQ-CMD-023: resuming automation leaves manual and sends nothing', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/#/commands');
   const held = page.locator(`[data-testid="manual-scope"][data-scope="${rule}"]`);
   await held.getByRole('button', { name: 'Resume automation' }).click();
   await expect(held).toHaveCount(0);

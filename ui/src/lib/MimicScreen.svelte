@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { describe, shown, submitCommand, unsuccessful } from './command';
+  import { href } from './route.svelte';
   import Mimic from './Mimic.svelte';
   import { getInBackground } from './session';
   import type { CommandEntry, TagState } from './types';
@@ -18,10 +19,9 @@
 
   const POLL_MS = 500;
 
-  let { states, generation }: { states: Record<string, TagState | null>; generation: number } = $props();
+  let { states, generation, param }: { states: Record<string, TagState | null>; generation: number; param: string } = $props();
 
   let listed = $state<Listed[]>([]);
-  let chosen = $state(readHash());
   let svg = $state('');
   let problem = $state('');
   let pending = $state<Pending | null>(null);
@@ -30,15 +30,7 @@
   let entry = $state<CommandEntry | null>(null);
   let timer: ReturnType<typeof setTimeout> | null = null;
 
-  let current = $derived(listed.find((m) => m.name === chosen) ?? listed[0] ?? null);
-
-  function readHash(): string {
-    try {
-      return decodeURIComponent(location.hash.replace(/^#mimic\//, ''));
-    } catch {
-      return '';
-    }
-  }
+  let current = $derived(listed.find((m) => m.name === param) ?? listed[0] ?? null);
 
   async function loadList(): Promise<void> {
     try {
@@ -111,18 +103,14 @@
     if (result.entry) void follow(result.entry.id);
   }
 
-  function onhash(): void {
-    chosen = readHash();
-  }
-
   onDestroy(() => {
     stopFollowing();
   });
 </script>
 
-<svelte:window onhashchange={onhash} />
-
-{#if listed.length > 0 && current}
+{#if listed.length === 0}
+  <p class="muted" data-testid="no-mimics">This project has no mimics.</p>
+{:else if current}
   <section class="panel" aria-labelledby="mimic-heading" data-testid="mimic-screen">
     <h2 class="panel-title" id="mimic-heading">
       {current.title}
@@ -131,7 +119,7 @@
     {#if listed.length > 1}
       <nav class="tabs" aria-label="Mimics">
         {#each listed as m (m.name)}
-          <a href="#mimic/{encodeURIComponent(m.name)}" aria-current={m.name === current.name ? 'page' : undefined}>{m.title}</a>
+          <a href="{href('mimics', m.name)}" aria-current={m.name === current.name ? 'page' : undefined}>{m.title}</a>
         {/each}
       </nav>
     {/if}
