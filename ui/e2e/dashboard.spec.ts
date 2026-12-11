@@ -10,7 +10,7 @@ test('the greenhouse dashboard: every tag, live values, a trend, an alarm raised
   await page.goto('/#/area/zone_1');
   await expect(page.getByTestId('connection')).toHaveText('live', { timeout: 20_000 });
 
-  await test.step('REQ-VIS-001, REQ-VIS-014: every area screen renders every configured tag of its area', async () => {
+  await test.step('REQ-VIS-001, REQ-VIS-021: every area screen renders every configured tag of its area', async () => {
     const tags = (await (await request.get('/api/v1/tags')).json()).tags as { path: string; area: string }[];
     expect(tags.length).toBe(15);
     for (const area of new Set(tags.map((t) => t.area))) {

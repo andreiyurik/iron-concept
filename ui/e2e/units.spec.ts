@@ -4,7 +4,7 @@ import { bucketPoints, itemPoints } from '../src/lib/history';
 import { align } from '../src/lib/trend';
 import { alarmOf } from './inject';
 
-test('REQ-VIS-013: names come from the path, acronyms and letter-digit codes are capitals', () => {
+test('REQ-VIS-020: names come from the path, acronyms and letter-digit codes are capitals', () => {
   expect(tagLabel('zone_1.co2')).toBe('CO2');
   expect(tagLabel('zone_1.vpd')).toBe('VPD');
   expect(tagLabel('site.water_tank_level')).toBe('Water tank level');
@@ -12,7 +12,7 @@ test('REQ-VIS-013: names come from the path, acronyms and letter-digit codes are
   expect(tagLabel('boiler.feed_ph')).toBe('Feed PH');
 });
 
-test('REQ-VIS-011: a bad sample or a gap breaks the line, a good sample holds until the next', () => {
+test('REQ-VIS-018: a bad sample or a gap breaks the line, a good sample holds until the next', () => {
   const points = itemPoints([
     { kind: 'value', ts: 1000, value: 10, quality: 'GOOD', clock_suspect: false, carried: false },
     { kind: 'value', ts: 2000, value: 99, quality: 'BAD', clock_suspect: false, carried: false },
@@ -25,7 +25,7 @@ test('REQ-VIS-011: a bad sample or a gap breaks the line, a good sample holds un
   expect(ys).toEqual([10, null, 12, null, 14, 14]);
 });
 
-test('REQ-VIS-011: pens with different sample times share one time axis and hold their last value', () => {
+test('REQ-VIS-018: pens with different sample times share one time axis and hold their last value', () => {
   const [xs, a, b] = align(
     [
       [{ ts: 1500, value: 1 }],
@@ -42,7 +42,7 @@ test('REQ-VIS-011: pens with different sample times share one time axis and hold
   expect(b).toEqual([7, 7, 8, 8]);
 });
 
-test('REQ-VIS-011: a rollup bucket of bad quality is a gap, not its average', () => {
+test('REQ-VIS-018: a rollup bucket of bad quality is a gap, not its average', () => {
   expect(
     bucketPoints([
       { start: 0, avg: 5, quality: 'GOOD' },
@@ -56,7 +56,7 @@ test('REQ-VIS-011: a rollup bucket of bad quality is a gap, not its average', ()
   ]);
 });
 
-test('REQ-VIS-008: the banner shows unacknowledged before acknowledged, then the higher priority, then the newest', () => {
+test('REQ-VIS-015: the banner shows unacknowledged before acknowledged, then the higher priority, then the newest', () => {
   const older = { ...alarmOf('a.b', 'one', 2, true), since: 1000 };
   const newer = { ...alarmOf('a.b', 'two', 2, true), since: 2000 };
   const critical = { ...alarmOf('a.b', 'three', 1, false), since: 500 };

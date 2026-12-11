@@ -17,7 +17,7 @@ function onlyAlarms(alarms: AlarmView[]): (message: ServerMessage) => ServerMess
   };
 }
 
-test('REQ-VIS-008, REQ-VIS-014: the top bar and the alarm banner stay on every screen, and navigation reaches each', async ({ page }) => {
+test('REQ-VIS-015, REQ-VIS-021: the top bar and the alarm banner stay on every screen, and navigation reaches each', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByTestId('connection')).toHaveText('live', { timeout: 20_000 });
   for (const screen of screens) {
@@ -31,7 +31,7 @@ test('REQ-VIS-008, REQ-VIS-014: the top bar and the alarm banner stay on every s
   await expect(page.getByTestId('clock-trust')).toHaveText('samples trusted');
 });
 
-test('REQ-VIS-008: the banner counts alarms by priority, shows the most urgent, and jumps to the alarm summary', async ({ page }) => {
+test('REQ-VIS-015: the banner counts alarms by priority, shows the most urgent, and jumps to the alarm summary', async ({ page }) => {
   await injectMessages(page, onlyAlarms([alarmOf(alarmTag, 'injected_p3', 3, true), alarmOf(alarmTag, 'injected_p1', 1, true)]));
   await page.goto('/#/area/zone_1');
   const banner = page.getByTestId('alarm-banner');
@@ -43,7 +43,7 @@ test('REQ-VIS-008: the banner counts alarms by priority, shows the most urgent, 
   await expect(page.getByTestId('alarm-list')).toBeVisible();
 });
 
-test('REQ-VIS-009: the alarm summary filters by priority and acknowledges only what is visible', async ({ page }) => {
+test('REQ-VIS-016: the alarm summary filters by priority and acknowledges only what is visible', async ({ page }) => {
   const acknowledged: string[] = [];
   await injectMessages(
     page,
@@ -82,7 +82,7 @@ test('REQ-VIS-009: the alarm summary filters by priority and acknowledges only w
   await expect(page.getByTestId('alarm-list')).toContainText('No alarms match the filter.');
 });
 
-test('REQ-VIS-009: a failed acknowledgement is reported and the remaining alarms are still acknowledged', async ({ page }) => {
+test('REQ-VIS-016: a failed acknowledgement is reported and the remaining alarms are still acknowledged', async ({ page }) => {
   await injectMessages(page, onlyAlarms([alarmOf(alarmTag, 'injected_p1', 1, true), alarmOf(otherTag, 'injected_p2', 2, true)]));
   await page.route('**/api/v1/alarms/**/acknowledge', async (route) => {
     const url = route.request().url();
@@ -96,14 +96,14 @@ test('REQ-VIS-009: a failed acknowledgement is reported and the remaining alarms
   await expect(page.getByTestId('ack-all')).toBeEnabled();
 });
 
-test('REQ-VIS-008: a returned alarm is dated as returned in the banner', async ({ page }) => {
+test('REQ-VIS-015: a returned alarm is dated as returned in the banner', async ({ page }) => {
   const returned = { ...alarmOf(alarmTag, 'injected_rtn', 2, true), state: 'UNACK_RTN' as const, active: false };
   await injectMessages(page, onlyAlarms([returned]));
   await page.goto('/#/overview');
   await expect(page.getByTestId('alarm-banner-newest')).toContainText('returned');
 });
 
-test('REQ-VIS-011: a trend of several pens reads the historian and a range change reads rollups', async ({ page }) => {
+test('REQ-VIS-018: a trend of several pens reads the historian and a range change reads rollups', async ({ page }) => {
   await page.goto(`/#/trends/${encodeURIComponent(pens.join(','))}`);
   const chart = page.getByTestId('trend-chart');
   await expect(chart).toHaveAttribute('data-series', '2');
@@ -120,7 +120,7 @@ test('REQ-VIS-011: a trend of several pens reads the historian and a range chang
   await expect(page).toHaveURL(new RegExp(encodeURIComponent(pens[0])));
 });
 
-test('REQ-VIS-012: a faceplate shows the tag, its alarms and its command, and the command passes the confirm step', async ({ page }) => {
+test('REQ-VIS-019: a faceplate shows the tag, its alarms and its command, and the command passes the confirm step', async ({ page }) => {
   await page.goto('/#/area/site');
   await expect(page.getByTestId('connection')).toHaveText('live', { timeout: 20_000 });
   await page.getByTestId(`tag-${feedback}`).getByRole('button', { name: 'Vent position' }).click();
@@ -147,7 +147,7 @@ test('REQ-VIS-012: a faceplate shows the tag, its alarms and its command, and th
   await expect(faceplate).toHaveCount(0);
 });
 
-test('REQ-VIS-012: a faceplate of a tag no command targets says so', async ({ page }) => {
+test('REQ-VIS-019: a faceplate of a tag no command targets says so', async ({ page }) => {
   await page.goto('/#/area/zone_1');
   await page.getByTestId('tag-zone_1.humidity').getByRole('button', { name: 'Humidity' }).click();
   await expect(page.getByTestId('faceplate').getByTestId('no-commands')).toBeVisible();
@@ -156,7 +156,7 @@ test('REQ-VIS-012: a faceplate of a tag no command targets says so', async ({ pa
   await expect(page.getByTestId('faceplate')).toHaveCount(0);
 });
 
-test('REQ-VIS-013: a tag is named from its path with acronyms in capitals', async ({ page }) => {
+test('REQ-VIS-020: a tag is named from its path with acronyms in capitals', async ({ page }) => {
   await page.goto('/#/area/zone_1');
   await expect(page.getByTestId('tag-zone_1.vpd').getByRole('button', { name: 'VPD' })).toBeVisible();
   await expect(page.getByTestId('tag-zone_1.air_temperature').getByRole('button', { name: 'Air temperature' })).toBeVisible();
