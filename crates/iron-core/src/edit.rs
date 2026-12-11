@@ -360,6 +360,11 @@ fn needs_quotes(text: &str) -> bool {
         || words.contains(&text.to_ascii_lowercase().as_str())
         || text.parse::<f64>().is_ok()
         || text.strip_prefix("0x").is_some_and(|h| u64::from_str_radix(h, 16).is_ok())
+        || is_yaml11_sexagesimal(text)
+}
+
+fn is_yaml11_sexagesimal(text: &str) -> bool {
+    text.contains(':') && text.split(':').all(|part| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit()))
 }
 
 fn quote(text: &str) -> String {

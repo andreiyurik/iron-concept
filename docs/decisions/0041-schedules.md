@@ -26,7 +26,7 @@ condition, and the clock on a farm box is often wrong at boot
   active while the local time is inside it, so it reuses the rule's
   state machine. An `at` fires once when the local clock passes it.
 - **Local time is the box's OS time zone**, read once at start through
-  [`jiff`](https://docs.rs/jiff/1.0.2), which reads the system tzdb.
+  [`jiff`](https://docs.rs/jiff/1.1.1), which reads the system tzdb.
   DST follows from comparing local times: a skipped time takes effect at
   the first local time after it; a repeated hour fires an `at` once.
 - **Hold while the clock is untrusted; never replay.** A window re-asserts

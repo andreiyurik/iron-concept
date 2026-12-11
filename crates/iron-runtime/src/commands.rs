@@ -134,6 +134,7 @@ pub struct Wiring<'a> {
     pub dir: &'a Path,
     pub server: &'a Arc<Server>,
     pub clock: Arc<dyn Clock>,
+    pub site_zone: fn() -> Option<jiff::tz::TimeZone>,
 }
 
 pub fn wire(wiring: &Wiring<'_>, plan: Plan, config: EdgeConfig, edges: EdgeConnector, sender: CommandSender) -> Result<Wired, Error> {
@@ -155,7 +156,7 @@ pub fn wire(wiring: &Wiring<'_>, plan: Plan, config: EdgeConfig, edges: EdgeConn
     let notice = correction_notice(wiring.server, wiring.clock.clone());
     let running = iron_command::start(definitions, journal, sender, wiring.clock.clone(), current.clone(), notice, settings)
         .map_err(|e| Error::Refused(format!("cannot start the Command Service: {e}")))?;
-    let automation = Automation::new(running.commander.clone(), current, wiring.clock.clone());
+    let automation = Automation::new(running.commander.clone(), current, wiring.clock.clone(), wiring.site_zone);
     let service = command_service(running.task, running.commander.clone(), automation);
     let beside = iron_command::router(running.commander);
     Ok(Wired { edge, beside, service, recovered: running.recovered })
@@ -187,7 +188,7 @@ mod tests {
             settings,
         )
         .unwrap();
-        let automation = Automation::new(running.commander.clone(), feedback, clock);
+        let automation = Automation::new(running.commander.clone(), feedback, clock, || None);
         let mut subsystems = Subsystems::default();
         subsystems.register(command_service(running.task, running.commander.clone(), automation));
         drop(running.commander);

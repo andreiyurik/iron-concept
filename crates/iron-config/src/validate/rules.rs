@@ -9,7 +9,7 @@ use iron_domain::rule::{Condition, NamedRule, RuleDef, Trigger, DEFAULT_DELAY, R
 use iron_domain::schedule::{At, Days, TimeOfDay, Window};
 use iron_domain::Value;
 
-const SCHEDULE_KEYS: [&str; 4] = ["at", "from", "to", "days"];
+const SCHEDULE_TIMES: [&str; 3] = ["at", "from", "to"];
 const CONDITION_KEYS: [&str; 4] = ["when", "until", "on_delay", "off_delay"];
 
 impl Validator<'_> {
@@ -63,8 +63,13 @@ impl Validator<'_> {
 
     fn trigger(&mut self, file: &str, path: &str, rule: &Entry) -> Option<Trigger> {
         let get = |name: &str| rule.value.get(name);
-        if SCHEDULE_KEYS.iter().any(|key| get(key).is_some()) {
+        if SCHEDULE_TIMES.iter().any(|key| get(key).is_some()) {
             return self.schedule(file, path, rule);
+        }
+        if let Some(days) = get("days") {
+            let hint = "`days` only applies to a schedule: add `at`, or `from` and `to`, or remove `days`.";
+            self.report(diag::RULE_SCHEDULE, file, &format!("{path}.days"), days.span, "`days` without a schedule time", hint);
+            return None;
         }
         let Some(when) = get("when") else {
             let hint = "Add `when:` — a bool expression over tags, such as \"zone_1.air_temperature > 28\" — or a schedule: `at: \"02:00\"`, or `from: \"06:00\"` and `to: \"20:00\"`.";
