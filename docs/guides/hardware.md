@@ -33,7 +33,7 @@ Greenhouse with 10–40 sensors, irrigation, proof of concept, learning.
 ```
 Raspberry Pi 4/5 (industrial enclosure, USB SSD — not SD card!)
   └── one `iron` binary: edge role + server role + dashboard on your phone
-      SQLite inside — no database to install, no broker, no Docker
+      SQLite inside — no database to install, no broker, no container runtime
 
 ESP32 PLC nodes per zone (Industrial Shields, Arduino Opta — $80–150, DIN-rail)
   ├── Modbus over RS-485 (cable runs up to 1,200m) or Ethernet/Wi-Fi
@@ -92,13 +92,14 @@ harsh environments.
 non-negotiable.**
 
 **PLC: WAGO PFC200** — the German industrial standard. 750-series I/O
-(hundreds of variants), CODESYS runtime for control logic, and Linux with
-Docker — so iron-edge runs *on the PLC*, beside CODESYS:
+(hundreds of variants), CODESYS runtime for control logic, and Linux — so
+iron-edge can run *on the PLC*, beside CODESYS (the plant tier it would
+publish into is not built: [deferred.md](../business/deferred.md)):
 
 ```
 WAGO PFC200
   ├── CODESYS runtime — owns the scan cycle, safety logic, certified
-  └── Docker: iron-edge — reads I/O locally, publishes to NATS,
+  └── iron-edge — reads I/O locally, publishes to the server,
               evaluates alarms, buffers on outage
 If IRON fails → CODESYS keeps the plant running.
 If the SCADA server fails → CODESYS keeps the plant running.
@@ -125,12 +126,14 @@ as they are; IRON replaces only the proprietary SCADA above them:
 50× Siemens S7-1500 (unchanged)
    │ OPC-UA (native on S7-1500)
    ▼
-x86 IPC: iron-edge ──NATS──► x86 IPC: iron-server + TimescaleDB
+x86 IPC: iron-edge ──transport──► x86 IPC: iron-server
 ```
 
 The economics for a 50,000-tag plant: incumbent per-tag licensing reaches
 hundreds of thousands of dollars; IRON is $0 in licenses plus a few thousand
-in commodity hardware. This is how IRON enters large enterprises — from above
+in commodity hardware. Separate edge and server hosts are the plant tier,
+which is not built ([deferred.md](../business/deferred.md)); today this level
+runs as one `iron` binary on one host. This is how IRON enters large enterprises — from above
 the control layer, with zero regulatory disturbance.
 
 ## Special cases
@@ -190,5 +193,6 @@ Remote zones on a budget        → ESP32 nodes over RS-485
 ```
 
 A greenhouse with a $300 RevPi and a refinery with a $5,000 IPC run the same
-`iron new`, the same `iron deploy`, the same `iron field`. The configuration
+`iron new` and the same `iron field`, installed as the same `.deb`
+([deployment](../specs/deployment.md#the-package)). The configuration
 changes. The tool does not.

@@ -27,14 +27,14 @@ IRON has a two-layer architecture with a clear boundary between runtime and inte
 │  • Local SQLite buffer — survives network loss                   │
 │  • Derived tags — expressions over the tags it owns              │
 └───────────────────────────┬─────────────────────────────────────┘
-                            │ transport contract (in-process · NATS JetStream)
+                            │ transport contract (in-process channels)
                             │ tag address: reactor_01.temperature
 ┌───────────────────────────▼─────────────────────────────────────┐
 │  iron-server  (Rust)                                             │
 │                                                                  │
 │  • Tag Engine — sharded in-memory state, per-subscription fan-out│
 │  • Alarm aggregation, escalation, acknowledgment                  │
-│  • Historian — TimescaleDB (PostgreSQL + time-series)            │
+│  • Historian — SQLite, behind a storage contract                   │
 │  • Command Service — the only WRITE entry point                   │
 │  • REST API · typed WebSocket · RBAC · Audit log                  │
 │  • MCP server — agent interface (same core as the CLI)            │
@@ -59,17 +59,17 @@ graph TD
 
     subgraph iron-server ["iron-server (Rust · Server)"]
         TAGS["Tag Engine\nSharded state · Per-subscription fan-out\nReplay on restart"]
-        TSDB["Historian\nTimescaleDB\nContinuous aggregates · Full SQL"]
+        TSDB["Historian\nSQLite\nRollups · Retention"]
         ALARM["Alarm Aggregation\nEscalation · Shelving · Ack"]
         HMI["Web UI (Svelte 5)\nDashboards · Mimics · Trends · Alarms"]
     end
 
     PLC["PLCs & Sensors"]
-    NATS["NATS JetStream\nAt-least-once · Replay"]
+    BUS["Transport contract\nIn-process channels\nAt-least-once · Replay"]
 
     PLC -->|protocols| EDGE
-    EDGE -->|publish| NATS
-    NATS --> TAGS
+    EDGE -->|publish| BUS
+    BUS --> TAGS
     TAGS --> TSDB
     TAGS --> ALARM
     TAGS -->|typed WebSocket| HMI
@@ -80,7 +80,7 @@ graph TD
 | Component | Owns | Must never do |
 |---|---|---|
 | Edge agent (iron-edge) | Polling, conversion, quality, deadband, buffering, first-level alarm evaluation, executing authorized commands | Originate commands on its own |
-| NATS JetStream | Transport between edge and server, replay, at-least-once delivery | Hold business logic |
+| Transport (in-process channels) | Carrying the contract between edge and server, replay, at-least-once delivery | Hold business logic |
 | iron-server | Visualization, historian, alarm aggregation/escalation, RBAC, audit, Command Service, agent interface | Bypass the Command Service for writes |
 | Browser | Display, operator interaction | Talk to the edge or PLC directly |
 
@@ -90,15 +90,17 @@ What the edge and the server say to each other — message kinds, delivery
 guarantees, the session handshake — is one contract, specified in
 [transport.md](transport.md), with two bindings:
 
-- **In-process channels** in the default single-binary deployment.
-- **NATS JetStream** in plant mode, when edge and server are separate hosts
-  ([decisions/0003-nats-jetstream.md](../decisions/0003-nats-jetstream.md)).
+- **In-process channels** in the default single-binary deployment — the only
+  binding built.
+- **NATS JetStream** for separate hosts (plant mode) — specified, not built
+  ([deferred.md](../business/deferred.md),
+  [decisions/0003-nats-jetstream.md](../decisions/0003-nats-jetstream.md)).
 
 Properties of the contract that shape everything else:
 
 - Every tag has exactly one canonical address, its dotted path
   (`reactor_01.temperature`) — the Unified Namespace concept. In the
-  NATS binding it maps to the subject `data.<site>.reactor_01.temperature`,
+  NATS binding (not built) it maps to the subject `data.<site>.reactor_01.temperature`,
   and `data.<site>.reactor_01.>` is all of reactor 01.
 - Data is at-least-once and replayable; a restarted server catches up.
 - Commands are at-most-once and never stored.
@@ -107,8 +109,7 @@ Properties of the contract that shape everything else:
 
 ## Scaling design
 
-> **Status: design targets.** Nothing described here is built yet — the code
-> so far validates and simulates. The numbers below
+> **Status: design targets.** Nothing described here is measured. The numbers below
 > describe how the architecture is intended to behave, derived from published
 > benchmarks of the underlying technologies — not from measurements of IRON
 > itself. Converting them into measured facts (100k simulated tags, 50
@@ -139,7 +140,8 @@ screen. Not 100,000. This is the difference between correct and naive architectu
 
 ### Reference numbers for the underlying technologies
 
-These are vendor/community published figures for the components in isolation,
+These are vendor/community published figures for components of the plant
+tier, which is not built ([deferred.md](../business/deferred.md)), in isolation,
 under their own benchmark conditions. They bound what is possible; they do not
 describe IRON. IRON will publish its own measured numbers when a prototype exists.
 No external number is cited for the Rust server's fan-out: IRON targets
@@ -152,7 +154,10 @@ not borrowed from someone else's benchmark.
 | TimescaleDB: ~1M rows/sec insert | TimescaleDB benchmarks | Batched inserts on server-class hardware |
 | TimescaleDB: 8–12× compression | TimescaleDB documentation | Workload-dependent |
 
-## Network topology
+## Network topology (plant tier — not built)
+
+The plant tier is deferred ([deferred.md](../business/deferred.md)); the default
+deployment is one host with no broker. The topology below is the design for it.
 
 ```
 VLAN 10 (OT): PLCs, sensors, I/O modules — isolated

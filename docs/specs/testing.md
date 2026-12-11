@@ -97,8 +97,9 @@ test('BAD quality renders a visual warning', async () => {
 
 ## Level 2 — Integration: the chain test
 
-Runs against real NATS + TimescaleDB + iron-edge (simulate mode) in Docker
-Compose. The most important test in the system traces one signal through every
+Runs against iron-edge (simulate mode) and the in-process transport and SQLite
+stores. The NATS and TimescaleDB stack in the chain test below is the plant
+tier's: not built ([deferred.md](../business/deferred.md)). The most important test in the system traces one signal through every
 layer:
 
 ```

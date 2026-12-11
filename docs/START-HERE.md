@@ -95,7 +95,7 @@ docs/
     notifications.md       Telegram, escalation, delivery queue, liveness
     command-path.md        the only way IRON writes to the world
     security.md            zones, broker authz, what IRON does not claim
-    historian.md           TimescaleDB, LOCF, retention
+    historian.md           SQLite (TimescaleDB specified, not built), LOCF, retention
     cli.md                 contract of every iron command
     visual-system.md       widgets → SVG mimics → editor
     field-verification.md  iron field — commissioning as a product

@@ -64,6 +64,9 @@ a security boundary, not a configuration detail:
 
 ## Network segmentation
 
+The diagrams below describe the plant tier, which is not built
+([deferred.md](../business/deferred.md)); the default deployment is one host.
+
 ```
 ┌──────────────────────────────────────────┐
 │  OT Zone (VLAN 10)                       │
