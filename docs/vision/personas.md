@@ -58,7 +58,7 @@ Level 1.
 ## Nikita — Backend Developer
 
 6 years of Go and Rust in fintech, Svelte on the side. Has never been inside
-a factory. Sees IRON on GitHub and realizes Rust, NATS, and TimescaleDB are
+a factory. Sees IRON on GitHub and realizes Rust and SQLite are
 tools he already knows — applied to a domain he doesn't.
 
 **IRON for Nikita:** Real distributed-systems problems — at-least-once
