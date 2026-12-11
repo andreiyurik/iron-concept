@@ -259,26 +259,26 @@
       <p class="muted">No commands yet.</p>
     {:else}
       <div class="table-scroll">
-      <table>
-        <thead>
-          <tr><th scope="col">Time</th><th scope="col">Command</th><th scope="col">Value</th><th scope="col">State</th><th scope="col">Reason</th><th scope="col">Who</th></tr>
-        </thead>
-        <tbody>
-          {#each view.commands as c (c.id)}
-            <tr data-testid="journal-row" data-command={c.command} data-state={c.state}>
-              <td>{time(c.issued_at)}</td>
-              <td><code>{c.command}</code></td>
-              <td data-testid="journal-value">{shown(c.value, null)}</td>
-              <td class:fault-text={unsuccessful(c)}><code>{c.state}</code>{#if !c.final}<span class="muted"> (open)</span>{/if}</td>
-              <td class:fault-text={unsuccessful(c)}>
-                {c.outcome_unknown ? 'outcome unknown' : (c.reason ?? '')}
-                {#if c.corrections > 0}<span class="badge fault correction" data-testid="journal-correction">{c.corrections} correction(s)</span>{/if}
-              </td>
-              <td>{c.identity} ({c.role})</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+        <table>
+          <thead>
+            <tr><th scope="col">Time</th><th scope="col">Command</th><th scope="col">Value</th><th scope="col">State</th><th scope="col">Reason</th><th scope="col">Who</th></tr>
+          </thead>
+          <tbody>
+            {#each view.commands as c (c.id)}
+              <tr data-testid="journal-row" data-command={c.command} data-state={c.state}>
+                <td>{time(c.issued_at)}</td>
+                <td><code>{c.command}</code></td>
+                <td data-testid="journal-value">{shown(c.value, null)}</td>
+                <td class:fault-text={unsuccessful(c)}><code>{c.state}</code>{#if !c.final}<span class="muted"> (open)</span>{/if}</td>
+                <td class:fault-text={unsuccessful(c)}>
+                  {c.outcome_unknown ? 'outcome unknown' : (c.reason ?? '')}
+                  {#if c.corrections > 0}<span class="badge fault correction" data-testid="journal-correction">{c.corrections} correction(s)</span>{/if}
+                </td>
+                <td>{c.identity} ({c.role})</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
       </div>
     {/if}
   {/if}

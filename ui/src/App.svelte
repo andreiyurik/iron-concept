@@ -69,23 +69,24 @@
 {#if session === null}
   <Login onlogin={enter} />
 {:else if session}
-  <header class="top">
-    <h1><span class="mark">IRON</span> <span class="site">{live.site}</span></h1>
-    <p class="connection" class:lost={live.connection === 'reconnecting' || live.connection === 'incompatible'} role="status" data-testid="connection">
-      {#if live.dev}<span class="dev" data-testid="dev-generation" title="iron dev: configuration {live.dev.config}"
-          >dev · configuration {live.dev.generation}</span
-        >{/if}
-      {status}
-    </p>
-    <p class="who" data-testid="session">
-      <span>{session.identity} · {session.role}</span>
-      {#if session.identity !== 'local'}<button type="button" onclick={logout}>Log out</button>{/if}
-    </p>
-  </header>
-
-  {#if live.dev && live.dev.status !== 'ok'}
-    <DevOverlay dev={live.dev} />
-  {/if}
+  <div class="chrome">
+    <header class="top">
+      <h1><span class="mark">IRON</span> <span class="site">{live.site}</span></h1>
+      <p class="connection" class:lost={live.connection === 'reconnecting' || live.connection === 'incompatible'} role="status" data-testid="connection">
+        {#if live.dev}<span class="dev" data-testid="dev-generation" title="iron dev: configuration {live.dev.config}"
+            >dev · configuration {live.dev.generation}</span
+          >{/if}
+        {status}
+      </p>
+      <p class="who" data-testid="session">
+        <span>{session.identity} · {session.role}</span>
+        {#if session.identity !== 'local'}<button type="button" onclick={logout}>Log out</button>{/if}
+      </p>
+    </header>
+    {#if live.dev && live.dev.status !== 'ok'}
+      <DevOverlay dev={live.dev} />
+    {/if}
+  </div>
 
   <main>
     {#if live.problem}
@@ -116,10 +117,12 @@
 {/if}
 
 <style>
-  .top {
+  .chrome {
     position: sticky;
     top: 0;
     z-index: 20;
+  }
+  .top {
     display: flex;
     flex-wrap: wrap;
     justify-content: space-between;

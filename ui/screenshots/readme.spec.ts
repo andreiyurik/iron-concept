@@ -7,6 +7,8 @@ const warmupMs = Number(process.env.IRON_SCREENSHOT_WARMUP_S ?? '360') * 1000;
 const vent = 'site.vent_setpoint';
 const rule = `${vent}.zone_1_hot`;
 const desktop = { width: 1400, height: 1000 };
+const zone1HotFiresWithinMs = 120_000;
+const afterWarmupMs = 240_000;
 
 async function shoot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: `${out}/${name}.png`, animations: 'disabled' });
@@ -23,12 +25,13 @@ test('login', async ({ page }) => {
 });
 
 test('overview, alarms, and commands of the greenhouse on the simulator', async ({ page }) => {
+  test.setTimeout(warmupMs + afterWarmupMs);
   await page.setViewportSize(desktop);
   await page.goto('/');
   await expect(page.getByTestId('connection')).toHaveText('live', { timeout: 20_000 });
   await page.waitForTimeout(warmupMs);
   const alarms = page.getByTestId('alarm-list');
-  await expect(alarms.locator('tbody tr').first()).toBeVisible({ timeout: 300_000 });
+  await expect(alarms.locator('tbody tr').first()).toBeVisible({ timeout: zone1HotFiresWithinMs });
 
   await shoot(page, 'overview');
   await alarms.screenshot({ path: `${out}/alarms.png`, animations: 'disabled' });
