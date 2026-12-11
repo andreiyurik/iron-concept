@@ -44,8 +44,11 @@
   let suspectSamples = $derived(Object.values(live.states).filter((s) => s?.clock_suspect).length);
   let alarms = $derived(Object.values(live.alarms));
 
+  let shownScreen = $derived(route.screen === 'area' ? `area/${route.param}` : route.screen);
+  let previousScreen = '';
   $effect(() => {
-    void route;
+    if (shownScreen === previousScreen) return;
+    previousScreen = shownScreen;
     selected = null;
   });
 </script>

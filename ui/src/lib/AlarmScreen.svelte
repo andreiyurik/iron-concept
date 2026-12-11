@@ -10,7 +10,7 @@
     tags: Map<string, TagInfo>;
     states: Record<string, TagState | null>;
     now: number;
-    onacknowledge: (alarm: AlarmView) => Promise<void>;
+    onacknowledge: (alarm: AlarmView) => Promise<boolean>;
     onselect: (path: string) => void;
   }
 
@@ -19,6 +19,7 @@
   let priorities = $state<number[]>([]);
   let area = $state('');
   let acknowledging = $state(false);
+  let failedAcknowledgements = $state(0);
 
   function areaOf(alarm: AlarmView): string {
     return tags.get(alarm.tag)?.area ?? alarm.tag.split('.')[0];
@@ -36,6 +37,9 @@
       ),
   );
   let areas = $derived([...new Set(listed.map(areaOf))].sort());
+  $effect(() => {
+    if (area !== '' && !areas.includes(area)) area = '';
+  });
   let shown = $derived(
     listed.filter((a) => (priorities.length === 0 || priorities.includes(a.priority)) && (area === '' || areaOf(a) === area)),
   );
@@ -48,8 +52,15 @@
 
   async function acknowledgeShown(): Promise<void> {
     acknowledging = true;
-    for (const alarm of unacknowledgedShown) await onacknowledge(alarm);
-    acknowledging = false;
+    failedAcknowledgements = 0;
+    try {
+      for (const alarm of unacknowledgedShown) {
+        const acknowledged = await onacknowledge(alarm).catch(() => false);
+        if (!acknowledged) failedAcknowledgements++;
+      }
+    } finally {
+      acknowledging = false;
+    }
   }
 
   function flags(a: AlarmView): string[] {
@@ -77,6 +88,11 @@
   {#if flood.length}
     <p class="banner flood" role="alert">Alarm flood in {flood.join(', ')} — alarms are sorted by priority.</p>
   {/if}
+  {#if failedAcknowledgements > 0}
+    <p class="banner fault-text" role="alert" data-testid="ack-failed">
+      {failedAcknowledgements} {failedAcknowledgements === 1 ? 'alarm' : 'alarms'} could not be acknowledged.
+    </p>
+  {/if}
   <div class="filters" data-testid="alarm-filters">
     <span class="muted">Priority</span>
     {#each [1, 2, 3, 4] as priority (priority)}
@@ -96,7 +112,7 @@
     >
   </div>
   {#if shown.length === 0}
-    <p class="muted">{listed.length === 0 ? 'No active alarms.' : 'No alarms match the filter.'}</p>
+    <p class="muted">{listed.length === 0 ? 'No outstanding alarms.' : 'No alarms match the filter.'}</p>
   {:else}
     <div class="table-scroll">
       <table>
