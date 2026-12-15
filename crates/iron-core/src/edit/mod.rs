@@ -99,7 +99,7 @@ fn not_yaml() -> Refusal {
     (Span::default(), String::new(), "a mimic is edited as SVG, not as YAML".into())
 }
 
-fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {
+pub fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {
     let value = match edit {
         Edit::Set { value, .. } | Edit::Add { value, .. } => Some(value),
         Edit::Remove { .. } => None,
