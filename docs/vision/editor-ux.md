@@ -3,60 +3,151 @@ status: draft
 type: vision
 ---
 
-# Editor UX Patterns
+# Editor UX
 
-How existing editors are operated, so an automation engineer does not relearn
-from zero, and what IRON's editor ([editor.md](editor.md)) adopts, adapts, or
-rejects. Nothing is built; every row is a design intention. Patterns only: no
-vendor screenshots, icons, or text.
+The design brief of IRON's editor ([editor.md](editor.md)), and the
+patterns of existing editors it adopts, adapts, or rejects, so an
+automation engineer does not relearn from zero. Nothing is built; every row
+is a design intention. Patterns only: no vendor screenshots, icons, or text.
+
+![The editor in Edit mode on the pump-station mimic, light theme](../assets/editor-layout.svg)
+
+Dark: [editor-layout-dark.svg](../assets/editor-layout-dark.svg). A design intention, not a screenshot.
 
 ## Coverage and method
 
 Research of 2026-12-15 from vendor documentation. `V` = read on the cited
 page; `U` = unverified (a snippet, a forum, or memory). Only Ignition's
-shortcut table was read in full. VTScada, Rapid SCADA, ICONICS, and one
-Optix page were read. For Siemens, WinCC Unified was read from the
-screen-editor structure page, Getting Started (V18), the faceplate tips
-(V20), the migration guide, the HMI Template Suite and SiVArc manuals, and
-classic WinCC Getting Started (V7.5 and V8.0). Still **not verified** for
-Siemens: the Comfort and Advanced inspector and animations, classic Dynamic
-Dialog, grid, snap, nudge and any keyboard shortcut, the align reference,
-how an invalid tag is shown, and forums (403). zenon, AVEVA, most of Optix,
-FUXA's wiki, and the draw.io, Figma, Inkscape, and Visio keys were not
-readable and are **not evidence**; Reddit, PLCtalk, and SiePortal remain
-unread. No market-share figure was found, so "Siemens is the most
-widespread" is the owner's premise, not a sourced fact. "Shared" below means
-shared among the editors read, not a standard.
+shortcut table was read in full; VTScada, Rapid SCADA, ICONICS, and one
+Optix page were read. Siemens: the WinCC Unified screen-editor structure
+page, Getting Started (V18), faceplate tips (V20), the migration guide, the
+HMI Template Suite and SiVArc manuals, and classic WinCC Getting Started
+(V7.5, V8.0). **Not verified** for Siemens: the Comfort and Advanced
+inspector and animations, classic Dynamic Dialog, grid, snap, nudge, any
+keyboard shortcut, the align reference, how an invalid tag is shown, and
+forums (403). zenon, AVEVA, most of Optix, FUXA's wiki, and the draw.io,
+Figma, Inkscape, and Visio keys were not readable and are **not evidence**;
+Reddit, PLCtalk, and SiePortal remain unread. "Siemens is the most
+widespread" is the owner's premise: no market-share figure was found.
 
-Sources: [Ignition shortcuts](https://docs.inductiveautomation.com/docs/8.3/platform/designer/windows-linux-and-mac-keyboard-shortcuts.md),
-[Perspective designer](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/perspective/perspective-designer-interface.md),
-[Vision designer](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/vision/vision-designer-interface.md),
-[Ignition tag bindings](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/perspective/bindings-in-perspective/tag-bindings-in-perspective.md),
-[Ignition components](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/perspective/working-with-perspective-components.md),
-[Optix links](https://help.optix.cloud.rockwellautomation.com/1.4.1.7/en/creating-projects/dynamic-links/Create-dynamic-links.html),
-[VTScada](https://www.vtscada.com/help/Content/D_DrawAndEdit/D_DrawWidgets.htm)
-(and its `Dev_BuildDisplay.htm` page),
-[Rapid SCADA](https://rapidscada.net/docs/en/latest/configuration/mimic-diagrams),
-[ICONICS](https://documentation.iconics.com/v10.98/Content/Apps/GWX/Dynamic_tab_in_GraphWorX_2D.htm),
-[WinCC Unified readme](https://docs.tia.siemens.cloud/r/en-us/v20/readme-wincc-unified/screens-and-screen-objects),
-[Unified Getting Started V18, "GSU"](https://cache.industry.siemens.com/dl/files/335/109813335/att_1135753/v1/GettingStartedWCCUBeginnersenUS_en-US.pdf),
-[faceplate tips V20, "FPTT"](https://cache.industry.siemens.com/dl/files/366/109812366/att_1359372/v1/109812366_Unified_FaceplatesTT_en_V20_V8_en.pdf),
-[V17 webinar slides](https://assets.new.siemens.com/siemens/assets/api/uuid:20246010-a0d7-4c88-82d6-afec019d5273/v17-launch-webnar-wincc-unified-v17-highlight-innvovations.pdf),
-[SiVArc manual, "SIV"](https://cache.industry.siemens.com/dl/files/539/109764539/att_975704/v1/TIAPortalSivarcenUS_en-US.pdf),
-[classic WinCC Getting Started V7.5, "GS75"](https://cache.industry.siemens.com/dl/files/479/109762479/att_968505/v1/GettingStartedenUS_en-US.pdf),
-[Comfort-to-Unified guide, "C2U"](https://cache.industry.siemens.com/dl/files/002/109768002/att_1146559/v4/109768002_Guide_Comfort_to_UnifiedComfort_V40_DOC_en.pdf).
-Page numbers below are printed page numbers of those PDFs.
+Sources: Ignition [shortcuts](https://docs.inductiveautomation.com/docs/8.3/platform/designer/windows-linux-and-mac-keyboard-shortcuts.md), [Perspective designer](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/perspective/perspective-designer-interface.md), [Vision designer](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/vision/vision-designer-interface.md), [tag bindings](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/perspective/bindings-in-perspective/tag-bindings-in-perspective.md), [components](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/perspective/working-with-perspective-components.md);
+[Optix links](https://help.optix.cloud.rockwellautomation.com/1.4.1.7/en/creating-projects/dynamic-links/Create-dynamic-links.html), [VTScada](https://www.vtscada.com/help/Content/D_DrawAndEdit/D_DrawWidgets.htm) (and its `Dev_BuildDisplay.htm` page), [Rapid SCADA](https://rapidscada.net/docs/en/latest/configuration/mimic-diagrams), [ICONICS](https://documentation.iconics.com/v10.98/Content/Apps/GWX/Dynamic_tab_in_GraphWorX_2D.htm);
+Siemens [WinCC Unified readme](https://docs.tia.siemens.cloud/r/en-us/v20/readme-wincc-unified/screens-and-screen-objects), [Unified Getting Started V18, "GSU"](https://cache.industry.siemens.com/dl/files/335/109813335/att_1135753/v1/GettingStartedWCCUBeginnersenUS_en-US.pdf), [faceplate tips V20, "FPTT"](https://cache.industry.siemens.com/dl/files/366/109812366/att_1359372/v1/109812366_Unified_FaceplatesTT_en_V20_V8_en.pdf), [V17 webinar slides](https://assets.new.siemens.com/siemens/assets/api/uuid:20246010-a0d7-4c88-82d6-afec019d5273/v17-launch-webnar-wincc-unified-v17-highlight-innvovations.pdf), [SiVArc manual, "SIV"](https://cache.industry.siemens.com/dl/files/539/109764539/att_975704/v1/TIAPortalSivarcenUS_en-US.pdf), [classic WinCC Getting Started V7.5, "GS75"](https://cache.industry.siemens.com/dl/files/479/109762479/att_968505/v1/GettingStartedenUS_en-US.pdf), [Comfort-to-Unified guide, "C2U"](https://cache.industry.siemens.com/dl/files/002/109768002/att_1146559/v4/109768002_Guide_Comfort_to_UnifiedComfort_V40_DOC_en.pdf); page numbers are the PDFs' printed ones.
 
-## The layout
+## Design principles
 
-![The editor's four regions](../assets/editor-layout.svg)
+| Principle | The behaviour that proves it |
+|---|---|
+| Fewer concepts, not more features | Five nouns: mimic, element, tag, binding, diagnostic (P2 adds type and instance). No layers, styles, scripts, or resource library; a feature that needs a new noun is a design question first |
+| One way to bind | Every binding of the selected element is a row of one binding table in the inspector. A drop on the canvas, a drop on a row, and the row's bind control all fill that table; no dialog opens, and nothing is typed as a script ([REQ-VIS-004](../specs/visual-system.md#layer-1--widget-dashboards): a computed value is a derived tag) |
+| Nothing to save, everything undoable | A gesture is in the file when its answer arrives; there is no dirty marker and no Save button, and Ctrl+S only reports that every change is written. Ctrl+Z reverts any gesture, a deletion or a binding included |
+| The default result is already good | A dropped numeric tag becomes a value text with its unit and one decimal (`%.1f bar`), on the grid, in the mimic's font; a dropped bool becomes a state indicator with its true and false rows. The engineer adjusts; they do not design |
+| Errors where the mistake is, before anything is written | A refused edit is marked on the element, under its inspector row, and in the strip, with the code, `file:line`, and the validator's hint; the file is untouched ([REQ-VIS-024](../specs/visual-system.md#layer-3--visual-editor)) |
+| Simulated values are always visible | Edit and Run both show live values from the simulator, and the editor bar says so in text; an unbound element shows no invented value |
+| The screen never lies | The fault and quality rules ([REQ-VIS-006](../specs/visual-system.md#layer-1--widget-dashboards), [REQ-VIS-013](../specs/visual-system.md#binding-contract)) hold in Edit mode; no handle, guide, or mark covers a quality text |
+
+## The four core flows
+
+`Does` → `Sees` → `Written` (to the mimic file). Steps are P1 unless marked;
+from P2 a tag of a device-type instance drops as the type's symbol, and
+grouping into a `g` and order are P3.
+
+**First open of a project with no mimic.** Zero configuration: no screen
+size, template, or connection to choose.
+
+| # | Does | Sees | Written |
+|---|---|---|---|
+| 1 | opens the editor | the canvas says "No mimic yet: `config/mimics/` is empty" and offers **New mimic**, the name prefilled from the first area; from P2 also **Generate from the project** (`iron generate mimic`). A line below: a drawing from Inkscape or Figma, saved as plain SVG in `config/mimics/`, opens here. The tag browser already lists the project's tags with live simulated values | nothing |
+| 2 | clicks **New mimic** | an empty 1280 × 720 page on the grid, the tree with its root, the inspector saying "Select an element, or drag a tag from the left" (the next flow) | a new `config/mimics/station.svg`: the `svg` root, its `viewBox`, a `title` |
+
+**Bind a tag by dragging it from the tag browser.**
+
+| # | Does | Sees | Written |
+|---|---|---|---|
+| 1 | types `pres` into the tag browser | the list narrows on every key to `station.discharge_pressure · float32 · bar · 0.5`, matching path, name, and unit | nothing |
+| 2 | drags the row over the page | a ghost of the element to be made (`0.5 bar`) follows the pointer on the grid; over a bindable element, that element gets the drop-target outline and a label naming it (`bind to circle /7`) | nothing |
+| 3 | drops on empty page | the element at the drop point, selected, with a pending mark until the answer, then its live value; the inspector shows its binding table | one `add`: a `text` with `data-iron-tag`, `data-iron-format="%.1f bar"`, `x`, `y`, on one line |
+| 3′ | or drops on an element | that element's binding table gains the row; for a bool, two rows, true and false | one `set` per attribute, in that element's opening tag |
+| 4 | presses Ctrl+Z | the element gone | the inverse `remove`; the file is back byte for byte |
+
+**Move and align a group.**
+
+| # | Does | Sees | Written |
+|---|---|---|---|
+| 1 | drags a marquee over RUN, STOP, and the pressure value | each element outlined, one box with eight handles around all three; the inspector titled "3 elements", with only the properties they share | nothing |
+| 2 | drags the selection | it follows the pointer on every frame; dashed guides at edges and centres aligned with other elements; x and y in tabular numerals; Shift locks the axis | nothing during the drag |
+| 3 | releases | the elements stay, pending until the answer | one request: a `set` per position attribute of each element, only in their opening tags ([REQ-VIS-023](../specs/visual-system.md#layer-3--visual-editor)) |
+| 4 | clicks **Align top**, labelled "to selection" | the three share the selection's top edge | one request, one `set` per element that moved |
+| 5 | presses Ctrl+Z | step 4 undone as one step | the inverse edits, one request |
+
+**A refused edit.**
+
+| # | Does | Sees | Written |
+|---|---|---|---|
+| 1 | selects the pump circle, bound to the bool `pump_1.running`, opens its tag row's bind control, types `motor` | `pump_1.motor_current · float32 · A`; the highlighted candidate is dry-run, so the row shows the refusal before anything is chosen: `IRON-E114` "is not a bool tag, so it has no true/false to switch on" and its hint | nothing (dry run) |
+| 2 | presses Enter anyway, or drops that tag on the circle | the circle marked refused (a dashed fault outline and the code as text); the row keeps `pump_1.running` with the diagnostic under it; the strip adds `IRON-E114 config/mimics/pump_station.svg:12:3`, the message, the requirement, the hint | nothing; the undo stack is unchanged |
+| 3 | presses Esc, or follows the hint (a number is a value text) | the mark cleared; the strip keeps the entry until that element's next written edit | only the valid edit, if made |
+
+## Visual language
+
+The same product as the operator shell ([visual-system.md](../specs/visual-system.md#the-shell-and-its-screens)):
+the custom properties and classes of `ui/src/app.css`, and no palette of its own.
+
+| Concern | Rule | From the shell |
+|---|---|---|
+| Surfaces | panels on `--surface` with `--line` borders; the workspace `--bg`; the page `--surface` with a `--line` edge, so what lies outside the `viewBox` is visibly outside | `.panel`, `--radius`, `--radius-sm` |
+| Hue | neutral greys for all chrome; `--fault` only for diagnostics and refused or broken bindings ([REQ-VIS-027](../specs/visual-system.md#layer-3--visual-editor)); `--p1`..`--p4` only where the shell already shows priorities, the alarm banner; light and dark from `prefers-color-scheme` | `--fault`, `--p1`..`--p4`, the two `:root` blocks |
+| Type | `--font-sans`; panels at `--text-sm`, section labels as `.subheading`; tag paths, codes, and `file:line` in `--font-mono`, as the dev overlay and faceplate show them; tabular numerals everywhere, coordinates and live values included | `--text-xs`..`--text-value`; `body` sets `tabular-nums` |
+| Density | the shell's spacing steps; a row or control at least 1.75rem high | `--space-1`..`--space-6`, `button`, `input` |
+| Selection | a 1 px `--text` outline and 8 px square handles (`--surface` fill, `--text` stroke); the selected tree row as the current nav item: a 4 px `--text` bar, `--surface-2`, bold | `Nav` `aria-current` |
+| Hover | a 1 px dashed `--muted` outline on the canvas; `--surface-2` behind a list row | `Nav` `a:hover` |
+| Focus | the shell's 2 px `--text` ring, offset 2 px, on every control and on the focused element | `:focus-visible` |
+| Drop target, guides | a drop target: a 2 px `--text` outline and a text label naming the element; a guide: a 1 px dashed `--muted` line with a distance readout in `--text-xs` | |
+| Bound, unbound, refused (Edit only) | bound: a small tag mark at the element's corner, `--muted`; unbound: no mark, or a dotted `--line` outline with "show unbound"; refused or broken: a dashed `--fault` outline and the code in text. Shape, line style, and text carry the state; colour is never alone | `.badge.fault`, `.badge.dashed` |
+| Simulated | a `.badge.dashed` "SIMULATED" in the editor bar, beside the Edit/Run toggle, whenever values come from the simulator | `.badge.dashed` |
+| Motion | none carries meaning: no transitions on selection, hover, or panels; a refused move returns at once. The only motion is the mimic's own animation, already off under `prefers-reduced-motion` | `Mimic` styles |
+| Touch | on a coarse pointer, handles and rows take a hit area of at least 44 × 44 CSS px while drawn at their size ([WCAG 2.2, 2.5.5](https://www.w3.org/TR/WCAG22/#target-size-enhanced)) | |
+
+**Open items** (no value invented; the P1 spec decides each). No shell
+token for a handle, guide, page edge, drop target, pending mark, motion
+duration, overlay stacking, or touch target; controls are 1.75rem (28 px),
+above WCAG's 24 px (2.5.8), below 44 px. The state classes
+(`fill-green-500` and kin) have no grey pair for a grey-normal bool default.
+In dark, mimic text without a fill is black on `--surface`
+([mimics-dark.png](../assets/screenshots/mimics-dark.png)); the mockup
+assumes a themed default text fill in `Mimic`. **New mimic** creates a file,
+which no edit operation does, and an edit needs a base hash per file
+([api.md](../specs/api.md#the-iron-dev-editor)).
+
+## States
+
+Each designed; the invalid-mimic and stale rules are [api.md](../specs/api.md#the-iron-dev-editor)'s.
+
+| State | What the engineer sees | What they can do |
+|---|---|---|
+| Empty | the first flow above | create, or (P2) generate |
+| Loading | the panel frames at once; "Opening pump_station.svg" in `--muted` on the page; no spinner; the tag browser usable | read and search; editing starts when text and hash have arrived |
+| Stale file | the file changed outside the editor (a text editor, an agent): it is reloaded, and a `.banner` says so and that undo before this point is cleared; a gesture refused `stale_file` meanwhile is named there | continue on the new text |
+| Invalid mimic | the last valid mimic, read-only, with a "READ-ONLY" badge; the strip lists the diagnostics with `file:line`; edit controls disabled, the reason in text | fix the file in text; the editor reopens it when it validates |
+| Not connected | the top bar's connection state, as in the shell; the page read-only, "Not connected: nothing can be written" | wait, or restart `iron dev` |
+
+## Responsiveness
+
+All **targets**, unmeasured; P0 measures the first, the P1 build the others, each published with its environment.
+Below about 0.1 s a response reads as immediate; at 1 s the wait is noticed ([Nielsen](https://www.nngroup.com/articles/response-times-3-important-limits/)).
+
+| Interaction | **Target** |
+|---|---|
+| Drag, resize, marquee: the element follows the pointer, optimistically, with no request until release | the drag frame-time target of [Phase 0](editor.md#phase-0--the-prototype) |
+| Release to written and answered (the pending mark clears) | 100 ms at 500 elements on the Phase 0 laptop; past 1 s the mark says "writing" in text |
+| Tag browser and picker search; the dry run of the highlighted candidate | 100 ms per key with 10,000 tags in the project; 100 ms after the highlight settles |
 
 ## The catalogue
 
 | Pattern | Who does it | IRON | Phase | Reason |
 |---|---|---|---|---|
 | Three panels: tree and tag browser left, canvas, searchable inspector right, diagnostics below | Ignition, Rapid SCADA, VTScada (V) | adopt; panels fixed, docking rejected for now | P1 | the shared layout; docking is own code for little gain, revisit if engineers ask |
-| Drag a tag onto the canvas creates a bound element | Ignition (type chooser), VTScada (tag, then a filtered palette), WinCC Unified (an I/O field, GSU p.73) and classic WinCC (GS75 p.65) (V); Optix (U) | adopt: kind chosen by the tag's type (numeric: value text with format; bool: state indicator) | P1; type symbols P3 | the fastest bind; the type already says what to draw |
+| Drag a tag onto the canvas creates a bound element | Ignition (type chooser), VTScada (tag, then a filtered palette), WinCC Unified (an I/O field, GSU p.73) and classic WinCC (GS75 p.65) (V); Optix (U) | adopt: kind chosen by the tag's type (numeric: value text with format; bool: state indicator) | P1; type symbols P2 | the fastest bind; the type already says what to draw |
 | Drop a tag on an element or on a property's value field | Ignition, Optix (V) | adopt, plus a bind control beside every bindable property that opens a searchable picker in place, with path completion | P1 | three routes to one binding |
 | Chains of modal dialogs; script and expression bindings | Ignition (Edit Binding dialog with modes), Rapid SCADA (JS expression) (V) | reject | — | one expression language; a computed value is a derived tag (REQ-VIS-004) |
 | A bound property is marked (bold, icon) | Ignition Vision, classic WinCC (icon and bold, GS75 p.58) (V); the Unified marker is not verified | adapt: an icon and weight, no hue; only a refused or broken binding uses the fault colour and names the diagnostic in text (REQ-VIS-027) | P1 | a broken binding cannot be written by the editor; it arises from text edits and is shown by the invalid-mimic rule in [api.md](../specs/api.md#the-iron-dev-editor) |
@@ -66,15 +157,16 @@ Page numbers below are printed page numbers of those PDFs.
 | Alignment and distribution | Ignition (first-selected is the size reference) (V) | adopt, reference stated in the UI: the selection's bounding box for several elements, the canvas for one | P1 | answers the reported "relative to what" confusion |
 | Snap to grid works with the grid hidden | Ignition Vision (V) | adopt the opposite: hidden grid, no snapping; step set in the UI | P1 | the verified misreading; Rapid SCADA's grid is an XML edit, not UI (V) |
 | Edit one property across a multi-selection | not described in Ignition Perspective docs (V: absent) | adopt | P1 | common need, no documented precedent |
-| Ungroup loses dynamization | WinCC Unified (readme, V) | by construction: a binding is an attribute of its own element | P2 | grouping never moves or drops a binding |
+| Ungroup loses dynamization | WinCC Unified (readme, V) | by construction: a binding is an attribute of its own element | P3 | grouping never moves or drops a binding |
 | Mark unlinked widgets in the editor | VTScada: unlinked widgets show simulated values, an optional symbol (V); Optix: red broken, blue unresolved (V) | adopt: an Edit-mode overlay marks bound, unbound, and refused elements | P1 | a design-time state most editors do not show (Ignition Perspective: absent, V) |
 | A dynamization cell per property: Tag, Script, or Expression; a tag has an evaluation type (Range, Multiple bits, Single bit) filling a table of condition rows, each with a colour | WinCC Unified (GSU p.54-57; readme) (V) | adapt: the inspector edits a binding as a small table. A bool tag shows two rows (true, false) writing `class-true` / `class-false`, `visible`, or `animate`; a numeric tag shows value-to-colour rows writing `data-iron-color-map`. Script and the scaling formula are rejected | P1 | one expression language, no implicit scaling, a computed value is a derived tag. Open for the P1 spec: Siemens' Range gives stepped colours while `color-map` interpolates; whether the binding contract gains a stepped form is decided there |
-| Drag a screen from the tree onto a screen creates a navigation button | WinCC Unified (GSU p.58-59) (V) | adopt as an idea; needs a navigation binding the contract does not have | P2 | specified with that phase |
+| Drag a screen from the tree onto a screen creates a navigation button | WinCC Unified (GSU p.58-59) (V) | adopt as an idea; needs a navigation binding the contract does not have | P3 | specified with that phase |
 | Inspector filter and a favourites list | WinCC Unified (GSU p.51) (V) | filter adopted, favourites rejected for now | P1 | filter is cheap; favourites are state to keep |
 | Layers 0 to 31 with show and hide | WinCC Unified (C2U p.82) (V) | reject; the element tree shows the SVG's own groups, with show/hide and lock as editor-session state, never saved | P1 | revisit if engineers ask for layers |
 | Objects parked in an invisible canvas area | WinCC Unified (structure page) (V) | do not copy; the element tree marks elements outside the `viewBox` | P1 | stray objects ship unseen |
-| Faceplate types with versions, instances pinned to a version, an interface of tags, properties, and events; pop-up parameter limits | WinCC Unified (V17 slide 16; FPTT p.6-9; readme) (V) | adapt: a device type is the typed component with an explicit interface (its params); history is Git; no per-instance pinning, a type change re-expands every instance and `iron validate` reports the full diff ([device-types.md](../specs/device-types.md)); the faceplate is derived, so pop-up parameter passing does not exist | P3 | reviewable in Git |
-| Rule-based generation of screens from PLC block calls into layout fields, generated objects marked | SiVArc (SIV p.17-26) (V) | adapt: `iron generate mimic` lays out an area from the hierarchy and device types into a layout; no rule language (it would be a second mini-language); the result is an ordinary SVG written through the edit operations and owned by the engineer, a regeneration is a reviewable diff | P3 | our judgement that conventions can replace rules |
+| Faceplate types with versions, instances pinned to a version, an interface of tags, properties, and events; pop-up parameter limits | WinCC Unified (V17 slide 16; FPTT p.6-9; readme) (V) | adapt: a device type is the typed component with an explicit interface (its params); history is Git; no per-instance pinning, a type change re-expands every instance and `iron validate` reports the full diff ([device-types.md](../specs/device-types.md)); the faceplate is derived, so pop-up parameter passing does not exist | P2 | reviewable in Git |
+| Rule-based generation of screens from PLC block calls into layout fields, generated objects marked | SiVArc (SIV p.17-26) (V) | adapt: `iron generate mimic` lays out an area from the hierarchy and device types into a layout; no rule language (it would be a second mini-language); the result is an ordinary SVG written through the edit operations and owned by the engineer, a regeneration is a reviewable diff | P2 | our judgement that conventions can replace rules |
+| A tag table to create and edit tags | WinCC tag table, the source of the tag drag (GSU p.73) and Configuration Studio, a tabular editor (GS75 p.90, name only) (V); Ignition's Tag Browser creates and edits tags (V) | adapt: a grid of tags, alarms, and commands writing through the same edit operations; conditional on the forms row of [deferred.md](../business/deferred.md) returning | P2, conditional | without it the GUI-only path cannot create a tag |
 | Per-screen object caps on panels | Unified Comfort Panel data page (V) | not applicable | — | IRON's own 500-plus figure is an unmeasured target ([editor.md](editor.md#phase-0--the-prototype)) |
 | Layout containers (flex, breakpoint) | Ignition Perspective (V) | reject | — | a mimic is one coordinate SVG; responsive screens are Layer 1 dashboards |
 
@@ -83,7 +175,8 @@ Page numbers below are printed page numbers of those PDFs.
 Every key must also have a visible control (REQ-VIS-026). Browsers own several
 keys (F5, Ctrl+W, Ctrl+T, Ctrl+N are unusable); every key below is verified in
 Chromium and Firefox by Playwright in the prototype, and one that a page
-cannot handle changes. `judgement` = our choice; `U` = unverified convention.
+cannot handle changes. `judgement` = our choice; `U` = unverified convention;
+"shared" = shared among the editors read, not a standard.
 
 | Action | IRON key | Shared by | Status |
 |---|---|---|---|
@@ -104,45 +197,44 @@ cannot handle changes. `judgement` = our choice; `U` = unverified convention.
 | Pan, zoom to fit, z-order | chosen in the prototype | no documented majority; z-order differs (Home/End, PgUp/PgDn in Ignition; Ctrl+[ / ] in VTScada) (V) | open |
 | Run / edit toggle | chosen in the prototype | Ignition F5 (V), unusable here | open |
 
-## What differs between editors
+## What differs, and what not to copy
 
-So no choice is familiar to all:
-
-- Group key: Ignition Alt+G, Perspective has no group, the common key is Ctrl+G (U).
-- Align: Ignition Alt+letters, VTScada F2 to F4, while F2 renames in Ignition.
-- F5 previews in Ignition and matches height and width in VTScada.
-- Z-order: Home/End/PgUp/PgDn (Ignition) against Ctrl+[ and Ctrl+] (VTScada).
-- Save: explicit (Ignition) against none (VTScada).
-- Shift+arrow: resize (Ignition, Rapid SCADA) against ten-step nudge (VTScada).
-- The binding affordance: an icon per property (Ignition), a drop on the value field (Optix), a separate bindings list (Rapid SCADA), a ribbon Data Source button (ICONICS), a Link button or Ctrl+L (VTScada).
-- Marquee direction (left to right selects contained, right to left selects touched) is documented only for Ignition.
-
-## What not to copy
-
-- Alignment whose reference is not obvious: users report it "sometimes works, sometimes not" ([forum](https://forum.inductiveautomation.com/t/alignment-is-relative-to-what/33277.md), V).
-- A binding and a style both driving one property, flagged only by a red name "which causes errors" ([Vision designer](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/vision/vision-designer-interface.md), V).
-- Undo that skips some changes ([Perspective designer](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/perspective/perspective-designer-interface.md), V).
-- A binding control disabled in preview, and no documented design-time broken-binding state in Perspective (V: absent).
-- Ungrouping that silently drops dynamization ([WinCC Unified](https://docs.tia.siemens.cloud/r/en-us/v20/readme-wincc-unified/screens-and-screen-objects), V).
-- Snap to grid working while the grid is hidden; a grid set by editing XML ([Rapid SCADA](https://rapidscada.net/docs/en/latest/configuration/mimic-diagrams), V).
-- No documented zoom-to-fit, pan key, or multi-selection property editing in Ignition Perspective (V: absent).
+No choice is familiar to all: group, align, F5, z-order, Save, and
+Shift+arrow split the editors (the map's last column), and so does the
+binding affordance — an icon per property (Ignition), a drop on the value
+field (Optix), a bindings list (Rapid SCADA), a Data Source button (ICONICS),
+Link or Ctrl+L (VTScada). Marquee direction is documented only for Ignition.
+Beyond the catalogue's rejections, do not copy a binding and a style both
+driving one property, flagged only by a red name "which causes errors", or
+a binding control disabled in preview
+([Vision designer](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/vision/vision-designer-interface.md),
+[Perspective designer](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/perspective/perspective-designer-interface.md), V).
 
 ## What an engineer coming from Siemens will expect
 
 From the Siemens research (V unless stated); where IRON meets it or differs.
 
-- Drag a tag onto a screen, get a bound field: met, P1.
-- Drag a screen onto a screen, get a navigation button: differs until P2.
-- A dynamization cell per property: met as a bind control in the inspector, P1.
-- A colour by state as a table of rows: met, P1; stepped against interpolated colours is open.
+- Drag a tag onto a screen for a bound field; a dynamization cell per property; a colour by state as a table of rows: met, P1, as the binding table (stepped against interpolated colours is open).
+- Drag a screen onto a screen, get a navigation button: differs until P3.
 - Scaling by a formula on a binding: deliberately absent; a derived tag with an explicit `scaling`.
-- Filter and favourites in the inspector: filter P1, favourites not planned.
-- Numbered layers: differs; the SVG's groups, P1.
-- A faceplate as a versioned library type with pinned instances: differs, P3; Git is the version, a type change re-expands every instance.
+- Inspector filter and favourites: filter P1, favourites not planned. Numbered layers: differ; the SVG's groups, P1.
+- A faceplate as a versioned library type with pinned instances: differs, P2; Git is the version, a type change re-expands every instance.
+- A tag table to create tags: P2 only if the deferred forms row returns.
 
-## Validation
+## What the engineer tests measure
 
-All of this is a hypothesis about familiarity until people use it. After the
-P0 prototype, three to five automation engineers who know at least one of
-these editors perform the bind-and-move task unaided; where they stumble
-changes this catalogue before P1 is built.
+Familiarity is a hypothesis until engineers use the editor. Before each
+phase after P0, three to five automation engineers who know an editor above,
+none of them IRON's authors, perform its [entry task](editor.md#the-mvp-and-the-phases)
+on the previous build, unaided, thinking aloud.
+
+| Measure | How it is taken |
+|---|---|
+| Time to a first bound, live screen | wall clock from opening the editor on an empty project to a live simulated value on an element the engineer bound; the primary measure |
+| Unaided completion | per task: done, done after help (and which), not done |
+| Hesitation | every pause to look for a control, every wrong first click, and every key tried that did nothing, with what the engineer expected |
+| Refusals | each diagnostic met, and whether its hint alone led to the fix |
+
+Results are published with the build commit, browser, and machine; a task
+two engineers cannot finish unaided is redesigned and retested before its
+phase is built. The primary measure gets a **target** once it was measured.
