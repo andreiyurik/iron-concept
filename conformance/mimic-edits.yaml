@@ -255,6 +255,48 @@ cases:
             </g>
           </svg>
 
+  - name: a text whose font was chosen in Inkscape 1.4.4, saved as Plain SVG, is edited byte for byte
+    requirement: REQ-CFG-017
+    files:
+      config/tags/plant.yaml: |
+        pump_1:
+          running: { source: "sim://step:false:true:30s", type: bool }
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" viewBox="0 0 210 297">
+            <text
+               xml:space="preserve"
+               style="font-style:normal;font-variant:normal;font-weight:bold;font-stretch:normal;font-size:10.5833px;line-height:1.25;font-family:'DejaVu Sans';-inkscape-font-specification:'DejaVu Sans Bold';fill:#000000;stroke:none"
+               x="25"
+               y="60"
+               id="text2"><tspan
+                 id="tspan2"
+                 x="25"
+                 y="60">Line one</tspan><tspan
+                 id="tspan3"
+                 x="25"
+                 y="73.229">Line two</tspan></text>
+        </svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: tspan3, text: Pump running }
+      - { op: set, file: config/mimics/m.svg, element: tspan2, attribute: x, value: "30" }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" viewBox="0 0 210 297">
+              <text
+                 xml:space="preserve"
+                 style="font-style:normal;font-variant:normal;font-weight:bold;font-stretch:normal;font-size:10.5833px;line-height:1.25;font-family:'DejaVu Sans';-inkscape-font-specification:'DejaVu Sans Bold';fill:#000000;stroke:none"
+                 x="25"
+                 y="60"
+                 id="text2"><tspan
+                   id="tspan2"
+                   x="30"
+                   y="60">Line one</tspan><tspan
+                   id="tspan3"
+                   x="25"
+                   y="73.229">Pump running</tspan></text>
+          </svg>
+
   - name: CR LF line endings, a BOM, a declaration and comments around the root are kept
     requirement: REQ-CFG-017
     line_endings: crlf

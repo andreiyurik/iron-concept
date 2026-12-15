@@ -269,8 +269,9 @@ Normative:
   radialGradient stop clipPath use`; geometry and presentation attributes,
   `id`, `class`, `data-iron-*`, and the declarations of the SVG namespace
   (`xmlns`, `xmlns:svg`) and of XLink (`xmlns:xlink`); `xml:space` of
-  `default` or `preserve`; a `style` of presentation properties and
-  `line-height` whose
+  `default` or `preserve`; a `style` of presentation properties,
+  `line-height`, `font-style`, `font-variant`, `font-stretch`, and
+  `-inkscape-font-specification` whose
   values call no function but `rgb`, `rgba`, `hsl`, and `hsla`; and `href`
   only on `use` and only to `#id`, `url()` only to `#id`. A script, a
   `foreignObject`, an event handler, a `style` element, a DOCTYPE, a
@@ -323,10 +324,8 @@ exists, commit the SVG to Git. `iron dev` reloads a saved mimic.
 > every tag and the `Mimic` reads its own from it. `iron explain` does not
 > list mimics yet. The UI's entry point is the Mimics screen of the shell, a tab per
 > mimic (`#/mimics/<name>`). Inkscape 1.4's plain SVG validates for shapes,
-> groups, and text, but a text whose `style` keeps
-> `-inkscape-font-specification` (written when a font is chosen in the text
-> toolbar) or a font property the allowlist lacks (`font-style`,
-> `font-variant`, `font-stretch`) is refused: such a style is fixed by hand.
+> groups, and text, its chosen fonts included; the `sodipodi:` and
+> `inkscape:` metadata Plain SVG removes stays refused.
 
 ## Layer 3 — Visual editor
 

@@ -915,18 +915,86 @@ cases:
       - { severity: error, path: "xml:space", requirement: REQ-VIS-008 }
       - { severity: error, path: style, requirement: REQ-VIS-008 }
 
-  - name: the font specification Inkscape 1.4.4 keeps in a Plain SVG text's style is refused
+  - name: a text whose font was chosen in Inkscape 1.4.4, saved as Plain SVG, is valid
     requirement: REQ-VIS-008
     files:
       config/tags/a.yaml: |
         a:
           level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
       config/mimics/plant.svg: |
-        <svg xmlns="http://www.w3.org/2000/svg">
-          <text style="font-size:10.5833px;line-height:1.25;font-family:'DejaVu Sans';-inkscape-font-specification:'DejaVu Sans Bold'" x="0" y="0">c</text>
+        <svg xmlns="http://www.w3.org/2000/svg" xmlns:svg="http://www.w3.org/2000/svg" viewBox="0 0 210 297">
+            <text
+               xml:space="preserve"
+               style="font-style:normal;font-variant:normal;font-weight:bold;font-stretch:normal;font-size:10.5833px;line-height:1.25;font-family:'DejaVu Sans';-inkscape-font-specification:'DejaVu Sans Bold';fill:#000000;stroke:none"
+               x="25"
+               y="60"
+               id="text2"><tspan
+                 id="tspan2"
+                 x="25"
+                 y="60">Line one</tspan><tspan
+                 id="tspan3"
+                 x="25"
+                 y="73.229">Line two</tspan></text>
         </svg>
+    expect: []
+
+  - name: font-style that calls a function is refused
+    requirement: REQ-VIS-008
+    files:
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg"><text style="font-style:var(--x)" x="0" y="0">a</text></svg>
     expect:
       - { severity: error, path: style, requirement: REQ-VIS-008 }
+
+  - name: font-variant that calls a function is refused
+    requirement: REQ-VIS-008
+    files:
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg"><text style="font-variant:attr(x)" x="0" y="0">a</text></svg>
+    expect:
+      - { severity: error, path: style, requirement: REQ-VIS-008 }
+
+  - name: font-stretch that calls a function is refused
+    requirement: REQ-VIS-008
+    files:
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg"><text style="font-stretch:calc(1%)" x="0" y="0">a</text></svg>
+    expect:
+      - { severity: error, path: style, requirement: REQ-VIS-008 }
+
+  - name: -inkscape-font-specification that calls a function is refused
+    requirement: REQ-VIS-008
+    files:
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg"><text style="-inkscape-font-specification:url(#a)" x="0" y="0">a</text></svg>
+    expect:
+      - { severity: error, path: style, requirement: REQ-VIS-008 }
+
+  - name: Inkscape's own namespaced attributes stay refused
+    requirement: REQ-VIS-008
+    files:
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://h/input/0", type: float32, range: [0, 100] }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd">
+          <text x="0" y="0"><tspan sodipodi:role="line">e</tspan></text>
+        </svg>
+    expect:
+      - { severity: error, path: "xmlns:sodipodi", requirement: REQ-VIS-008 }
+      - { severity: error, path: "sodipodi:role", requirement: REQ-VIS-008 }
 
   - name: a mimic with an unknown binding attribute and a value that does not parse
     requirement: REQ-VIS-010

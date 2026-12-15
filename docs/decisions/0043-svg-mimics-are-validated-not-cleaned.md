@@ -48,10 +48,14 @@ or `url()`. The operator's page also holds the session that sends commands
 
 - An Inkscape file with `sodipodi:` and `inkscape:` metadata is refused
   until saved as Plain SVG; the hint says so.
-- Plain SVG text carries `xml:space` and a `style` with `line-height`; both
-  are inert — no script, no reference, no function value — so `xml:space`
-  (`default` or `preserve` only) and `line-height` joined the allowlist.
-  Inkscape's own `-inkscape-font-specification` stays refused.
+- Plain SVG text carries `xml:space` and, in `style`, `line-height`,
+  `font-style`, `font-variant`, `font-stretch`, and Inkscape's
+  `-inkscape-font-specification`; all are inert — no script, no reference,
+  and their values pass the same no-function filter — so `xml:space`
+  (`default` or `preserve` only) and those properties joined the allowlist,
+  and a refused `style` property is named without sending the user back to
+  Plain SVG, which keeps it. Namespaced `sodipodi:` and `inkscape:`
+  attributes stay refused.
 - A browser quirk the allowlist did not foresee is a bug in the allowlist,
   and `style` is the widest door: its properties are listed and its values
   may not call functions other than the colors.

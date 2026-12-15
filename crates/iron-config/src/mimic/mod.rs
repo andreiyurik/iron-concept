@@ -23,7 +23,7 @@ const COLOR_FUNCTIONS: [&str; 4] = ["rgb", "rgba", "hsl", "hsla"];
 const ELEMENTS: &str =
     "svg g defs title desc rect circle ellipse line polyline polygon path text tspan linearGradient radialGradient stop clipPath use";
 const STRUCTURE: &str = "id class style transform viewBox preserveAspectRatio x y x1 y1 x2 y2 cx cy r rx ry width height d points dx dy offset gradientUnits gradientTransform clip-path version aria-label role lang";
-const STYLE_ONLY: &str = "line-height";
+const STYLE_ONLY: &str = "line-height font-style font-variant font-stretch -inkscape-font-specification";
 const PRESENTATION: &str = "fill fill-opacity fill-rule stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset stroke-opacity stop-color stop-opacity opacity visibility display font-family font-size font-weight text-anchor dominant-baseline clip-rule paint-order";
 
 fn listed(list: &str, name: &str) -> bool {
@@ -33,6 +33,8 @@ fn listed(list: &str, name: &str) -> bool {
 const DEPTH_HINT: &str = "Flatten the groups: a mimic needs few levels of <g>, and a drawing program's export can ungroup.";
 
 const PREFIXED_HINT: &str = "Write SVG elements without a prefix, in the default namespace: <svg xmlns=\"http://www.w3.org/2000/svg\"> and <rect>, not <svg:svg> and <svg:rect> (in Inkscape: Save As > Plain SVG).";
+
+const STYLE_HINT: &str = "Keep in style only presentation properties, line-height, and the font properties, with no function but rgb(), rgba(), hsl(), and hsla(); delete any other property from the style by hand, since a drawing program's plain export can keep its own.";
 
 const SANITIZE_HINT: &str = "Export plain SVG without scripts, event handlers, external references, or editor metadata (in Inkscape: Save As > Plain SVG), or delete the element.";
 
@@ -249,7 +251,8 @@ impl State {
                 None if self.allowed(&kept.name, &key, &value) => {}
                 None => {
                     let message = format!("the attribute {key} is not allowed on <{}>", kept.name);
-                    self.finding(diag::MIMIC_UNSAFE, at, &key, message, SANITIZE_HINT.into());
+                    let hint = if key == "style" { STYLE_HINT } else { SANITIZE_HINT };
+                    self.finding(diag::MIMIC_UNSAFE, at, &key, message, hint.into());
                     continue;
                 }
             }
