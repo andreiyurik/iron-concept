@@ -182,10 +182,30 @@ A closed set, implemented once in `iron-core`:
   agent tool — MUST do so through these operations. `REQ-CFG-010 integration`
 
 The operations' callers are CLI commands (`iron generate`, `iron diff
---pull`, `iron upgrade`) and the MCP `generate` tool, which is the same code. Forms in the web
-UI and click-to-bind for mimics are *deferred*
-([business/deferred.md](../business/deferred.md)); when they arrive they run
-inside `iron dev` on a workstation and call the same operations.
+--pull`, `iron upgrade`) and the MCP `generate` tool, which is the same code.
+The visual editor of mimics ([visual-system.md](visual-system.md#layer-3--visual-editor))
+runs inside `iron dev` on a workstation and calls the same operations on
+mimic files, below. Forms in the web UI for tags, alarms, and commands are
+*deferred* ([business/deferred.md](../business/deferred.md)).
+
+### Edit operations on a mimic
+
+The three operations also apply to `config/mimics/<name>.svg`, as byte
+splices of the file's text; the file is never re-serialized.
+
+- An element is named by its `id` or, when it has none, by its position:
+  the child-element indexes from the root. `set` changes an attribute of
+  the named element or the text of a `text` or `tspan`, adding the
+  attribute when it is absent; `remove` removes an attribute, that text, or
+  the element; `add` inserts an SVG fragment as a child at a position.
+  There is no further operation. The result MUST be validated as a mimic
+  ([visual-system.md](visual-system.md#binding-contract)), so a fragment
+  outside the allowlist is refused and nothing is written. `REQ-CFG-016 integration pending`
+ 
+
+The editor's request, its stale-file refusal, and its dry run are in
+[api.md](api.md#the-iron-dev-editor); the same operations reach agents
+through the registry ([agent-interface.md](agent-interface.md)).
 
 ## Evidence: where a fact comes from
 

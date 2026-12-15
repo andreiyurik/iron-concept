@@ -9,8 +9,8 @@ depends-on: [tag-model, command-path, historian]
 How IRON renders SCADA screens — from widget dashboards to full P&ID mnemonic
 diagrams. Three layers, each serving a different user. All three are Svelte 5
 components served from the `iron` binary
-([ADR 0010](../decisions/0010-svelte-for-the-ui.md)); the editor is
-design-time only.
+([ADR 0010](../decisions/0010-svelte-for-the-ui.md)); the visual editor is
+design-time only and served only by `iron dev`.
 
 A SCADA screen is not a web page: an operator must understand plant state in
 two seconds by looking at the picture. The visual representation is a safety
@@ -19,9 +19,9 @@ tool.
 ## The three layers
 
 ```
-Layer 3 — SVG Editor (Svelte, design-time)          DEFERRED · Inkscape/Figma today
-  Drag-and-drop mnemonic builder for integrators
-  Output: SVG files with data-iron-* attributes (the Layer 2 format)
+Layer 3 — Visual editor (Svelte, iron dev only)     DESIGNED · not built
+  Selects, binds, and moves elements of a Layer 2 file with edit operations
+  Output: the same SVG file, one clean diff per gesture
 
 Layer 2 — SVG Mimics (one Svelte Mimic component)    RUNTIME · Phase 2
   Static SVG drawn in Inkscape/Figma/AI + reactive data binding
@@ -299,7 +299,8 @@ Normative:
   ([api.md](api.md#commands)) and show its lifecycle. `REQ-VIS-014 integration`
 
 Workflow: draw in Inkscape/Figma (or generate with AI), export plain SVG,
-add bindings, `iron validate` confirms every referenced tag and command
+add bindings by hand or in the [visual editor](#layer-3--visual-editor) of
+`iron dev`, `iron validate` confirms every referenced tag and command
 exists, commit the SVG to Git. `iron dev` reloads a saved mimic.
 
 > **Status:** built. `config/mimics/*.svg` is validated, served by
@@ -311,15 +312,37 @@ exists, commit the SVG to Git. `iron dev` reloads a saved mimic.
 > list mimics yet. The UI's entry point is the Mimics screen of the shell, a tab per
 > mimic (`#/mimics/<name>`).
 
-## Layer 3 — Visual editor (deferred)
+## Layer 3 — Visual editor
 
-Inkscape, Figma, or an AI drawing an SVG with `data-iron-*` attributes already
-*is* the editor: the file format is the contract, and `iron validate`
-checks it. A built-in drag-and-drop editor — palette, tag-binding panel, pipe
-auto-routing, snap/align, undo/redo, save → Git — is designed as a Svelte
-application served only to design-time roles, never touching live plant
-state, and is *deferred* until an integrator asks for it with money on the
-table ([business/deferred.md](../business/deferred.md)).
+Inkscape or an AI still draws well; what is slow is binding a drawing to
+tags and keeping it right. The visual editor is a route of the shell,
+served only by `iron dev`. The mimic file is the document and the only
+truth: the editor draws it with the `Mimic` component the operator screen
+uses, fed by the simulator, and keeps selection handles, guides, and the
+grid in an overlay that is never saved. Each completed gesture becomes one
+request of [edit operations](config-lifecycle.md#edit-operations) on the
+file text. The choices and the alternatives:
+[ADR 0044](../decisions/0044-a-web-editor-of-edit-operations.md); the
+phases, the first scope, and the prototype that confirms it:
+[vision/editor.md](../vision/editor.md). Only the first two phases are
+specified here; symbols, pipes, and device-type templates are written with
+the phase that builds them.
+
+- The editor MUST be served only by `iron dev`, MUST draw a mimic with the
+  `Mimic` component and live simulated values, and MUST change the project
+  only through edit operations ([api.md](api.md#the-iron-dev-editor)),
+  never by uploading a document the browser built. `REQ-VIS-022 integration pending`
+- One completed gesture MUST be one edit request, and the working-tree diff
+  it makes MUST touch only the lines of the element and attributes it
+  names. `REQ-VIS-023 integration pending`
+- An edit whose result does not validate MUST NOT be written, and its
+  diagnostic MUST be shown at the element it concerns. `REQ-VIS-024 integration pending`
+- In edit mode a click on a command element MUST select it and send
+  nothing. `REQ-VIS-025 integration pending`
+- Every editor action MUST be reachable from the keyboard, and the
+  editor's own chrome MUST follow `REQ-VIS-006`. `REQ-VIS-026 integration pending`
+
+> **Status:** not built. Phase 0 is a prototype that confirms the choice.
 
 ## Trade-offs accepted
 
@@ -328,7 +351,8 @@ table ([business/deferred.md](../business/deferred.md)).
   linked screens anyway. Canvas would sacrifice accessibility and free
   browser hit-testing for a scale IRON does not target.
 - **No collaborative editing.** Mimic design is single-user in practice; Git
-  handles merges.
+  handles merges, and a stale edit is refused
+  ([deferred](../business/deferred.md)).
 - **uPlot for trends.** The one non-Svelte runtime dependency; writing a
   high-frequency time-series chart in Svelte would be worse on every axis.
 - **No import of proprietary symbol formats.** SVG is the universal vector

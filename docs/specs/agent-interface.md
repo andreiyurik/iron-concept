@@ -44,6 +44,7 @@ Every operation exists once, as a function in the `iron-core` library. The
 | Scaffold from a template | `iron new … --json` | `new` | project files | later |
 | Simulation scenarios | `iron test --sim --json` | `test` | — | later |
 | Git ↔ running drift | `iron diff --json` | `diff` | — | later |
+| Edit a project file by operation: `set`, `add`, `remove` | `iron edit … --json` | `edit` | project files, never a running deployment | later |
 
 Normative rules:
 

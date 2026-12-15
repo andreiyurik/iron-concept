@@ -87,6 +87,8 @@ browser attacks are refused at the door:
 | `GET /api/v1/dev` | the `iron dev` status; 404 `not_found` from a server that is not `iron dev` |
 | `GET /api/v1/mimics` | the project's mimics, `{"name", "title"}` each |
 | `GET /api/v1/mimics/{name}` | one mimic as sanitized SVG |
+| `GET /api/v1/dev/mimics/{name}` | `iron dev` only: a mimic's file text and its hash (pending) |
+| `POST /api/v1/dev/edits` | `iron dev` only: a request of edit operations, or its dry run (pending) |
 | `GET /api/v1/commands` | the declared commands and the latest journal records |
 | `POST /api/v1/commands` | a command request to the Command Service |
 | `GET /api/v1/commands/{id}` | one command's journal record |
@@ -343,6 +345,32 @@ last valid one was started again — explained in `message`, with a hint).
   and again whenever it changes; a server that is not `iron dev` answers
   404 and sends no `dev` message. A client ignores a message type it does
   not know, so this is not a change of protocol (`REQ-API-001`). `REQ-API-015 integration`
+
+## The iron dev editor
+
+The visual editor ([visual-system.md](visual-system.md#layer-3--visual-editor))
+reads and changes mimic files through two endpoints that exist only under
+`iron dev`. Neither holds a command handle. The **file hash** is a hash of
+a file's bytes, not the config hash of
+[config-lifecycle.md](config-lifecycle.md#config-hash).
+
+- `GET /api/v1/dev/mimics/{name}` MUST answer `{"name", "text", "hash"}` —
+  the file's own text and file hash — only while the mimic validates, and
+  the diagnostics otherwise, so markup that did not validate never reaches
+  a browser ([ADR 0043](../decisions/0043-svg-mimics-are-validated-not-cleaned.md));
+  it answers 404 `not_found` from a server that is not `iron dev`. `REQ-API-025 integration pending`
+ 
+- `POST /api/v1/dev/edits` takes `{"bases": {file: hash}, "dry_run",
+  "edits": [...]}`, each edit one operation of
+  [config-lifecycle.md](config-lifecycle.md#edit-operations-on-a-mimic),
+  and MUST require the `engineer` role, touch only files inside the
+  project directory, and be 404 `not_found` outside `iron dev`. It MUST
+  carry a base hash for every file it touches and refuse with 409
+  `stale_file`, writing nothing, when a file's hash differs; MUST apply
+  every edit or none, refusing an invalid result with 422 `invalid_edit`
+  and its diagnostics; and with `dry_run` MUST validate and write
+  nothing. A written result answers the new file hashes. `REQ-API-026 integration pending`
+ 
 
 ## What the API does not have yet
 

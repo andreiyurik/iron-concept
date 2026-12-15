@@ -69,11 +69,14 @@ need waits in [deferred.md](deferred.md).
 **Who v1 is for, stated so it can be held to:** the integrator or engineer
 who is comfortable with text files and Git — [Arman](../vision/personas.md).
 The small site is served *through* that person, who sets it up once. The
-engineer who works only with a mouse is not a v1 user: forms and
-click-to-bind are deferred, and v1's obligation to that user is
+engineer who works only with a mouse is not a v1 user: forms for tags,
+alarms, and commands are deferred, and v1's obligation to that user is
 architectural — every configuration edit already goes through one core
 operation set, so a graphical layer has nothing to invent
-([ADR 0014](../decisions/0014-config-edits-as-core-operations.md)).
+([ADR 0014](../decisions/0014-config-edits-as-core-operations.md)). The
+visual mimic editor is designed, prototype first
+([ADR 0044](../decisions/0044-a-web-editor-of-edit-operations.md),
+[vision](../vision/editor.md)); it is not part of this phase's slice.
 
 The vertical slice, deliberately narrow:
 
@@ -130,8 +133,9 @@ The vertical slice, deliberately narrow:
   Phase 1 deep-dive that recruits Rust contributors
 
 Not in this phase: OPC-UA, mimics, and RBAC depth (Phase 2), S7 (Phase 3);
-and the editor, WASM modules, and the PLC runtime, which are deferred with
-triggers in [deferred.md](deferred.md). Protocol
+and WASM modules and the PLC runtime, which are deferred with triggers in
+[deferred.md](deferred.md); the visual editor has its own phases in
+[vision/editor.md](../vision/editor.md). Protocol
 edge cases are the top schedule risk; one protocol done well beats four
 half-done.
 
@@ -177,7 +181,7 @@ regular contributors, first revenue signal, 2,000+ stars.
 ## Phase 3 — Community and Enterprise (months 12–24)
 
 - S7 driver (the CIS installed base), and — if their triggers have fired
-  ([deferred.md](deferred.md)) — the SVG mimic editor and WASM modules on top
+  ([deferred.md](deferred.md)) — WASM modules on top
   of the plugin surface that already exists
   ([spec](../specs/extensions.md), [ADR 0008](../decisions/0008-extensions-beyond-elixir.md)):
   community drivers prove themselves as plugins, then graduate into core

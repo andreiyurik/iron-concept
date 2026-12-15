@@ -1,0 +1,195 @@
+---
+status: draft
+type: vision
+---
+
+# The Visual Editor
+
+What the screen editors of other SCADA products do, what engineers say about
+them, and what IRON's editor sets out to be. The decision is
+[ADR 0044](../decisions/0044-a-web-editor-of-edit-operations.md); the first
+two phases are specified in
+[visual-system.md](../specs/visual-system.md#layer-3--visual-editor). Nothing
+here is built: every statement about IRON's editor is a design intention or a
+**target**, and the product ideas below are ideas and UX patterns only — no
+vendor code or graphics.
+
+## What the leaders do
+
+Research of 2026-12-15. `V` = read on the cited page; `U` = unverified (a
+search snippet or memory); `—` = not found. Cells are short on purpose.
+
+| Product | Canvas and templates | Binding | Faceplates | Storage and Git | Editor platform | Simulation in editor |
+|---|---|---|---|---|---|---|
+| [Ignition](https://docs.inductiveautomation.com/docs/8.3/tutorials/version-control-guide.md) | container types; templates with parameters (V) | tag, indirect `{1}` placeholders (V) | views as popups (U) | 8.3: files, some `.bin`, a generated signature (V) | Java desktop (U) | preview (U) |
+| [WinCC Unified](https://docs.tia.siemens.cloud/r/en-us/v20/readme-wincc-unified/screens-and-screen-objects) | vector, SVG 1.2 Tiny (V) | dynamization with formulas (V) | typed, versioned types; popup limits (V/U) | TIA store; Git weak (U); a YAML path exists (V) | TIA Portal, Windows (U) | TIA simulator (U) |
+| [AVEVA InTouch / OMI](https://community.aveva.com/heroes-hq/f/aveva-system-platform-and-omi/83417/guidelines-or-documentation-on-converting-an-intouch-for-system-platform-application-to-omi) | Industrial Graphics; asset templates (U) | reference binding (U) | symbol wizard (U) | Galaxy DB, binary (U) | Windows IDE (U) | limited (U) |
+| [zenon](https://www.copadata.com/en/zenon-characteristics/ergonomics-in-engineering-improves-efficiency/) | Smart Objects with substitution rules (V) | variable linking (V) | screens as templates (U) | XML export, schema undocumented (U) | Windows Editor (U) | sync with running Runtime (U) |
+| [FactoryTalk Optix](https://help.optix.cloud.rockwellautomation.com/1.4.1.7/en/creating-projects/projects/Projects-source-format.html) | object types (U) | dynamic links (U) | object types (U) | YAML and C# text (V) | Windows Studio (U) | emulator (U) |
+| [ICONICS GENESIS64](https://documentation.iconics.com/v10.98/Content/Apps/GWX/Smart_Symbols_Section.htm) | Smart Symbols; display templates (V) | Smart Properties (V) | smart symbols (V) | `.gdfx`, database (U) | Windows desktop (U) | run mode (U) |
+| [VTScada](https://vtscada.com/?p=178) | Idea Studio; widgets, parameterised pages (V) | link to a tag (V) | parameterised pages (V) | text source files (U) | Windows desktop (V, partial) | — |
+| [MasterSCADA 4D](https://habr.com/ru/post/487400) | HMI library; screen templates (V, names only) | drag a variable onto a window (V, names only) | — | format not found | Windows IDE; browser runtime (V) | — |
+| [Alpha.Platform](https://www.automiq.ru/products/alpha-platform/) | mnemonics, object model (V) | — | — | — | — | — |
+| TRACE MODE | nothing verified | — | — | — | — | — |
+| [SIMP Light 5](https://isup.ru/upload/pdf-zhurnala/2024/6/135_139_Simplight.pdf) | vector; shape templates (V, vendor article) | expressions on shapes (V) | — | built-in DB (V) | editor location unstated | — |
+| [FUXA](https://github.com/frangoteam/FUXA) | modified svg-edit, minified (V) | side panel (V) | SVG widgets | view as JSON with the SVG as a string (V) | web, Angular (V) | none found |
+| [Rapid SCADA 6](https://rapidscada.net/docs/en/latest/configuration/mimic-diagrams) | web Mimic Editor; `.mim` with view arguments (V) | property-binding list with JS (V) | faceplates (V) | files; Git not documented | web, same host as Webstation (V) | not found |
+| [Scada-LTS](https://github.com/SCADA-LTS/Scada-LTS/wiki/Synoptic-Panel-%5BSVG%5D) | Inkscape SVG, alpha (V) | element-id naming convention (V) | — | DB; SVG file | web (Vue) | none |
+
+Recurring pain points, each with its source (all read on the page unless
+marked):
+
+1. **Diff noise from generated or binary parts.** Ignition 8.3: "The problem
+   is that it contains a generated signature. This will never be git-friendly."
+   ([forum](https://forum.inductiveautomation.com/t/ignition-8-3-and-git-friendliness-remaining-challenges/114257)).
+   A zenon user asks for an XML editor that reads zenon's own exports
+   ([thread](https://selfservice.copadata.com/portal/en/community/topic/xml-editor-that-works-with-zenon-exported-files)).
+2. **Mass instantiation is by hand.** A zenon user with 300 inverters plans
+   thousands of CSV variables, then mapping to Smart Objects
+   ([thread](https://selfservice.copadata.com/portal/en/community/topic/how-to-create-and-configure-hundreds-of-smart-objects)).
+3. **Reusable objects lose their parameters.** Ungrouping a symbol destroys
+   its Smart Properties in ICONICS
+   ([docs](https://documentation.iconics.com/v10.98/Content/Apps/GWX/Smart_Symbols_Section.htm));
+   templates are frozen on a display and cannot be edited in place
+   ([docs](https://documentation.iconics.com/v10.98/Content/Apps/GWX/GWX10001015_Templates.htm)).
+4. **Faceplate parameter passing is awkward.** WinCC Unified passes interface
+   properties by script from outside a faceplate
+   ([docs](https://docs.tia.siemens.cloud/r/en-us/v20/readme-wincc-unified/screens-and-screen-objects)).
+5. **Editor stability on large views.** "There are definite annoyances with
+   more frequent Perspective designer crashes"
+   ([forum](https://forum.inductiveautomation.com/t/perspective-vs-vision/69028)).
+6. **No automatic migration between generations.** "There's no option to
+   convert a whole InTouch application to an OMI application"
+   ([community](https://community.aveva.com/heroes-hq/f/aveva-system-platform-and-omi/83417/guidelines-or-documentation-on-converting-an-intouch-for-system-platform-application-to-omi)).
+7. **A closed or minified editor core.** FUXA's editor source was not
+   published ([issue 91](https://github.com/frangoteam/FUXA/issues/91)); its
+   editor can persist a corrupted view on a view switch
+   ([issue 2481](https://github.com/frangoteam/FUXA/issues/2481)).
+8. **No way to bind a part of an imported SVG.**
+   ([FUXA issue 789](https://github.com/frangoteam/FUXA/issues/789));
+   Scada-LTS solves it with an id naming convention.
+9. **Editing is local.** Rapid SCADA's web editor needs the web station and
+   the administrator on one machine
+   ([docs](https://rapidscada.net/docs/en/latest/configuration/mimic-diagrams));
+   Optix Studio, ICONICS, zenon, and VTScada editors are Windows desktop (mostly U).
+10. **Thin documentation.** MasterSCADA 4D: "Everything the developer has in
+    2019 is a 28-page programming guide" (a tool-translated 2019 review,
+    [Habr](https://habr.com/ru/post/469407)).
+
+What the leaders do well, for contrast: Optix keeps a project as YAML and C#
+text under version control by default (V), Ignition 8.3 moves toward
+human-readable files ("the trend throughout Ignition is towards human
+readable/diffable formats on disk", V), and zenon instantiates a whole
+template with its variables and links in one step (V).
+
+**What was verified and what was not.** Reddit, PLCtalk, SiePortal, and the
+AVEVA and Rockwell documentation were unreachable, so engineer sentiment
+rests on vendor-community and GitHub threads and a few forum quotes, not on
+a survey. The CIS products have almost no verified evidence (a 2019 review,
+vendor articles, help-index topic names; TRACE MODE and Alpha internals
+nothing). No canvas engine publishes a benchmark at 500 to 5,000 elements.
+svg-edit's serializer behaviour and Tauri's WebKitGTK performance were not
+verified. Where a cell says `U` it is a search summary or memory.
+
+## Principles of IRON's editor
+
+Each answers a pain point above.
+
+- **GUI and text are equal: every action is a clean diff.** The file is the
+  document, and a gesture changes only the bytes it names (1, 7). A person
+  editing the file in a text editor, an agent, and the GUI all meet in Git.
+- **Commissioning in minutes.** Probe, tags, and a mimic follow one another
+  without leaving `iron dev` (2).
+- **The simulator is in the editor.** The mimic runs on simulated values
+  while it is edited, so a binding is seen working at once (5).
+- **Bindings validate instantly.** A bad tag or type is shown on the element
+  as it is chosen, before anything is written, with the validator that
+  `iron validate` uses.
+- **One template mechanism.** Device types carry the symbol, the tags, and
+  the faceplate; an object is never defined twice (3, 4).
+- **Agents use the same operations.** An external agent designs a screen
+  with exactly what the GUI uses; no LLM runs inside IRON (7).
+- **Part of an SVG is addressable** by `id` or position, so any element of
+  an imported drawing can be bound (8).
+- **ISA-101 by default.** Grey normal state, color for the abnormal
+  ([REQ-VIS-006](../specs/visual-system.md)); the symbol set is our own.
+- **A browser, not a desktop application.** The editor runs where `iron dev`
+  runs, on a workstation, remotely, or on a tablet (9).
+
+## Four engineer scenarios
+
+`today` = works now; `P1`..`P3` = the phase that makes it possible.
+
+**A new site.**
+1. `iron new` from a template, `iron dev` — today.
+2. Read the field device with `iron probe`, import the IO list with
+   `iron generate` — today.
+3. Draw the picture in Inkscape or Figma, or have an AI draw it — today.
+4. Bind each element to a tag from a searchable picker — P1 (today: type
+   `data-iron-*` by hand, run `iron validate`).
+5. See live simulated values in the editor — P1 (today: save, look at the
+   Mimics screen).
+6. Review the changes against Git HEAD and commit — P1 (today: `git diff`).
+
+**Changing a tag.**
+1. Open the mimic, select the element — P1.
+2. Pick another tag; a type mismatch is shown on the element, nothing
+   written — P1 (today: edit the text, read `iron validate`).
+3. Undo, if wrong — P1.
+4. Read the one-line diff — P1.
+
+**Drawing a pump station.**
+1. Place a tank, a pump, a valve from an ISA-101 symbol set — P2.
+2. Join them with pipes that route themselves — P2.
+3. Copy, group, align, order — P2 (move, resize, align: P1).
+4. Place the pump as an instance of its device type; its faceplate is
+   derived from the type — P3.
+
+**Commissioning.**
+1. `iron probe` the device; tags are written — today.
+2. `iron generate mimic` lays out an area from the hierarchy and types — P3.
+3. Toggle to run mode and compare live values with the simulator — P1.
+4. Walk the field verification checklist — specified, not built
+   ([field-verification.md](../specs/field-verification.md)).
+
+## The MVP and the phases
+
+Only P0 and P1 are normative now; P2 and later are written with the phase
+that builds them.
+
+| Phase | Scope |
+|---|---|
+| **P0 prototype** | One lossless edit and one editor route, to confirm the choice before the large work |
+| **P1 bind (MVP)** | Every binding attribute of the [binding contract](../specs/visual-system.md#binding-contract) from a panel with instant validation and diagnostics on the element; move, resize, delete, align, snap to grid; undo and redo; keyboard operation; an edit/run toggle with live simulated values; a changes view (the textual diff against Git HEAD) |
+| **P2 draw** | Primitives and text; an own ISA-101 symbol set drawn from scratch under Apache-2.0, copied from no vendor and not from FUXA; pipes with an own orthogonal router; copy and paste, grouping, order |
+| **P3 objects** | Device types built; type symbols; instance placement; derived faceplates; `iron generate mimic` completing probe, tags, generated mimic |
+| **P4** | A visual before/after diff against a Git revision; tablet polish; localisation of the editor's strings. Forms for tags, alarms, and commands only if the owner declares the separate "Configuration forms in the web UI" row ([deferred.md](../business/deferred.md)) fired — it stays deferred |
+
+The `edit` operation (CLI `iron edit`, MCP `edit`) arrives with the first
+phase that builds it ([agent-interface.md](../specs/agent-interface.md)).
+Equipment templates wait for device types, which are specified but not built
+(`REQ-TYP-001`).
+
+## Phase 0 — the prototype
+
+Two tasks, to confirm the choice before the large work:
+
+1. **A lossless `set`.** Setting one attribute on a mimic in `iron-core`,
+   with conformance vectors, byte-for-byte on `examples/pump_station`, behind
+   the injected dev endpoint with the stale-hash refusal.
+2. **An edit route.** It selects an element, binds `data-iron-tag` from a
+   searchable tag picker with dry-run validation, drags one element, and
+   undoes it. A Playwright test asserts the working-tree diff is exactly the
+   one changed line. Drag frame time is measured on generated 500- and
+   2,000-element mimics and published with its environment.
+
+Exit criteria, all four needed:
+
+- the round trip is byte-exact;
+- every gesture's diff is one line (or the lines it names);
+- the drag frame time meets a stated **target** — 16 ms at 500 elements and
+  at 2,000 elements on a named reference machine, to be fixed before the
+  measurement — or the ADR is revisited;
+- Playwright can drive every step.
+
+If any fails, the ADR is revisited and the owner decides.
