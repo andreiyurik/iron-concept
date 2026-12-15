@@ -193,15 +193,26 @@ mimic files, below. Forms in the web UI for tags, alarms, and commands are
 The three operations also apply to `config/mimics/<name>.svg`, as byte
 splices of the file's text; the file is never re-serialized.
 
-- An element is named by its `id` or, when it has none, by its position:
-  the child-element indexes from the root. `set` changes an attribute of
-  the named element or the text of a `text` or `tspan`, adding the
-  attribute when it is absent; `remove` removes an attribute, that text, or
-  the element; `add` inserts an SVG fragment as a child at a position.
-  There is no further operation. The result MUST be validated as a mimic
-  ([visual-system.md](visual-system.md#binding-contract)), so a fragment
-  outside the allowlist is refused and nothing is written. `REQ-CFG-016 integration pending`
- 
+- An element MUST be named by its `id` or, when it has none, by its position:
+  child-element indexes from the root, counted in that file's element tree
+  (comments and text are not counted). The edits of one request apply in
+  order, each addressing the document as the previous one left it. `set`
+  changes an attribute of the named element or the text of a `text` or
+  `tspan`; `remove` is given an element address, and removes the element,
+  or an element address and an attribute name, and removes the attribute;
+  `add` inserts an SVG fragment as a child at an index from 0 to the
+  parent's child-element count. `set` on an existing attribute replaces the
+  value between its existing quotes, escaping `&`, `<`, and that quote
+  character; a new attribute is appended after the last attribute of the
+  opening tag, one space before it, in double quotes. There is no further
+  operation. `REQ-CFG-016 integration pending`
+- A mimic edit MUST leave every byte it does not name untouched, never
+  re-serializing the file, and the project's conformance vectors prove it
+  byte for byte. `REQ-CFG-017 integration pending`
+- An edit whose result does not validate as a mimic
+  ([visual-system.md](visual-system.md#binding-contract)) — a fragment
+  outside the allowlist included — or does not read back as what was
+  written MUST NOT be written; the diagnostics are returned instead. `REQ-CFG-018 integration pending`
 
 The editor's request, its stale-file refusal, and its dry run are in
 [api.md](api.md#the-iron-dev-editor); the same operations reach agents

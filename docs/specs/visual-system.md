@@ -328,19 +328,22 @@ phases, the first scope, and the prototype that confirms it:
 specified here; symbols, pipes, and device-type templates are written with
 the phase that builds them.
 
-- The editor MUST be served only by `iron dev`, MUST draw a mimic with the
+- The editor MUST be served only by `iron dev`, which always runs the
+  simulator ([cli.md](cli.md#iron-dev)), MUST draw a mimic with the
   `Mimic` component and live simulated values, and MUST change the project
   only through edit operations ([api.md](api.md#the-iron-dev-editor)),
   never by uploading a document the browser built. `REQ-VIS-022 integration pending`
 - One completed gesture MUST be one edit request, and the working-tree diff
-  it makes MUST touch only the lines of the element and attributes it
-  names. `REQ-VIS-023 integration pending`
-- An edit whose result does not validate MUST NOT be written, and its
-  diagnostic MUST be shown at the element it concerns. `REQ-VIS-024 integration pending`
+  it makes MUST touch only the lines of the element it names, the lines
+  of its opening tag included. `REQ-VIS-023 integration pending`
+- A refused edit or a dry run that does not validate MUST NOT write, and
+  its diagnostic MUST be shown at the element it concerns. `REQ-VIS-024 integration pending`
 - In edit mode a click on a command element MUST select it and send
   nothing. `REQ-VIS-025 integration pending`
-- Every editor action MUST be reachable from the keyboard, and the
-  editor's own chrome MUST follow `REQ-VIS-006`. `REQ-VIS-026 integration pending`
+- Every action of the first phase MUST have a key path, proven by the
+  Playwright suite. `REQ-VIS-026 integration pending`
+- The editor's own chrome MUST use neutral greys, with hue only for
+  diagnostics. `REQ-VIS-027 integration pending`
 
 > **Status:** not built. Phase 0 is a prototype that confirms the choice.
 
@@ -352,7 +355,8 @@ the phase that builds them.
   browser hit-testing for a scale IRON does not target.
 - **No collaborative editing.** Mimic design is single-user in practice; Git
   handles merges, and a stale edit is refused
-  ([deferred](../business/deferred.md)).
+  ([api.md](api.md#the-iron-dev-editor)); a simultaneous-editing tool is
+  parked in [deferred.md](../business/deferred.md).
 - **uPlot for trends.** The one non-Svelte runtime dependency; writing a
   high-frequency time-series chart in Svelte would be worse on every axis.
 - **No import of proprietary symbol formats.** SVG is the universal vector

@@ -91,6 +91,25 @@ nothing). No canvas engine publishes a benchmark at 500 to 5,000 elements.
 svg-edit's serializer behaviour and Tauri's WebKitGTK performance were not
 verified. Where a cell says `U` it is a search summary or memory.
 
+## Engines and native options considered
+
+Read 2026-12-15 from the npm registry, GitHub, and each project's README; a
+last release is a date, `—` is not researched.
+
+| Option | Licence | Last release | Disqualifying fact |
+|---|---|---|---|
+| maxGraph | Apache-2.0 | 0.25.2, 2026-11-20 | owns an mxGraph model; SVG is an export |
+| svg-edit | MIT (the npm package has an LGPL dependency) | 7.5.0, 2026-12-07 | re-serializes through its own canvas; fidelity unverified |
+| Svelte Flow | MIT | 2.1.0, 2026-12-10 | its own node and edge arrays; it does not read an SVG |
+| JointJS | MPL-2.0 | 4.3.5, 2026-12-02 | its own JSON graph |
+| tldraw | proprietary for production | 5.7.0, 2026-12-02 | needs a licence key; React |
+| Excalidraw | MIT | 0.18.1, 2026-04-20 | React; its own scene |
+| Moveable | MIT | 0.53.0, 2023-12-03 | no release since 2023; one maintainer |
+| libavoid-js | LGPL-2.1 | 0.5.0, 2026-11-26 | LGPL in a bundled WASM blob; one maintainer |
+| elkjs | EPL-2.0 | 0.12.2, 2026-11-25 | a layout engine, not an interactive router |
+| egui and wgpu, native | reference projects Apache-2.0 | egui 0.38.0, 2026-12-01; wgpu 31.0.1, 2026-12-05 | the two reference projects are about 0.46M and 1.3M lines of Rust, with forked egui and winit; breaking upstream releases every few months; resvg differs from browsers in text |
+| Tauri 2 | — | 2.13.1, 2026-12-12 | installers, signing, and a WebKitGTK surface (performance unverified) for no present need |
+
 ## Principles of IRON's editor
 
 Each answers a pain point above.
@@ -98,13 +117,18 @@ Each answers a pain point above.
 - **GUI and text are equal: every action is a clean diff.** The file is the
   document, and a gesture changes only the bytes it names (1, 7). A person
   editing the file in a text editor, an agent, and the GUI all meet in Git.
-- **Commissioning in minutes.** Probe, tags, and a mimic follow one another
-  without leaving `iron dev` (2).
+- **A short commissioning path.** Probe, tags, and a first mimic without
+  leaving `iron dev` (2).
 - **The simulator is in the editor.** The mimic runs on simulated values
-  while it is edited, so a binding is seen working at once (5).
-- **Bindings validate instantly.** A bad tag or type is shown on the element
-  as it is chosen, before anything is written, with the validator that
+  while it is edited, so a binding is seen working without a plant. No
+  sourced pain point here: the leaders' editors offer a preview or run mode
+  (mostly U), and this is our judgement.
+- **A binding is validated before anything is written.** A bad tag or type
+  is shown on the element as it is chosen, with the validator that
   `iron validate` uses.
+- **Editing needs a valid file.** A mimic that does not validate is not
+  opened for editing: the editor shows its diagnostics with `file:line`
+  and the last valid mimic, read-only, until the file is fixed in text.
 - **One template mechanism.** Device types carry the symbol, the tags, and
   the faceplate; an object is never defined twice (3, 4).
 - **Agents use the same operations.** An external agent designs a screen
@@ -160,10 +184,10 @@ that builds them.
 | Phase | Scope |
 |---|---|
 | **P0 prototype** | One lossless edit and one editor route, to confirm the choice before the large work |
-| **P1 bind (MVP)** | Every binding attribute of the [binding contract](../specs/visual-system.md#binding-contract) from a panel with instant validation and diagnostics on the element; move, resize, delete, align, snap to grid; undo and redo; keyboard operation; an edit/run toggle with live simulated values; a changes view (the textual diff against Git HEAD) |
+| **P1 bind (MVP)** | Every binding attribute of the [binding contract](../specs/visual-system.md#binding-contract) from a panel, validated before anything is written, with diagnostics on the element; move, resize, delete, align, snap to grid; undo and redo; keyboard operation; an edit/run toggle with live simulated values; a changes view (the textual diff against Git HEAD) |
 | **P2 draw** | Primitives and text; an own ISA-101 symbol set drawn from scratch under Apache-2.0, copied from no vendor and not from FUXA; pipes with an own orthogonal router; copy and paste, grouping, order |
 | **P3 objects** | Device types built; type symbols; instance placement; derived faceplates; `iron generate mimic` completing probe, tags, generated mimic |
-| **P4** | A visual before/after diff against a Git revision; tablet polish; localisation of the editor's strings. Forms for tags, alarms, and commands only if the owner declares the separate "Configuration forms in the web UI" row ([deferred.md](../business/deferred.md)) fired — it stays deferred |
+| **P4** | A visual before/after diff against a Git revision; tablet polish; localisation of the editor's strings. Forms for tags, alarms, and commands stay deferred on their own row and trigger ([deferred.md](../business/deferred.md)) |
 
 The `edit` operation (CLI `iron edit`, MCP `edit`) arrives with the first
 phase that builds it ([agent-interface.md](../specs/agent-interface.md)).
@@ -188,8 +212,9 @@ Exit criteria, all four needed:
 - the round trip is byte-exact;
 - every gesture's diff is one line (or the lines it names);
 - the drag frame time meets a stated **target** — 16 ms at 500 elements and
-  at 2,000 elements on a named reference machine, to be fixed before the
-  measurement — or the ADR is revisited;
+  at 2,000 elements, on Chromium on a 4-core x86_64 laptop with integrated
+  graphics — or the ADR is revisited; the same drag on a tablet is
+  measured and reported, with no target yet;
 - Playwright can drive every step.
 
 If any fails, the ADR is revisited and the owner decides.

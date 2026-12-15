@@ -76,7 +76,8 @@ operation set, so a graphical layer has nothing to invent
 ([ADR 0014](../decisions/0014-config-edits-as-core-operations.md)). The
 visual mimic editor is designed, prototype first
 ([ADR 0044](../decisions/0044-a-web-editor-of-edit-operations.md),
-[vision](../vision/editor.md)); it is not part of this phase's slice.
+[vision](../vision/editor.md)); it is not part of this phase's slice, and its first phases (P0 and P1)
+are absorbed by Phase 2 below.
 
 The vertical slice, deliberately narrow:
 
@@ -156,6 +157,8 @@ becomes the reference case that shortens every later sale.
 - OPC-UA client (S7-1200/1500, Beckhoff)
 - Historian trends (rollups), alarm ack + escalation, basic RBAC
 - SVG mimics ([visual-system.md](../specs/visual-system.md), Layer 2)
+- The visual mimic editor, phases P0 and P1: the prototype, then binding
+  ([vision/editor.md](../vision/editor.md))
 - Runtime adjustments of alarm tuning, `iron diff --pull`
   ([config-lifecycle.md](../specs/config-lifecycle.md)) — the first night
   on a real plant is when this is needed
