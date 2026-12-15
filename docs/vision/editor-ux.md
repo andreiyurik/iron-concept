@@ -128,8 +128,7 @@ the custom properties and classes of `ui/src/app.css`, and no palette of its own
 **Open items** (no value invented; the P1 spec decides each): no shell
 token for a handle, guide, page edge, drop target, pending mark, motion
 duration, overlay stacking, or touch target. Found in the existing product:
-dark mimic text without a fill is drawn black ([mimics-dark.png](../assets/screenshots/mimics-dark.png); the
-mockup assumes a themed default), no grey class pair for bool states, and 28 px controls against a 44 px touch target.
+no grey class pair for bool states, and 28 px controls against a 44 px touch target.
 
 ## States
 

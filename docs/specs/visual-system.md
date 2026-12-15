@@ -233,8 +233,8 @@ is the screen's address. No project needs one
       x="500" y="100" width="100" height="300"/>
 
 <g data-iron-command="pump_01.start_cmd" data-iron-command-value="true">
-  <rect class="command-button" width="90" height="40"/>
-  <text>START</text>
+  <rect width="90" height="40" fill="#f3f4f6" stroke="#374151"/>
+  <text x="45" y="25" text-anchor="middle" fill="#111827">START</text>
 </g>
 ```
 
@@ -306,6 +306,15 @@ Normative:
   (`BAD`, `NO VALUE`) and be drawn as a fault, with its fill, class, and
   animation reset; an `UNCERTAIN` value MUST be shown with its quality named
   beside it — never a plausible stale number. `REQ-VIS-013 integration`
+- Where the UI draws a mimic, the paint the mimic leaves unset MUST follow
+  the theme: the drawing inherits the UI's text colour as its default
+  `fill` and as `currentColor`, so an unpainted text or shape, and a
+  `stroke="currentColor"`, is drawn in it in light and dark, while a `fill`
+  or `stroke` the author set on the element or on an ancestor MUST be drawn
+  unchanged. The page behind the drawing is the shell's surface colour. The
+  theme's colour is not readable on every fixed colour, so a shape painted
+  a fixed colour carries content painted to match, as the examples' buttons
+  do. `REQ-VIS-029 integration`
 - A mimic MUST NOT write. A click on a command element MUST open a
   confirmation naming the command and the value, MUST send nothing until it
   is confirmed, and then MUST submit the request to the Command Service
@@ -319,7 +328,8 @@ exists, commit the SVG to Git. `iron dev` reloads a saved mimic.
 > **Status:** built. `config/mimics/*.svg` is validated, served by
 > [api.md](api.md#mimics), and drawn live by the `Mimic` component;
 > `examples/pump_station` carries a sample (tank, pump, pipe, two values, a
-> run and a stop button). Not built: the standard symbol library, and the
+> run and a stop button), readable in both themes: unpainted text and
+> `currentColor` follow the theme (`REQ-VIS-029`). Not built: the standard symbol library, and the
 > screen subscribing to only its own tags — the page holds one socket for
 > every tag and the `Mimic` reads its own from it. `iron explain` does not
 > list mimics yet. The UI's entry point is the Mimics screen of the shell, a tab per

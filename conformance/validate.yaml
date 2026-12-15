@@ -787,6 +787,7 @@ cases:
           <circle data-iron-tag="a.running" data-iron-class-true="on" data-iron-class-false="off" data-iron-animate-true="spin" data-iron-visible-true="" r="4"/>
           <rect data-iron-quality="a.level" width="10" height="10"/>
           <rect data-iron-command="a.start" data-iron-command-value="true" width="10" height="10"/>
+          <path d="M0 0H10" stroke="currentColor" style="fill:currentColor"/>
         </svg>
     expect: []
 

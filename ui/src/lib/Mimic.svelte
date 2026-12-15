@@ -98,6 +98,8 @@
 <style>
   .mimic {
     overflow: auto;
+    color: var(--text);
+    fill: var(--text);
   }
   .mimic :global(svg) {
     display: block;

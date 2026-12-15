@@ -90,6 +90,29 @@ test('REQ-VIS-014: after a network failure Confirm stays and the retry carries t
   expect(requestIds[1]).toBe(requestIds[0]);
 });
 
+test('REQ-VIS-029: unpainted text and currentColor take the theme ink, a fill set on the element or an ancestor is kept', async ({
+  page,
+}) => {
+  const inks: string[] = [];
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/#/mimics');
+    const mimic = page.getByTestId('mimic');
+    await expect(mimic.locator('#temperature')).toHaveText(/^\d+\.\d °C$/, { timeout: 20_000 });
+    const ink = await page.evaluate(() => getComputedStyle(document.body).color);
+    const paint = (id: string, property: 'fill' | 'stroke') =>
+      mimic.locator(`#${id}`).evaluate((element, name) => getComputedStyle(element).getPropertyValue(name), property);
+    expect(await paint('zone-label', 'fill')).toBe(ink);
+    expect(await paint('temperature', 'fill')).toBe(ink);
+    expect(await paint('humidity-wall', 'stroke')).toBe(ink);
+    expect(await paint('vent-face', 'fill')).toBe('rgb(243, 244, 246)');
+    expect(await paint('vent-label', 'fill')).toBe('rgb(17, 24, 39)');
+    expect(await paint('humidity', 'fill')).toBe('rgb(107, 114, 128)');
+    inks.push(ink);
+  }
+  expect(inks[0]).not.toBe(inks[1]);
+});
+
 test('a malformed escape in the mimic hash still renders the dashboard', async ({ page }) => {
   await page.goto('/#mimic/%E0%A4%A');
   await expect(page.getByTestId('mimic').locator('#temperature')).toHaveText(/^\d+\.\d °C$/, { timeout: 20_000 });

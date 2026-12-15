@@ -230,9 +230,16 @@ with `data-iron-*` attributes; `iron validate` checks every tag and command.
   <text data-iron-tag="station.tank_level" data-iron-format="%.0f %%" x="10" y="20">--</text>
   <circle data-iron-tag="pump_1.running" data-iron-class-true="fill-green-500"
           data-iron-class-false="fill-gray-400" cx="60" cy="60" r="20"/>
-  <g data-iron-command="pump_1.run" data-iron-command-value="true"><rect x="100" y="40" width="60" height="30"/></g>
+  <g data-iron-command="pump_1.run" data-iron-command-value="true">
+    <rect x="100" y="40" width="60" height="30" fill="#f3f4f6" stroke="#374151"/>
+    <text x="130" y="60" text-anchor="middle" fill="#111827">RUN</text>
+  </g>
 </svg>
 ```
+
+Unpainted text and shapes, and `currentColor`, take the screen's text colour
+in the light and the dark theme; a shape painted a fixed colour needs its
+text painted too, as the button above.
 
 Scripts, event handlers, external references, and editor metadata are errors
 (IRON-E110, IRON-E111): export plain SVG. A button only asks; the operator
