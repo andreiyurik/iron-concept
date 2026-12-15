@@ -254,8 +254,7 @@ resource timing of the one writing `POST /api/v1/dev/edits`; release to
 answered runs from `pointerup` to that answer. `ui/measure/ready.spec.ts`
 nudges one element 20 times, on the pump station and on the 500-element
 mimic, and times each from the key press that commits it to its answer and
-to the editor being ready for the next gesture (its status back to "every
-change written"). Run them with
+to the editor being ready for the next gesture (defined below). Run them with
 `cd ui && IRON_BIN=../target/release/iron npx playwright test --config playwright.measure.config.ts`
 (`IRON_MEASURE_SCAN_RATE` sets the load, default `100ms`); they are not
 part of the CI suite.
@@ -284,25 +283,31 @@ write was applied only after the file watcher's poll and a restart of the
 site: from its answer, the socket closed after a median 602 ms and the page
 was live again 107 ms later, so the editor could not act for a median
 709 ms (worst 851 ms) after each write. Now the request applies the file in
-place before it answers, and the page redraws the mimic from the answered
-text. The same environment and `iron` release build; the 500-element
-mimic with its 50 tags every 100 ms, the pump station with its own
-simulation; two runs of 20 nudges each, no socket closed in any:
+place before it answers, and the page patches the elements an attribute
+edit names instead of drawing the mimic again. **Ready** is the moment the
+editor's status returns to "every change written": the answer has arrived
+and its patch, or its redraw, and the overlay's measurement have run, so
+the next gesture writes at once. Re-measured on 2026-12-16 on the same
+machine and `iron` release build, while other work kept its load average
+between 8 and 13 on its 8 threads — the 2,000-element drag's frames took
+a median 83 ms where they took 33 ms before, so these figures are high;
+the 500-element mimic with its 50 tags every 100 ms, the pump station with
+its own simulation; two runs each, no socket closed in any:
 
-| Mimic | Key press to answered, median (worst) | Key press to ready for the next gesture, median (worst) | 100 ms **target** |
-|---|---|---|---|
-| `examples/pump_station`, 20 elements | 3.7, 4.3 ms (17.4, 14.4 ms) | 12.1, 13.3 ms (24.6, 22.6 ms) | met |
-| 500 elements | 12.8, 13.9 ms (32.3, 17.2 ms) | 64.0, 60.0 ms (151.2, 96.0 ms) | met at the median; the worst nudge of one run missed it |
+| Gesture | Mimic | Answered, median (worst) | Ready, median (worst) | 100 ms **target** |
+|---|---|---|---|---|
+| 20 nudges | `examples/pump_station`, 20 elements | 6.0, 4.4 ms (13.9, 7.7 ms) | 12.3, 12.8 ms (18.2, 20.2 ms) | met |
+| 20 nudges | 500 elements | 20.3, 14.1 ms (81.5, 51.5 ms) | 101.4, 71.9 ms (215.6, 132.5 ms) | missed: the median of one run, the worst of both |
+| one drag | 500 elements | edit request 16.2, 12.7 ms | 42.0, 38.8 ms | met |
+| one drag | 2,000, tag updates withheld | edit request 64.5, 50.8 ms | 198.8, 154.1 ms | missed |
 
-The drags of the 100 ms and withheld rows, run once each after ADR 0046:
-release to answered 153.2 ms at 500 elements, 252.4 ms at 2,000, and
-95.5 ms at 2,000 with tag updates withheld; edit request 29.4, 57.3, and
-41.9 ms. Most of that time follows the answer, where the page redraws the
-mimic from the answered text, so the 100 ms release
-**target** of [editor-ux.md](editor-ux.md#responsiveness) is now missed for
-a drag at 500 elements; patching the drawn elements an edit names, instead
-of redrawing the mimic, is the change to try first, a hypothesis not built
-here.
+On the drag the patch removed the redraw: release to ready at 500
+elements was 153 ms with it. On the nudges at 500 elements most of the
+time after the answer is spent applying the live values that arrive
+meanwhile, one task per tag message — the same cost that misses the drag
+frame target at 2,000 elements, below; the batching hypothesis there is
+the change to try first. A run on an otherwise idle machine is owed before
+the miss is taken as the editor's.
 
 At 500 elements the 16 ms target is met at the 60 Hz cadence only: the
 uncapped p95 (17.5 and 17.7 ms) shows a frame's work close to 16 ms, not

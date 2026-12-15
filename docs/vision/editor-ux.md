@@ -154,7 +154,7 @@ Below about 0.1 s a response reads as immediate; at 1 s the wait is noticed ([Ni
 |---|---|
 | Drag, resize, marquee: the element follows the pointer, optimistically, with no request until release | the drag frame-time target of [Phase 0](editor.md#phase-0--the-prototype) |
 | Release to written and answered (the pending mark clears) | 100 ms at 500 elements on the Phase 0 laptop; past 1 s the mark says "writing" in text |
-| Release to ready for the next gesture: the change served, the socket open | 100 ms at 500 elements on the Phase 0 laptop: met at the median, missed by the worst nudge of one run ([the measurement](editor.md#phase-0-measurement)) |
+| Release to ready for the next gesture: the change served and drawn, the socket open | 100 ms at 500 elements on the Phase 0 laptop: met for a drag, missed for a held nudge on a loaded machine ([the measurement](editor.md#phase-0-measurement)) |
 | Tag browser and picker search; the dry run of the highlighted candidate | 100 ms per key with 10,000 tags in the project; 100 ms after the highlight settles |
 
 ## The catalogue
