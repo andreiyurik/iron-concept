@@ -6,6 +6,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use iron_config::diag::Report;
 use serde_json::{json, Value as JsonValue};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::{refuse, Api};
 
@@ -13,6 +14,14 @@ use super::{refuse, Api};
 pub enum Problem {
     Invalid(Report),
     Refused(String),
+}
+
+pub type ApplyNow = mpsc::Sender<oneshot::Sender<u64>>;
+
+#[derive(Debug, Clone)]
+pub struct DevLink {
+    pub status: watch::Receiver<DevState>,
+    pub apply: ApplyNow,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -20,7 +20,7 @@ use iron_domain::time::Millis;
 use iron_domain::transport::Ownership;
 use iron_edge::{EdgeConfig, Plan, Stopped};
 use iron_historian::{SqliteHistorian, Storage};
-use iron_server::api::{self, Access, Api, DevState, History};
+use iron_server::api::{self, Access, Api, DevLink, History, ServedMimics};
 
 pub use iron_edge::agent::BufferStore;
 pub use iron_server::api::has_ui;
@@ -360,6 +360,7 @@ pub struct Site {
     pub warnings: Vec<String>,
     pub notifying: Option<String>,
     pub fingerprint: Option<String>,
+    mimics: ServedMimics,
     stop: watch::Sender<Option<u16>>,
     alive: watch::Receiver<bool>,
     task: JoinHandle<Result<(), Error>>,
@@ -394,12 +395,7 @@ pub async fn start(options: Options) -> Result<Site, Error> {
     launch(&options, prepared, listener, None).await
 }
 
-async fn launch(
-    options: &Options,
-    prepared: Prepared,
-    listener: tokio::net::TcpListener,
-    dev: Option<watch::Receiver<DevState>>,
-) -> Result<Site, Error> {
+async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::TcpListener, dev: Option<DevLink>) -> Result<Site, Error> {
     let Prepared { project, hash, plan } = prepared;
     let hash = hash.as_str();
     let dir = data_dir(options.data_dir.as_deref());
@@ -453,9 +449,11 @@ async fn launch(
         ));
     }
     let buffer = edge.buffer_store().clone();
-    let (api, closer) = Api::new(server.clone(), Arc::new(project), &site, stores.reader.clone(), access, clock.clone(), address.port());
-    let editor = options.edit_files.filter(|_| dev.is_some()).map(|edit| api::Editor::new(&options.project, edit));
-    let api = Arc::new(api.with_dev(dev, editor));
+    let (api, closer) = Api::new(server.clone(), project, &site, stores.reader.clone(), access, clock.clone(), address.port());
+    let mimics = api.served_mimics();
+    let (status, apply) = dev.map(|link| (link.status, link.apply)).unzip();
+    let editor = options.edit_files.zip(apply).map(|(edit, apply)| api::Editor::new(&options.project, edit, apply));
+    let api = Arc::new(api.with_dev(status, editor));
     let (stop, stopping) = watch::channel(None);
     let http = Http { listener, api, beside, closer, stopping: stopping.clone() };
     let parts = Parts { server, history: stores.reader, http, edge, data, clock, notifications, service };
@@ -465,7 +463,20 @@ async fn launch(
     let started = Started { site: &site, hash, address, data_dir: &dir, sim: options.sim, notifying: notifying.as_deref() };
     log_started(&started, &summary);
     log_store_warnings(&warnings, &buffer);
-    Ok(Site { address, data_dir: dir, site, config_hash: hash.to_string(), buffer, warnings, notifying, fingerprint, stop, alive, task })
+    Ok(Site {
+        address,
+        data_dir: dir,
+        site,
+        config_hash: hash.to_string(),
+        buffer,
+        warnings,
+        notifying,
+        fingerprint,
+        mimics,
+        stop,
+        alive,
+        task,
+    })
 }
 
 fn access(options: &Options, address: SocketAddr, dir: &Path, auth: Arc<Auth>) -> Result<(Access, Option<String>), Error> {

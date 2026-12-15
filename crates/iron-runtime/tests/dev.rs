@@ -672,3 +672,125 @@ async fn req_api_024_dev_reloads_a_saved_mimic_and_keeps_the_last_valid_one_whil
     assert_eq!((now["generation"].clone(), title(a).await), (json!(2), json!("Second")));
     dev.shutdown().await.unwrap();
 }
+
+fn swapped(seen: &Arc<Mutex<Vec<Event>>>) -> Vec<u64> {
+    seen.lock().unwrap().iter().filter_map(|e| if let Event::Swapped { generation } = e { Some(*generation) } else { None }).collect()
+}
+
+async fn subscribed(a: SocketAddr) -> Socket {
+    let mut ws = connect(a).await;
+    assert_eq!(message(&mut ws).await["type"], "hello");
+    assert_eq!(message(&mut ws).await["generation"], 1);
+    ws.send(Message::text(json!({ "type": "subscribe", "tags": ["plant.temperature"], "alarms": true }).to_string())).await.unwrap();
+    assert_eq!(message(&mut ws).await["type"], "snapshot");
+    ws
+}
+
+async fn messages_until(ws: &mut Socket, deadline: tokio::time::Instant, last: impl Fn(&Value) -> bool) -> Vec<Value> {
+    let mut seen = Vec::new();
+    while let Ok(frame) = tokio::time::timeout_at(deadline, ws.next()).await {
+        match frame.and_then(Result::ok) {
+            Some(Message::Text(text)) => {
+                let received: Value = serde_json::from_str(text.as_str()).unwrap();
+                let done = last(&received);
+                seen.push(received);
+                if done {
+                    break;
+                }
+            }
+            Some(Message::Ping(_) | Message::Pong(_)) => {}
+            other => panic!("the socket stays open across an in-place apply, got {other:?}"),
+        }
+    }
+    seen
+}
+
+fn of_type<'a>(messages: &'a [Value], kind: &str) -> Vec<&'a Value> {
+    messages.iter().filter(|m| m["type"] == kind).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cli_018_req_cfg_003_a_mimic_only_save_is_swapped_in_place_and_the_site_keeps_running_with_its_state() {
+    let f = fixture("dev-in-place", &[("config/tags/plant.yaml", STANDING), ("config/connections.yaml", &connections(9))]);
+    write_mimic(&f, &drawing("First"));
+    let (dev, seen) = start(&f).await;
+    let a = dev.address;
+    acknowledged_active(a).await;
+    let mut ws = subscribed(a).await;
+    let before = status(a).await;
+    let entries = journal(&f).len();
+
+    write_mimic(&f, &drawing("Second"));
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+    let received = messages_until(&mut ws, deadline, |m| m["type"] == "dev").await;
+    let dev_message = *of_type(&received, "dev").first().expect("a dev message on the open socket");
+    assert_eq!((dev_message["generation"].clone(), dev_message["status"].clone()), (json!(2), json!("ok")));
+    assert_ne!(dev_message["config"], before["config"], "the config hash covers mimics");
+    assert_eq!(get(a, "/api/v1/mimics").await.json()["mimics"][0]["title"], "Second");
+    let after = messages_until(&mut ws, tokio::time::Instant::now() + Duration::from_secs(10), |m| m["type"] == "tag").await;
+    assert_eq!(of_type(&after, "tag").len(), 1, "the same socket keeps receiving values");
+
+    assert_eq!((swapped(&seen), applied(&seen)), (vec![2], 0), "{:?}", seen.lock().unwrap());
+    assert_eq!(alarm_state(a).await, "ACK_ACTIVE", "alarm state is untouched");
+    assert_eq!(journal(&f).len(), entries, "nothing was journaled: no stop, no start, no annunciation");
+    dev.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cli_018_a_tag_file_and_a_mimic_saved_together_restart_the_site() {
+    let f = fixture("dev-both", &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))]);
+    write_mimic(&f, &drawing("First"));
+    let (dev, seen) = start(&f).await;
+    let a = dev.address;
+    let mut ws = subscribed(a).await;
+
+    write(&f, &described(TAGS, "Both changed"));
+    write_mimic(&f, &drawing("Second"));
+    let closed = tokio::time::timeout(Duration::from_secs(10), close_code(&mut ws)).await;
+    assert_eq!(closed, Ok(1012), "a change beyond mimics restarts the site");
+    status_until(a, "generation 2", |s| s["generation"] == 2).await;
+    assert_eq!(get(a, "/api/v1/mimics").await.json()["mimics"][0]["title"], "Second");
+    let tags = get(a, "/api/v1/tags").await.json();
+    assert!(tags.to_string().contains("Both changed"), "{tags}");
+    assert_eq!((swapped(&seen), applied(&seen)), (vec![], 1), "{:?}", seen.lock().unwrap());
+    dev.shutdown().await.unwrap();
+}
+
+const MIMIC_FILE: &str = "config/mimics/overview.svg";
+
+fn whole_file(_: &iron_config::Files, edits: &[Value]) -> Result<iron_config::Files, iron_config::diag::Report> {
+    let text = edits[0]["text"].as_str().unwrap_or_default().to_string();
+    Ok(iron_config::Files::from([(MIMIC_FILE.to_string(), text)]))
+}
+
+fn replacing(base: &str, text: &str) -> String {
+    json!({ "file": MIMIC_FILE, "base": iron_config::file_hash(base), "edits": [{ "op": "set", "file": MIMIC_FILE, "text": text }] })
+        .to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_api_027_a_written_mimic_is_applied_before_its_answer_and_the_watcher_never_applies_it_again() {
+    let f = fixture("dev-editor-apply", &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))]);
+    let (first, second) = (drawing("First"), drawing("Second"));
+    write_mimic(&f, &first);
+    let (events, seen) = recorder();
+    let mut options = options(&f);
+    options.edit_files = Some(whole_file);
+    let dev = dev::start(options, events).await.unwrap();
+    let a = dev.address;
+    let mut ws = subscribed(a).await;
+
+    let answer = post(a, "/api/v1/dev/edits", &replacing(&first, &second)).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(answer.json(), json!({ "written": true, "hash": iron_config::file_hash(&second), "text": second, "generation": 2 }));
+    assert_eq!(status(a).await["generation"], 2, "applied before the answer, not at the watcher's next poll");
+    assert_eq!(get(a, "/api/v1/mimics").await.json()["mimics"][0]["title"], "Second");
+
+    let watched = tokio::time::Instant::now() + 4 * dev::POLL;
+    let received = messages_until(&mut ws, watched, |_| false).await;
+    let generations: Vec<&Value> = of_type(&received, "dev").iter().map(|m| &m["generation"]).collect();
+    assert_eq!(generations, [&json!(2)], "one write is one dev message");
+    assert_eq!(seen.lock().unwrap().clone(), [Event::Swapped { generation: 2 }], "the watcher saw the written files as applied");
+    assert_eq!(status(a).await["generation"], 2);
+    dev.shutdown().await.unwrap();
+}

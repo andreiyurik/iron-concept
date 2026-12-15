@@ -5,6 +5,10 @@ type: decision
 
 # ADR 0024 — `iron dev` Reloads by Restarting the Site Inside the Process, Watched by Polling
 
+> **Amended by [ADR 0046](0046-a-mimic-change-is-applied-in-place.md):** a
+> change of mimics alone is swapped in place, and the editor applies its own
+> write instead of waiting for the poll.
+
 ## Context
 
 `iron dev` applies a saved configuration without a restart

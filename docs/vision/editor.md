@@ -251,10 +251,11 @@ under `iron dev`, selects one circle, and drags it through 240 pointer
 moves in Edit mode while values update. Frame time is the interval between
 `requestAnimationFrame` callbacks during the drag; the edit request is the
 resource timing of the one writing `POST /api/v1/dev/edits`; release to
-answered runs from `pointerup` to that answer. `ui/measure/reconnect.spec.ts`
-nudges the pump station's pump 20 times and times what follows each
-answer: `iron dev` reloads the file and closes the page's socket, which
-reconnects. Run them with
+answered runs from `pointerup` to that answer. `ui/measure/ready.spec.ts`
+nudges one element 20 times, on the pump station and on the 500-element
+mimic, and times each from the key press that commits it to its answer and
+to the editor being ready for the next gesture (its status back to "every
+change written"). Run them with
 `cd ui && IRON_BIN=../target/release/iron npx playwright test --config playwright.measure.config.ts`
 (`IRON_MEASURE_SCAN_RATE` sets the load, default `100ms`); they are not
 part of the CI suite.
@@ -277,15 +278,31 @@ work of one frame.
 | 2,000 | 50 tags every 1 s | 267 | 16.7, 33.3 ms | 17 | 16.9, 20.0 ms | 29.0 ms | 46.6 ms | **missed** at p95 |
 | 2,000 | withheld from the page | 422 | 16.7, 16.8 ms | 2 | 16.8, 17.6 ms | 45.2 ms | 82.4 ms | met at the 60 Hz cadence |
 
-After each written change, from its answer: the socket closes after a
-median 602 ms (worst 743 ms, the file watcher's delay) and the page is live
-again 107 ms later (worst 183 ms), so a change is applied a median 709 ms
-(worst 851 ms) after its answer, over 20 writes each in two runs. The editor
-shows that time as "applying…", and a gesture made during it waits for the
-site to be live again; it is part of release to answered, and with it the
-100 ms release **target** of [editor-ux.md](editor-ux.md#responsiveness) is
-met for the written answer at 500 elements but not for the change being
-applied.
+The table's last two columns were measured before
+[ADR 0046](../decisions/0046-a-mimic-change-is-applied-in-place.md), when a
+write was applied only after the file watcher's poll and a restart of the
+site: from its answer, the socket closed after a median 602 ms and the page
+was live again 107 ms later, so the editor could not act for a median
+709 ms (worst 851 ms) after each write. Now the request applies the file in
+place before it answers, and the page redraws the mimic from the answered
+text. The same environment and `iron` release build; the 500-element
+mimic with its 50 tags every 100 ms, the pump station with its own
+simulation; two runs of 20 nudges each, no socket closed in any:
+
+| Mimic | Key press to answered, median (worst) | Key press to ready for the next gesture, median (worst) | 100 ms **target** |
+|---|---|---|---|
+| `examples/pump_station`, 20 elements | 3.7, 4.3 ms (17.4, 14.4 ms) | 12.1, 13.3 ms (24.6, 22.6 ms) | met |
+| 500 elements | 12.8, 13.9 ms (32.3, 17.2 ms) | 64.0, 60.0 ms (151.2, 96.0 ms) | met at the median; the worst nudge of one run missed it |
+
+The drags of the 100 ms and withheld rows, run once each after ADR 0046:
+release to answered 153.2 ms at 500 elements, 252.4 ms at 2,000, and
+95.5 ms at 2,000 with tag updates withheld; edit request 29.4, 57.3, and
+41.9 ms. Most of that time follows the answer, where the page redraws the
+mimic from the answered text, so the 100 ms release
+**target** of [editor-ux.md](editor-ux.md#responsiveness) is now missed for
+a drag at 500 elements; patching the drawn elements an edit names, instead
+of redrawing the mimic, is the change to try first, a hypothesis not built
+here.
 
 At 500 elements the 16 ms target is met at the 60 Hz cadence only: the
 uncapped p95 (17.5 and 17.7 ms) shows a frame's work close to 16 ms, not

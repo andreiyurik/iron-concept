@@ -211,6 +211,36 @@ test('REQ-VIS-023: arrow keys nudge the selected element by one unit, Shift by t
   expect(site.read(FILE)).toBe(original);
 });
 
+test('REQ-API-027: a held arrow key writes a steady series, each write accepted and served in place, none dropped', async ({ page }) => {
+  const traffic = record(page);
+  const answers: { status: number; written: unknown; generation: unknown }[] = [];
+  page.on('requestfinished', async (r) => {
+    if (r.method() !== 'POST' || !r.url().endsWith('/api/v1/dev/edits')) return;
+    const answer = await r.response();
+    const body = (await answer?.json()) as { written?: unknown; generation?: unknown };
+    answers.push({ status: answer?.status() ?? 0, written: body.written, generation: body.generation });
+  });
+  await openEditor(page, site);
+  await drawn(page, PUMP).click();
+  await watchConnection(page);
+  for (let held = 0; held < 30; held++) {
+    await page.keyboard.down('ArrowRight');
+    await page.waitForTimeout(33);
+  }
+  await page.keyboard.up('ArrowRight');
+  await expect.poll(() => site.read(FILE)).toContain('cx="290"');
+  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await expect.poll(() => answers.length).toBe(traffic.writes().length);
+  expect(answers.length).toBeGreaterThan(1);
+  for (const answer of answers) expect(answer).toEqual({ status: 200, written: true, generation: expect.any(Number) });
+  const generations = answers.map((a) => a.generation as number);
+  expect(generations).toEqual([...generations].sort((a, b) => a - b));
+  expect(new Set(generations).size).toBe(generations.length);
+  await expect(page.getByTestId('editor-notice')).toHaveCount(0);
+  for (const shown of await connectionTexts(page)) expect(shown).toMatch(/^dev · configuration \d+ live$/);
+  expect(changedLines(original, site.read(FILE)).map((c) => c.line)).toEqual([13]);
+});
+
 test('a drag cancelled by Esc or by a lost pointer capture reverts and sends nothing; the selection stays', async ({ page }) => {
   const traffic = record(page);
   await openEditor(page, site);

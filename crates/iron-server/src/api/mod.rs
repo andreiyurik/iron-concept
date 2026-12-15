@@ -37,8 +37,9 @@ use crate::intake::Server;
 use crate::journal::ActError;
 
 pub use assets::has_ui;
-pub use dev::{DevState, Problem};
+pub use dev::{ApplyNow, DevLink, DevState, Problem};
 pub use editor::{EditFiles, Editor, MAX_EDITS};
+pub use mimics::{Mimics, ServedMimics};
 pub use serve::{Peer, CLOSE_GRACE, HEADER_READ_TIMEOUT, MAX_CONNECTIONS};
 pub use session::{Access, MAX_HASHING, SESSION_CHECK};
 pub use ws::{GOING_AWAY, MAX_MESSAGE_BYTES, MAX_SOCKETS, SERVICE_RESTART, SESSION_ENDED};
@@ -62,6 +63,7 @@ pub struct Api {
     pub clock: Arc<dyn Clock>,
     pub port: u16,
     pub dev: Option<watch::Receiver<DevState>>,
+    mimics: ServedMimics,
     editor: Option<Editor>,
     closing: watch::Receiver<Option<u16>>,
     live: mpsc::Sender<()>,
@@ -98,7 +100,7 @@ impl Api {
     #[must_use]
     pub fn new(
         server: Arc<Server>,
-        project: Arc<Project>,
+        mut project: Project,
         site: &str,
         history: History,
         access: Access,
@@ -108,14 +110,33 @@ impl Api {
         let (closing_tx, closing) = watch::channel(None);
         let (live, live_rx) = mpsc::channel(1);
         let sockets = Arc::new(Semaphore::new(MAX_SOCKETS));
-        let api =
-            Api { server, project, site: site.to_string(), history, access, clock, port, dev: None, editor: None, closing, live, sockets };
+        let mimics = ServedMimics::new(std::mem::take(&mut project.mimics));
+        let api = Api {
+            server,
+            project: Arc::new(project),
+            site: site.to_string(),
+            history,
+            access,
+            clock,
+            port,
+            dev: None,
+            mimics,
+            editor: None,
+            closing,
+            live,
+            sockets,
+        };
         (api, Closer { closing: closing_tx, live: live_rx })
     }
 
     #[must_use]
     pub fn with_dev(self, dev: Option<watch::Receiver<DevState>>, editor: Option<Editor>) -> Api {
         Api { dev, editor, ..self }
+    }
+
+    #[must_use]
+    pub fn served_mimics(&self) -> ServedMimics {
+        self.mimics.clone()
     }
 
     fn knows(&self, tag: &str) -> bool {

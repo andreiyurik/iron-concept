@@ -142,18 +142,19 @@ Each designed; the invalid-mimic and stale rules are [api.md](../specs/api.md#th
 | Loading | the panel frames at once; "Opening pump_station.svg" in `--muted` on the page; no spinner; the tag browser usable | read and search; editing starts when text and hash have arrived |
 | Stale file | the file changed outside the editor (a text editor, an agent): it is reloaded, a `.banner` names the file and says the undo stack is cleared; a gesture refused `stale_file` reverts its optimistic change and is named there | redo the gesture on the new text |
 | Invalid mimic | the last valid mimic, read-only, with a "READ-ONLY" badge; the strip lists the diagnostics with `file:line`; edit controls disabled, the reason in text | fix the file in text; the editor reopens it when it validates |
-| Applying | after each written change `iron dev` reloads and its socket reconnects: the top bar and the editor bar say "applying…", in `--muted`, never as a lost connection | keep working: a gesture made meanwhile waits until the site is live again, up to 10 s, and is then dropped with the reason in text |
+| Applying | a written change is served when its answer arrives, the socket open ([ADR 0046](../decisions/0046-a-mimic-change-is-applied-in-place.md)); only when the files changed beyond mimics meanwhile, in another program, does `iron dev` restart the site and the socket reconnect: then the top bar and the editor bar say "applying…", in `--muted`, never as a lost connection | keep working: a gesture made during a restart waits until the site is live again, up to 10 s, and is then dropped with the reason in text |
 | Not connected | the top bar's connection state, as in the shell; the page read-only, "Not connected: nothing can be written" | wait, or restart `iron dev` |
 
 ## Responsiveness
 
-All **targets**; P0 measured the first two ([the measurement](editor.md#phase-0-measurement)), the P1 build measures the search, each published with its environment.
+All **targets**; P0 measured the first three ([the measurement](editor.md#phase-0-measurement)), the P1 build measures the search, each published with its environment.
 Below about 0.1 s a response reads as immediate; at 1 s the wait is noticed ([Nielsen](https://www.nngroup.com/articles/response-times-3-important-limits/)).
 
 | Interaction | **Target** |
 |---|---|
 | Drag, resize, marquee: the element follows the pointer, optimistically, with no request until release | the drag frame-time target of [Phase 0](editor.md#phase-0--the-prototype) |
 | Release to written and answered (the pending mark clears) | 100 ms at 500 elements on the Phase 0 laptop; past 1 s the mark says "writing" in text |
+| Release to ready for the next gesture: the change served, the socket open | 100 ms at 500 elements on the Phase 0 laptop: met at the median, missed by the worst nudge of one run ([the measurement](editor.md#phase-0-measurement)) |
 | Tag browser and picker search; the dry run of the highlighted candidate | 100 ms per key with 10,000 tags in the project; 100 ms after the highlight settles |
 
 ## The catalogue

@@ -189,7 +189,8 @@ implementation.
   `test/sim/scenarios/`) and act once they have stopped changing for one
   poll interval (250 ms), so an editor's burst of writes is one change.
   A change that validates, and whose `--set` overrides still apply, MUST
-  be applied without stopping the process: the listener stays open, every
+  be applied without stopping the process. Unless it changes mimics alone
+  (below), the site restarts inside it: the listener stays open, every
   WebSocket is closed with code 1012 so its client reconnects and
   resubscribes, and the historian, the alarm journal, and the edge buffer
   carry over as a restart with `REQ-DEP-005` would carry them — nothing
@@ -203,6 +204,16 @@ implementation.
   [config hash](config-lifecycle.md#config-hash) equals the running one,
   such as a comment or a scenario, is not reloaded; the terminal says so.
   `REQ-CLI-008 integration`
+- A change whose validated configuration differs from the running one in
+  its mimics alone MUST be applied in place, without that restart: the
+  served mimics, the config hash, and the generation of the dev status
+  change together, the mimics first; every WebSocket stays open and
+  receives the new dev status; the edge, the transport, the intake, the
+  historian, and the alarm journal keep running with their state. "Alone"
+  is decided on the validated model, never on file names: a change of
+  anything else, with a mimic or without, is applied by the restart. Why,
+  and what an in-place apply does not change, is
+  [ADR 0046](../decisions/0046-a-mimic-change-is-applied-in-place.md). `REQ-CLI-018 integration`
 - A change that does not validate, or that `--set` cannot apply to, MUST
   NOT be applied: the site keeps running the last configuration that did,
   and its diagnostics — the format of `iron validate --json`, with code,

@@ -21,7 +21,7 @@
 
   const store = new EditorStore(
     untrack(() => name),
-    { written: () => live.expectRestart() },
+    { restartExpected: () => live.expectRestart() },
   );
   const flow = new CommandFlow();
   void store.reload();
@@ -45,7 +45,7 @@
 
   $effect(() => {
     const now = devState;
-    if (seen !== null && now !== seen) void store.reload();
+    if (seen !== null && now !== seen && live.dev) void store.observe(live.dev);
     seen = now;
   });
 

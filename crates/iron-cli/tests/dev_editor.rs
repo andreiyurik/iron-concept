@@ -6,7 +6,7 @@ use std::sync::mpsc;
 
 use iron_config::file_hash;
 use iron_testkit::dir::TempDir;
-use iron_testkit::http::{eventually, get, get_as, login, post, post_as, Answer, PASSWORD};
+use iron_testkit::http::{get, get_as, login, post, post_as, Answer, PASSWORD};
 use serde_json::{json, Value};
 
 const TAGS: &str = "pump_1:\n  running: { source: \"sim://step:false:true:30s\", type: bool }\n";
@@ -137,7 +137,7 @@ async fn req_api_025_026_a_server_that_is_not_iron_dev_has_no_editor() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn req_api_026_a_set_writes_exactly_its_bytes_and_the_reload_serves_it() {
+async fn req_api_026_027_a_set_writes_exactly_its_bytes_answers_them_and_is_served_at_once() {
     let site = dev("write");
     let base = json!(file_hash(MIMIC));
     keep_mode(&site);
@@ -151,13 +151,10 @@ async fn req_api_026_a_set_writes_exactly_its_bytes_and_the_reload_serves_it() {
     assert_eq!(answer.status, 200, "{}", answer.body);
     let after = MIMIC.replacen("r=\"5\"", "r=\"6\"", 1);
     assert_eq!(site.read(FILE), after);
-    assert_eq!(answer.json(), json!({ "written": true, "hash": file_hash(&after) }));
+    assert_eq!(answer.json(), json!({ "written": true, "hash": file_hash(&after), "text": after, "generation": 2 }));
     assert_eq!(std::fs::read_dir(site.project().join("config/mimics")).unwrap().count(), 1, "no temporary file is left");
     kept_mode(&site);
-    eventually("the reload serves the edited mimic", || async {
-        Some(get(site.address, "/api/v1/mimics/plant").await).filter(|a| a.body.contains("r=\"6\"")).map(drop)
-    })
-    .await;
+    assert!(get(site.address, "/api/v1/mimics/plant").await.body.contains("r=\"6\""), "served when the answer arrives");
     assert_eq!(code(&send(&site, None, &set_radius(&base, "7")).await), refused(409, "stale_file"));
     assert_eq!(site.read(FILE), after, "a stale base writes nothing");
 }

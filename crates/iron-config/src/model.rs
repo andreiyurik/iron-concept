@@ -46,7 +46,7 @@ pub enum Source {
     Unsupported(String),
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Tag {
     pub ty: TagType,
     pub unit: Option<String>,
@@ -299,6 +299,19 @@ pub struct Declarations {
 }
 
 impl Project {
+    #[must_use]
+    pub fn only_mimics_differ(&self, other: &Project) -> bool {
+        let Project { tags, commands, derived_order, connections, historian, notifications, mimics, declared } = self;
+        *mimics != other.mimics
+            && *tags == other.tags
+            && *commands == other.commands
+            && *derived_order == other.derived_order
+            && *connections == other.connections
+            && *historian == other.historian
+            && *notifications == other.notifications
+            && *declared == other.declared
+    }
+
     #[must_use]
     pub fn in_force(&self, heartbeat: Millis) -> InForce {
         let default = in_force_for(heartbeat, Millis::ZERO);

@@ -10,22 +10,23 @@ use iron_config::mimic::MimicName;
 use iron_config::{file_hash, validate, Files};
 use iron_domain::auth::{Actor, Role};
 use serde_json::{json, Value as JsonValue};
-use tokio::sync::Mutex;
+use tokio::sync::{oneshot, Mutex};
 
-use super::{json as answer, read_object, refuse, replace, Api};
+use super::{json as answer, read_object, refuse, replace, ws, Api, ApplyNow};
 
 pub type EditFiles = fn(&Files, &[JsonValue]) -> Result<Files, Report>;
 
 pub struct Editor {
     project: PathBuf,
     edit: EditFiles,
+    apply: ApplyNow,
     writing: Mutex<()>,
 }
 
 impl Editor {
     #[must_use]
-    pub fn new(project: &FsPath, edit: EditFiles) -> Editor {
-        Editor { project: project.to_path_buf(), edit, writing: Mutex::new(()) }
+    pub fn new(project: &FsPath, edit: EditFiles, apply: ApplyNow) -> Editor {
+        Editor { project: project.to_path_buf(), edit, apply, writing: Mutex::new(()) }
     }
 }
 
@@ -51,12 +52,14 @@ fn unreadable(e: &std::io::Error) -> Response {
     refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", &format!("cannot read the project: {e}"))
 }
 
-async fn blocking(work: impl FnOnce() -> Answer + Send + 'static) -> Response {
-    match tokio::task::spawn_blocking(work).await {
-        Ok(Ok(body)) => Json(body).into_response(),
-        Ok(Err(refused)) => refused,
-        Err(_) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "the request did not finish"),
-    }
+async fn blocking<T: Send + 'static>(work: impl FnOnce() -> Result<T, Response> + Send + 'static) -> Result<T, Response> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .unwrap_or_else(|_| Err(refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", "the request did not finish")))
+}
+
+fn respond(answered: Answer) -> Response {
+    answered.map_or_else(|refused| refused, |body| Json(body).into_response())
 }
 
 pub async fn mimic(State(api): State<Arc<Api>>, Extension(actor): Extension<Actor>, Path(name): Path<String>) -> Response {
@@ -64,7 +67,7 @@ pub async fn mimic(State(api): State<Arc<Api>>, Extension(actor): Extension<Acto
         Ok(editor) => editor.project.clone(),
         Err(refused) => return refused,
     };
-    blocking(move || read_mimic(&project, &name)).await
+    respond(blocking(move || read_mimic(&project, &name)).await)
 }
 
 fn read_mimic(project: &FsPath, name: &str) -> Answer {
@@ -134,7 +137,34 @@ pub async fn edits(State(api): State<Arc<Api>>, Extension(actor): Extension<Acto
     };
     let _one_at_a_time = editor.writing.lock().await;
     let (project, edit) = (editor.project.clone(), editor.edit);
-    blocking(move || change(&project, edit, &request)).await
+    let changed = match blocking(move || change(&project, edit, &request)).await {
+        Ok(changed) => changed,
+        Err(refused) => return refused,
+    };
+    let body = match changed {
+        Changed::DryRun { hash } => json!({ "written": false, "hash": hash }),
+        Changed::Kept { text, hash } => json!({ "written": true, "hash": hash, "text": text, "generation": null }),
+        Changed::Written { text, hash } => {
+            let generation = applied(&api, &editor.apply).await;
+            json!({ "written": true, "hash": hash, "text": text, "generation": generation })
+        }
+    };
+    Json(body).into_response()
+}
+
+async fn applied(api: &Api, apply: &ApplyNow) -> Option<u64> {
+    let (answer, generation) = oneshot::channel();
+    let mut closing = api.closing.clone();
+    tokio::select! {
+        applied = async { apply.send(answer).await.ok()?; generation.await.ok() } => applied,
+        _ = ws::closed(&mut closing) => None,
+    }
+}
+
+enum Changed {
+    DryRun { hash: String },
+    Kept { text: String, hash: String },
+    Written { text: String, hash: String },
 }
 
 fn stale(mimic: &MimicName, base: Option<&String>, now: Option<&String>) -> Response {
@@ -146,7 +176,7 @@ fn stale(mimic: &MimicName, base: Option<&String>, now: Option<&String>) -> Resp
     refuse(StatusCode::CONFLICT, "stale_file", &message)
 }
 
-fn change(project: &FsPath, edit: EditFiles, request: &Request) -> Answer {
+fn change(project: &FsPath, edit: EditFiles, request: &Request) -> Result<Changed, Response> {
     let mimic = &request.mimic;
     let files = iron_config::load(project).map_err(|e| unreadable(&e))?;
     let before = files.get(mimic.file());
@@ -167,13 +197,16 @@ fn change(project: &FsPath, edit: EditFiles, request: &Request) -> Answer {
             ))
         }
     };
-    if !request.dry_run && before != Some(text) {
-        replace::replace(project, mimic, text, request.base.as_deref()).map_err(|failure| match failure {
-            replace::Failure::Stale(on_disk) => stale(mimic, request.base.as_ref(), on_disk.as_ref()),
-            replace::Failure::Io(e) => {
-                refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", &format!("cannot write {}: {e}", mimic.file()))
-            }
-        })?;
+    let hash = file_hash(text);
+    if request.dry_run {
+        return Ok(Changed::DryRun { hash });
     }
-    Ok(json!({ "written": !request.dry_run, "hash": file_hash(text) }))
+    if before == Some(text) {
+        return Ok(Changed::Kept { text: text.clone(), hash });
+    }
+    replace::replace(project, mimic, text, request.base.as_deref()).map_err(|failure| match failure {
+        replace::Failure::Stale(on_disk) => stale(mimic, request.base.as_ref(), on_disk.as_ref()),
+        replace::Failure::Io(e) => refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", &format!("cannot write {}: {e}", mimic.file())),
+    })?;
+    Ok(Changed::Written { text: text.clone(), hash })
 }

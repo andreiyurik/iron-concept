@@ -30,7 +30,7 @@ support are in [../specs/](../specs/).
 | [0021](0021-http-stack-and-runtime-wiring.md) | axum for HTTP and the WebSocket, in iron-server; the role's wiring in iron-runtime | Proposed |
 | [0022](0022-ui-build-and-embedding.md) | The UI: built by Vite in CI, embedded by a build script, never committed | Proposed |
 | [0023](0023-notification-delivery.md) | Notification delivery: a blocking ureq client over rustls with bundled roots, and a SQLite outbound queue | Proposed |
-| [0024](0024-dev-reload-in-process.md) | `iron dev` reloads by restarting the site inside the process, watched by polling | Proposed |
+| [0024](0024-dev-reload-in-process.md) | `iron dev` reloads by restarting the site inside the process, watched by polling | Proposed; amended by 0046 |
 | [0025](0025-simulation-beside-the-source.md) | A tag's development simulation lives beside its source (`simulate:`) | Proposed |
 | [0026](0026-alarm-state-across-an-apply.md) | Alarm state across an apply: kept, and re-evaluated against the new definition | Proposed |
 | [0027](0027-requirement-traceability-and-one-check.md) | Requirement traceability from test names, and one check command | Proposed |
@@ -52,6 +52,7 @@ support are in [../specs/](../specs/).
 | [0043](0043-svg-mimics-are-validated-not-cleaned.md) | SVG mimics are validated, not cleaned | Proposed |
 | [0044](0044-a-web-editor-of-edit-operations.md) | A web editor of edit operations, with no canvas engine | Proposed |
 | [0045](0045-mimic-spans-and-the-injected-edit-function.md) | Mimic spans from the one reader, and a pure edit function injected into `iron dev` | Proposed |
+| [0046](0046-a-mimic-change-is-applied-in-place.md) | A change of mimics alone is applied in place, and the editor applies its own write | Proposed |
 
 ## Proposing a decision
 

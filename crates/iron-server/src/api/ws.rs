@@ -71,7 +71,7 @@ fn subscribe_request(text: &str) -> Option<Request> {
     Some(Request { tags, alarms })
 }
 
-async fn closed(closing: &mut watch::Receiver<Option<u16>>) -> u16 {
+pub(super) async fn closed(closing: &mut watch::Receiver<Option<u16>>) -> u16 {
     closing.wait_for(Option::is_some).await.ok().and_then(|c| *c).unwrap_or(GOING_AWAY)
 }
 

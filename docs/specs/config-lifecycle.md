@@ -75,6 +75,10 @@ follows one sequence:
 3. On failure the old configuration keeps running and the failure is
    reported with standard diagnostics.
 
+Under `iron dev` the swap is a restart of the site inside the process, or,
+for a change of mimics alone, a swap of the served mimics in place
+([cli.md](cli.md#iron-dev)).
+
 Normative rules:
 
 - An apply MUST NOT lose buffered samples or alarm events. `REQ-CFG-001 integration`

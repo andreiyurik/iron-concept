@@ -1,6 +1,6 @@
 import type { Connection } from '../live.svelte';
-import type { Diagnostic } from '../types';
-import { fileOf, readMimic, sendEdits, type Answer, type Read } from './api';
+import type { DevStatus, Diagnostic } from '../types';
+import { checkEdits, fileOf, readMimic, writeEdits, type Answer, type Read, type Written } from './api';
 import { bindEdit, describeNode, inverse, key, moveEdits, movable, nodeAt, readTree, same, type Edit, type Node } from './model';
 import { Waiter } from './waiter';
 
@@ -30,10 +30,10 @@ export interface Moved {
 }
 
 export interface Hooks {
-  written?: () => void;
+  restartExpected?: () => void;
 }
 
-type Sent = { kind: 'written'; hash: string } | { kind: 'not written' };
+type Sent = { kind: 'written'; text: string; hash: string } | { kind: 'not written' };
 
 export const BACK_WITHIN_MS = 10_000;
 
@@ -64,6 +64,7 @@ export class EditorStore {
 
   private chain: Promise<void> = Promise.resolve();
   private moveQueued = false;
+  private servedSince = 0;
   private readonly live = new Waiter(BACK_WITHIN_MS);
 
   constructor(
@@ -117,6 +118,13 @@ export class EditorStore {
 
   reload(): Promise<void> {
     return this.run(async () => this.adopt(await readMimic(this.name), null));
+  }
+
+  observe(dev: DevStatus): Promise<void> {
+    return this.run(async () => {
+      if (dev.status === 'ok' && dev.generation <= this.servedSince) return;
+      this.adopt(await readMimic(this.name), null);
+    });
   }
 
   private clearHistory(): void {
@@ -179,17 +187,18 @@ export class EditorStore {
       return { kind: 'not written' };
     }
     this.writing++;
-    let answer: Answer;
+    let answer: Answer<Written>;
     try {
-      answer = await sendEdits(this.name, base, edits, false);
+      answer = await writeEdits(this.name, base, edits);
     } finally {
       this.writing--;
     }
     if (answer.kind === 'accepted') {
-      this.hooks.written?.();
+      if (answer.generation === null) this.hooks.restartExpected?.();
+      else this.servedSince = Math.max(this.servedSince, answer.generation);
       this.refusals = this.refusals.filter((r) => !same(r.target, target));
       this.notice = '';
-      return { kind: 'written', hash: answer.hash };
+      return { kind: 'written', text: answer.text, hash: answer.hash };
     }
     if (answer.kind === 'refused') {
       this.refuse(target, label, answer.message, answer.diagnostics);
@@ -205,8 +214,8 @@ export class EditorStore {
     return { kind: 'not written' };
   }
 
-  private async settle(sent: Sent): Promise<void> {
-    if (sent.kind === 'written') this.adopt(await this.readAgain(), sent.hash);
+  private settle(sent: Sent): void {
+    if (sent.kind === 'written') this.adopt({ kind: 'opened', mimic: { name: this.name, text: sent.text, hash: sent.hash } }, sent.hash);
   }
 
   private async perform(label: string, target: number[], edits: Edit[]): Promise<boolean> {
@@ -218,7 +227,7 @@ export class EditorStore {
       this.undoStack = [...this.undoStack, { label, target, edits, undo }];
       this.redoStack = [];
     }
-    await this.settle(sent);
+    this.settle(sent);
     return sent.kind === 'written';
   }
 
@@ -257,7 +266,7 @@ export class EditorStore {
         this[from] = this[from].slice(0, -1);
         this[to] = [...this[to], step];
       }
-      await this.settle(sent);
+      this.settle(sent);
     });
   }
 
@@ -320,7 +329,7 @@ export class EditorStore {
     if (!node || base === null) return { state: 'unknown', message: 'the mimic is not open' };
     const id = this.checkKey(path, tag);
     this.checks = new Map(this.checks).set(id, { state: 'checking' });
-    const answer = await sendEdits(this.name, base, [bindEdit(node, tag)], true);
+    const answer = await checkEdits(this.name, base, [bindEdit(node, tag)]);
     const result: Check =
       answer.kind === 'accepted'
         ? { state: 'fits' }

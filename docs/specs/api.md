@@ -172,7 +172,7 @@ command and does not pass the WRITE path
   `unknown_mimic`. Both are READ: they hold no handle that writes
   ([visual-system.md](visual-system.md#layer-2--svg-mimics)).
   `REQ-API-023 integration`
-- Under `iron dev` a saved mimic MUST be served after the reload like any
+- Under `iron dev` a saved mimic MUST be served once it is applied like any
   saved configuration, and a save that does not validate MUST leave the last
   valid mimic served while the diagnostics are published
   ([cli.md](cli.md#iron-dev)). `REQ-API-024 integration`
@@ -322,7 +322,9 @@ server → client   {"type": "dev", "generation": 2, "config": "…", "status": 
   than 1 MiB closes the connection with code 1009. These are fixed
   limits, sized for one site's operators, not tuning knobs. `REQ-API-013 integration`
 - When the server shuts down it closes every WebSocket with code 1001;
-  when `iron dev` applies a new configuration, with code 1012; when its
+  when `iron dev` applies a new configuration by restarting the site
+  (any change but one of mimics alone, [cli.md](cli.md#iron-dev)), with
+  code 1012; when its
   session ends, with code 4001 (`REQ-SEC-013`). A client
   reconnects, reads `/api/v1/tags` again, and subscribes again; the new
   snapshot replaces whatever it showed.
@@ -379,7 +381,15 @@ config hash, which is computed from the validated project.
   differs or a file to be created exists; MUST apply
   every edit, in order, or none, refusing an invalid result with 422 `invalid_edit`
   and its diagnostics; and with `dry_run` MUST validate and write
-  nothing. A written result answers the new file hash. `REQ-API-026 integration`
+  nothing. A written result answers the new file text and hash. `REQ-API-026 integration`
+- A written file MUST be applied by the server before it answers, as
+  `iron dev` applies a saved change ([cli.md](cli.md#iron-dev)), not when
+  the file watcher next polls, and the watcher MUST NOT apply the same
+  files again: one write is one apply, one generation, and one `dev`
+  message. The answer's `generation` is the generation of the dev status
+  that serves the written file, applied in place, or `null` when it is not
+  known to be served yet — the files needed a restart, which the dev status
+  reports, or did not apply. `REQ-API-027 integration`
 
 The request in detail: `dry_run` is `true` or `false` and may be left out
 (`false`); `edits` holds 1 to 256 edits, each naming the request's `file`;
@@ -397,9 +407,12 @@ one of these sets of fields; an unknown key is refused:
 | `add` | `parent`, `index`, `fragment` | inserts one element |
 | `add` | `page` (`[width, height]`) | creates the file |
 
-The answer is `{"written", "hash"}`: `written` is `false` for a dry run,
-and `hash` is the file's hash after the edits — the hash a dry run would
-write. A role below `engineer` is refused 403 `role`; a body of another
+The answer is `{"written", "hash"}` for a dry run, `written` being
+`false`, and `{"written", "hash", "text", "generation"}` for a write:
+`hash` is the file's hash after the edits — the hash a dry run would
+write — and `text` the file's text, so the editor needs no second read. An
+edit that leaves the file as it was writes nothing and answers
+`generation: null`. A role below `engineer` is refused 403 `role`; a body of another
 shape, 400 `bad_body`. The diagnostics of a 422 are a `diagnostics` list
 beside `error`. The file is written whole to a new file beside it and
 renamed over it, so the change is all or nothing and the `iron dev` reload

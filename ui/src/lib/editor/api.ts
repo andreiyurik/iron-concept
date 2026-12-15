@@ -14,8 +14,18 @@ export type Read =
   | { kind: 'unavailable'; message: string }
   | { kind: 'failed'; message: string };
 
-export type Answer =
-  | { kind: 'accepted'; written: boolean; hash: string }
+export interface Checked {
+  hash: string;
+}
+
+export interface Written {
+  hash: string;
+  text: string;
+  generation: number | null;
+}
+
+export type Answer<T> =
+  | ({ kind: 'accepted' } & T)
   | { kind: 'refused'; message: string; diagnostics: Diagnostic[] }
   | { kind: 'stale'; message: string }
   | { kind: 'failed'; message: string };
@@ -61,7 +71,7 @@ export async function readMimic(name: string): Promise<Read> {
   }
 }
 
-export async function sendEdits(name: string, base: string, edits: Edit[], dryRun: boolean): Promise<Answer> {
+async function postEdits<T>(name: string, base: string, edits: Edit[], dryRun: boolean, read: (accepted: Partial<T> | null) => T | null): Promise<Answer<T>> {
   const file = fileOf(name);
   try {
     const answer = await fetch('/api/v1/dev/edits', {
@@ -71,8 +81,8 @@ export async function sendEdits(name: string, base: string, edits: Edit[], dryRu
       signal: AbortSignal.timeout(ANSWER_WITHIN_MS),
     });
     if (answer.ok) {
-      const accepted = await body<{ written: boolean; hash: string }>(answer);
-      return accepted ? { kind: 'accepted', ...accepted } : { kind: 'failed', message: `HTTP ${answer.status} with no readable body` };
+      const accepted = read(await body<Partial<T>>(answer));
+      return accepted ? { kind: 'accepted', ...accepted } : { kind: 'failed', message: `HTTP ${answer.status} without a readable answer` };
     }
     const refusal = await body<Refusal>(answer);
     const message = failure(answer, refusal);
@@ -82,4 +92,14 @@ export async function sendEdits(name: string, base: string, edits: Edit[], dryRu
   } catch (e) {
     return { kind: 'failed', message: unanswered(e) };
   }
+}
+
+export function checkEdits(name: string, base: string, edits: Edit[]): Promise<Answer<Checked>> {
+  return postEdits<Checked>(name, base, edits, true, (a) => (typeof a?.hash === 'string' ? { hash: a.hash } : null));
+}
+
+export function writeEdits(name: string, base: string, edits: Edit[]): Promise<Answer<Written>> {
+  return postEdits<Written>(name, base, edits, false, (a) =>
+    typeof a?.hash === 'string' && typeof a.text === 'string' ? { hash: a.hash, text: a.text, generation: a.generation ?? null } : null,
+  );
 }

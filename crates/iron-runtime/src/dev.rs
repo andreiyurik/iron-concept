@@ -7,13 +7,14 @@ use std::time::{Duration, Instant};
 
 use iron_config::Files;
 use iron_domain::report::quoted;
-use iron_server::api::{self, DevState, Problem};
-use tokio::sync::watch;
+use iron_server::api::{self, ApplyNow, DevLink, DevState, Problem};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use crate::{interrupted, launch, prepare, raised, run_to_exit, Error, Options, Prepared, Rejected, Site, BUFFER_FILE};
 
 pub const POLL: Duration = Duration::from_millis(250);
+pub const APPLY_QUEUE: usize = 8;
 pub const DEV_DIR: &str = ".iron";
 pub const IGNORE_EVERYTHING: &str = "*\n";
 pub const SCENARIO_HINT: &str = "--scenario is not implemented yet: scenarios run with `iron test --sim`, and `iron dev` plays the tags' own `simulate:` generators; override one tag with --set TAG=GENERATOR";
@@ -23,6 +24,7 @@ pub const PLANT_HINT: &str =
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     Applied { generation: u64, took: Duration },
+    Swapped { generation: u64 },
     Rejected(Rejected),
     Restored,
     Unchanged,
@@ -32,11 +34,11 @@ pub type Events = Arc<dyn Fn(&Event) + Send + Sync>;
 
 pub type Starting = Pin<Box<dyn Future<Output = Result<Site, Error>> + Send>>;
 
-pub type Launch = Arc<dyn Fn(Options, Prepared, tokio::net::TcpListener, watch::Receiver<DevState>) -> Starting + Send + Sync>;
+pub type Launch = Arc<dyn Fn(Options, Prepared, tokio::net::TcpListener, DevLink) -> Starting + Send + Sync>;
 
 #[must_use]
 pub fn site_launcher() -> Launch {
-    Arc::new(|options, prepared, listener, dev| Box::pin(async move { launch(&options, prepared, listener, Some(dev)).await }))
+    Arc::new(|options, prepared, listener, link| Box::pin(async move { launch(&options, prepared, listener, Some(link)).await }))
 }
 
 #[must_use]
@@ -159,7 +161,8 @@ pub async fn start_with(mut options: Options, events: Events, launch: Launch) ->
     let listener = api::listen(options.listen).await.map_err(|e| Error::Refused(e.to_string()))?;
     let master = listener.into_std().map_err(|e| Error::Refused(format!("cannot keep the listener: {e}")))?;
     let (status, watching) = watch::channel(DevState::applied(1, &prepared.hash));
-    let site = launch(options.clone(), prepared.clone(), own(&master)?, watching.clone()).await?;
+    let (apply, applying) = mpsc::channel(APPLY_QUEUE);
+    let site = launch(options.clone(), prepared.clone(), own(&master)?, DevLink { status: watching.clone(), apply: apply.clone() }).await?;
     if chosen {
         ignore_in_git(&site.data_dir);
     }
@@ -174,7 +177,10 @@ pub async fn start_with(mut options: Options, events: Events, launch: Launch) ->
         fingerprint: site.fingerprint.clone(),
         status: watching,
         stop,
-        task: tokio::spawn(supervise(Supervised { site, master, options, status, good: prepared, scanned, events, launch }, stopping)),
+        task: tokio::spawn(supervise(
+            Supervised { site, master, options, status, good: prepared, scanned, events, launch, apply, applying },
+            stopping,
+        )),
     };
     Ok(dev)
 }
@@ -192,19 +198,27 @@ struct Supervised {
     scanned: Scanned,
     events: Events,
     launch: Launch,
+    apply: ApplyNow,
+    applying: mpsc::Receiver<oneshot::Sender<u64>>,
+}
+
+fn link(status: &watch::Sender<DevState>, apply: &ApplyNow) -> DevLink {
+    DevLink { status: status.subscribe(), apply: apply.clone() }
 }
 
 async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> Result<(), Error> {
-    let Supervised { mut site, master, options, status, mut good, scanned, events, launch } = supervised;
+    let Supervised { mut site, master, options, status, mut good, scanned, events, launch, apply, mut applying } = supervised;
     let mut debounce = Debounce::settled_on(scanned);
     let mut every = tokio::time::interval(POLL);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
-        tokio::select! {
+        let asked = tokio::select! {
+            biased;
             () = raised(stopping.clone()) => return site.shutdown().await,
             finished = &mut site.task => return finished.map_err(|e| Error::Stopped(e.to_string()))?,
-            _ = every.tick() => {}
-        }
+            Some(answer) = applying.recv() => Some(answer),
+            _ = every.tick() => None,
+        };
         let project = options.project.clone();
         let read = tokio::task::spawn_blocking(move || {
             let began = Instant::now();
@@ -213,8 +227,10 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
         })
         .await;
         let (scanned, read_began, read_ended) = read.unwrap_or_else(|e| (Err(e.to_string()), Instant::now(), Instant::now()));
-        if !debounce.settles(&scanned, read_began, read_ended) {
-            continue;
+        match asked {
+            Some(_) => debounce = Debounce::settled_on(scanned.clone()),
+            None if !debounce.settles(&scanned, read_began, read_ended) => continue,
+            None => {}
         }
         let files = match scanned {
             Ok(files) => files,
@@ -244,12 +260,25 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
                 log::info!("saved files change no configuration; nothing reloaded");
                 events(&Event::Unchanged);
             }
+            answer_with(asked, status.borrow().generation);
             continue;
         }
+        if good.project.only_mimics_differ(&prepared.project) {
+            let generation = status.borrow().generation + 1;
+            site.mimics.replace(prepared.project.mimics.clone());
+            site.config_hash.clone_from(&prepared.hash);
+            good = prepared;
+            status.send_replace(DevState::applied(generation, &good.hash));
+            log::info!("configuration applied in place generation={generation} changed=mimics");
+            events(&Event::Swapped { generation });
+            answer_with(asked, generation);
+            continue;
+        }
+        drop(asked);
         let began = Instant::now();
         let generation = status.borrow().generation;
         let started = match site.stop_with(api::SERVICE_RESTART).await {
-            Ok(()) => launch(options.clone(), prepared.clone(), own(&master)?, status.subscribe()).await,
+            Ok(()) => launch(options.clone(), prepared.clone(), own(&master)?, link(&status, &apply)).await,
             Err(failure) => Err(failure),
         };
         match started {
@@ -262,7 +291,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
                 events(&Event::Applied { generation: generation + 1, took });
             }
             Err(failure) => {
-                site = launch(options.clone(), good.clone(), own(&master)?, status.subscribe()).await.map_err(|again| {
+                site = launch(options.clone(), good.clone(), own(&master)?, link(&status, &apply)).await.map_err(|again| {
                     Error::Stopped(format!(
                         "a new configuration did not start ({failure}), and starting the last valid one again failed too: {again}"
                     ))
@@ -276,6 +305,12 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
                 events(&Event::Rejected(rejected));
             }
         }
+    }
+}
+
+fn answer_with(asked: Option<oneshot::Sender<u64>>, generation: u64) {
+    if let Some(answer) = asked {
+        let _ = answer.send(generation);
     }
 }
 
