@@ -1,6 +1,8 @@
+import type { Connection } from '../live.svelte';
 import type { Diagnostic } from '../types';
 import { fileOf, readMimic, sendEdits, type Answer, type Read } from './api';
-import { addressLabel, addressOf, inverse, key, moveEdits, movable, nodeAt, readTree, type Edit, type Node } from './model';
+import { bindEdit, describeNode, inverse, key, moveEdits, movable, nodeAt, readTree, same, type Edit, type Node } from './model';
+import { Waiter } from './waiter';
 
 export type Mode = 'edit' | 'run';
 export type Phase = 'loading' | 'ready' | 'invalid' | 'missing' | 'unavailable' | 'failed';
@@ -27,17 +29,15 @@ export interface Moved {
   dy: number;
 }
 
+export interface Hooks {
+  written?: () => void;
+}
+
 type Sent = { kind: 'written'; hash: string } | { kind: 'not written' };
 
-const BIND = 'data-iron-tag';
+export const BACK_WITHIN_MS = 10_000;
 
-export function describeNode(node: Node): string {
-  return `${node.name} ${addressLabel(node)}`;
-}
-
-export function same(a: number[] | null, b: number[] | null): boolean {
-  return a !== null && b !== null && key(a) === key(b);
-}
+export { describeNode, same };
 
 export class EditorStore {
   readonly name: string;
@@ -49,7 +49,7 @@ export class EditorStore {
   problem = $state('');
   invalid = $state.raw<Diagnostic[]>([]);
   mode = $state<Mode>('edit');
-  connected = $state(true);
+  link = $state<Connection>('live');
   selected = $state.raw<number[] | null>(null);
   offset = $state.raw<Moved | null>(null);
   undoStack = $state.raw<Step[]>([]);
@@ -64,24 +64,43 @@ export class EditorStore {
 
   private chain: Promise<void> = Promise.resolve();
   private moveQueued = false;
+  private readonly live = new Waiter(BACK_WITHIN_MS);
 
-  constructor(name: string) {
+  constructor(
+    name: string,
+    private readonly hooks: Hooks = {},
+  ) {
     this.name = name;
     this.file = fileOf(name);
   }
 
   get readOnly(): string {
     if (this.phase === 'invalid') return `${this.file} does not validate: fix it in text, and the editor reopens it.`;
-    if (!this.connected) return 'Not connected: nothing can be written.';
+    if (this.link !== 'live' && this.link !== 'applying') return 'Not connected: nothing can be written.';
     return '';
   }
 
   get editable(): boolean {
-    return this.phase === 'ready' && this.connected && this.mode === 'edit';
+    return this.phase === 'ready' && this.mode === 'edit' && !this.readOnly;
   }
 
   get selectedNode(): Node | null {
     return this.root && this.selected ? (nodeAt(this.root, this.selected) ?? null) : null;
+  }
+
+  get status(): string {
+    if (this.writing > 0) return 'writing…';
+    if (this.link === 'applying') return 'applying…';
+    return this.phase === 'ready' ? 'every change written' : '';
+  }
+
+  setLink(link: Connection): void {
+    this.link = link;
+    if (link === 'live') this.live.release();
+  }
+
+  private back(): Promise<boolean> {
+    return this.live.until(this.link === 'live');
   }
 
   private refusedWhy(): boolean {
@@ -90,22 +109,13 @@ export class EditorStore {
     return true;
   }
 
-  get status(): string {
-    if (this.writing > 0) return 'writing…';
-    return this.phase === 'ready' ? 'every change written' : '';
-  }
-
   private run(job: () => Promise<void>): Promise<void> {
     const next = this.chain.then(job, job);
     this.chain = next.catch(() => undefined);
     return next;
   }
 
-  open(): Promise<void> {
-    return this.run(async () => this.adopt(await readMimic(this.name), null));
-  }
-
-  recheck(): Promise<void> {
+  reload(): Promise<void> {
     return this.run(async () => this.adopt(await readMimic(this.name), null));
   }
 
@@ -152,9 +162,22 @@ export class EditorStore {
     this.notice = `Cannot read ${this.file} again (${read.message}).`;
   }
 
+  private async readAgain(): Promise<Read> {
+    const read = await readMimic(this.name);
+    if (read.kind !== 'failed' || !(await this.back())) return read;
+    return readMimic(this.name);
+  }
+
   private async send(label: string, target: number[], edits: Edit[]): Promise<Sent> {
     const base = this.hash;
-    if (base === null) return { kind: 'not written' };
+    if (!(await this.back())) {
+      this.notice = `The ${label} was not written: the server did not come back within ${BACK_WITHIN_MS / 1000} s of the last change.`;
+      return { kind: 'not written' };
+    }
+    if (base === null || base !== this.hash) {
+      this.notice = `The ${label} was not written: ${this.file} changed while it waited.`;
+      return { kind: 'not written' };
+    }
     this.writing++;
     let answer: Answer;
     try {
@@ -163,6 +186,7 @@ export class EditorStore {
       this.writing--;
     }
     if (answer.kind === 'accepted') {
+      this.hooks.written?.();
       this.refusals = this.refusals.filter((r) => !same(r.target, target));
       this.notice = '';
       return { kind: 'written', hash: answer.hash };
@@ -171,7 +195,7 @@ export class EditorStore {
       this.refuse(target, label, answer.message, answer.diagnostics);
       return { kind: 'not written' };
     }
-    this.adopt(await readMimic(this.name), null);
+    this.adopt(await this.readAgain(), null);
     if (answer.kind === 'stale') {
       this.banner = `${this.file} changed outside the editor: the ${label} was not written; the file was reloaded, and the undo stack is cleared.`;
       this.clearHistory();
@@ -182,7 +206,7 @@ export class EditorStore {
   }
 
   private async settle(sent: Sent): Promise<void> {
-    if (sent.kind === 'written') this.adopt(await readMimic(this.name), sent.hash);
+    if (sent.kind === 'written') this.adopt(await this.readAgain(), sent.hash);
   }
 
   private async perform(label: string, target: number[], edits: Edit[]): Promise<boolean> {
@@ -218,33 +242,31 @@ export class EditorStore {
 
   confirmSaved(): void {
     this.notice =
-      this.writing > 0 ? 'Still writing: every change is in the file once its answer arrives.' : `Every change is already written to ${this.file}; there is nothing to save.`;
+      this.writing > 0 || this.link === 'applying'
+        ? 'Still writing: every change is in the file once its answer arrives.'
+        : `Every change is already written to ${this.file}; there is nothing to save.`;
+  }
+
+  private replay(direction: 'undo' | 'redo'): Promise<void> {
+    return this.run(async () => {
+      const [from, to] = direction === 'undo' ? (['undoStack', 'redoStack'] as const) : (['redoStack', 'undoStack'] as const);
+      const step = this[from].at(-1);
+      if (!step || this.refusedWhy()) return;
+      const sent = await this.send(`${direction} of the ${step.label}`, step.target, direction === 'undo' ? step.undo : step.edits);
+      if (sent.kind === 'written') {
+        this[from] = this[from].slice(0, -1);
+        this[to] = [...this[to], step];
+      }
+      await this.settle(sent);
+    });
   }
 
   undo(): Promise<void> {
-    return this.run(async () => {
-      const step = this.undoStack.at(-1);
-      if (!step || this.refusedWhy()) return;
-      const sent = await this.send(`undo of the ${step.label}`, step.target, step.undo);
-      if (sent.kind === 'written') {
-        this.undoStack = this.undoStack.slice(0, -1);
-        this.redoStack = [...this.redoStack, step];
-      }
-      await this.settle(sent);
-    });
+    return this.replay('undo');
   }
 
   redo(): Promise<void> {
-    return this.run(async () => {
-      const step = this.redoStack.at(-1);
-      if (!step || this.refusedWhy()) return;
-      const sent = await this.send(`redo of the ${step.label}`, step.target, step.edits);
-      if (sent.kind === 'written') {
-        this.redoStack = this.redoStack.slice(0, -1);
-        this.undoStack = [...this.undoStack, step];
-      }
-      await this.settle(sent);
-    });
+    return this.replay('redo');
   }
 
   drag(path: number[], dx: number, dy: number): void {
@@ -290,14 +312,15 @@ export class EditorStore {
   }
 
   async check(path: number[], tag: string): Promise<Check> {
+    const known = this.checks.get(this.checkKey(path, tag));
+    if (known && known.state !== 'checking') return known;
+    if (!(await this.back())) return { state: 'unknown', message: `the server did not come back within ${BACK_WITHIN_MS / 1000} s` };
     const node = this.root ? nodeAt(this.root, path) : undefined;
     const base = this.hash;
-    const id = this.checkKey(path, tag);
-    const known = this.checks.get(id);
-    if (known && known.state !== 'checking') return known;
     if (!node || base === null) return { state: 'unknown', message: 'the mimic is not open' };
+    const id = this.checkKey(path, tag);
     this.checks = new Map(this.checks).set(id, { state: 'checking' });
-    const answer = await sendEdits(this.name, base, [{ op: 'set', element: addressOf(node), attribute: BIND, value: tag }], true);
+    const answer = await sendEdits(this.name, base, [bindEdit(node, tag)], true);
     const result: Check =
       answer.kind === 'accepted'
         ? { state: 'fits' }
@@ -305,7 +328,7 @@ export class EditorStore {
           ? { state: 'refused', message: answer.message, diagnostics: answer.diagnostics }
           : { state: 'unknown', message: answer.message };
     if (this.hash === base) this.checks = new Map(this.checks).set(id, result);
-    if (answer.kind === 'stale') void this.recheck();
+    if (answer.kind === 'stale') void this.reload();
     return result;
   }
 
@@ -314,7 +337,7 @@ export class EditorStore {
       const node = this.root ? nodeAt(this.root, path) : undefined;
       if (!node || this.refusedWhy()) return;
       const label = `binding of ${describeNode(node)} to ${tag}`;
-      if (node.attributes[BIND] === tag) {
+      if (node.attributes['data-iron-tag'] === tag) {
         this.notice = `${describeNode(node)} is already bound to ${tag}.`;
         return;
       }
@@ -327,7 +350,7 @@ export class EditorStore {
         this.notice = `The ${label} was not checked (${checked.message}); nothing was written.`;
         return;
       }
-      await this.perform(label, path, [{ op: 'set', element: addressOf(node), attribute: BIND, value: tag }]);
+      await this.perform(label, path, [bindEdit(node, tag)]);
     });
   }
 

@@ -4,6 +4,12 @@
 
   let { store }: { store: EditorStore } = $props();
 
+  let list: HTMLUListElement;
+
+  export function focus(): void {
+    list.focus();
+  }
+
   let rows = $derived(store.root ? flatten(store.root) : []);
   let refused = $derived(new Map(store.refusals.map((r) => [key(r.target), r.diagnostics[0]?.code ?? 'refused'])));
   let at = $derived(Math.max(0, rows.findIndex((n) => same(n.path, store.selected))));
@@ -29,6 +35,7 @@
 </script>
 
 <ul
+  bind:this={list}
   class="tree"
   role="tree"
   tabindex="0"
@@ -73,7 +80,7 @@
   }
   li {
     display: grid;
-    grid-template-columns: 3.75rem minmax(0, 1fr) auto minmax(0.7rem, auto);
+    grid-template-columns: 3.25rem minmax(0, 1fr) auto minmax(0.7rem, auto);
     align-items: center;
     gap: var(--space-2);
     min-height: 1.75rem;

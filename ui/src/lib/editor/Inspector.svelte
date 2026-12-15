@@ -3,7 +3,7 @@
   import type { TagInfo, TagState } from '../types';
   import { addressLabel, bindings, geometry } from './model';
   import { describeNode, same, type EditorStore } from './store.svelte';
-  import TagList from './TagList.svelte';
+  import TagPicker from './TagPicker.svelte';
 
   interface Props {
     store: EditorStore;
@@ -14,33 +14,18 @@
   let { store, tags, states }: Props = $props();
 
   let picking = $state(false);
-  let candidate = $state<string | null>(null);
   let opener = $state<HTMLButtonElement | null>(null);
-  let settled: ReturnType<typeof setTimeout> | null = null;
 
   let node = $derived(store.selectedNode);
   let bound = $derived(node?.attributes['data-iron-tag'] ?? null);
   let tagInfo = $derived(bound ? tags.find((t) => t.path === bound) : undefined);
   let refusal = $derived(node ? store.refusals.find((r) => same(r.target, node.path)) : undefined);
   let others = $derived(node ? bindings(node).filter(([n]) => n !== 'data-iron-tag') : []);
-  let previewed = $derived(picking && node ? store.checkOf(node.path, candidate) : undefined);
 
   $effect(() => {
     void node;
     picking = false;
   });
-
-  $effect(() => () => {
-    if (settled) clearTimeout(settled);
-  });
-
-  function highlight(tag: string | null): void {
-    candidate = tag;
-    if (settled) clearTimeout(settled);
-    const at = node?.path;
-    if (!tag || !at || !store.editable) return;
-    settled = setTimeout(() => void store.check(at, tag), 150);
-  }
 
   function close(): void {
     picking = false;
@@ -52,9 +37,19 @@
     void store.bind(node.path, tag);
     close();
   }
+
+  let region: HTMLElement;
+
+  export function element(): HTMLElement {
+    return region;
+  }
+
+  export function focus(): void {
+    (region.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? region).focus();
+  }
 </script>
 
-<aside class="inspector" aria-label="Inspector" data-region="inspector" tabindex="-1" data-testid="inspector">
+<aside class="inspector" bind:this={region} aria-label="Inspector" data-region="inspector" tabindex="-1" data-testid="inspector">
   {#if !node}
     <p class="empty muted">
       {store.mode === 'edit' ? 'Select an element on the page or in the tree, or drag a tag from the left onto an element.' : 'Run mode: switch to Edit to select and bind elements.'}
@@ -85,36 +80,10 @@
       >
     </div>
     {#if picking}
-      <div class="picker" data-testid="tag-picker">
-        <TagList
-          id="picker"
-          {tags}
-          {states}
-          label="Tag for {describeNode(node)}"
-          chooseOnClick
-          autofocus
-          onchoose={choose}
-          onactive={highlight}
-          onescape={close}
-        />
-        <p class="preview" aria-live="polite" data-testid="picker-check">
-          {#if !candidate}
-            &nbsp;
-          {:else if !previewed || previewed.state === 'checking'}
-            <span class="muted">checking <code>{candidate}</code>…</span>
-          {:else if previewed.state === 'fits'}
-            <span><code>{candidate}</code> fits: Enter binds it</span>
-          {:else if previewed.state === 'refused'}
-            <span class="fault-text">{previewed.diagnostics[0]?.code ?? 'refused'}</span>
-            {previewed.diagnostics[0]?.message ?? previewed.message}
-          {:else}
-            <span class="muted">not checked: {previewed.message}</span>
-          {/if}
-        </p>
-      </div>
+      <TagPicker {store} {node} {tags} {states} onchoose={choose} onclose={close} />
     {/if}
     {#if refusal}
-      <div class="refusal" role="alert" data-testid="inspector-refusal">
+      <div class="banner refusal" role="alert" data-testid="inspector-refusal">
         <p class="title"><code class="fault-text">{refusal.diagnostics[0]?.code ?? 'refused'}</code> <span class="fault-text">not applied</span></p>
         <p class="muted">the {refusal.label}</p>
         {#each refusal.diagnostics as d, i (i)}
@@ -209,31 +178,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .picker {
-    display: flex;
-    flex-direction: column;
-    max-height: 18rem;
-    margin-top: var(--space-2);
-    padding: var(--space-2);
-    border: 1px solid var(--text);
-    border-radius: var(--radius-sm);
-    background: var(--surface);
-  }
-  .preview {
-    min-height: 2.25rem;
-    padding-top: var(--space-2);
-    border-top: 1px solid var(--line);
-    font-size: var(--text-sm);
-  }
   .refusal {
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
     margin-top: var(--space-2);
-    padding: var(--space-2) var(--space-3);
-    border-left: 4px solid var(--fault);
-    border-radius: var(--radius-sm);
-    background: var(--surface-2);
   }
   .pairs {
     display: grid;

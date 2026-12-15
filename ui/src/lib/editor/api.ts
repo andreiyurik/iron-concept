@@ -25,6 +25,12 @@ interface Refusal {
   diagnostics?: Diagnostic[];
 }
 
+export const ANSWER_WITHIN_MS = 10_000;
+
+function unanswered(e: unknown): string {
+  return e instanceof DOMException && e.name === 'TimeoutError' ? `no answer within ${ANSWER_WITHIN_MS / 1000} s` : `no answer from the server (${String(e)})`;
+}
+
 export function fileOf(name: string): string {
   return `config/mimics/${name}.svg`;
 }
@@ -39,7 +45,7 @@ function failure(answer: Response, refusal: Refusal | null): string {
 
 export async function readMimic(name: string): Promise<Read> {
   try {
-    const answer = await fetch(`/api/v1/dev/mimics/${encodeURIComponent(name)}`, { headers: { 'Iron-Background': '1' } });
+    const answer = await fetch(`/api/v1/dev/mimics/${encodeURIComponent(name)}`, { headers: { 'Iron-Background': '1' }, signal: AbortSignal.timeout(ANSWER_WITHIN_MS) });
     if (answer.ok) {
       const mimic = await body<Opened>(answer);
       return mimic ? { kind: 'opened', mimic } : { kind: 'failed', message: 'the server sent no readable mimic' };
@@ -51,7 +57,7 @@ export async function readMimic(name: string): Promise<Read> {
     if (code === 'not_found') return { kind: 'unavailable', message: 'This server is not iron dev: the editor runs only under iron dev, which always runs the simulator.' };
     return { kind: 'failed', message: failure(answer, refusal) };
   } catch (e) {
-    return { kind: 'failed', message: `no answer from the server (${String(e)})` };
+    return { kind: 'failed', message: unanswered(e) };
   }
 }
 
@@ -62,6 +68,7 @@ export async function sendEdits(name: string, base: string, edits: Edit[], dryRu
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ file, base, dry_run: dryRun, edits: edits.map((e) => ({ ...e, file })) }),
+      signal: AbortSignal.timeout(ANSWER_WITHIN_MS),
     });
     if (answer.ok) {
       const accepted = await body<{ written: boolean; hash: string }>(answer);
@@ -73,6 +80,6 @@ export async function sendEdits(name: string, base: string, edits: Edit[], dryRu
     if (refusal?.error?.code === 'invalid_edit') return { kind: 'refused', message, diagnostics: refusal.diagnostics ?? [] };
     return { kind: 'failed', message };
   } catch (e) {
-    return { kind: 'failed', message: `no answer from the server (${String(e)})` };
+    return { kind: 'failed', message: unanswered(e) };
   }
 }

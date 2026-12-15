@@ -36,6 +36,10 @@
   const SHOWN = 200;
 
   let input: HTMLInputElement;
+
+  export function focus(): void {
+    input.focus();
+  }
   let active = $state(0);
   let found = $derived(tags.filter((t) => matches(`${t.path} ${t.type} ${t.unit ?? ''}`, query)));
   let shown = $derived(found.slice(0, SHOWN));

@@ -61,6 +61,18 @@ export function addressOf(node: Node): Address {
   return node.attributes.id ?? node.path;
 }
 
+export function bindEdit(node: Node, tag: string): Edit {
+  return { op: 'set', element: addressOf(node), attribute: 'data-iron-tag', value: tag };
+}
+
+export function same(a: number[] | null, b: number[] | null): boolean {
+  return a !== null && b !== null && key(a) === key(b);
+}
+
+export function describeNode(node: Node): string {
+  return `${node.name} ${addressLabel(node)}`;
+}
+
 export function addressLabel(node: Node): string {
   return node.attributes.id ? `#${node.attributes.id}` : `/${node.path.join('/')}`;
 }
@@ -128,8 +140,15 @@ function findById(node: Node, id: string): Node | undefined {
   return undefined;
 }
 
+const PLAIN = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 3 });
+
 export function number(value: number): string {
-  return String(Math.round(value * 1000) / 1000);
+  const text = PLAIN.format(value);
+  return text === '-0' ? '0' : text;
+}
+
+export function countOf(node: Node): number {
+  return node.children.reduce((n, child) => n + countOf(child), 1);
 }
 
 export function shifted(value: string | undefined, by: number): string | null {
@@ -151,30 +170,20 @@ export function movable(node: Node): boolean {
   return node.path.length > 0 && (node.name in OWN_POSITION || TRANSLATED.has(node.name));
 }
 
-export function moveEdits(node: Node, offset: Offset): Edit[] {
-  if (!movable(node)) return [];
+export function moveEdits(node: Node, moved: Offset): Edit[] {
+  const offset = { dx: Number(number(moved.dx)), dy: Number(number(moved.dy)) };
+  if (!movable(node) || (offset.dx === 0 && offset.dy === 0)) return [];
   const element = addressOf(node);
+  const changes = (attribute: string, value: string): Edit[] =>
+    node.attributes[attribute] === value || (node.attributes[attribute] === undefined && Number(value) === 0) ? [] : [{ op: 'set', element, attribute, value }];
   const own = node.attributes.transform === undefined ? OWN_POSITION[node.name] : undefined;
-  if (own) {
-    const edits: Edit[] = [];
-    for (const [ax, ay] of own) {
-      for (const [attribute, by] of [
-        [ax, offset.dx],
-        [ay, offset.dy],
-      ] as const) {
-        if (by === 0) continue;
-        const value = shifted(node.attributes[attribute], by);
-        if (value === null) return translateEdit(node, element, offset);
-        edits.push({ op: 'set', element, attribute, value });
-      }
-    }
-    return edits;
-  }
-  return translateEdit(node, element, offset);
-}
-
-function translateEdit(node: Node, element: Address, offset: Offset): Edit[] {
-  return [{ op: 'set', element, attribute: 'transform', value: translated(node.attributes.transform, offset) }];
+  const pairs = (own ?? []).flatMap(([ax, ay]) => [
+    [ax, offset.dx],
+    [ay, offset.dy],
+  ] as const).filter(([, by]) => by !== 0);
+  const values = pairs.map(([attribute, by]) => [attribute, shifted(node.attributes[attribute], by)] as const);
+  if (own && values.every(([, value]) => value !== null)) return values.flatMap(([attribute, value]) => changes(attribute, value as string));
+  return changes('transform', translated(node.attributes.transform, offset));
 }
 
 export function geometry(node: Node): [string, string][] {

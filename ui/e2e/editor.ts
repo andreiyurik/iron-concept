@@ -63,3 +63,16 @@ export async function centre(locator: Locator): Promise<{ x: number; y: number }
   if (!box) throw new Error(`${String(locator)} is not rendered`);
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
+
+export async function watchConnection(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    const shown = document.querySelector('[data-testid="connection"]') as Element;
+    Object.assign(window, { connectionTexts: seen });
+    new MutationObserver(() => seen.push(shown.textContent ?? '')).observe(shown, { childList: true, subtree: true, characterData: true });
+  });
+}
+
+export async function connectionTexts(page: Page): Promise<string[]> {
+  return page.evaluate(() => (window as unknown as { connectionTexts: string[] }).connectionTexts);
+}

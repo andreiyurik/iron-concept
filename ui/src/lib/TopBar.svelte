@@ -18,6 +18,7 @@
   const STATUS_TEXT: Record<Connection, string> = {
     connecting: 'connecting…',
     live: 'live',
+    applying: 'applying…',
     reconnecting: 'connection lost — reconnecting…',
     incompatible: 'incompatible server',
   };

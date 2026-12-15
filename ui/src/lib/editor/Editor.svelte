@@ -7,23 +7,35 @@
   import EditorBar from './EditorBar.svelte';
   import ElementTree from './ElementTree.svelte';
   import Inspector from './Inspector.svelte';
+  import { countOf } from './model';
   import Page from './Page.svelte';
   import { EditorStore } from './store.svelte';
   import TagList from './TagList.svelte';
 
+  interface Region {
+    element(): HTMLElement;
+    focus(): void;
+  }
+
   let { name, live }: { name: string; live: Live } = $props();
 
-  const store = new EditorStore(untrack(() => name));
+  const store = new EditorStore(
+    untrack(() => name),
+    { written: () => live.expectRestart() },
+  );
   const flow = new CommandFlow();
-  void store.open();
+  void store.reload();
 
+  let bar = $state<Region>();
+  let treeList = $state<{ focus(): void }>();
+  let tagList = $state<{ focus(): void }>();
+  let page = $state<Region>();
+  let inspector = $state<Region>();
+  let diagnostics = $state<Region>();
+  let tagsSection = $state<HTMLElement>();
+  let treeSection = $state<HTMLElement>();
   let seen: string | null = null;
   let query = $state('');
-  let elementCount = $derived(store.root ? countOf(store.root) : 0);
-
-  function countOf(node: NonNullable<typeof store.root>): number {
-    return node.children.reduce((n, child) => n + countOf(child), 1);
-  }
 
   let devState = $derived.by(() => {
     const dev = live.dev;
@@ -33,34 +45,22 @@
 
   $effect(() => {
     const now = devState;
-    if (seen === null || now === seen) {
-      seen = now;
-      return;
-    }
+    if (seen !== null && now !== seen) void store.reload();
     seen = now;
-    void store.recheck();
   });
 
-  $effect(() => {
-    store.connected = live.connection === 'live';
-  });
+  $effect(() => store.setLink(live.connection));
 
   $effect(() => {
     if (store.mode === 'edit') flow.cancel();
   });
 
-  function focusIn(region: Element): void {
-    const target =
-      region.querySelector<HTMLElement>('[data-focus]') ??
-      region.querySelector<HTMLElement>('input:not(:disabled), [tabindex="0"], button:not(:disabled), a[href]');
-    (target ?? (region as HTMLElement)).focus();
-  }
-
   function cycle(direction: number): void {
-    const regions = [...document.querySelectorAll('[data-region]')];
-    if (regions.length === 0) return;
-    const at = regions.findIndex((r) => r.contains(document.activeElement));
-    focusIn(regions[(at + direction + regions.length) % regions.length]);
+    const tree = treeSection && { element: () => treeSection as HTMLElement, focus: () => treeList?.focus() };
+    const tags = tagsSection && { element: () => tagsSection as HTMLElement, focus: () => tagList?.focus() };
+    const order = [bar, tree, tags, page, inspector, diagnostics].filter((r): r is Region => r !== undefined);
+    const at = order.findIndex((r) => r.element().contains(document.activeElement));
+    order[(at + direction + order.length) % order.length]?.focus();
   }
 
   function keys(e: KeyboardEvent): void {
@@ -93,7 +93,7 @@
 <svelte:window onkeydown={keys} />
 
 <div class="editor" data-testid="editor" data-mode={store.mode} data-phase={store.phase}>
-  <EditorBar {store} simulated={live.dev !== null} />
+  <EditorBar bind:this={bar} {store} simulated={live.dev !== null} />
   {#if store.banner}
     <div class="banner notice" role="alert" data-testid="stale-banner">
       <p>{store.banner}</p>
@@ -108,13 +108,14 @@
   {/if}
   <div class="main">
     <div class="left">
-      <section class="elements" aria-labelledby="elements-heading" data-region="tree">
-        <h2 class="label" id="elements-heading">Elements <span class="count">{elementCount}</span></h2>
-        <ElementTree {store} />
+      <section class="elements" aria-labelledby="elements-heading" data-region="tree" bind:this={treeSection}>
+        <h2 class="subheading" id="elements-heading">Elements <span class="muted">{store.root ? countOf(store.root) : 0}</span></h2>
+        <ElementTree bind:this={treeList} {store} />
       </section>
-      <section class="tags" aria-labelledby="tags-heading" data-region="tags">
-        <h2 class="label" id="tags-heading">Tags</h2>
+      <section class="tags" aria-labelledby="tags-heading" data-region="tags" bind:this={tagsSection}>
+        <h2 class="subheading" id="tags-heading">Tags</h2>
         <TagList
+          bind:this={tagList}
           id="tags"
           tags={live.tags}
           states={live.states}
@@ -127,21 +128,21 @@
             if (!tag) store.dropTarget = null;
           }}
         />
-        <p class="muted hint">Drag a tag onto an element, or press Enter to bind it to the selected one.</p>
+        <p class="muted">Drag a tag onto an element, or press Enter to bind it to the selected one.</p>
       </section>
     </div>
     <div class="center">
       {#if store.phase === 'missing' || store.phase === 'unavailable' || store.phase === 'failed'}
-        <p class="banner problem" role="alert" data-testid="editor-problem">
+        <p class="banner" role="alert" data-testid="editor-problem">
           {store.phase === 'missing' ? `No mimic named ${name}: ${store.file} does not exist.` : store.problem}
         </p>
       {/if}
-      <Page {store} states={live.states} onask={flow.ask} />
-      {#if store.mode === 'run'}<div class="commands"><CommandConfirm {flow} /></div>{/if}
+      <Page bind:this={page} {store} states={live.states} onask={flow.ask} />
+      <CommandConfirm {flow} />
     </div>
-    <Inspector {store} tags={live.tags} states={live.states} />
+    <Inspector bind:this={inspector} {store} tags={live.tags} states={live.states} />
   </div>
-  <Diagnostics {store} />
+  <Diagnostics bind:this={diagnostics} {store} />
 </div>
 
 <style>
@@ -158,12 +159,12 @@
     gap: var(--space-3);
     margin: var(--space-2) var(--space-4) 0;
   }
-  .notice.neutral {
+  .neutral {
     border-left-color: var(--text);
   }
   .main {
     display: grid;
-    grid-template-columns: 19rem minmax(0, 1fr) 21rem;
+    grid-template-columns: 18.5rem minmax(0, 1fr) 19rem;
     min-height: 0;
   }
   .left {
@@ -175,36 +176,27 @@
   }
   .left section {
     display: flex;
+    flex: 1;
     flex-direction: column;
     min-height: 0;
-    padding: var(--space-3) 0 var(--space-2);
+    padding: 0 var(--space-3) var(--space-2);
   }
-  .elements {
-    flex: 1;
+  .left .elements {
+    padding-inline: 0;
   }
-  .left .tags {
-    flex: 1;
+  .elements .subheading {
     padding-inline: var(--space-3);
+  }
+  .tags {
     border-top: 1px solid var(--line);
   }
-  .label {
+  .left .subheading {
     display: flex;
     justify-content: space-between;
-    margin-bottom: var(--space-2);
-    padding: 0 var(--space-3);
-    color: var(--muted);
+    margin: var(--space-3) 0 var(--space-2);
     font-size: var(--text-xs);
-    font-weight: 700;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
   }
-  .tags .label {
-    padding: 0;
-  }
-  .count {
-    font-weight: 400;
-  }
-  .hint {
+  .left p {
     padding-top: var(--space-2);
     font-size: var(--text-xs);
   }
@@ -213,16 +205,14 @@
     flex-direction: column;
     min-width: 0;
     min-height: 0;
+    padding-bottom: var(--space-2);
+    background: var(--bg);
   }
   .center > :global(.canvas) {
     flex: 1;
   }
-  .problem {
-    margin: var(--space-3) var(--space-4) 0;
-  }
-  .commands {
-    padding: 0 var(--space-4) var(--space-3);
-    background: var(--bg);
+  .center > :global(*:not(.canvas)) {
+    margin: var(--space-2) var(--space-4) 0;
   }
   @media (max-width: 1180px) {
     .main {

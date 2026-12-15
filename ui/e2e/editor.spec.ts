@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
+import { EDITOR_NEEDS } from '../src/lib/editor/gate';
 import type { DevSite } from './devsite';
-import { centre, changedLines, drawn, FILE, openEditor, PUMP, pumpStation, record, row, RUN_BUTTON, written } from './editor';
+import { centre, changedLines, connectionTexts, drawn, FILE, openEditor, PUMP, pumpStation, record, row, RUN_BUTTON, watchConnection, written } from './editor';
+import type { ServerMessage } from '../src/lib/types';
 import { injectMessages } from './inject';
 
 let site: DevSite;
@@ -35,8 +37,8 @@ test('REQ-VIS-022: iron server serves no editor: no Edit link, and the route say
   await expect(page.getByTestId('mimic')).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId('mimic-edit')).toHaveCount(0);
   await page.goto('/#/edit/overview');
-  await expect(page.getByTestId('editor-problem')).toContainText('not iron dev');
-  await expect(page.getByTestId('editor')).toHaveAttribute('data-phase', 'unavailable');
+  await expect(page.getByTestId('editor-refused')).toHaveText(EDITOR_NEEDS);
+  await expect(page.getByTestId('editor')).toHaveCount(0);
 });
 
 test('REQ-VIS-023, REQ-VIS-024: the picker dry-runs each candidate; a refused tag writes nothing and is shown at the element; a fitting one changes one line; undo restores every byte', async ({
@@ -168,9 +170,12 @@ test('REQ-VIS-023: a drag is optimistic, one request on release, written as the 
     expect(traffic.writes()).toHaveLength(2);
   });
 
-  await test.step('two undos bring back every byte', async () => {
+  await test.step('two undos bring back every byte, each touching only its element\'s line', async () => {
+    const both = site.read(FILE);
     await page.getByTestId('undo').click();
     await expect.poll(() => site.read(FILE)).toBe(moved);
+    expect(changedLines(both, moved).map((c) => c.line)).toEqual([changedLines(moved, both)[0].line]);
+    expect(changedLines(moved, original).map((c) => c.line)).toEqual([13]);
     await page.getByTestId('undo').click();
     await expect.poll(() => site.read(FILE)).toBe(original);
     await expect(page.getByTestId('undo')).toBeDisabled();
@@ -182,26 +187,71 @@ test('REQ-VIS-023: arrow keys nudge the selected element by one unit, Shift by t
   await openEditor(page, site);
   await drawn(page, PUMP).click();
   await expect(page.getByTestId('inspector-address')).toHaveText('/7');
+  await watchConnection(page);
   await page.keyboard.press('ArrowRight');
+  await expect.poll(() => site.read(FILE)).toContain('cx="261"');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Shift+ArrowDown');
   await expect.poll(() => site.read(FILE)).toContain('cx="262" cy="230"');
+  await expect(page.getByTestId('connection')).toHaveText(/ live$/);
+  expect(await connectionTexts(page)).not.toContainEqual(expect.stringContaining('lost'));
+  await expect(page.getByTestId('editor-notice')).toHaveCount(0);
   await expect(page.getByTestId('write-status')).toHaveText('every change written');
   expect(changedLines(original, site.read(FILE)).map((c) => c.line)).toEqual([13]);
   expect(traffic.writes().length).toBeGreaterThanOrEqual(1);
   expect(traffic.writes().length).toBeLessThanOrEqual(3);
   for (const sent of traffic.writes()) expect(sent.edits.every((e) => e.element.toString() === '7')).toBe(true);
   while (await page.getByTestId('undo').isEnabled()) {
+    const before = site.read(FILE);
     await page.getByTestId('undo').click();
+    await expect.poll(() => site.read(FILE)).not.toBe(before);
     await expect(page.getByTestId('write-status')).toHaveText('every change written');
+    expect(changedLines(before, site.read(FILE)).map((c) => c.line)).toEqual([13]);
   }
   expect(site.read(FILE)).toBe(original);
+});
+
+test('a drag cancelled by Esc or by a lost pointer capture reverts and sends nothing; the selection stays', async ({ page }) => {
+  const traffic = record(page);
+  await openEditor(page, site);
+  for (const cancel of ['Escape', 'lostpointercapture']) {
+    const from = await centre(drawn(page, PUMP));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 40, from.y, { steps: 5 });
+    await expect(drawn(page, PUMP)).toHaveAttribute('transform', /^translate\(\d+ 0\)$/);
+    if (cancel === 'Escape') await page.keyboard.press('Escape');
+    else await page.getByTestId('editor-page').dispatchEvent('lostpointercapture');
+    await expect(drawn(page, PUMP)).not.toHaveAttribute('transform');
+    await page.mouse.move(from.x + 80, from.y, { steps: 3 });
+    await page.mouse.up();
+    await expect(page.getByTestId('inspector-address')).toHaveText('/7');
+  }
+  await page.waitForTimeout(500);
+  expect(traffic.edits).toEqual([]);
+  expect(site.read(FILE)).toBe(original);
+});
+
+test('an edit request with no answer gives up after 10 s, reverts, reads the file again, and the next gesture still works', async ({ page }) => {
+  await openEditor(page, site);
+  await page.route('**/api/v1/dev/edits', () => undefined);
+  await drawn(page, PUMP).click();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('write-status')).toHaveText('writing…');
+  await expect(page.getByTestId('editor-notice')).toContainText('no answer within 10 s', { timeout: 20_000 });
+  await expect(drawn(page, PUMP)).not.toHaveAttribute('transform');
+  await expect(drawn(page, PUMP)).toHaveAttribute('cx', '260');
+  expect(site.read(FILE)).toBe(original);
+  await page.unroute('**/api/v1/dev/edits');
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => site.read(FILE)).toContain('cx="261"');
 });
 
 test('REQ-VIS-024: a file changed outside the editor refuses the gesture as stale, reverts it, reloads, and clears the undo stack', async ({
   page,
 }) => {
-  await injectMessages(page, (message) => (message.type === 'dev' ? null : message));
+  let firstDev: ServerMessage | null = null;
+  await injectMessages(page, (message) => (message.type === 'dev' ? (firstDev ??= message) : message));
   const traffic = record(page);
   await openEditor(page, site);
   await drawn(page, PUMP).click();
@@ -275,13 +325,24 @@ test('REQ-VIS-025: in Edit mode a click on a command element selects it and send
   await drawn(page, RUN_BUTTON).locator('text').click();
   await expect(page.getByTestId('inspector-address')).toHaveText('/14');
   await expect(drawn(page, RUN_BUTTON)).not.toHaveAttribute('role', 'button');
-  await page.getByTestId('editor-page').focus();
-  await page.keyboard.press('Enter');
-  await page.keyboard.press('Space');
+  for (const key of ['Enter', ' ']) await drawn(page, RUN_BUTTON).dispatchEvent('keydown', { key, bubbles: true });
   await page.waitForTimeout(500);
   await expect(page.getByTestId('mimic-confirm')).toHaveCount(0);
   expect(traffic.commands).toEqual([]);
   expect(traffic.edits).toEqual([]);
+});
+
+test('REQ-VIS-025: in Edit mode a tap on a command element selects it and sends nothing', async ({ browser }) => {
+  const context = await browser.newContext({ hasTouch: true, viewport: { width: 1400, height: 1000 } });
+  const page = await context.newPage();
+  const traffic = record(page);
+  await openEditor(page, site);
+  await drawn(page, RUN_BUTTON).locator('text').tap();
+  await expect(page.getByTestId('inspector-address')).toHaveText('/14');
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId('mimic-confirm')).toHaveCount(0);
+  expect(traffic.commands).toEqual([]);
+  await context.close();
 });
 
 for (const scheme of ['light', 'dark'] as const) {

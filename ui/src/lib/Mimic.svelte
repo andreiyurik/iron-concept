@@ -62,10 +62,17 @@
     for (const [element, command] of commands) arm(element, command, interactive);
   });
 
+  function commandAt(target: EventTarget | null): NonNullable<Bound['command']> | undefined {
+    for (let at = target instanceof Element ? target : null; at && at !== host; at = at.parentElement) {
+      const command = commands.get(at);
+      if (command) return command;
+    }
+    return undefined;
+  }
+
   function ask(target: EventTarget | null): void {
-    if (!interactive || !(target instanceof Element)) return;
-    const element = target.closest('.iron-command');
-    const command = element ? commands.get(element) : undefined;
+    if (!interactive) return;
+    const command = commandAt(target);
     if (command) onask(command.name, command.value);
   }
 

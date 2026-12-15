@@ -250,41 +250,55 @@ class-switched circles); `ui/measure/drag.spec.ts` opens it in the editor
 under `iron dev`, selects one circle, and drags it through 240 pointer
 moves in Edit mode while values update. Frame time is the interval between
 `requestAnimationFrame` callbacks during the drag; the edit request is the
-resource timing of the one `POST /api/v1/dev/edits`; release to answered
-runs from `pointerup` to the status leaving "writing". Run it with
+resource timing of the one writing `POST /api/v1/dev/edits`; release to
+answered runs from `pointerup` to that answer. `ui/measure/reconnect.spec.ts`
+nudges the pump station's pump 20 times and times what follows each
+answer: `iron dev` reloads the file and closes the page's socket, which
+reconnects. Run them with
 `cd ui && IRON_BIN=../target/release/iron npx playwright test --config playwright.measure.config.ts`
-(`IRON_MEASURE_SCAN_RATE` sets the load, default `100ms`); it is not part
-of the CI suite.
+(`IRON_MEASURE_SCAN_RATE` sets the load, default `100ms`); they are not
+part of the CI suite.
 
 Environment: 11th Gen Intel Core i7-1185G7 @ 3.00 GHz, 4 cores, 8 threads,
 Iris Xe integrated graphics, 31 GiB; Omarchy (Arch-based) Linux
 7.3.6-17-omarchy x86_64; Playwright 1.65.2's Chromium 159.0.8154.6
-headless shell at its default 60 Hz frame pacing ("vsync"), and the same
-with `--disable-frame-rate-limit --disable-gpu-vsync` ("uncapped", where an
-interval is the work of a frame); UI production build, `iron` release
-build; viewport 1600 × 1000; one run per row.
+headless shell, without GPU compositing; UI production build, `iron`
+release build; viewport 1600 × 1000; one run per row. "vsync" is the
+headless shell's default 60 Hz frame pacing, so no interval below 16.7 ms
+can be observed and 16.7 ms means every refresh was met; "uncapped" adds
+`--disable-frame-rate-limit --disable-gpu-vsync`, where an interval is the
+work of one frame.
 
 | Elements | Tag updates | Frames | Median, p95 (vsync) | Over 20 ms | Median, p95 (uncapped) | Edit request | Release to answered | 16 ms **target** |
 |---|---|---|---|---|---|---|---|---|
-| 500 | 50 tags every 100 ms | 244 | 16.7, 16.7 ms | 0 | 11.3, 17.6 ms | 7.7 ms | 14.3 ms | met: no frame missed a refresh |
-| 500 | 50 tags every 1 s | 247 | 16.7, 16.7 ms | 0 | 12.2, 17.7 ms | 12.1 ms | 21.8 ms | met: no frame missed a refresh |
-| 2,000 | 50 tags every 100 ms | 704 | 16.7, 66.6 ms | 321 | 34.6, 71.4 ms | 29.1 ms | 201.5 ms | **missed** |
-| 2,000 | 50 tags every 1 s | 362 | 16.7, 33.3 ms | 24 | 16.9, 17.8 ms | 53.5 ms | 64.6 ms | **missed** at p95 |
-| 2,000 | withheld from the page | 245 | 16.7, 16.7 ms | 0 | 16.8, 17.7 ms | 26.0 ms | 53.4 ms | met: no frame missed a refresh |
+| 500 | 50 tags every 100 ms | 274 | 16.7, 16.8 ms | 0 | 10.3, 17.5 ms | 12.7 ms | 19.1 ms | met at the 60 Hz cadence |
+| 500 | 50 tags every 1 s | 245 | 16.7, 16.8 ms | 0 | 12.1, 17.7 ms | 8.7 ms | 21.8 ms | met at the 60 Hz cadence |
+| 2,000 | 50 tags every 100 ms | 668 | 33.4, 66.7 ms | 497 | 33.6, 72.2 ms | 26.6 ms | 198.7 ms | **missed** |
+| 2,000 | 50 tags every 1 s | 267 | 16.7, 33.3 ms | 17 | 16.9, 20.0 ms | 29.0 ms | 46.6 ms | **missed** at p95 |
+| 2,000 | withheld from the page | 422 | 16.7, 16.8 ms | 2 | 16.8, 17.6 ms | 45.2 ms | 82.4 ms | met at the 60 Hz cadence |
 
-At 500 elements the target is met at the 60 Hz cadence, though the
-uncapped p95 (17.6 and 17.7 ms) shows a frame's work is close to 16 ms, not
-far below it. At 2,000 it is missed, and what dominates is applying live
-values, not the drag: with tag updates withheld the same drag holds every
-refresh, and a long-animation-frame probe of the 100 ms case, run once
-outside the spec, attributes under 1 % of the long frames' time to scripts
-over 5 ms; the time goes to the
-style and layout the value patches cause and to the many short tasks that
-apply them. Runs are noisy: an earlier run of the 2,000 / 1 s row with a
-debug `iron` gave p95 16.8 ms. With a debug `iron` the edit request took
-59–75 ms at 500 elements and 217–323 ms at 2,000, so the 100 ms release
-**target** of [editor-ux.md](editor-ux.md#responsiveness) holds at 500
-only with a release build. Not measured: a headed browser on the GPU, and
-the tablet drag the exit criteria ask for. The owner decides whether the
-2,000-element miss revisits ADR 0044 or is answered in P1 (coalescing value
-patches per frame is the first candidate).
+After each written change, from its answer: the socket closes after a
+median 602 ms (worst 743 ms, the file watcher's delay) and the page is live
+again 107 ms later (worst 183 ms), so a change is applied a median 709 ms
+(worst 851 ms) after its answer, over 20 writes each in two runs. The editor
+shows that time as "applying…", and a gesture made during it waits for the
+site to be live again; it is part of release to answered, and with it the
+100 ms release **target** of [editor-ux.md](editor-ux.md#responsiveness) is
+met for the written answer at 500 elements but not for the change being
+applied.
+
+At 500 elements the 16 ms target is met at the 60 Hz cadence only: the
+uncapped p95 (17.5 and 17.7 ms) shows a frame's work close to 16 ms, not
+below it, and "met" is unproven for a headed browser on the GPU and for a
+tablet, neither measured. The tablet measurement the exit criteria ask for
+is still owed. At 2,000 elements the target is missed: half the frames at
+the 100 ms load take two refreshes or more. What dominates is applying live
+values, not the drag: with tag updates withheld the same drag meets nearly
+every refresh, and a long-animation-frame probe of the 100 ms case, run
+once outside the spec, attributed under 1 % of the long frames' time to
+scripts over 5 ms; the time goes to the style and layout the value patches
+cause and to the many short tasks that apply them, one per tag message. The
+change to try first, a hypothesis not built here: apply the tag messages
+that arrive within one frame in a single `requestAnimationFrame` pass, so
+style and layout run once per frame instead of once per message. The owner
+decides whether the miss revisits ADR 0044 or is answered in P1.

@@ -7,8 +7,9 @@ const PROTOCOL = 1;
 const SERVICE_RESTART = 1012;
 const FIRST_RETRY_MS = 1000;
 const RESTART_RETRY_MS = 100;
+const EXPECTED_RESTART_MS = 10_000;
 
-export type Connection = 'connecting' | 'live' | 'reconnecting' | 'incompatible';
+export type Connection = 'connecting' | 'live' | 'applying' | 'reconnecting' | 'incompatible';
 
 export function alarmKey(a: { tag: string; alarm: string }): string {
   return `${a.tag}/${a.alarm}`;
@@ -34,6 +35,11 @@ export class Live {
 
   private socket: WebSocket | null = null;
   private retry = FIRST_RETRY_MS;
+  private restartExpectedUntil = 0;
+
+  expectRestart(): void {
+    this.restartExpectedUntil = Date.now() + EXPECTED_RESTART_MS;
+  }
 
   async start(): Promise<void> {
     setInterval(() => (this.now = Date.now()), 1000);
@@ -73,7 +79,8 @@ export class Live {
         sessionEnded();
         return;
       }
-      this.connection = 'reconnecting';
+      const expected = event.code === SERVICE_RESTART && Date.now() < this.restartExpectedUntil;
+      this.connection = expected ? 'applying' : 'reconnecting';
       const wait = event.code === SERVICE_RESTART ? RESTART_RETRY_MS : this.retry;
       setTimeout(() => void this.reconnect(), wait);
       if (event.code !== SERVICE_RESTART) this.retry = Math.min(this.retry * 2, 10000);
@@ -107,6 +114,7 @@ export class Live {
         this.flood = message.flood ?? [];
         this.connection = 'live';
         this.retry = FIRST_RETRY_MS;
+        this.restartExpectedUntil = 0;
         void this.loadHistory(message.now);
         return;
       case 'tag':

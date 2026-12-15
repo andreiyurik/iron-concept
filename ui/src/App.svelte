@@ -9,6 +9,7 @@
   import CommandPanel from './lib/CommandPanel.svelte';
   import DevOverlay from './lib/DevOverlay.svelte';
   import Editor from './lib/editor/Editor.svelte';
+  import { EDITOR_NEEDS, editorGate } from './lib/editor/gate';
   import Faceplate from './lib/Faceplate.svelte';
   import Login from './lib/Login.svelte';
   import MimicScreen from './lib/MimicScreen.svelte';
@@ -44,7 +45,7 @@
   let faceplateTag = $derived(selected ? live.byPath.get(selected) : undefined);
   let suspectSamples = $derived(Object.values(live.states).filter((s) => s?.clock_suspect).length);
   let alarms = $derived(Object.values(live.alarms));
-  let engineer = $derived(session?.role === 'engineer' || session?.role === 'admin');
+  let gate = $derived(editorGate(session?.role ?? '', live.dev !== null, live.connection));
 
   let shownScreen = $derived(route.screen === 'area' ? `area/${route.param}` : route.screen);
   let previousScreen = '';
@@ -75,9 +76,15 @@
     {/if}
 
     {#if route.screen === 'edit' && route.param}
-      {#key route.param}
-        <Editor name={route.param} {live} />
-      {/key}
+      {#if gate === 'open'}
+        {#key route.param}
+          <Editor name={route.param} {live} />
+        {/key}
+      {:else}
+        <p class="banner gate" role="alert" data-testid="editor-refused">
+          {gate === 'wait' ? 'Connecting…' : EDITOR_NEEDS}
+        </p>
+      {/if}
     {:else}
     <div class="body">
       <Nav items={navigation(areas)} {route} />
@@ -101,7 +108,7 @@
             onselect={(path) => (selected = path)}
           />
         {:else if route.screen === 'mimics'}
-          <MimicScreen states={live.states} generation={live.dev?.generation ?? 0} param={route.param} editable={live.dev !== null && engineer} />
+          <MimicScreen states={live.states} generation={live.dev?.generation ?? 0} param={route.param} editable={gate === 'open'} />
         {:else if route.screen === 'commands'}
           <CommandPanel states={live.states} />
         {:else}
@@ -130,6 +137,9 @@
     display: flex;
     flex-direction: column;
     height: 100dvh;
+  }
+  .gate {
+    margin: var(--space-4);
   }
   .body {
     display: flex;

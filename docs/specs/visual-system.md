@@ -345,9 +345,10 @@ with the phase that builds them.
   `Mimic` component and live simulated values, and MUST change the project
   only through edit operations ([api.md](api.md#the-iron-dev-editor)),
   never by uploading a document the browser built. `REQ-VIS-022 integration`
-- One completed gesture MUST be one edit request, and the working-tree diff
-  it makes MUST touch only the lines of the element it names, the lines
-  of its opening tag included. `REQ-VIS-023 integration`
+- A completed gesture MUST produce exactly one writing edit request — a dry
+  run writes nothing and is not counted — and the working-tree diff it
+  makes MUST touch only the lines of the element it names, the lines of its
+  opening tag included. `REQ-VIS-023 integration`
 - A refused edit or a dry run that does not validate MUST NOT write, and
   its diagnostic MUST be shown at the element it concerns. `REQ-VIS-024 integration`
 - In edit mode a click on a command element MUST select it and send
@@ -362,9 +363,8 @@ with the phase that builds them.
 > tag browser with live values, the page drawn by `Mimic`, the overlay, the
 > inspector with its tag picker, and the diagnostics strip, in light and
 > dark. It selects, binds `data-iron-tag` (by drop, picker, or key, each
-> dry-run first; the dry run is a check and writes nothing, the gesture's
-> one edit request is the write that follows), moves and nudges one element,
-> undoes and redoes, and toggles Edit and Run. Its keys and their checks:
+> dry-run first), moves and nudges one element, undoes and redoes, and
+> toggles Edit and Run, for the engineer role under `iron dev`. Its keys and their checks:
 > [editor-ux.md](../vision/editor-ux.md#the-shortcut-map); its measurement:
 > [editor.md](../vision/editor.md#phase-0--the-prototype). Not built:
 > resize, delete, align and distribute, multi-selection, grid snapping, the

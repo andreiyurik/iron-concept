@@ -11,9 +11,19 @@
 
   let undoing = $derived(store.undoStack.at(-1));
   let redoing = $derived(store.redoStack.at(-1));
+
+  let region: HTMLElement;
+
+  export function element(): HTMLElement {
+    return region;
+  }
+
+  export function focus(): void {
+    (region.querySelector<HTMLElement>('button:not(:disabled), input:not(:disabled)') ?? region).focus();
+  }
 </script>
 
-<div class="bar" role="toolbar" aria-label="Editor" data-region="bar" tabindex="-1" data-testid="editor-bar">
+<div class="bar" bind:this={region} role="toolbar" aria-label="Editor" data-region="bar" tabindex="-1" data-testid="editor-bar">
   <nav class="crumb" aria-label="Breadcrumb">
     <a href={href('mimics', store.name)}>Mimics</a><span aria-hidden="true">›</span>
     <h1>{store.name}</h1>
@@ -22,6 +32,7 @@
     {#each MODES as m (m.mode)}
       <button
         type="button"
+        class:primary={store.mode === m.mode}
         aria-pressed={store.mode === m.mode}
         onclick={() => store.setMode(m.mode)}
         title="{m.label} mode (Ctrl+Enter toggles)"
@@ -96,12 +107,6 @@
   .modes button:last-child {
     margin-left: -1px;
     border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
-  }
-  .modes button[aria-pressed='true'] {
-    position: relative;
-    border-color: var(--text);
-    background: var(--text);
-    color: var(--surface);
   }
   .divider {
     width: 1px;

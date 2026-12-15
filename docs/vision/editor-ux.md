@@ -79,7 +79,9 @@ In the prototype every route to a binding (a drop, the bind control's
 picker, Enter on a tag) dry-runs the binding first and writes only what
 validated; a click on a tag row highlights it, a double click or Enter binds
 it. A dragged row shows the browser's own drag image, not a ghost of the
-element, and the drop target's label adds the dry run's answer. Steps 3 and
+element; the element it rests on is dry-run once the pointer has stayed on
+it for 250 ms (a **target** value, so passing over elements sends nothing),
+and the drop target's label adds the answer. Steps 3 and
 the centre default of 3″ add an element and are P1: the prototype binds
 only an existing element and says so when nothing is selected.
 
@@ -140,6 +142,7 @@ Each designed; the invalid-mimic and stale rules are [api.md](../specs/api.md#th
 | Loading | the panel frames at once; "Opening pump_station.svg" in `--muted` on the page; no spinner; the tag browser usable | read and search; editing starts when text and hash have arrived |
 | Stale file | the file changed outside the editor (a text editor, an agent): it is reloaded, a `.banner` names the file and says the undo stack is cleared; a gesture refused `stale_file` reverts its optimistic change and is named there | redo the gesture on the new text |
 | Invalid mimic | the last valid mimic, read-only, with a "READ-ONLY" badge; the strip lists the diagnostics with `file:line`; edit controls disabled, the reason in text | fix the file in text; the editor reopens it when it validates |
+| Applying | after each written change `iron dev` reloads and its socket reconnects: the top bar and the editor bar say "applying…", in `--muted`, never as a lost connection | keep working: a gesture made meanwhile waits until the site is live again, up to 10 s, and is then dropped with the reason in text |
 | Not connected | the top bar's connection state, as in the shell; the page read-only, "Not connected: nothing can be written" | wait, or restart `iron dev` |
 
 ## Responsiveness
@@ -217,6 +220,11 @@ Firefox: each reaches the page and the page takes it (`preventDefault`).
 Playwright sends keys to the page, not through a headed browser's own
 menu, so a desktop browser or window manager that keeps a key for itself
 is not ruled out by it. The other rows wait for the functions they serve.
+In a text input (the tag search, the picker) F6, Ctrl+Enter, and Ctrl+S
+still act; Ctrl+Z, Ctrl+Y, and the arrows belong to the input. Esc during a
+drag cancels the drag only: the element returns, nothing is sent, and the
+selection stays; a lost pointer capture, a second pointer, or the window
+losing focus cancel it the same way.
 
 ## What differs, and what not to copy
 
