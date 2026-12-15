@@ -189,6 +189,8 @@ that builds them.
 | **P3 objects** | Device types built; type symbols; instance placement; derived faceplates; `iron generate mimic` completing probe, tags, generated mimic |
 | **P4** | A visual before/after diff against a Git revision; tablet polish; localisation of the editor's strings. Forms for tags, alarms, and commands stay deferred on their own row and trigger ([deferred.md](../business/deferred.md)) |
 
+P1 starts only after three to five automation engineers have done the bind-and-move task unaided on the P0 prototype. The UI patterns taken from other editors, and that test, are in [editor-ux.md](editor-ux.md).
+
 The `edit` operation (CLI `iron edit`, MCP `edit`) arrives with the first
 phase that builds it ([agent-interface.md](../specs/agent-interface.md)).
 Equipment templates wait for device types, which are specified but not built
