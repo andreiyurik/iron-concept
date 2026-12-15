@@ -147,7 +147,7 @@ export interface AttributeChange {
   value: string | null;
 }
 
-const REDRAWN_BY_THE_MIMIC = /^(data-iron-.*|id|class|style)$/;
+const REDRAWN_BY_THE_MIMIC = /^(data-iron-.*|id|class|style|aria-label|role|tabindex)$/;
 const FILL = 'data-iron-fill';
 
 function withAttribute(node: Node, path: number[], change: AttributeChange, depth = 0): Node {

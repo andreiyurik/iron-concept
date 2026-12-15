@@ -165,7 +165,7 @@ async fn req_api_026_027_a_set_writes_exactly_its_bytes_answers_them_and_is_serv
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn req_api_026_a_dry_run_a_failed_batch_and_a_file_outside_the_mimics_write_nothing() {
+async fn req_api_026_cfg_008_a_dry_run_a_failed_batch_a_file_outside_the_mimics_and_an_invalid_project_write_nothing() {
     let site = dev("refuse");
     let base = json!(file_hash(MIMIC));
     let mut dry = set_radius(&base, "6");
@@ -196,6 +196,11 @@ async fn req_api_026_a_dry_run_a_failed_batch_and_a_file_outside_the_mimics_writ
     assert_eq!(site.read(FILE), MIMIC);
     assert_eq!(site.read("config/tags/plant.yaml"), TAGS);
     assert!(!site.root.join("etc").exists());
+    site.write("config/tags/plant.yaml", "pump_1:\n  running: { type: bool }\n");
+    let while_broken = send(&site, None, &set_radius(&base, "6")).await;
+    assert_eq!(code(&while_broken), refused(422, "invalid_edit"), "an edit validates the whole project");
+    assert_eq!(while_broken.json()["diagnostics"][0]["location"]["file"], "config/tags/plant.yaml", "{}", while_broken.body);
+    assert_eq!(site.read(FILE), MIMIC);
 }
 
 #[tokio::test(flavor = "multi_thread")]

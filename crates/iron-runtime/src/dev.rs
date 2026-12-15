@@ -238,10 +238,25 @@ fn served(status: &watch::Sender<DevState>) -> Served {
     Served { generation: now.generation, config: now.config.clone() }
 }
 
-fn swap(site: &Site, status: &watch::Sender<DevState>, events: &Events, prepared: &Prepared) -> Served {
-    let generation = status.borrow().generation + 1;
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OnDisk {
+    AllApplied,
+    MoreToApply,
+}
+
+fn swapped(state: &DevState, config: &str, on_disk: OnDisk) -> DevState {
+    let problem = match on_disk {
+        OnDisk::AllApplied => None,
+        OnDisk::MoreToApply => state.problem.clone(),
+    };
+    DevState { generation: state.generation + 1, config: config.to_string(), problem }
+}
+
+fn swap(site: &Site, status: &watch::Sender<DevState>, events: &Events, prepared: &Prepared, on_disk: OnDisk) -> Served {
+    let next = swapped(&status.borrow(), &prepared.hash, on_disk);
+    let generation = next.generation;
     site.mimics.replace(prepared.project.mimics.clone());
-    status.send_replace(DevState::applied(generation, &prepared.hash));
+    status.send_replace(next);
     log::info!("configuration applied in place generation={generation} changed=mimics");
     events(&Event::Swapped { generation });
     Served { generation, config: prepared.hash.clone() }
@@ -275,7 +290,8 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
         if let Some(request) = asked {
             let answer = match written(&request, &scanned, &applied, &options, &good) {
                 Written::Swap(prepared, candidate) => {
-                    let now = swap(&site, &status, &events, &prepared);
+                    let all = scanned.as_ref().is_ok_and(|on_disk| *on_disk == candidate);
+                    let now = swap(&site, &status, &events, &prepared, if all { OnDisk::AllApplied } else { OnDisk::MoreToApply });
                     (good, applied) = (*prepared, candidate);
                     Applied::InPlace(now)
                 }
@@ -326,7 +342,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
             continue;
         }
         if good.project.only_mimics_differ(&prepared.project) {
-            swap(&site, &status, &events, &prepared);
+            swap(&site, &status, &events, &prepared, OnDisk::AllApplied);
             (good, applied) = (prepared, files);
             continue;
         }
@@ -399,6 +415,14 @@ mod tests {
         let applied = files(&[(TAGS, "running tags"), (MIMIC, "A")]);
         let on_disk = files(&[(TAGS, "half-saved tags"), (MIMIC, "B"), ("config/mimics/new.svg", "unsettled")]);
         assert_eq!(candidate(&applied, &on_disk, MIMIC, "B"), Some(files(&[(TAGS, "running tags"), (MIMIC, "B")])));
+    }
+
+    #[test]
+    fn req_cli_009_an_in_place_apply_of_the_editor_keeps_the_problem_of_files_it_did_not_apply() {
+        let refused = DevState { problem: Some(Problem::Refused("did not start".into())), ..DevState::applied(3, "old") };
+        let kept = swapped(&refused, "new", OnDisk::MoreToApply);
+        assert_eq!((kept.generation, kept.config.as_str(), kept.problem), (4, "new", refused.problem.clone()));
+        assert_eq!(swapped(&refused, "new", OnDisk::AllApplied).problem, None, "the files on disk as a whole now run");
     }
 
     #[test]

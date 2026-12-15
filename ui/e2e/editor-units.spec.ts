@@ -217,6 +217,9 @@ test('an attribute edit patches the tree as the answered file reads, a binding o
   expect(patchOf(before, [{ op: 'set', element: [0], attribute: 'data-iron-tag', value: 'a.b' }])).toBeNull();
   expect(patchOf(before, [{ op: 'set', element: [1], attribute: 'x', value: '5' }])).toBeNull();
   expect(patchOf(before, [{ op: 'set', element: 'nowhere', attribute: 'x', value: '5' }])).toBeNull();
+  for (const attribute of ['aria-label', 'role', 'tabindex', 'class', 'style', 'id']) {
+    expect(patchOf(before, [{ op: 'set', element: [0], attribute, value: 'x' }]), attribute).toBeNull();
+  }
 });
 
 test('the editor skips a dev status that serves its own write, and reads again after anything else', () => {

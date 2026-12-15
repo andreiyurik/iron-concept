@@ -392,6 +392,14 @@ config hash, which is computed from the validated project.
   client stopped waiting. The answer's `applied` says which happened, and
   `served` names the dev status that serves the written text, or is `null`.
   `REQ-API-027 integration`
+- While another file does not validate, an edit is refused 422
+  `invalid_edit` with that file's diagnostics, as every edit validates the
+  whole resulting project
+  ([config-lifecycle.md](config-lifecycle.md#edit-operations), `REQ-CFG-008`).
+  While the files validate but are not running — refused by `--set`, a
+  missing secret, or a start that failed — a mimic edit is applied in place
+  over the last good configuration, and the dev status keeps its problem:
+  only applying the files on disk as a whole clears it.
 
 The request in detail: `dry_run` is `true` or `false` and may be left out
 (`false`); `edits` holds 1 to 256 edits, each naming the request's `file`;

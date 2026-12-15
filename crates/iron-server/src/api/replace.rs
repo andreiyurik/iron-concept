@@ -83,4 +83,16 @@ mod tests {
         assert_eq!(std::fs::read_to_string(dir.join("plant.svg")).unwrap(), "edited");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
     }
+
+    #[test]
+    fn req_api_026_the_staged_temporary_file_is_never_read_as_configuration() {
+        let root = TempDir::new("replace-staged");
+        std::fs::create_dir_all(root.join("config/tags")).unwrap();
+        let dir = root.join(mimic::DIR);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("plant.svg"), "drawn").unwrap();
+        std::fs::write(dir.join(".plant.svg.0123456789abcdef.tmp"), "half written").unwrap();
+        let files = iron_config::load(root.path()).unwrap();
+        assert_eq!(files.keys().collect::<Vec<_>>(), ["config/mimics/plant.svg"]);
+    }
 }
