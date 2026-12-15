@@ -23,6 +23,7 @@ const COLOR_FUNCTIONS: [&str; 4] = ["rgb", "rgba", "hsl", "hsla"];
 const ELEMENTS: &str =
     "svg g defs title desc rect circle ellipse line polyline polygon path text tspan linearGradient radialGradient stop clipPath use";
 const STRUCTURE: &str = "id class style transform viewBox preserveAspectRatio x y x1 y1 x2 y2 cx cy r rx ry width height d points dx dy offset gradientUnits gradientTransform clip-path version aria-label role lang";
+const STYLE_ONLY: &str = "line-height";
 const PRESENTATION: &str = "fill fill-opacity fill-rule stroke stroke-width stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset stroke-opacity stop-color stop-opacity opacity visibility display font-family font-size font-weight text-anchor dominant-baseline clip-rule paint-order";
 
 fn listed(list: &str, name: &str) -> bool {
@@ -278,6 +279,7 @@ impl State {
         match key {
             "xmlns" | "xmlns:svg" => value == SVG_NAMESPACE,
             "xmlns:xlink" => value == XLINK_NAMESPACE,
+            "xml:space" => matches!(value, "default" | "preserve"),
             "href" | "xlink:href" => element == "use" && value.starts_with('#'),
             "style" => safe_style(value),
             _ => (listed(STRUCTURE, key) || listed(PRESENTATION, key)) && local_urls_only(value),
@@ -303,7 +305,10 @@ fn local_urls_only(value: &str) -> bool {
 
 fn safe_style(style: &str) -> bool {
     style.split(';').filter(|d| !d.trim().is_empty()).all(|declaration| {
-        declaration.split_once(':').is_some_and(|(property, value)| listed(PRESENTATION, property.trim()) && safe_style_value(value))
+        declaration.split_once(':').is_some_and(|(property, value)| {
+            let property = property.trim();
+            (listed(PRESENTATION, property) || listed(STYLE_ONLY, property)) && safe_style_value(value)
+        })
     })
 }
 

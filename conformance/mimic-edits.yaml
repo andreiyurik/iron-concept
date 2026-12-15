@@ -177,6 +177,84 @@ cases:
             </g>
           </svg>
 
+  - name: a text saved by Inkscape 1.4.4 as Plain SVG is edited byte for byte
+    requirement: REQ-CFG-017
+    files:
+      config/tags/plant.yaml: |
+        pump_1:
+          running: { source: "sim://step:false:true:30s", type: bool }
+      config/mimics/m.svg: |
+        <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+        <svg
+           width="210mm"
+           height="297mm"
+           viewBox="0 0 210 297"
+           version="1.1"
+           id="svg1"
+           xmlns="http://www.w3.org/2000/svg"
+           xmlns:svg="http://www.w3.org/2000/svg">
+          <defs
+             id="defs1" />
+          <g
+             id="layer1">
+            <rect
+               style="fill:#cccccc;stroke:#000000;stroke-width:0.264583"
+               id="rect1"
+               width="50"
+               height="30"
+               x="20"
+               y="20" />
+            <text
+               xml:space="preserve"
+               style="font-size:10.5833px;line-height:1.25;font-family:sans-serif;fill:#000000;stroke:none;stroke-width:0.264583"
+               x="25"
+               y="40"
+               id="text1"><tspan
+                 id="tspan1"
+                 style="stroke-width:0.264583"
+                 x="25"
+                 y="40">Pump 1</tspan></text>
+          </g>
+        </svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: tspan1, text: Pump 2 }
+      - { op: set, file: config/mimics/m.svg, element: text1, attribute: x, value: "30" }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+          <svg
+             width="210mm"
+             height="297mm"
+             viewBox="0 0 210 297"
+             version="1.1"
+             id="svg1"
+             xmlns="http://www.w3.org/2000/svg"
+             xmlns:svg="http://www.w3.org/2000/svg">
+            <defs
+               id="defs1" />
+            <g
+               id="layer1">
+              <rect
+                 style="fill:#cccccc;stroke:#000000;stroke-width:0.264583"
+                 id="rect1"
+                 width="50"
+                 height="30"
+                 x="20"
+                 y="20" />
+              <text
+                 xml:space="preserve"
+                 style="font-size:10.5833px;line-height:1.25;font-family:sans-serif;fill:#000000;stroke:none;stroke-width:0.264583"
+                 x="30"
+                 y="40"
+                 id="text1"><tspan
+                   id="tspan1"
+                   style="stroke-width:0.264583"
+                   x="25"
+                   y="40">Pump 2</tspan></text>
+            </g>
+          </svg>
+
   - name: CR LF line endings, a BOM, a declaration and comments around the root are kept
     requirement: REQ-CFG-017
     line_endings: crlf
