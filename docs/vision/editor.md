@@ -142,7 +142,8 @@ Each answers a pain point above.
 
 ## Four engineer scenarios
 
-`today` = works now; `P1`..`P3` = the phase that makes it possible.
+`today` = works now; `P1`..`P3` = the phase that makes it possible
+([the phases](#the-mvp-and-the-phases)).
 
 **A new site.**
 1. `iron new` from a template, `iron dev` — today.
@@ -162,16 +163,16 @@ Each answers a pain point above.
 3. Undo, if wrong — P1.
 4. Read the one-line diff — P1.
 
-**Drawing a pump station.**
-1. Place a tank, a pump, a valve from an ISA-101 symbol set — P2.
-2. Join them with pipes that route themselves — P2.
-3. Copy, group, align, order — P2 (move, resize, align: P1).
-4. Place the pump as an instance of its device type; its faceplate is
-   derived from the type — P3.
+**Building a pump station screen.**
+1. Place the pump as an instance of its device type; its symbol and its
+   faceplate come from the type — P2.
+2. Place a tank and a valve from the ISA-101 symbol set — P3.
+3. Join them with pipes that route themselves — P3.
+4. Copy, group, order — P3 (move, resize, align: P1).
 
 **Commissioning.**
 1. `iron probe` the device; tags are written — today.
-2. `iron generate mimic` lays out an area from the hierarchy and types — P3.
+2. `iron generate mimic` lays out an area from the hierarchy and types — P2.
 3. Toggle to run mode and compare live values with the simulator — P1.
 4. Walk the field verification checklist — specified, not built
    ([field-verification.md](../specs/field-verification.md)).
@@ -181,20 +182,46 @@ Each answers a pain point above.
 Only P0 and P1 are normative now; P2 and later are written with the phase
 that builds them.
 
+The order follows what engineers spend their time on. Most of a SCADA
+screen is placed equipment, not drawing; IRON's difference from the
+leaders is objects from device types, derived faceplates, and generated
+mimics, not the canvas; free drawing is where an own editor is most
+expensive and Inkscape already exists; and an engineer who does not edit
+YAML cannot reach a mimic without a way to enter tags. So objects come
+before drawing, and drawing stays deliberately small.
+
 | Phase | Scope |
 |---|---|
 | **P0 prototype** | One lossless edit and one editor route, to confirm the choice before the large work |
 | **P1 bind (MVP)** | Every binding attribute of the [binding contract](../specs/visual-system.md#binding-contract) from a panel, validated before anything is written, with diagnostics on the element; move, resize, delete, align, snap to grid; undo and redo; keyboard operation; an edit/run toggle with live simulated values; a changes view (the textual diff against Git HEAD) |
-| **P2 draw** | Primitives and text; an own ISA-101 symbol set drawn from scratch under Apache-2.0, copied from no vendor and not from FUXA; pipes with an own orthogonal router; copy and paste, grouping, order |
-| **P3 objects** | Device types built; type symbols; instance placement; derived faceplates; `iron generate mimic` completing probe, tags, generated mimic |
-| **P4** | A visual before/after diff against a Git revision; tablet polish; localisation of the editor's strings. Forms for tags, alarms, and commands stay deferred on their own row and trigger ([deferred.md](../business/deferred.md)) |
+| **P2 objects** | Device types built (specified, not built: `REQ-TYP-001 unit pending`); a type's symbol; placing an instance on a mimic; derived faceplates; `iron generate mimic`, completing probe → tags → generated mimic. **Conditional:** a tag table — a grid like a spreadsheet for tags, alarms, and commands, writing through the same edit operations — built in P2 only if the "Configuration forms in the web UI" row of [deferred.md](../business/deferred.md) returns by its own trigger |
+| **P3 draw** | Deliberately minimal: basic shapes, text, pipes with an own orthogonal router, an own ISA-101 symbol set drawn from scratch under Apache-2.0 (copied from no vendor and not from FUXA), copy and paste, grouping, order. No free path editing: complex artwork stays in Inkscape or Figma, and opening and binding such a file remains a first-class path under [ADR 0043](../decisions/0043-svg-mimics-are-validated-not-cleaned.md)'s allowlist |
+| **P4** | A visual before/after diff against a Git revision; tablet polish; localisation of the editor's strings |
 
-P1 starts only after three to five automation engineers have done the bind-and-move task unaided on the P0 prototype. The UI patterns taken from other editors, and that test, are in [editor-ux.md](editor-ux.md).
+**The GUI-only path is incomplete until that row returns.** Without the tag
+table, an engineer gets tags from `iron probe` and `iron generate` on the
+command line, or by editing YAML; the editor binds them but cannot create
+them.
+
+**Every phase after P0 starts with an engineer test.** Three to five
+automation engineers perform that phase's core task unaided on the previous
+phase's build; what they stumble on changes the plan before the phase is
+built. What each test measures is in
+[editor-ux.md](editor-ux.md#what-the-engineer-tests-measure).
+
+| Phase | Entry task | On the build of |
+|---|---|---|
+| P1 | bind a tag to an element of the example mimic and move it | P0 |
+| P2 | from an empty project, reach a first bound, live screen of a probed device | P1 |
+| P3 | draw a small station (tank, pump, pipe) and bind it | P2 |
+| P4 | review a colleague's mimic change before committing it | P3 |
+
+The primary usability measure is the time from an empty project to a first
+bound, live screen. No number is claimed until one is measured; a target set
+from the first measurement is labelled **target**.
 
 The `edit` operation (CLI `iron edit`, MCP `edit`) arrives with the first
 phase that builds it ([agent-interface.md](../specs/agent-interface.md)).
-Equipment templates wait for device types, which are specified but not built
-(`REQ-TYP-001`).
 
 ## Phase 0 — the prototype
 

@@ -325,8 +325,8 @@ file text. The choices and the alternatives:
 [ADR 0044](../decisions/0044-a-web-editor-of-edit-operations.md); the
 phases, the first scope, and the prototype that confirms it:
 [vision/editor.md](../vision/editor.md). Only the first two phases are
-specified here; symbols, pipes, and device-type templates are written with
-the phase that builds them.
+specified here; device-type objects, then symbols and pipes, are written
+with the phase that builds them.
 
 - The editor MUST be served only by `iron dev`, which always runs the
   simulator ([cli.md](cli.md#iron-dev)), MUST draw a mimic with the
