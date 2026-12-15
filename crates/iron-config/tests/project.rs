@@ -25,6 +25,8 @@ fn running() -> Project {
     checked.project
 }
 
+type Change = fn(&mut Project);
+
 fn with_new_mimic(project: &Project) -> Project {
     let mut changed = project.clone();
     changed.mimics.values_mut().for_each(|m| m.svg = m.svg.replace("Plant", "Plant, redrawn"));
@@ -36,7 +38,7 @@ fn req_cli_018_only_mimics_differ_is_false_when_any_other_part_of_the_project_ch
     let before = running();
     assert!(before.only_mimics_differ(&with_new_mimic(&before)), "a change of mimics alone is swapped in place");
     assert!(!before.only_mimics_differ(&before.clone()), "no change is no apply");
-    let changes: [(&str, fn(&mut Project)); 7] = [
+    let changes: [(&str, Change); 7] = [
         ("tags", |p| p.tags.values_mut().for_each(|t| t.unit = Some("bar".into()))),
         ("commands", |p| p.commands.clear()),
         ("derived_order", |p| p.derived_order.clear()),
