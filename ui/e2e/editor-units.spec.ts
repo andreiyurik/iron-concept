@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { editorGate } from '../src/lib/editor/gate';
 import { boxThrough, pick, pixelBox } from '../src/lib/editor/geometry';
 import { Gestures, type Target } from '../src/lib/editor/gestures';
-import { addressLabel, addressOf, countOf, inverse, matches, moveEdits, type Node, number, position, shifted, translated, viewBoxOf } from '../src/lib/editor/model';
+import { addressLabel, addressOf, countOf, inverse, matches, moveEdits, type Node, number, patchOf, position, sameTree, shifted, stillServes, translated, viewBoxOf } from '../src/lib/editor/model';
 
 function node(name: string, attributes: Record<string, string>, path = [3], children: Node[] = []): Node {
   return { name, attributes, children, path, text: '' };
@@ -199,4 +199,32 @@ test('a dragged tag is dry-run only on the element it rests on', async () => {
   gestures.drop();
   expect(target.log).toEqual(['check 7 pump_1.fault', 'bind 7 pump_1.fault']);
   expect(target.dragging).toBeNull();
+});
+
+test('an attribute edit patches the tree as the answered file reads, a binding or a filled rect is drawn again', () => {
+  const before = tree(node('g', { id: 'group' }, [0], [node('circle', { cx: '1' }, [0, 0])]), node('rect', { x: '4', 'data-iron-fill': 'vertical' }, [1]));
+  const answered = tree(node('g', { id: 'group', transform: 'translate(1 2)' }, [0], [node('circle', {}, [0, 0])]), node('rect', { x: '4', 'data-iron-fill': 'vertical' }, [1]));
+  const patch = patchOf(before, [
+    { op: 'set', element: 'group', attribute: 'transform', value: 'translate(1 2)' },
+    { op: 'remove', element: [0, 0], attribute: 'cx' },
+  ]);
+  expect(patch?.changes).toEqual([
+    { path: [0], attribute: 'transform', value: 'translate(1 2)' },
+    { path: [0, 0], attribute: 'cx', value: null },
+  ]);
+  expect(sameTree(patch?.tree as Node, answered)).toBe(true);
+  expect(sameTree(before, answered)).toBe(false);
+  expect(patchOf(before, [{ op: 'set', element: [0], attribute: 'data-iron-tag', value: 'a.b' }])).toBeNull();
+  expect(patchOf(before, [{ op: 'set', element: [1], attribute: 'x', value: '5' }])).toBeNull();
+  expect(patchOf(before, [{ op: 'set', element: 'nowhere', attribute: 'x', value: '5' }])).toBeNull();
+});
+
+test('the editor skips a dev status that serves its own write, and reads again after anything else', () => {
+  const served = { generation: 4, config: 'abc' };
+  expect(stillServes({ generation: 4, config: 'abc', status: 'ok' }, served)).toBe(true);
+  expect(stillServes({ generation: 3, config: 'old', status: 'ok' }, served)).toBe(true);
+  expect(stillServes({ generation: 4, config: 'other', status: 'ok' }, served)).toBe(false);
+  expect(stillServes({ generation: 5, config: 'abc', status: 'ok' }, served)).toBe(false);
+  expect(stillServes({ generation: 4, config: 'abc', status: 'invalid' }, served)).toBe(false);
+  expect(stillServes({ generation: 1, config: 'abc', status: 'ok' }, null), 'nothing is known served after a reconnect').toBe(false);
 });

@@ -213,16 +213,17 @@ test('REQ-VIS-023: arrow keys nudge the selected element by one unit, Shift by t
 
 test('REQ-API-027: a held arrow key writes a steady series, each write accepted and served in place, none dropped', async ({ page }) => {
   const traffic = record(page);
-  const answers: { status: number; written: unknown; generation: unknown }[] = [];
+  const answers: { status: number; applied: unknown; generation: unknown }[] = [];
   page.on('requestfinished', async (r) => {
     if (r.method() !== 'POST' || !r.url().endsWith('/api/v1/dev/edits')) return;
     const answer = await r.response();
-    const body = (await answer?.json()) as { written?: unknown; generation?: unknown };
-    answers.push({ status: answer?.status() ?? 0, written: body.written, generation: body.generation });
+    const body = (await answer?.json()) as { applied?: unknown; served?: { generation?: unknown } };
+    answers.push({ status: answer?.status() ?? 0, applied: body.applied, generation: body.served?.generation });
   });
   await openEditor(page, site);
   await drawn(page, PUMP).click();
   await watchConnection(page);
+  const renders = await page.getByTestId('editor-page').getAttribute('data-renders');
   for (let held = 0; held < 30; held++) {
     await page.keyboard.down('ArrowRight');
     await page.waitForTimeout(33);
@@ -232,13 +233,83 @@ test('REQ-API-027: a held arrow key writes a steady series, each write accepted 
   await expect(page.getByTestId('write-status')).toHaveText('every change written');
   await expect.poll(() => answers.length).toBe(traffic.writes().length);
   expect(answers.length).toBeGreaterThan(1);
-  for (const answer of answers) expect(answer).toEqual({ status: 200, written: true, generation: expect.any(Number) });
+  for (const answer of answers) expect(answer).toEqual({ status: 200, applied: 'in_place', generation: expect.any(Number) });
   const generations = answers.map((a) => a.generation as number);
   expect(generations).toEqual([...generations].sort((a, b) => a - b));
   expect(new Set(generations).size).toBe(generations.length);
   await expect(page.getByTestId('editor-notice')).toHaveCount(0);
   for (const shown of await connectionTexts(page)) expect(shown).toMatch(/^dev · configuration \d+ live$/);
   expect(changedLines(original, site.read(FILE)).map((c) => c.line)).toEqual([13]);
+  expect(await page.getByTestId('editor-page').getAttribute('data-renders')).toBe(renders);
+  await expect(drawn(page, PUMP)).toHaveAttribute('cx', '290');
+  await expect(drawn(page, PUMP)).not.toHaveAttribute('transform');
+});
+
+const SHAPES = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320">
+  <title>Shapes</title>
+  <rect id="tank"
+        x='40' y="40" width="120" height="200"/>
+  <g id="group"><circle cx="300" cy="100" r="10"/></g>
+  <text xml:space="preserve" style="font-size:12px;line-height:1.25" x="25" y="300" id="label"><tspan id="t1" x="25" y="300">Pump</tspan></text>
+  <circle id="bound" data-iron-tag="pump_1.running" data-iron-class-true="fill-green-500" data-iron-class-false="fill-gray-400" cx="500" cy="100" r="20"/>
+</svg>
+`;
+
+test('REQ-API-027: an attribute edit patches the drawn elements in place, the same as drawing the answered file again; another change redraws', async ({ page }) => {
+  site.write(FILE, SHAPES);
+  await page.goto(`${site.base}/#/edit/pump_station`);
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-phase', 'ready', { timeout: 20_000 });
+  await expect(drawn(page, [1])).toHaveAttribute('id', 'tank', { timeout: 20_000 });
+  const page_ = page.getByTestId('editor-page');
+  const renders = await page_.getAttribute('data-renders');
+  for (const path of [[1], [2], [3], [4]]) {
+    await row(page, path).click();
+    await page_.focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  }
+  await page.keyboard.press('Control+z');
+  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await page.keyboard.press('Control+y');
+  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await expect.poll(() => site.read(FILE)).toContain('cx="501" cy="110"');
+  expect(site.read(FILE)).toContain(`x='41' y="50"`);
+  expect(site.read(FILE)).toContain('<g id="group" transform="translate(1 10)">');
+  expect(await page_.getAttribute('data-renders')).toBe(renders);
+  const served = site.read(FILE);
+  const differences = await page.evaluate((text) => {
+    const fresh = new DOMParser().parseFromString(text, 'image/svg+xml').documentElement;
+    const live = document.querySelector('[data-testid="editor-page"] .mimic > svg') as Element;
+    const names = ['x', 'y', 'cx', 'cy', 'transform', 'width', 'height', 'r'];
+    return [...fresh.children].flatMap((element, i) =>
+      names.filter((n) => element.getAttribute(n) !== live.children[i].getAttribute(n)).map((n) => `${element.id} ${n}`),
+    );
+  }, served);
+  expect(differences).toEqual([]);
+  site.write(FILE, served.replace('cx="501"', 'cx="600"'));
+  await expect(drawn(page, [4])).toHaveAttribute('cx', '600', { timeout: 15_000 });
+  expect(Number(await page_.getAttribute('data-renders'))).toBeGreaterThan(Number(renders));
+});
+
+test('after the socket reconnects the editor reads the file again, even for the dev status its own write was answered with', async ({ page }) => {
+  const sockets: { close: () => Promise<void> }[] = [];
+  await page.routeWebSocket('**/api/v1/ws', (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((data) => ws.send(data));
+    ws.onMessage((data) => server.send(data));
+    sockets.push({ close: () => ws.close({ code: 1006, reason: 'dropped' }) });
+  });
+  const reads: string[] = [];
+  page.on('request', (r) => r.url().includes('/api/v1/dev/mimics/') && reads.push(r.url()));
+  await openEditor(page, site);
+  await drawn(page, PUMP).click();
+  await page.keyboard.press('ArrowRight');
+  await written(page, site, original);
+  const before = reads.length;
+  await sockets[0].close();
+  await expect(page.getByTestId('connection')).toHaveText(/ live$/, { timeout: 15_000 });
+  await expect.poll(() => reads.length, { timeout: 10_000 }).toBeGreaterThan(before);
 });
 
 test('a drag cancelled by Esc or by a lost pointer capture reverts and sends nothing; the selection stays', async ({ page }) => {

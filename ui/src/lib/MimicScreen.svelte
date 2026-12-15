@@ -24,6 +24,7 @@
   let svg = $state('');
   let problem = $state('');
   const flow = new CommandFlow();
+  let drawings = 0;
 
   let current = $derived(listed.find((m) => m.name === param) ?? listed[0] ?? null);
 
@@ -38,15 +39,16 @@
   }
 
   async function loadDrawing(name: string): Promise<void> {
+    const asked = ++drawings;
     try {
       const answer = await getInBackground(`/api/v1/mimics/${encodeURIComponent(name)}`);
       if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
       const text = await answer.text();
-      if (current?.name !== name) return;
+      if (asked !== drawings) return;
       svg = text;
       problem = '';
     } catch (e) {
-      problem = `Cannot read the mimic ${name} (${String(e)}).`;
+      if (asked === drawings) problem = `Cannot read the mimic ${name} (${String(e)}).`;
     }
   }
 

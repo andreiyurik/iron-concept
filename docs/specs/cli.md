@@ -211,8 +211,11 @@ implementation.
   receives the new dev status; the edge, the transport, the intake, the
   historian, and the alarm journal keep running with their state. "Alone"
   is decided on the validated model, never on file names: a change of
-  anything else, with a mimic or without, is applied by the restart. Why,
-  and what an in-place apply does not change, is
+  anything else, with a mimic or without, is applied by the restart. The
+  edge's session and the Command Service keep the config hash the site
+  started with: neither runs a mimic, they still agree with each other, and
+  a command journaled after an in-place apply carries that hash, while the
+  dev status reports the new one. Why is
   [ADR 0046](../decisions/0046-a-mimic-change-is-applied-in-place.md). `REQ-CLI-018 integration`
 - A change that does not validate, or that `--set` cannot apply to, MUST
   NOT be applied: the site keeps running the last configuration that did,

@@ -12,7 +12,7 @@ use iron_domain::auth::{Actor, Role};
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::{oneshot, Mutex};
 
-use super::{json as answer, read_object, refuse, replace, ws, Api, ApplyNow};
+use super::{json as answer, read_object, refuse, replace, ws, Api, Applied, ApplyNow, ApplyRequest};
 
 pub type EditFiles = fn(&Files, &[JsonValue]) -> Result<Files, Report>;
 
@@ -135,7 +135,8 @@ pub async fn edits(State(api): State<Arc<Api>>, Extension(actor): Extension<Acto
         Ok(request) => request,
         Err(refused) => return refused,
     };
-    let _one_at_a_time = editor.writing.lock().await;
+    let _one_write_and_apply_at_a_time = if request.dry_run { None } else { Some(editor.writing.lock().await) };
+    let file = request.mimic.file().to_string();
     let (project, edit) = (editor.project.clone(), editor.edit);
     let changed = match blocking(move || change(&project, edit, &request)).await {
         Ok(changed) => changed,
@@ -143,27 +144,28 @@ pub async fn edits(State(api): State<Arc<Api>>, Extension(actor): Extension<Acto
     };
     let body = match changed {
         Changed::DryRun { hash } => json!({ "written": false, "hash": hash }),
-        Changed::Kept { text, hash } => json!({ "written": true, "hash": hash, "text": text, "generation": null }),
         Changed::Written { text, hash } => {
-            let generation = applied(&api, &editor.apply).await;
-            json!({ "written": true, "hash": hash, "text": text, "generation": generation })
+            let applied = applied(&api, &editor.apply, file, text.clone()).await;
+            json!({ "written": true, "hash": hash, "text": text, "applied": applied.name(), "served": applied.served() })
         }
     };
     Json(body).into_response()
 }
 
-async fn applied(api: &Api, apply: &ApplyNow) -> Option<u64> {
-    let (answer, generation) = oneshot::channel();
+async fn applied(api: &Api, apply: &ApplyNow, file: String, text: String) -> Applied {
+    let (answer, applied) = oneshot::channel();
     let mut closing = api.closing.clone();
     tokio::select! {
-        applied = async { apply.send(answer).await.ok()?; generation.await.ok() } => applied,
-        _ = ws::closed(&mut closing) => None,
+        answered = async {
+            apply.send(ApplyRequest { file, text, answer }).await.ok()?;
+            applied.await.ok()
+        } => answered.unwrap_or(Applied::NotApplied),
+        _ = ws::closed(&mut closing) => Applied::Restarting,
     }
 }
 
 enum Changed {
     DryRun { hash: String },
-    Kept { text: String, hash: String },
     Written { text: String, hash: String },
 }
 
@@ -202,7 +204,7 @@ fn change(project: &FsPath, edit: EditFiles, request: &Request) -> Result<Change
         return Ok(Changed::DryRun { hash });
     }
     if before == Some(text) {
-        return Ok(Changed::Kept { text: text.clone(), hash });
+        return Ok(Changed::Written { text: text.clone(), hash });
     }
     replace::replace(project, mimic, text, request.base.as_deref()).map_err(|failure| match failure {
         replace::Failure::Stale(on_disk) => stale(mimic, request.base.as_ref(), on_disk.as_ref()),

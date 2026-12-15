@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use iron_config::Files;
 use iron_domain::report::quoted;
-use iron_server::api::{self, ApplyNow, DevLink, DevState, Problem};
-use tokio::sync::{mpsc, oneshot, watch};
+use iron_server::api::{self, Applied, ApplyNow, ApplyRequest, DevLink, DevState, Problem, Served};
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::{interrupted, launch, prepare, raised, run_to_exit, Error, Options, Prepared, Rejected, Site, BUFFER_FILE};
@@ -157,7 +157,6 @@ pub async fn start_with(mut options: Options, events: Events, launch: Launch) ->
     options.data_dir = Some(dir);
     let files = scan(&options.project).map_err(Error::Refused)?;
     let prepared = prepare(&options, &files)?;
-    let scanned = Ok(files);
     let listener = api::listen(options.listen).await.map_err(|e| Error::Refused(e.to_string()))?;
     let master = listener.into_std().map_err(|e| Error::Refused(format!("cannot keep the listener: {e}")))?;
     let (status, watching) = watch::channel(DevState::applied(1, &prepared.hash));
@@ -178,7 +177,7 @@ pub async fn start_with(mut options: Options, events: Events, launch: Launch) ->
         status: watching,
         stop,
         task: tokio::spawn(supervise(
-            Supervised { site, master, options, status, good: prepared, scanned, events, launch, apply, applying },
+            Supervised { site, master, options, status, good: prepared, applied: files, events, launch, apply, applying },
             stopping,
         )),
     };
@@ -195,11 +194,57 @@ struct Supervised {
     options: Options,
     status: watch::Sender<DevState>,
     good: Prepared,
-    scanned: Scanned,
+    applied: Files,
     events: Events,
     launch: Launch,
     apply: ApplyNow,
-    applying: mpsc::Receiver<oneshot::Sender<u64>>,
+    applying: mpsc::Receiver<ApplyRequest>,
+}
+
+#[must_use]
+pub fn candidate(applied: &Files, on_disk: &Files, file: &str, text: &str) -> Option<Files> {
+    (on_disk.get(file).map(String::as_str) == Some(text)).then(|| {
+        let mut candidate = applied.clone();
+        candidate.insert(file.to_string(), text.to_string());
+        candidate
+    })
+}
+
+enum Written {
+    Swap(Box<Prepared>, Files),
+    Unchanged(Files),
+    Not(Applied),
+}
+
+fn written(request: &ApplyRequest, scanned: &Scanned, applied: &Files, options: &Options, good: &Prepared) -> Written {
+    let Ok(on_disk) = scanned else { return Written::Not(Applied::NotApplied) };
+    let Some(candidate) = candidate(applied, on_disk, &request.file, &request.text) else { return Written::Not(Applied::Superseded) };
+    let Ok(prepared) = prepare(options, &candidate) else { return Written::Not(Applied::NotApplied) };
+    if prepared.hash == good.hash {
+        Written::Unchanged(candidate)
+    } else if good.project.only_mimics_differ(&prepared.project) {
+        Written::Swap(Box::new(prepared), candidate)
+    } else {
+        Written::Not(Applied::NotApplied)
+    }
+}
+
+fn still_awaited(request: ApplyRequest) -> Option<ApplyRequest> {
+    (!request.answer.is_closed()).then_some(request)
+}
+
+fn served(status: &watch::Sender<DevState>) -> Served {
+    let now = status.borrow();
+    Served { generation: now.generation, config: now.config.clone() }
+}
+
+fn swap(site: &Site, status: &watch::Sender<DevState>, events: &Events, prepared: &Prepared) -> Served {
+    let generation = status.borrow().generation + 1;
+    site.mimics.replace(prepared.project.mimics.clone());
+    status.send_replace(DevState::applied(generation, &prepared.hash));
+    log::info!("configuration applied in place generation={generation} changed=mimics");
+    events(&Event::Swapped { generation });
+    Served { generation, config: prepared.hash.clone() }
 }
 
 fn link(status: &watch::Sender<DevState>, apply: &ApplyNow) -> DevLink {
@@ -207,8 +252,8 @@ fn link(status: &watch::Sender<DevState>, apply: &ApplyNow) -> DevLink {
 }
 
 async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> Result<(), Error> {
-    let Supervised { mut site, master, options, status, mut good, scanned, events, launch, apply, mut applying } = supervised;
-    let mut debounce = Debounce::settled_on(scanned);
+    let Supervised { mut site, master, options, status, mut good, mut applied, events, launch, apply, mut applying } = supervised;
+    let mut debounce = Debounce::settled_on(Ok(applied.clone()));
     let mut every = tokio::time::interval(POLL);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -216,7 +261,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
             biased;
             () = raised(stopping.clone()) => return site.shutdown().await,
             finished = &mut site.task => return finished.map_err(|e| Error::Stopped(e.to_string()))?,
-            Some(answer) = applying.recv() => Some(answer),
+            Some(request) = applying.recv() => still_awaited(request),
             _ = every.tick() => None,
         };
         let project = options.project.clone();
@@ -227,10 +272,27 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
         })
         .await;
         let (scanned, read_began, read_ended) = read.unwrap_or_else(|e| (Err(e.to_string()), Instant::now(), Instant::now()));
-        match asked {
-            Some(_) => debounce = Debounce::settled_on(scanned.clone()),
-            None if !debounce.settles(&scanned, read_began, read_ended) => continue,
-            None => {}
+        if let Some(request) = asked {
+            let answer = match written(&request, &scanned, &applied, &options, &good) {
+                Written::Swap(prepared, candidate) => {
+                    let now = swap(&site, &status, &events, &prepared);
+                    (good, applied) = (*prepared, candidate);
+                    Applied::InPlace(now)
+                }
+                Written::Unchanged(candidate) => {
+                    applied = candidate;
+                    Applied::Unchanged(served(&status))
+                }
+                Written::Not(not) => not,
+            };
+            if scanned.as_ref().is_ok_and(|on_disk| *on_disk == applied) {
+                debounce = Debounce::settled_on(scanned);
+            }
+            let _ = request.answer.send(answer);
+            continue;
+        }
+        if !debounce.settles(&scanned, read_began, read_ended) {
+            continue;
         }
         let files = match scanned {
             Ok(files) => files,
@@ -253,6 +315,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
         };
         if prepared.hash == good.hash {
             good = prepared;
+            applied = files;
             if status.send_if_modified(|s| s.problem.take().is_some()) {
                 log::info!("configuration files match the running configuration again");
                 events(&Event::Restored);
@@ -260,21 +323,13 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
                 log::info!("saved files change no configuration; nothing reloaded");
                 events(&Event::Unchanged);
             }
-            answer_with(asked, status.borrow().generation);
             continue;
         }
         if good.project.only_mimics_differ(&prepared.project) {
-            let generation = status.borrow().generation + 1;
-            site.mimics.replace(prepared.project.mimics.clone());
-            site.config_hash.clone_from(&prepared.hash);
-            good = prepared;
-            status.send_replace(DevState::applied(generation, &good.hash));
-            log::info!("configuration applied in place generation={generation} changed=mimics");
-            events(&Event::Swapped { generation });
-            answer_with(asked, generation);
+            swap(&site, &status, &events, &prepared);
+            (good, applied) = (prepared, files);
             continue;
         }
-        drop(asked);
         let began = Instant::now();
         let generation = status.borrow().generation;
         let started = match site.stop_with(api::SERVICE_RESTART).await {
@@ -285,6 +340,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
             Ok(next) => {
                 site = next;
                 good = prepared;
+                applied = files;
                 status.send_replace(DevState::applied(generation + 1, &good.hash));
                 let took = began.elapsed();
                 log::info!("configuration applied generation={} took_ms={}", generation + 1, took.as_millis());
@@ -308,12 +364,6 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
     }
 }
 
-fn answer_with(asked: Option<oneshot::Sender<u64>>, generation: u64) {
-    if let Some(answer) = asked {
-        let _ = answer.send(generation);
-    }
-}
-
 pub fn run(options: Options, ready: impl FnOnce(&Dev), events: Events) -> Result<(), Error> {
     run_to_exit(async move {
         let dev = start(options, events).await?;
@@ -321,4 +371,43 @@ pub fn run(options: Options, ready: impl FnOnce(&Dev), events: Events) -> Result
         ready(&dev);
         dev.until(stop).await
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::oneshot;
+
+    const MIMIC: &str = "config/mimics/plant.svg";
+    const TAGS: &str = "config/tags/plant.yaml";
+
+    fn files(pairs: &[(&str, &str)]) -> Files {
+        pairs.iter().map(|(file, text)| ((*file).to_string(), (*text).to_string())).collect()
+    }
+
+    #[test]
+    fn req_api_027_a_mimic_saved_again_by_another_program_before_the_apply_supersedes_the_write() {
+        let applied = files(&[(TAGS, "running tags"), (MIMIC, "A")]);
+        let on_disk = files(&[(TAGS, "running tags"), (MIMIC, "C")]);
+        assert_eq!(candidate(&applied, &on_disk, MIMIC, "B"), None, "the written B is not what the files hold now");
+        let written = files(&[(TAGS, "running tags"), (MIMIC, "B")]);
+        assert_eq!(candidate(&applied, &written, MIMIC, "B"), Some(written));
+    }
+
+    #[test]
+    fn req_api_027_the_write_is_applied_over_the_running_files_so_another_unsettled_save_waits_for_the_watcher() {
+        let applied = files(&[(TAGS, "running tags"), (MIMIC, "A")]);
+        let on_disk = files(&[(TAGS, "half-saved tags"), (MIMIC, "B"), ("config/mimics/new.svg", "unsettled")]);
+        assert_eq!(candidate(&applied, &on_disk, MIMIC, "B"), Some(files(&[(TAGS, "running tags"), (MIMIC, "B")])));
+    }
+
+    #[test]
+    fn req_api_027_a_request_whose_answer_nobody_awaits_any_more_is_dropped_unapplied() {
+        let (answer, awaited) = oneshot::channel();
+        let request = ApplyRequest { file: MIMIC.to_string(), text: "B".to_string(), answer };
+        drop(awaited);
+        assert!(still_awaited(request).is_none());
+        let (answer, _awaited) = oneshot::channel();
+        assert!(still_awaited(ApplyRequest { file: MIMIC.to_string(), text: "B".to_string(), answer }).is_some());
+    }
 }

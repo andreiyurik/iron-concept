@@ -382,14 +382,16 @@ config hash, which is computed from the validated project.
   every edit, in order, or none, refusing an invalid result with 422 `invalid_edit`
   and its diagnostics; and with `dry_run` MUST validate and write
   nothing. A written result answers the new file text and hash. `REQ-API-026 integration`
-- A written file MUST be applied by the server before it answers, as
-  `iron dev` applies a saved change ([cli.md](cli.md#iron-dev)), not when
-  the file watcher next polls, and the watcher MUST NOT apply the same
-  files again: one write is one apply, one generation, and one `dev`
-  message. The answer's `generation` is the generation of the dev status
-  that serves the written file, applied in place, or `null` when it is not
-  known to be served yet — the files needed a restart, which the dev status
-  reports, or did not apply. `REQ-API-027 integration`
+- A written mimic MUST be applied by the server before it answers, in
+  place ([cli.md](cli.md#iron-dev)), not when the file watcher next polls,
+  and the watcher MUST NOT apply the same files again: one write is one
+  apply, one generation, and one `dev` message. The server applies the
+  written mimic over the files that run, so a save of another file still
+  waits for the watcher to settle on it; it applies nothing when the mimic
+  on disk is no longer the text it wrote, and nothing for a request whose
+  client stopped waiting. The answer's `applied` says which happened, and
+  `served` names the dev status that serves the written text, or is `null`.
+  `REQ-API-027 integration`
 
 The request in detail: `dry_run` is `true` or `false` and may be left out
 (`false`); `edits` holds 1 to 256 edits, each naming the request's `file`;
@@ -408,11 +410,19 @@ one of these sets of fields; an unknown key is refused:
 | `add` | `page` (`[width, height]`) | creates the file |
 
 The answer is `{"written", "hash"}` for a dry run, `written` being
-`false`, and `{"written", "hash", "text", "generation"}` for a write:
-`hash` is the file's hash after the edits — the hash a dry run would
-write — and `text` the file's text, so the editor needs no second read. An
-edit that leaves the file as it was writes nothing and answers
-`generation: null`. A role below `engineer` is refused 403 `role`; a body of another
+`false`, and `{"written", "hash", "text", "applied", "served"}` for a
+write: `hash` is the file's hash after the edits — the hash a dry run
+would write — and `text` the file's text, so the editor needs no second
+read. An edit that leaves the file as it was writes nothing and is applied
+like any other. `applied` is one of:
+
+| `applied` | Means | `served` |
+|---|---|---|
+| `in_place` | the written mimic was swapped in, a new generation | `{"generation", "config"}` of the new dev status |
+| `unchanged` | the running configuration already serves it | `{"generation", "config"}` of the dev status |
+| `superseded` | another program saved the mimic again before the apply; nothing was applied, the watcher applies what is on disk | `null` |
+| `not_applied` | the written mimic does not apply over the running files (it needs a file the watcher has not applied yet, or the site stopped); the watcher applies the files once they settle | `null` |
+| `restarting` | the site began to restart while the write waited; the dev status reports the generation that serves it | `null` | A role below `engineer` is refused 403 `role`; a body of another
 shape, 400 `bad_body`. The diagnostics of a 422 are a `diagnostics` list
 beside `error`. The file is written whole to a new file beside it and
 renamed over it, so the change is all or nothing and the `iron dev` reload

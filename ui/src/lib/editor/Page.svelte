@@ -29,6 +29,7 @@
   let showUnbound = $state(false);
   const gestures = new Gestures(untrack(() => store));
   const touched = new Map<Element, string | null>();
+  let renders = $state(0);
 
   let editing = $derived(store.mode === 'edit');
   let view = $derived(store.root ? viewBoxOf(store.root) : ([0, 0, 16, 9] as const));
@@ -64,6 +65,7 @@
   }
 
   function onrender(drawn: SVGSVGElement): void {
+    renders++;
     touched.clear();
     root = drawn;
     measure();
@@ -91,19 +93,42 @@
     measure([node]);
   });
 
-  $effect(() => {
-    const moved = store.offset;
-    if (!root) return;
+  function unpreview(): void {
     for (const [drawn, transform] of touched) {
       if (transform === null) drawn.removeAttribute('transform');
       else drawn.setAttribute('transform', transform);
     }
     touched.clear();
+  }
+
+  function preview(moved: typeof store.offset): void {
     const drawn = moved ? rendered(moved.path) : null;
     if (!moved || !drawn) return;
     const transform = drawn.getAttribute('transform');
     touched.set(drawn, transform);
     drawn.setAttribute('transform', `translate(${moved.dx} ${moved.dy})${transform ? ` ${transform}` : ''}`);
+  }
+
+  $effect(() => {
+    const moved = store.offset;
+    if (!root) return;
+    unpreview();
+    preview(moved);
+  });
+
+  $effect(() => {
+    const patched = store.patched;
+    if (!patched || !untrack(() => root)) return;
+    untrack(() => {
+      unpreview();
+      for (const { path, attribute, value } of patched.changes) {
+        const drawn = rendered(path);
+        if (value === null) drawn?.removeAttribute(attribute);
+        else drawn?.setAttribute(attribute, value);
+      }
+      measure();
+      preview(store.offset);
+    });
   });
 
   function inParent(path: number[], e: PointerEvent): { x: number; y: number } | null {
@@ -183,9 +208,10 @@
       aria-roledescription="mimic page"
       {@attach wire}
       data-testid="editor-page"
+      data-renders={renders}
     >
       {#if store.text}
-        <Mimic svg={store.text} {states} {onask} interactive={!editing} {onrender} />
+        <Mimic svg={store.drawing} {states} {onask} interactive={!editing} {onrender} />
       {:else if store.phase === 'loading'}
         <p class="placeholder muted">Opening {store.name}.svg</p>
       {/if}

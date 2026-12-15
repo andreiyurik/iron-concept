@@ -34,15 +34,17 @@ transport, the intake, the historian, and the alarm journal never see one.
    slip past the restart. It errs toward the restart: declarations are
    compared with their positions, so a tag file whose lines merely moved,
    saved with a mimic, restarts.
-3. **The editor applies its own write.** After the rename, the endpoint asks
-   the watcher's loop to apply now and waits for the answer; the loop
-   prefers that request to its next poll, reads the files as the poll
-   would, marks that read as settled, and applies it. One write is one
-   apply and one `dev` message, and the answer carries the generation that
-   serves it ([api.md](../specs/api.md#the-iron-dev-editor)). When the
-   files need a restart, the answer is sent before it with no generation,
-   and a request that is still waiting when its site begins to stop is
-   answered the same way, so it never holds the stop up.
+3. **The editor applies its own write, and only it.** After the rename, the
+   endpoint hands the loop the file and the text it wrote and waits; the
+   loop prefers that request to its next poll and applies the written
+   mimic over the files that run — never another file, which keeps its
+   settle wait. It applies nothing if the mimic on disk is no longer that
+   text, or if nobody waits for the answer any more, and marks the read as
+   settled only when the disk holds exactly what runs. The answer says what
+   happened and which dev status serves the text
+   ([api.md](../specs/api.md#the-iron-dev-editor)); a request still
+   waiting when its site begins to stop is answered at once, so it never
+   holds the stop up.
 
 ## Alternatives
 
@@ -58,13 +60,12 @@ transport, the intake, the historian, and the alarm journal never see one.
 ## Consequences
 
 - An edit is served when its answer arrives; the editor takes the file's
-  text from the answer and reads it again only when the dev status moves
-  past the generation it was answered.
+  text from the answer, patches the drawn elements an attribute edit names,
+  and reads the file again only when the dev status moves past the one it
+  was answered.
 - The edge's session and the Command Service keep the config hash the site
-  started with: they run nothing a mimic changes, and replacing it would
-  stop commands for a mismatch that does not exist. Under `iron dev`, a
-  command journaled after an in-place apply names the hash of the last
-  restart, while the dev status names the current one.
+  started with ([cli.md](../specs/cli.md#iron-dev)): replacing it would stop
+  commands for a mismatch that does not exist.
 - The terminal says "applied in place"; the process log says `changed=mimics`.
 
 ## Revisit when

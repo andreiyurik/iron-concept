@@ -782,8 +782,12 @@ async fn req_api_027_a_written_mimic_is_applied_before_its_answer_and_the_watche
 
     let answer = post(a, "/api/v1/dev/edits", &replacing(&first, &second)).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
-    assert_eq!(answer.json(), json!({ "written": true, "hash": iron_config::file_hash(&second), "text": second, "generation": 2 }));
-    assert_eq!(status(a).await["generation"], 2, "applied before the answer, not at the watcher's next poll");
+    let now = status(a).await;
+    assert_eq!(now["generation"], 2, "applied before the answer, not at the watcher's next poll");
+    let served = json!({ "generation": 2, "config": now["config"] });
+    let expected =
+        json!({ "written": true, "hash": iron_config::file_hash(&second), "text": second, "applied": "in_place", "served": served });
+    assert_eq!(answer.json(), expected);
     assert_eq!(get(a, "/api/v1/mimics").await.json()["mimics"][0]["title"], "Second");
 
     let watched = tokio::time::Instant::now() + 4 * dev::POLL;

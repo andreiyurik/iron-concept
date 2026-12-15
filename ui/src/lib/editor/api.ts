@@ -1,5 +1,5 @@
 import type { Diagnostic } from '../types';
-import type { Edit } from './model';
+import type { Edit, Served } from './model';
 
 export interface Opened {
   name: string;
@@ -18,10 +18,15 @@ export interface Checked {
   hash: string;
 }
 
+export type Applied = 'in_place' | 'unchanged' | 'superseded' | 'not_applied' | 'restarting';
+
+const APPLIED: readonly string[] = ['in_place', 'unchanged', 'superseded', 'not_applied', 'restarting'];
+
 export interface Written {
   hash: string;
   text: string;
-  generation: number | null;
+  applied: Applied;
+  served: Served | null;
 }
 
 export type Answer<T> =
@@ -98,8 +103,15 @@ export function checkEdits(name: string, base: string, edits: Edit[]): Promise<A
   return postEdits<Checked>(name, base, edits, true, (a) => (typeof a?.hash === 'string' ? { hash: a.hash } : null));
 }
 
+function servedOf(value: unknown): Served | null {
+  const served = value as Partial<Served> | null | undefined;
+  return typeof served?.generation === 'number' && typeof served.config === 'string' ? { generation: served.generation, config: served.config } : null;
+}
+
 export function writeEdits(name: string, base: string, edits: Edit[]): Promise<Answer<Written>> {
   return postEdits<Written>(name, base, edits, false, (a) =>
-    typeof a?.hash === 'string' && typeof a.text === 'string' ? { hash: a.hash, text: a.text, generation: a.generation ?? null } : null,
+    typeof a?.hash === 'string' && typeof a.text === 'string' && APPLIED.includes(a.applied ?? '')
+      ? { hash: a.hash, text: a.text, applied: a.applied as Applied, served: servedOf(a.served) }
+      : null,
   );
 }

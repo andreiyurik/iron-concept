@@ -16,7 +16,50 @@ pub enum Problem {
     Refused(String),
 }
 
-pub type ApplyNow = mpsc::Sender<oneshot::Sender<u64>>;
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Served {
+    pub generation: u64,
+    pub config: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Applied {
+    InPlace(Served),
+    Unchanged(Served),
+    Superseded,
+    NotApplied,
+    Restarting,
+}
+
+impl Applied {
+    #[must_use]
+    pub fn name(&self) -> &'static str {
+        match self {
+            Applied::InPlace(_) => "in_place",
+            Applied::Unchanged(_) => "unchanged",
+            Applied::Superseded => "superseded",
+            Applied::NotApplied => "not_applied",
+            Applied::Restarting => "restarting",
+        }
+    }
+
+    #[must_use]
+    pub fn served(&self) -> JsonValue {
+        match self {
+            Applied::InPlace(served) | Applied::Unchanged(served) => json!({ "generation": served.generation, "config": served.config }),
+            Applied::Superseded | Applied::NotApplied | Applied::Restarting => JsonValue::Null,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct ApplyRequest {
+    pub file: String,
+    pub text: String,
+    pub answer: oneshot::Sender<Applied>,
+}
+
+pub type ApplyNow = mpsc::Sender<ApplyRequest>;
 
 #[derive(Debug, Clone)]
 pub struct DevLink {

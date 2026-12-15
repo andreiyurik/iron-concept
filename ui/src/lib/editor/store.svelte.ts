@@ -1,7 +1,7 @@
 import type { Connection } from '../live.svelte';
 import type { DevStatus, Diagnostic } from '../types';
 import { checkEdits, fileOf, readMimic, writeEdits, type Answer, type Read, type Written } from './api';
-import { bindEdit, describeNode, inverse, key, moveEdits, movable, nodeAt, readTree, same, type Edit, type Node } from './model';
+import { bindEdit, describeNode, inverse, key, moveEdits, movable, nodeAt, patchOf, readTree, same, sameTree, stillServes, type AttributeChange, type Edit, type Node, type Served } from './model';
 import { Waiter } from './waiter';
 
 export type Mode = 'edit' | 'run';
@@ -33,7 +33,16 @@ export interface Hooks {
   restartExpected?: () => void;
 }
 
-type Sent = { kind: 'written'; text: string; hash: string } | { kind: 'not written' };
+type Sent = ({ kind: 'written' } & Written) | { kind: 'not written' };
+
+export interface Patched {
+  changes: AttributeChange[];
+}
+
+function treeOf(text: string): Node | null {
+  const document = new DOMParser().parseFromString(text, 'image/svg+xml');
+  return document.querySelector('parsererror') ? null : readTree(document.documentElement);
+}
 
 export const BACK_WITHIN_MS = 10_000;
 
@@ -43,6 +52,8 @@ export class EditorStore {
   readonly name: string;
   readonly file: string;
   text = $state('');
+  drawing = $state('');
+  patched = $state.raw<Patched | null>(null);
   hash = $state<string | null>(null);
   root = $state.raw<Node | null>(null);
   phase = $state<Phase>('loading');
@@ -64,7 +75,8 @@ export class EditorStore {
 
   private chain: Promise<void> = Promise.resolve();
   private moveQueued = false;
-  private servedSince = 0;
+  private served: Served | null = null;
+  private lost = false;
   private readonly live = new Waiter(BACK_WITHIN_MS);
 
   constructor(
@@ -96,7 +108,11 @@ export class EditorStore {
   }
 
   setLink(link: Connection): void {
+    const reconnected = link === 'live' && this.lost;
     this.link = link;
+    this.lost = link !== 'live' && (this.lost || this.phase !== 'loading');
+    if (link !== 'live') this.served = null;
+    if (reconnected) void this.reload();
     if (link === 'live') this.live.release();
   }
 
@@ -122,7 +138,7 @@ export class EditorStore {
 
   observe(dev: DevStatus): Promise<void> {
     return this.run(async () => {
-      if (dev.status === 'ok' && dev.generation <= this.servedSince) return;
+      if (stillServes(dev, this.served)) return;
       this.adopt(await readMimic(this.name), null);
     });
   }
@@ -144,6 +160,8 @@ export class EditorStore {
         const document = new DOMParser().parseFromString(text, 'image/svg+xml');
         this.root = readTree(document.documentElement);
         this.text = text;
+        this.drawing = text;
+        this.patched = null;
         this.hash = hash;
         this.checks = new Map();
       }
@@ -194,11 +212,11 @@ export class EditorStore {
       this.writing--;
     }
     if (answer.kind === 'accepted') {
-      if (answer.generation === null) this.hooks.restartExpected?.();
-      else this.servedSince = Math.max(this.servedSince, answer.generation);
+      if (answer.applied === 'restarting') this.hooks.restartExpected?.();
+      this.served = answer.served;
       this.refusals = this.refusals.filter((r) => !same(r.target, target));
       this.notice = '';
-      return { kind: 'written', text: answer.text, hash: answer.hash };
+      return { kind: 'written', hash: answer.hash, text: answer.text, applied: answer.applied, served: answer.served };
     }
     if (answer.kind === 'refused') {
       this.refuse(target, label, answer.message, answer.diagnostics);
@@ -214,8 +232,23 @@ export class EditorStore {
     return { kind: 'not written' };
   }
 
-  private settle(sent: Sent): void {
-    if (sent.kind === 'written') this.adopt({ kind: 'opened', mimic: { name: this.name, text: sent.text, hash: sent.hash } }, sent.hash);
+  private async settle(sent: Sent, edits: Edit[]): Promise<void> {
+    if (sent.kind !== 'written') return;
+    if (sent.applied === 'superseded') {
+      this.adopt(await this.readAgain(), sent.hash);
+      return;
+    }
+    const patch = this.root ? patchOf(this.root, edits) : null;
+    const parsed = patch ? treeOf(sent.text) : null;
+    if (!patch || !parsed || !sameTree(patch.tree, parsed)) {
+      this.adopt({ kind: 'opened', mimic: { name: this.name, text: sent.text, hash: sent.hash } }, sent.hash);
+      return;
+    }
+    this.root = parsed;
+    this.text = sent.text;
+    this.hash = sent.hash;
+    this.checks = new Map();
+    this.patched = { changes: patch.changes };
   }
 
   private async perform(label: string, target: number[], edits: Edit[]): Promise<boolean> {
@@ -227,7 +260,7 @@ export class EditorStore {
       this.undoStack = [...this.undoStack, { label, target, edits, undo }];
       this.redoStack = [];
     }
-    this.settle(sent);
+    await this.settle(sent, edits);
     return sent.kind === 'written';
   }
 
@@ -266,7 +299,7 @@ export class EditorStore {
         this[from] = this[from].slice(0, -1);
         this[to] = [...this[to], step];
       }
-      this.settle(sent);
+      await this.settle(sent, direction === 'undo' ? step.undo : step.edits);
     });
   }
 

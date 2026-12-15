@@ -94,3 +94,37 @@ test('a malformed escape in the mimic hash still renders the dashboard', async (
   await page.goto('/#mimic/%E0%A4%A');
   await expect(page.getByTestId('mimic').locator('#temperature')).toHaveText(/^\d+\.\d °C$/, { timeout: 20_000 });
 });
+
+test('an older drawing answered after a newer one never replaces it', async ({ page }) => {
+  let asked!: () => void;
+  const firstAsked = new Promise<void>((resolve) => (asked = resolve));
+  let delivered!: () => void;
+  const staleDelivered = new Promise<void>((resolve) => (delivered = resolve));
+  let calls = 0;
+  await page.route('**/api/v1/mimics/overview', async (route) => {
+    const call = ++calls;
+    const original = await route.fetch();
+    const marked = (await original.text()).replace('<svg ', `<svg id="${call === 1 ? 'stale' : 'fresh'}" `);
+    if (call === 1) {
+      asked();
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    await route.fulfill({ response: original, body: marked });
+    if (call === 1) delivered();
+  });
+  await page.routeWebSocket('**/api/v1/ws', (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((data) => {
+      ws.send(String(data));
+      if ((JSON.parse(String(data)) as ServerMessage).type !== 'hello') return;
+      void firstAsked.then(() => ws.send(JSON.stringify({ type: 'dev', generation: 2, config: 'x', status: 'ok', diagnostics: [], message: null })));
+    });
+  });
+  await page.goto('/#/mimics');
+  const mimic = page.getByTestId('mimic');
+  await expect(mimic.locator('svg#fresh')).toBeVisible({ timeout: 20_000 });
+  await staleDelivered;
+  await page.waitForTimeout(200);
+  await expect(mimic.locator('svg#fresh')).toBeVisible();
+  await expect(mimic.locator('svg#stale')).toHaveCount(0);
+});

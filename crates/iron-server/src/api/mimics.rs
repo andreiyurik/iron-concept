@@ -13,7 +13,7 @@ use super::{refuse, Api};
 
 const SVG: &str = "image/svg+xml";
 
-pub type Mimics = BTreeMap<String, Mimic>;
+type Mimics = BTreeMap<String, Mimic>;
 
 #[derive(Clone)]
 pub struct ServedMimics(Arc<RwLock<Arc<Mimics>>>);

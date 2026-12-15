@@ -151,7 +151,12 @@ async fn req_api_026_027_a_set_writes_exactly_its_bytes_answers_them_and_is_serv
     assert_eq!(answer.status, 200, "{}", answer.body);
     let after = MIMIC.replacen("r=\"5\"", "r=\"6\"", 1);
     assert_eq!(site.read(FILE), after);
-    assert_eq!(answer.json(), json!({ "written": true, "hash": file_hash(&after), "text": after, "generation": 2 }));
+    let config = get(site.address, "/api/v1/dev").await.json()["config"].clone();
+    let served = json!({ "generation": 2, "config": config });
+    assert_eq!(
+        answer.json(),
+        json!({ "written": true, "hash": file_hash(&after), "text": after, "applied": "in_place", "served": served })
+    );
     assert_eq!(std::fs::read_dir(site.project().join("config/mimics")).unwrap().count(), 1, "no temporary file is left");
     kept_mode(&site);
     assert!(get(site.address, "/api/v1/mimics/plant").await.body.contains("r=\"6\""), "served when the answer arrives");

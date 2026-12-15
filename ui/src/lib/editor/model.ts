@@ -131,6 +131,63 @@ export function inverse(root: Node, edits: Edit[]): Edit[] {
   return undo;
 }
 
+export interface Served {
+  generation: number;
+  config: string;
+}
+
+export function stillServes(dev: { generation: number; config: string; status: string }, served: Served | null): boolean {
+  if (dev.status !== 'ok' || served === null) return false;
+  return dev.generation < served.generation || (dev.generation === served.generation && dev.config === served.config);
+}
+
+export interface AttributeChange {
+  path: number[];
+  attribute: string;
+  value: string | null;
+}
+
+const REDRAWN_BY_THE_MIMIC = /^(data-iron-.*|id|class|style)$/;
+const FILL = 'data-iron-fill';
+
+function withAttribute(node: Node, path: number[], change: AttributeChange, depth = 0): Node {
+  if (depth === path.length) {
+    const attributes = { ...node.attributes };
+    if (change.value === null) delete attributes[change.attribute];
+    else attributes[change.attribute] = change.value;
+    return { ...node, attributes };
+  }
+  const children = node.children.slice();
+  children[path[depth]] = withAttribute(children[path[depth]], path, change, depth + 1);
+  return { ...node, children };
+}
+
+export function patchOf(root: Node, edits: Edit[]): { tree: Node; changes: AttributeChange[] } | null {
+  let tree = root;
+  const changes: AttributeChange[] = [];
+  for (const edit of edits) {
+    const node = typeof edit.element === 'string' ? findById(tree, edit.element) : nodeAt(tree, edit.element);
+    if (!node || REDRAWN_BY_THE_MIMIC.test(edit.attribute) || node.attributes[FILL] !== undefined) return null;
+    const change = { path: node.path, attribute: edit.attribute, value: edit.op === 'set' ? edit.value : null };
+    tree = withAttribute(tree, node.path, change);
+    changes.push(change);
+  }
+  return { tree, changes };
+}
+
+export function sameTree(a: Node, b: Node): boolean {
+  const names = Object.keys(a.attributes);
+  return (
+    a.name === b.name &&
+    a.text === b.text &&
+    key(a.path) === key(b.path) &&
+    names.length === Object.keys(b.attributes).length &&
+    names.every((n) => a.attributes[n] === b.attributes[n]) &&
+    a.children.length === b.children.length &&
+    a.children.every((child, i) => sameTree(child, b.children[i]))
+  );
+}
+
 function findById(node: Node, id: string): Node | undefined {
   if (node.attributes.id === id) return node;
   for (const child of node.children) {
