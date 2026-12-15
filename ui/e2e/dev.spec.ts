@@ -1,10 +1,10 @@
 import { expect, type Locator, test } from '@playwright/test';
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { arch, cpus, platform, tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
+import { binary, runDev } from './devsite';
 
-const binary = resolve(process.env.IRON_BIN ?? '../target/debug/iron');
 const artifacts = process.env.IRON_E2E_ARTIFACTS ?? 'e2e-artifacts';
 const environment =
   process.env.IRON_E2E_ENVIRONMENT ?? `${platform()} ${arch()}, ${cpus().length} CPUs, binary ${binary}`;
@@ -17,38 +17,19 @@ async function box(locator: Locator): Promise<{ x: number; y: number; width: num
   return found;
 }
 
-async function healthy(base: string, child: ChildProcess, log: () => string): Promise<void> {
-  const deadline = Date.now() + 60_000;
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null) throw new Error(`iron dev exited with ${child.exitCode}:\n${log()}`);
-    try {
-      if ((await fetch(`${base}/api/v1/health`)).ok) return;
-    } catch {
-      await new Promise((r) => setTimeout(r, 50));
-    }
-  }
-  throw new Error(`iron dev did not answer within 60 s:\n${log()}`);
-}
-
 test('REQ-CLI-007 to REQ-CLI-010: iron new, then iron dev — a live dashboard, a live edit, a diagnostic, a fix', async ({
   page,
 }) => {
   mkdirSync(artifacts, { recursive: true });
   const project = join(mkdtempSync(join(tmpdir(), 'iron-dev-e2e-')), 'greenhouse');
-  const port = 49000 + Math.floor(Math.random() * 1000);
-  const base = `http://127.0.0.1:${port}`;
   const zone = join(project, 'config/tags/zone_1.yaml');
 
   const began = performance.now();
   execFileSync(binary, ['new', project, '--template', 'greenhouse'], { stdio: 'inherit' });
-  const dev = spawn(binary, ['dev', '--project', project, '--port', String(port)], { stdio: ['ignore', 'pipe', 'pipe'] });
-  let output = '';
-  dev.stdout?.on('data', (chunk) => (output += String(chunk)));
-  dev.stderr?.on('data', (chunk) => (output += String(chunk)));
+  const dev = await runDev(project);
 
   try {
-    await healthy(base, dev, () => output);
-    await page.goto(`${base}/#/area/zone_1`);
+    await page.goto(`${dev.base}/#/area/zone_1`);
     const value = page.getByTestId(`value-${temperature}`);
 
     await test.step('the dashboard shows a live simulated value; the wall time from iron new is measured', async () => {
@@ -77,7 +58,7 @@ test('REQ-CLI-007 to REQ-CLI-010: iron new, then iron dev — a live dashboard, 
       await expect(page.getByTestId('dev-generation')).toHaveText('dev · configuration 2');
       await expect(page.getByTestId('connection')).toContainText('live');
       await expect(value).not.toHaveText('—');
-      expect(dev.exitCode).toBeNull();
+      expect(dev.running()).toBe(true);
     });
 
     await test.step('REQ-VIS-005: a saved broken file shows its diagnostic in the overlay; the site keeps running', async () => {
@@ -106,11 +87,10 @@ test('REQ-CLI-007 to REQ-CLI-010: iron new, then iron dev — a live dashboard, 
       writeFileSync(zone, labelled);
       await expect(page.getByTestId('dev-overlay')).toHaveCount(0, { timeout: 15_000 });
       await expect(page.getByTestId('connection')).toContainText('live');
-      expect(dev.exitCode).toBeNull();
+      expect(dev.running()).toBe(true);
       await page.screenshot({ path: `${artifacts}/dev.png`, fullPage: true });
     });
   } finally {
-    dev.kill('SIGINT');
-    await new Promise((r) => (dev.exitCode !== null ? r(null) : dev.once('exit', r)));
+    await dev.stop();
   }
 });

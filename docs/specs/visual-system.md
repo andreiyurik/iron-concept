@@ -19,7 +19,7 @@ tool.
 ## The three layers
 
 ```
-Layer 3 — Visual editor (Svelte, iron dev only)     DESIGNED · not built
+Layer 3 — Visual editor (Svelte, iron dev only)     PROTOTYPE · Phase 0
   Selects, binds, and moves elements of a Layer 2 file with edit operations
   Output: the same SVG file, one clean diff per gesture
 
@@ -344,20 +344,33 @@ with the phase that builds them.
   simulator ([cli.md](cli.md#iron-dev)), MUST draw a mimic with the
   `Mimic` component and live simulated values, and MUST change the project
   only through edit operations ([api.md](api.md#the-iron-dev-editor)),
-  never by uploading a document the browser built. `REQ-VIS-022 integration pending`
+  never by uploading a document the browser built. `REQ-VIS-022 integration`
 - One completed gesture MUST be one edit request, and the working-tree diff
   it makes MUST touch only the lines of the element it names, the lines
-  of its opening tag included. `REQ-VIS-023 integration pending`
+  of its opening tag included. `REQ-VIS-023 integration`
 - A refused edit or a dry run that does not validate MUST NOT write, and
-  its diagnostic MUST be shown at the element it concerns. `REQ-VIS-024 integration pending`
+  its diagnostic MUST be shown at the element it concerns. `REQ-VIS-024 integration`
 - In edit mode a click on a command element MUST select it and send
-  nothing. `REQ-VIS-025 integration pending`
+  nothing. `REQ-VIS-025 integration`
 - Every action of the first phase MUST have a key path, proven by the
   Playwright suite. `REQ-VIS-026 integration pending`
 - The editor's own chrome MUST use neutral greys, with hue only for
-  diagnostics. `REQ-VIS-027 integration pending`
+  diagnostics. `REQ-VIS-027 integration`
 
-> **Status:** not built. Phase 0 is a prototype that confirms the choice.
+> **Status:** the Phase 0 prototype is built: the route `#/edit/<name>`,
+> opened from the Mimics screen under `iron dev`, with the element tree, the
+> tag browser with live values, the page drawn by `Mimic`, the overlay, the
+> inspector with its tag picker, and the diagnostics strip, in light and
+> dark. It selects, binds `data-iron-tag` (by drop, picker, or key, each
+> dry-run first; the dry run is a check and writes nothing, the gesture's
+> one edit request is the write that follows), moves and nudges one element,
+> undoes and redoes, and toggles Edit and Run. Its keys and their checks:
+> [editor-ux.md](../vision/editor-ux.md#the-shortcut-map); its measurement:
+> [editor.md](../vision/editor.md#phase-0--the-prototype). Not built:
+> resize, delete, align and distribute, multi-selection, grid snapping, the
+> other binding attributes' tables, a new mimic, the changes view, the tag
+> table, and symbols, so `REQ-VIS-026` (every action of the first phase) is
+> still pending.
 
 ## Trade-offs accepted
 

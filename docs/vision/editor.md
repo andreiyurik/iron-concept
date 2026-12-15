@@ -9,8 +9,9 @@ What the screen editors of other SCADA products do, what engineers say about
 them, and what IRON's editor sets out to be. The decision is
 [ADR 0044](../decisions/0044-a-web-editor-of-edit-operations.md); the first
 two phases are specified in
-[visual-system.md](../specs/visual-system.md#layer-3--visual-editor). Nothing
-here is built: every statement about IRON's editor is a design intention or a
+[visual-system.md](../specs/visual-system.md#layer-3--visual-editor). Only
+the Phase 0 prototype is built ([its measurement](#phase-0--the-prototype));
+every other statement about IRON's editor is a design intention or a
 **target**, and the product ideas below are ideas and UX patterns only — no
 vendor code or graphics.
 
@@ -238,3 +239,52 @@ Exit criteria, all four needed:
 - Playwright can drive every step.
 
 If any fails, the ADR is revisited and the owner decides.
+
+### Phase 0 measurement
+
+A **measurement** of one machine on 2026-12-15, not a performance claim.
+`ui/measure/plant.ts` writes a temporary project of 50 simulated tags (40
+`sine` numbers, 10 `cycle` bools, all at one `scan_rate`) and a 1600 × 900
+mimic of 500 or 2,000 bound elements (value texts, colour-mapped rects,
+class-switched circles); `ui/measure/drag.spec.ts` opens it in the editor
+under `iron dev`, selects one circle, and drags it through 240 pointer
+moves in Edit mode while values update. Frame time is the interval between
+`requestAnimationFrame` callbacks during the drag; the edit request is the
+resource timing of the one `POST /api/v1/dev/edits`; release to answered
+runs from `pointerup` to the status leaving "writing". Run it with
+`cd ui && IRON_BIN=../target/release/iron npx playwright test --config playwright.measure.config.ts`
+(`IRON_MEASURE_SCAN_RATE` sets the load, default `100ms`); it is not part
+of the CI suite.
+
+Environment: 11th Gen Intel Core i7-1185G7 @ 3.00 GHz, 4 cores, 8 threads,
+Iris Xe integrated graphics, 31 GiB; Omarchy (Arch-based) Linux
+7.3.6-17-omarchy x86_64; Playwright 1.65.2's Chromium 159.0.8154.6
+headless shell at its default 60 Hz frame pacing ("vsync"), and the same
+with `--disable-frame-rate-limit --disable-gpu-vsync` ("uncapped", where an
+interval is the work of a frame); UI production build, `iron` release
+build; viewport 1600 × 1000; one run per row.
+
+| Elements | Tag updates | Frames | Median, p95 (vsync) | Over 20 ms | Median, p95 (uncapped) | Edit request | Release to answered | 16 ms **target** |
+|---|---|---|---|---|---|---|---|---|
+| 500 | 50 tags every 100 ms | 244 | 16.7, 16.7 ms | 0 | 11.3, 17.6 ms | 7.7 ms | 14.3 ms | met: no frame missed a refresh |
+| 500 | 50 tags every 1 s | 247 | 16.7, 16.7 ms | 0 | 12.2, 17.7 ms | 12.1 ms | 21.8 ms | met: no frame missed a refresh |
+| 2,000 | 50 tags every 100 ms | 704 | 16.7, 66.6 ms | 321 | 34.6, 71.4 ms | 29.1 ms | 201.5 ms | **missed** |
+| 2,000 | 50 tags every 1 s | 362 | 16.7, 33.3 ms | 24 | 16.9, 17.8 ms | 53.5 ms | 64.6 ms | **missed** at p95 |
+| 2,000 | withheld from the page | 245 | 16.7, 16.7 ms | 0 | 16.8, 17.7 ms | 26.0 ms | 53.4 ms | met: no frame missed a refresh |
+
+At 500 elements the target is met at the 60 Hz cadence, though the
+uncapped p95 (17.6 and 17.7 ms) shows a frame's work is close to 16 ms, not
+far below it. At 2,000 it is missed, and what dominates is applying live
+values, not the drag: with tag updates withheld the same drag holds every
+refresh, and a long-animation-frame probe of the 100 ms case, run once
+outside the spec, attributes under 1 % of the long frames' time to scripts
+over 5 ms; the time goes to the
+style and layout the value patches cause and to the many short tasks that
+apply them. Runs are noisy: an earlier run of the 2,000 / 1 s row with a
+debug `iron` gave p95 16.8 ms. With a debug `iron` the edit request took
+59–75 ms at 500 elements and 217–323 ms at 2,000, so the 100 ms release
+**target** of [editor-ux.md](editor-ux.md#responsiveness) holds at 500
+only with a release build. Not measured: a headed browser on the GPU, and
+the tablet drag the exit criteria ask for. The owner decides whether the
+2,000-element miss revisits ADR 0044 or is answered in P1 (coalescing value
+patches per frame is the first candidate).

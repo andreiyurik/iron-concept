@@ -1,0 +1,61 @@
+import { type ChildProcess, spawn } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+export const binary = resolve(process.env.IRON_BIN ?? '../target/debug/iron');
+
+export interface DevSite {
+  base: string;
+  project: string;
+  read: (file: string) => string;
+  write: (file: string, text: string) => void;
+  running: () => boolean;
+  stop: () => Promise<void>;
+}
+
+async function healthy(base: string, child: ChildProcess, log: () => string): Promise<void> {
+  const deadline = Date.now() + 60_000;
+  while (Date.now() < deadline) {
+    if (child.exitCode !== null) throw new Error(`iron dev exited with ${child.exitCode}:\n${log()}`);
+    try {
+      if ((await fetch(`${base}/api/v1/health`)).ok) return;
+    } catch {
+      await new Promise((r) => setTimeout(r, 50));
+    }
+  }
+  throw new Error(`iron dev did not answer within 60 s:\n${log()}`);
+}
+
+export async function runDev(project: string, args: string[] = []): Promise<DevSite> {
+  const port = 49000 + Math.floor(Math.random() * 1000);
+  const base = `http://127.0.0.1:${port}`;
+  const child = spawn(binary, ['dev', '--project', project, '--port', String(port), ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let output = '';
+  child.stdout?.on('data', (chunk) => (output += String(chunk)));
+  child.stderr?.on('data', (chunk) => (output += String(chunk)));
+  const stop = async () => {
+    child.kill('SIGINT');
+    await new Promise((r) => (child.exitCode !== null ? r(null) : child.once('exit', r)));
+  };
+  try {
+    await healthy(base, child, () => output);
+  } catch (e) {
+    await stop();
+    throw e;
+  }
+  return {
+    base,
+    project,
+    read: (file) => readFileSync(join(project, file), 'utf8'),
+    write: (file, text) => writeFileSync(join(project, file), text),
+    running: () => child.exitCode === null,
+    stop,
+  };
+}
+
+export function copyExample(name: string): string {
+  const project = join(mkdtempSync(join(tmpdir(), `iron-${name}-`)), name);
+  cpSync(resolve('../examples', name), project, { recursive: true });
+  return project;
+}

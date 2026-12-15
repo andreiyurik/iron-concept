@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DiagnosticText from './DiagnosticText.svelte';
   import type { DevStatus } from './types';
 
   let { dev }: { dev: DevStatus } = $props();
@@ -22,14 +23,7 @@
   <ol>
     {#each dev.diagnostics as d, i (i)}
       <li class={d.severity} data-testid="diagnostic-{d.code}">
-        <p class="where">
-          <span class="badge">{d.severity}</span>
-          <code class="code">{d.code}</code>
-          <code data-testid="diagnostic-location">{d.location.file}:{d.location.line}:{d.location.col}</code>
-          {#if d.location.path}<span class="path">{d.location.path}</span>{/if}
-        </p>
-        <p class="what">{d.message}{#if d.requirement}<span class="req"> · {d.requirement}</span>{/if}</p>
-        <p class="hint"><strong>hint:</strong> {d.hint}</p>
+        <DiagnosticText {d} />
       </li>
     {/each}
   </ol>
@@ -74,23 +68,5 @@
   }
   li.warning {
     border-left-style: dashed;
-  }
-  .where {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    align-items: baseline;
-  }
-  .code {
-    color: var(--fault);
-    font-weight: 700;
-  }
-  .path,
-  .req,
-  .hint {
-    color: var(--muted);
-  }
-  .hint {
-    font-size: var(--text-sm);
   }
 </style>

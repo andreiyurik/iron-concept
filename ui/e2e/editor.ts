@@ -1,0 +1,65 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+import { copyExample, type DevSite, runDev } from './devsite';
+
+export const FILE = 'config/mimics/pump_station.svg';
+export const PUMP = [7];
+export const RUN_BUTTON = [14];
+
+export interface SentEdit {
+  dry_run?: boolean;
+  edits: { op: string; file: string; element: string | number[]; attribute?: string; value?: string }[];
+}
+
+export interface Traffic {
+  edits: SentEdit[];
+  commands: string[];
+  writes: () => SentEdit[];
+}
+
+export function record(page: Page): Traffic {
+  const traffic: Traffic = { edits: [], commands: [], writes: () => traffic.edits.filter((e) => e.dry_run !== true) };
+  page.on('request', (r) => {
+    if (r.method() !== 'POST') return;
+    if (r.url().endsWith('/api/v1/dev/edits')) traffic.edits.push(JSON.parse(r.postData() ?? '{}') as SentEdit);
+    if (r.url().endsWith('/api/v1/commands')) traffic.commands.push(r.postData() ?? '');
+  });
+  return traffic;
+}
+
+export async function pumpStation(): Promise<DevSite> {
+  return runDev(copyExample('pump_station'));
+}
+
+export async function openEditor(page: Page, site: DevSite): Promise<void> {
+  await page.goto(`${site.base}/#/edit/pump_station`);
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-phase', 'ready', { timeout: 20_000 });
+  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await expect(drawn(page, [13])).toHaveText(/^\d+ m³\/h$/, { timeout: 20_000 });
+}
+
+export function drawn(page: Page, path: number[]): Locator {
+  return page.locator(`[data-testid="editor-page"] .mimic > svg${path.map((i) => ` > :nth-child(${i + 1})`).join('')}`);
+}
+
+export function row(page: Page, path: number[]): Locator {
+  return page.getByTestId('element-tree').locator(`[data-path="${path.join('/')}"]`);
+}
+
+export function changedLines(before: string, after: string): { line: number; before: string; after: string }[] {
+  const a = before.split('\n');
+  const b = after.split('\n');
+  expect(b.length, 'a gesture changes lines, it never adds or removes one').toBe(a.length);
+  return a.flatMap((text, i) => (text === b[i] ? [] : [{ line: i + 1, before: text, after: b[i] }]));
+}
+
+export async function written(page: Page, site: DevSite, from: string): Promise<string> {
+  await expect.poll(() => site.read(FILE), { timeout: 10_000 }).not.toBe(from);
+  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  return site.read(FILE);
+}
+
+export async function centre(locator: Locator): Promise<{ x: number; y: number }> {
+  const box = await locator.boundingBox();
+  if (!box) throw new Error(`${String(locator)} is not rendered`);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}

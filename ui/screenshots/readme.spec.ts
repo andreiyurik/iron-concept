@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { openEditor, PUMP, pumpStation, row } from '../e2e/editor';
 
 const out = resolve(process.env.IRON_SCREENSHOTS ?? '../docs/assets/screenshots');
 const warmupMs = Number(process.env.IRON_SCREENSHOT_WARMUP_S ?? '360') * 1000;
@@ -81,4 +82,24 @@ test('every screen of the greenhouse on the simulator, in both themes', async ({
   await page.setViewportSize({ width: 820, height: 1180 });
   await page.goto('/#/area/zone_1');
   await shoot(page, 'tablet');
+});
+
+test('the mimic editor on the pump station: Edit mode, the pump selected, one refused binding, in both themes', async ({ page }) => {
+  const site = await pumpStation();
+  try {
+    await page.setViewportSize(desktop);
+    await openEditor(page, site);
+    await row(page, PUMP).click();
+    await page.getByTestId('bind-control').click();
+    await page.getByTestId('picker-search').fill('motor');
+    await expect(page.getByTestId('picker-check')).toContainText('IRON-E114');
+    await page.keyboard.press('Enter');
+    await expect(page.getByTestId('refused-mark')).toBeVisible();
+    await page.getByTestId('editor-page').focus();
+    await page.getByTestId('editor-page').blur();
+    await page.waitForTimeout(1500);
+    await shootBothThemes(page, 'editor');
+  } finally {
+    await site.stop();
+  }
 });

@@ -8,6 +8,7 @@
   import AreaScreen from './lib/AreaScreen.svelte';
   import CommandPanel from './lib/CommandPanel.svelte';
   import DevOverlay from './lib/DevOverlay.svelte';
+  import Editor from './lib/editor/Editor.svelte';
   import Faceplate from './lib/Faceplate.svelte';
   import Login from './lib/Login.svelte';
   import MimicScreen from './lib/MimicScreen.svelte';
@@ -43,6 +44,7 @@
   let faceplateTag = $derived(selected ? live.byPath.get(selected) : undefined);
   let suspectSamples = $derived(Object.values(live.states).filter((s) => s?.clock_suspect).length);
   let alarms = $derived(Object.values(live.alarms));
+  let engineer = $derived(session?.role === 'engineer' || session?.role === 'admin');
 
   let shownScreen = $derived(route.screen === 'area' ? `area/${route.param}` : route.screen);
   let previousScreen = '';
@@ -72,6 +74,11 @@
       <DevOverlay dev={live.dev} />
     {/if}
 
+    {#if route.screen === 'edit' && route.param}
+      {#key route.param}
+        <Editor name={route.param} {live} />
+      {/key}
+    {:else}
     <div class="body">
       <Nav items={navigation(areas)} {route} />
       <main data-testid="screen-{route.screen}">
@@ -94,7 +101,7 @@
             onselect={(path) => (selected = path)}
           />
         {:else if route.screen === 'mimics'}
-          <MimicScreen states={live.states} generation={live.dev?.generation ?? 0} param={route.param} />
+          <MimicScreen states={live.states} generation={live.dev?.generation ?? 0} param={route.param} editable={live.dev !== null && engineer} />
         {:else if route.screen === 'commands'}
           <CommandPanel states={live.states} />
         {:else}
@@ -114,6 +121,7 @@
         </div>
       {/if}
     </div>
+    {/if}
   </div>
 {/if}
 

@@ -1,27 +1,39 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { apply, collect, type Bound } from './mimic';
   import type { TagState } from './types';
 
   type Ask = (command: string, value: number | boolean) => void;
 
-  let { svg, states, onask }: { svg: string; states: Record<string, TagState | null>; onask: Ask } = $props();
+  interface Props {
+    svg: string;
+    states: Record<string, TagState | null>;
+    onask: Ask;
+    interactive?: boolean;
+    onrender?: (root: SVGSVGElement) => void;
+  }
+
+  let { svg, states, onask, interactive = true, onrender }: Props = $props();
 
   let host: HTMLDivElement;
   let problem = $state('');
+  let commands = $state.raw(new Map<Element, NonNullable<Bound['command']>>());
 
   function parse(text: string): SVGSVGElement | null {
     const document = new DOMParser().parseFromString(text, 'image/svg+xml');
     return document.querySelector('parsererror') ? null : (document.documentElement as unknown as SVGSVGElement);
   }
 
-  const commands = new Map<Element, NonNullable<Bound['command']>>();
-
-  function arm(element: Element, command: NonNullable<Bound['command']>): void {
+  function arm(element: Element, command: NonNullable<Bound['command']>, armed: boolean): void {
+    if (!armed) {
+      for (const name of ['role', 'tabindex', 'aria-label']) element.removeAttribute(name);
+      element.classList.remove('iron-command');
+      return;
+    }
     element.setAttribute('role', 'button');
     element.setAttribute('tabindex', '0');
     element.setAttribute('aria-label', `${command.name} = ${command.value}`);
     element.classList.add('iron-command');
-    commands.set(element, command);
   }
 
   $effect(() => {
@@ -29,42 +41,52 @@
     if (!root) {
       problem = 'This mimic could not be displayed: the server sent markup the browser cannot read.';
       host.replaceChildren();
+      commands = new Map();
       return;
     }
     problem = '';
     host.replaceChildren(root);
     const bounds = collect(root);
-    commands.clear();
-    for (const bound of bounds) if (bound.command) arm(bound.element, bound.command);
+    commands = new Map(bounds.flatMap((b) => (b.command ? [[b.element, b.command] as const] : [])));
     const stop = $effect.root(() => {
       for (const bound of bounds) {
         const path = bound.tag ?? bound.quality;
         if (path !== null) $effect(() => apply(bound, states[path] ?? null));
       }
     });
+    untrack(() => onrender?.(root));
     return stop;
   });
 
+  $effect(() => {
+    for (const [element, command] of commands) arm(element, command, interactive);
+  });
+
   function ask(target: EventTarget | null): void {
-    const element = (target as Element | null)?.closest('.iron-command');
+    if (!interactive || !(target instanceof Element)) return;
+    const element = target.closest('.iron-command');
     const command = element ? commands.get(element) : undefined;
     if (command) onask(command.name, command.value);
   }
+
+  $effect(() => {
+    const click = (e: MouseEvent) => ask(e.target);
+    const key = (e: KeyboardEvent) => {
+      if ((e.key !== 'Enter' && e.key !== ' ') || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      ask(e.target);
+    };
+    host.addEventListener('click', click);
+    host.addEventListener('keydown', key);
+    return () => {
+      host.removeEventListener('click', click);
+      host.removeEventListener('keydown', key);
+    };
+  });
 </script>
 
 {#if problem}<p class="banner fault-text" role="alert">{problem}</p>{/if}
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div
-  class="mimic"
-  bind:this={host}
-  data-testid="mimic"
-  onclick={(e) => ask(e.target)}
-  onkeydown={(e) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    e.preventDefault();
-    ask(e.target);
-  }}
-></div>
+<div class="mimic" bind:this={host} data-testid="mimic"></div>
 
 <style>
   .mimic {

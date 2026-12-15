@@ -1,34 +1,29 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
-  import { describe, shown, submitCommand, unsuccessful } from './command';
+  import { CommandFlow } from './commandflow.svelte';
+  import CommandConfirm from './CommandConfirm.svelte';
   import { href } from './route.svelte';
   import Mimic from './Mimic.svelte';
   import { getInBackground } from './session';
-  import type { CommandEntry, TagState } from './types';
+  import type { TagState } from './types';
 
   interface Listed {
     name: string;
     title: string;
   }
 
-  interface Pending {
-    command: string;
-    value: number | boolean;
-    requestId: string;
+  interface Props {
+    states: Record<string, TagState | null>;
+    generation: number;
+    param: string;
+    editable: boolean;
   }
 
-  const POLL_MS = 500;
-
-  let { states, generation, param }: { states: Record<string, TagState | null>; generation: number; param: string } = $props();
+  let { states, generation, param, editable }: Props = $props();
 
   let listed = $state<Listed[]>([]);
   let svg = $state('');
   let problem = $state('');
-  let pending = $state<Pending | null>(null);
-  let sending = $state(false);
-  let refusal = $state('');
-  let entry = $state<CommandEntry | null>(null);
-  let timer: ReturnType<typeof setTimeout> | null = null;
+  const flow = new CommandFlow();
 
   let current = $derived(listed.find((m) => m.name === param) ?? listed[0] ?? null);
 
@@ -63,49 +58,6 @@
   $effect(() => {
     if (current) void loadDrawing(current.name);
   });
-
-  function stopFollowing(): void {
-    if (timer) clearTimeout(timer);
-    timer = null;
-  }
-
-  function ask(command: string, value: number | boolean): void {
-    stopFollowing();
-    refusal = '';
-    entry = null;
-    pending = { command, value, requestId: crypto.randomUUID() };
-  }
-
-  async function follow(id: string): Promise<void> {
-    let followed: CommandEntry;
-    try {
-      const answer = await getInBackground(`/api/v1/commands/${encodeURIComponent(id)}`);
-      if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
-      followed = ((await answer.json()) as { command: CommandEntry }).command;
-    } catch {
-      if (entry?.id === id) refusal = 'Cannot read the command record; it is in the command journal.';
-      return;
-    }
-    if (entry?.id !== id) return;
-    entry = followed;
-    if (!followed.final) timer = setTimeout(() => void follow(id), POLL_MS);
-  }
-
-  async function confirm(): Promise<void> {
-    if (!pending) return;
-    sending = true;
-    const result = await submitCommand(pending.command, pending.value, pending.requestId);
-    stopFollowing();
-    refusal = result.refusal;
-    entry = result.entry;
-    if (!result.transportFailed) pending = null;
-    sending = false;
-    if (result.entry) void follow(result.entry.id);
-  }
-
-  onDestroy(() => {
-    stopFollowing();
-  });
 </script>
 
 {#if listed.length === 0}
@@ -115,6 +67,7 @@
     <h2 class="panel-title" id="mimic-heading">
       {current.title}
       <span class="muted">process mimic</span>
+      {#if editable}<a class="edit" href={href('edit', current.name)} data-testid="mimic-edit">Edit</a>{/if}
     </h2>
     {#if listed.length > 1}
       <nav class="tabs" aria-label="Mimics">
@@ -124,21 +77,8 @@
       </nav>
     {/if}
     {#if problem}<p class="banner fault-text" role="alert">{problem}</p>{/if}
-    <Mimic {svg} {states} onask={ask} />
-    {#if pending}
-      <div class="banner confirm" role="alertdialog" aria-label="Confirm {pending.command}" data-testid="mimic-confirm">
-        <p>Send <code>{pending.command}</code> = <strong>{shown(pending.value, null)}</strong>. This writes to the device.</p>
-        <button type="button" class="primary" onclick={() => void confirm()} disabled={sending} data-testid="mimic-confirm-button">Confirm</button>
-        <button type="button" onclick={() => (pending = null)} disabled={sending}>Cancel</button>
-      </div>
-    {/if}
-    {#if refusal}<p class="banner fault-text" role="alert" data-testid="mimic-command-error">{refusal}</p>{/if}
-    {#if entry}
-      <p class="state" class:fault-text={unsuccessful(entry)} aria-live="polite" data-testid="mimic-command-state" data-state={entry.state}>
-        <span class="badge" class:fault={unsuccessful(entry)}>{entry.state}</span>
-        <code>{entry.command}</code> = {shown(entry.value, null)} · {describe(entry)}
-      </p>
-    {/if}
+    <Mimic {svg} {states} onask={flow.ask} />
+    <CommandConfirm {flow} />
   </section>
 {/if}
 
@@ -160,19 +100,18 @@
     border-color: var(--text);
     font-weight: 700;
   }
-  .confirm {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-3);
-    margin-top: var(--space-3);
-    border-left-color: var(--text);
-  }
-  .confirm p {
-    flex-basis: 100%;
-  }
-  .state {
-    margin-top: var(--space-3);
+  .edit {
+    margin-left: auto;
+    padding: var(--space-1) var(--space-3);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    color: var(--text);
     font-size: var(--text-sm);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .edit:hover {
+    border-color: var(--muted);
   }
 </style>

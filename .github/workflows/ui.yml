@@ -37,9 +37,9 @@ jobs:
         run: |
           set -euo pipefail
           strings target/debug/iron | grep -q 'data-testid' || { echo "::error::ui/dist was not embedded"; exit 1; }
-      - name: Install Chromium for the pinned Playwright
+      - name: Install Chromium, and Firefox for the editor's keys, for the pinned Playwright
         working-directory: ui
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps chromium firefox
       - name: Dashboard end to end against the greenhouse template on the simulator
         working-directory: ui
         env:

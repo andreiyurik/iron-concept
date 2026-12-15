@@ -1,0 +1,117 @@
+<script lang="ts">
+  import { href } from '../route.svelte';
+  import type { EditorStore, Mode } from './store.svelte';
+
+  let { store, simulated }: { store: EditorStore; simulated: boolean } = $props();
+
+  const MODES: { mode: Mode; label: string }[] = [
+    { mode: 'edit', label: 'Edit' },
+    { mode: 'run', label: 'Run' },
+  ];
+
+  let undoing = $derived(store.undoStack.at(-1));
+  let redoing = $derived(store.redoStack.at(-1));
+</script>
+
+<div class="bar" role="toolbar" aria-label="Editor" data-region="bar" tabindex="-1" data-testid="editor-bar">
+  <nav class="crumb" aria-label="Breadcrumb">
+    <a href={href('mimics', store.name)}>Mimics</a><span aria-hidden="true">›</span>
+    <h1>{store.name}</h1>
+  </nav>
+  <div class="modes" role="group" aria-label="Mode (Ctrl+Enter toggles)">
+    {#each MODES as m (m.mode)}
+      <button
+        type="button"
+        aria-pressed={store.mode === m.mode}
+        onclick={() => store.setMode(m.mode)}
+        title="{m.label} mode (Ctrl+Enter toggles)"
+        data-testid="mode-{m.mode}">{m.label}</button
+      >
+    {/each}
+  </div>
+  {#if simulated}<span class="badge dashed" title="Values come from the iron dev simulator" data-testid="simulated">SIMULATED</span>{/if}
+  {#if store.readOnly}<span class="badge inverted" data-testid="read-only">READ-ONLY</span>{/if}
+  <span class="divider" aria-hidden="true"></span>
+  <button
+    type="button"
+    onclick={() => void store.undo()}
+    disabled={!undoing || !store.editable}
+    title={undoing ? `Undo the ${undoing.label} (Ctrl+Z)` : 'Nothing to undo (Ctrl+Z)'}
+    data-testid="undo">Undo</button
+  >
+  <button
+    type="button"
+    onclick={() => void store.redo()}
+    disabled={!redoing || !store.editable}
+    title={redoing ? `Redo the ${redoing.label} (Ctrl+Y)` : 'Nothing to redo (Ctrl+Y)'}
+    data-testid="redo">Redo</button
+  >
+  <p class="status" role="status" data-testid="write-status" data-writing={store.writing > 0}>
+    {#if store.readOnly}{store.readOnly}{:else}{store.status}{/if}
+  </p>
+</div>
+
+<style>
+  .bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2) var(--space-3);
+    min-height: 2.75rem;
+    padding: var(--space-2) var(--space-4);
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .crumb {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    margin-right: var(--space-2);
+  }
+  .crumb a {
+    color: var(--muted);
+    font-size: var(--text-md);
+    text-decoration: none;
+  }
+  .crumb a:hover {
+    color: var(--text);
+    text-decoration: underline;
+  }
+  .crumb span {
+    color: var(--muted);
+  }
+  h1 {
+    font-size: var(--text-lg);
+    font-weight: 700;
+  }
+  .modes {
+    display: flex;
+  }
+  .modes button {
+    min-width: 3.75rem;
+  }
+  .modes button:first-child {
+    border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  }
+  .modes button:last-child {
+    margin-left: -1px;
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  }
+  .modes button[aria-pressed='true'] {
+    position: relative;
+    border-color: var(--text);
+    background: var(--text);
+    color: var(--surface);
+  }
+  .divider {
+    width: 1px;
+    height: 1.5rem;
+    margin: 0 var(--space-1);
+    background: var(--line);
+  }
+  .status {
+    margin-left: auto;
+    color: var(--muted);
+    font-size: var(--text-sm);
+  }
+</style>

@@ -7,12 +7,14 @@ type: vision
 
 The design brief of IRON's editor ([editor.md](editor.md)), and the
 patterns of existing editors it adopts, adapts, or rejects, so an
-automation engineer does not relearn from zero. Nothing is built; every row
-is a design intention. Patterns only: no vendor screenshots, icons, or text.
+automation engineer does not relearn from zero. The Phase 0 prototype built
+a slice of it ([visual-system.md](../specs/visual-system.md#layer-3--visual-editor)
+says which); every other row is a design intention. Patterns only: no
+vendor screenshots, icons, or text.
 
 ![The editor in Edit mode on the pump-station mimic, light theme](../assets/editor-layout.svg)
 
-The existing 640 × 320 pump-station example open in Edit mode, a design intention, not a screenshot; dark: [editor-layout-dark.svg](../assets/editor-layout-dark.svg).
+The existing 640 × 320 pump-station example open in Edit mode, a design intention, not a screenshot; dark: [editor-layout-dark.svg](../assets/editor-layout-dark.svg). The prototype as built, same state: [editor.png](../assets/screenshots/editor.png), [editor-dark.png](../assets/screenshots/editor-dark.png).
 
 ## Coverage and method
 
@@ -73,13 +75,21 @@ size, template, or connection to choose.
 | 3″ | or, by key, presses Enter on a focused tag | it binds to the selected element; with nothing selected, the default element appears at the centre of the visible page | as 3′ or 3 |
 | 4 | presses Ctrl+Z | the element gone | the inverse `remove`; the file is back byte for byte |
 
+In the prototype every route to a binding (a drop, the bind control's
+picker, Enter on a tag) dry-runs the binding first and writes only what
+validated; a click on a tag row highlights it, a double click or Enter binds
+it. A dragged row shows the browser's own drag image, not a ghost of the
+element, and the drop target's label adds the dry run's answer. Steps 3 and
+the centre default of 3″ add an element and are P1: the prototype binds
+only an existing element and says so when nothing is selected.
+
 **Move and align a group.**
 
 | # | Does | Sees | Written |
 |---|---|---|---|
 | 1 | drags a marquee over RUN, STOP, and the pressure value | each element outlined, one box with eight handles around all three; the inspector titled "3 elements", with only the properties they share | nothing |
 | 2 | drags the selection | it follows the pointer on every frame; dashed guides at edges and centres aligned with other elements; x and y in tabular numerals; Shift locks the axis | nothing during the drag |
-| 3 | releases | the elements stay, pending until the answer | one request, only in the opening tags ([REQ-VIS-023](../specs/visual-system.md#layer-3--visual-editor)): an element with its own position (`x`/`y`, `cx`/`cy`, `x1`…`y2`, a `text`'s `x`/`y`) by `set` on those; a `g`, `path`, `polyline`, or `polygon` by `set` of `transform` to a leading `translate(dx dy)`, added, or its numbers updated when the transform already starts with one (`transform` is in the mimic allowlist) |
+| 3 | releases | the elements stay, pending until the answer | one request, only in the opening tags ([REQ-VIS-023](../specs/visual-system.md#layer-3--visual-editor)): an element with its own position (`x`/`y`, `cx`/`cy`, `x1`…`y2`, a `text`'s `x`/`y`) and no `transform` by `set` on the axes that changed; a `g`, `path`, `polyline`, or `polygon`, and an element that has a `transform` or a position that is not a plain number list, by `set` of `transform` to a leading `translate(dx dy)`, added before it, or its numbers updated when the transform already starts with one (`transform` is in the mimic allowlist) |
 | 4 | clicks **Align top**, labelled "to selection" | the three share the selection's top edge | one request, one `set` per element that moved |
 | 5 | presses Ctrl+Z | step 4 undone as one step | the inverse edits, one request |
 | 6 | opens the binding table with the three selected | a value they share, "mixed" where they differ; a value set applies to all | one all-or-nothing request |
@@ -103,9 +113,9 @@ the custom properties and classes of `ui/src/app.css`, and no palette of its own
 | Hue | neutral greys for all chrome; `--fault` only for diagnostics and refused or broken bindings ([REQ-VIS-027](../specs/visual-system.md#layer-3--visual-editor)); `--p1`..`--p4` only where the shell already shows priorities, the alarm banner; light and dark from `prefers-color-scheme` | `--fault`, `--p1`..`--p4`, the two `:root` blocks |
 | Type | `--font-sans`; panels at `--text-sm`, section labels as `.subheading`; tag paths, codes, and `file:line` in `--font-mono`, as the dev overlay and faceplate show them; tabular numerals everywhere, coordinates and live values included | `--text-xs`..`--text-value`; `body` sets `tabular-nums` |
 | Density | the shell's spacing steps; a row or control at least 1.75rem high | `--space-1`..`--space-6`, `button`, `input` |
-| Selection | a 1 px `--text` outline and 8 px square handles (`--surface` fill, `--text` stroke); the selected tree row as the current nav item: a 4 px `--text` bar, `--surface-2`, bold | `Nav` `aria-current` |
+| Selection | a 1 px `--text` outline and 8 px square handles (`--surface` fill, `--text` stroke); the selected tree row as the current nav item: a 4 px `--text` bar, `--surface-2`, bold. The prototype draws the outline and a readout of what a move writes, without handles: a handle promises a resize, which P1 builds. A click on the page selects the element below the root that holds the point; a nested element is selected in the tree, then dragged on the page | `Nav` `aria-current` |
 | Hover | a 1 px dashed `--muted` outline on the canvas; `--surface-2` behind a list row | `Nav` `a:hover` |
-| Focus | the shell's 2 px `--text` ring, offset 2 px, on every control and on the focused element; order: bar → element tree → tag browser → page → inspector → diagnostics, one key cycling regions, chosen in the prototype from keys a browser leaves to the page | `:focus-visible` |
+| Focus | the shell's 2 px `--text` ring, offset 2 px, on every control and on the focused element; order: bar → element tree → tag browser → page → inspector → diagnostics, F6 and Shift+F6 cycling regions ([the shortcut map](#the-shortcut-map)) | `:focus-visible` |
 | Icon-only controls | the align buttons and every other icon-only control carry an accessible name and a tooltip with the same words | |
 | Drop target, guides | a drop target: a 2 px `--text` outline and a text label naming the element; a guide: a 1 px dashed `--muted` line with a distance readout in `--text-xs` | |
 | Bound, unbound, refused (Edit only) | bound: a small tag mark at the element's corner, `--muted`; unbound: no mark, or a dotted `--line` outline with "show unbound"; refused or broken: a dashed `--fault` outline and the code in text. Shape, line style, and text carry the state; colour is never alone | `.badge.fault`, `.badge.dashed` |
@@ -134,7 +144,7 @@ Each designed; the invalid-mimic and stale rules are [api.md](../specs/api.md#th
 
 ## Responsiveness
 
-All **targets**, unmeasured; P0 measures the first, the P1 build the others, each published with its environment.
+All **targets**; P0 measured the first two ([the measurement](editor.md#phase-0-measurement)), the P1 build measures the search, each published with its environment.
 Below about 0.1 s a response reads as immediate; at 1 s the wait is noticed ([Nielsen](https://www.nngroup.com/articles/response-times-3-important-limits/)).
 
 | Interaction | **Target** |
@@ -189,14 +199,24 @@ cannot handle changes. `judgement` = our choice; `U` = unverified convention;
 | Save (confirms only) | Ctrl+S | Ignition (V); VTScada has none | shared |
 | Duplicate | Ctrl+D | Ignition (V); draw.io, Figma (U) | one verified |
 | Rename (the element's `id`) | F2 | Ignition (V); VTScada uses F2 to align | one verified; collision |
-| Nudge | arrows by one grid step | Ignition, VTScada, Rapid SCADA (V) | shared |
+| Nudge | arrows by one grid step; until the grid is built, one user unit | Ignition, VTScada, Rapid SCADA (V) | shared |
 | Nudge ten steps | Shift+arrows | VTScada (V); Ignition and Rapid SCADA resize with Shift+arrows | judgement: the editors split |
 | Resize by key | Alt+arrows | VTScada (V); Ignition, Rapid SCADA differ | judgement |
 | Constrain to an axis | Shift+drag | Ignition, VTScada (V) | shared |
 | Group, ungroup | Ctrl+G, Ctrl+Shift+G | Ignition uses Alt+G / Alt+U and Ctrl+G for snap (V); the common key (U) | judgement; U; collides with Ignition Vision's snap to grid |
 | Zoom | Ctrl+wheel | Ignition (V) | one verified |
-| Pan, zoom to fit, z-order | chosen in the prototype | no documented majority; z-order differs (Home/End, PgUp/PgDn in Ignition; Ctrl+[ / ] in VTScada) (V) | open |
-| Run / edit toggle | chosen in the prototype | Ignition F5 (V), unusable here | open |
+| Pan, zoom to fit, z-order | chosen with P1 | no documented majority; z-order differs (Home/End, PgUp/PgDn in Ignition; Ctrl+[ / ] in VTScada) (V) | open |
+| Run / edit toggle | Ctrl+Enter (Cmd+Enter on a Mac) | Ignition F5 (V), unusable here | judgement: no browser reserves it, and "run" is its common meaning |
+| Cycle regions | F6, Shift+F6 | the browsers' own pane key, which a page may take | judgement |
+| Select in the element tree | Up, Down, Home, End | tree pattern | shared |
+
+The prototype's keys — Ctrl+Enter, F6 and Shift+F6, Esc, Ctrl+Z, Ctrl+Y,
+Ctrl+Shift+Z, Ctrl+S, arrows and Shift+arrows, the tree's arrows, and Enter
+on a tag — are verified by `ui/e2e/editor-keys.spec.ts` in Chromium and
+Firefox: each reaches the page and the page takes it (`preventDefault`).
+Playwright sends keys to the page, not through a headed browser's own
+menu, so a desktop browser or window manager that keeps a key for itself
+is not ruled out by it. The other rows wait for the functions they serve.
 
 ## What differs, and what not to copy
 

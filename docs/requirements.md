@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-433 requirements: 368 implemented, 46 pending, 7 untested, 6 review-only, 6 retired.
+433 requirements: 373 implemented, 41 pending, 7 untested, 6 review-only, 6 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -442,10 +442,10 @@ stays here and is never assigned again.
 | `REQ-VIS-019` | integration | implemented | [visual-system](specs/visual-system.md) | Opening a tag MUST show a faceplate with its value and quality, a trend, its alarms with their limits and states, and the commands that name it as… | `hmi.spec.ts: REQ-VIS-019` |
 | `REQ-VIS-020` | unit | implemented | [visual-system](specs/visual-system.md) | A tag's display name MUST be its last path segment in words, with acronyms and letter-digit codes in capitals (`co2` is `CO2`); the tag's `descript… | `hmi.spec.ts: REQ-VIS-020`, `units.spec.ts: REQ-VIS-020` |
 | `REQ-VIS-021` | integration | implemented | [visual-system](specs/visual-system.md) | Navigation MUST reach the overview, one screen per area, the trends, the alarm summary, and the commands. The area screen MUST render every tag of… | `dashboard.spec.ts: REQ-VIS-001, REQ-VIS-021`, `hmi.spec.ts: REQ-VIS-015, REQ-VIS-021` |
-| `REQ-VIS-022` | integration | pending | [visual-system](specs/visual-system.md) | The editor MUST be served only by `iron dev`, which always runs the simulator (cli.md), MUST draw a mimic with the `Mimic` component and live simul… |  |
-| `REQ-VIS-023` | integration | pending | [visual-system](specs/visual-system.md) | One completed gesture MUST be one edit request, and the working-tree diff it makes MUST touch only the lines of the element it names, the lines of… |  |
-| `REQ-VIS-024` | integration | pending | [visual-system](specs/visual-system.md) | A refused edit or a dry run that does not validate MUST NOT write, and its diagnostic MUST be shown at the element it concerns. |  |
-| `REQ-VIS-025` | integration | pending | [visual-system](specs/visual-system.md) | In edit mode a click on a command element MUST select it and send nothing. |  |
+| `REQ-VIS-022` | integration | implemented | [visual-system](specs/visual-system.md) | The editor MUST be served only by `iron dev`, which always runs the simulator (cli.md), MUST draw a mimic with the `Mimic` component and live simul… | `editor.spec.ts: REQ-VIS-022` |
+| `REQ-VIS-023` | integration | implemented | [visual-system](specs/visual-system.md) | One completed gesture MUST be one edit request, and the working-tree diff it makes MUST touch only the lines of the element it names, the lines of… | `editor.spec.ts: REQ-VIS-023`, `editor.spec.ts: REQ-VIS-023, REQ-VIS-024` |
+| `REQ-VIS-024` | integration | implemented | [visual-system](specs/visual-system.md) | A refused edit or a dry run that does not validate MUST NOT write, and its diagnostic MUST be shown at the element it concerns. | `editor.spec.ts: REQ-VIS-023, REQ-VIS-024`, `editor.spec.ts: REQ-VIS-024` |
+| `REQ-VIS-025` | integration | implemented | [visual-system](specs/visual-system.md) | In edit mode a click on a command element MUST select it and send nothing. | `editor.spec.ts: REQ-VIS-025` |
 | `REQ-VIS-026` | integration | pending | [visual-system](specs/visual-system.md) | Every action of the first phase MUST have a key path, proven by the Playwright suite. |  |
-| `REQ-VIS-027` | integration | pending | [visual-system](specs/visual-system.md) | The editor's own chrome MUST use neutral greys, with hue only for diagnostics. |  |
+| `REQ-VIS-027` | integration | implemented | [visual-system](specs/visual-system.md) | The editor's own chrome MUST use neutral greys, with hue only for diagnostics. | `editor.spec.ts: REQ-VIS-027` |
 | `REQ-VIS-028` | unit | implemented | [visual-system](specs/visual-system.md) | The `svg` root MUST declare the SVG namespace as its default namespace (`xmlns`), and an `id` MUST be carried by one element only (`IRON-E117`, `IR… | `req_vis_028_the_root_declares_the_svg_namespace_and_an_id_names_one_element` |
