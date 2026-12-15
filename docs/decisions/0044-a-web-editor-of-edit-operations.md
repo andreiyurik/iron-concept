@@ -8,20 +8,21 @@ type: decision
 ## Context
 
 Binding a drawing to tags is slow by hand, and the engineer IRON serves
-works in a GUI. The two deferred rows this decision removes had these
+works in a GUI. The three deferred rows this decision removes had these
 triggers, quoted verbatim: click-to-bind, "The first integrator building
 mimics for a real site reports binding, not drawing, as the time sink";
-the visual editor, "An integrator who would pay for it, or three who ask".
-Neither has fired as written. The product owner stated on 2026-12-15 that
-they decide the return conditions of both are met, because IRON's target
-user, the automation engineer, works in a GUI — the precedent of
-[ADR 0039](0039-the-automatic-operator.md). The risk is building for a user
-nobody has met, so the first phase is a prototype that can reverse this.
+the visual editor, "An integrator who would pay for it, or three who ask";
+configuration forms in the web UI, "A real engineer who will not edit YAML
+and has no integrator to do it — observed, not assumed". None has fired as
+written. The product owner stated on 2026-12-15 that they decide the return
+conditions of all three are met: the automation engineer works in a GUI
+and cannot reach a mimic without a way to enter tags (precedent:
+[ADR 0039](0039-the-automatic-operator.md)). The risk is building for a
+user nobody has met, so the first phase is a prototype that can reverse it.
 
-Research and its gaps: [vision/editor.md](../vision/editor.md). Decisive:
-no engine edits an existing SVG in place and writes it back
-byte-preserved, and a file in Git that is the truth
-([beliefs](../vision/beliefs.md)) rules out the rest.
+Research and gaps: [vision/editor.md](../vision/editor.md). Decisive: no
+engine edits an existing SVG in place and writes it back byte-preserved;
+a file in Git as the truth ([beliefs](../vision/beliefs.md)) rules out the rest.
 
 ## Decision
 
@@ -66,8 +67,7 @@ Each, with licence, date, and disqualifying fact, is in the table of
 ## Trade-offs
 
 - Selection, snapping, handles, and later the router are our own code.
-- Svelte 5 is less represented in model training data than React (our
-  judgement, not measured).
+- Svelte 5 is less represented in model training data than React (our judgement, not measured).
 - The editor needs `iron dev` running; nobody has measured 500 or more
   elements in any approach, so the prototype's numbers are **targets**.
 - An element addressed by position gains nothing stable until it has an `id`.

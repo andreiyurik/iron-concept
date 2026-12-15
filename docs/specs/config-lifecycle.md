@@ -185,8 +185,9 @@ The operations' callers are CLI commands (`iron generate`, `iron diff
 --pull`, `iron upgrade`) and the MCP `generate` tool, which is the same code.
 The visual editor of mimics ([visual-system.md](visual-system.md#layer-3--visual-editor))
 runs inside `iron dev` on a workstation and calls the same operations on
-mimic files, below. Forms in the web UI for tags, alarms, and commands are
-*deferred* ([business/deferred.md](../business/deferred.md)).
+mimic files, below. A tag table for tags, alarms, and commands arrives with
+the editor's P2 ([vision/editor.md](../vision/editor.md#the-mvp-and-the-phases)),
+inside `iron dev`, through the same operations.
 
 ### Edit operations on a mimic
 

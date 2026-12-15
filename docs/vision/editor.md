@@ -194,14 +194,9 @@ before drawing, and drawing stays deliberately small.
 |---|---|
 | **P0 prototype** | One lossless edit and one editor route, to confirm the choice before the large work |
 | **P1 bind (MVP)** | Every binding attribute of the [binding contract](../specs/visual-system.md#binding-contract) from a panel, validated before anything is written, with diagnostics on the element; move, resize, delete, align, snap to grid; undo and redo; keyboard operation; an edit/run toggle with live simulated values; a changes view (the textual diff against Git HEAD) |
-| **P2 objects** | Device types built (specified, not built: `REQ-TYP-001 unit pending`); a type's symbol; placing an instance on a mimic; derived faceplates; `iron generate mimic`, completing probe → tags → generated mimic. **Conditional:** a tag table — a grid like a spreadsheet for tags, alarms, and commands, writing through the same edit operations — built in P2 only if the "Configuration forms in the web UI" row of [deferred.md](../business/deferred.md) returns by its own trigger |
+| **P2 objects** | Device types built (specified, not built: `REQ-TYP-001 unit pending`); a type's symbol; placing an instance on a mimic; derived faceplates; `iron generate mimic`, completing probe → tags → generated mimic. A tag table — a grid like a spreadsheet for tags, alarms, and commands, writing through the same edit operations — specified with P2 |
 | **P3 draw** | Deliberately minimal: basic shapes, text, pipes with an own orthogonal router, an own ISA-101 symbol set drawn from scratch under Apache-2.0 (copied from no vendor and not from FUXA), copy and paste, grouping, order. No free path editing: complex artwork stays in Inkscape or Figma, and opening and binding such a file remains a first-class path under [ADR 0043](../decisions/0043-svg-mimics-are-validated-not-cleaned.md)'s allowlist |
 | **P4** | A visual before/after diff against a Git revision; tablet polish; localisation of the editor's strings |
-
-**The GUI-only path is incomplete until that row returns.** Without the tag
-table, an engineer gets tags from `iron probe` and `iron generate` on the
-command line, or by editing YAML; the editor binds them but cannot create
-them.
 
 **Every phase after P0 starts with an engineer test.** Three to five
 automation engineers perform that phase's core task unaided on the previous

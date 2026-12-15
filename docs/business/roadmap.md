@@ -69,10 +69,10 @@ need waits in [deferred.md](deferred.md).
 **Who v1 is for, stated so it can be held to:** the integrator or engineer
 who is comfortable with text files and Git — [Arman](../vision/personas.md).
 The small site is served *through* that person, who sets it up once. The
-engineer who works only with a mouse is not a v1 user: forms for tags,
-alarms, and commands are deferred, and v1's obligation to that user is
-architectural — every configuration edit already goes through one core
-operation set, so a graphical layer has nothing to invent
+engineer who works only with a mouse is served by the visual editor: a
+table for tags, alarms, and commands arrives with its P2, and every
+configuration edit already goes through one core operation set, so a
+graphical layer has nothing to invent
 ([ADR 0014](../decisions/0014-config-edits-as-core-operations.md)). The
 visual mimic editor is designed, prototype first
 ([ADR 0044](../decisions/0044-a-web-editor-of-edit-operations.md),
