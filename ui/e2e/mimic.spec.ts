@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
 import type { ServerMessage, TagState } from '../src/lib/types';
 
 const humidity = 'zone_1.humidity';
@@ -28,6 +28,47 @@ test('a mimic shows live values, colors, fills and classes from the tags it bind
   await expect(mimic.locator('#humidity')).not.toHaveAttribute('height', String(full));
   await expect(mimic.locator('#pump')).toHaveClass(/fill-green-500/, { timeout: 30_000 });
   await expect(mimic.locator('#pump')).toHaveClass(/fill-gray-400/, { timeout: 30_000 });
+});
+
+test('REQ-VIS-013: a value is in the mimic in the frame after its message arrives', async ({ page }) => {
+  const sockets: WebSocketRoute[] = [];
+  await page.routeWebSocket('**/api/v1/ws', (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((data) => {
+      const message = JSON.parse(String(data)) as ServerMessage;
+      if (message.type !== 'tag' || message.tag !== humidity) ws.send(String(data));
+    });
+    sockets.push(ws);
+  });
+  await page.addInitScript((tag) => {
+    const seen: { value: number; shown: string | null }[] = [];
+    Object.assign(window, { seen });
+    const Native = window.WebSocket;
+    window.WebSocket = class extends Native {
+      constructor(...args: ConstructorParameters<typeof WebSocket>) {
+        super(...args);
+        this.addEventListener('message', (event) => {
+          const message = JSON.parse(String(event.data));
+          if (message.type !== 'tag' || message.tag !== tag) return;
+          const value = message.state.value as number;
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => seen.push({ value, shown: document.querySelector('#humidity-text')?.textContent ?? null })),
+          );
+        });
+      }
+    };
+  }, humidity);
+  await page.goto('/#/mimics');
+  await expect(page.getByTestId('mimic').locator('#temperature')).toHaveText(/^\d+\.\d °C$/, { timeout: 20_000 });
+  const values = [11.2, 47.6, 83.9];
+  for (const value of values) {
+    const state: TagState = { value, quality: 'GOOD', ts: Date.now(), clock_suspect: false };
+    sockets[sockets.length - 1].send(JSON.stringify({ type: 'tag', tag: humidity, state }));
+    await page.waitForTimeout(200);
+  }
+  const seen = () => page.evaluate(() => (window as unknown as { seen: { value: number; shown: string | null }[] }).seen);
+  await expect.poll(async () => (await seen()).length).toBe(values.length);
+  expect(await seen()).toEqual(values.map((value) => ({ value, shown: `${Math.round(value)} %RH` })));
 });
 
 test('REQ-VIS-013: a BAD tag in a mimic is named in text and drawn as a fault, never as a plausible number', async ({

@@ -1,7 +1,7 @@
 import type { TagState } from './types';
 
 const PREFIX = 'data-iron-';
-const ANIMATIONS = ['spin', 'pulse', 'flow'];
+const TEXT_NODE = 3;
 
 export type Direction = 'vertical' | 'horizontal';
 export type Stop = { at: number; rgb: [number, number, number] };
@@ -14,10 +14,10 @@ export interface Fill {
   extent: number;
 }
 
-export interface Bound {
-  element: SVGElement;
+export interface Binding {
   tag: string | null;
   quality: string | null;
+  text: boolean;
   format: string | null;
   classes: { true: string[]; false: string[] };
   animation: { true: string | null; false: string | null };
@@ -25,7 +25,31 @@ export interface Bound {
   fill: Fill | null;
   colors: Stop[] | null;
   command: { name: string; value: number | boolean } | null;
-  original: { fill: string | null; attributes: Record<string, string> };
+  original: { fill: string | null; geometry: Record<string, string> };
+}
+
+export interface Look {
+  quality: string;
+  text: string | null;
+  classes: Record<string, boolean>;
+  display: string | null;
+  fill: string | null;
+  geometry: Record<string, string> | null;
+}
+
+export interface Surface {
+  textContent: string | null;
+  readonly firstChild: { nodeType: number; nodeValue: string | null } | null;
+  readonly lastChild: unknown;
+  setAttribute(name: string, value: string): void;
+  classList: { toggle(name: string, on: boolean): boolean };
+  style: { display: string; setProperty(name: string, value: string): void; removeProperty(name: string): string };
+}
+
+export interface Bound {
+  element: SVGElement;
+  binding: Binding;
+  shown: Look | null;
 }
 
 function attribute(element: Element, name: string): string | null {
@@ -62,31 +86,45 @@ function fillOf(element: Element): Fill | null {
   return { direction, min, max, origin: Number(element.getAttribute(origin)), extent: Number(element.getAttribute(extent)) };
 }
 
+function isText(element: Element): boolean {
+  return ['text', 'tspan'].includes(element.tagName.toLowerCase());
+}
+
 function bind(element: SVGElement): Bound {
   const command = attribute(element, 'command');
   const value = attribute(element, 'command-value');
   const colors = attribute(element, 'color-map');
-  const animation = (name: string) => attribute(element, name);
-  return {
-    element,
+  const fill = fillOf(element);
+  const binding: Binding = {
     tag: attribute(element, 'tag'),
     quality: attribute(element, 'quality'),
+    text: isText(element),
     format: attribute(element, 'format'),
     classes: { true: tokens(attribute(element, 'class-true')), false: tokens(attribute(element, 'class-false')) },
-    animation: { true: animation('animate-true'), false: animation('animate-false') },
+    animation: { true: attribute(element, 'animate-true'), false: attribute(element, 'animate-false') },
     visible: { true: attribute(element, 'visible-true') !== null, false: attribute(element, 'visible-false') !== null },
-    fill: fillOf(element),
+    fill,
     colors: colors ? parseStops(colors) : null,
     command: command !== null && value !== null ? { name: command, value: parseCommandValue(value) } : null,
     original: {
       fill: element.style.getPropertyValue('fill') || null,
-      attributes: Object.fromEntries(['x', 'y', 'width', 'height'].map((a) => [a, element.getAttribute(a) ?? ''])),
+      geometry: fill ? Object.fromEntries(['x', 'y', 'width', 'height'].map((a) => [a, element.getAttribute(a) ?? ''])) : {},
     },
   };
+  return { element, binding, shown: null };
 }
 
 export function collect(root: Element): Bound[] {
   return [...root.querySelectorAll<SVGElement>('*')].filter((e) => [...e.attributes].some((a) => a.name.startsWith(PREFIX))).map(bind);
+}
+
+export function byTag(bounds: Bound[]): Map<string, Bound[]> {
+  const index = new Map<string, Bound[]>();
+  for (const bound of bounds) {
+    const path = bound.binding.tag ?? bound.binding.quality;
+    if (path !== null) index.set(path, [...(index.get(path) ?? []), bound]);
+  }
+  return index;
 }
 
 export function qualityOf(state: TagState | null): string {
@@ -124,70 +162,74 @@ function rgb(channels: [number, number, number]): string {
   return `rgb(${channels.map(Math.round).join(', ')})`;
 }
 
-function neutral(bound: Bound): void {
-  const { element, original } = bound;
-  element.classList.remove(...bound.classes.true, ...bound.classes.false, ...ANIMATIONS.map((n) => `iron-animate-${n}`));
-  element.style.removeProperty('display');
-  if (original.fill) element.style.setProperty('fill', original.fill);
-  else element.style.removeProperty('fill');
-  if (bound.fill) for (const [name, value] of Object.entries(original.attributes)) element.setAttribute(name, value);
-}
-
-function toggle(bound: Bound, flag: boolean): void {
-  const [on, off] = flag ? (['true', 'false'] as const) : (['false', 'true'] as const);
-  const { element } = bound;
-  element.classList.remove(...bound.classes[off]);
-  element.classList.add(...bound.classes[on]);
-  if (bound.animation[off]) element.classList.remove(`iron-animate-${bound.animation[off]}`);
-  if (bound.animation[on]) element.classList.add(`iron-animate-${bound.animation[on]}`);
-  if (bound.visible.true || bound.visible.false) element.style.display = bound.visible[on] ? '' : 'none';
-}
-
-function fillTo(bound: Bound, fill: Fill, value: number): void {
-  const share = Math.min(1, Math.max(0, (value - fill.min) / (fill.max - fill.min)));
-  const size = fill.extent * share;
-  if (fill.direction === 'vertical') {
-    bound.element.setAttribute('height', String(size));
-    bound.element.setAttribute('y', String(fill.origin + fill.extent - size));
-  } else {
-    bound.element.setAttribute('width', String(size));
-  }
-}
-
-function showValue(bound: Bound, value: number | boolean): void {
-  if (typeof value === 'boolean') {
-    toggle(bound, value);
-    return;
-  }
-  if (bound.fill) fillTo(bound, bound.fill, value);
-  if (bound.colors) bound.element.style.setProperty('fill', colorAt(bound.colors, value));
-}
-
-function isText(element: Element): boolean {
-  return ['text', 'tspan'].includes(element.tagName.toLowerCase());
-}
-
 function qualityWord(state: TagState | null): string {
   return state === null ? 'NO VALUE' : state.quality;
 }
 
-function showText(bound: Bound, state: TagState | null): void {
-  if (!isText(bound.element)) return;
-  if (!usable(state)) {
-    bound.element.textContent = qualityWord(state);
-    return;
-  }
-  const body = formatPrintf(bound.format ?? '%s', state.value);
-  bound.element.textContent = state.quality === 'GOOD' ? body : `${body} ${state.quality}`;
+function animationClass(name: string | null): string[] {
+  return name ? [`iron-animate-${name}`] : [];
 }
 
-export function apply(bound: Bound, state: TagState | null): void {
-  bound.element.setAttribute('data-quality', qualityOf(state));
-  if (bound.tag === null) {
-    if (isText(bound.element)) bound.element.textContent = state?.quality === 'GOOD' ? '' : qualityWord(state);
-    return;
+function classesFor(binding: Binding, flag: boolean | null): Record<string, boolean> {
+  const sides = (on: boolean) => [...binding.classes[`${on}`], ...animationClass(binding.animation[`${on}`])];
+  const classes: Record<string, boolean> = {};
+  for (const name of [...sides(true), ...sides(false)]) classes[name] = false;
+  if (flag !== null) for (const name of sides(flag)) classes[name] = true;
+  return classes;
+}
+
+function geometryAt(fill: Fill, value: number, original: Record<string, string>): Record<string, string> {
+  const share = Math.min(1, Math.max(0, (value - fill.min) / (fill.max - fill.min)));
+  const size = fill.extent * share;
+  if (fill.direction === 'horizontal') return { ...original, width: String(size) };
+  return { ...original, height: String(size), y: String(fill.origin + fill.extent - size) };
+}
+
+function textFor(binding: Binding, state: TagState | null): string | null {
+  if (!binding.text) return null;
+  if (binding.tag === null) return state?.quality === 'GOOD' ? '' : qualityWord(state);
+  if (!usable(state)) return qualityWord(state);
+  const body = formatPrintf(binding.format ?? '%s', state.value);
+  return state.quality === 'GOOD' ? body : `${body} ${state.quality}`;
+}
+
+export function look(binding: Binding, state: TagState | null): Look {
+  const value = binding.tag !== null && usable(state) ? state.value : null;
+  const flag = typeof value === 'boolean' ? value : null;
+  const number = typeof value === 'number' ? value : null;
+  const showing = binding.visible.true || binding.visible.false;
+  return {
+    quality: qualityOf(state),
+    text: textFor(binding, state),
+    classes: binding.tag === null ? {} : classesFor(binding, flag),
+    display: showing ? (flag === null || binding.visible[`${flag}`] ? '' : 'none') : null,
+    fill: binding.colors ? (number === null ? (binding.original.fill ?? '') : colorAt(binding.colors, number)) : null,
+    geometry: binding.fill ? (number === null ? binding.original.geometry : geometryAt(binding.fill, number, binding.original.geometry)) : null,
+  };
+}
+
+function writeText(target: Surface, text: string): void {
+  const only = target.firstChild;
+  if (only && only === target.lastChild && only.nodeType === TEXT_NODE) only.nodeValue = text;
+  else target.textContent = text;
+}
+
+export function paint(target: Surface, last: Look | null, next: Look): void {
+  if (last?.quality !== next.quality) target.setAttribute('data-quality', next.quality);
+  if (next.text !== null && last?.text !== next.text) writeText(target, next.text);
+  for (const [name, on] of Object.entries(next.classes)) if (last?.classes[name] !== on) target.classList.toggle(name, on);
+  if (next.display !== null && last?.display !== next.display) target.style.display = next.display;
+  if (next.fill !== null && last?.fill !== next.fill) {
+    if (next.fill) target.style.setProperty('fill', next.fill);
+    else target.style.removeProperty('fill');
   }
-  showText(bound, state);
-  if (usable(state)) showValue(bound, state.value);
-  else neutral(bound);
+  for (const [name, value] of Object.entries(next.geometry ?? {})) if (last?.geometry?.[name] !== value) target.setAttribute(name, value);
+}
+
+export function show(bounds: Bound[], state: TagState | null): void {
+  for (const bound of bounds) {
+    const next = look(bound.binding, state);
+    paint(bound.element, bound.shown, next);
+    bound.shown = next;
+  }
 }

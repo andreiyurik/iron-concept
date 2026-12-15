@@ -2,22 +2,13 @@ import { expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { runDev } from '../e2e/devsite';
 import { injectMessages } from '../e2e/inject';
+import { countFrames, frameStats, stopCounting } from './frames';
 import { DRAGGED, plantProject } from './plant';
+import { mainThreadWork, traced } from './trace';
 
 const STEPS = 240;
 const out = process.env.IRON_MEASURE_OUT ?? 'measure-results';
 const scanRate = process.env.IRON_MEASURE_SCAN_RATE ?? '100ms';
-
-interface Sample {
-  frames: number[];
-  release: number;
-  answered: number;
-  request: number;
-}
-
-function percentile(sorted: number[], p: number): number {
-  return sorted[Math.min(sorted.length - 1, Math.floor((p / 100) * sorted.length))];
-}
 
 const RUNS = [
   { elements: 500, values: 'live' },
@@ -45,26 +36,24 @@ for (const { elements, values } of RUNS) {
       const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
 
       await page.evaluate(() => {
-        const state = { frames: [] as number[], release: 0, answered: 0, run: true };
+        const state = { release: 0, answered: 0 };
         Object.assign(window, { measured: state });
-        const tick = (t: number) => {
-          state.frames.push(t);
-          if (state.run) requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
         addEventListener('pointerup', () => (state.release = performance.now()), { capture: true });
         const status = document.querySelector('[data-testid="write-status"]');
         new MutationObserver(() => {
           if (state.release && !state.answered && status?.getAttribute('data-writing') === 'false') state.answered = performance.now();
         }).observe(status as Element, { attributes: true, childList: true, subtree: true, characterData: true });
       });
-      await page.mouse.move(x, y);
-      await page.mouse.down();
-      for (let i = 1; i <= STEPS; i++) {
-        const phase = (i / STEPS) * Math.PI * 2;
-        await page.mouse.move(x + Math.sin(phase) * 200, y + (1 - Math.cos(phase)) * 80);
-      }
-      await page.evaluate(() => ((window as unknown as { measured: { run: boolean } }).measured.run = false));
+      const trace = await traced(browser, page, async () => {
+        await countFrames(page);
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        for (let i = 1; i <= STEPS; i++) {
+          const phase = (i / STEPS) * Math.PI * 2;
+          await page.mouse.move(x + Math.sin(phase) * 200, y + (1 - Math.cos(phase)) * 80);
+        }
+        await stopCounting(page);
+      });
       await page.mouse.move(x + 37, y + 11);
       await page.mouse.up();
       await expect(page.getByTestId('write-status')).toHaveText('every change written');
@@ -73,23 +62,19 @@ for (const { elements, values } of RUNS) {
         .poll(() => page.evaluate(() => (window as unknown as { measured: { answered: number } }).measured.answered))
         .toBeGreaterThan(0);
       const sample = await page.evaluate(() => {
-        const state = (window as unknown as { measured: { frames: number[]; release: number; answered: number } }).measured;
+        const state = (window as unknown as { measured: { release: number; answered: number } }).measured;
         const edits = performance.getEntriesByType('resource').filter((e) => e.name.endsWith('/api/v1/dev/edits'));
-        return { frames: state.frames, release: state.release, answered: state.answered, request: edits.at(-1)?.duration ?? -1 };
+        return { release: state.release, answered: state.answered, request: edits.at(-1)?.duration ?? -1 };
       });
-      const intervals = (sample as Sample).frames.slice(1).map((t, i) => t - sample.frames[i]);
-      const sorted = [...intervals].sort((a, b) => a - b);
+      const stats = await frameStats(page);
       const result = {
         elements,
         project: info.project.name,
         browser: `${browserName} ${browser.version()}`,
-        frames: intervals.length,
-        median_ms: Number(percentile(sorted, 50).toFixed(2)),
-        p95_ms: Number(percentile(sorted, 95).toFixed(2)),
-        max_ms: Number(sorted[sorted.length - 1].toFixed(2)),
         scan_rate: scanRate,
         values,
-        longer_than_one_refresh: intervals.filter((v) => v > 20).length,
+        ...stats,
+        ...mainThreadWork(trace, stats.frames),
         edit_request_ms: Number(sample.request.toFixed(1)),
         release_to_answered_ms: Number((sample.answered - sample.release).toFixed(1)),
       };

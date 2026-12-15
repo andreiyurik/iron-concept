@@ -242,7 +242,7 @@ If any fails, the ADR is revisited and the owner decides.
 
 ### Phase 0 measurement
 
-A **measurement** of one machine on 2026-12-15, not a performance claim.
+A **measurement** of one machine on 2026-12-15 and 16, not a performance claim.
 `ui/measure/plant.ts` writes a temporary project of 50 simulated tags (40
 `sine` numbers, 10 `cycle` bools, all at one `scan_rate`) and a 1600 × 900
 mimic of 500 or 2,000 bound elements (value texts, colour-mapped rects,
@@ -254,7 +254,11 @@ resource timing of the one writing `POST /api/v1/dev/edits`; release to
 answered runs from `pointerup` to that answer. `ui/measure/ready.spec.ts`
 nudges one element 20 times, on the pump station and on the 500-element
 mimic, and times each from the key press that commits it to its answer and
-to the editor being ready for the next gesture (defined below). Run them with
+to the editor being ready for the next gesture (defined below).
+`ui/measure/screen.spec.ts` watches the operator's mimic screen on the same
+2,000-element mimic for 5 s with no gesture. With `IRON_MEASURE_TRACE=1` the
+drag and the screen record a Chromium trace and add the renderer main
+thread's work per frame: scripting, style and layout, and paint. Run them with
 `cd ui && IRON_BIN=../target/release/iron npx playwright test --config playwright.measure.config.ts`
 (`IRON_MEASURE_SCAN_RATE` sets the load, default `100ms`); they are not
 part of the CI suite.
@@ -263,7 +267,9 @@ Environment: 11th Gen Intel Core i7-1185G7 @ 3.00 GHz, 4 cores, 8 threads,
 Iris Xe integrated graphics, 31 GiB; Omarchy (Arch-based) Linux
 7.3.6-17-omarchy x86_64; Playwright 1.65.2's Chromium 159.0.8154.6
 headless shell, without GPU compositing; UI production build, `iron`
-release build; viewport 1600 × 1000; one run per row. "vsync" is the
+release build; viewport 1600 × 1000; one run per row, with other
+processes on the machine (load average 4.5 to 7 during the rows, 10 to 11
+during some repeated traced runs). "vsync" is the
 headless shell's default 60 Hz frame pacing, so no interval below 16.7 ms
 can be observed and 16.7 ms means every refresh was met; "uncapped" adds
 `--disable-frame-rate-limit --disable-gpu-vsync`, where an interval is the
@@ -271,11 +277,19 @@ work of one frame.
 
 | Elements | Tag updates | Frames | Median, p95 (vsync) | Over 20 ms | Median, p95 (uncapped) | Edit request | Release to answered | 16 ms **target** |
 |---|---|---|---|---|---|---|---|---|
-| 500 | 50 tags every 100 ms | 274 | 16.7, 16.8 ms | 0 | 10.3, 17.5 ms | 12.7 ms | 19.1 ms | met at the 60 Hz cadence |
-| 500 | 50 tags every 1 s | 245 | 16.7, 16.8 ms | 0 | 12.1, 17.7 ms | 8.7 ms | 21.8 ms | met at the 60 Hz cadence |
-| 2,000 | 50 tags every 100 ms | 668 | 33.4, 66.7 ms | 497 | 33.6, 72.2 ms | 26.6 ms | 198.7 ms | **missed** |
-| 2,000 | 50 tags every 1 s | 267 | 16.7, 33.3 ms | 17 | 16.9, 20.0 ms | 29.0 ms | 46.6 ms | **missed** at p95 |
-| 2,000 | withheld from the page | 422 | 16.7, 16.8 ms | 2 | 16.8, 17.6 ms | 45.2 ms | 82.4 ms | met at the 60 Hz cadence |
+| 500 | 50 tags every 100 ms | 242 | 16.7, 16.8 ms | 0 | 10.7, 17.7 ms | 7.8 ms | 14.0 ms | met at the 60 Hz cadence |
+| 500 | 50 tags every 1 s | 242 | 16.7, 16.7 ms | 0 | 16.8, 17.7 ms | 8.9 ms | 13.4 ms | met at the 60 Hz cadence |
+| 2,000 | 50 tags every 100 ms | 486 | 16.7, 33.3 ms | 27 | 14.4, 17.7 ms | 26.6 ms | 106.6 ms | **missed** at p95 in this run |
+| 2,000 | 50 tags every 1 s | 260 | 16.7, 16.7 ms | 0 | 14.9, 17.7 ms | 23.9 ms | 26.8 ms | met at the 60 Hz cadence |
+| 2,000 | withheld from the page | 345 | 16.7, 16.7 ms | 1 | 16.8, 17.7 ms | 54.7 ms | 65.7 ms | met at the 60 Hz cadence |
+| 2,000, operator's screen, no drag | 50 tags every 100 ms | 285 | 16.7, 16.8 ms | 11 | 17.3, 17.5 ms | — | — | met at the 60 Hz cadence |
+
+Main-thread work per frame from the trace, uncapped, 50 tags every 100 ms
+at 2,000 elements, scripting / style and layout / paint: the editor's drag
+went from 32.1 / 39.0 / 12.7 ms before the fix below to 2.0 / 4.3 / 4.5 ms
+after it at load 5.5, and 6.9 / 7.4 / 7.2 ms and 15.8 / 11.0 / 9.5 ms in two
+repeats at load 10 to 11; the operator's screen did 2.5 / 1.1 / 0.9 ms
+before and 1.7 / 0.9 / 0.7 ms after.
 
 The table's last two columns were measured before
 [ADR 0046](../decisions/0046-a-mimic-change-is-applied-in-place.md), when a
@@ -309,18 +323,25 @@ frame target at 2,000 elements, below; the batching hypothesis there is
 the change to try first. A run on an otherwise idle machine is owed before
 the miss is taken as the editor's.
 
-At 500 elements the 16 ms target is met at the 60 Hz cadence only: the
-uncapped p95 (17.5 and 17.7 ms) shows a frame's work close to 16 ms, not
-below it, and "met" is unproven for a headed browser on the GPU and for a
-tablet, neither measured. The tablet measurement the exit criteria ask for
-is still owed. At 2,000 elements the target is missed: half the frames at
-the 100 ms load take two refreshes or more. What dominates is applying live
-values, not the drag: with tag updates withheld the same drag meets nearly
-every refresh, and a long-animation-frame probe of the 100 ms case, run
-once outside the spec, attributed under 1 % of the long frames' time to
-scripts over 5 ms; the time goes to the style and layout the value patches
-cause and to the many short tasks that apply them, one per tag message. The
-change to try first, a hypothesis not built here: apply the tag messages
-that arrive within one frame in a single `requestAnimationFrame` pass, so
-style and layout run once per frame instead of once per message. The owner
-decides whether the miss revisits ADR 0044 or is answered in P1.
+The trace found what the first measurement blamed on the value patches.
+A value patch inside the mimic forced 0.1 ms of layout; a changed value in
+the editor's tag browser forced 22 to 38 ms, because the editor fitted its
+page to the free space with container query units (`cqw`, `cqh`), and every
+layout of the editor then laid out the whole 2,000-element drawing and its
+2,000 overlay marks again. The page is now sized from a `ResizeObserver` on
+the free space, in pixels, and the same change costs 1.9 ms. The shared
+`Mimic` renderer also changed: it indexes its bound elements by tag, applies
+the changes of one animation frame in one pass, and writes only the values
+that differ; on this loaded machine its own share was not separable from
+the noise (the editor with the page fix alone measured 5.3 to 6.5 ms of
+scripting per frame against 6.9 ms with both, at the same load).
+
+At 500 elements and at 2,000 with updates every 1 s the 16 ms target is
+met at the 60 Hz cadence; at 2,000 elements with updates every 100 ms it
+was missed at p95 in the table's run (27 of 486 frames over 20 ms) and met
+in a traced run of the same row (9 of 512). What dominates now is paint and
+layout of the frames that carry value changes, about 4 ms each, not script.
+"Met" is unproven for a headed browser on the GPU and for a tablet, neither
+measured; the tablet measurement the exit criteria ask for is still owed.
+The owner decides whether the remaining p95 miss revisits ADR 0044 or is
+answered in P1.

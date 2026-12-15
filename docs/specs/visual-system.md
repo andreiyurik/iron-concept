@@ -252,9 +252,9 @@ is the screen's address. No project needs one
 | `data-iron-quality` | a tag path | the element shows that tag's quality: a `text` names it unless it is `GOOD` |
 | `data-iron-command` + `data-iron-command-value` | a command path; a number or `true`/`false` | a click asks for confirmation, then sends the value |
 
-Mechanics: one `Mimic` Svelte component parses the SVG once, collects the
-bound elements, and patches a bound element's attributes when its own tag
-changes. Re-rendering the whole SVG per update is rejected by design: 200
+Mechanics: one `Mimic` Svelte component parses the SVG once, indexes the
+bound elements by tag, and, once per animation frame, patches the bound
+elements whose own tag changed, writing only the values that differ. Re-rendering the whole SVG per update is rejected by design: 200
 bound elements at 10Hz would mean 2,000 full re-renders/sec; a bound
 element updates three attributes. Classes resolve against the UI's
 stylesheet, which ships `fill-green-500`, `fill-red-500`, `fill-amber-500`,

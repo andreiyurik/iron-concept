@@ -21,7 +21,9 @@
   const IDENTITY: Matrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 
   let section: HTMLElement;
+  let stage: HTMLDivElement;
   let sheet: HTMLDivElement;
+  let room = $state.raw({ width: 0, height: 0 });
   let root = $state.raw<SVGSVGElement | null>(null);
   let boxes = $state.raw(new Map<string, Box>());
   let matrix = $state.raw<Matrix>(IDENTITY);
@@ -33,6 +35,7 @@
 
   let editing = $derived(store.mode === 'edit');
   let view = $derived(store.root ? viewBoxOf(store.root) : ([0, 0, 16, 9] as const));
+  let fit = $derived(Math.min(room.width, (room.height * view[2]) / view[3]));
   let nodes = $derived(store.root ? flatten(store.root).filter((n) => n.path.length > 0) : []);
   let selected = $derived(store.selectedNode);
 
@@ -82,6 +85,15 @@
   $effect(() => {
     const observer = new ResizeObserver(() => place());
     observer.observe(sheet);
+    return () => observer.disconnect();
+  });
+
+  $effect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      room = { width, height };
+    });
+    observer.observe(stage);
     return () => observer.disconnect();
   });
 
@@ -199,11 +211,11 @@
       <span class="muted">Run: the page behaves as the operator's; a command asks for confirmation.</span>
     {/if}
   </header>
-  <div class="stage">
+  <div class="stage" bind:this={stage}>
     <div
       class="sheet"
       bind:this={sheet}
-      style="aspect-ratio: {view[2]} / {view[3]}; --ratio: {view[2] / view[3]}"
+      style="aspect-ratio: {view[2]} / {view[3]}; width: {fit}px"
       role="application"
       aria-label={editing ? `Mimic page in Edit mode${selected ? `, ${describeNode(selected)} selected; arrow keys move it` : ''}` : 'Mimic page in Run mode'}
       aria-roledescription="mimic page"
@@ -259,11 +271,9 @@
     flex: 1;
     place-items: center;
     min-height: 0;
-    container-type: size;
   }
   .sheet {
     position: relative;
-    width: min(100cqw, calc(100cqh * var(--ratio)));
     border: 1px solid var(--line);
     background: var(--surface);
     touch-action: none;

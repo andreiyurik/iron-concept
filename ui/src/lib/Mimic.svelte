@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { apply, collect, type Bound } from './mimic';
+  import { FrameBatch } from './frame';
+  import { byTag, collect, show, type Binding } from './mimic';
   import type { TagState } from './types';
 
   type Ask = (command: string, value: number | boolean) => void;
@@ -17,14 +18,14 @@
 
   let host: HTMLDivElement;
   let problem = $state('');
-  let commands = $state.raw(new Map<Element, NonNullable<Bound['command']>>());
+  let commands = $state.raw(new Map<Element, NonNullable<Binding['command']>>());
 
   function parse(text: string): SVGSVGElement | null {
     const document = new DOMParser().parseFromString(text, 'image/svg+xml');
     return document.querySelector('parsererror') ? null : (document.documentElement as unknown as SVGSVGElement);
   }
 
-  function arm(element: Element, command: NonNullable<Bound['command']>, armed: boolean): void {
+  function arm(element: Element, command: NonNullable<Binding['command']>, armed: boolean): void {
     if (!armed) {
       for (const name of ['role', 'tabindex', 'aria-label']) element.removeAttribute(name);
       element.classList.remove('iron-command');
@@ -47,22 +48,29 @@
     problem = '';
     host.replaceChildren(root);
     const bounds = collect(root);
-    commands = new Map(bounds.flatMap((b) => (b.command ? [[b.element, b.command] as const] : [])));
+    commands = new Map(bounds.flatMap((b) => (b.binding.command ? [[b.element, b.binding.command] as const] : [])));
+    const index = byTag(bounds);
+    const frame = new FrameBatch<string, TagState | null>((changes) => {
+      for (const [path, state] of changes) show(index.get(path) ?? [], state);
+    });
+    untrack(() => {
+      for (const [path, list] of index) show(list, states[path] ?? null);
+    });
     const stop = $effect.root(() => {
-      for (const bound of bounds) {
-        const path = bound.tag ?? bound.quality;
-        if (path !== null) $effect(() => apply(bound, states[path] ?? null));
-      }
+      for (const path of index.keys()) $effect(() => frame.queue(path, states[path] ?? null));
     });
     untrack(() => onrender?.(root));
-    return stop;
+    return () => {
+      frame.close();
+      stop();
+    };
   });
 
   $effect(() => {
     for (const [element, command] of commands) arm(element, command, interactive);
   });
 
-  function commandAt(target: EventTarget | null): NonNullable<Bound['command']> | undefined {
+  function commandAt(target: EventTarget | null): NonNullable<Binding['command']> | undefined {
     for (let at = target instanceof Element ? target : null; at && at !== host; at = at.parentElement) {
       const command = commands.get(at);
       if (command) return command;

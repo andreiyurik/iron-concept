@@ -1,6 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { humanize, mostUrgent, outstanding, tagLabel } from '../src/lib/display';
+import { FrameBatch } from '../src/lib/frame';
 import { bucketPoints, itemPoints } from '../src/lib/history';
+import { type Binding, look, paint, type Surface } from '../src/lib/mimic';
 import { align } from '../src/lib/trend';
 import { alarmOf } from './inject';
 
@@ -65,4 +67,98 @@ test('REQ-VIS-015: the banner shows unacknowledged before acknowledged, then the
   expect(mostUrgent([])).toBeNull();
   const quiet = { ...alarmOf('a.b', 'four', 3, false), state: 'NORMAL' as const, active: false };
   expect(outstanding([quiet, older])).toEqual([older]);
+});
+
+function binding(overrides: Partial<Binding>): Binding {
+  return {
+    tag: 'a.b',
+    quality: null,
+    text: false,
+    format: null,
+    classes: { true: [], false: [] },
+    animation: { true: null, false: null },
+    visible: { true: false, false: false },
+    fill: null,
+    colors: null,
+    command: null,
+    original: { fill: null, geometry: {} },
+    ...overrides,
+  };
+}
+
+const good = (value: number | boolean) => ({ value, quality: 'GOOD' as const, ts: 1, clock_suspect: false });
+
+test('REQ-VIS-013: changes within one frame are applied together in that frame, the last state of each tag wins', () => {
+  const frames: (() => void)[] = [];
+  const flushed: Map<string, number>[] = [];
+  const batch = new FrameBatch<string, number>((changes) => flushed.push(changes), (run) => frames.push(run));
+  batch.queue('a', 1);
+  batch.queue('b', 2);
+  batch.queue('a', 3);
+  expect(frames).toHaveLength(1);
+  expect(flushed).toEqual([]);
+  frames[0]();
+  expect(flushed).toEqual([new Map([['a', 3], ['b', 2]])]);
+  batch.queue('a', 4);
+  expect(frames).toHaveLength(2);
+  frames[1]();
+  expect(flushed[1]).toEqual(new Map([['a', 4]]));
+  batch.queue('b', 5);
+  batch.close();
+  frames[2]();
+  expect(flushed).toHaveLength(2);
+});
+
+test('REQ-VIS-013: a BAD or missing value is named and resets fill, size, and classes; UNCERTAIN names its quality', () => {
+  const text = binding({ text: true, format: '%.1f bar' });
+  expect(look(text, good(2.345)).text).toBe('2.3 bar');
+  expect(look(text, { ...good(2.345), quality: 'UNCERTAIN' }).text).toBe('2.3 bar UNCERTAIN');
+  expect(look(text, { ...good(2.345), quality: 'BAD' }).text).toBe('BAD');
+  expect(look(text, null)).toMatchObject({ text: 'NO VALUE', quality: 'UNKNOWN' });
+  const tank = binding({
+    fill: { direction: 'vertical', min: 0, max: 100, origin: 10, extent: 200 },
+    colors: [{ at: 0, rgb: [0, 0, 0] }, { at: 100, rgb: [255, 255, 255] }],
+    original: { fill: null, geometry: { x: '0', y: '10', width: '5', height: '200' } },
+  });
+  expect(look(tank, good(25))).toMatchObject({ fill: 'rgb(64, 64, 64)', geometry: { y: '160', height: '50' } });
+  expect(look(tank, { ...good(25), quality: 'BAD' })).toMatchObject({ quality: 'BAD', fill: '', geometry: { y: '10', height: '200' } });
+  const pump = binding({ classes: { true: ['fill-green-500'], false: ['fill-gray-400'] }, animation: { true: 'spin', false: null } });
+  expect(look(pump, good(true)).classes).toEqual({ 'fill-green-500': true, 'iron-animate-spin': true, 'fill-gray-400': false });
+  expect(look(pump, null).classes).toEqual({ 'fill-green-500': false, 'iron-animate-spin': false, 'fill-gray-400': false });
+  expect(look(binding({ tag: null, quality: 'a.b', text: true }), good(1)).text).toBe('');
+});
+
+test('a patch writes only what differs from what the element already shows', () => {
+  const writes: string[] = [];
+  const surface: Surface = {
+    set textContent(text: string | null) {
+      writes.push(`text ${text}`);
+    },
+    get textContent() {
+      return null;
+    },
+    firstChild: null,
+    lastChild: null,
+    setAttribute: (name, value) => writes.push(`${name}=${value}`),
+    classList: { toggle: (name, on) => (writes.push(`${on ? '+' : '-'}${name}`), on) },
+    style: {
+      set display(value: string) {
+        writes.push(`display ${value}`);
+      },
+      get display() {
+        return '';
+      },
+      setProperty: (name, value) => writes.push(`${name}: ${value}`),
+      removeProperty: (name) => (writes.push(`no ${name}`), ''),
+    },
+  };
+  const swatch = binding({ text: false, colors: [{ at: 0, rgb: [0, 0, 0] }, { at: 10, rgb: [10, 10, 10] }] });
+  const first = look(swatch, good(5));
+  paint(surface, null, first);
+  expect(writes).toEqual(['data-quality=GOOD', 'fill: rgb(5, 5, 5)']);
+  writes.length = 0;
+  paint(surface, first, look(swatch, good(5)));
+  expect(writes).toEqual([]);
+  paint(surface, first, look(swatch, good(7)));
+  expect(writes).toEqual(['fill: rgb(7, 7, 7)']);
 });
