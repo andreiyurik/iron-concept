@@ -1,7 +1,7 @@
 mod common;
 
 use common::{eventually, get, known, now_ms, plant, plant_alarms, post, request, start};
-use iron_domain::history::Width;
+use iron_domain::history::{Item, Width};
 use iron_domain::path::TagPath;
 use iron_historian::{SqliteHistorian, Storage};
 use iron_server::{AlarmJournal, Record};
@@ -119,11 +119,7 @@ async fn req_api_006_history_answers_exactly_the_historian_items_and_buckets() {
     let site = start(&f).await;
     let a = site.address;
     let first = known(a, "plant.temperature").await["ts"].as_i64().unwrap();
-    tokio::time::sleep(std::time::Duration::from_millis(1500)).await;
-    let (from, to) = (first - 1000, now_ms() - 200);
-    let answer = get(a, &format!("/api/v1/history?tag=plant.temperature&from={from}&to={to}")).await.json();
-    assert_eq!((answer["tag"].clone(), answer["width"].clone()), (json!("plant.temperature"), json!("raw")));
-    let items = answer["items"].as_array().unwrap();
+    let (from, to) = (first - 1000, first + 1500);
     let reader = SqliteHistorian::open(
         &f.data.join("historian.db"),
         iron_domain::history::Retention::default(),
@@ -131,11 +127,19 @@ async fn req_api_006_history_answers_exactly_the_historian_items_and_buckets() {
     )
     .unwrap();
     let tag = TagPath::parse("plant.temperature").unwrap();
+    eventually("a sample stored at or after the end of the window, so every sample inside it is stored", || async {
+        let after = reader.raw(&tag, at(to), at(to + 60_000)).unwrap();
+        after.iter().any(|item| matches!(item, Item::Value { carried: false, .. })).then_some(())
+    })
+    .await;
+    let answer = get(a, &format!("/api/v1/history?tag=plant.temperature&from={from}&to={to}")).await.json();
+    assert_eq!((answer["tag"].clone(), answer["width"].clone()), (json!("plant.temperature"), json!("raw")));
+    let items = answer["items"].as_array().unwrap();
     let stored = reader.raw(&tag, at(from), at(to)).unwrap();
     assert!(stored.len() > 5, "the simulator fed the historian: {}", stored.len());
     assert_eq!(items.len(), stored.len());
     for (item, s) in items.iter().zip(&stored) {
-        let iron_domain::history::Item::Value { sample, carried } = s else { panic!("only values here: {s:?}") };
+        let Item::Value { sample, carried } = s else { panic!("only values here: {s:?}") };
         assert_eq!(item["kind"], "value");
         assert_eq!(item["ts"], sample.ts.epoch_ms());
         assert_eq!(item["value"].as_f64(), sample.value);
