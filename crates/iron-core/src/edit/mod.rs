@@ -1,15 +1,23 @@
-use iron_config::diag::{self, Diagnostic, Location, Report};
+mod mimic;
+mod wire;
+
+use iron_config::diag::{self, Diagnostic, Location, Report, Rule};
+use iron_config::mimic::MimicName;
 use iron_config::schema::{self, FileKind, FILES};
 use iron_config::yaml::{self, Entry, Kind, Node, Span};
 use iron_config::{validate, Files};
 
+pub use iron_config::mimic::Address;
 pub use iron_config::yaml::{Member, Value};
+pub use mimic::{MimicEdit, Page};
+pub use wire::apply_json;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Edit {
     Set { file: String, path: Vec<String>, value: Value },
     Add { file: String, path: Vec<String>, key: String, value: Value },
     Remove { file: String, path: Vec<String> },
+    Mimic { mimic: MimicName, change: MimicEdit },
 }
 
 impl Edit {
@@ -17,6 +25,7 @@ impl Edit {
     pub fn file(&self) -> &str {
         match self {
             Edit::Set { file, .. } | Edit::Add { file, .. } | Edit::Remove { file, .. } => file,
+            Edit::Mimic { mimic, .. } => mimic.file(),
         }
     }
 }
@@ -31,11 +40,12 @@ pub fn apply(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
     let mut changed = Files::new();
     for edit in edits {
         let file = edit.file();
-        let src = out.get(file).map_or("", String::as_str);
-        if !editable(file) {
-            return Err(refused(file, src, Span::default(), "", &not_editable()));
-        }
-        let text = edit_text(src, edit).map_err(|(span, path, message)| refused(file, src, span, &path, &message))?;
+        let src = out.get(file).map(String::as_str);
+        let text = match edit {
+            Edit::Mimic { mimic, change } => mimic::edit_text(src, mimic, change)
+                .map_err(|r| report(*r.rule, file, src.unwrap_or_default(), r.span, &r.path, &r.message, r.hint))?,
+            _ => yaml_text(file, src.unwrap_or_default(), edit)?,
+        };
         changed.insert(file.to_string(), text.clone());
         out.insert(file.to_string(), text);
     }
@@ -47,18 +57,28 @@ pub fn apply(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
     }
 }
 
+fn yaml_text(file: &str, src: &str, edit: &Edit) -> Result<String, Report> {
+    if !editable(file) {
+        return Err(refused(file, src, Span::default(), "", &not_editable()));
+    }
+    edit_text(src, edit).map_err(|(span, path, message)| refused(file, src, span, &path, &message))
+}
+
 pub type Refusal = (Span, String, String);
 
 fn refused(file: &str, src: &str, span: Span, path: &str, message: &str) -> Report {
+    report(diag::EDIT, file, src, span, path, message, "Nothing was written. Check the path against the file.")
+}
+
+fn report(rule: Rule, file: &str, src: &str, span: Span, path: &str, message: &str, hint: &str) -> Report {
     let (line, col) = yaml::line_col(src, span.start);
     let (end_line, end_col) = yaml::line_col(src, span.end);
-    let rule = diag::EDIT;
     let diagnostic = Diagnostic {
         code: rule.code,
         severity: rule.severity(),
         location: Location { file: file.into(), path: path.into(), line, col, end_line, end_col },
         message: message.into(),
-        hint: "Nothing was written. Check the path against the file.".into(),
+        hint: hint.into(),
         requirement: rule.requirement,
         docs: rule.docs,
     };
@@ -75,10 +95,15 @@ fn not_editable() -> String {
     format!("only spec files under {} can be edited", schema::listed(&editable, "or"))
 }
 
-pub fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {
+fn not_yaml() -> Refusal {
+    (Span::default(), String::new(), "a mimic is edited as SVG, not as YAML".into())
+}
+
+fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {
     let value = match edit {
         Edit::Set { value, .. } | Edit::Add { value, .. } => Some(value),
         Edit::Remove { .. } => None,
+        Edit::Mimic { .. } => return Err(not_yaml()),
     };
     if let Some(message) = value.and_then(refuse_value) {
         return Err((Span::default(), String::new(), message));
@@ -113,10 +138,12 @@ pub fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {
             let owner = parent.split_last().and_then(|(k, gp)| entry(find(root.as_ref(), gp).ok()??, k)).map(|e| e.key_span);
             remove(src, map, owner, i, &at(path))
         }
+        Edit::Mimic { .. } => Err(not_yaml()),
     }?;
     let changed = match edit {
         Edit::Set { path, .. } | Edit::Remove { path, .. } => path.clone(),
         Edit::Add { path, key, .. } => path.iter().chain([key]).cloned().collect(),
+        Edit::Mimic { .. } => Vec::new(),
     };
     keeps_the_rest(root.as_ref(), &text, &changed, value)?;
     Ok(text)

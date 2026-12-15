@@ -51,6 +51,7 @@ support are in [../specs/](../specs/).
 | [0042](0042-process-simulation.md) | Process simulation: generators that read other tags | Proposed |
 | [0043](0043-svg-mimics-are-validated-not-cleaned.md) | SVG mimics are validated, not cleaned | Proposed |
 | [0044](0044-a-web-editor-of-edit-operations.md) | A web editor of edit operations, with no canvas engine | Proposed |
+| [0045](0045-mimic-spans-and-the-injected-edit-function.md) | Mimic spans from the one reader, and a pure edit function injected into `iron dev` | Proposed |
 
 ## Proposing a decision
 

@@ -1,5 +1,6 @@
 mod assets;
 mod dev;
+mod editor;
 mod json;
 mod mimics;
 mod serve;
@@ -36,6 +37,7 @@ use crate::journal::ActError;
 
 pub use assets::has_ui;
 pub use dev::{DevState, Problem};
+pub use editor::{EditFiles, Editor};
 pub use serve::{Peer, CLOSE_GRACE, HEADER_READ_TIMEOUT, MAX_CONNECTIONS};
 pub use session::{Access, MAX_HASHING, SESSION_CHECK};
 pub use ws::{GOING_AWAY, MAX_MESSAGE_BYTES, MAX_SOCKETS, SERVICE_RESTART, SESSION_ENDED};
@@ -59,6 +61,7 @@ pub struct Api {
     pub clock: Arc<dyn Clock>,
     pub port: u16,
     pub dev: Option<watch::Receiver<DevState>>,
+    editor: Option<Editor>,
     closing: watch::Receiver<Option<u16>>,
     live: mpsc::Sender<()>,
     sockets: Arc<Semaphore>,
@@ -104,13 +107,14 @@ impl Api {
         let (closing_tx, closing) = watch::channel(None);
         let (live, live_rx) = mpsc::channel(1);
         let sockets = Arc::new(Semaphore::new(MAX_SOCKETS));
-        let api = Api { server, project, site: site.to_string(), history, access, clock, port, dev: None, closing, live, sockets };
+        let api =
+            Api { server, project, site: site.to_string(), history, access, clock, port, dev: None, editor: None, closing, live, sockets };
         (api, Closer { closing: closing_tx, live: live_rx })
     }
 
     #[must_use]
-    pub fn with_dev(self, dev: Option<watch::Receiver<DevState>>) -> Api {
-        Api { dev, ..self }
+    pub fn with_dev(self, dev: Option<watch::Receiver<DevState>>, editor: Option<Editor>) -> Api {
+        Api { dev, editor, ..self }
     }
 
     fn knows(&self, tag: &str) -> bool {
@@ -161,6 +165,8 @@ pub fn router_with(api: Arc<Api>, beside: Router) -> Router {
         .route("/api/v1/dev", get(dev::state))
         .route("/api/v1/mimics", get(mimics::list))
         .route("/api/v1/mimics/{name}", get(mimics::one))
+        .route("/api/v1/dev/mimics/{name}", get(editor::mimic))
+        .route("/api/v1/dev/edits", post(editor::edits))
         .fallback(assets::serve)
         .with_state(api.clone())
         .merge(beside)

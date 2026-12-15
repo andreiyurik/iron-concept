@@ -266,7 +266,8 @@ Normative:
   MUST draw only from the allowlist: the elements `svg g defs title desc
   rect circle ellipse line polyline polygon path text tspan linearGradient
   radialGradient stop clipPath use`; geometry and presentation attributes,
-  `id`, `class`, `data-iron-*`; a `style` of presentation properties whose
+  `id`, `class`, `data-iron-*`, and the declarations of the SVG namespace
+  (`xmlns`, `xmlns:svg`) and of XLink (`xmlns:xlink`); a `style` of presentation properties whose
   values call no function but `rgb`, `rgba`, `hsl`, and `hsla`; and `href`
   only on `use` and only to `#id`, `url()` only to `#id`. A script, a
   `foreignObject`, an event handler, a `style` element, a DOCTYPE, a
@@ -310,7 +311,9 @@ exists, commit the SVG to Git. `iron dev` reloads a saved mimic.
 > screen subscribing to only its own tags — the page holds one socket for
 > every tag and the `Mimic` reads its own from it. `iron explain` does not
 > list mimics yet. The UI's entry point is the Mimics screen of the shell, a tab per
-> mimic (`#/mimics/<name>`).
+> mimic (`#/mimics/<name>`). Inkscape's plain SVG validates for shapes and
+> groups, but its text elements carry `xml:space` and a `style` with
+> `line-height`, which the allowlist refuses: such a text is fixed by hand.
 
 ## Layer 3 — Visual editor
 

@@ -368,6 +368,7 @@ fn server(args: &Args) -> ExitCode {
 
 fn site_options(args: &Args) -> Result<iron_runtime::Options, String> {
     let mut options = iron_runtime::Options::new(Path::new(&args.option("--project").unwrap_or_else(|| ".".into())));
+    options.edit_files = Some(iron_core::edit::apply_json);
     match (args.option("--listen"), args.option("--port")) {
         (Some(_), Some(_)) => return Err("give --listen or --port, not both".into()),
         (Some(listen), None) => {

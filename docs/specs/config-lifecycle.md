@@ -196,30 +196,42 @@ splices of the file's text; the file is never re-serialized.
 
 - An element MUST be named by its `id` or, when it has none, by its position:
   child-element indexes from the root, counted in that file's element tree
-  (comments and text are not counted). The edits of one request apply in
+  (comments and text are not counted). An `id` that two elements carry
+  names neither. The edits of one request apply in
   order, each addressing the document as the previous one left it. `set`
   changes an attribute of the named element or the text of a `text` or
-  `tspan`; `remove` is given an element address, and removes the element,
+  `tspan` that holds only text; `remove` is given an element address, and removes the element,
   or an element address and an attribute name, and removes the attribute;
-  `add` inserts an SVG fragment as a child at an index from 0 to the
+  `add` inserts an SVG fragment of exactly one element as a child at an index from 0 to the
   parent's child-element count. `set` on an existing attribute replaces the
   value between its existing quotes, escaping `&`, `<`, and that quote
   character; a new attribute is appended after the last attribute of the
-  opening tag, one space before it, in double quotes. There is no further
-  operation. `REQ-CFG-016 integration pending`
+  opening tag, one space before it, in double quotes. `set` of a text
+  replaces what lies between the tags, escaping `&`, `<`, and `>`. A removed
+  attribute takes the whitespace before it; a removed element alone on its
+  line takes the line. An added element goes on its own line, with the
+  indentation and line ending of the sibling it follows or precedes, when
+  that sibling starts its own line, and directly beside it otherwise; text
+  or a child put into a self-closing element opens it (`<g/>` becomes
+  `<g>…</g>`). There is no further operation. `REQ-CFG-016 integration`
 - A mimic edit MUST leave every byte it does not name untouched, never
   re-serializing the file, and the project's conformance vectors prove it
-  byte for byte. `REQ-CFG-017 integration pending`
+  byte for byte. `REQ-CFG-017 integration`
 - An edit whose result does not validate as a mimic
   ([visual-system.md](visual-system.md#binding-contract)) — a fragment
   outside the allowlist included — or does not read back as what was
-  written MUST NOT be written; the diagnostics are returned instead. `REQ-CFG-018 integration pending`
+  written MUST NOT be written; the diagnostics are returned instead. `REQ-CFG-018 integration`
 - A mimic MUST be created by an `add` that names a file
   `config/mimics/<name>.svg` that does not exist, with a page size; its
   request states the file's absence as its base, in place of a hash, and is
   refused `stale_file` if the file exists. The server writes the empty
   mimic — an `svg` root with the SVG namespace, a `viewBox` of the page
-  size, and a `title` of the name — so the browser serializes nothing. `REQ-CFG-019 integration pending`
+  size, and a `title` of the name — so the browser serializes nothing. `REQ-CFG-019 integration`
+
+The vectors are `conformance/mimic-edits.yaml`; how a position is found in
+the file is [ADR 0045](../decisions/0045-mimic-spans-and-the-injected-edit-function.md).
+An attribute value keeps no line break or tab — XML reads them back as
+spaces — so such a `set` is refused by `REQ-CFG-018`.
 
 The editor's request, its stale-file refusal, and its dry run are in
 [api.md](api.md#the-iron-dev-editor); the same operations reach agents

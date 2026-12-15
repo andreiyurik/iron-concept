@@ -1,0 +1,495 @@
+# Mimic files and edit operations in, changed files or diagnostics out.
+# Spec: docs/specs/config-lifecycle.md, "Edit operations on a mimic"; each
+# edit is written in the request shape of docs/specs/api.md, "The iron dev
+# editor".
+# `line_endings: crlf` turns every line break of the case's mimic files,
+# before and after, into CR LF; `bom: true` starts each of them with U+FEFF.
+# `expect.files` lists every changed file with its exact resulting text;
+# `expect.diagnostics` means nothing may be written.
+# A case with `project:` reads that example project from disk instead of
+# `files`, and `expect.replace` says the one place in `file` where `from`
+# becomes `to`; every other byte is kept.
+cases:
+  - name: no edit changes no byte
+    requirement: REQ-CFG-017
+    files:
+      config/tags/plant.yaml: |
+        pump_1:
+          running: { source: "sim://step:false:true:30s", type: bool }
+      config/mimics/m.svg: |
+        <?xml version="1.0" encoding="UTF-8"?>
+        <!-- drawn by hand -->
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <circle id="pump" data-iron-tag="pump_1.running" cx="10" cy="10" r="5"/>
+        </svg>
+    edits: []
+    expect:
+      files: {}
+
+  - name: the example project reads and writes back byte for byte
+    requirement: REQ-CFG-017
+    project: examples/pump_station
+    edits: []
+    expect:
+      files: {}
+
+  - name: one set on the example project changes exactly the value it names
+    requirement: REQ-CFG-017
+    project: examples/pump_station
+    edits:
+      - { op: set, file: config/mimics/pump_station.svg, element: [2], attribute: data-iron-range, value: "[0, 120]" }
+    expect:
+      replace:
+        file: config/mimics/pump_station.svg
+        from: 'data-iron-range="[0, 100]"'
+        to: 'data-iron-range="[0, 120]"'
+
+  - name: set on an existing attribute replaces only the bytes between its quotes, in a multi-line tag
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <rect id="tank"
+                x="1" y="2"
+                width="10" height="20" fill="#9ca3af"/>
+        </svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: tank, attribute: height, value: "25" }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <rect id="tank"
+                  x="1" y="2"
+                  width="10" height="25" fill="#9ca3af"/>
+          </svg>
+
+  - name: set keeps a single-quoted value single-quoted and escapes &, <, and that quote
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <g id='pump' aria-label='Pump'><rect width="1" height="1"/></g>
+        </svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: pump, attribute: aria-label, value: "Tom's \"pump\" & <valve>" }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <g id='pump' aria-label='Tom&apos;s "pump" &amp; &lt;valve>'><rect width="1" height="1"/></g>
+          </svg>
+
+  - name: a new attribute goes after the last one, one space before it, in double quotes
+    requirement: REQ-CFG-016
+    files:
+      config/tags/plant.yaml: |
+        pump_1:
+          running: { source: "sim://step:false:true:30s", type: bool }
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <circle id="pump"
+                  cx="10" cy="10" r="5"/>
+          <g><rect width="1" height="1"/></g>
+        </svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: pump, attribute: data-iron-tag, value: pump_1.running }
+      - { op: set, file: config/mimics/m.svg, element: [1], attribute: id, value: "a&b" }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <circle id="pump"
+                    cx="10" cy="10" r="5" data-iron-tag="pump_1.running"/>
+            <g id="a&amp;b"><rect width="1" height="1"/></g>
+          </svg>
+
+  - name: an Inkscape plain SVG takes a binding on the line of its last attribute
+    requirement: REQ-CFG-017
+    files:
+      config/tags/plant.yaml: |
+        pump_1:
+          running: { source: "sim://step:false:true:30s", type: bool }
+      config/mimics/m.svg: |
+        <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+        <!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+        <svg
+           width="640"
+           height="320"
+           viewBox="0 0 640 320"
+           version="1.1"
+           id="svg1"
+           xmlns="http://www.w3.org/2000/svg"
+           xmlns:svg="http://www.w3.org/2000/svg">
+          <defs
+             id="defs1" />
+          <g
+             id="layer1">
+            <rect
+               style="fill:#9ca3af;stroke:#374151;stroke-width:3"
+               id="tank"
+               width="120"
+               height="200"
+               x="40"
+               y="40" />
+            <circle
+               style="fill:#9ca3af"
+               id="pump"
+               cx="260"
+               cy="220"
+               r="30" />
+          </g>
+        </svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: pump, attribute: data-iron-tag, value: pump_1.running }
+      - { op: remove, file: config/mimics/m.svg, element: tank, attribute: style }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <?xml version="1.0" encoding="UTF-8" standalone="no"?>
+          <!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+          <svg
+             width="640"
+             height="320"
+             viewBox="0 0 640 320"
+             version="1.1"
+             id="svg1"
+             xmlns="http://www.w3.org/2000/svg"
+             xmlns:svg="http://www.w3.org/2000/svg">
+            <defs
+               id="defs1" />
+            <g
+               id="layer1">
+              <rect
+                 id="tank"
+                 width="120"
+                 height="200"
+                 x="40"
+                 y="40" />
+              <circle
+                 style="fill:#9ca3af"
+                 id="pump"
+                 cx="260"
+                 cy="220"
+                 r="30" data-iron-tag="pump_1.running" />
+            </g>
+          </svg>
+
+  - name: CR LF line endings, a BOM, a declaration and comments around the root are kept
+    requirement: REQ-CFG-017
+    line_endings: crlf
+    bom: true
+    files:
+      config/mimics/m.svg: |
+        <?xml version="1.0"?>
+        <!-- before -->
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <rect id="a" width="1" height="1"/>
+          <rect id="b" width="2" height="2"/>
+          <rect id="c" width="3" height="3"/>
+        </svg>
+        <!-- after -->
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: a, attribute: width, value: "5" }
+      - { op: remove, file: config/mimics/m.svg, element: b }
+      - { op: add, file: config/mimics/m.svg, parent: [], index: 2, fragment: '<rect id="d" width="4" height="4"/>' }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <?xml version="1.0"?>
+          <!-- before -->
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <rect id="a" width="5" height="1"/>
+            <rect id="c" width="3" height="3"/>
+            <rect id="d" width="4" height="4"/>
+          </svg>
+          <!-- after -->
+
+  - name: remove of an attribute inside a line takes the space before it
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="a" fill="red" width="1"/></svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: a, attribute: fill }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="a" width="1"/></svg>
+
+  - name: set of a text escapes &, <, and >, and opens a self-closing text
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <text id="label" x="1" y="2">Pump</text>
+          <text id="empty" x="1" y="9"/>
+          <text id="unit"><tspan id="u">bar</tspan></text>
+        </svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: label, text: "A & B < C > D" }
+      - { op: set, file: config/mimics/m.svg, element: empty, text: "--" }
+      - { op: set, file: config/mimics/m.svg, element: u, text: "m³/h" }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <text id="label" x="1" y="2">A &amp; B &lt; C &gt; D</text>
+            <text id="empty" x="1" y="9">--</text>
+            <text id="unit"><tspan id="u">m³/h</tspan></text>
+          </svg>
+
+  - name: the text of a text that holds a tspan is refused
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><text id="unit"><tspan>bar</tspan></text></svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: unit, text: "m" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#unit", requirement: REQ-CFG-016 }
+
+  - name: remove of an element alone on its line takes the line; beside another, only its bytes
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <g id="a">
+            <rect width="1" height="1"/>
+          </g>
+          <rect id="b" width="1" height="1"/><rect id="c" width="1" height="1"/>
+        </svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: a }
+      - { op: remove, file: config/mimics/m.svg, element: c }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <rect id="b" width="1" height="1"/>
+          </svg>
+
+  - name: add puts a fragment at a child index, on its own line where the siblings are
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <title>M</title>
+          <g id="row"><rect id="x" width="1" height="1"/></g>
+          <g id="empty"/>
+        </svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: [], index: 1, fragment: '<circle id="p" r="2"/>' }
+      - { op: add, file: config/mimics/m.svg, parent: row, index: 0, fragment: '<rect id="w" width="1" height="1"/>' }
+      - { op: add, file: config/mimics/m.svg, parent: empty, index: 0, fragment: "<g>\n    <rect width=\"2\" height=\"2\"/>\n  </g>" }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <title>M</title>
+            <circle id="p" r="2"/>
+            <g id="row"><rect id="w" width="1" height="1"/><rect id="x" width="1" height="1"/></g>
+            <g id="empty"><g>
+              <rect width="2" height="2"/>
+            </g></g>
+          </svg>
+
+  - name: the edits of one request apply in order, each on the document the last one left
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <rect width="1" height="1"/>
+        </svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: [0], attribute: id, value: tank }
+      - { op: set, file: config/mimics/m.svg, element: tank, attribute: width, value: "3" }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <rect width="3" height="1" id="tank"/>
+          </svg>
+
+  - name: an address that names no element, or two, is refused
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="a"/><rect id="a"/></svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: a, attribute: width, value: "1" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#a", requirement: REQ-CFG-016 }
+
+  - name: a position past the last child is refused
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="a"/></svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: [1] }
+    expect:
+      diagnostics:
+        - { severity: error, path: "/1", requirement: REQ-CFG-016 }
+
+  - name: the root cannot be removed
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="a"/></svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: [] }
+    expect:
+      diagnostics:
+        - { severity: error, path: "/", requirement: REQ-CFG-016 }
+
+  - name: an index past the parent's child count is refused
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="a"/></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: [], index: 2, fragment: "<rect/>" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "/", requirement: REQ-CFG-016 }
+
+  - name: a fragment that is not exactly one element is refused
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"/></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: a, index: 0, fragment: "<rect/><rect/>" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#a", requirement: REQ-CFG-016 }
+
+  - name: a fragment outside the allowlist does not validate and is not written
+    requirement: REQ-CFG-018
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"/></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: a, index: 0, fragment: "<script>alert(1)</script>" }
+    expect:
+      diagnostics:
+        - { severity: error, path: script, requirement: REQ-VIS-008 }
+
+  - name: a binding to a tag that does not exist does not validate and is not written
+    requirement: REQ-CFG-018
+    files:
+      config/tags/plant.yaml: |
+        pump_1:
+          running: { source: "sim://step:false:true:30s", type: bool }
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><circle id="p" r="1"/></svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: p, attribute: data-iron-tag, value: pump_2.running }
+    expect:
+      diagnostics:
+        - { severity: error, path: pump_2.running, requirement: REQ-VIS-011 }
+
+  - name: a value that would not read back as written is refused
+    requirement: REQ-CFG-018
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a" aria-label="x"/></svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: a, attribute: aria-label, value: "two\nlines" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#a", requirement: REQ-CFG-018 }
+
+  - name: a request whose second edit fails writes nothing at all
+    requirement: REQ-CFG-018
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"/></svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: a, attribute: opacity, value: "0.5" }
+      - { op: remove, file: config/mimics/m.svg, element: a, attribute: fill }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#a", requirement: REQ-CFG-016 }
+
+  - name: an add with a page creates the empty mimic
+    requirement: REQ-CFG-019
+    files:
+      config/tags/plant.yaml: |
+        pump_1:
+          running: { source: "sim://step:false:true:30s", type: bool }
+    edits:
+      - { op: add, file: config/mimics/overview.svg, page: [1920, 1080.5] }
+      - { op: add, file: config/mimics/overview.svg, parent: [], index: 1, fragment: '<circle id="p" data-iron-tag="pump_1.running" r="9"/>' }
+    expect:
+      files:
+        config/mimics/overview.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1080.5">
+            <title>overview</title>
+            <circle id="p" data-iron-tag="pump_1.running" r="9"/>
+          </svg>
+
+  - name: creating a mimic that exists, or one with no area, is refused
+    requirement: REQ-CFG-019
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"/>
+    edits:
+      - { op: add, file: config/mimics/m.svg, page: [100, 50] }
+    expect:
+      diagnostics:
+        - { severity: error, path: "", requirement: REQ-CFG-019 }
+
+  - name: a page with no area is refused
+    requirement: REQ-CFG-019
+    files: {}
+    edits:
+      - { op: add, file: config/mimics/m.svg, page: [0, 50] }
+    expect:
+      diagnostics:
+        - { severity: error, path: "", requirement: REQ-CFG-019 }
+
+  - name: editing a mimic that does not exist is refused
+    requirement: REQ-CFG-016
+    files: {}
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: a, attribute: width, value: "1" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "", requirement: REQ-CFG-016 }
+
+  - name: only config/mimics/<name>.svg is edited this way, so no name leaves the project
+    requirement: REQ-CFG-016
+    files: {}
+    edits:
+      - { op: add, file: config/mimics/../../etc/x.svg, page: [1, 1] }
+    expect:
+      diagnostics:
+        - { severity: error, path: "edits[0]", requirement: REQ-CFG-016 }
+
+  - name: an edit with a field it does not take is refused
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"/></svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: a, value: "x" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "edits[0]", requirement: REQ-CFG-016 }
+
+  - name: an edit with a field of the wrong type is refused
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"/></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: a, index: "0", fragment: "<rect/>" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "edits[0]", requirement: REQ-CFG-016 }

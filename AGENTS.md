@@ -111,7 +111,10 @@ these are the rules everything else follows.
   store opens through it and declares its schema as migrations.
   `crates/iron-server` is the server's READ core (tag engine, intake,
   alarm journal, subscriptions) and the HTTP API, WebSocket, and embedded
-  UI ([docs/specs/api.md](docs/specs/api.md)); it never holds a command
+  UI ([docs/specs/api.md](docs/specs/api.md)); under `iron dev` it serves
+  the mimic editor's endpoints with the edit function `iron-cli` injects
+  ([ADR 0045](docs/decisions/0045-mimic-spans-and-the-injected-edit-function.md)).
+  It never holds a command
   handle, and `scripts/crate-graph.py` keeps every READ-path crate off the
   WRITE path. `crates/iron-command` is the Command Service — the one WRITE
   path: request checks, the append-only command journal, the lifecycle —

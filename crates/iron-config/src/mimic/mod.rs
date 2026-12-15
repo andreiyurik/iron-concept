@@ -1,12 +1,20 @@
+mod name;
+mod tree;
+
+pub use name::MimicName;
+pub use tree::{document, Address, Attribute, Element, Malformed};
+
 use crate::binding::{self, Need, PREFIX};
 use crate::diag::{self, Rule};
+use crate::yaml::Span;
 use quick_xml::escape::escape;
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
 
 pub const DIR: &str = "config/mimics/";
 pub const MAX_BYTES: usize = 1 << 20;
-const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
+pub const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
+const BOM: char = '\u{feff}';
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
 const COLOR_FUNCTIONS: [&str; 4] = ["rgb", "rgba", "hsl", "hsla"];
 
@@ -64,9 +72,22 @@ pub fn is_mimic_file(file: &str) -> bool {
     file.starts_with(DIR) && file.ends_with(".svg")
 }
 
+fn scan<'s>(src: &'s str, mut each: impl FnMut(Event<'s>, Span)) -> Result<(), (usize, quick_xml::Error)> {
+    let skipped = if src.starts_with(BOM) { BOM.len_utf8() } else { 0 };
+    let mut reader = Reader::from_str(&src[skipped..]);
+    let offset = |position: u64| skipped + usize::try_from(position).unwrap_or_default();
+    loop {
+        let start = offset(reader.buffer_position());
+        match reader.read_event() {
+            Ok(Event::Eof) => return Ok(()),
+            Ok(event) => each(event, Span { start, end: offset(reader.buffer_position()) }),
+            Err(e) => return Err((offset(reader.error_position()), e)),
+        }
+    }
+}
+
 #[must_use]
 pub fn read(src: &str) -> Reading {
-    let mut reading = Reader::from_str(src);
     let mut state = State::default();
     if src.len() > MAX_BYTES {
         state.finding(
@@ -78,23 +99,15 @@ pub fn read(src: &str) -> Reading {
         );
         return state.reading;
     }
-    loop {
-        let at = usize::try_from(reading.buffer_position()).unwrap_or_default();
-        match reading.read_event() {
-            Ok(Event::Eof) => break,
-            Ok(event) => state.event(event, at),
-            Err(e) => {
-                let at = usize::try_from(reading.error_position()).unwrap_or_default();
-                state.finding(
-                    diag::MIMIC_XML,
-                    at,
-                    "xml",
-                    format!("the SVG is not well-formed XML: {e}"),
-                    "Open the file in an editor or Inkscape and fix the markup.".into(),
-                );
-                return state.reading;
-            }
-        }
+    if let Err((at, e)) = scan(src, |event, span| state.event(event, span.start)) {
+        state.finding(
+            diag::MIMIC_XML,
+            at,
+            "xml",
+            format!("the SVG is not well-formed XML: {e}"),
+            "Open the file in an editor or Inkscape and fix the markup.".into(),
+        );
+        return state.reading;
     }
     state.finish()
 }
@@ -233,7 +246,7 @@ impl State {
 
     fn allowed(&self, element: &str, key: &str, value: &str) -> bool {
         match key {
-            "xmlns" => value == SVG_NAMESPACE,
+            "xmlns" | "xmlns:svg" => value == SVG_NAMESPACE,
             "xmlns:xlink" => value == XLINK_NAMESPACE,
             "href" | "xlink:href" => element == "use" && value.starts_with('#'),
             "style" => safe_style(value),
@@ -414,6 +427,9 @@ mod tests {
         assert_eq!(reading.findings, vec![]);
         assert!(reading.svg.contains("a &amp; b &lt;"));
         assert_eq!(reading.title.as_deref(), Some("Pump"));
+        let inkscape = format!("<svg xmlns=\"{SVG_NAMESPACE}\" xmlns:svg=\"{SVG_NAMESPACE}\"/>");
+        assert_eq!(read(&inkscape).findings, vec![]);
+        assert_eq!(read("<svg xmlns:svg=\"http://evil.example/\"/>").findings[0].rule, diag::MIMIC_UNSAFE);
     }
 
     #[test]

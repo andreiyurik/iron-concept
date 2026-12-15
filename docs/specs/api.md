@@ -87,8 +87,8 @@ browser attacks are refused at the door:
 | `GET /api/v1/dev` | the `iron dev` status; 404 `not_found` from a server that is not `iron dev` |
 | `GET /api/v1/mimics` | the project's mimics, `{"name", "title"}` each |
 | `GET /api/v1/mimics/{name}` | one mimic as sanitized SVG |
-| `GET /api/v1/dev/mimics/{name}` | `iron dev` only: a mimic's file text and its hash (pending) |
-| `POST /api/v1/dev/edits` | `iron dev` only: a request of edit operations, or its dry run (pending) |
+| `GET /api/v1/dev/mimics/{name}` | `iron dev` only: a mimic's file text and its hash |
+| `POST /api/v1/dev/edits` | `iron dev` only: a request of edit operations, or its dry run |
 | `GET /api/v1/commands` | the declared commands and the latest journal records |
 | `POST /api/v1/commands` | a command request to the Command Service |
 | `GET /api/v1/commands/{id}` | one command's journal record |
@@ -366,7 +366,7 @@ config hash, which is computed from the validated project.
   and the editor shows them with `file:line` beside the last valid mimic
   (`REQ-API-024`), read-only until the file is fixed in text. An unknown
   name is 404 `unknown_mimic`; a server that is not `iron dev` answers 404
-  `not_found`. `REQ-API-025 integration pending`
+  `not_found`. `REQ-API-025 integration`
 - `POST /api/v1/dev/edits` takes `{"bases": {file: hash}, "dry_run",
   "edits": [...]}`, each edit one operation of
   [config-lifecycle.md](config-lifecycle.md#edit-operations-on-a-mimic),
@@ -379,7 +379,30 @@ config hash, which is computed from the validated project.
   differs or a file to be created exists; MUST apply
   every edit, in order, or none, refusing an invalid result with 422 `invalid_edit`
   and its diagnostics; and with `dry_run` MUST validate and write
-  nothing. A written result answers the new file hashes. `REQ-API-026 integration pending`
+  nothing. A written result answers the new file hashes. `REQ-API-026 integration`
+
+The request in detail: `bases` maps each file to its hash, or to `null` for
+a file to create; `dry_run` is `true` or `false` and may be left out
+(`false`). An element is an `id` (a string) or a position (a list of child
+indexes, `[]` for the root). Each edit carries `op` and `file` and exactly
+one of these sets of fields; any other field is refused:
+
+| `op` | Fields | Does |
+|---|---|---|
+| `set` | `element`, `attribute`, `value` | sets an attribute |
+| `set` | `element`, `text` | sets the text of a `text` or `tspan` |
+| `remove` | `element` | removes the element |
+| `remove` | `element`, `attribute` | removes the attribute |
+| `add` | `parent`, `index`, `fragment` | inserts one element |
+| `add` | `page` (`[width, height]`) | creates the file |
+
+The answer is `{"written", "hashes"}`: `written` is `false` for a dry run,
+and `hashes` maps each changed file to its hash after the edits — the hash
+a dry run would write. A role below `engineer` is refused 403 `role`; a
+body that is not of this shape, 400 `bad_body`. The diagnostics of a 422
+are a `diagnostics` list beside `error`. A written file replaces the old
+one by renaming a complete file over it, so the `iron dev` reload never
+reads half a file.
 
 ## What the API does not have yet
 

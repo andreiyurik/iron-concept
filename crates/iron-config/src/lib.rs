@@ -8,7 +8,7 @@ pub mod schema;
 pub mod validate;
 pub mod yaml;
 
-pub use canonical::config_hash;
+pub use canonical::{config_hash, file_hash};
 pub use diag::{Diagnostic, Report, Severity};
 pub use files::{load, Files};
 pub use model::Project;

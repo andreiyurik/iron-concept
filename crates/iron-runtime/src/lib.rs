@@ -73,6 +73,7 @@ pub struct Options {
     pub tls: Option<tls::Pair>,
     pub clock_check: fn() -> Option<bool>,
     pub site_zone: fn() -> Option<jiff::tz::TimeZone>,
+    pub edit_files: Option<api::EditFiles>,
 }
 
 impl Options {
@@ -89,6 +90,7 @@ impl Options {
             tls: None,
             clock_check: clock::checked,
             site_zone: automation::site_zone,
+            edit_files: None,
         }
     }
 }
@@ -452,7 +454,8 @@ async fn launch(
     }
     let buffer = edge.buffer_store().clone();
     let (api, closer) = Api::new(server.clone(), Arc::new(project), &site, stores.reader.clone(), access, clock.clone(), address.port());
-    let api = Arc::new(api.with_dev(dev));
+    let editor = options.edit_files.filter(|_| dev.is_some()).map(|edit| api::Editor::new(&options.project, edit));
+    let api = Arc::new(api.with_dev(dev, editor));
     let (stop, stopping) = watch::channel(None);
     let http = Http { listener, api, beside, closer, stopping: stopping.clone() };
     let parts = Parts { server, history: stores.reader, http, edge, data, clock, notifications, service };

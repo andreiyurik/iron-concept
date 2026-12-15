@@ -11,6 +11,11 @@ pub fn config_hash(project: &Project) -> String {
     format!("{:016x}", fnv1a_64(canonical(project).as_bytes()))
 }
 
+#[must_use]
+pub fn file_hash(text: &str) -> String {
+    format!("{:016x}", fnv1a_64(text.as_bytes()))
+}
+
 fn canonical(project: &Project) -> String {
     let declared = &project.declared;
     let mut document = vec![

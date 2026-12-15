@@ -102,6 +102,9 @@ rules! {
     ZERO_SCAN_RATE   = "IRON-E065", Some("REQ-DRV-034"), "specs/protocol-drivers.md";
     UNDEFINED_ALIAS  = "IRON-E066", Some("REQ-DRV-001"), "specs/protocol-drivers.md";
     EDIT             = "IRON-E070", None, "specs/config-lifecycle.md";
+    MIMIC_EDIT       = "IRON-E071", Some("REQ-CFG-016"), "specs/config-lifecycle.md";
+    MIMIC_READ_BACK  = "IRON-E072", Some("REQ-CFG-018"), "specs/config-lifecycle.md";
+    MIMIC_CREATE     = "IRON-E073", Some("REQ-CFG-019"), "specs/config-lifecycle.md";
     HISTORIAN        = "IRON-E080", Some("REQ-HIS-013"), "specs/historian.md";
     RAW_RETENTION    = "IRON-E081", Some("REQ-HIS-014"), "specs/historian.md";
     NOTIFICATIONS    = "IRON-E090", Some("REQ-NTF-001"), "specs/notifications.md";
