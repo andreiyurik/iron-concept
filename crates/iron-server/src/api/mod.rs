@@ -3,6 +3,7 @@ mod dev;
 mod editor;
 mod json;
 mod mimics;
+mod replace;
 mod serve;
 mod session;
 mod ws;
@@ -37,7 +38,7 @@ use crate::journal::ActError;
 
 pub use assets::has_ui;
 pub use dev::{DevState, Problem};
-pub use editor::{EditFiles, Editor};
+pub use editor::{EditFiles, Editor, MAX_EDITS};
 pub use serve::{Peer, CLOSE_GRACE, HEADER_READ_TIMEOUT, MAX_CONNECTIONS};
 pub use session::{Access, MAX_HASHING, SESSION_CHECK};
 pub use ws::{GOING_AWAY, MAX_MESSAGE_BYTES, MAX_SOCKETS, SERVICE_RESTART, SESSION_ENDED};

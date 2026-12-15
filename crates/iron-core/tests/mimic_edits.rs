@@ -39,7 +39,7 @@ fn project(case: &Value) -> Files {
 fn req_cfg_016_017_018_019_mimic_edit_vectors() {
     let doc = repo::vector("mimic-edits.yaml");
     let cases = doc["cases"].as_array().unwrap();
-    assert!(cases.len() >= 25, "expected at least 25 cases, found {}", cases.len());
+    assert!(cases.len() >= 39, "expected at least 39 cases, found {}", cases.len());
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let files = project(case);

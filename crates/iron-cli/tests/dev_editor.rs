@@ -93,7 +93,7 @@ async fn send(site: &Site, cookie: Option<&str>, body: &Value) -> Answer {
 }
 
 fn set_radius(base: &Value, radius: &str) -> Value {
-    json!({ "bases": { FILE: base }, "edits": [{ "op": "set", "file": FILE, "element": "pump", "attribute": "r", "value": radius }] })
+    json!({ "file": FILE, "base": base, "edits": [{ "op": "set", "file": FILE, "element": "pump", "attribute": "r", "value": radius }] })
 }
 
 fn code(answer: &Answer) -> (u16, String) {
@@ -140,6 +140,7 @@ async fn req_api_025_026_a_server_that_is_not_iron_dev_has_no_editor() {
 async fn req_api_026_a_set_writes_exactly_its_bytes_and_the_reload_serves_it() {
     let site = dev("write");
     let base = json!(file_hash(MIMIC));
+    keep_mode(&site);
     for name in ["vera", "otto"] {
         let cookie = login(site.address, name).await;
         assert_eq!(code(&send(&site, Some(&cookie), &set_radius(&base, "6")).await), refused(403, "role"), "{name}");
@@ -150,8 +151,9 @@ async fn req_api_026_a_set_writes_exactly_its_bytes_and_the_reload_serves_it() {
     assert_eq!(answer.status, 200, "{}", answer.body);
     let after = MIMIC.replacen("r=\"5\"", "r=\"6\"", 1);
     assert_eq!(site.read(FILE), after);
-    assert_eq!(answer.json(), json!({ "written": true, "hashes": { FILE: file_hash(&after) } }));
+    assert_eq!(answer.json(), json!({ "written": true, "hash": file_hash(&after) }));
     assert_eq!(std::fs::read_dir(site.project().join("config/mimics")).unwrap().count(), 1, "no temporary file is left");
+    kept_mode(&site);
     eventually("the reload serves the edited mimic", || async {
         Some(get(site.address, "/api/v1/mimics/plant").await).filter(|a| a.body.contains("r=\"6\"")).map(drop)
     })
@@ -168,7 +170,7 @@ async fn req_api_026_a_dry_run_a_failed_batch_and_a_file_outside_the_mimics_writ
     dry["dry_run"] = json!(true);
     let answer = send(&site, None, &dry).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
-    assert_eq!(answer.json(), json!({ "written": false, "hashes": { FILE: file_hash(&MIMIC.replacen("r=\"5\"", "r=\"6\"", 1)) } }));
+    assert_eq!(answer.json(), json!({ "written": false, "hash": file_hash(&MIMIC.replacen("r=\"5\"", "r=\"6\"", 1)) }));
     let mut batch = set_radius(&base, "6");
     batch["edits"].as_array_mut().unwrap().push(json!({ "op": "remove", "file": FILE, "element": "pump", "attribute": "fill" }));
     let failed = send(&site, None, &batch).await;
@@ -177,15 +179,17 @@ async fn req_api_026_a_dry_run_a_failed_batch_and_a_file_outside_the_mimics_writ
     let mut invalid = set_radius(&base, "6");
     invalid["edits"][0] = json!({ "op": "set", "file": FILE, "element": "pump", "attribute": "data-iron-tag", "value": "pump_9.running" });
     assert_eq!(code(&send(&site, None, &invalid).await), refused(422, "invalid_edit"));
-    assert_eq!(
-        code(&send(&site, None, &json!({ "bases": {}, "edits": set_radius(&base, "6")["edits"] })).await),
-        refused(422, "invalid_edit")
-    );
+    let deep = format!("{}{}", "<g>".repeat(5000), "</g>".repeat(5000));
+    let mut nested = set_radius(&base, "6");
+    nested["edits"][0] = json!({ "op": "add", "file": FILE, "parent": [], "index": 0, "fragment": deep });
+    let too_deep = send(&site, None, &nested).await;
+    assert_eq!(code(&too_deep), refused(422, "invalid_edit"));
+    assert_eq!(too_deep.json()["diagnostics"][0]["code"], "IRON-E116", "{}", too_deep.body);
     for file in ["config/tags/plant.yaml", "config/mimics/../tags/plant.yaml", "config/mimics/../../../etc/x.svg"] {
-        let outside = json!({ "bases": { file: null }, "edits": [{ "op": "add", "file": file, "page": [10, 10] }] });
+        let outside = json!({ "file": file, "base": null, "edits": [{ "op": "add", "file": file, "page": [10, 10] }] });
         assert_eq!(code(&send(&site, None, &outside).await), refused(422, "invalid_edit"), "{file}");
-        let in_edit = json!({ "bases": { FILE: base }, "edits": [{ "op": "add", "file": file, "page": [10, 10] }] });
-        assert_eq!(code(&send(&site, None, &in_edit).await), refused(422, "invalid_edit"), "{file}");
+        let in_edit = json!({ "file": FILE, "base": base, "edits": [{ "op": "add", "file": file, "page": [10, 10] }] });
+        assert_eq!(code(&send(&site, None, &in_edit).await), refused(400, "bad_body"), "{file}");
     }
     assert_eq!(site.read(FILE), MIMIC);
     assert_eq!(site.read("config/tags/plant.yaml"), TAGS);
@@ -195,12 +199,53 @@ async fn req_api_026_a_dry_run_a_failed_batch_and_a_file_outside_the_mimics_writ
 #[tokio::test(flavor = "multi_thread")]
 async fn req_api_026_cfg_019_a_mimic_is_created_from_an_absent_base_only_once() {
     let site = dev("create");
-    let create = json!({ "bases": { "config/mimics/overview.svg": null }, "edits": [{ "op": "add", "file": "config/mimics/overview.svg", "page": [640, 320] }] });
+    let create = json!({ "file": "config/mimics/overview.svg", "base": null, "edits": [{ "op": "add", "file": "config/mimics/overview.svg", "page": [640, 320] }] });
     let answer = send(&site, None, &create).await;
     assert_eq!(answer.status, 200, "{}", answer.body);
     let text = site.read("config/mimics/overview.svg");
     assert_eq!(text, "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 320\">\n  <title>overview</title>\n</svg>\n");
-    assert_eq!(answer.json()["hashes"]["config/mimics/overview.svg"], json!(file_hash(&text)));
+    assert_eq!(answer.json()["hash"], json!(file_hash(&text)));
     assert_eq!(code(&send(&site, None, &create).await), refused(409, "stale_file"));
     assert_eq!(site.read("config/mimics/overview.svg"), text);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_api_026_a_request_changes_one_file_with_one_to_256_edits() {
+    let site = dev("shape");
+    let base = json!(file_hash(MIMIC));
+    let one = set_radius(&base, "6")["edits"][0].clone();
+    let other = json!({ "op": "add", "file": "config/mimics/other.svg", "page": [10, 10] });
+    let shapes = [
+        json!({ "file": FILE, "base": base, "edits": [one.clone(), other] }),
+        json!({ "file": FILE, "base": base, "edits": [] }),
+        json!({ "file": FILE, "base": base, "edits": vec![one.clone(); 257] }),
+        json!({ "file": FILE, "edits": [one.clone()] }),
+        json!({ "bases": { FILE: base }, "edits": [one.clone()] }),
+    ];
+    for shape in &shapes {
+        assert_eq!(code(&send(&site, None, shape).await), refused(400, "bad_body"), "{shape}");
+    }
+    let most = send(&site, None, &json!({ "file": FILE, "base": base, "dry_run": true, "edits": vec![one; 256] })).await;
+    assert_eq!(most.status, 200, "{}", most.body);
+    assert_eq!(site.read(FILE), MIMIC);
+    assert!(!site.project().join("config/mimics/other.svg").exists());
+}
+
+#[cfg(unix)]
+fn keep_mode(site: &Site) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(site.project().join(FILE), std::fs::Permissions::from_mode(0o640)).unwrap();
+}
+
+#[cfg(unix)]
+fn kept_mode(site: &Site) {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = std::fs::metadata(site.project().join(FILE)).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o640, "the edited file keeps its permission bits");
+}
+
+#[cfg(not(unix))]
+fn keep_mode(_: &Site) {}
+
+#[cfg(not(unix))]
+fn kept_mode(_: &Site) {}

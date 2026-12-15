@@ -10,9 +10,11 @@ use crate::yaml::Span;
 use quick_xml::escape::escape;
 use quick_xml::events::{BytesRef, BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
+use std::collections::BTreeSet;
 
 pub const DIR: &str = "config/mimics/";
 pub const MAX_BYTES: usize = 1 << 20;
+pub const MAX_DEPTH: usize = 64;
 pub const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 const BOM: char = '\u{feff}';
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
@@ -26,6 +28,8 @@ const PRESENTATION: &str = "fill fill-opacity fill-rule stroke stroke-width stro
 fn listed(list: &str, name: &str) -> bool {
     list.split_whitespace().any(|item| item == name)
 }
+
+const DEPTH_HINT: &str = "Flatten the groups: a mimic needs few levels of <g>, and a drawing program's export can ungroup.";
 
 const SANITIZE_HINT: &str = "Export plain SVG without scripts, event handlers, external references, or editor metadata (in Inkscape: Save As > Plain SVG), or delete the element.";
 
@@ -119,6 +123,8 @@ struct State {
     skipping: usize,
     roots: usize,
     in_title: bool,
+    too_deep: bool,
+    ids: BTreeSet<String>,
 }
 
 struct Kept {
@@ -148,6 +154,11 @@ impl State {
     }
 
     fn open(&mut self, start: &BytesStart, at: usize, empty: bool) {
+        if self.depth + self.skipping >= MAX_DEPTH && !self.too_deep {
+            self.too_deep = true;
+            let message = format!("elements are nested more than {MAX_DEPTH} deep");
+            self.finding(diag::MIMIC_DEPTH, at, "xml", message, DEPTH_HINT.into());
+        }
         if self.skipping > 0 {
             self.skipping += usize::from(!empty);
             return;
@@ -239,9 +250,24 @@ impl State {
             }
             kept.attributes.push((key, value));
         }
+        self.identify(&kept, root, at);
         self.bind(&kept, &bindings, at);
         kept.attributes.retain(|(key, _)| !key.starts_with(PREFIX) || binding::find(&key[PREFIX.len()..]).is_some());
         Some(kept)
+    }
+
+    fn identify(&mut self, element: &Kept, root: bool, at: usize) {
+        let value = |name: &str| element.attributes.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone());
+        if root && value("xmlns").is_none() {
+            let message = format!("the <svg> root does not declare the SVG namespace, xmlns=\"{SVG_NAMESPACE}\"");
+            let hint = format!("Add xmlns=\"{SVG_NAMESPACE}\" to the <svg> element; without it a browser draws nothing.");
+            self.finding(diag::MIMIC_NAMESPACE, at, "xmlns", message, hint);
+        }
+        if let Some(id) = value("id").filter(|id| !self.ids.insert(id.clone())) {
+            let message = format!("two elements have id '{id}'");
+            let hint = "Give each element its own id: an id names one element, for bindings, url(#…) references, and the editor.";
+            self.finding(diag::MIMIC_DUPLICATE_ID, at, &id, message, hint.into());
+        }
     }
 
     fn allowed(&self, element: &str, key: &str, value: &str) -> bool {
@@ -464,5 +490,24 @@ mod tests {
         assert_eq!(rules("<circle data-iron-tag=\"a.b\" data-iron-format=\"%d\"/>"), [diag::MIMIC_BINDING_VALUE.code]);
         assert_eq!(rules("<rect data-iron-tag=\"a.b\" data-iron-fill=\"vertical\" x=\"0\" y=\"0\" width=\"1\" height=\"1\"/>").len(), 1);
         assert_eq!(rules("<rect data-iron-tag=\"a.b\" data-iron-fill=\"vertical\" data-iron-range=\"[0,1]\" width=\"1\"/>").len(), 1);
+    }
+
+    #[test]
+    fn req_vis_008_elements_nest_at_most_64_deep_in_the_reader_and_the_tree() {
+        let nested = |n: usize| svg(&format!("{}{}", "<g>".repeat(n), "</g>".repeat(n)));
+        assert_eq!(read(&nested(MAX_DEPTH - 1)).findings, vec![]);
+        assert!(document(&nested(MAX_DEPTH - 1)).is_ok());
+        let deep = read(&nested(5000));
+        assert_eq!(deep.findings.iter().map(|f| f.rule.code).collect::<Vec<_>>(), [diag::MIMIC_DEPTH.code]);
+        assert_eq!(read(&nested(MAX_DEPTH)).findings[0].rule, diag::MIMIC_DEPTH);
+        assert_eq!(document(&nested(5000)).map(|_| ()).unwrap_err().rule, diag::MIMIC_DEPTH);
+    }
+
+    #[test]
+    fn req_vis_028_the_root_declares_the_svg_namespace_and_an_id_names_one_element() {
+        let codes = |src: &str| read(src).findings.iter().map(|f| f.rule.code).collect::<Vec<_>>();
+        assert_eq!(codes("<svg viewBox=\"0 0 1 1\"><rect/></svg>"), [diag::MIMIC_NAMESPACE.code]);
+        assert_eq!(rules("<rect id=\"a\"/><g><rect id=\"a\"/></g>"), [diag::MIMIC_DUPLICATE_ID.code]);
+        assert_eq!(rules("<rect id=\"a\"/><rect id=\"b\"/>"), Vec::<&str>::new());
     }
 }

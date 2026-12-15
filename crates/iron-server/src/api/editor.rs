@@ -1,5 +1,3 @@
-use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
@@ -8,13 +6,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use iron_config::diag::Report;
-use iron_config::mimic::{self, MimicName};
+use iron_config::mimic::MimicName;
 use iron_config::{file_hash, validate, Files};
 use iron_domain::auth::{Actor, Role};
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::Mutex;
 
-use super::{json as answer, read_object, refuse, Api};
+use super::{json as answer, read_object, refuse, replace, Api};
 
 pub type EditFiles = fn(&Files, &[JsonValue]) -> Result<Files, Report>;
 
@@ -83,39 +81,42 @@ fn read_mimic(project: &FsPath, name: &str) -> Answer {
     Ok(json!({ "name": mimic.as_str(), "text": text, "hash": file_hash(text) }))
 }
 
+pub const MAX_EDITS: usize = 256;
+
 struct Request {
-    bases: BTreeMap<MimicName, Option<String>>,
+    mimic: MimicName,
+    base: Option<String>,
     dry_run: bool,
     edits: Vec<JsonValue>,
 }
 
 fn request(body: &JsonValue) -> Result<Request, Response> {
-    let invalid = |message: &str| refuse(StatusCode::UNPROCESSABLE_ENTITY, "invalid_edit", message);
     let bad = |message: &str| refuse(StatusCode::BAD_REQUEST, "bad_body", message);
-    let edits = body.get("edits").and_then(JsonValue::as_array).ok_or_else(|| bad("give edits: a list of edit operations"))?;
+    let file = body.get("file").and_then(JsonValue::as_str).ok_or_else(|| bad("give file: the one mimic the edits change"))?;
+    let mimic = MimicName::of_file(file).ok_or_else(|| {
+        refuse(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_edit",
+            &format!("'{file}' is not config/mimics/<name>.svg; only mimics are edited here"),
+        )
+    })?;
+    let base = match body.get("base") {
+        Some(JsonValue::Null) => None,
+        Some(JsonValue::String(hash)) => Some(hash.clone()),
+        _ => return Err(bad("give base: the file hash it was read with, or null for a file to create")),
+    };
     let dry_run = match body.get("dry_run") {
         None => false,
         Some(flag) => flag.as_bool().ok_or_else(|| bad("dry_run is true or false"))?,
     };
-    let given =
-        body.get("bases").and_then(JsonValue::as_object).ok_or_else(|| bad("give bases: {file: hash, or null for a file to create}"))?;
-    let mut bases = BTreeMap::new();
-    for (file, base) in given {
-        let mimic = MimicName::of_file(file)
-            .ok_or_else(|| invalid(&format!("'{file}' is not config/mimics/<name>.svg; only mimics are edited here")))?;
-        let base = match base {
-            JsonValue::Null => None,
-            JsonValue::String(hash) => Some(hash.clone()),
-            _ => return Err(bad("a base is the file hash, or null for a file to create")),
-        };
-        bases.insert(mimic, base);
+    let edits = body.get("edits").and_then(JsonValue::as_array).ok_or_else(|| bad("give edits: a list of edit operations"))?;
+    if edits.is_empty() || edits.len() > MAX_EDITS {
+        return Err(bad(&format!("a request carries 1 to {MAX_EDITS} edits, not {}", edits.len())));
     }
-    let touched: BTreeSet<MimicName> =
-        edits.iter().filter_map(|e| e.get("file").and_then(JsonValue::as_str)).filter_map(MimicName::of_file).collect();
-    if let Some(missing) = touched.iter().find(|m| !bases.contains_key(*m)) {
-        return Err(invalid(&format!("give a base for {}: the hash it was read with, or null to create it", missing.file())));
+    if edits.iter().any(|e| e.get("file").and_then(JsonValue::as_str) != Some(file)) {
+        return Err(bad(&format!("every edit of a request changes its one file, {file}")));
     }
-    Ok(Request { bases, dry_run, edits: edits.clone() })
+    Ok(Request { mimic, base, dry_run, edits: edits.clone() })
 }
 
 pub async fn edits(State(api): State<Arc<Api>>, Extension(actor): Extension<Actor>, body: axum::body::Body) -> Response {
@@ -136,62 +137,43 @@ pub async fn edits(State(api): State<Arc<Api>>, Extension(actor): Extension<Acto
     blocking(move || change(&project, edit, &request)).await
 }
 
+fn stale(mimic: &MimicName, base: Option<&String>, now: Option<&String>) -> Response {
+    let message = match (base, now) {
+        (None, Some(_)) => format!("{} exists already; open it instead of creating it", mimic.file()),
+        (Some(_), None) => format!("{} no longer exists; nothing was written", mimic.file()),
+        _ => format!("{} changed since it was read; read it again, nothing was written", mimic.file()),
+    };
+    refuse(StatusCode::CONFLICT, "stale_file", &message)
+}
+
 fn change(project: &FsPath, edit: EditFiles, request: &Request) -> Answer {
+    let mimic = &request.mimic;
     let files = iron_config::load(project).map_err(|e| unreadable(&e))?;
-    for (mimic, base) in &request.bases {
-        let now = files.get(mimic.file()).map(|text| file_hash(text));
-        if now != *base {
-            let message = match (base, now) {
-                (None, Some(_)) => format!("{} exists already; open it instead of creating it", mimic.file()),
-                (Some(_), None) => format!("{} no longer exists; nothing was written", mimic.file()),
-                _ => format!("{} changed since it was read; read it again, nothing was written", mimic.file()),
-            };
-            return Err(refuse(StatusCode::CONFLICT, "stale_file", &message));
-        }
+    let before = files.get(mimic.file());
+    let now = before.map(|text| file_hash(text));
+    if now != request.base {
+        return Err(stale(mimic, request.base.as_ref(), now.as_ref()));
     }
     let changed = edit(&files, &request.edits).map_err(|report| {
         with_diagnostics(StatusCode::UNPROCESSABLE_ENTITY, "invalid_edit", "the edits were refused; nothing was written", &report)
     })?;
-    let mut written = Vec::new();
-    for (file, text) in &changed {
-        let mimic = MimicName::of_file(file).filter(|m| request.bases.contains_key(m));
-        let mimic = mimic.ok_or_else(|| {
-            refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", &format!("an edit changed {file}, which it did not name"))
-        })?;
-        written.push((mimic, text));
-    }
-    if !request.dry_run {
-        let differ: Vec<(MimicName, &String)> = written.iter().filter(|(m, text)| files.get(m.file()) != Some(*text)).cloned().collect();
-        replace(project, &differ)
-            .map_err(|e| refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", &format!("cannot write the edited files: {e}")))?;
-    }
-    let hashes: serde_json::Map<String, JsonValue> =
-        written.iter().map(|(m, text)| (m.file().to_string(), json!(file_hash(text)))).collect();
-    Ok(json!({ "written": !request.dry_run, "hashes": hashes }))
-}
-
-fn replace(project: &FsPath, written: &[(MimicName, &String)]) -> std::io::Result<()> {
-    let dir = project.join(mimic::DIR);
-    std::fs::create_dir_all(&dir)?;
-    let staged: Vec<(PathBuf, PathBuf)> = written
-        .iter()
-        .map(|(mimic, _)| {
-            (dir.join(format!(".{}.svg.{}.tmp", mimic.as_str(), std::process::id())), dir.join(format!("{}.svg", mimic.as_str())))
-        })
-        .collect();
-    let stage = || -> std::io::Result<()> {
-        for ((temporary, _), (_, text)) in staged.iter().zip(written) {
-            let mut file = std::fs::File::create(temporary)?;
-            file.write_all(text.as_bytes())?;
-            file.sync_all()?;
+    let text = match (changed.len(), changed.get(mimic.file())) {
+        (1, Some(text)) => text,
+        _ => {
+            return Err(refuse(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "internal",
+                &format!("the edits changed other files than {}", mimic.file()),
+            ))
         }
-        staged.iter().try_for_each(|(temporary, target)| std::fs::rename(temporary, target))
     };
-    let done = stage();
-    if done.is_err() {
-        for (temporary, _) in &staged {
-            let _ = std::fs::remove_file(temporary);
-        }
+    if !request.dry_run && before != Some(text) {
+        replace::replace(project, mimic, text, request.base.as_deref()).map_err(|failure| match failure {
+            replace::Failure::Stale(on_disk) => stale(mimic, request.base.as_ref(), on_disk.as_ref()),
+            replace::Failure::Io(e) => {
+                refuse(StatusCode::INTERNAL_SERVER_ERROR, "internal", &format!("cannot write {}: {e}", mimic.file()))
+            }
+        })?;
     }
-    done
+    Ok(json!({ "written": !request.dry_run, "hash": file_hash(text) }))
 }

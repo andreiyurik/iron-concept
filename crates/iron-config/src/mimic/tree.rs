@@ -1,4 +1,5 @@
-use super::{predefined_entity, scan};
+use super::{predefined_entity, scan, MAX_DEPTH};
+use crate::diag::{self, Rule};
 use crate::yaml::Span;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::XmlVersion;
@@ -26,8 +27,15 @@ pub struct Element {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Malformed {
+    pub rule: Rule,
     pub at: usize,
     pub message: String,
+}
+
+impl Malformed {
+    fn xml(at: usize, message: impl Into<String>) -> Malformed {
+        Malformed { rule: diag::MIMIC_XML, at, message: message.into() }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,31 +66,26 @@ impl Element {
     }
 
     pub fn locate(&self, address: &Address) -> Result<(Vec<usize>, &Element), String> {
-        match address {
-            Address::Position(position) => {
-                self.at(position).map(|e| (position.clone(), e)).ok_or_else(|| format!("no element at {address}"))
-            }
-            Address::Id(id) => {
-                let mut found = Vec::new();
-                self.with_id(id, &mut Vec::new(), &mut found);
-                match found.len() {
-                    1 => Ok(found.remove(0)),
-                    0 => Err(format!("no element has id '{id}'")),
-                    n => Err(format!("{n} elements have id '{id}', so it names none of them")),
-                }
-            }
-        }
+        let found = match address {
+            Address::Position(position) => self.at(position).map(|e| (position.clone(), e)),
+            Address::Id(id) => self.with_id(id, &mut Vec::new()),
+        };
+        found.ok_or_else(|| match address {
+            Address::Id(id) => format!("no element has id '{id}'"),
+            Address::Position(_) => format!("no element at {address}"),
+        })
     }
 
-    fn with_id<'e>(&'e self, id: &str, here: &mut Vec<usize>, found: &mut Vec<(Vec<usize>, &'e Element)>) {
+    fn with_id(&self, id: &str, here: &mut Vec<usize>) -> Option<(Vec<usize>, &Element)> {
         if self.attribute("id").is_some_and(|a| a.value == id) {
-            found.push((here.clone(), self));
+            return Some((here.clone(), self));
         }
-        for (i, child) in self.children.iter().enumerate() {
+        self.children.iter().enumerate().find_map(|(i, child)| {
             here.push(i);
-            child.with_id(id, here, found);
+            let found = child.with_id(id, here);
             here.pop();
-        }
+            found
+        })
     }
 
     #[must_use]
@@ -94,19 +97,19 @@ impl Element {
 pub fn document(src: &str) -> Result<Element, Malformed> {
     let mut builder = Builder { src, open: Vec::new(), roots: Vec::new(), failure: None };
     if let Err((at, e)) = scan(src, |event, span| builder.event(&event, span)) {
-        return Err(Malformed { at, message: format!("the SVG is not well-formed XML: {e}") });
+        return Err(Malformed::xml(at, format!("the SVG is not well-formed XML: {e}")));
     }
     if let Some(failure) = builder.failure {
         return Err(failure);
     }
     if !builder.open.is_empty() {
-        return Err(Malformed { at: src.len(), message: "an element is never closed".into() });
+        return Err(Malformed::xml(src.len(), "an element is never closed"));
     }
     let mut roots = builder.roots.into_iter();
     match (roots.next(), roots.next()) {
         (Some(root), None) => Ok(root),
-        (None, _) => Err(Malformed { at: 0, message: "there is no element".into() }),
-        (Some(_), Some(second)) => Err(Malformed { at: second.span.start, message: "there is more than one top-level element".into() }),
+        (None, _) => Err(Malformed::xml(0, "there is no element")),
+        (Some(_), Some(second)) => Err(Malformed::xml(second.span.start, "there is more than one top-level element")),
     }
 }
 
@@ -141,8 +144,13 @@ impl Builder<'_> {
 
     fn start(&mut self, start: &BytesStart, open: Span, empty: bool) {
         let name = start.name().as_ref().to_string();
+        if self.open.len() >= MAX_DEPTH {
+            let message = format!("elements are nested more than {MAX_DEPTH} deep");
+            self.failure = Some(Malformed { rule: diag::MIMIC_DEPTH, at: open.start, message });
+            return;
+        }
         let Some(attributes) = attributes(self.src, open, name.len(), start) else {
-            self.failure = Some(Malformed { at: open.start, message: format!("an attribute of <{name}> is not well-formed") });
+            self.failure = Some(Malformed::xml(open.start, format!("an attribute of <{name}> is not well-formed")));
             return;
         };
         self.markup();

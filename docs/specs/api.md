@@ -367,25 +367,26 @@ config hash, which is computed from the validated project.
   (`REQ-API-024`), read-only until the file is fixed in text. An unknown
   name is 404 `unknown_mimic`; a server that is not `iron dev` answers 404
   `not_found`. `REQ-API-025 integration`
-- `POST /api/v1/dev/edits` takes `{"bases": {file: hash}, "dry_run",
-  "edits": [...]}`, each edit one operation of
-  [config-lifecycle.md](config-lifecycle.md#edit-operations-on-a-mimic),
-  and MUST require the `engineer` role and be 404 `not_found` outside
-  `iron dev`. It accepts only `config/mimics/<name>.svg` for now; any other
+- `POST /api/v1/dev/edits` takes `{"file", "base", "dry_run", "edits":
+  [...]}` — one file, and each edit one operation of
+  [config-lifecycle.md](config-lifecycle.md#edit-operations-on-a-mimic) on
+  that file — and MUST require the `engineer` role and be 404 `not_found`
+  outside `iron dev`. It accepts only `config/mimics/<name>.svg` for now; any other
   file is refused 422 `invalid_edit`, nothing written. It MUST
-  carry a base hash for every file it touches — or, for a mimic it creates,
-  the file's absence ([config-lifecycle.md](config-lifecycle.md#edit-operations-on-a-mimic))
-  — and refuse with 409 `stale_file`, writing nothing, when a file's hash
+  carry the file's base hash — or, for a mimic it creates, `null`, the
+  file's absence ([config-lifecycle.md](config-lifecycle.md#edit-operations-on-a-mimic))
+  — and refuse with 409 `stale_file`, writing nothing, when the file's hash
   differs or a file to be created exists; MUST apply
   every edit, in order, or none, refusing an invalid result with 422 `invalid_edit`
   and its diagnostics; and with `dry_run` MUST validate and write
-  nothing. A written result answers the new file hashes. `REQ-API-026 integration`
+  nothing. A written result answers the new file hash. `REQ-API-026 integration`
 
-The request in detail: `bases` maps each file to its hash, or to `null` for
-a file to create; `dry_run` is `true` or `false` and may be left out
-(`false`). An element is an `id` (a string) or a position (a list of child
+The request in detail: `dry_run` is `true` or `false` and may be left out
+(`false`); `edits` holds 1 to 256 edits, each naming the request's `file`;
+a request naming two files, or with no edit or more than 256, is 400
+`bad_body`. An element is an `id` (a string) or a position (a list of child
 indexes, `[]` for the root). Each edit carries `op` and `file` and exactly
-one of these sets of fields; any other field is refused:
+one of these sets of fields; an unknown key is refused:
 
 | `op` | Fields | Does |
 |---|---|---|
@@ -396,13 +397,17 @@ one of these sets of fields; any other field is refused:
 | `add` | `parent`, `index`, `fragment` | inserts one element |
 | `add` | `page` (`[width, height]`) | creates the file |
 
-The answer is `{"written", "hashes"}`: `written` is `false` for a dry run,
-and `hashes` maps each changed file to its hash after the edits — the hash
-a dry run would write. A role below `engineer` is refused 403 `role`; a
-body that is not of this shape, 400 `bad_body`. The diagnostics of a 422
-are a `diagnostics` list beside `error`. A written file replaces the old
-one by renaming a complete file over it, so the `iron dev` reload never
-reads half a file.
+The answer is `{"written", "hash"}`: `written` is `false` for a dry run,
+and `hash` is the file's hash after the edits — the hash a dry run would
+write. A role below `engineer` is refused 403 `role`; a body of another
+shape, 400 `bad_body`. The diagnostics of a 422 are a `diagnostics` list
+beside `error`. The file is written whole to a new file beside it and
+renamed over it, so the change is all or nothing and the `iron dev` reload
+never reads half a file; just before the rename the file on disk is hashed
+again and a change is refused `stale_file`. Known limit: a program that
+writes the file between that check and the rename is overwritten. A request
+over several files arrives with the feature that needs one, the editor's P2
+tag table, together with its rule for changing them all or none.
 
 ## What the API does not have yet
 

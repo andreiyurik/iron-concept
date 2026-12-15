@@ -11,7 +11,6 @@ pub enum MimicEdit {
     RemoveAttribute { element: Address, name: String },
     RemoveElement { element: Address },
     AddElement { parent: Address, index: usize, fragment: String },
-    AddFile { page: Page },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -33,6 +32,8 @@ const ADDRESS_HINT: &str = "Nothing was written. Read the file again and name an
 const MARKUP_HINT: &str = "Nothing was written. Fix the markup in a text editor; `iron validate` shows where.";
 const READ_BACK_HINT: &str =
     "Nothing was written. Check the value's whitespace and the fragment's markup; an attribute value keeps no line break or tab.";
+const CHARACTER_HINT: &str = "Nothing was written. Remove the control character; a line break or tab belongs only in a text.";
+const DEPTH_HINT: &str = "Nothing was written. Flatten the groups: a mimic nests at most 64 elements deep.";
 const CREATE_HINT: &str = "Nothing was written. Open the existing mimic or choose another name; a page is a positive width and height.";
 
 fn refused(rule: &'static Rule, span: Span, path: impl Into<String>, message: impl Into<String>, hint: &'static str) -> Refused {
@@ -44,37 +45,48 @@ fn not_applicable(path: &Address, message: impl Into<String>) -> Refused {
 }
 
 impl MimicEdit {
-    fn target(&self) -> Option<&Address> {
+    fn element(&self) -> &Address {
         match self {
             MimicEdit::SetAttribute { element, .. }
             | MimicEdit::SetText { element, .. }
             | MimicEdit::RemoveAttribute { element, .. }
-            | MimicEdit::RemoveElement { element } => Some(element),
-            MimicEdit::AddElement { parent, .. } => Some(parent),
-            MimicEdit::AddFile { .. } => None,
+            | MimicEdit::RemoveElement { element } => element,
+            MimicEdit::AddElement { parent, .. } => parent,
+        }
+    }
+
+    fn written(&self) -> &str {
+        match self {
+            MimicEdit::SetAttribute { value, .. } => value,
+            MimicEdit::SetText { text, .. } => text,
+            MimicEdit::AddElement { fragment, .. } => fragment,
+            MimicEdit::RemoveAttribute { .. } | MimicEdit::RemoveElement { .. } => "",
         }
     }
 }
 
-pub fn edit_text(src: Option<&str>, mimic: &MimicName, change: &MimicEdit) -> Result<String, Refused> {
-    let (src, target) = match (src, change.target(), change) {
-        (None, _, MimicEdit::AddFile { page }) => return create(mimic, *page),
-        (Some(_), _, MimicEdit::AddFile { .. }) => {
-            return Err(refused(&diag::MIMIC_CREATE, Span::default(), "", format!("{} already exists", mimic.file()), CREATE_HINT))
-        }
-        (None, _, _) => {
-            let message = format!("{} does not exist; create it with an add that gives a page", mimic.file());
-            return Err(refused(&diag::MIMIC_EDIT, Span::default(), "", message, ADDRESS_HINT));
-        }
-        (Some(src), Some(target), _) => (src, target),
-        (Some(_), None, _) => return Err(not_applicable(&Address::Position(Vec::new()), "the edit names no element")),
-    };
+#[must_use]
+pub fn missing(mimic: &MimicName) -> Refused {
+    let message = format!("{} does not exist; create it with an add that gives a page", mimic.file());
+    refused(&diag::MIMIC_EDIT, Span::default(), "", message, ADDRESS_HINT)
+}
+
+pub fn edit_text(src: &str, change: &MimicEdit) -> Result<String, Refused> {
+    let target = change.element();
+    if let Some(c) = change.written().chars().find(|c| !is_xml_char(*c)) {
+        let message = format!("U+{:04X} is not a character XML 1.0 allows, so no browser could read the file", u32::from(c));
+        return Err(refused(&diag::MIMIC_CHARACTER, Span::default(), target.to_string(), message, CHARACTER_HINT));
+    }
     let root = document(src).map_err(|m| {
         refused(&diag::MIMIC_EDIT, Span { start: m.at, end: m.at }, "", format!("the file cannot be edited: {}", m.message), MARKUP_HINT)
     })?;
     let (position, element) = root.locate(target).map_err(|message| not_applicable(target, message))?;
     let text = splice_change(src, element, &position, target, change)?;
-    if reads_back(&root, element, &position, &text, change) {
+    let after = document(&text).map_err(|m| {
+        let rule = if m.rule == diag::MIMIC_DEPTH { &diag::MIMIC_DEPTH } else { &diag::MIMIC_READ_BACK };
+        refused(rule, element.open, target.to_string(), format!("the edited file would not read back: {}", m.message), READ_BACK_HINT)
+    })?;
+    if reads_back(&root, element, &position, &after, change) {
         Ok(text)
     } else {
         let message = "the edited file would not read back as the edit wrote it";
@@ -82,7 +94,10 @@ pub fn edit_text(src: Option<&str>, mimic: &MimicName, change: &MimicEdit) -> Re
     }
 }
 
-fn create(mimic: &MimicName, page: Page) -> Result<String, Refused> {
+pub fn create(src: Option<&str>, mimic: &MimicName, page: Page) -> Result<String, Refused> {
+    if src.is_some() {
+        return Err(refused(&diag::MIMIC_CREATE, Span::default(), "", format!("{} already exists", mimic.file()), CREATE_HINT));
+    }
     let positive = |n: f64| n.is_finite() && n > 0.0;
     if !(positive(page.width) && positive(page.height)) {
         let message = format!("a page of {} by {} has no area", page.width, page.height);
@@ -94,6 +109,16 @@ fn create(mimic: &MimicName, page: Page) -> Result<String, Refused> {
         page.height,
         mimic.as_str()
     ))
+}
+
+fn is_xml_char(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..)
+}
+
+fn holds_only_xml_chars(element: &Element) -> bool {
+    element.attributes.iter().all(|a| a.value.chars().all(is_xml_char))
+        && element.text.as_deref().unwrap_or_default().chars().all(is_xml_char)
+        && element.children.iter().all(holds_only_xml_chars)
 }
 
 fn splice_change(src: &str, element: &Element, position: &[usize], target: &Address, change: &MimicEdit) -> Result<String, Refused> {
@@ -133,7 +158,6 @@ fn splice_change(src: &str, element: &Element, position: &[usize], target: &Addr
         MimicEdit::RemoveElement { .. } if position.is_empty() => Err(not_applicable(target, "the root <svg> cannot be removed")),
         MimicEdit::RemoveElement { .. } => Ok(splice(src, own_line(src, element.span), "")),
         MimicEdit::AddElement { index, fragment, .. } => add(src, element, target, *index, fragment),
-        MimicEdit::AddFile { .. } => Err(not_applicable(target, "a page creates a file")),
     }
 }
 
@@ -145,7 +169,14 @@ fn add(src: &str, parent: &Element, target: &Address, index: usize, fragment: &s
             format!("<{}> has {count} child elements, so a new one goes at 0 to {count}, not {index}", parent.name),
         ));
     }
-    let piece = document(fragment).map_err(|m| not_applicable(target, format!("the fragment is not one element: {}", m.message)))?;
+    let piece = document(fragment).map_err(|m| match m.rule == diag::MIMIC_DEPTH {
+        true => refused(&diag::MIMIC_DEPTH, Span::default(), target.to_string(), format!("the fragment's {}", m.message), DEPTH_HINT),
+        false => not_applicable(target, format!("the fragment is not one element: {}", m.message)),
+    })?;
+    if !holds_only_xml_chars(&piece) {
+        let message = "the fragment refers to a character XML 1.0 does not allow";
+        return Err(refused(&diag::MIMIC_CHARACTER, Span::default(), target.to_string(), message, CHARACTER_HINT));
+    }
     if piece.span != (Span { start: 0, end: fragment.len() }) {
         return Err(not_applicable(target, "the fragment must be exactly one element, with nothing before or after it"));
     }
@@ -172,8 +203,7 @@ fn open_up(src: &str, element: &Element, target: &Address, inner: &str) -> Resul
     Ok(splice(src, Span { start: slash, end: element.open.end }, &format!(">{inner}</{}>", element.name)))
 }
 
-fn reads_back(before: &Element, element: &Element, position: &[usize], text: &str, change: &MimicEdit) -> bool {
-    let Ok(after) = document(text) else { return false };
+fn reads_back(before: &Element, element: &Element, position: &[usize], after: &Element, change: &MimicEdit) -> bool {
     let edited = after.at(position);
     let same_count = after.count() == before.count();
     match change {
@@ -192,7 +222,6 @@ fn reads_back(before: &Element, element: &Element, position: &[usize], text: &st
             after.count() == before.count() + piece.count()
                 && edited.and_then(|p| p.children.get(*index)).is_some_and(|added| same(added, &piece))
         }),
-        MimicEdit::AddFile { .. } => false,
     }
 }
 

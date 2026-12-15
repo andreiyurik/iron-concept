@@ -314,16 +314,38 @@ cases:
             <rect width="3" height="1" id="tank"/>
           </svg>
 
-  - name: an address that names no element, or two, is refused
+  - name: an id that no element carries is refused
     requirement: REQ-CFG-016
     files:
       config/mimics/m.svg: |
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="a"/><rect id="a"/></svg>
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="a"/></svg>
     edits:
-      - { op: set, file: config/mimics/m.svg, element: a, attribute: width, value: "1" }
+      - { op: set, file: config/mimics/m.svg, element: zz, attribute: width, value: "1" }
     expect:
       diagnostics:
-        - { severity: error, path: "#a", requirement: REQ-CFG-016 }
+        - { severity: error, path: "#zz", requirement: REQ-CFG-016 }
+
+  - name: setting an id another element carries does not validate and is not written
+    requirement: REQ-CFG-018
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="a"/><rect id="b"/></svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: b, attribute: id, value: a }
+    expect:
+      diagnostics:
+        - { severity: error, path: a, requirement: REQ-VIS-028 }
+
+  - name: removing the root's namespace does not validate and is not written
+    requirement: REQ-CFG-018
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><rect id="a"/></svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: [], attribute: xmlns }
+    expect:
+      diagnostics:
+        - { severity: error, path: xmlns, requirement: REQ-VIS-028 }
 
   - name: a position past the last child is refused
     requirement: REQ-CFG-016
@@ -493,3 +515,91 @@ cases:
     expect:
       diagnostics:
         - { severity: error, path: "edits[0]", requirement: REQ-CFG-016 }
+
+  - name: a key no edit takes is refused as unknown
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"/></svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: a, attribute: fill, value: red, colour: red }
+    expect:
+      diagnostics:
+        - { severity: error, path: "edits[0]", requirement: REQ-CFG-016 }
+
+  - name: a fragment nested more than 64 elements deep is refused
+    requirement: REQ-VIS-008
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"/></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: [], index: 0, fragment: "<g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g>" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "/", requirement: REQ-VIS-008 }
+
+  - name: a fragment that would nest the file more than 64 elements deep is refused
+    requirement: REQ-VIS-008
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"/></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: [], index: 0, fragment: "<g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g><g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g></g>" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "/", requirement: REQ-VIS-008 }
+
+  - name: a control character in a value is refused
+    requirement: REQ-CFG-018
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a" aria-label="x"/><text id="t">x</text></svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: a, attribute: aria-label, value: "1\u00012" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#a", requirement: REQ-CFG-018 }
+
+  - name: a NUL in a value is refused
+    requirement: REQ-CFG-018
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a" aria-label="x"/></svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: a, attribute: aria-label, value: "\u0000" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#a", requirement: REQ-CFG-018 }
+
+  - name: a backspace in a text is refused
+    requirement: REQ-CFG-018
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><text id="t">x</text></svg>
+    edits:
+      - { op: set, file: config/mimics/m.svg, element: t, text: "a\u0008b" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#t", requirement: REQ-CFG-018 }
+
+  - name: a fragment with a control character, raw or as a reference, is refused
+    requirement: REQ-CFG-018
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"/></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: a, index: 0, fragment: "<text>&#1;</text>" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#a", requirement: REQ-CFG-018 }
+
+  - name: a raw control character in a fragment is refused
+    requirement: REQ-CFG-018
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"/></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: a, index: 0, fragment: "<rect aria-label=\"\u0007\"/>" }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#a", requirement: REQ-CFG-018 }

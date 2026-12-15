@@ -34,10 +34,10 @@ a file in Git as the truth ([beliefs](../vision/beliefs.md)) rules out the rest.
   completed gesture becomes one request of the existing closed set `set` /
   `add` / `remove`, extended from YAML to mimic files
   ([config-lifecycle.md](../specs/config-lifecycle.md#edit-operations-on-a-mimic)).
-  `iron-core` splices bytes, validates, and writes only a valid result. A
-  request carries the hash of the content it was based on, so a file changed
-  meanwhile is refused as stale
-  ([api.md](../specs/api.md#the-iron-dev-editor)). Undo is a session stack
+  `iron-core` splices bytes and validates; the dev endpoint writes only a
+  valid result ([ADR 0045](0045-mimic-spans-and-the-injected-edit-function.md)).
+  A request carries the hash of the content it was based on, so a file
+  changed meanwhile is refused as stale ([api.md](../specs/api.md#the-iron-dev-editor)). Undo is a session stack
   of inverse edits through the same operations; Git is the durable history.
 - **Crate graph, to be confirmed by the prototype.** Runtime crates do not
   depend on `iron-core` ([ADR 0029](0029-config-model-crate.md)), so the dev

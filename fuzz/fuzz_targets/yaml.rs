@@ -84,7 +84,7 @@ fuzz_target!(|data: &[u8]| {
 
     match &edit {
         Edit::Remove { .. } => assert!(at(&after_root, &changed).is_none(), "{changed:?} survived its removal in {out:?}"),
-        Edit::Mimic { .. } => unreachable!("the target builds only YAML edits"),
+        Edit::Mimic { .. } | Edit::NewMimic { .. } => unreachable!("the target builds only YAML edits"),
         Edit::Set { .. } | Edit::Add { .. } => {
             let node = at(&after_root, &changed).unwrap_or_else(|| panic!("{changed:?} missing after {edit:?}: {out:?}"));
             match &value {

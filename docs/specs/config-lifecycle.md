@@ -196,8 +196,8 @@ splices of the file's text; the file is never re-serialized.
 
 - An element MUST be named by its `id` or, when it has none, by its position:
   child-element indexes from the root, counted in that file's element tree
-  (comments and text are not counted). An `id` that two elements carry
-  names neither. The edits of one request apply in
+  (comments and text are not counted); an `id` names one element, as the
+  validator holds (`REQ-VIS-028`). The edits of one request apply in
   order, each addressing the document as the previous one left it. `set`
   changes an attribute of the named element or the text of a `text` or
   `tspan` that holds only text; `remove` is given an element address, and removes the element,
@@ -220,7 +220,10 @@ splices of the file's text; the file is never re-serialized.
 - An edit whose result does not validate as a mimic
   ([visual-system.md](visual-system.md#binding-contract)) — a fragment
   outside the allowlist included — or does not read back as what was
-  written MUST NOT be written; the diagnostics are returned instead. `REQ-CFG-018 integration`
+  written, or that writes a character XML 1.0 does not allow (anything but
+  tab, LF, CR, U+0020–U+D7FF, U+E000–U+FFFD, and U+10000 on) in an
+  attribute value, a text, or a fragment, MUST NOT be written; the
+  diagnostics are returned instead. `REQ-CFG-018 integration`
 - A mimic MUST be created by an `add` that names a file
   `config/mimics/<name>.svg` that does not exist, with a page size; its
   request states the file's absence as its base, in place of a hash, and is

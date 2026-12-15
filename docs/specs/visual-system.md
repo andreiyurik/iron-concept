@@ -262,7 +262,8 @@ and `fill-gray-400`; a class it does not define has no effect.
 
 Normative:
 
-- A mimic MUST be well-formed XML of at most 1 MiB whose root is `svg`, and
+- A mimic MUST be well-formed XML of at most 1 MiB, with elements nested at
+  most 64 deep (`IRON-E116`), whose root is `svg`, and
   MUST draw only from the allowlist: the elements `svg g defs title desc
   rect circle ellipse line polyline polygon path text tspan linearGradient
   radialGradient stop clipPath use`; geometry and presentation attributes,
@@ -275,6 +276,10 @@ Normative:
   allowlist MUST be a validation error (`IRON-E110`, `IRON-E111`): a mimic
   is untrusted markup and nothing is dropped silently. Comments and the XML
   declaration are not content and are not reported. `REQ-VIS-008 unit`
+- The `svg` root MUST declare the SVG namespace as its default namespace
+  (`xmlns`), and an `id` MUST be carried by one element only (`IRON-E117`,
+  `IRON-E118`): a browser draws nothing outside the namespace, and an `id`
+  names exactly one element for a `url(#…)`, a `use`, and the editor. `REQ-VIS-028 unit`
 - `iron server` MUST serve only the sanitized form of a mimic that
   validated, and MUST NOT start with one that did not, so no script, event
   handler, or external reference reaches a browser. `REQ-VIS-009 integration`

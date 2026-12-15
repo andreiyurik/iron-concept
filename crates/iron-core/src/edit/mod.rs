@@ -18,6 +18,7 @@ pub enum Edit {
     Add { file: String, path: Vec<String>, key: String, value: Value },
     Remove { file: String, path: Vec<String> },
     Mimic { mimic: MimicName, change: MimicEdit },
+    NewMimic { mimic: MimicName, page: Page },
 }
 
 impl Edit {
@@ -25,7 +26,7 @@ impl Edit {
     pub fn file(&self) -> &str {
         match self {
             Edit::Set { file, .. } | Edit::Add { file, .. } | Edit::Remove { file, .. } => file,
-            Edit::Mimic { mimic, .. } => mimic.file(),
+            Edit::Mimic { mimic, .. } | Edit::NewMimic { mimic, .. } => mimic.file(),
         }
     }
 }
@@ -41,10 +42,14 @@ pub fn apply(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
     for edit in edits {
         let file = edit.file();
         let src = out.get(file).map(String::as_str);
-        let text = match edit {
-            Edit::Mimic { mimic, change } => mimic::edit_text(src, mimic, change)
-                .map_err(|r| report(*r.rule, file, src.unwrap_or_default(), r.span, &r.path, &r.message, r.hint))?,
-            _ => yaml_text(file, src.unwrap_or_default(), edit)?,
+        let svg = match edit {
+            Edit::Mimic { mimic, change } => Some(src.map_or_else(|| Err(mimic::missing(mimic)), |src| mimic::edit_text(src, change))),
+            Edit::NewMimic { mimic, page } => Some(mimic::create(src, mimic, *page)),
+            _ => None,
+        };
+        let text = match svg {
+            Some(svg) => svg.map_err(|r| report(*r.rule, file, src.unwrap_or_default(), r.span, &r.path, &r.message, r.hint))?,
+            None => yaml_text(file, src.unwrap_or_default(), edit)?,
         };
         changed.insert(file.to_string(), text.clone());
         out.insert(file.to_string(), text);
@@ -103,7 +108,7 @@ pub fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {
     let value = match edit {
         Edit::Set { value, .. } | Edit::Add { value, .. } => Some(value),
         Edit::Remove { .. } => None,
-        Edit::Mimic { .. } => return Err(not_yaml()),
+        Edit::Mimic { .. } | Edit::NewMimic { .. } => return Err(not_yaml()),
     };
     if let Some(message) = value.and_then(refuse_value) {
         return Err((Span::default(), String::new(), message));
@@ -138,12 +143,12 @@ pub fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {
             let owner = parent.split_last().and_then(|(k, gp)| entry(find(root.as_ref(), gp).ok()??, k)).map(|e| e.key_span);
             remove(src, map, owner, i, &at(path))
         }
-        Edit::Mimic { .. } => Err(not_yaml()),
+        Edit::Mimic { .. } | Edit::NewMimic { .. } => Err(not_yaml()),
     }?;
     let changed = match edit {
         Edit::Set { path, .. } | Edit::Remove { path, .. } => path.clone(),
         Edit::Add { path, key, .. } => path.iter().chain([key]).cloned().collect(),
-        Edit::Mimic { .. } => Vec::new(),
+        Edit::Mimic { .. } | Edit::NewMimic { .. } => Vec::new(),
     };
     keeps_the_rest(root.as_ref(), &text, &changed, value)?;
     Ok(text)

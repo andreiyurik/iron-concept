@@ -105,6 +105,7 @@ rules! {
     MIMIC_EDIT       = "IRON-E071", Some("REQ-CFG-016"), "specs/config-lifecycle.md";
     MIMIC_READ_BACK  = "IRON-E072", Some("REQ-CFG-018"), "specs/config-lifecycle.md";
     MIMIC_CREATE     = "IRON-E073", Some("REQ-CFG-019"), "specs/config-lifecycle.md";
+    MIMIC_CHARACTER  = "IRON-E074", Some("REQ-CFG-018"), "specs/config-lifecycle.md";
     HISTORIAN        = "IRON-E080", Some("REQ-HIS-013"), "specs/historian.md";
     RAW_RETENTION    = "IRON-E081", Some("REQ-HIS-014"), "specs/historian.md";
     NOTIFICATIONS    = "IRON-E090", Some("REQ-NTF-001"), "specs/notifications.md";
@@ -117,6 +118,9 @@ rules! {
     MIMIC_BINDING_VALUE   = "IRON-E113", Some("REQ-VIS-010"), "specs/visual-system.md";
     MIMIC_TAG        = "IRON-E114", Some("REQ-VIS-011"), "specs/visual-system.md";
     MIMIC_COMMAND    = "IRON-E115", Some("REQ-VIS-012"), "specs/visual-system.md";
+    MIMIC_DEPTH      = "IRON-E116", Some("REQ-VIS-008"), "specs/visual-system.md";
+    MIMIC_NAMESPACE  = "IRON-E117", Some("REQ-VIS-028"), "specs/visual-system.md";
+    MIMIC_DUPLICATE_ID = "IRON-E118", Some("REQ-VIS-028"), "specs/visual-system.md";
     NOT_IMPLEMENTED  = "IRON-E900", None, "business/roadmap.md";
     MISSING_UNIT     = "IRON-W001", None, "specs/tag-model.md";
     RETENTION_ORDER  = "IRON-W002", Some("REQ-HIS-014"), "specs/historian.md";

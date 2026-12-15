@@ -27,73 +27,66 @@ fn parse(edit: &Json) -> Result<Edit, (String, String)> {
     let fail = |message: String| (file.clone(), message);
     let mimic = MimicName::of_file(&file)
         .ok_or_else(|| fail(format!("'{file}' cannot be edited here: only config/mimics/<name>.svg, the name a lowercase path segment")))?;
+    edit_of(object, mimic).map_err(fail)
+}
+
+fn edit_of(object: &Map<String, Json>, mimic: MimicName) -> Result<Edit, String> {
     let mut keys: Vec<&str> = object.keys().map(String::as_str).filter(|k| !matches!(*k, "op" | "file")).collect();
     keys.sort_unstable();
     let field = Fields(object);
     let change = match (object.get("op").and_then(Json::as_str), keys.as_slice()) {
         (Some("set"), ["attribute", "element", "value"]) => {
-            MimicEdit::SetAttribute { element: field.address("element"), name: field.text("attribute"), value: field.text("value") }
+            MimicEdit::SetAttribute { element: field.address("element")?, name: field.text("attribute")?, value: field.text("value")? }
         }
-        (Some("set"), ["element", "text"]) => MimicEdit::SetText { element: field.address("element"), text: field.text("text") },
-        (Some("remove"), ["element"]) => MimicEdit::RemoveElement { element: field.address("element") },
+        (Some("set"), ["element", "text"]) => MimicEdit::SetText { element: field.address("element")?, text: field.text("text")? },
+        (Some("remove"), ["element"]) => MimicEdit::RemoveElement { element: field.address("element")? },
         (Some("remove"), ["attribute", "element"]) => {
-            MimicEdit::RemoveAttribute { element: field.address("element"), name: field.text("attribute") }
+            MimicEdit::RemoveAttribute { element: field.address("element")?, name: field.text("attribute")? }
         }
         (Some("add"), ["fragment", "index", "parent"]) => {
-            MimicEdit::AddElement { parent: field.address("parent"), index: field.index("index"), fragment: field.text("fragment") }
+            MimicEdit::AddElement { parent: field.address("parent")?, index: field.index("index")?, fragment: field.text("fragment")? }
         }
-        (Some("add"), ["page"]) => MimicEdit::AddFile { page: field.page("page") },
-        (Some("set" | "remove" | "add"), _) => return Err(fail(format!("the fields {keys:?} fit no edit: {SHAPES}"))),
-        _ => return Err(fail("op is set, add, or remove".into())),
+        (Some("add"), ["page"]) => return Ok(Edit::NewMimic { mimic, page: field.page("page")? }),
+        (Some("set" | "remove" | "add"), _) => {
+            let known = ["attribute", "element", "value", "text", "parent", "index", "fragment", "page"];
+            return Err(match keys.iter().find(|k| !known.contains(k)) {
+                Some(unknown) => format!("unknown key '{unknown}': {SHAPES}"),
+                None => format!("the keys {keys:?} fit no edit: {SHAPES}"),
+            });
+        }
+        _ => return Err("op is set, add, or remove".into()),
     };
-    match field.0.iter().find_map(|(key, value)| field.wrong(key, value)) {
-        Some(message) => Err(fail(message)),
-        None => Ok(Edit::Mimic { mimic, change }),
-    }
+    Ok(Edit::Mimic { mimic, change })
 }
 
 struct Fields<'a>(&'a Map<String, Json>);
 
 impl Fields<'_> {
-    fn text(&self, key: &str) -> String {
-        self.0.get(key).and_then(Json::as_str).unwrap_or_default().to_string()
+    fn text(&self, key: &str) -> Result<String, String> {
+        self.0.get(key).and_then(Json::as_str).map(str::to_string).ok_or_else(|| format!("{key} is a string"))
     }
 
-    fn address(&self, key: &str) -> Address {
+    fn address(&self, key: &str) -> Result<Address, String> {
+        let wrong = || format!("{key} is an id (a non-empty string) or a position (a list of child indexes from the root)");
         match self.0.get(key) {
-            Some(Json::String(id)) => Address::Id(id.clone()),
-            Some(Json::Array(items)) => Address::Position(items.iter().filter_map(index).collect()),
-            _ => Address::Position(Vec::new()),
+            Some(Json::String(id)) if !id.is_empty() => Ok(Address::Id(id.clone())),
+            Some(Json::Array(items)) => items.iter().map(index).collect::<Option<_>>().map(Address::Position).ok_or_else(wrong),
+            _ => Err(wrong()),
         }
     }
 
-    fn index(&self, key: &str) -> usize {
-        self.0.get(key).and_then(index).unwrap_or_default()
+    fn index(&self, key: &str) -> Result<usize, String> {
+        self.0.get(key).and_then(index).ok_or_else(|| format!("{key} is a child index: 0 or more"))
     }
 
-    fn page(&self, key: &str) -> Page {
-        let side = |i: usize| self.0.get(key).and_then(|p| p.get(i)).and_then(Json::as_f64).unwrap_or_default();
-        Page { width: side(0), height: side(1) }
-    }
-
-    fn wrong(&self, key: &str, value: &Json) -> Option<String> {
-        let fits = match key {
-            "op" | "file" | "attribute" | "value" | "text" | "fragment" => value.is_string(),
-            "element" | "parent" => match value {
-                Json::String(id) => !id.is_empty(),
-                Json::Array(items) => items.iter().all(|i| index(i).is_some()),
-                _ => false,
+    fn page(&self, key: &str) -> Result<Page, String> {
+        match self.0.get(key).and_then(Json::as_array).map(Vec::as_slice) {
+            Some([width, height]) => match (width.as_f64(), height.as_f64()) {
+                (Some(width), Some(height)) => Ok(Page { width, height }),
+                _ => Err(format!("{key} is [width, height], two numbers")),
             },
-            "index" => index(value).is_some(),
-            "page" => value.as_array().is_some_and(|sides| sides.len() == 2 && sides.iter().all(Json::is_number)),
-            _ => false,
-        };
-        (!fits).then(|| match key {
-            "element" | "parent" => format!("{key} is an id (a non-empty string) or a position (a list of child indexes from the root)"),
-            "index" => "index is a child index: 0 or more".into(),
-            "page" => "page is [width, height]".into(),
-            _ => format!("{key} is a string"),
-        })
+            _ => Err(format!("{key} is [width, height], two numbers")),
+        }
     }
 }
 

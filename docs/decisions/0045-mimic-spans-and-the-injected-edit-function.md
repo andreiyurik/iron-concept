@@ -32,12 +32,19 @@ and [api.md](../specs/api.md#the-iron-dev-editor).
   ([ADR 0037](0037-commissioning-probe.md)). `iron-cli` passes
   `iron_core::edit::apply_json` in every site's options; `iron-runtime`
   hands it to the API only under `iron dev`.
-- **The dev endpoint owns the request; `iron-core` owns the edit.** The
-  endpoint checks role, base hashes, and the mimic name grammar, holds one
-  lock across read, check, and write, and writes each changed file to a
-  temporary file in the same directory before renaming it over the old one.
-  `iron-core` parses, applies, reads back, and validates, and touches no
-  disk. The written file comes only from a `MimicName`, never a client path.
+- **The dev endpoint owns the request; `iron-core` owns the edit.** A
+  request changes one file, so one rename makes it all or nothing; requests
+  over several files arrive with the P2 tag table and their own atomicity
+  rule. The endpoint checks role, the base hash, and the mimic name grammar,
+  and holds a lock across read, check, and write — it serialises the
+  editor's own requests only, not other programs. It writes the new text to
+  a file created exclusively (`create_new`, a random name, so no existing
+  file or symlink is followed) beside the old one, with the old one's
+  permission bits, hashes the file on disk again, and renames over it; the
+  temporary file is removed on every failure. The directory is not fsynced:
+  a dev tool on a working tree, where Git is the durable copy. `iron-core`
+  parses, applies, reads back, and validates, and touches no disk. The
+  written file comes only from a `MimicName`, never a client path.
 
 ## Alternatives
 
@@ -54,8 +61,8 @@ and [api.md](../specs/api.md#the-iron-dev-editor).
 - The attribute scan is our code, ~30 lines; it runs only on tags
   `quick-xml` accepted, and the count of attributes must match its count.
 - An edit reads the whole project from disk, as validation needs it.
-- The temporary-file rename makes each file atomic, not a request of
-  several files: a rename can fail after another succeeded.
+- A program writing the file between the last hash and the rename is
+  overwritten ([api.md](../specs/api.md#the-iron-dev-editor)).
 
 ## Revisit when
 
