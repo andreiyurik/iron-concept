@@ -31,6 +31,8 @@ fn listed(list: &str, name: &str) -> bool {
 
 const DEPTH_HINT: &str = "Flatten the groups: a mimic needs few levels of <g>, and a drawing program's export can ungroup.";
 
+const PREFIXED_HINT: &str = "Write SVG elements without a prefix, in the default namespace: <svg xmlns=\"http://www.w3.org/2000/svg\"> and <rect>, not <svg:svg> and <svg:rect> (in Inkscape: Save As > Plain SVG).";
+
 const SANITIZE_HINT: &str = "Export plain SVG without scripts, event handlers, external references, or editor metadata (in Inkscape: Save As > Plain SVG), or delete the element.";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -222,7 +224,9 @@ impl State {
         }
         if !listed(ELEMENTS, &name) || (root && name != "svg") || (self.roots > 1 && root) {
             let message = format!("the element <{name}> is not allowed in a mimic");
-            self.finding(diag::MIMIC_UNSAFE, at, &name, message, SANITIZE_HINT.into());
+            let prefixed = name.split_once(':').is_some_and(|(_, local)| listed(ELEMENTS, local));
+            let hint = if prefixed { PREFIXED_HINT } else { SANITIZE_HINT };
+            self.finding(diag::MIMIC_UNSAFE, at, &name, message, hint.into());
             return None;
         }
         let mut kept = Kept { name, attributes: Vec::new() };
@@ -456,6 +460,8 @@ mod tests {
         let inkscape = format!("<svg xmlns=\"{SVG_NAMESPACE}\" xmlns:svg=\"{SVG_NAMESPACE}\"/>");
         assert_eq!(read(&inkscape).findings, vec![]);
         assert_eq!(read("<svg xmlns:svg=\"http://evil.example/\"/>").findings[0].rule, diag::MIMIC_UNSAFE);
+        let prefixed = read(&format!("<svg:svg xmlns:svg=\"{SVG_NAMESPACE}\"/>"));
+        assert_eq!((prefixed.findings[0].rule, prefixed.findings[0].hint.as_str()), (diag::MIMIC_UNSAFE, PREFIXED_HINT));
     }
 
     #[test]

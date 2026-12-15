@@ -280,6 +280,10 @@ Normative:
   (`xmlns`), and an `id` MUST be carried by one element only (`IRON-E117`,
   `IRON-E118`): a browser draws nothing outside the namespace, and an `id`
   names exactly one element for a `url(#…)`, a `use`, and the editor. `REQ-VIS-028 unit`
+  The root is therefore an unprefixed `svg` carrying the default `xmlns`: a
+  prefixed root such as `<svg:svg xmlns:svg="…">`, which Inkscape can
+  emit, is outside the allowlist (`IRON-E111`), and its hint says to save
+  as Plain SVG, in the default namespace.
 - `iron server` MUST serve only the sanitized form of a mimic that
   validated, and MUST NOT start with one that did not, so no script, event
   handler, or external reference reaches a browser. `REQ-VIS-009 integration`
