@@ -57,7 +57,7 @@
     title={redoing ? `Redo the ${redoing.label} (Ctrl+Y)` : 'Nothing to redo (Ctrl+Y)'}
     data-testid="redo">Redo</button
   >
-  <p class="status" role="status" data-testid="write-status" data-writing={store.writing > 0}>
+  <p class="status" role="status" data-testid="write-status" data-writing={store.busy}>
     {#if store.readOnly}{store.readOnly}{:else}{store.status}{/if}
   </p>
 </div>

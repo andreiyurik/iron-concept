@@ -126,7 +126,8 @@
         if (value === null) drawn?.removeAttribute(attribute);
         else drawn?.setAttribute(attribute, value);
       }
-      measure();
+      const within = (path: number[]) => patched.changes.some((c) => c.path.every((at, i) => path[i] === at));
+      measure(nodes.filter((n) => within(n.path)));
       preview(store.offset);
     });
   });

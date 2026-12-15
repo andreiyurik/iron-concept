@@ -66,6 +66,7 @@ export class EditorStore {
   undoStack = $state.raw<Step[]>([]);
   redoStack = $state.raw<Step[]>([]);
   writing = $state(0);
+  settling = $state(false);
   refusals = $state.raw<Refusal[]>([]);
   banner = $state('');
   notice = $state('');
@@ -101,8 +102,12 @@ export class EditorStore {
     return this.root && this.selected ? (nodeAt(this.root, this.selected) ?? null) : null;
   }
 
+  get busy(): boolean {
+    return this.writing > 0 || this.settling;
+  }
+
   get status(): string {
-    if (this.writing > 0) return 'writing…';
+    if (this.busy) return 'writing…';
     if (this.link === 'applying') return 'applying…';
     return this.phase === 'ready' ? 'every change written' : '';
   }
@@ -209,6 +214,7 @@ export class EditorStore {
     try {
       answer = await writeEdits(this.name, base, edits);
     } finally {
+      this.settling = true;
       this.writing--;
     }
     if (answer.kind === 'accepted') {
@@ -233,6 +239,14 @@ export class EditorStore {
   }
 
   private async settle(sent: Sent, edits: Edit[]): Promise<void> {
+    try {
+      await this.settleWritten(sent, edits);
+    } finally {
+      this.settling = false;
+    }
+  }
+
+  private async settleWritten(sent: Sent, edits: Edit[]): Promise<void> {
     if (sent.kind !== 'written') return;
     if (sent.applied === 'superseded') {
       this.adopt(await this.readAgain(), sent.hash);
@@ -244,7 +258,7 @@ export class EditorStore {
       this.adopt({ kind: 'opened', mimic: { name: this.name, text: sent.text, hash: sent.hash } }, sent.hash);
       return;
     }
-    this.root = parsed;
+    this.root = patch.tree;
     this.text = sent.text;
     this.hash = sent.hash;
     this.checks = new Map();
@@ -284,7 +298,7 @@ export class EditorStore {
 
   confirmSaved(): void {
     this.notice =
-      this.writing > 0 || this.link === 'applying'
+      this.busy || this.link === 'applying'
         ? 'Still writing: every change is in the file once its answer arrives.'
         : `Every change is already written to ${this.file}; there is nothing to save.`;
   }
