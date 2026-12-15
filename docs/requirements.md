@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-431 requirements: 361 implemented, 51 pending, 7 untested, 6 review-only, 6 retired.
+432 requirements: 361 implemented, 52 pending, 7 untested, 6 review-only, 6 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -96,6 +96,7 @@ stays here and is never assigned again.
 | `REQ-CFG-016` | integration | pending | [config-lifecycle](specs/config-lifecycle.md) | An element MUST be named by its `id` or, when it has none, by its position: child-element indexes from the root, counted in that file's element tre… |  |
 | `REQ-CFG-017` | integration | pending | [config-lifecycle](specs/config-lifecycle.md) | A mimic edit MUST leave every byte it does not name untouched, never re-serializing the file, and the project's conformance vectors prove it byte f… |  |
 | `REQ-CFG-018` | integration | pending | [config-lifecycle](specs/config-lifecycle.md) | An edit whose result does not validate as a mimic (visual-system.md) — a fragment outside the allowlist included — or does not read back as what wa… |  |
+| `REQ-CFG-019` | integration | pending | [config-lifecycle](specs/config-lifecycle.md) | A mimic MUST be created by an `add` that names a file `config/mimics/<name>.svg` that does not exist, with a page size; its request states the file… |  |
 | `REQ-CLI-001` | integration | pending | [cli](specs/cli.md) | `iron diff` MUST detect any divergence between the committed spec and the effective running config on every target, and MUST distinguish the two ki… |  |
 | `REQ-CLI-002` | integration | implemented | [cli](specs/cli.md) | Every template, scaffolded, MUST pass `iron validate` with no errors and `iron test --sim` with every scenario passing. | `req_cli_002_a_scaffolded_project_validates_and_runs_its_scenarios`, `req_cli_002_every_template_validates_and_passes_its_scenarios` |
 | `REQ-CLI-003` | integration | implemented | [cli](specs/cli.md) | `iron new` MUST NOT write into a directory that exists and is not empty; it refuses and writes nothing. | `req_cli_003_a_failed_write_leaves_nothing_behind`, `req_cli_003_new_refuses_a_non_empty_directory_and_writes_nothing` |

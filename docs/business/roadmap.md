@@ -77,7 +77,7 @@ operation set, so a graphical layer has nothing to invent
 visual mimic editor is designed, prototype first
 ([ADR 0044](../decisions/0044-a-web-editor-of-edit-operations.md),
 [vision](../vision/editor.md)); it is not part of this phase's slice, and its first phases (P0 and P1)
-are absorbed by Phase 2 below.
+are absorbed by roadmap Phase 2 below.
 
 The vertical slice, deliberately narrow:
 

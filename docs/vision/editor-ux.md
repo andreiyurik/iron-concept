@@ -12,7 +12,7 @@ is a design intention. Patterns only: no vendor screenshots, icons, or text.
 
 ![The editor in Edit mode on the pump-station mimic, light theme](../assets/editor-layout.svg)
 
-Dark: [editor-layout-dark.svg](../assets/editor-layout-dark.svg). A design intention, not a screenshot.
+The existing 640 × 320 pump-station example open in Edit mode, a design intention, not a screenshot; dark: [editor-layout-dark.svg](../assets/editor-layout-dark.svg).
 
 ## Coverage and method
 
@@ -28,7 +28,8 @@ keyboard shortcut, the align reference, how an invalid tag is shown, and
 forums (403). zenon, AVEVA, most of Optix, FUXA's wiki, and the draw.io,
 Figma, Inkscape, and Visio keys were not readable and are **not evidence**;
 Reddit, PLCtalk, and SiePortal remain unread. "Siemens is the most
-widespread" is the owner's premise: no market-share figure was found.
+widespread" is the owner's premise: no market-share figure was found. WCAG 2.2 and
+Nielsen are cited from the standard and the article, outside the vendor research, not re-read on the page.
 
 Sources: Ignition [shortcuts](https://docs.inductiveautomation.com/docs/8.3/platform/designer/windows-linux-and-mac-keyboard-shortcuts.md), [Perspective designer](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/perspective/perspective-designer-interface.md), [Vision designer](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/vision/vision-designer-interface.md), [tag bindings](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/perspective/bindings-in-perspective/tag-bindings-in-perspective.md), [components](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/perspective/working-with-perspective-components.md);
 [Optix links](https://help.optix.cloud.rockwellautomation.com/1.4.1.7/en/creating-projects/dynamic-links/Create-dynamic-links.html), [VTScada](https://www.vtscada.com/help/Content/D_DrawAndEdit/D_DrawWidgets.htm) (and its `Dev_BuildDisplay.htm` page), [Rapid SCADA](https://rapidscada.net/docs/en/latest/configuration/mimic-diagrams), [ICONICS](https://documentation.iconics.com/v10.98/Content/Apps/GWX/Dynamic_tab_in_GraphWorX_2D.htm);
@@ -40,8 +41,8 @@ Siemens [WinCC Unified readme](https://docs.tia.siemens.cloud/r/en-us/v20/readme
 |---|---|
 | Fewer concepts, not more features | Five nouns: mimic, element, tag, binding, diagnostic (P2 adds type and instance). No layers, styles, scripts, or resource library; a feature that needs a new noun is a design question first |
 | One way to bind | Every binding of the selected element is a row of one binding table in the inspector. A drop on the canvas, a drop on a row, and the row's bind control all fill that table; no dialog opens, and nothing is typed as a script ([REQ-VIS-004](../specs/visual-system.md#layer-1--widget-dashboards): a computed value is a derived tag) |
-| Nothing to save, everything undoable | A gesture is in the file when its answer arrives; there is no dirty marker and no Save button, and Ctrl+S only reports that every change is written. Ctrl+Z reverts any gesture, a deletion or a binding included |
-| The default result is already good | A dropped numeric tag becomes a value text with its unit and one decimal (`%.1f bar`), on the grid, in the mimic's font; a dropped bool becomes a state indicator with its true and false rows. The engineer adjusts; they do not design |
+| Nothing to save, everything undoable | A gesture is in the file when its answer arrives; there is no dirty marker and no Save button, and Ctrl+S only reports that every change is written. Ctrl+Z reverts any gesture, a deletion or a binding included; the one exception is a file changed outside the editor, which clears the undo stack ([States](#states)) |
+| The default result is already good | A dropped numeric tag becomes a value text with its unit and one decimal (`%.1f bar`), on the grid, in the mimic's font; a dropped bool becomes a state indicator with its true and false rows. The engineer adjusts; they do not design. Checked in the entry task: zero property edits to get a readable bound element |
 | Errors where the mistake is, before anything is written | A refused edit is marked on the element, under its inspector row, and in the strip, with the code, `file:line`, and the validator's hint; the file is untouched ([REQ-VIS-024](../specs/visual-system.md#layer-3--visual-editor)) |
 | Simulated values are always visible | Edit and Run both show live values from the simulator, and the editor bar says so in text; an unbound element shows no invented value |
 | The screen never lies | The fault and quality rules ([REQ-VIS-006](../specs/visual-system.md#layer-1--widget-dashboards), [REQ-VIS-013](../specs/visual-system.md#binding-contract)) hold in Edit mode; no handle, guide, or mark covers a quality text |
@@ -49,7 +50,8 @@ Siemens [WinCC Unified readme](https://docs.tia.siemens.cloud/r/en-us/v20/readme
 ## The four core flows
 
 `Does` → `Sees` → `Written` (to the mimic file). Steps are P1 unless marked;
-from P2 a tag of a device-type instance drops as the type's symbol, and
+from P2 a tag of a device-type instance drops as the type's symbol (device
+types: [specified, not built](../specs/device-types.md), `REQ-TYP-001`), and
 grouping into a `g` and order are P3.
 
 **First open of a project with no mimic.** Zero configuration: no screen
@@ -57,8 +59,8 @@ size, template, or connection to choose.
 
 | # | Does | Sees | Written |
 |---|---|---|---|
-| 1 | opens the editor | the canvas says "No mimic yet: `config/mimics/` is empty" and offers **New mimic**, the name prefilled from the first area; from P2 also **Generate from the project** (`iron generate mimic`). A line below: a drawing from Inkscape or Figma, saved as plain SVG in `config/mimics/`, opens here. The tag browser already lists the project's tags with live simulated values | nothing |
-| 2 | clicks **New mimic** | an empty 1280 × 720 page on the grid, the tree with its root, the inspector saying "Select an element, or drag a tag from the left" (the next flow) | a new `config/mimics/station.svg`: the `svg` root, its `viewBox`, a `title` |
+| 1 | opens the editor | the canvas says "No mimic yet: `config/mimics/` is empty" and offers **New mimic**, the name defaulting to the first area's (`site` for the greenhouse example's tags); from P2 also **Generate from the project** (`iron generate mimic`). A line below: a drawing from Inkscape or Figma, saved as plain SVG in `config/mimics/`, opens here. The tag browser already lists the project's tags with live simulated values | nothing |
+| 2 | clicks **New mimic** | an empty 1280 × 720 page (the default for a new mimic) on the grid, the tree with its root, the inspector saying "Select an element, or drag a tag from the left" (the next flow) | one `add` creating `config/mimics/site.svg`, written by the server: the `svg` root, its `viewBox`, a `title` ([REQ-CFG-019](../specs/config-lifecycle.md#edit-operations-on-a-mimic)) |
 
 **Bind a tag by dragging it from the tag browser.**
 
@@ -68,6 +70,7 @@ size, template, or connection to choose.
 | 2 | drags the row over the page | a ghost of the element to be made (`0.5 bar`) follows the pointer on the grid; over a bindable element, that element gets the drop-target outline and a label naming it (`bind to circle /7`) | nothing |
 | 3 | drops on empty page | the element at the drop point, selected, with a pending mark until the answer, then its live value; the inspector shows its binding table | one `add`: a `text` with `data-iron-tag`, `data-iron-format="%.1f bar"`, `x`, `y`, on one line |
 | 3′ | or drops on an element | that element's binding table gains the row; for a bool, two rows, true and false | one `set` per attribute, in that element's opening tag |
+| 3″ | or, by key, presses Enter on a focused tag | it binds to the selected element; with nothing selected, the default element appears at the centre of the visible page | as 3′ or 3 |
 | 4 | presses Ctrl+Z | the element gone | the inverse `remove`; the file is back byte for byte |
 
 **Move and align a group.**
@@ -76,9 +79,10 @@ size, template, or connection to choose.
 |---|---|---|---|
 | 1 | drags a marquee over RUN, STOP, and the pressure value | each element outlined, one box with eight handles around all three; the inspector titled "3 elements", with only the properties they share | nothing |
 | 2 | drags the selection | it follows the pointer on every frame; dashed guides at edges and centres aligned with other elements; x and y in tabular numerals; Shift locks the axis | nothing during the drag |
-| 3 | releases | the elements stay, pending until the answer | one request: a `set` per position attribute of each element, only in their opening tags ([REQ-VIS-023](../specs/visual-system.md#layer-3--visual-editor)) |
+| 3 | releases | the elements stay, pending until the answer | one request, only in the opening tags ([REQ-VIS-023](../specs/visual-system.md#layer-3--visual-editor)): an element with its own position (`x`/`y`, `cx`/`cy`, `x1`…`y2`, a `text`'s `x`/`y`) by `set` on those; a `g`, `path`, `polyline`, or `polygon` by `set` of `transform` to a leading `translate(dx dy)`, added, or its numbers updated when the transform already starts with one (`transform` is in the mimic allowlist) |
 | 4 | clicks **Align top**, labelled "to selection" | the three share the selection's top edge | one request, one `set` per element that moved |
 | 5 | presses Ctrl+Z | step 4 undone as one step | the inverse edits, one request |
+| 6 | opens the binding table with the three selected | a value they share, "mixed" where they differ; a value set applies to all | one all-or-nothing request |
 
 **A refused edit.**
 
@@ -101,23 +105,19 @@ the custom properties and classes of `ui/src/app.css`, and no palette of its own
 | Density | the shell's spacing steps; a row or control at least 1.75rem high | `--space-1`..`--space-6`, `button`, `input` |
 | Selection | a 1 px `--text` outline and 8 px square handles (`--surface` fill, `--text` stroke); the selected tree row as the current nav item: a 4 px `--text` bar, `--surface-2`, bold | `Nav` `aria-current` |
 | Hover | a 1 px dashed `--muted` outline on the canvas; `--surface-2` behind a list row | `Nav` `a:hover` |
-| Focus | the shell's 2 px `--text` ring, offset 2 px, on every control and on the focused element | `:focus-visible` |
+| Focus | the shell's 2 px `--text` ring, offset 2 px, on every control and on the focused element; order: bar → element tree → tag browser → page → inspector → diagnostics, one key cycling regions, chosen in the prototype from keys a browser leaves to the page | `:focus-visible` |
+| Icon-only controls | the align buttons and every other icon-only control carry an accessible name and a tooltip with the same words | |
 | Drop target, guides | a drop target: a 2 px `--text` outline and a text label naming the element; a guide: a 1 px dashed `--muted` line with a distance readout in `--text-xs` | |
 | Bound, unbound, refused (Edit only) | bound: a small tag mark at the element's corner, `--muted`; unbound: no mark, or a dotted `--line` outline with "show unbound"; refused or broken: a dashed `--fault` outline and the code in text. Shape, line style, and text carry the state; colour is never alone | `.badge.fault`, `.badge.dashed` |
 | Simulated | a `.badge.dashed` "SIMULATED" in the editor bar, beside the Edit/Run toggle, whenever values come from the simulator | `.badge.dashed` |
 | Motion | none carries meaning: no transitions on selection, hover, or panels; a refused move returns at once. The only motion is the mimic's own animation, already off under `prefers-reduced-motion` | `Mimic` styles |
 | Touch | on a coarse pointer, handles and rows take a hit area of at least 44 × 44 CSS px while drawn at their size ([WCAG 2.2, 2.5.5](https://www.w3.org/TR/WCAG22/#target-size-enhanced)) | |
 
-**Open items** (no value invented; the P1 spec decides each). No shell
+**Open items** (no value invented; the P1 spec decides each): no shell
 token for a handle, guide, page edge, drop target, pending mark, motion
-duration, overlay stacking, or touch target; controls are 1.75rem (28 px),
-above WCAG's 24 px (2.5.8), below 44 px. The state classes
-(`fill-green-500` and kin) have no grey pair for a grey-normal bool default.
-In dark, mimic text without a fill is black on `--surface`
-([mimics-dark.png](../assets/screenshots/mimics-dark.png)); the mockup
-assumes a themed default text fill in `Mimic`. **New mimic** creates a file,
-which no edit operation does, and an edit needs a base hash per file
-([api.md](../specs/api.md#the-iron-dev-editor)).
+duration, overlay stacking, or touch target. Found in the existing product:
+dark mimic text without a fill is drawn black ([mimics-dark.png](../assets/screenshots/mimics-dark.png); the
+mockup assumes a themed default), no grey class pair for bool states, and 28 px controls against a 44 px touch target.
 
 ## States
 
@@ -126,8 +126,9 @@ Each designed; the invalid-mimic and stale rules are [api.md](../specs/api.md#th
 | State | What the engineer sees | What they can do |
 |---|---|---|
 | Empty | the first flow above | create, or (P2) generate |
+| No tags | the tag browser says the project has no tags and names what creates them today: `iron generate tag`, `iron probe`, a text editor; and, if the deferred forms row returns, the P2 tag table | open and arrange a mimic; nothing to bind yet |
 | Loading | the panel frames at once; "Opening pump_station.svg" in `--muted` on the page; no spinner; the tag browser usable | read and search; editing starts when text and hash have arrived |
-| Stale file | the file changed outside the editor (a text editor, an agent): it is reloaded, and a `.banner` says so and that undo before this point is cleared; a gesture refused `stale_file` meanwhile is named there | continue on the new text |
+| Stale file | the file changed outside the editor (a text editor, an agent): it is reloaded, a `.banner` names the file and says the undo stack is cleared; a gesture refused `stale_file` reverts its optimistic change and is named there | redo the gesture on the new text |
 | Invalid mimic | the last valid mimic, read-only, with a "READ-ONLY" badge; the strip lists the diagnostics with `file:line`; edit controls disabled, the reason in text | fix the file in text; the editor reopens it when it validates |
 | Not connected | the top bar's connection state, as in the shell; the page read-only, "Not connected: nothing can be written" | wait, or restart `iron dev` |
 
@@ -154,7 +155,7 @@ Below about 0.1 s a response reads as immediate; at 1 s the wait is noticed ([Ni
 | Design and preview modes | Ignition (toolbar, F5) (V); WinCC starts a simulation from the device (GSU p.99-100) and has a tag simulator (GS75 p.89-91) (V) | adapt: one visible Edit/Run toggle; values are live from the simulator in both, labelled simulated | P1 | F5 is the browser's reload; the key is chosen in the prototype from those a page can handle, verified in Chromium and Firefox by Playwright |
 | No Save command | VTScada: edits apply as made (V) | adopt: each gesture is already in the file; Ctrl+S only confirms | P1 | committing is Git's step |
 | Undo that covers every change | Ignition's undo skips some edits (V) | adopt (inverse edits through the same operations) | P1 | the awkward case is the design's default |
-| Alignment and distribution | Ignition (first-selected is the size reference) (V) | adopt, reference stated in the UI: the selection's bounding box for several elements, the canvas for one | P1 | answers the reported "relative to what" confusion |
+| Alignment and distribution | Ignition (first-selected is the size reference) (V) | adopt, reference stated in the UI: the selection's bounding box for several elements, the canvas for one | P1 | answers the "relative to what" confusion users report ([forum](https://forum.inductiveautomation.com/t/alignment-is-relative-to-what/33277.md), V) |
 | Snap to grid works with the grid hidden | Ignition Vision (V) | adopt the opposite: hidden grid, no snapping; step set in the UI | P1 | the verified misreading; Rapid SCADA's grid is an XML edit, not UI (V) |
 | Edit one property across a multi-selection | not described in Ignition Perspective docs (V: absent) | adopt | P1 | common need, no documented precedent |
 | Ungroup loses dynamization | WinCC Unified (readme, V) | by construction: a binding is an attribute of its own element | P3 | grouping never moves or drops a binding |
@@ -164,8 +165,8 @@ Below about 0.1 s a response reads as immediate; at 1 s the wait is noticed ([Ni
 | Inspector filter and a favourites list | WinCC Unified (GSU p.51) (V) | filter adopted, favourites rejected for now | P1 | filter is cheap; favourites are state to keep |
 | Layers 0 to 31 with show and hide | WinCC Unified (C2U p.82) (V) | reject; the element tree shows the SVG's own groups, with show/hide and lock as editor-session state, never saved | P1 | revisit if engineers ask for layers |
 | Objects parked in an invisible canvas area | WinCC Unified (structure page) (V) | do not copy; the element tree marks elements outside the `viewBox` | P1 | stray objects ship unseen |
-| Faceplate types with versions, instances pinned to a version, an interface of tags, properties, and events; pop-up parameter limits | WinCC Unified (V17 slide 16; FPTT p.6-9; readme) (V) | adapt: a device type is the typed component with an explicit interface (its params); history is Git; no per-instance pinning, a type change re-expands every instance and `iron validate` reports the full diff ([device-types.md](../specs/device-types.md)); the faceplate is derived, so pop-up parameter passing does not exist | P2 | reviewable in Git |
-| Rule-based generation of screens from PLC block calls into layout fields, generated objects marked | SiVArc (SIV p.17-26) (V) | adapt: `iron generate mimic` lays out an area from the hierarchy and device types into a layout; no rule language (it would be a second mini-language); the result is an ordinary SVG written through the edit operations and owned by the engineer, a regeneration is a reviewable diff | P2 | our judgement that conventions can replace rules |
+| Faceplate types with versions, instances pinned to a version, an interface of tags, properties, and events; pop-up parameter limits | WinCC Unified (V17 slide 16; FPTT p.6-7, nesting p.8-9; readme) (V) | adapt: a device type is the typed component with an explicit interface (its params); history is Git; no per-instance pinning, a type change re-expands every instance and `iron validate` reports the full diff ([device-types.md](../specs/device-types.md)); the faceplate is derived, so pop-up parameter passing does not exist | P2 | reviewable in Git |
+| Rule-based generation of screens from PLC block calls into layout fields, generated objects marked | SiVArc (SIV p.17-21) (V) | adapt: `iron generate mimic` lays out an area from the hierarchy and device types into a layout; no rule language (it would be a second mini-language); the result is an ordinary SVG written through the edit operations and owned by the engineer, a regeneration is a reviewable diff | P2 | our judgement that conventions can replace rules |
 | A tag table to create and edit tags | WinCC tag table, the source of the tag drag (GSU p.73) and Configuration Studio, a tabular editor (GS75 p.90, name only) (V); Ignition's Tag Browser creates and edits tags (V) | adapt: a grid of tags, alarms, and commands writing through the same edit operations; conditional on the forms row of [deferred.md](../business/deferred.md) returning | P2, conditional | without it the GUI-only path cannot create a tag |
 | Per-screen object caps on panels | Unified Comfort Panel data page (V) | not applicable | — | IRON's own 500-plus figure is an unmeasured target ([editor.md](editor.md#phase-0--the-prototype)) |
 | Layout containers (flex, breakpoint) | Ignition Perspective (V) | reject | — | a mimic is one coordinate SVG; responsive screens are Layer 1 dashboards |
@@ -192,7 +193,7 @@ cannot handle changes. `judgement` = our choice; `U` = unverified convention;
 | Nudge ten steps | Shift+arrows | VTScada (V); Ignition and Rapid SCADA resize with Shift+arrows | judgement: the editors split |
 | Resize by key | Alt+arrows | VTScada (V); Ignition, Rapid SCADA differ | judgement |
 | Constrain to an axis | Shift+drag | Ignition, VTScada (V) | shared |
-| Group, ungroup | Ctrl+G, Ctrl+Shift+G | Ignition uses Alt+G / Alt+U and Ctrl+G for snap (V); the common key (U) | judgement; U |
+| Group, ungroup | Ctrl+G, Ctrl+Shift+G | Ignition uses Alt+G / Alt+U and Ctrl+G for snap (V); the common key (U) | judgement; U; collides with Ignition Vision's snap to grid |
 | Zoom | Ctrl+wheel | Ignition (V) | one verified |
 | Pan, zoom to fit, z-order | chosen in the prototype | no documented majority; z-order differs (Home/End, PgUp/PgDn in Ignition; Ctrl+[ / ] in VTScada) (V) | open |
 | Run / edit toggle | chosen in the prototype | Ignition F5 (V), unusable here | open |
@@ -210,16 +211,14 @@ a binding control disabled in preview
 ([Vision designer](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/vision/vision-designer-interface.md),
 [Perspective designer](https://docs.inductiveautomation.com/docs/8.3/ignition-modules/perspective/perspective-designer-interface.md), V).
 
-## What an engineer coming from Siemens will expect
+## Where a Siemens engineer will find IRON different
 
-From the Siemens research (V unless stated); where IRON meets it or differs.
-
-- Drag a tag onto a screen for a bound field; a dynamization cell per property; a colour by state as a table of rows: met, P1, as the binding table (stepped against interpolated colours is open).
-- Drag a screen onto a screen, get a navigation button: differs until P3.
-- Scaling by a formula on a binding: deliberately absent; a derived tag with an explicit `scaling`.
-- Inspector filter and favourites: filter P1, favourites not planned. Numbered layers: differ; the SVG's groups, P1.
-- A faceplate as a versioned library type with pinned instances: differs, P2; Git is the version, a type change re-expands every instance.
-- A tag table to create tags: P2 only if the deferred forms row returns.
+Deliberate differences only; what IRON meets is in the catalogue rows citing
+GSU, FPTT, SIV, and GS75. Scaling is a derived tag with an explicit
+`scaling`, never a formula on a binding; no numbered layers (the SVG's
+groups); no favourites; a navigation button by dragging a screen waits for
+P3; a faceplate is not a versioned library type with pinned instances — Git
+is the version, and a type change re-expands every instance (P2).
 
 ## What the engineer tests measure
 

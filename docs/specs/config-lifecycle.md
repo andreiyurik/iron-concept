@@ -213,6 +213,12 @@ splices of the file's text; the file is never re-serialized.
   ([visual-system.md](visual-system.md#binding-contract)) — a fragment
   outside the allowlist included — or does not read back as what was
   written MUST NOT be written; the diagnostics are returned instead. `REQ-CFG-018 integration pending`
+- A mimic MUST be created by an `add` that names a file
+  `config/mimics/<name>.svg` that does not exist, with a page size; its
+  request states the file's absence as its base, in place of a hash, and is
+  refused `stale_file` if the file exists. The server writes the empty
+  mimic — an `svg` root with the SVG namespace, a `viewBox` of the page
+  size, and a `title` of the name — so the browser serializes nothing. `REQ-CFG-019 integration pending`
 
 The editor's request, its stale-file refusal, and its dry run are in
 [api.md](api.md#the-iron-dev-editor); the same operations reach agents

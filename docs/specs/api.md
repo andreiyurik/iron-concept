@@ -373,8 +373,10 @@ config hash, which is computed from the validated project.
   and MUST require the `engineer` role and be 404 `not_found` outside
   `iron dev`. It accepts only `config/mimics/<name>.svg` for now; any other
   file is refused 422 `invalid_edit`, nothing written. It MUST
-  carry a base hash for every file it touches and refuse with 409
-  `stale_file`, writing nothing, when a file's hash differs; MUST apply
+  carry a base hash for every file it touches — or, for a mimic it creates,
+  the file's absence ([config-lifecycle.md](config-lifecycle.md#edit-operations-on-a-mimic))
+  — and refuse with 409 `stale_file`, writing nothing, when a file's hash
+  differs or a file to be created exists; MUST apply
   every edit, in order, or none, refusing an invalid result with 422 `invalid_edit`
   and its diagnostics; and with `dry_run` MUST validate and write
   nothing. A written result answers the new file hashes. `REQ-API-026 integration pending`

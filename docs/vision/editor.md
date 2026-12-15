@@ -206,7 +206,7 @@ them.
 **Every phase after P0 starts with an engineer test.** Three to five
 automation engineers perform that phase's core task unaided on the previous
 phase's build; what they stumble on changes the plan before the phase is
-built. What each test measures is in
+built. What each test measures, the primary measure included, is in
 [editor-ux.md](editor-ux.md#what-the-engineer-tests-measure).
 
 | Phase | Entry task | On the build of |
@@ -215,10 +215,6 @@ built. What each test measures is in
 | P2 | from an empty project, reach a first bound, live screen of a probed device | P1 |
 | P3 | draw a small station (tank, pump, pipe) and bind it | P2 |
 | P4 | review a colleague's mimic change before committing it | P3 |
-
-The primary usability measure is the time from an empty project to a first
-bound, live screen. No number is claimed until one is measured; a target set
-from the first measurement is labelled **target**.
 
 The `edit` operation (CLI `iron edit`, MCP `edit`) arrives with the first
 phase that builds it ([agent-interface.md](../specs/agent-interface.md)).
