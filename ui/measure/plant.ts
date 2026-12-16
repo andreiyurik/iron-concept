@@ -41,13 +41,13 @@ function element(i: number, grid: Grid): string {
     return `  <rect data-iron-tag="${number}" data-iron-color-map="0:#2563eb 50:#16a34a 100:#dc2626" x="${x}" y="${y}" width="${round(grid.width * 0.7)}" height="${round(grid.height * 0.6)}"/>`;
   }
   const r = round(Math.min(grid.width, grid.height) * 0.3);
-  return `  <circle data-iron-tag="plant.s${i % SWITCHES}" data-iron-class-true="fill-green-500" data-iron-class-false="fill-gray-400" cx="${round(x + r)}" cy="${round(y + r)}" r="${r}" fill="#9ca3af"/>`;
+  return `  <circle data-iron-tag="plant.s${i % SWITCHES}" data-iron-class-true="state-on" data-iron-class-false="state-off" cx="${round(x + r)}" cy="${round(y + r)}" r="${r}" fill="#9ca3af"/>`;
 }
 
 export function mimic(elements: number): string {
   const grid = gridOf(elements);
   const body = Array.from({ length: elements - 1 }, (_, i) => element(i, grid));
-  const dragged = `  <circle id="${DRAGGED}" data-iron-tag="plant.s0" data-iron-class-true="fill-green-500" data-iron-class-false="fill-gray-400" cx="800" cy="450" r="24" fill="#9ca3af" stroke="#374151"/>`;
+  const dragged = `  <circle id="${DRAGGED}" data-iron-tag="plant.s0" data-iron-class-true="state-on" data-iron-class-false="state-off" cx="800" cy="450" r="24" fill="#9ca3af" stroke="#374151"/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${PAGE[0]} ${PAGE[1]}" font-family="sans-serif">\n  <title>Plant of ${elements}</title>\n${[...body, dragged].join('\n')}\n</svg>\n`;
 }
 

@@ -38,6 +38,13 @@
   --on-p2: #1c2127;
   --on-p3: #1c2127;
   --on-p4: #ffffff;
+
+  --state-on: #69717b;
+  --state-off: #f4f5f7;
+  --mimic-green: #15803d;
+  --mimic-red: #dc2626;
+  --mimic-amber: #b45309;
+  --mimic-gray: #6b7280;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -51,6 +58,12 @@
     --trend: #a3acb7;
     --shadow: none;
     --fault: #4cc2e6;
+    --state-on: #78808b;
+    --state-off: #262b31;
+    --mimic-green: #22c55e;
+    --mimic-red: #ef4444;
+    --mimic-amber: #f59e0b;
+    --mimic-gray: #9ca3af;
   }
 }
 

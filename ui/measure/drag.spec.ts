@@ -27,7 +27,7 @@ for (const { elements, values } of RUNS) {
       await page.goto(`${site.base}/#/edit/plant`);
       await expect(page.getByTestId('editor')).toHaveAttribute('data-phase', 'ready', { timeout: 60_000 });
       const dragged = page.locator(`#${DRAGGED}`);
-      await expect(dragged).toHaveClass(/fill-(green-500|gray-400)/, { timeout: 30_000 });
+      await expect(dragged).toHaveClass(/state-(on|off)/, { timeout: 30_000 });
       await dragged.click();
       await expect(page.getByTestId('inspector-address')).toHaveText(`#${DRAGGED}`);
       await page.waitForTimeout(2000);

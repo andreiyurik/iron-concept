@@ -2,6 +2,12 @@ import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
 import type { ServerMessage, TagState } from '../src/lib/types';
 
 const humidity = 'zone_1.humidity';
+const ventRule = 'site.vent_setpoint.zone_1_hot';
+
+test.beforeAll('the vent rule is in manual, so no automatic write competes with a test command', async ({ request }) => {
+  const answer = await request.post('/api/v1/manual', { data: { scope: ventRule, manual: true } });
+  expect(answer.ok()).toBe(true);
+});
 
 async function overrideHumidity(page: Page, state: TagState | null): Promise<void> {
   const rewrite = (message: ServerMessage): ServerMessage | null => {
@@ -26,11 +32,11 @@ test('a mimic shows live values, colors, fills and classes from the tags it bind
   await expect(mimic.locator('#humidity-text')).toHaveText(/^\d+ %RH$/);
   const full = 98;
   await expect(mimic.locator('#humidity')).not.toHaveAttribute('height', String(full));
-  await expect(mimic.locator('#pump')).toHaveClass(/fill-green-500/, { timeout: 30_000 });
-  await expect(mimic.locator('#pump')).toHaveClass(/fill-gray-400/, { timeout: 30_000 });
+  await expect(mimic.locator('#pump')).toHaveClass(/state-on/, { timeout: 30_000 });
+  await expect(mimic.locator('#pump')).toHaveClass(/state-off/, { timeout: 30_000 });
 });
 
-test('REQ-VIS-013: a value is in the mimic in the frame after its message arrives', async ({ page }) => {
+test('REQ-VIS-013: a value is in the mimic by the second frame after its message arrives', async ({ page }) => {
   const sockets: WebSocketRoute[] = [];
   await page.routeWebSocket('**/api/v1/ws', (ws) => {
     const server = ws.connectToServer();
@@ -81,6 +87,31 @@ test('REQ-VIS-013: a BAD tag in a mimic is named in text and drawn as a fault, n
   await expect(mimic.locator('#humidity-text')).not.toContainText('61');
   await expect(mimic.locator('#humidity')).toHaveAttribute('data-quality', 'BAD');
   await expect(mimic.locator('#humidity')).toHaveAttribute('height', '98');
+});
+
+test('REQ-VIS-013: before any message the first drawing names every bound value NO VALUE', async ({ page }) => {
+  await page.routeWebSocket('**/api/v1/ws', () => {});
+  await page.goto('/#/mimics');
+  const mimic = page.getByTestId('mimic');
+  await expect(mimic.locator('#humidity-text')).toHaveText('NO VALUE', { timeout: 20_000 });
+  await expect(mimic.locator('#temperature')).toHaveText('NO VALUE');
+  await expect(mimic.locator('#pump')).toHaveAttribute('data-quality', 'UNKNOWN');
+});
+
+test('leaving and reopening the mimic while values stream raises no error and draws live values again', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('/#/mimics');
+  const mimic = page.getByTestId('mimic');
+  await expect(mimic.locator('#temperature')).toHaveText(/^\d+\.\d °C$/, { timeout: 20_000 });
+  for (let i = 0; i < 10; i++) {
+    await page.evaluate(() => (location.hash = '#/overview'));
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+    await page.evaluate(() => (location.hash = '#/mimics'));
+    await page.evaluate(() => new Promise(requestAnimationFrame));
+  }
+  await expect(mimic.locator('#temperature')).toHaveText(/^\d+\.\d °C$/);
+  expect(errors).toEqual([]);
 });
 
 test('REQ-VIS-013: a tag with no value yet is named NO VALUE in a mimic', async ({ page }) => {
@@ -149,9 +180,65 @@ test('REQ-VIS-029: unpainted text and currentColor take the theme ink, a fill se
     expect(await paint('vent-face', 'fill')).toBe('rgb(243, 244, 246)');
     expect(await paint('vent-label', 'fill')).toBe('rgb(17, 24, 39)');
     expect(await paint('humidity', 'fill')).toBe('rgb(107, 114, 128)');
+    expect(await paint('tile-copy', 'fill')).toBe('rgb(107, 114, 128)');
+    expect(await paint('sky-panel', 'fill')).toContain('#sky');
     inks.push(ink);
   }
   expect(inks[0]).not.toBe(inks[1]);
+});
+
+function luminance(rgb: string): number {
+  const [r, g, b] = (rgb.match(/[\d.]+/g) ?? []).slice(0, 3).map((c) => {
+    const v = Number(c) / 255;
+    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrast(a: string, b: string): number {
+  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (high + 0.05) / (low + 0.05);
+}
+
+test('REQ-VIS-030: the state and hue classes resolve per theme to fills that read on both page colours, and the ink reads on both states', async ({
+  page,
+}) => {
+  for (const colorScheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto('/#/mimics');
+    await expect(page.getByTestId('mimic').locator('svg')).toBeVisible({ timeout: 20_000 });
+    const seen = await page.evaluate(() => {
+      const svg = document.querySelector('[data-testid="mimic"] svg') as SVGSVGElement;
+      const fillOf = (name: string) => {
+        const probe = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+        probe.setAttribute('class', name);
+        svg.append(probe);
+        const fill = getComputedStyle(probe).fill;
+        probe.remove();
+        return fill;
+      };
+      const background = (token: string) => {
+        const probe = document.createElement('div');
+        probe.style.background = `var(${token})`;
+        document.body.append(probe);
+        const color = getComputedStyle(probe).backgroundColor;
+        probe.remove();
+        return color;
+      };
+      const classes = ['state-on', 'state-off', 'fill-green-500', 'fill-red-500', 'fill-amber-500', 'fill-gray-400'];
+      return {
+        fills: Object.fromEntries(classes.map((name) => [name, fillOf(name)])),
+        pages: [background('--surface'), background('--bg')],
+        ink: getComputedStyle(document.body).color,
+      };
+    });
+    const { fills, pages, ink } = seen;
+    for (const name of ['state-on', 'fill-green-500', 'fill-red-500', 'fill-amber-500', 'fill-gray-400']) {
+      for (const behind of pages) expect(contrast(fills[name], behind), `${name} on ${behind} in ${colorScheme}`).toBeGreaterThanOrEqual(3);
+    }
+    expect(contrast(fills['state-on'], fills['state-off']), `state-on against state-off in ${colorScheme}`).toBeGreaterThanOrEqual(3);
+    for (const name of ['state-on', 'state-off']) expect(contrast(ink, fills[name]), `ink on ${name} in ${colorScheme}`).toBeGreaterThanOrEqual(3);
+  }
 });
 
 test('a malformed escape in the mimic hash still renders the dashboard', async ({ page }) => {

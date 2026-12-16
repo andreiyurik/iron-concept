@@ -15,7 +15,7 @@ test(`frame time of the operator's mimic screen at ${ELEMENTS} bound elements, 5
   const site = await runDev(plantProject(ELEMENTS, scanRate));
   try {
     await page.goto(`${site.base}/#/mimics/plant`);
-    await expect(page.getByTestId('mimic').locator(`#${DRAGGED}`)).toHaveClass(/fill-(green-500|gray-400)/, { timeout: 60_000 });
+    await expect(page.getByTestId('mimic').locator(`#${DRAGGED}`)).toHaveClass(/state-(on|off)/, { timeout: 60_000 });
     await page.waitForTimeout(2000);
     const trace = await traced(browser, page, async () => {
       await countFrames(page);

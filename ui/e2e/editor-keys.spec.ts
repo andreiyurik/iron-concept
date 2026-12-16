@@ -74,7 +74,7 @@ test('every built action has a key path: select in the tree, bind from the tag s
   await page.keyboard.press('F6');
   await page.keyboard.type('pump_1.fault');
   await page.keyboard.press('Enter');
-  await expect.poll(() => site.read(FILE)).toContain('data-iron-tag="pump_1.fault" data-iron-class-true="fill-green-500"');
+  await expect.poll(() => site.read(FILE)).toContain('data-iron-tag="pump_1.fault" data-iron-class-true="state-on"');
   const bound = site.read(FILE);
   await expect(page.getByTestId('write-status')).toHaveText('every change written');
 

@@ -100,7 +100,7 @@ test('REQ-VIS-023, REQ-VIS-024: the picker dry-runs each candidate; a refused ta
     await expect(page.getByTestId('bound-tag')).toContainText('pump_1.running');
     expect(traffic.writes()).toHaveLength(2);
     await page.getByTestId('redo').click();
-    await expect.poll(() => site.read(FILE)).toContain('data-iron-tag="pump_1.fault" data-iron-class-true="fill-green-500"');
+    await expect.poll(() => site.read(FILE)).toContain('data-iron-tag="pump_1.fault" data-iron-class-true="state-on"');
   });
 });
 
@@ -486,3 +486,12 @@ for (const scheme of ['light', 'dark'] as const) {
     expect(offenders).toEqual([]);
   });
 }
+
+test('REQ-VIS-029: the editor overlay keeps the page paint and does not take the mimic ink', async ({ page }) => {
+  await openEditor(page, site);
+  const [overlay, sheet, mimic] = await page.evaluate(() =>
+    ['[data-testid="editor-overlay"]', '[data-testid="editor-page"]', '[data-testid="mimic"]'].map((s) => getComputedStyle(document.querySelector(s) as Element).fill),
+  );
+  expect(overlay).toBe(sheet);
+  expect(overlay).not.toBe(mimic);
+});

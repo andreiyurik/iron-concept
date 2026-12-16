@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-436 requirements: 376 implemented, 41 pending, 7 untested, 6 review-only, 6 retired.
+437 requirements: 377 implemented, 41 pending, 7 untested, 6 review-only, 6 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -451,4 +451,5 @@ stays here and is never assigned again.
 | `REQ-VIS-026` | integration | pending | [visual-system](specs/visual-system.md) | Every action of the first phase MUST have a key path, proven by the Playwright suite. |  |
 | `REQ-VIS-027` | integration | implemented | [visual-system](specs/visual-system.md) | The editor's own chrome MUST use neutral greys, with hue only for diagnostics. | `editor.spec.ts: REQ-VIS-027` |
 | `REQ-VIS-028` | unit | implemented | [visual-system](specs/visual-system.md) | The `svg` root MUST declare the SVG namespace as its default namespace (`xmlns`), and an `id` MUST be carried by one element only (`IRON-E117`, `IR… | `req_vis_028_the_root_declares_the_svg_namespace_and_an_id_names_one_element` |
-| `REQ-VIS-029` | integration | implemented | [visual-system](specs/visual-system.md) | Where the UI draws a mimic, the paint the mimic leaves unset MUST follow the theme: the drawing inherits the UI's text colour as its default `fill`… | `mimic.spec.ts: REQ-VIS-029` |
+| `REQ-VIS-029` | integration | implemented | [visual-system](specs/visual-system.md) | Where the UI draws a mimic, the paint the mimic leaves unset MUST follow the theme: the drawing inherits the UI's text colour as its default `fill`… | `editor.spec.ts: REQ-VIS-029`, `mimic.spec.ts: REQ-VIS-029` |
+| `REQ-VIS-030` | integration | implemented | [visual-system](specs/visual-system.md) | Each class the stylesheet ships for mimics MUST resolve through a token with a value per theme: `state-on` and every hue class at least 3:1 against… | `mimic.spec.ts: REQ-VIS-030` |

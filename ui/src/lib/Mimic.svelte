@@ -136,17 +136,23 @@
   .mimic :global(tspan[data-quality]) {
     stroke: none;
   }
+  .mimic :global(.state-on) {
+    fill: var(--state-on) !important;
+  }
+  .mimic :global(.state-off) {
+    fill: var(--state-off) !important;
+  }
   .mimic :global(.fill-green-500) {
-    fill: #22c55e !important;
+    fill: var(--mimic-green) !important;
   }
   .mimic :global(.fill-red-500) {
-    fill: #ef4444 !important;
+    fill: var(--mimic-red) !important;
   }
   .mimic :global(.fill-amber-500) {
-    fill: #f59e0b !important;
+    fill: var(--mimic-amber) !important;
   }
   .mimic :global(.fill-gray-400) {
-    fill: #9ca3af !important;
+    fill: var(--mimic-gray) !important;
   }
   .mimic :global(.iron-animate-spin) {
     animation: iron-spin 1s linear infinite;

@@ -225,15 +225,16 @@ is the screen's address. No project needs one
 <text data-iron-tag="reactor_01.temperature" data-iron-format="%.1f °C">--.-</text>
 
 <circle data-iron-tag="pump_01.running"
-        data-iron-class-true="fill-green-500"
-        data-iron-class-false="fill-gray-400" cx="150" cy="300" r="25"/>
+        data-iron-class-true="state-on"
+        data-iron-class-false="state-off" cx="150" cy="300" r="25"
+        stroke="currentColor"/>
 
 <rect data-iron-tag="tank_01.level"
       data-iron-fill="vertical" data-iron-range="[0, 100]"
       x="500" y="100" width="100" height="300"/>
 
 <g data-iron-command="pump_01.start_cmd" data-iron-command-value="true">
-  <rect width="90" height="40" fill="#f3f4f6" stroke="#374151"/>
+  <rect width="90" height="40" fill="#f3f4f6" stroke="currentColor"/>
   <text x="45" y="25" text-anchor="middle" fill="#111827">START</text>
 </g>
 ```
@@ -257,8 +258,12 @@ bound elements by tag, and, once per animation frame, patches the bound
 elements whose own tag changed, writing only the values that differ. Re-rendering the whole SVG per update is rejected by design: 200
 bound elements at 10Hz would mean 2,000 full re-renders/sec; a bound
 element updates three attributes. Classes resolve against the UI's
-stylesheet, which ships `fill-green-500`, `fill-red-500`, `fill-amber-500`,
-and `fill-gray-400`; a class it does not define has no effect.
+stylesheet, which ships `state-on` and `state-off`, the default for a
+normal two-state element (a running or a stopped pump: filled and hollow,
+so the element carries an outline), and the hue classes `fill-red-500`,
+`fill-amber-500`, and `fill-green-500` for abnormal states
+([REQ-VIS-006](#layer-1--widget-dashboards)), with `fill-gray-400` kept for
+existing drawings; a class it does not define has no effect.
 
 Normative:
 
@@ -315,6 +320,12 @@ Normative:
   theme's colour is not readable on every fixed colour, so a shape painted
   a fixed colour carries content painted to match, as the examples' buttons
   do. `REQ-VIS-029 integration`
+- Each class the stylesheet ships for mimics MUST resolve through a token
+  with a value per theme: `state-on` and every hue class at least 3:1
+  against both page colours (`--surface`, `--bg`) of its theme, `state-off`
+  at least 3:1 from `state-on`, and the theme's ink at least 3:1 on both
+  state fills, so a mark drawn in `currentColor` on a two-state element
+  reads in either state. `REQ-VIS-030 integration`
 - A mimic MUST NOT write. A click on a command element MUST open a
   confirmation naming the command and the value, MUST send nothing until it
   is confirmed, and then MUST submit the request to the Command Service
