@@ -1,0 +1,312 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1140 1000">
+  <title>Every library symbol, placed with its slots bound</title>
+  <g id="placed-pump-centrifugal" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(20 20)">
+    <path d="M0 30H10M30 10H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M17 45L12 55H48L43 45" stroke-width="1.5"/>
+    <circle id="placed-pump-centrifugal-body" cx="30" cy="30" r="20" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle id="placed-pump-centrifugal-fault" cx="8" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-pump-positive-displacement" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(160 20)">
+    <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M17 45L12 55H48L43 45" stroke-width="1.5"/>
+    <circle id="placed-pump-positive-displacement-body" cx="30" cy="30" r="20" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle cx="23" cy="30" r="7" stroke-width="1.5"/>
+    <circle cx="37" cy="30" r="7" stroke-width="1.5"/>
+    <circle id="placed-pump-positive-displacement-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-fan" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(300 20)">
+    <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <circle id="placed-fan-body" cx="30" cy="30" r="20" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <ellipse cx="30" cy="20.5" rx="4.5" ry="8" stroke-width="1.5"/>
+    <ellipse cx="30" cy="20.5" rx="4.5" ry="8" transform="rotate(120 30 30)" stroke-width="1.5"/>
+    <ellipse cx="30" cy="20.5" rx="4.5" ry="8" transform="rotate(240 30 30)" stroke-width="1.5"/>
+    <circle cx="30" cy="30" r="2" fill="currentColor" stroke="none"/>
+    <circle id="placed-fan-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-compressor" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(440 20)">
+    <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <circle id="placed-compressor-body" cx="30" cy="30" r="20" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <path d="M12.7 20L49.4 25M12.7 40L49.4 35"/>
+    <circle id="placed-compressor-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-motor" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(580 20)">
+    <circle id="placed-motor-body" cx="30" cy="30" r="20" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <path d="M21 39V21L30 33L39 21V39"/>
+    <circle id="placed-motor-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-agitator" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(720 20)">
+    <path d="M30 18V48"/>
+    <ellipse cx="21.5" cy="48" rx="7.5" ry="3" stroke-width="1.5"/>
+    <ellipse cx="38.5" cy="48" rx="7.5" ry="3" stroke-width="1.5"/>
+    <rect id="placed-agitator-body" x="18" y="2" width="24" height="16" rx="2" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle id="placed-agitator-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-valve-gate" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(860 20)">
+    <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path id="placed-valve-gate-body" d="M10 18L50 42V18L10 42Z" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle id="placed-valve-gate-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-valve-control" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(1000 20)">
+    <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M30 30V13"/>
+    <path d="M19 13A11 11 0 0 1 41 13Z"/>
+    <path id="placed-valve-control-body" d="M10 18L50 42V18L10 42Z" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle id="placed-valve-control-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-valve-motorized" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(20 160)">
+    <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M30 30V16"/>
+    <rect x="20" y="2" width="20" height="14" rx="2"/>
+    <path d="M25 12.5V5.5L30 10L35 5.5V12.5" stroke-width="1.5"/>
+    <path id="placed-valve-motorized-body" d="M10 18L50 42V18L10 42Z" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle id="placed-valve-motorized-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-valve-ball" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(160 160)">
+    <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path id="placed-valve-ball-body" d="M10 18L50 42V18L10 42Z" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle cx="30" cy="30" r="5" fill="currentColor"/>
+    <circle id="placed-valve-ball-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-valve-butterfly" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(300 160)">
+    <path d="M0 30H14M46 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M14 16V44M46 16V44"/>
+    <ellipse id="placed-valve-butterfly-body" cx="30" cy="30" rx="4.5" ry="13" transform="rotate(35 30 30)" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle id="placed-valve-butterfly-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-valve-check" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(440 160)">
+    <path d="M0 30H12M48 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M12 18L44 30L12 42Z"/>
+    <path d="M48 18V42"/>
+  </g>
+  <g id="placed-valve-three-way" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(580 160)">
+    <path d="M0 30H10M50 30H60M30 50V60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path id="placed-valve-three-way-body" d="M10 18L50 42V18L10 42ZM30 30L18 50H42Z" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle id="placed-valve-three-way-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-valve-relief" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(720 160)">
+    <path d="M30 50V60M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M30 30V25L25 22.5L35 17.5L25 12.5L35 7.5L30 5V3M24 3H36" stroke-width="1.5"/>
+    <path id="placed-valve-relief-body" d="M30 30L18 50H42ZM30 30L50 18V42Z" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle id="placed-valve-relief-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-damper" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(860 160)">
+    <path d="M0 30H12M48 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <rect id="placed-damper-body" x="12" y="14" width="36" height="32" rx="2" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <path d="M19 41L41 19" stroke-width="3"/>
+    <circle cx="30" cy="30" r="2.5" fill="currentColor" stroke="none"/>
+    <circle id="placed-damper-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-tank-vertical" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(1000 160)">
+    <path d="M40 0V10M40 114V120" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <rect id="placed-tank-vertical-level" x="11" y="19" width="58" height="94" fill="currentColor" fill-opacity="0.3" stroke="none" data-iron-tag="station.tank_level" data-iron-fill="vertical" data-iron-range="[0, 100]"/>
+    <path d="M10 18L40 10L70 18V114H10Z"/>
+  </g>
+  <g id="placed-tank-horizontal" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(20 300)">
+    <clipPath id="placed-tank-horizontal-clip"><path d="M30 10H110A20 20 0 0 1 110 50H30A20 20 0 0 1 30 10Z"/></clipPath>
+    <path d="M70 0V10M70 50V60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M38 50L34 57H50L46 50M94 50L90 57H106L102 50" stroke-width="1.5"/>
+    <rect id="placed-tank-horizontal-level" x="10" y="10" width="120" height="40" clip-path="url(#placed-tank-horizontal-clip)" fill="currentColor" fill-opacity="0.3" stroke="none" data-iron-tag="station.tank_level" data-iron-fill="vertical" data-iron-range="[0, 100]"/>
+    <path d="M30 10H110A20 20 0 0 1 110 50H30A20 20 0 0 1 30 10Z"/>
+  </g>
+  <g id="placed-basin" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(160 300)">
+    <path d="M90 50H100" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <rect id="placed-basin-level" x="11" y="14" width="78" height="39" fill="currentColor" fill-opacity="0.3" stroke="none" data-iron-tag="station.tank_level" data-iron-fill="vertical" data-iron-range="[0, 100]"/>
+    <path d="M4 6H10V54H90V6H96"/>
+  </g>
+  <g id="placed-pressure-vessel" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(300 300)">
+    <clipPath id="placed-pressure-vessel-clip"><path d="M10 30A20 20 0 0 1 50 30V90A20 20 0 0 1 10 90Z"/></clipPath>
+    <path d="M30 0V10M30 110V120" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <rect id="placed-pressure-vessel-level" x="10" y="10" width="40" height="100" clip-path="url(#placed-pressure-vessel-clip)" fill="currentColor" fill-opacity="0.3" stroke="none" data-iron-tag="station.tank_level" data-iron-fill="vertical" data-iron-range="[0, 100]"/>
+    <path d="M10 30A20 20 0 0 1 50 30V90A20 20 0 0 1 10 90Z"/>
+  </g>
+  <g id="placed-silo" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(440 300)">
+    <clipPath id="placed-silo-clip"><path d="M10 6H70V70L48 98V110H32V98L10 70Z"/></clipPath>
+    <path d="M40 0V6M40 110V120" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <rect id="placed-silo-level" x="10" y="6" width="60" height="104" clip-path="url(#placed-silo-clip)" fill="currentColor" fill-opacity="0.3" stroke="none" data-iron-tag="station.tank_level" data-iron-fill="vertical" data-iron-range="[0, 100]"/>
+    <path d="M10 6H70V70L48 98V110H32V98L10 70Z"/>
+  </g>
+  <g id="placed-heat-exchanger" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(580 300)">
+    <path d="M0 30H10M50 30H60M30 0V10M30 50V60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <circle cx="30" cy="30" r="20"/>
+    <path d="M10 30H15L19 22L25 38L30 22L35 38L41 22L45 30H50" stroke-width="2"/>
+  </g>
+  <g id="placed-heater" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(720 300)">
+    <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <rect id="placed-heater-body" x="10" y="10" width="40" height="40" rx="2" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <path d="M22 42C18 38 26 34 22 30C18 26 26 22 22 18M30 42C26 38 34 34 30 30C26 26 34 22 30 18M38 42C34 38 42 34 38 30C34 26 42 22 38 18" stroke-width="1.75"/>
+    <circle id="placed-heater-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-cooler" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(860 300)">
+    <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <rect id="placed-cooler-body" x="10" y="10" width="40" height="40" rx="2" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <path d="M30 17V43M18.7 23.5L41.3 36.5M18.7 36.5L41.3 23.5" stroke-width="2"/>
+    <path d="M26 18L30 22L34 18M26 42L30 38L34 42" stroke-width="1.5"/>
+    <circle id="placed-cooler-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-boiler" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(1000 300)">
+    <path d="M30 0V8M0 30H10M30 66V80" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <rect x="10" y="8" width="40" height="58" rx="6"/>
+    <path d="M14 22H46" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <path id="placed-boiler-body" d="M30 58C23 58 19 53 20 47C21 43 23 41 25 39C25 43 27 45 29 45C28 39 30 33 35 29C35 35 41 39 40 49C39 54 35 58 30 58Z" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle id="placed-boiler-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-burner" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(20 440)">
+    <path d="M30 54V60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M23 50H37L34 54H26Z"/>
+    <path id="placed-burner-body" d="M30 48C21 48 16 42 17 34C18 29 21 26 24 23C24 28 26 31 29 31C28 23 31 15 37 10C37 18 45 24 43 37C42 43 38 48 30 48Z" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle id="placed-burner-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-filter" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(160 440)">
+    <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M10 30L30 10L50 30L30 50Z"/>
+    <path d="M30 13V47" stroke-width="1.5" stroke-dasharray="3 3"/>
+    <circle id="placed-filter-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-cyclone" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(300 440)">
+    <path d="M30 0V10M0 20H10M30 84V100" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M10 10H50V44L36 84H24L10 44Z"/>
+    <path d="M24 10V30H36V10" stroke-width="1.5"/>
+  </g>
+  <g id="placed-conveyor" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(440 440)">
+    <path id="placed-conveyor-body" d="M20 16H100A10 10 0 0 1 100 36H20A10 10 0 0 1 20 16Z" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle cx="20" cy="26" r="5" stroke-width="1.5"/>
+    <circle cx="100" cy="26" r="5" stroke-width="1.5"/>
+    <circle id="placed-conveyor-fault" cx="112" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-screw-feeder" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(580 440)">
+    <path d="M20 0V14M100 34V40" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <rect id="placed-screw-feeder-body" x="4" y="14" width="112" height="20" rx="2" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <path d="M10 24H110" stroke-width="1.5"/>
+    <path d="M16 17L24 31M28 17L36 31M40 17L48 31M52 17L60 31M64 17L72 31M76 17L84 31M88 17L96 31" stroke-width="1.5"/>
+    <circle id="placed-screw-feeder-fault" cx="112" cy="7" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-generator" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(720 440)">
+    <path d="M30 0V10"/>
+    <circle id="placed-generator-body" cx="30" cy="30" r="20" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <path d="M37.5 23.5A9.5 9.5 0 1 0 39.5 31H31"/>
+    <circle id="placed-generator-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-transformer" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(860 440)">
+    <path d="M30 0V8M30 52V60"/>
+    <circle cx="30" cy="21" r="13"/>
+    <circle cx="30" cy="39" r="13"/>
+    <circle id="placed-transformer-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-breaker" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(1000 440)">
+    <path d="M30 0V17M30 43V60"/>
+    <rect id="placed-breaker-body" x="17" y="17" width="26" height="26" rx="1" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <circle id="placed-breaker-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-vfd" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(20 580)">
+    <path d="M30 0V10M30 50V60"/>
+    <rect id="placed-vfd-body" x="10" y="10" width="40" height="40" rx="2" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+    <path d="M13 47L47 13" stroke-width="1.5"/>
+    <path d="M15 23Q18 18 21 23T27 23M33 39Q36 34 39 39T45 39" stroke-width="2"/>
+    <circle id="placed-vfd-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="placed-instrument-field" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(160 580)">
+    <circle cx="30" cy="30" r="20" stroke-width="2"/>
+    <text id="placed-instrument-field-code" x="30" y="28" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor" stroke="none">TI</text>
+    <text id="placed-instrument-field-loop" x="30" y="42" text-anchor="middle" font-size="11" fill="currentColor" stroke="none">100</text>
+  </g>
+  <g id="placed-instrument-panel" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(300 580)">
+    <circle cx="30" cy="30" r="20" stroke-width="2"/>
+    <path d="M10 30H50" stroke-width="2"/>
+    <text id="placed-instrument-panel-code" x="30" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor" stroke="none">TI</text>
+    <text id="placed-instrument-panel-loop" x="30" y="44" text-anchor="middle" font-size="11" fill="currentColor" stroke="none">100</text>
+  </g>
+  <g id="placed-instrument-local" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(440 580)">
+    <circle cx="30" cy="30" r="20" stroke-width="2"/>
+    <path d="M10 28H50M10 32H50" stroke-width="1.5"/>
+    <text id="placed-instrument-local-code" x="30" y="25" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor" stroke="none">TI</text>
+    <text id="placed-instrument-local-loop" x="30" y="45" text-anchor="middle" font-size="11" fill="currentColor" stroke="none">100</text>
+  </g>
+  <g id="placed-instrument-shared" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(580 580)">
+    <rect x="10" y="10" width="40" height="40" stroke-width="2"/>
+    <circle cx="30" cy="30" r="20" stroke-width="2"/>
+    <path d="M10 30H50" stroke-width="2"/>
+    <text id="placed-instrument-shared-code" x="30" y="26" text-anchor="middle" font-size="13" font-weight="700" fill="currentColor" stroke="none">TI</text>
+    <text id="placed-instrument-shared-loop" x="30" y="44" text-anchor="middle" font-size="11" fill="currentColor" stroke="none">100</text>
+  </g>
+  <g id="placed-value-box" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(720 580)">
+    <rect x="1" y="1" width="98" height="38" rx="2" stroke-width="1.5"/>
+    <text id="placed-value-box-label" x="7" y="14" font-size="10" fill-opacity="0.75" fill="currentColor" stroke="none">PT-100</text>
+    <text id="placed-value-box-value" x="70" y="32" text-anchor="end" font-size="16" font-weight="700" fill="currentColor" stroke="none" data-iron-tag="station.tank_level" data-iron-format="%.1f">--.-</text>
+    <text id="placed-value-box-unit" x="74" y="32" font-size="11" fill="currentColor" stroke="none">bar</text>
+  </g>
+  <g id="placed-level-bar" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(860 580)">
+    <rect id="placed-level-bar-level" x="4" y="4" width="12" height="92" fill="currentColor" fill-opacity="0.3" stroke="none" data-iron-tag="station.tank_level" data-iron-fill="vertical" data-iron-range="[0, 100]"/>
+    <rect x="1" y="1" width="18" height="98" rx="1" stroke-width="2"/>
+  </g>
+  <g id="placed-status-lamp" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(1000 580)">
+    <circle id="placed-status-lamp-body" cx="20" cy="20" r="12" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+  </g>
+  <g id="placed-auto-manual" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(20 720)">
+    <rect id="placed-auto-manual-auto" x="1" y="1" width="19" height="18" stroke-width="1.5" data-iron-tag="pump_1.running" data-iron-class-true="state-on"/>
+    <rect id="placed-auto-manual-manual" x="20" y="1" width="19" height="18" stroke-width="1.5" data-iron-tag="pump_1.running" data-iron-class-false="state-on"/>
+    <text x="10.5" y="14.5" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor" stroke="none">A</text>
+    <text x="29.5" y="14.5" text-anchor="middle" font-size="11" font-weight="700" fill="currentColor" stroke="none">M</text>
+  </g>
+  <g id="placed-label" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(160 720)">
+    <text id="placed-label-text" x="0" y="14" font-size="12" font-weight="700" fill="currentColor" stroke="none">P-101</text>
+  </g>
+  <g id="placed-alarm-p1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(300 720)">
+    <g id="placed-alarm-p1-mark" fill="#d32f2f" stroke="none" data-iron-tag="pump_1.fault" data-iron-visible-true="">
+      <polygon points="15,2.4 28.8,27.6 1.2,27.6"/>
+      <text x="15" y="24.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">1</text>
+    </g>
+  </g>
+  <g id="placed-alarm-p2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(440 720)">
+    <g id="placed-alarm-p2-mark" fill="#ef7d00" stroke="none" data-iron-tag="pump_1.fault" data-iron-visible-true="">
+      <polygon points="15,1.2 28.8,15 15,28.8 1.2,15"/>
+      <text x="15" y="19.5" text-anchor="middle" font-size="12" font-weight="800" fill="#1c2127">2</text>
+    </g>
+  </g>
+  <g id="placed-alarm-p3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(580 720)">
+    <g id="placed-alarm-p3-mark" fill="#f2c200" stroke="none" data-iron-tag="pump_1.fault" data-iron-visible-true="">
+      <rect x="3" y="3" width="24" height="24"/>
+      <text x="15" y="19.5" text-anchor="middle" font-size="12" font-weight="800" fill="#1c2127">3</text>
+    </g>
+  </g>
+  <g id="placed-alarm-p4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(720 720)">
+    <g id="placed-alarm-p4-mark" fill="#7c55d0" stroke="none" data-iron-tag="pump_1.fault" data-iron-visible-true="">
+      <circle cx="15" cy="15" r="12.6"/>
+      <text x="15" y="19.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">4</text>
+    </g>
+  </g>
+  <g id="placed-command-button" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(860 720)">
+    <g id="placed-command-button-command" data-iron-command="pump_1.run" data-iron-command-value="true">
+      <rect x="1" y="1" width="78" height="28" rx="3" fill="currentColor" fill-opacity="0.08" stroke-width="2"/>
+      <text id="placed-command-button-label" x="40" y="19.5" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" stroke="none">START</text>
+    </g>
+  </g>
+  <g id="placed-pipe-straight" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(1000 720)">
+    <path id="placed-pipe-straight-line" d="M0 10H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt" data-iron-tag="pump_1.running" data-iron-animate-true="flow"/>
+  </g>
+  <g id="placed-pipe-elbow" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(20 860)">
+    <path d="M0 20H20V40" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  </g>
+  <g id="placed-pipe-tee" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(160 860)">
+    <path d="M0 20H40M20 20V40" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  </g>
+  <g id="placed-pipe-cross" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(300 860)">
+    <path d="M0 20H40M20 0V40" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  </g>
+  <g id="placed-flow-arrow" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(440 860)">
+    <path d="M0 10H40" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M15 4L27 10L15 16Z" fill="currentColor" stroke-width="1.5"/>
+  </g>
+  <g id="placed-reducer" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(580 860)">
+    <path d="M0 10H12M28 10H40" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M12 3L28 6V14L12 17Z" stroke-width="2"/>
+  </g>
+  <g id="placed-end-cap" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(720 860)">
+    <path d="M0 10H12" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M13 3V17" stroke-width="3"/>
+  </g>
+  <g id="placed-off-page-connector" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(860 860)">
+    <path d="M0 10H10" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M10 2H86L96 10L86 18H10Z" stroke-width="1.5"/>
+    <text id="placed-off-page-connector-label" x="48" y="13.5" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor" stroke="none">TO P-02</text>
+  </g>
+</svg>

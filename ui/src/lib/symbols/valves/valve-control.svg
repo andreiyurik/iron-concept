@@ -1,0 +1,7 @@
+<g id="valve-control" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <path d="M30 30V13"/>
+  <path d="M19 13A11 11 0 0 1 41 13Z"/>
+  <path id="valve-control-body" d="M10 18L50 42V18L10 42Z"/>
+  <circle id="valve-control-fault" cx="52" cy="8" r="5" stroke-width="1.5"/>
+</g>

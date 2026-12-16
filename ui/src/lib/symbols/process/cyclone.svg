@@ -1,0 +1,5 @@
+<g id="cyclone" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M30 0V10M0 20H10M30 84V100" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <path d="M10 10H50V44L36 84H24L10 44Z"/>
+  <path d="M24 10V30H36V10" stroke-width="1.5"/>
+</g>

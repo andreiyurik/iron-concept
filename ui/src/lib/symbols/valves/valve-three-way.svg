@@ -1,0 +1,5 @@
+<g id="valve-three-way" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M0 30H10M50 30H60M30 50V60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <path id="valve-three-way-body" d="M10 18L50 42V18L10 42ZM30 30L18 50H42Z"/>
+  <circle id="valve-three-way-fault" cx="52" cy="8" r="5" stroke-width="1.5"/>
+</g>

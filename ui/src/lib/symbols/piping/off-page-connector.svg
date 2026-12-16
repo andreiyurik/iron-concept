@@ -1,0 +1,5 @@
+<g id="off-page-connector" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M0 10H10" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <path d="M10 2H86L96 10L86 18H10Z" stroke-width="1.5"/>
+  <text id="off-page-connector-label" x="48" y="13.5" text-anchor="middle" font-size="10" font-weight="700" fill="currentColor" stroke="none">TO P-02</text>
+</g>

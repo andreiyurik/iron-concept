@@ -1,0 +1,7 @@
+<g id="vfd" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M30 0V10M30 50V60"/>
+  <rect id="vfd-body" x="10" y="10" width="40" height="40" rx="2"/>
+  <path d="M13 47L47 13" stroke-width="1.5"/>
+  <path d="M15 23Q18 18 21 23T27 23M33 39Q36 34 39 39T45 39" stroke-width="2"/>
+  <circle id="vfd-fault" cx="52" cy="8" r="5" stroke-width="1.5"/>
+</g>

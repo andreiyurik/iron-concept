@@ -1,0 +1,6 @@
+<g id="valve-butterfly" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M0 30H14M46 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <path d="M14 16V44M46 16V44"/>
+  <ellipse id="valve-butterfly-body" cx="30" cy="30" rx="4.5" ry="13" transform="rotate(35 30 30)"/>
+  <circle id="valve-butterfly-fault" cx="52" cy="8" r="5" stroke-width="1.5"/>
+</g>

@@ -1,0 +1,7 @@
+<g id="cooler" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <rect id="cooler-body" x="10" y="10" width="40" height="40" rx="2"/>
+  <path d="M30 17V43M18.7 23.5L41.3 36.5M18.7 36.5L41.3 23.5" stroke-width="2"/>
+  <path d="M26 18L30 22L34 18M26 42L30 38L34 42" stroke-width="1.5"/>
+  <circle id="cooler-fault" cx="52" cy="8" r="5" stroke-width="1.5"/>
+</g>

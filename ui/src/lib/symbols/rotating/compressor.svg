@@ -1,0 +1,6 @@
+<g id="compressor" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <circle id="compressor-body" cx="30" cy="30" r="20"/>
+  <path d="M12.7 20L49.4 25M12.7 40L49.4 35"/>
+  <circle id="compressor-fault" cx="52" cy="8" r="5" stroke-width="1.5"/>
+</g>

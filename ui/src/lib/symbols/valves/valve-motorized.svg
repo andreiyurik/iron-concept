@@ -1,0 +1,8 @@
+<g id="valve-motorized" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <path d="M30 30V16"/>
+  <rect x="20" y="2" width="20" height="14" rx="2"/>
+  <path d="M25 12.5V5.5L30 10L35 5.5V12.5" stroke-width="1.5"/>
+  <path id="valve-motorized-body" d="M10 18L50 42V18L10 42Z"/>
+  <circle id="valve-motorized-fault" cx="52" cy="8" r="5" stroke-width="1.5"/>
+</g>

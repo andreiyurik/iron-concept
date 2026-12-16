@@ -1,0 +1,4 @@
+<g id="flow-arrow" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M0 10H40" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <path d="M15 4L27 10L15 16Z" fill="currentColor" stroke-width="1.5"/>
+</g>

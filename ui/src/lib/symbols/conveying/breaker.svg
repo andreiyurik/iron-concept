@@ -1,0 +1,5 @@
+<g id="breaker" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M30 0V17M30 43V60"/>
+  <rect id="breaker-body" x="17" y="17" width="26" height="26" rx="1"/>
+  <circle id="breaker-fault" cx="52" cy="8" r="5" stroke-width="1.5"/>
+</g>

@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-439 requirements: 380 implemented, 40 pending, 7 untested, 6 review-only, 6 retired.
+440 requirements: 381 implemented, 40 pending, 7 untested, 6 review-only, 6 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -451,7 +451,8 @@ stays here and is never assigned again.
 | `REQ-VIS-025` | integration | implemented | [visual-system](specs/visual-system.md) | In edit mode a click on a command element MUST select it and send nothing. | `editor-bindings.spec.ts: REQ-VIS-012, REQ-VIS-025`, `editor.spec.ts: REQ-VIS-025` |
 | `REQ-VIS-026` | integration | implemented | [visual-system](specs/visual-system.md) | Every action of the first phase MUST have a key path, proven by the Playwright suite. A pointer placement has this keyboard equivalent: Enter (or t… | `editor-bindings-keys.spec.ts: REQ-VIS-026` |
 | `REQ-VIS-027` | integration | implemented | [visual-system](specs/visual-system.md) | The editor's own chrome MUST use neutral greys, with hue only for diagnostics. | `editor.spec.ts: REQ-VIS-027` |
-| `REQ-VIS-028` | unit | implemented | [visual-system](specs/visual-system.md) | The `svg` root MUST declare the SVG namespace as its default namespace (`xmlns`), and an `id` MUST be carried by one element only (`IRON-E117`, `IR… | `editor-arrange.spec.ts: REQ-VIS-023, REQ-VIS-028`, `editor-bindings-units.spec.ts: REQ-VIS-028`, `editor-bindings.spec.ts: REQ-VIS-023, REQ-VIS-028`, `editor-canvas-units.spec.ts: REQ-VIS-028`, `req_vis_028_the_root_declares_the_svg_namespace_and_an_id_names_one_element` |
+| `REQ-VIS-028` | unit | implemented | [visual-system](specs/visual-system.md) | The `svg` root MUST declare the SVG namespace as its default namespace (`xmlns`), and an `id` MUST be carried by one element only (`IRON-E117`, `IR… | `editor-arrange.spec.ts: REQ-VIS-023, REQ-VIS-028`, `editor-bindings-units.spec.ts: REQ-VIS-028`, `editor-bindings.spec.ts: REQ-VIS-023, REQ-VIS-028`, `editor-canvas-units.spec.ts: REQ-VIS-028`, `req_vis_028_the_root_declares_the_svg_namespace_and_an_id_names_one_element`, `symbols-units.spec.ts: REQ-VIS-028` |
 | `REQ-VIS-029` | integration | implemented | [visual-system](specs/visual-system.md) | Where the UI draws a mimic, the paint the mimic leaves unset MUST follow the theme: the drawing inherits the UI's text colour as its default `fill`… | `editor.spec.ts: REQ-VIS-029`, `mimic.spec.ts: REQ-VIS-029` |
 | `REQ-VIS-030` | integration | implemented | [visual-system](specs/visual-system.md) | Each class the stylesheet ships for mimics MUST resolve through a token with a value per theme: `state-on` and every hue class at least 3:1 against… | `mimic.spec.ts: REQ-VIS-030` |
 | `REQ-VIS-031` | unit | implemented | [visual-system](specs/visual-system.md) | Every value the editor writes (a snap result, a guide alignment, align, distribute, a geometry field, a drop or paste position) and every number it… | `editor-source.spec.ts: REQ-VIS-031` |
+| `REQ-VIS-032` | unit | implemented | [visual-system](specs/visual-system.md) | Every symbol of the library MUST validate as a mimic on its own and when placed with every slot bound against the pump station example's tags, and… | `req_vis_032_every_library_symbol_is_a_valid_mimic_fragment_on_its_own`, `req_vis_032_every_library_symbol_placed_with_every_slot_bound_validates_against_the_pump_station`, `req_vis_032_the_pump_station_drawn_only_from_the_library_validates`, `symbols-units.spec.ts: REQ-VIS-032` |

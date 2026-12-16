@@ -1,0 +1,7 @@
+<g id="boiler" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M30 0V8M0 30H10M30 66V80" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <rect x="10" y="8" width="40" height="58" rx="6"/>
+  <path d="M14 22H46" stroke-width="1.5" stroke-dasharray="4 3"/>
+  <path id="boiler-body" d="M30 58C23 58 19 53 20 47C21 43 23 41 25 39C25 43 27 45 29 45C28 39 30 33 35 29C35 35 41 39 40 49C39 54 35 58 30 58Z"/>
+  <circle id="boiler-fault" cx="52" cy="8" r="5" stroke-width="1.5"/>
+</g>

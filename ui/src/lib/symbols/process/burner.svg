@@ -1,0 +1,6 @@
+<g id="burner" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M30 54V60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <path d="M23 50H37L34 54H26Z"/>
+  <path id="burner-body" d="M30 48C21 48 16 42 17 34C18 29 21 26 24 23C24 28 26 31 29 31C28 23 31 15 37 10C37 18 45 24 43 37C42 43 38 48 30 48Z"/>
+  <circle id="burner-fault" cx="52" cy="8" r="5" stroke-width="1.5"/>
+</g>

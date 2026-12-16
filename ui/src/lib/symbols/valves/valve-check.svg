@@ -1,0 +1,5 @@
+<g id="valve-check" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M0 30H12M48 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <path d="M12 18L44 30L12 42Z"/>
+  <path d="M48 18V42"/>
+</g>

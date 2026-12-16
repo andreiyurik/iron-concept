@@ -1,0 +1,6 @@
+<g id="heater" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M0 30H10M50 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <rect id="heater-body" x="10" y="10" width="40" height="40" rx="2"/>
+  <path d="M22 42C18 38 26 34 22 30C18 26 26 22 22 18M30 42C26 38 34 34 30 30C26 26 34 22 30 18M38 42C34 38 42 34 38 30C34 26 42 22 38 18" stroke-width="1.75"/>
+  <circle id="heater-fault" cx="52" cy="8" r="5" stroke-width="1.5"/>
+</g>

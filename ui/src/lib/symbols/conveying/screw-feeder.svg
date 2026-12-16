@@ -1,0 +1,7 @@
+<g id="screw-feeder" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M20 0V14M100 34V40" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <rect id="screw-feeder-body" x="4" y="14" width="112" height="20" rx="2"/>
+  <path d="M10 24H110" stroke-width="1.5"/>
+  <path d="M16 17L24 31M28 17L36 31M40 17L48 31M52 17L60 31M64 17L72 31M76 17L84 31M88 17L96 31" stroke-width="1.5"/>
+  <circle id="screw-feeder-fault" cx="112" cy="7" r="5" stroke-width="1.5"/>
+</g>

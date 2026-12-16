@@ -1,0 +1,6 @@
+<g id="pump-centrifugal" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M0 30H10M30 10H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <path d="M17 45L12 55H48L43 45" stroke-width="1.5"/>
+  <circle id="pump-centrifugal-body" cx="30" cy="30" r="20"/>
+  <circle id="pump-centrifugal-fault" cx="8" cy="8" r="5" stroke-width="1.5"/>
+</g>

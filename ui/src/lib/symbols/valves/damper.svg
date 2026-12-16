@@ -1,0 +1,7 @@
+<g id="damper" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M0 30H12M48 30H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <rect id="damper-body" x="12" y="14" width="36" height="32" rx="2"/>
+  <path d="M19 41L41 19" stroke-width="3"/>
+  <circle cx="30" cy="30" r="2.5" fill="currentColor" stroke="none"/>
+  <circle id="damper-fault" cx="52" cy="8" r="5" stroke-width="1.5"/>
+</g>

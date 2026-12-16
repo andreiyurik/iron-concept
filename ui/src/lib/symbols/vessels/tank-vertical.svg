@@ -1,0 +1,5 @@
+<g id="tank-vertical" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M40 0V10M40 114V120" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <rect id="tank-vertical-level" x="11" y="19" width="58" height="94" fill="currentColor" fill-opacity="0.3" stroke="none"/>
+  <path d="M10 18L40 10L70 18V114H10Z"/>
+</g>

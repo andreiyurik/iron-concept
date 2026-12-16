@@ -1,0 +1,6 @@
+<g id="silo" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <clipPath id="silo-clip"><path d="M10 6H70V70L48 98V110H32V98L10 70Z"/></clipPath>
+  <path d="M40 0V6M40 110V120" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <rect id="silo-level" x="10" y="6" width="60" height="104" clip-path="url(#silo-clip)" fill="currentColor" fill-opacity="0.3" stroke="none"/>
+  <path d="M10 6H70V70L48 98V110H32V98L10 70Z"/>
+</g>

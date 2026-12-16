@@ -1,0 +1,6 @@
+<g id="pressure-vessel" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <clipPath id="pressure-vessel-clip"><path d="M10 30A20 20 0 0 1 50 30V90A20 20 0 0 1 10 90Z"/></clipPath>
+  <path d="M30 0V10M30 110V120" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <rect id="pressure-vessel-level" x="10" y="10" width="40" height="100" clip-path="url(#pressure-vessel-clip)" fill="currentColor" fill-opacity="0.3" stroke="none"/>
+  <path d="M10 30A20 20 0 0 1 50 30V90A20 20 0 0 1 10 90Z"/>
+</g>

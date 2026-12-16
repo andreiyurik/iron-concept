@@ -340,13 +340,71 @@ exists, commit the SVG to Git. `iron dev` reloads a saved mimic.
 > [api.md](api.md#mimics), and drawn live by the `Mimic` component;
 > `examples/pump_station` carries a sample (tank, pump, pipe, two values, a
 > run and a stop button), readable in both themes: unpainted text and
-> `currentColor` follow the theme (`REQ-VIS-029`). Not built: the standard symbol library, and the
+> `currentColor` follow the theme (`REQ-VIS-029`). [The standard symbol
+> library](#the-standard-symbol-library) is built as files, a manifest, and
+> a placing function; no screen offers it yet — the editor's palette will.
+> Not built: the
 > screen subscribing to only its own tags — the page holds one socket for
 > every tag and the `Mimic` reads its own from it. `iron explain` does not
 > list mimics yet. The UI's entry point is the Mimics screen of the shell, a tab per
 > mimic (`#/mimics/<name>`). Inkscape 1.4's plain SVG validates for shapes,
 > groups, and text, its chosen fonts included; the `sodipodi:` and
 > `inkscape:` metadata Plain SVG removes stays refused.
+
+### The standard symbol library
+
+IRON ships its own process symbols, in the style of ISA-5.1 symbols and
+high-performance HMI graphics (ISA-101); IRON has not been assessed
+against either standard. They were drawn from scratch for IRON and are
+Apache-2.0 like the rest of the repository; none is traced or copied from
+a vendor's library or from FUXA. All of them, in each state and in both
+themes: [symbols.png](../assets/symbols.png),
+[symbols-dark.png](../assets/symbols-dark.png); a pump station drawn
+only from them: [symbols-demo.png](../assets/screenshots/symbols-demo.png).
+
+- **Files.** One symbol is one file `ui/src/lib/symbols/<category>/<id>.svg`
+  holding a single `<g id="<id>">` made only of the allowlist above; the
+  typed manifest `ui/src/lib/symbols/manifest.ts` lists each symbol's
+  category, name, search keywords, size, ports, slots, and editable texts.
+  The UI build embeds the files as text (`library.ts`); a Rust test reads
+  them from disk.
+- **The grid.** A symbol's cell is a whole number of 10-unit modules —
+  60 × 60 for most equipment, more for vessels and conveyors — and its
+  default size is that cell, one unit to one page unit. Outlines are 2
+  units of `currentColor`, details 1.5, pipes 4 units of the ink at 50 %
+  opacity with square ends; joins and caps are round. Fills are none or a
+  state class; no gradient, shadow, or depth, and no hue in a normal
+  state: only the alarm marks carry the shell's priority tones and shapes.
+  Ports lie on the cell's edge on the 10-unit grid, so a pipe placed on
+  the page grid meets a symbol without a gap or an overlap. A symbol scaled
+  away from its default size scales its strokes too, and its text is meant
+  for the default size or larger.
+- **Placing copies.** A placed symbol is ordinary SVG copied into the
+  mimic: one `<g>` with a `transform`, its ids renamed under the
+  instance's prefix (`REQ-VIS-028`), its bindings written as plain
+  `data-iron-*` attributes. It is not an instance: a later change to the
+  library does not reach a mimic that holds a copy. Instances that stay
+  linked arrive with device types in the editor's P2
+  ([editor.md](../vision/editor.md#the-mvp-and-the-phases)).
+- **Slots.** A slot names the parts of a symbol an engineer binds, by id
+  suffix, the kind of tag it reads (bool, numeric, or a command), and the
+  attributes a default placement writes. The conventions: `body` takes
+  `state-on` and `state-off` (running, open, closed, firing); `fault` is
+  shown with `fill-red-500` while its bool is true, and is left out when
+  unbound; `level` is a vertical fill of `[0, 100]`; `value` is a text with
+  a format; an alarm's `mark` is shown while its bool is true; `command`
+  sends a value. What a symbol offers lives in the manifest, never as
+  `data-iron-*` in the file (`REQ-VIS-010`).
+- Every symbol of the library MUST validate as a mimic on its own and when
+  placed with every slot bound against the pump station example's tags, and
+  the manifest MUST list exactly the library's files with every part and
+  text it names present in its file. `REQ-VIS-032 unit`
+
+Drawn simpler than paper practice, to stay inside the allowlist: the
+filter's medium is a dashed line, not a mesh `pattern`; the screw feeder's
+flights are straight strokes, not a helix; texts are horizontal, never on
+a path. The flow animation's dashes stretch with a straight pipe that is
+scaled to a length; the pipe router of P3 draws runs as single paths.
 
 ## Layer 3 — Visual editor
 

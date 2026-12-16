@@ -1,0 +1,7 @@
+<g id="tank-horizontal" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <clipPath id="tank-horizontal-clip"><path d="M30 10H110A20 20 0 0 1 110 50H30A20 20 0 0 1 30 10Z"/></clipPath>
+  <path d="M70 0V10M70 50V60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <path d="M38 50L34 57H50L46 50M94 50L90 57H106L102 50" stroke-width="1.5"/>
+  <rect id="tank-horizontal-level" x="10" y="10" width="120" height="40" clip-path="url(#tank-horizontal-clip)" fill="currentColor" fill-opacity="0.3" stroke="none"/>
+  <path d="M30 10H110A20 20 0 0 1 110 50H30A20 20 0 0 1 30 10Z"/>
+</g>

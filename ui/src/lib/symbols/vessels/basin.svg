@@ -1,0 +1,5 @@
+<g id="basin" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M90 50H100" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+  <rect id="basin-level" x="11" y="14" width="78" height="39" fill="currentColor" fill-opacity="0.3" stroke="none"/>
+  <path d="M4 6H10V54H90V6H96"/>
+</g>
