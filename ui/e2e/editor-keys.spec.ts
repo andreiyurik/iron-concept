@@ -42,7 +42,7 @@ test('the editor’s own keys reach the page: Ctrl+Enter toggles Edit and Run, F
 
   await page.keyboard.press('ControlOrMeta+Enter');
   await expect(page.getByTestId('editor')).toHaveAttribute('data-mode', 'run');
-  await expect(page.getByTestId('mode-run')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('mode-run')).toHaveAttribute('aria-checked', 'true');
   await page.keyboard.press('ControlOrMeta+Enter');
   await expect(page.getByTestId('editor')).toHaveAttribute('data-mode', 'edit');
   expect(await handled(page, 'Enter')).toBe(true);
@@ -78,7 +78,7 @@ test('every built action has a key path: select in the tree, bind from the tag s
   await page.keyboard.press('Enter');
   await expect.poll(() => site.read(FILE)).toContain('data-iron-tag="pump_1.fault" data-iron-class-true="state-on"');
   const bound = site.read(FILE);
-  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await expect(page.getByTestId('write-status')).toHaveText('All changes written');
 
   await page.keyboard.press('F6');
   expect(await region(page)).toBe('page');
@@ -87,7 +87,7 @@ test('every built action has a key path: select in the tree, bind from the tag s
   const nudged = site.read(FILE);
   await page.keyboard.press('Shift+ArrowUp');
   await expect.poll(() => site.read(FILE)).toContain('cx="270" cy="120"');
-  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await expect(page.getByTestId('write-status')).toHaveText('All changes written');
 
   await page.keyboard.press('ControlOrMeta+z');
   await expect.poll(() => site.read(FILE)).toBe(nudged);
@@ -104,7 +104,7 @@ test('every built action has a key path: select in the tree, bind from the tag s
   expect(await handled(page, 'ArrowRight')).toBe(true);
 
   await page.keyboard.press('Escape');
-  await expect(page.getByTestId('inspector')).toContainText('Select an element');
+  await expect(page.getByTestId('inspector-title')).toHaveText('Page');
 });
 
 test('REQ-VIS-023: the canvas keys reach the page and act: select all, duplicate, cut, copy, paste, delete, group, ungroup, order, rename, menu, zoom, grid, resize by key', async ({
@@ -126,7 +126,7 @@ test('REQ-VIS-023: the canvas keys reach the page and act: select all, duplicate
 
   await stage.focus();
   await page.keyboard.press('ControlOrMeta+a');
-  await expect(page.getByTestId('selection-count')).toHaveText('14 selected');
+  await expect(page.getByTestId('status-selection')).toHaveAttribute('data-count', '14');
   await page.keyboard.press('Escape');
   await choose(page, PUMP);
   await stage.focus();
@@ -147,7 +147,7 @@ test('REQ-VIS-023: the canvas keys reach the page and act: select all, duplicate
   await pressed('Alt+ArrowDown', true);
   expect(page.url(), 'Alt+arrows never navigate the browser').toBe(url);
 
-  await expect(page.getByTestId('selection-count')).toHaveText('1 selected');
+  await expect(page.getByTestId('status-selection')).toHaveAttribute('data-count', '1');
   await page.keyboard.press('F2');
   await expect(page.getByTestId('rename-input')).toBeFocused();
   await page.keyboard.press('Escape');

@@ -57,22 +57,25 @@
   }
 </script>
 
-<input
-  bind:this={input}
-  bind:value={query}
-  type="search"
-  role="combobox"
-  aria-label={label}
-  aria-expanded="true"
-  aria-controls="{id}-list"
-  aria-autocomplete="list"
-  aria-activedescendant={current ? `${id}-${active}` : undefined}
-  placeholder="Search command, type"
-  spellcheck="false"
-  autocomplete="off"
-  onkeydown={keydown}
-  data-testid="{id}-search"
-/>
+<span class="k-field" data-size="md">
+  <input
+    class="k-input"
+    bind:this={input}
+    bind:value={query}
+    type="search"
+    role="combobox"
+    aria-label={label}
+    aria-expanded="true"
+    aria-controls="{id}-list"
+    aria-autocomplete="list"
+    aria-activedescendant={current ? `${id}-${active}` : undefined}
+    placeholder="Search command, type"
+    spellcheck="false"
+    autocomplete="off"
+    onkeydown={keydown}
+    data-testid="{id}-search"
+  />
+</span>
 <ul id="{id}-list" role="listbox" aria-label={label} data-testid="{id}-list">
   {#each found as c, i (c.command)}
     <li
@@ -102,7 +105,6 @@
 
 <style>
   input {
-    width: 100%;
     font-family: var(--font-mono);
     font-size: var(--text-sm);
   }
@@ -119,18 +121,17 @@
     gap: 0;
     min-height: 1.75rem;
     padding: var(--space-1) var(--space-2);
-    border-top: 1px solid var(--line);
-    border-left: 4px solid transparent;
+    border-bottom: 1px solid var(--line);
   }
   li[draggable='true'] {
     cursor: grab;
   }
   li:hover {
-    background: var(--surface-2);
+    background: var(--hover);
   }
   li[aria-selected='true'] {
-    border-left-color: var(--text);
-    background: var(--surface-2);
+    background: var(--accent-wash);
+    box-shadow: inset 2px 0 0 var(--accent);
   }
   .path {
     overflow: hidden;

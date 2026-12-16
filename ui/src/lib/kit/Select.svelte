@@ -7,16 +7,17 @@
     options: Choice[];
     label: string;
     id?: string;
+    testid?: string;
     size?: Size;
     disabled?: boolean;
     onchange?: (value: string) => void;
   }
 
-  let { value = $bindable(), options, label, id, size = 'md', disabled = false, onchange }: Props = $props();
+  let { value = $bindable(), options, label, id, testid, size = 'md', disabled = false, onchange }: Props = $props();
 </script>
 
 <span class="k-field" data-size={size} aria-disabled={disabled}>
-  <select class="k-input" {id} aria-label={id ? undefined : label} {disabled} bind:value onchange={() => onchange?.(value)}>
+  <select class="k-input" {id} data-testid={testid} aria-label={id ? undefined : label} {disabled} bind:value onchange={() => onchange?.(value)}>
     {#each options as option (option.id)}
       <option value={option.id} disabled={option.disabled}>{option.label}</option>
     {/each}

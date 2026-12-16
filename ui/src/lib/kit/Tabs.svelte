@@ -7,10 +7,11 @@
     tabs: Choice[];
     selected: string;
     label: string;
+    testid?: string;
     children: Snippet<[string]>;
   }
 
-  let { tabs, selected = $bindable(), label, children }: Props = $props();
+  let { tabs, selected = $bindable(), label, testid, children }: Props = $props();
 
   const group = $props.id();
   let buttons: HTMLButtonElement[] = $state([]);
@@ -36,6 +37,7 @@
       aria-controls="{group}-panel"
       tabindex={tab.id === selected ? 0 : -1}
       disabled={tab.disabled}
+      data-testid={testid ? `${testid}-${tab.id}` : undefined}
       onclick={() => (selected = tab.id)}
       onkeydown={(event) => onkeydown(event, index)}>{tab.label}</button
     >

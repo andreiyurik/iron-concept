@@ -5,18 +5,24 @@
 
   interface Props {
     label: string;
+    id?: string;
+    attrs?: Record<string, string>;
+    managed?: boolean;
+    muted?: boolean;
+    body?: Snippet;
     depth?: number;
     expanded?: boolean;
     selected?: boolean;
     icon?: IconName;
     trailing?: Snippet;
-    onselect?: () => void;
+    onselect?: (event: MouseEvent | KeyboardEvent) => void;
     ontoggle?: () => void;
   }
 
-  let { label, depth = 0, expanded, selected = false, icon, trailing, onselect, ontoggle }: Props = $props();
+  let { label, id, attrs, managed = false, muted = false, body, depth = 0, expanded, selected = false, icon, trailing, onselect, ontoggle }: Props = $props();
 
   function onkeydown(event: KeyboardEvent): void {
+    if (managed) return;
     const row = event.currentTarget as HTMLElement;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       const rows = [...(row.closest('[role="tree"]')?.querySelectorAll<HTMLElement>('[role="treeitem"]') ?? [])];
@@ -32,20 +38,24 @@
       ontoggle?.();
     } else if (event.key === 'Enter' || event.key === ' ') {
       event.preventDefault();
-      onselect?.();
+      onselect?.(event);
     }
   }
 </script>
 
 <div
+  {id}
   class="row k-focusable"
+  class:muted
   role="treeitem"
+  aria-label={managed ? label : undefined}
   aria-level={depth + 1}
   aria-selected={selected}
   aria-expanded={expanded}
-  tabindex={selected ? 0 : -1}
+  tabindex={managed ? undefined : selected ? 0 : -1}
+  {...attrs}
   style:padding-left="calc(var(--space-1) + {depth} * var(--space-4))"
-  onclick={() => onselect?.()}
+  onclick={(event) => onselect?.(event)}
   {onkeydown}
 >
   <span class="twist">
@@ -56,7 +66,7 @@
     {/if}
   </span>
   {#if icon}<Icon name={icon} size="sm" />{/if}
-  <span class="label">{label}</span>
+  {#if body}{@render body()}{:else}<span class="label">{label}</span>{/if}
   {#if trailing}<span class="trailing">{@render trailing()}</span>{/if}
 </div>
 
@@ -82,6 +92,10 @@
   .row:focus-visible {
     outline-offset: -2px;
   }
+  .muted .label,
+  .muted :global(.label) {
+    opacity: 0.55;
+  }
   .twist {
     display: grid;
     flex: none;
@@ -104,6 +118,10 @@
     white-space: nowrap;
   }
   .trailing {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-width: 0;
     color: var(--muted);
   }
 </style>

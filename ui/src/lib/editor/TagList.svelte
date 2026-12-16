@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatValue } from '../display';
+  import Icon from '../kit/Icon.svelte';
   import type { TagInfo, TagState } from '../types';
   import { matches } from './model';
 
@@ -88,9 +89,10 @@
   }
 </script>
 
-<div class="search">
-  <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="6.5" cy="6.5" r="4.5" /><path d="M10 10 L14 14" /></svg>
+<div class="k-field search" data-size="md">
+  <Icon name="search" size="sm" />
   <input
+    class="k-input"
     bind:this={input}
     bind:value={query}
     type="search"
@@ -141,21 +143,17 @@
 <style>
   .search {
     position: relative;
+    display: flex;
   }
-  .search svg {
+  .search :global(.icon) {
     position: absolute;
     top: 50%;
     left: var(--space-2);
-    width: 0.9rem;
-    height: 0.9rem;
+    color: var(--muted);
     transform: translateY(-50%);
-    fill: none;
-    stroke: var(--muted);
-    stroke-width: 1.5;
     pointer-events: none;
   }
   input {
-    width: 100%;
     padding-left: 1.75rem;
     font-family: var(--font-mono);
     font-size: var(--text-sm);
@@ -179,19 +177,18 @@
     gap: 0 var(--space-2);
     min-height: 1.75rem;
     padding: var(--space-1) var(--space-2);
-    border-top: 1px solid var(--line);
-    border-left: 4px solid transparent;
+    border-bottom: 1px solid var(--line);
     cursor: default;
   }
   li[draggable='true'] {
     cursor: grab;
   }
   li:hover {
-    background: var(--surface-2);
+    background: var(--hover);
   }
   li[aria-selected='true'] {
-    border-left-color: var(--text);
-    background: var(--surface-2);
+    background: var(--accent-wash);
+    box-shadow: inset 2px 0 0 var(--accent);
   }
   .path {
     min-width: 0;

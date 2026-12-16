@@ -34,7 +34,7 @@ export async function pumpStation(): Promise<DevSite> {
 export async function openEditor(page: Page, site: DevSite): Promise<void> {
   await page.goto(`${site.base}/#/edit/pump_station`);
   await expect(page.getByTestId('editor')).toHaveAttribute('data-phase', 'ready', { timeout: 20_000 });
-  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await expect(page.getByTestId('write-status')).toHaveText('All changes written');
   await expect(drawn(page, [12])).toHaveText(/^\d+ m³\/h$/, { timeout: 20_000 });
 }
 
@@ -55,7 +55,7 @@ export function changedLines(before: string, after: string): { line: number; bef
 
 export async function written(page: Page, site: DevSite, from: string): Promise<string> {
   await expect.poll(() => site.read(FILE), { timeout: 10_000 }).not.toBe(from);
-  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await expect(page.getByTestId('write-status')).toHaveText('All changes written');
   return site.read(FILE);
 }
 
@@ -86,12 +86,37 @@ export async function pagePoint(page: Page, x: number, y: number): Promise<{ x: 
 }
 
 export async function choose(page: Page, ...paths: number[][]): Promise<void> {
+  if (!(await page.getByTestId('element-tree').isVisible())) await showStructure(page);
   for (const [i, path] of paths.entries()) await row(page, path).click(i === 0 ? {} : { modifiers: ['Shift'] });
-  await expect(page.getByTestId('selection-count')).toHaveText(paths.length === 1 ? '1 selected' : `${paths.length} selected`);
+  await expect(page.getByTestId('status-selection')).toHaveAttribute('data-count', String(paths.length));
+}
+
+export async function showTags(page: Page): Promise<void> {
+  await page.getByRole('tab', { name: 'Tags' }).click();
+  await expect(page.getByTestId('tags-list')).toBeVisible();
+}
+
+export async function showStructure(page: Page): Promise<void> {
+  await page.getByRole('tab', { name: 'Structure' }).click();
+  await expect(page.getByTestId('element-tree')).toBeVisible();
+}
+
+export async function arrange(page: Page, menu: 'align' | 'order', item: string, keyboard = false): Promise<void> {
+  const trigger = page.getByTestId(`${menu}-menu`);
+  const entry = page.getByRole('menuitem', { name: item });
+  if (keyboard) {
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    await entry.focus();
+    await page.keyboard.press('Enter');
+    return;
+  }
+  await trigger.click();
+  await entry.click();
 }
 
 export async function settled(page: Page): Promise<void> {
-  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await expect(page.getByTestId('write-status')).toHaveText('All changes written');
 }
 
 export async function undoAll(page: Page, site: DevSite, original: string): Promise<void> {

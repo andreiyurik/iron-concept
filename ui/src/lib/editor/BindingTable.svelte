@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Button from '../kit/Button.svelte';
+  import PropertyGroup from '../kit/PropertyGroup.svelte';
   import { usable } from '../mimic';
   import type { CommandDefinition, TagInfo, TagState } from '../types';
   import { additionChanges, COMMAND, isBool, offeredToAll, present, QUALITY, removalChanges, shared, TAG, type Effect } from './bindings';
@@ -6,6 +8,7 @@
   import CommandRows from './CommandRows.svelte';
   import FillRows from './FillRows.svelte';
   import FormatRows from './FormatRows.svelte';
+  import { groups } from './groups.svelte';
   import type { Node } from './model';
   import type { Operations } from './operations.svelte';
   import RemoveButton from './RemoveButton.svelte';
@@ -57,10 +60,9 @@
   }
 </script>
 
-<h3 class="subheading binding-heading">
-  {heading}
-  {#if onselect}<button type="button" class="quiet select-inside" onclick={onselect} title="Select it (Enter on the page goes one level in)">Select</button>{/if}
-</h3>
+<PropertyGroup title={heading} bind:open={groups.binding}>
+<div class="binding-span">
+{#if onselect}<div class="select-inside"><Button size="sm" onclick={onselect}>Select this element</Button></div>{/if}
 <TagRow {store} {ops} {nodes} {tags} {states} {editable} refusal={general} />
 {#if shown || nodes.some((n) => n.attributes[COMMAND] !== undefined) || picking}
   <table class="bindings" data-testid="binding-table">
@@ -94,7 +96,9 @@
 {#if editable && (addable.length > 0 || !nodes.some((n) => n.attributes[COMMAND] !== undefined))}
   <div class="binding-add" role="group" aria-label="Add an effect" data-testid="add-effects">
     <span class="muted">add</span>
-    {#each addable as effect (effect)}<button type="button" class="quiet" onclick={() => add(effect)} data-testid="add-{effect}">+ {LABELS[effect]}</button>{/each}
-    {#if !nodes.some((n) => n.attributes[COMMAND] !== undefined)}<button type="button" class="quiet" onclick={() => (picking = true)} data-testid="add-command">+ command</button>{/if}
+    {#each addable as effect (effect)}<Button size="sm" variant="ghost" icon="add" testid="add-{effect}" onclick={() => add(effect)}>{LABELS[effect]}</Button>{/each}
+    {#if !nodes.some((n) => n.attributes[COMMAND] !== undefined)}<Button size="sm" variant="ghost" icon="add" testid="add-command" onclick={() => (picking = true)}>command</Button>{/if}
   </div>
 {/if}
+</div>
+</PropertyGroup>

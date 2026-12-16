@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { EDITOR_NEEDS } from '../src/lib/editor/gate';
 import type { DevSite } from './devsite';
-import { centre, changedLines, connectionTexts, drawn, FILE, openEditor, PUMP, pumpStation, record, row, RUN_BUTTON, watchConnection, written } from './editor';
+import { centre, changedLines, connectionTexts, drawn, FILE, openEditor, PUMP, pumpStation, record, row, RUN_BUTTON, showTags, watchConnection, written } from './editor';
 import type { ServerMessage } from '../src/lib/types';
 import { injectMessages } from './inject';
 
@@ -23,10 +23,11 @@ test('REQ-VIS-022: under iron dev the Mimics screen opens the editor, which draw
   await page.getByTestId('mimic-edit').click();
   await expect(page).toHaveURL(/#\/edit\/pump_station$/);
   await expect(page.getByTestId('editor')).toHaveAttribute('data-phase', 'ready', { timeout: 20_000 });
-  await expect(page.getByTestId('simulated')).toHaveText('SIMULATED');
+  await expect(page.getByTestId('simulated')).toHaveText('Simulated');
   const pressure = drawn(page, [11]);
   await expect(pressure).toHaveText(/^\d+\.\d bar$/, { timeout: 20_000 });
   await expect(pressure).toHaveAttribute('data-quality', 'GOOD');
+  await showTags(page);
   await expect(page.getByTestId('tags-list').locator('[data-tag="station.discharge_pressure"]')).toContainText('bar');
   expect(traffic.edits).toEqual([]);
   expect(site.read(FILE)).toBe(original);
@@ -111,6 +112,7 @@ test('REQ-VIS-023, REQ-VIS-024: a tag dragged from the browser binds the element
 
   await test.step('a refused drop marks the element and writes nothing', async () => {
     await row(page, PUMP).click();
+    await showTags(page);
     await tags.locator('[data-tag="pump_1.motor_current"]').dragTo(drawn(page, PUMP));
     await expect(page.getByTestId('refused-mark')).toContainText('IRON-E114');
     await expect(page.getByTestId('strip-IRON-E114')).toBeVisible();
@@ -199,7 +201,7 @@ test('REQ-VIS-023: arrow keys nudge the selected element by one grid step, Shift
   await expect(page.getByTestId('connection')).toHaveText(/ live$/);
   expect(await connectionTexts(page)).not.toContainEqual(expect.stringContaining('lost'));
   await expect(page.getByTestId('editor-notice')).toHaveCount(0);
-  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await expect(page.getByTestId('write-status')).toHaveText('All changes written');
   expect(changedLines(original, site.read(FILE)).map((c) => c.line)).toEqual([14]);
   expect(traffic.writes().length).toBeGreaterThanOrEqual(1);
   expect(traffic.writes().length).toBeLessThanOrEqual(3);
@@ -208,7 +210,7 @@ test('REQ-VIS-023: arrow keys nudge the selected element by one grid step, Shift
     const before = site.read(FILE);
     await page.getByTestId('undo').click();
     await expect.poll(() => site.read(FILE)).not.toBe(before);
-    await expect(page.getByTestId('write-status')).toHaveText('every change written');
+    await expect(page.getByTestId('write-status')).toHaveText('All changes written');
     expect(changedLines(before, site.read(FILE)).map((c) => c.line)).toEqual([14]);
   }
   expect(site.read(FILE)).toBe(original);
@@ -234,7 +236,7 @@ test('REQ-API-027: a held arrow key writes a steady series, each write accepted 
   }
   await page.keyboard.up('ArrowRight');
   await expect.poll(() => site.read(FILE)).toContain('cx="560"');
-  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await expect(page.getByTestId('write-status')).toHaveText('All changes written');
   await expect.poll(() => answers.length).toBe(traffic.writes().length);
   expect(answers.length).toBeGreaterThan(1);
   for (const answer of answers) expect(answer).toEqual({ status: 200, applied: 'in_place', generation: expect.any(Number) });
@@ -271,12 +273,12 @@ test('REQ-API-027: an attribute edit patches the drawn elements in place, the sa
     await page_.focus();
     await page.keyboard.press('ArrowRight');
     await page.keyboard.press('Shift+ArrowDown');
-    await expect(page.getByTestId('write-status')).toHaveText('every change written');
+    await expect(page.getByTestId('write-status')).toHaveText('All changes written');
   }
   await page.keyboard.press('Control+z');
-  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await expect(page.getByTestId('write-status')).toHaveText('All changes written');
   await page.keyboard.press('Control+y');
-  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+  await expect(page.getByTestId('write-status')).toHaveText('All changes written');
   await expect.poll(() => site.read(FILE)).toContain('cx="510" cy="200"');
   expect(site.read(FILE)).toContain(`x='50' y="140"`);
   expect(site.read(FILE)).toContain('<g id="group" transform="translate(10 100)">');
@@ -345,7 +347,7 @@ test('an edit request with no answer gives up after 10 s, reverts, reads the fil
   await row(page, PUMP).click();
   await page.getByTestId('editor-page').focus();
   await page.keyboard.press('ArrowRight');
-  await expect(page.getByTestId('write-status')).toHaveText('writing…');
+  await expect(page.getByTestId('write-status')).toHaveText('Writing…');
   await expect(page.getByTestId('editor-notice')).toContainText('no answer within 10 s', { timeout: 20_000 });
   await expect(drawn(page, PUMP)).not.toHaveAttribute('transform');
   await expect(drawn(page, PUMP)).toHaveAttribute('cx', '260');
@@ -395,7 +397,7 @@ test('REQ-VIS-024: a mimic that stops validating is shown read-only, last valid 
   await openEditor(page, site);
   await row(page, PUMP).click();
   site.write(FILE, original.replace('data-iron-tag="pump_1.running" data-iron-class-true', 'data-iron-tag="pump_9.running" data-iron-class-true'));
-  await expect(page.getByTestId('read-only')).toHaveText('READ-ONLY', { timeout: 15_000 });
+  await expect(page.getByTestId('read-only')).toHaveText('Read-only', { timeout: 15_000 });
   await expect(page.getByTestId('write-status')).toContainText('does not validate');
   await expect(page.getByTestId('strip-IRON-E114').first()).toContainText(`${FILE}:13:5`);
   await expect(drawn(page, PUMP)).toBeVisible();
@@ -467,21 +469,23 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.getByTestId('picker-search').fill('motor');
     await page.keyboard.press('Enter');
     await expect(page.getByTestId('refused-mark')).toBeVisible();
+    await page.mouse.move(0, 0);
+    await page.waitForTimeout(500);
     const offenders = await page.evaluate(() => {
-      const diagnostic = '[data-testid^="strip-"], [data-testid="inspector-refusal"], [data-testid="refused-mark"], .refused, .refused-key, .fault-text, .badge.fault';
+      const diagnostic = '.fault, [data-testid="diagnostics-summary"], [data-testid^="strip-"], [data-testid="inspector-refusal"], [data-testid="refused-mark"], .refused, .refused-key, .fault-text, .badge.fault';
       const probe = document.createElement('i');
       document.body.append(probe);
       const resolved = (token: string) => {
-        probe.style.color = `var(${token})`;
+        probe.style.color = token.startsWith('--') ? `var(${token})` : token;
         return getComputedStyle(probe).color;
       };
-      const greys = new Set(['--bg', '--surface', '--surface-2', '--line', '--text', '--muted'].map(resolved));
+      const greys = new Set(['--bg', '--surface', '--surface-2', '--line', '--text', '--muted', '--field', '--border-control', '--text-disabled', '--surface-raised', 'color-mix(in srgb, var(--surface) 50%, transparent)'].map(resolved));
       const scope = document.createElement('div');
       scope.setAttribute('data-chrome', 'engineering');
       const scoped = document.createElement('i');
       scope.append(scoped);
       document.body.append(scope);
-      const accents = new Set(['--accent', '--accent-hover', '--accent-active', '--accent-fill', '--on-accent'].map((token) => {
+      const accents = new Set(['--accent', '--accent-hover', '--accent-active', '--accent-fill', '--on-accent', '--accent-wash'].map((token) => {
         scoped.style.color = `var(${token})`;
         return getComputedStyle(scoped).color;
       }));

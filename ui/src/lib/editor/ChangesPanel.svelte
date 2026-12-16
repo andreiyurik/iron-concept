@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '../kit/Button.svelte';
   import { lineDiff } from './diff';
   import { pastTense } from './steps';
   import type { EditorStore } from './store.svelte';
@@ -15,9 +16,9 @@
 
 <section class="changes" id="changes-panel" aria-labelledby="changes-heading" data-testid="changes-panel">
   <header>
-    <h2 class="subheading" id="changes-heading">Changes in this session</h2>
+    <h2 id="changes-heading">Changes in this session</h2>
     <span class="muted">{store.file} now, against the file as it was {store.outsideAt ? `at ${store.outsideAt}, when it changed outside the editor` : 'when this editor opened it'}. Git’s diff against HEAD is still <code>git diff</code>.</span>
-    <button type="button" class="quiet" onclick={onclose} data-testid="changes-close">Close</button>
+    <Button size="sm" testid="changes-close" onclick={onclose}>Close</Button>
   </header>
   <div class="body">
     <div class="steps">
@@ -71,21 +72,18 @@
   header {
     display: flex;
     flex-wrap: wrap;
-    align-items: baseline;
+    align-items: center;
     gap: var(--space-2) var(--space-3);
-    padding: var(--space-2) var(--space-4);
+    padding: var(--space-1) var(--space-4);
     border-bottom: 1px solid var(--line);
   }
-  header .subheading {
-    margin: 0;
-    font-size: var(--text-xs);
+  header h2 {
+    font-size: var(--type-lead);
+    font-weight: var(--weight-semibold);
   }
   header .muted {
     flex: 1;
     font-size: var(--text-xs);
-  }
-  .quiet {
-    background: transparent;
   }
   .body {
     display: grid;

@@ -2,17 +2,14 @@
   import { untrack } from 'svelte';
   import Mimic from '../Mimic.svelte';
   import type { TagState } from '../types';
-  import type { Action } from './actions.svelte';
   import { Canvas } from './canvas.svelte';
   import type { Point } from './geometry';
   import Grid from './Grid.svelte';
-  import type { ActionId } from './keys';
   import InPlaceText from './InPlaceText.svelte';
   import { bindings, nodeAt, viewBoxOf } from './model';
   import type { Operations } from './operations.svelte';
   import Overlay from './Overlay.svelte';
   import { wirePage } from './pageEvents';
-  import PageToolbar from './PageToolbar.svelte';
   import SelectionLayer from './SelectionLayer.svelte';
   import { describeNode, type EditorStore } from './store.svelte';
   import type { ViewState } from './view.svelte';
@@ -21,13 +18,12 @@
     store: EditorStore;
     ops: Operations;
     view: ViewState;
-    actions: Map<ActionId, Action>;
     states: Record<string, TagState | null>;
     onask: (command: string, value: number | boolean) => void;
     onmenu: (client: Point) => void;
   }
 
-  let { store, ops, view, actions, states, onask, onmenu }: Props = $props();
+  let { store, ops, view, states, onask, onmenu }: Props = $props();
 
   const TEXT_REMEASURE_MS = 1000;
   const canvas = new Canvas(
@@ -39,7 +35,6 @@
 
   let section: HTMLElement;
   let stage: HTMLDivElement;
-  let showUnbound = $state(false);
 
   let editing = $derived(store.mode === 'edit');
   let box = $derived(store.root ? viewBoxOf(store.root) : ([0, 0, 16, 9] as const));
@@ -98,7 +93,6 @@
 </script>
 
 <section class="canvas" aria-label="Page" data-region="page" bind:this={section}>
-  <PageToolbar {store} {ops} {view} {actions} {box} />
   <div
     class="stage"
     bind:this={stage}
@@ -121,7 +115,7 @@
         <p class="placeholder muted">Opening {store.name}.svg</p>
       {/if}
       {#if editing && canvas.root}
-        <Overlay {store} nodes={canvas.nodes} boxes={canvas.boxes} {matrix} hovered={canvas.hovered} {showUnbound} step={view.nudgeStep} tags={ops.bindings.catalog.tags()} />
+        <Overlay {store} nodes={canvas.nodes} boxes={canvas.boxes} {matrix} hovered={canvas.hovered} showUnbound={view.marks} step={view.nudgeStep} tags={ops.bindings.catalog.tags()} />
         <SelectionLayer {store} {ops} {canvas} {matrix} />
         {#if canvas.editingText && store.root}
           {@const path = canvas.editingText}
@@ -148,16 +142,6 @@
       {/if}
     </div>
   </div>
-  <footer class="row muted">
-    {#if editing}
-      <span><span class="key mark"></span> bound</span>
-      <button type="button" class="legend-toggle" aria-pressed={showUnbound} onclick={() => (showUnbound = !showUnbound)} title="{showUnbound ? 'Stop outlining' : 'Outline'} the elements that are bound to nothing" data-testid="show-unbound">
-        <span class="key unbound"></span> unbound · {showUnbound ? 'outlined' : 'not outlined'}
-      </button>
-      <span><span class="key refused-key"></span> refused</span>
-      <span class="hint">Shift: one axis, proportion · Alt: from the centre · Ctrl: no snapping · Space-drag: pan · Ctrl+wheel: zoom</span>
-    {/if}
-  </footer>
 </section>
 
 <style>
@@ -167,19 +151,6 @@
     min-width: 0;
     min-height: 0;
     background: var(--bg);
-  }
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2) var(--space-4);
-    min-height: 1.75rem;
-    padding: var(--space-1) var(--space-4) var(--space-2);
-  }
-  .row span {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
   }
   .stage {
     position: relative;
@@ -218,24 +189,6 @@
     display: grid;
     place-items: center;
   }
-  .hint {
-    font-size: var(--text-xs);
-  }
-  .legend-toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 0;
-    padding: 0 var(--space-2);
-    border: 1px solid var(--line);
-    background: transparent;
-    color: var(--muted);
-    font-size: var(--text-xs);
-  }
-  .legend-toggle[aria-pressed='true'] {
-    border-color: var(--muted);
-    color: var(--text);
-  }
   .page-hint {
     position: absolute;
     inset: 0;
@@ -247,19 +200,5 @@
     font-size: var(--text-md);
     text-align: center;
     pointer-events: none;
-  }
-  .key {
-    width: 9px;
-    height: 9px;
-  }
-  .mark {
-    border: 1px solid var(--muted);
-    background: linear-gradient(var(--muted), var(--muted)) center / 3px 3px no-repeat;
-  }
-  .unbound {
-    border: 1px dotted var(--muted);
-  }
-  .refused-key {
-    border: 1px dashed var(--fault);
   }
 </style>

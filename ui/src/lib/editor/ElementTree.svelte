@@ -1,9 +1,8 @@
 <script lang="ts">
   import type { Action } from './actions.svelte';
-  import { rowText } from './describe';
   import { intersects } from './geometry';
   import type { ActionId } from './keys';
-  import { flatten, key, type Node } from './model';
+  import { drawn, flatten, key, type Node } from './model';
   import type { Operations } from './operations.svelte';
   import { samePath, toggled } from './selection';
   import type { EditorStore } from './store.svelte';
@@ -18,13 +17,32 @@
 
   let { store, ops, actions, renaming = $bindable() }: Props = $props();
 
-  let list: HTMLUListElement;
+  let list: HTMLDivElement;
 
   export function focus(): void {
     list.focus();
   }
 
-  let rows = $derived(store.root ? flatten(store.root) : []);
+  let collapsed = $state.raw(new Set<string>());
+  let all = $derived(store.root ? flatten(store.root) : []);
+  let rows = $derived(all.filter((n) => !n.path.slice(0, -1).some((_, i) => collapsed.has(key(n.path.slice(0, i + 1))))));
+  const expandable = (n: Node) => n.path.length > 0 && n.children.some(drawn);
+
+  function toggle(n: Node): void {
+    const next = new Set(collapsed);
+    if (!next.delete(key(n.path))) next.add(key(n.path));
+    collapsed = next;
+  }
+
+  $effect(() => {
+    const path = store.selection.at(-1);
+    if (!path || path.length < 2) return;
+    const hidden = path.slice(0, -1).map((_, i) => key(path.slice(0, i + 1))).filter((k) => collapsed.has(k));
+    if (hidden.length === 0) return;
+    const next = new Set(collapsed);
+    hidden.forEach((k) => next.delete(k));
+    collapsed = next;
+  });
   let refused = $derived(new Map(store.refusals.map((r) => [key(r.target), r.diagnostics[0]?.code ?? 'refused'])));
   let last = $derived(store.selection.at(-1) ?? null);
   let at = $derived(Math.max(0, rows.findIndex((n) => last !== null && samePath(n.path, last))));
@@ -54,6 +72,12 @@
 
   function move(e: KeyboardEvent): void {
     if (renaming) return;
+    const current = rows[at];
+    if (current && expandable(current) && ((e.key === 'ArrowLeft' && !collapsed.has(key(current.path))) || (e.key === 'ArrowRight' && collapsed.has(key(current.path))))) {
+      e.preventDefault();
+      toggle(current);
+      return;
+    }
     const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: rows.length - 1 }[e.key];
     if (to === undefined) return;
     e.preventDefault();
@@ -85,7 +109,7 @@
   }
 </script>
 
-<ul
+<div
   bind:this={list}
   class="tree"
   role="tree"
@@ -99,7 +123,6 @@
   {#each rows as node (key(node.path))}
     <TreeRow
       {node}
-      text={rowText(node)}
       selected={store.isSelected(node.path)}
       hidden={store.hidden.has(key(node.path))}
       locked={store.locked.has(key(node.path))}
@@ -108,19 +131,18 @@
       renaming={renaming !== null && samePath(renaming, node.path)}
       renameTitle={actions.get('rename')?.title ?? ''}
       onchoose={(e) => choose(node, e)}
-      onkey={move}
+      expanded={expandable(node) ? !collapsed.has(key(node.path)) : undefined}
+      ontoggle={() => toggle(node)}
       onhide={() => store.toggleHidden(node.path)}
       onlock={() => store.toggleLocked(node.path)}
       onrename={(value) => rename(node.path, value)}
     />
   {/each}
-</ul>
+</div>
 
 <style>
   .tree {
-    margin: 0;
-    padding: 0;
-    list-style: none;
+    padding: var(--space-1) var(--space-2);
     overflow-y: auto;
     min-height: 0;
     flex: 1;

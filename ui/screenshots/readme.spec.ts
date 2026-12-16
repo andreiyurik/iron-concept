@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { newProject, runDev } from '../e2e/devsite';
-import { centre, choose, drawn, openEditor, pagePoint, PUMP, pumpStation, row, RUN_BUTTON, settled } from '../e2e/editor';
+import { centre, choose, drawn, openEditor, pagePoint, PUMP, pumpStation, row, RUN_BUTTON, settled, showTags } from '../e2e/editor';
 
 const out = resolve(process.env.IRON_SCREENSHOTS ?? '../docs/assets/screenshots');
 const warmupMs = Number(process.env.IRON_SCREENSHOT_WARMUP_S ?? '360') * 1000;
@@ -105,6 +105,21 @@ test('the mimic editor on the pump station: Edit mode, the pump selected, one re
   }
 });
 
+test('the mimic editor at 1600 × 900: one element selected, its binding table open, in both themes', async ({ page }) => {
+  const site = await pumpStation();
+  try {
+    await page.setViewportSize({ width: 1600, height: 900 });
+    await openEditor(page, site);
+    await choose(page, PUMP);
+    await page.getByTestId('editor-page').focus();
+    await page.getByTestId('editor-page').blur();
+    await page.waitForTimeout(1500);
+    await shootBothThemes(page, 'editor-wide');
+  } finally {
+    await site.stop();
+  }
+});
+
 test('the mimic editor arranging the pump station: a multi-selection with handles, guides while dragging, the context menu, zoomed in, in both themes', async ({ page }) => {
   const site = await pumpStation();
   try {
@@ -152,6 +167,7 @@ async function quiet(page: Page): Promise<void> {
 }
 
 async function dropTag(page: Page, tag: string, x: number, y: number): Promise<void> {
+  await showTags(page);
   const stage = await page.getByTestId('editor-page').boundingBox();
   const at = await pagePoint(page, x, y);
   if (!stage) throw new Error('the page is not drawn');

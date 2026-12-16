@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { DevSite } from './devsite';
-import { changedLines, choose, drawn, FILE, openEditor, pagePoint, PUMP, pumpStation, record, row, RUN_BUTTON, settled, undoAll, type Traffic } from './editor';
+import { changedLines, choose, drawn, FILE, openEditor, pagePoint, PUMP, pumpStation, record, row, RUN_BUTTON, settled, showTags, undoAll, type Traffic } from './editor';
 
 let site: DevSite;
 let original: string;
@@ -27,6 +27,7 @@ function checkedThenWritten(traffic: Traffic, from: number): void {
 }
 
 async function dropTag(page: Page, tag: string, x: number, y: number): Promise<void> {
+  await showTags(page);
   const stage = await page.getByTestId('editor-page').boundingBox();
   const at = await pagePoint(page, x, y);
   if (!stage) throw new Error('the page is not drawn');
@@ -38,7 +39,7 @@ test('REQ-VIS-023, REQ-VIS-011: a state row is dry-run, then written in one requ
   await openEditor(page, site);
   await choose(page, PUMP);
   await expect(page.getByTestId('row-class-false')).toHaveAttribute('data-now', 'true');
-  await expect(page.getByTestId('row-class-false').getByTestId('now-mark')).toHaveText(/NOW/);
+  await expect(page.getByTestId('row-class-false').getByTestId('now-mark')).toHaveText(/now/);
   await expect(page.getByTestId('row-class-true').getByTestId('now-mark')).toHaveCount(0);
   await page.getByTestId('select-class-true').selectOption('fill-green-500');
   await settled(page);
@@ -182,6 +183,7 @@ test('a tag dropped on the tag row of the table binds it there, checked first, i
   const traffic = record(page);
   await openEditor(page, site);
   await choose(page, [3]);
+  await showTags(page);
   await page.getByTestId('tags-list').locator('[data-tag="station.flow"]').dragTo(page.getByTestId('binding-row'));
   await settled(page);
   checkedThenWritten(traffic, 0);
@@ -205,6 +207,7 @@ test('REQ-VIS-023, REQ-VIS-028: a tag dropped on empty page is a finished elemen
   await expect(drawn(page, [15, 1])).toHaveText(/^\d+\.\d m³\/h$/, { timeout: 15_000 });
   await page.getByTestId('editor-page').focus();
   await page.keyboard.press('Escape');
+  await showTags(page);
   await page.getByTestId('tags-search').fill('pump_1.fault');
   await page.getByTestId('tags-search').press('Enter');
   await settled(page);
@@ -217,6 +220,7 @@ test('REQ-VIS-023, REQ-VIS-028: a tag dropped on empty page is a finished elemen
 test('a command dropped on the page becomes its button; the insert tools draw a rectangle by drag and a text by key, and a double-click edits the text in place', async ({ page }) => {
   const traffic = record(page);
   await openEditor(page, site);
+  await showTags(page);
   await page.getByTestId('browse-commands').click();
   const stage = await page.getByTestId('editor-page').boundingBox();
   const at = await pagePoint(page, 580, 250);

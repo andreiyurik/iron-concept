@@ -1,6 +1,7 @@
 <script lang="ts">
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
+  import type { IconName } from './icons';
   import { nextIndex } from './roving';
   import type { MenuEntry, MenuItem, Size, Variant } from './types';
 
@@ -8,12 +9,14 @@
     label: string;
     items: MenuEntry[];
     variant?: Variant;
+    icon?: IconName;
+    testid?: string;
     size?: Size;
     disabled?: boolean;
     onselect: (id: string) => void;
   }
 
-  let { label, items, variant = 'secondary', size = 'md', disabled = false, onselect }: Props = $props();
+  let { label, items, variant = 'secondary', size = 'md', icon, testid, disabled = false, onselect }: Props = $props();
 
   let open = $state(false);
   let trigger: HTMLButtonElement | undefined = $state();
@@ -90,12 +93,14 @@
   data-variant={variant}
   data-size={size}
   {disabled}
+  data-testid={testid}
   aria-haspopup="menu"
   aria-expanded={open}
   aria-controls={open ? menuId : undefined}
   onclick={() => (open ? close(false) : void show())}
   onkeydown={ontriggerkey}
 >
+  {#if icon}<Icon name={icon} size="sm" />{/if}
   {label}
   <Icon name="chevron-down" size="sm" />
 </button>
@@ -112,12 +117,12 @@
           type="button"
           role={entry.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
           aria-checked={entry.checked}
-          aria-disabled={entry.disabled || undefined}
+          aria-disabled={entry.disabled || entry.unavailable || undefined}
           tabindex="-1"
           onclick={() => choose(entry)}
           onkeydown={(event) => onmenukey(event, index)}
         >
-          <span class="tick">{#if entry.checked}<Icon name="check" size="sm" />{/if}</span>
+          <span class="tick">{#if entry.checked}<Icon name="check" size="sm" />{:else if entry.icon}<Icon name={entry.icon} size="sm" />{/if}</span>
           <span class="name">{entry.label}</span>
           {#if entry.shortcut}<kbd>{entry.shortcut}</kbd>{/if}
         </button>
@@ -166,6 +171,9 @@
   .tick {
     display: grid;
     width: var(--icon-sm);
+    color: var(--text);
+  }
+  .item[role='menuitemcheckbox'] .tick {
     color: var(--accent);
   }
   .name {

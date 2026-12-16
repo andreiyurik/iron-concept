@@ -26,7 +26,7 @@
   <span class="glyph"><Icon name={ICON[kind]} /></span>
   <div class="text">
     {#if title}<strong>{title}</strong>{/if}
-    <span>{@render children()}</span>
+    <div>{@render children()}</div>
   </div>
   {#if onclose}<IconButton icon="close" label="Dismiss" size="sm" onclick={onclose} />{/if}
 </div>

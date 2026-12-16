@@ -5,8 +5,9 @@
   import type { Live } from '../live.svelte';
   import type { CommandDefinition } from '../types';
   import { buildActions } from './actions.svelte';
-  import Browser from './Browser.svelte';
   import { listCommands } from './api';
+  import Toast from '../kit/Toast.svelte';
+  import CanvasToolbar from './CanvasToolbar.svelte';
   import ChangesPanel from './ChangesPanel.svelte';
   import EditorStart from './EditorStart.svelte';
   import ContextMenu from './ContextMenu.svelte';
@@ -14,11 +15,12 @@
   import type { Point } from './geometry';
   import { actionFor, type Region as RegionName } from './keys';
   import EditorBar from './EditorBar.svelte';
-  import ElementTree from './ElementTree.svelte';
+  import EditorStatus from './EditorStatus.svelte';
   import Inspector from './Inspector.svelte';
-  import { countOf } from './model';
+  import LeftPanel from './LeftPanel.svelte';
   import { Operations } from './operations.svelte';
   import Page from './Page.svelte';
+  import Shortcuts from './Shortcuts.svelte';
   import { EditorStore } from './store.svelte';
   import { ViewState } from './view.svelte';
 
@@ -37,13 +39,15 @@
   const view = new ViewState();
   let commands = $state.raw<CommandDefinition[]>([]);
   let changes = $state(false);
+  let help = $state(false);
+  let diagnosticsOpen = $state(false);
   const ops = new Operations(store, view, { tags: () => live.tags, commands: () => commands });
   let menu = $state.raw<{ client: Point; page: Point | null; hidden: boolean; locked: boolean } | null>(null);
   let renaming = $state.raw<number[] | null>(null);
   const actions = buildActions(ops, {
     rename: () => {
       renaming = store.selected;
-      treeList?.focus();
+      left?.focusTree();
     },
     menu: () => openMenu(null),
     hide: () => store.selection.forEach((p) => store.toggleHidden(p)),
@@ -63,13 +67,18 @@
   }
 
   let bar = $state<Region>();
-  let treeList = $state<{ focus(): void }>();
-  let browser = $state<Region>();
+  let left = $state<{ treeRegion(): Region; tagsRegion(): Region; focusTree(): void }>();
   let page = $state<Region>();
   let inspector = $state<Region>();
-  let diagnostics = $state<Region>();
-  let treeSection = $state<HTMLElement>();
+  let status = $state<Region>();
   let seen: string | null = null;
+  let refusedSeen = 0;
+
+  $effect(() => {
+    const now = store.refusals.length;
+    if (now > refusedSeen || store.phase === 'invalid') diagnosticsOpen = true;
+    refusedSeen = now;
+  });
 
   let devState = $derived.by(() => {
     const dev = live.dev;
@@ -113,8 +122,7 @@
   });
 
   function cycle(direction: number): void {
-    const tree = treeSection && { element: () => treeSection as HTMLElement, focus: () => treeList?.focus() };
-    const order = [bar, tree, browser, page, inspector, diagnostics].filter((r): r is Region => r !== undefined);
+    const order = [bar, left?.treeRegion(), left?.tagsRegion(), page, inspector, status].filter((r): r is Region => r !== undefined);
     const at = order.findIndex((r) => r.element().contains(document.activeElement));
     order[(at + direction + order.length) % order.length]?.focus();
   }
@@ -143,6 +151,9 @@
       store.confirmSaved();
     } else if (typing) {
       return;
+    } else if (e.key === '?') {
+      e.preventDefault();
+      help = !help;
     } else if (mod && letter === 'z' && !e.shiftKey) {
       e.preventDefault();
       void store.undo();
@@ -158,114 +169,85 @@
 
 <svelte:window onkeydown={keys} />
 
-<div class="editor" data-testid="editor" data-mode={store.mode} data-phase={store.phase}>
-  <EditorBar bind:this={bar} {store} {ops} {actions} simulated={live.dev !== null} bind:changes />
-  {#if store.banner}
-    <div class="banner notice" role="alert" data-testid="stale-banner">
-      <p>{store.banner}</p>
-      <button type="button" onclick={() => (store.banner = '')}>Dismiss</button>
+<div class="editor" data-chrome="engineering" data-testid="editor" data-mode={store.mode} data-phase={store.phase}>
+  <EditorBar bind:this={bar} {store} simulated={live.dev !== null} bind:changes bind:help />
+  {#if store.phase === 'missing'}
+    <div class="missing" data-testid="editor-problem"><EditorStart tags={live.tags} missing={name} /></div>
+  {:else}
+    <CanvasToolbar {store} {ops} {view} {actions} />
+    <div class="main">
+      <LeftPanel bind:this={left} {store} {ops} {actions} tags={live.tags} states={live.states} {commands} bind:renaming onchoosetag={chooseTag} onchoosecommand={chooseCommand} />
+      <div class="center">
+        {#if store.phase === 'unavailable' || store.phase === 'failed'}
+          <p class="banner" role="alert" data-testid="editor-problem">{store.problem}</p>
+        {/if}
+        <Page bind:this={page} {store} {ops} {view} states={live.states} onask={flow.ask} onmenu={(client) => openMenu(client)} />
+        <div class="notices">
+          {#if store.banner}
+            <div data-testid="stale-banner"><Toast kind="warning" onclose={() => (store.banner = '')}>{store.banner}</Toast></div>
+          {/if}
+          {#if store.notice}
+            <div data-testid="editor-notice"><Toast kind="info" onclose={() => (store.notice = '')}>{store.notice}</Toast></div>
+          {/if}
+        </div>
+        <CommandConfirm {flow} />
+      </div>
+      <Inspector bind:this={inspector} {store} {ops} {view} tags={live.tags} states={live.states} {commands} />
     </div>
+    {#if changes}<ChangesPanel {store} onclose={() => (changes = false)} />{/if}
+    {#if diagnosticsOpen}<Diagnostics {store} onclose={() => (diagnosticsOpen = false)} />{/if}
+    <EditorStatus bind:this={status} {store} {view} bind:open={diagnosticsOpen} />
   {/if}
-  {#if store.notice}
-    <div class="banner notice neutral" role="status" data-testid="editor-notice">
-      <p>{store.notice}</p>
-      <button type="button" onclick={() => (store.notice = '')}>Dismiss</button>
-    </div>
-  {/if}
-  <div class="main">
-    <div class="left">
-      <section class="elements" aria-labelledby="elements-heading" data-region="tree" bind:this={treeSection}>
-        <h2 class="subheading" id="elements-heading">Elements <span class="muted">{store.root ? countOf(store.root) : 0}</span></h2>
-        <ElementTree bind:this={treeList} {store} {ops} {actions} bind:renaming />
-      </section>
-      <Browser bind:this={browser} {store} tags={live.tags} states={live.states} {commands} onchoosetag={chooseTag} onchoosecommand={chooseCommand} />
-    </div>
-    <div class="center">
-      {#if store.phase === 'unavailable' || store.phase === 'failed'}
-        <p class="banner" role="alert" data-testid="editor-problem">{store.problem}</p>
-      {/if}
-      {#if store.phase === 'missing'}
-        <div class="missing" data-testid="editor-problem"><EditorStart tags={live.tags} missing={name} /></div>
-      {:else}
-      <Page bind:this={page} {store} {ops} {view} {actions} states={live.states} onask={flow.ask} onmenu={(client) => openMenu(client)} />
-      {/if}
-      <CommandConfirm {flow} />
-    </div>
-    <Inspector bind:this={inspector} {store} {ops} {view} tags={live.tags} states={live.states} {commands} />
-  </div>
-  {#if changes}<ChangesPanel {store} onclose={() => (changes = false)} />{/if}
-  <Diagnostics bind:this={diagnostics} {store} />
+  <Shortcuts bind:open={help} />
   <ContextMenu {actions} at={menu} onclose={() => (menu = null)} />
 </div>
 
 <style>
   .editor {
-    display: grid;
-    flex: 1;
-    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
-    min-height: 0;
-  }
-  .notice {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-3);
-    margin: var(--space-2) var(--space-4) 0;
-  }
-  .neutral {
-    border-left-color: var(--text);
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+    background: var(--bg);
+    color: var(--text);
   }
   .main {
     display: grid;
-    grid-template-columns: 18.5rem minmax(0, 1fr) 21rem;
-    min-height: 0;
-  }
-  .left {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-    border-right: 1px solid var(--line);
-    background: var(--surface);
-  }
-  .left section {
-    display: flex;
     flex: 1;
-    flex-direction: column;
+    grid-template-columns: 17.5rem minmax(0, 1fr) 20.5rem;
     min-height: 0;
-    padding: 0 var(--space-3) var(--space-2);
-  }
-  .left .elements {
-    padding-inline: 0;
-  }
-  .elements .subheading {
-    padding-inline: var(--space-3);
-  }
-  .left .subheading {
-    display: flex;
-    justify-content: space-between;
-    margin: var(--space-3) 0 var(--space-2);
-    font-size: var(--text-xs);
   }
   .missing {
+    flex: 1;
     overflow: auto;
   }
   .center {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
     min-height: 0;
-    padding-bottom: var(--space-2);
     background: var(--bg);
   }
   .center > :global(.canvas) {
     flex: 1;
   }
-  .center > :global(*:not(.canvas)) {
+  .center > .banner {
     margin: var(--space-2) var(--space-4) 0;
   }
-  @media (max-width: 1180px) {
-    .main {
-      grid-template-columns: 15rem minmax(0, 1fr) 19rem;
-    }
+  .notices {
+    position: absolute;
+    right: var(--space-4);
+    bottom: var(--space-3);
+    left: var(--space-4);
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-2);
+    max-width: 40rem;
+    pointer-events: none;
+  }
+  .notices > :global(*) {
+    pointer-events: auto;
   }
 </style>

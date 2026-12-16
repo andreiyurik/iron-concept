@@ -90,3 +90,27 @@ export function rowLabel(node: Node): string {
   const { primary, secondary } = rowText(node);
   return [node.name, primary, secondary].filter(Boolean).join(' ');
 }
+
+const KINDS: Record<string, string> = { rect: 'Rectangle', circle: 'Circle', ellipse: 'Ellipse', line: 'Line', path: 'Path', polyline: 'Polyline', polygon: 'Polygon', use: 'Symbol', text: 'Text', tspan: 'Text', g: 'Group' };
+
+export interface RowName {
+  name: string;
+  mono: boolean;
+}
+
+export function rowName(node: Node): RowName {
+  const a = node.attributes;
+  if (node.path.length === 0) return { name: node.children.find((c) => c.name === 'title')?.text || 'Page', mono: false };
+  if (a.id) return { name: a.id, mono: true };
+  const words = textOf(node);
+  if (node.name === 'text' || node.name === 'tspan') return { name: /[\p{L}\p{N}]/u.test(words) ? clipped(words, 32) : 'Text', mono: false };
+  if (node.name === 'rect') return { name: `Rectangle ${size(node, 'width', 'height') ?? ''}`.trim(), mono: false };
+  if (node.name === 'circle') return { name: a.r === undefined ? 'Circle' : `Circle r ${a.r}`, mono: false };
+  if (node.name === 'g') return { name: `Group of ${node.children.filter(drawn).length}`, mono: false };
+  return { name: KINDS[node.name] ?? node.name, mono: false };
+}
+
+export function binding(node: Node): { last: string; full: string } | null {
+  const full = bindingOf(node);
+  return full === null ? null : { last: full.split('.').at(-1) ?? full, full };
+}

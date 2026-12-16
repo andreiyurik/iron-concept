@@ -78,7 +78,7 @@
 
 {#if at}
   <div class="scrim" role="presentation" onpointerdown={close} oncontextmenu={(e) => (e.preventDefault(), close())}></div>
-  <div class="menu" role="menu" tabindex="-1" aria-label="Actions" bind:this={menu} style="left: {place.left}px; top: {place.top}px" onkeydown={keys} data-testid="context-menu">
+  <div class="menu k-popup" role="menu" tabindex="-1" aria-label="Actions" bind:this={menu} style="left: {place.left}px; top: {place.top}px" onkeydown={keys} data-testid="context-menu">
     {#each SECTIONS as section, i (i)}
       {#if i > 0}<div class="separator" role="separator"></div>{/if}
       {#each section.flatMap((id) => actions.get(id) ?? []) as action (action.id)}
@@ -98,7 +98,6 @@
     z-index: 20;
   }
   .menu {
-    position: fixed;
     z-index: 21;
     display: flex;
     flex-direction: column;
@@ -107,40 +106,42 @@
     max-height: calc(100vh - 8px);
     overflow-y: auto;
     overscroll-behavior: contain;
-    padding: var(--space-1) 0;
-    border: 1px solid var(--muted);
-    border-radius: var(--radius);
-    background: var(--surface);
-    box-shadow: 0 0 0 1px var(--surface);
   }
   button {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-5);
-    min-height: 1.75rem;
-    padding: 0 var(--space-3);
+    min-height: var(--control-md);
+    padding: 0 var(--space-2);
     border: 0;
-    border-radius: 0;
+    border-radius: var(--radius-xs);
     background: transparent;
-    font-weight: 400;
+    color: var(--text);
+    font: inherit;
+    font-weight: var(--weight-regular);
     text-align: left;
+    cursor: pointer;
   }
   button:hover:not([aria-disabled='true']),
   button:focus-visible {
-    background: var(--surface-2);
-    outline: none;
-    box-shadow: inset 2px 0 0 var(--text);
+    background: var(--hover);
+  }
+  button:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
   }
   button[aria-disabled='true'] {
-    color: var(--muted);
-    opacity: 0.55;
+    color: var(--text-disabled);
     cursor: default;
   }
   kbd {
     color: var(--muted);
     font-family: var(--font-sans);
     font-size: var(--text-xs);
+  }
+  button[aria-disabled='true'] kbd {
+    color: inherit;
   }
   .separator {
     height: 1px;

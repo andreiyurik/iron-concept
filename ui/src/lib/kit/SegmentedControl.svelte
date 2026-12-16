@@ -6,11 +6,12 @@
     value: string;
     options: Choice[];
     label: string;
+    testid?: string;
     size?: Size;
     onchange?: (value: string) => void;
   }
 
-  let { value = $bindable(), options, label, size = 'md', onchange }: Props = $props();
+  let { value = $bindable(), options, label, testid, size = 'md', onchange }: Props = $props();
 
   let buttons: HTMLButtonElement[] = $state([]);
 
@@ -39,6 +40,7 @@
       aria-checked={option.id === value}
       tabindex={option.id === value ? 0 : -1}
       disabled={option.disabled}
+      data-testid={testid ? `${testid}-${option.id}` : undefined}
       onclick={() => pick(option.id)}
       onkeydown={(event) => onkeydown(event, index)}>{option.label}</button
     >

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Edit } from '../src/lib/editor/model';
 import type { DevSite } from './devsite';
 import { doc, operations, SHAPES } from './shapes';
-import { centre, changedLines, choose, drawn, FILE, openEditor, PUMP, PUMP_GROUP, pagePoint, pumpStation, record, RUN_BUTTON, row, settled, undoAll } from './editor';
+import { arrange, centre, changedLines, choose, drawn, FILE, openEditor, PUMP, PUMP_GROUP, pagePoint, pumpStation, record, RUN_BUTTON, row, settled, undoAll } from './editor';
 
 let site: DevSite;
 let original: string;
@@ -28,7 +28,7 @@ test('REQ-VIS-023: a marquee selects several elements, one drag moves them all i
   await page.mouse.move(to.x, to.y, { steps: 6 });
   await expect(page.getByTestId('marquee')).toBeVisible();
   await page.mouse.up();
-  await expect(page.getByTestId('selection-count')).toHaveText('2 selected');
+  await expect(page.getByTestId('status-selection')).toHaveAttribute('data-count', '2');
   await expect(page.getByTestId('selection-frame')).toBeVisible();
   const grip = await centre(drawn(page, RUN_BUTTON).locator('text'));
   await page.mouse.move(grip.x, grip.y);
@@ -54,13 +54,13 @@ test('REQ-VIS-023: align and distribute are one request each, to the selection f
   await openEditor(page, site);
   await choose(page, PUMP, [11], [12]);
   await expect(page.getByTestId('align-reference')).toHaveText('to selection');
-  await page.getByTestId('action-align-top').click();
+  await arrange(page, 'align', 'Align top edges');
   await settled(page);
   expect(traffic.writes()).toHaveLength(1);
   const aligned = site.read(FILE);
   expect(changedLines(original, aligned).map((c) => c.line)).toEqual([14]);
   expect(changedLines(original, aligned)[0].after).toContain('cy="');
-  await page.getByTestId('action-distribute-x').click();
+  await arrange(page, 'align', 'Distribute horizontally');
   await settled(page);
   expect(traffic.writes()).toHaveLength(2);
   expect(changedLines(aligned, site.read(FILE)).every((c) => [14, 22, 23].includes(c.line))).toBe(true);
@@ -69,7 +69,7 @@ test('REQ-VIS-023: align and distribute are one request each, to the selection f
   expect(site.read(FILE)).toBe(aligned);
   await choose(page, PUMP);
   await expect(page.getByTestId('align-reference')).toHaveText('to page');
-  await page.getByTestId('action-align-left').click();
+  await arrange(page, 'align', 'Align left edges');
   await settled(page);
   expect(site.read(FILE)).toContain('cx="30" cy="');
   await undoAll(page, site, original);
@@ -190,7 +190,7 @@ test('REQ-VIS-023: z-order is the place among siblings, written as a remove and 
   const traffic = record(page);
   await openEditor(page, site);
   await choose(page, PUMP_GROUP);
-  await page.getByTestId('action-front').click();
+  await arrange(page, 'order', 'Bring to front');
   await settled(page);
   const start = original.indexOf('<g id="pump_1">');
   const circle = original.slice(start, original.indexOf('</g>', start) + 4);
@@ -332,7 +332,7 @@ test('the element tree hides and locks for the session only, marks what lies out
   await row(page, [1]).getByTestId('lock-toggle').click();
   const edge = await pagePoint(page, 40, 140);
   await page.mouse.click(edge.x, edge.y);
-  await expect(page.getByTestId('selection-count')).toHaveText('nothing selected');
+  await expect(page.getByTestId('status-selection')).toHaveAttribute('data-count', '0');
   const run = await centre(drawn(page, RUN_BUTTON).locator('text'));
   await page.mouse.click(run.x, run.y);
   await expect(row(page, RUN_BUTTON)).toHaveAttribute('aria-selected', 'true');
@@ -487,8 +487,9 @@ test('a locked element takes part in no operation: each family is refused with t
     await expect(page.getByTestId('editor-notice'), key).toContainText('locked');
     await page.getByTestId('editor-notice').getByRole('button', { name: 'Dismiss' }).click();
   }
-  await expect(page.getByTestId('action-align-left')).toHaveAttribute('title', /locked/);
-  await page.getByTestId('action-align-left').click({ force: true });
+  await page.getByTestId('align-menu').click();
+  await expect(page.getByRole('menuitem', { name: 'Align left edges' })).toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('menuitem', { name: 'Align left edges' }).click({ force: true });
   await expect(page.getByTestId('editor-notice')).toContainText('locked');
   await stage.focus();
   await page.keyboard.press('F2');

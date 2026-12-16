@@ -12,11 +12,15 @@
     min?: number;
     max?: number;
     unit?: string;
+    placeholder?: string;
+    testid?: string;
+    problemTestid?: string;
+    parse?: (text: string) => number | string;
     disabled?: boolean;
     onchange?: (value: number) => void;
   }
 
-  let { value = $bindable(), label, id, size = 'md', step = 1, min, max, unit, disabled = false, onchange }: Props = $props();
+  let { value = $bindable(), label, id, size = 'md', step = 1, min, max, unit, placeholder, testid, problemTestid, parse, disabled = false, onchange }: Props = $props();
 
   let text = $state(value === null ? '' : String(value));
   let problem = $state<string | null>(null);
@@ -36,7 +40,11 @@
 
   function enter(): void {
     if (text.trim() === '' && value === null) return;
-    const parsed = parseNumber(text);
+    const parsed = parse ? parse(text) : parseNumber(text);
+    if (typeof parsed === 'string') {
+      problem = parsed;
+      return;
+    }
     if (parsed === null) {
       problem = 'Enter a number';
       return;
@@ -81,6 +89,8 @@
     aria-label={id ? undefined : label}
     aria-invalid={problem ? true : undefined}
     aria-describedby={problem ? messageId : undefined}
+    {placeholder}
+    data-testid={testid}
     {disabled}
     bind:value={text}
     {onkeydown}
@@ -92,7 +102,7 @@
     <button type="button" tabindex="-1" aria-label="Decrease {label}" {disabled} onclick={() => nudge(-1)}><Icon name="chevron-down" size="sm" /></button>
   </span>
 </span>
-<span class="message" id={messageId} role="alert">{problem ?? ''}</span>
+{#if problem}<span class="message" id={messageId} role="alert" data-testid={problemTestid}>{problem}</span>{/if}
 
 <style>
   .unit {
@@ -134,10 +144,8 @@
   }
   .message {
     display: block;
+    flex-basis: 100%;
     color: var(--fault);
     font-size: var(--text-xs);
-  }
-  .message:empty {
-    display: none;
   }
 </style>

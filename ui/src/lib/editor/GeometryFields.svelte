@@ -1,6 +1,11 @@
 <script lang="ts">
+  import NumberField from '../kit/NumberField.svelte';
+  import PropertyGroup from '../kit/PropertyGroup.svelte';
+  import PropertyRow from '../kit/PropertyRow.svelte';
   import { parsed, sharedFields, type Field } from './fields';
   import { union } from './geometry';
+  import { groups } from './groups.svelte';
+  import Hint from './Hint.svelte';
   import { number, UNDRAWN, type Node } from './model';
   import type { Operations } from './operations.svelte';
   import { topmost } from './selection';
@@ -28,7 +33,6 @@
         : [],
   );
   let why = $derived(ops.whyNoResize());
-  let problems = $state<Record<string, string>>({});
   let siblings = $derived.by(() => {
     if (nodes.length !== 1 || !ops.store.root) return null;
     const path = nodes[0].path;
@@ -37,130 +41,75 @@
     const drawnSiblings = parent.children.filter((c) => !UNDRAWN.has(c.name));
     return { at: drawnSiblings.findIndex((c) => c.path.at(-1) === path.at(-1)) + 1, of: drawnSiblings.length };
   });
+  let resize = $derived(
+    why
+      ? `No handles: ${why}`
+      : nodes.length > 1
+        ? 'Handles scale every selected shape; Shift keeps proportion, Alt resizes from the centre.'
+        : 'Drag a handle: Shift keeps proportion, Alt resizes from the centre, Ctrl ignores snapping; never smaller than one grid step.',
+  );
+  let corners = $derived(!why && nodes.some((n) => n.name === 'rect' && (n.attributes.rx !== undefined || n.attributes.ry !== undefined)));
 
-  function write(field: Field, text: string): boolean {
-    const value = parsed(text, field.positive);
-    if (typeof value === 'string') {
-      problems = { ...problems, [field.name]: `${field.name} takes ${value}; nothing was written.` };
-      return false;
-    }
-    problems = { ...problems, [field.name]: '' };
-    if (!field.mixed && Number(field.value) === value) return true;
+  function parseOf(field: Field): (text: string) => number | string {
+    return (text) => {
+      const value = parsed(text, field.positive);
+      return typeof value === 'string' ? `${field.name} takes ${value}; nothing was written.` : value;
+    };
+  }
+
+  function write(field: Field, value: number): void {
+    if (!field.mixed && Number(field.value) === value) return;
+    if (field.positive && value <= 0) return;
     if (field.name === 'left' || field.name === 'top') ops.moveBoxTo(field.name === 'left' ? 'x' : 'y', value);
     else ops.setField(field.name, value);
-    return true;
-  }
-
-  function keys(field: Field, e: KeyboardEvent): void {
-    const input = e.currentTarget as HTMLInputElement;
-    if (e.key === 'Enter') {
-      e.preventDefault();
-      write(field, input.value);
-    } else if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      input.value = field.mixed ? '' : field.value;
-      problems = { ...problems, [field.name]: '' };
-    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-      e.preventDefault();
-      const base = Number(input.value || field.value);
-      if (!Number.isFinite(base)) return;
-      const next = base + (e.key === 'ArrowUp' ? 1 : -1) * view.nudgeStep * (e.shiftKey ? 10 : 1);
-      if (field.positive && next <= 0) return;
-      input.value = number(next);
-      write(field, input.value);
-    }
-  }
-
-  function blur(field: Field, e: FocusEvent): void {
-    const input = e.currentTarget as HTMLInputElement;
-    if (input.value === (field.mixed ? '' : field.value)) return;
-    if (!write(field, input.value)) return;
   }
 </script>
 
-<h3 class="subheading">Geometry <span class="unit">user units</span></h3>
-{#if fields.length > 0}
-  <div class="fields" data-testid="geometry">
+<PropertyGroup title="Geometry" bind:open={groups.geometry}>
+  <div class="data" data-testid="geometry">
     {#each fields as field (field.name)}
-      <label class="field" class:bad={problems[field.name]}>
-        <span class="name">{field.name}</span>
-        <input
-          type="text"
-          inputmode="decimal"
-          value={field.mixed ? '' : field.value}
-          placeholder={field.mixed ? 'mixed' : ''}
-          disabled={!editable}
-          aria-invalid={problems[field.name] ? 'true' : undefined}
-          onkeydown={(e) => keys(field, e)}
-          onblur={(e) => blur(field, e)}
-          data-testid="field-{field.name}"
-        />
-      </label>
+      <PropertyRow label={field.name} hint="user units">
+        {#snippet children(id)}
+          <NumberField
+            {id}
+            label={field.name}
+            unit="u"
+            size="sm"
+            step={view.nudgeStep}
+            value={field.mixed ? null : Number(field.value)}
+            placeholder={field.mixed ? 'mixed' : undefined}
+            disabled={!editable}
+            testid="field-{field.name}"
+            problemTestid="field-problem"
+            parse={parseOf(field)}
+            onchange={(value) => write(field, value)}
+          />
+        {/snippet}
+      </PropertyRow>
     {/each}
   </div>
-  {#each fields.filter((f) => problems[f.name]) as f (f.name)}<p class="problem" role="alert" data-testid="field-problem">{problems[f.name]}</p>{/each}
-{/if}
-<p class="muted note" data-testid="resize-note">
-  {#if why}No handles: {why}{:else if nodes.length > 1}Handles scale every selected shape; Shift keeps proportion, Alt resizes from the centre.{:else}Drag a handle: Shift keeps proportion, Alt resizes from the centre, Ctrl ignores snapping; never smaller than one grid step.{/if}
-  {#if !why && nodes.some((n) => n.name === 'rect' && (n.attributes.rx !== undefined || n.attributes.ry !== undefined))}Its rx and ry stay as they are, so the corners keep their radius.{/if}
-</p>
-{#if siblings}
-  <p class="muted note" data-testid="order-note">
-    Drawn {siblings.at} of {siblings.of} among its siblings. In SVG the order is the element's place among them: Order removes and adds it in one request.
-  </p>
-{/if}
+  {#if siblings}
+    <PropertyRow label="Order">
+      {#snippet children()}
+        <span class="value">{siblings.at} of {siblings.of}</span>
+        <Hint label="About the order" testid="order-note" text="Drawn {siblings.at} of {siblings.of} among its siblings. In SVG the order is the element's place among them: Order removes and adds it in one request." />
+      {/snippet}
+    </PropertyRow>
+  {/if}
+  <PropertyRow label="Resize">
+    {#snippet children()}
+      <span class="value">{why ? 'No handles' : 'Handles on the page'}</span>
+      <Hint label="About resizing" testid="resize-note" text="{resize}{corners ? ' Its rx and ry stay as they are, so the corners keep their radius.' : ''}" />
+    {/snippet}
+  </PropertyRow>
+</PropertyGroup>
 
 <style>
-  .subheading {
-    margin: var(--space-4) 0 var(--space-2);
-    font-size: var(--text-xs);
+  .data {
+    display: contents;
   }
-  .unit {
-    margin-left: var(--space-1);
-    font-weight: 400;
-    letter-spacing: 0;
-    text-transform: none;
-  }
-  .fields {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--space-2) var(--space-3);
-  }
-  .field {
-    display: grid;
-    grid-template-columns: 3rem minmax(0, 1fr);
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .name {
+  .value {
+    flex: 1;
     color: var(--muted);
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-  }
-  input {
-    width: 100%;
-    min-width: 0;
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    text-align: right;
-  }
-  input::placeholder {
-    color: var(--muted);
-    font-style: italic;
-  }
-  .bad input {
-    border-color: var(--fault);
-    border-style: dashed;
-  }
-  .problem {
-    margin-top: var(--space-1);
-    color: var(--fault);
-    font-size: var(--text-xs);
-  }
-  .note {
-    margin-top: var(--space-2);
-    font-size: var(--text-xs);
-    line-height: 1.4;
   }
 </style>

@@ -3,6 +3,7 @@
   import { href } from '../route.svelte';
   import type { TagInfo } from '../types';
   import { listMimics, type Listed } from './api';
+  import InlineNotice from '../kit/InlineNotice.svelte';
   import NewMimic from './NewMimic.svelte';
 
   let { tags, missing = null }: { tags: TagInfo[]; missing?: string | null } = $props();
@@ -20,7 +21,7 @@
   let areas = $derived(areasOf(tags).map((a) => a.name));
 </script>
 
-<section class="start" aria-labelledby="start-heading" data-testid="editor-start">
+<section class="start" aria-labelledby="start-heading" data-testid="editor-start" data-chrome="engineering">
   <a class="back" href={href('mimics')}>‹ Mimics</a>
   {#if missing}
     <h1 id="start-heading">No mimic named {missing}</h1>
@@ -31,7 +32,7 @@
   {:else}
     <h1 id="start-heading">Mimics</h1>
   {/if}
-  {#if problem}<p class="banner" role="alert">{problem}</p>{/if}
+  {#if problem}<InlineNotice kind="error">{problem}</InlineNotice>{/if}
   <div class="columns">
     {#if listed}
       <NewMimic taken={listed.map((m) => m.name)} {areas} initial={missing ?? undefined} heading={listed.length === 0 ? 'Create the first mimic' : 'New mimic'} />
@@ -46,9 +47,9 @@
     {/if}
   </div>
   {#if tags.length === 0}
-    <p class="banner notags" data-testid="start-no-tags">
+    <div data-testid="start-no-tags"><InlineNotice kind="info">
       This project has no tags yet, so there is nothing to bind: <code>iron generate tag</code>, <code>iron probe</code>, or a text editor in <code>config/tags/</code> creates them. A mimic can still be created and drawn.
-    </p>
+    </InlineNotice></div>
   {/if}
 </section>
 
@@ -57,17 +58,17 @@
     display: grid;
     align-content: start;
     gap: var(--space-3);
-    width: fit-content;
-    min-width: min(100%, 34rem);
-    max-width: 56rem;
+    width: min(100% - 2rem, 31rem);
     margin: var(--space-6) auto;
-    padding: var(--space-5) var(--space-6);
+    padding: var(--space-5) var(--space-5) var(--space-5);
     border: 1px solid var(--line);
-    border-radius: var(--radius);
+    border-radius: var(--radius-md);
     background: var(--surface);
+    box-shadow: var(--shadow-raised);
   }
   h1 {
     font-size: var(--text-lg);
+    font-weight: var(--weight-semibold);
   }
   .back {
     color: var(--muted);
@@ -101,9 +102,5 @@
   .open a {
     color: var(--text);
     font-weight: 600;
-  }
-  .notags {
-    border-left-color: var(--text);
-    font-size: var(--text-sm);
   }
 </style>

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ICONS, type IconName } from './icons';
+  import { ICONS, type IconName, type IconShape } from './icons';
 
   interface Props {
     name: IconName;
@@ -9,14 +9,18 @@
 
   let { name, size = 'md', label }: Props = $props();
 
-  let shape = $derived(ICONS[name]);
+  let shape: IconShape = $derived(ICONS[name]);
 </script>
 
 <svg
   class="icon"
   data-size={size}
   viewBox={shape.viewBox}
-  fill="currentColor"
+  fill={shape.stroke ? 'none' : 'currentColor'}
+  stroke={shape.stroke ? 'currentColor' : undefined}
+  stroke-width={shape.stroke ? 1.25 : undefined}
+  stroke-linejoin={shape.stroke ? 'round' : undefined}
+  stroke-linecap={shape.stroke ? 'round' : undefined}
   role={label ? 'img' : undefined}
   aria-label={label}
   aria-hidden={label ? undefined : 'true'}

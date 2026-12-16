@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '../kit/Button.svelte';
   import type { TagInfo, TagState } from '../types';
   import { shared, TAG } from './bindings';
   import type { Operations } from './operations.svelte';
@@ -23,7 +24,7 @@
 
   let picking = $state(false);
   let over = $state(false);
-  let opener = $state<HTMLButtonElement | null>(null);
+  let actionsEl = $state<HTMLElement>();
   let tag = $derived(shared(nodes, TAG));
   let single = $derived(nodes.length === 1 ? nodes[0] : null);
   let info = $derived(!tag.mixed && tag.value ? tags.find((t) => t.path === tag.value) : undefined);
@@ -37,7 +38,7 @@
 
   function close(): void {
     picking = false;
-    opener?.focus();
+    actionsEl?.querySelector<HTMLElement>('[data-testid="bind-control"]')?.focus();
   }
 
   function choose(path: string): void {
@@ -65,21 +66,12 @@
 </script>
 
 <div class="binding" class:over role="group" aria-label="Tag binding" ondragover={dragover} ondragleave={() => (over = false)} ondrop={dropped} data-testid="binding-row">
-  <span class="name">tag {#if info}<span class="muted">· {info.type}{info.unit ? ` · ${info.unit}` : ''}</span>{/if}</span>
-  <span class="actions">
+  <span class="name">Tag {#if info}<span class="muted">· {info.type}{info.unit ? ` · ${info.unit}` : ''}</span>{/if}</span>
+  <span class="actions" bind:this={actionsEl}>
     {#if tag.value || tag.mixed}
-      <button type="button" class="quiet" onclick={() => void act.unbind()} disabled={!editable} title="Remove the tag and every effect that reads it, in one request" data-testid="unbind">Unbind</button>
+      <Button size="sm" variant="ghost" disabled={!editable} title="Remove the tag and every effect that reads it, in one request" testid="unbind" onclick={() => void act.unbind()}>Unbind</Button>
     {/if}
-    <button
-      type="button"
-      bind:this={opener}
-      onclick={() => (picking = !picking)}
-      disabled={!editable}
-      aria-expanded={picking}
-      aria-label="Bind data-iron-tag of {what}"
-      title="Choose the tag, checked before it is written"
-      data-testid="bind-control">{tag.value || tag.mixed ? 'Change' : 'Bind'}</button
-    >
+    <Button size="sm" disabled={!editable} expanded={picking} label="Bind data-iron-tag of {what}" title="Choose the tag, checked before it is written" testid="bind-control" onclick={() => (picking = !picking)}>{tag.value || tag.mixed ? 'Change' : 'Bind'}</Button>
   </span>
   <code class="path" class:unbound={!tag.value} title={shown} data-testid="bound-tag"
     >{#each shown.split('.') as part, i (i)}{#if i > 0}.<wbr />{/if}{part}{/each}</code
@@ -113,9 +105,6 @@
   .actions {
     display: flex;
     gap: var(--space-1);
-  }
-  .quiet {
-    background: transparent;
   }
   .path {
     grid-column: 1 / -1;

@@ -1,6 +1,10 @@
 <script lang="ts">
+  import PropertyGroup from '../kit/PropertyGroup.svelte';
+  import PropertyRow from '../kit/PropertyRow.svelte';
   import { shared } from './bindings';
   import { FACE, INK } from './create';
+  import { groups } from './groups.svelte';
+  import Hint from './Hint.svelte';
   import type { Node } from './model';
   import type { Operations } from './operations.svelte';
   import RowRefusal from './RowRefusal.svelte';
@@ -56,90 +60,75 @@
 </script>
 
 {#if editableText || fields.length > 0}
-  <h3 class="subheading">{editableText ? 'Text and style' : 'Style'}</h3>
-  <div class="style" data-testid="style-fields">
-    {#if editableText}
-      <label class="row"
-        ><span class="name">text</span>
-        <input type="text" value={editableText.text} disabled={!editable} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), setText(e))} onblur={setText} data-testid="text-content" />
-      </label>
-      {#if editableText.attributes['data-iron-tag']}<p class="muted note">Shown until the first live value replaces it.</p>{/if}
-    {/if}
-    {#each fields as attribute (attribute)}
-      {@const now = shared(nodes, attribute)}
-      <div class="row">
-        <span class="name">{attribute}</span>
-        <span class="value">
-          {#if attribute === 'fill' || attribute === 'stroke'}
-            <span class="swatches" role="group" aria-label="{attribute} colours">
-              {#each PAINT as [label, paint] (paint)}
-                <button type="button" class="swatch" class:on={!now.mixed && now.value === paint} style={paint === INK ? 'background: var(--text)' : paint === 'none' ? '' : `background: ${paint}`} aria-label="{attribute}: {label}" aria-pressed={!now.mixed && now.value === paint} title="{label} ({paint})" disabled={!editable} onclick={() => write(attribute, paint)} data-paint data-testid="swatch-{attribute}-{paint}"></button>
-              {/each}
+  <PropertyGroup title={editableText ? 'Text and style' : 'Style'} bind:open={groups.style}>
+    <div class="data" data-testid="style-fields">
+      {#if editableText}
+        <PropertyRow label="text">
+          {#snippet children(id)}
+            <span class="k-field" data-size="sm" aria-disabled={!editable}>
+              <input class="k-input" type="text" {id} value={editableText.text} disabled={!editable} onkeydown={(e) => e.key === 'Enter' && (e.preventDefault(), setText(e))} onblur={setText} data-testid="text-content" />
             </span>
-          {/if}
-          <input type="text" class="mono" value={now.mixed ? '' : (now.value ?? '')} placeholder={now.mixed ? 'mixed' : 'inherited'} aria-label={attribute} disabled={!editable} spellcheck="false" onkeydown={(e) => keys(attribute, e)} onblur={(e) => (now.mixed ? e.currentTarget.value !== '' : e.currentTarget.value !== (now.value ?? '')) && write(attribute, e.currentTarget.value)} data-testid="style-{attribute}" />
-        </span>
-      </div>
-    {/each}
-    <p class="muted note">Ink follows the theme; an empty field inherits. A value is checked by the server before it is written.</p>
-    <RowRefusal {refusal} />
-  </div>
+            {#if editableText.attributes['data-iron-tag']}<Hint label="About the text" text="Shown until the first live value replaces it." />{/if}
+          {/snippet}
+        </PropertyRow>
+      {/if}
+      {#each fields as attribute (attribute)}
+        {@const now = shared(nodes, attribute)}
+        <PropertyRow label={attribute} hint={attribute === 'fill' || attribute === 'stroke' ? 'Ink follows the theme; an empty field inherits. A value is checked by the server before it is written.' : undefined}>
+          {#snippet children(id)}
+            {#if attribute === 'fill' || attribute === 'stroke'}
+              <span class="swatches" role="group" aria-label="{attribute} colours">
+                {#each PAINT as [label, paint] (paint)}
+                  <button type="button" class="swatch" class:on={!now.mixed && now.value === paint} class:none={paint === 'none'} style={paint === INK ? 'background: var(--text)' : paint === 'none' ? '' : `background: ${paint}`} aria-label="{attribute}: {label}" aria-pressed={!now.mixed && now.value === paint} title="{label} ({paint})" disabled={!editable} onclick={() => write(attribute, paint)} data-paint data-testid="swatch-{attribute}-{paint}"></button>
+                {/each}
+              </span>
+            {/if}
+            <span class="k-field" data-size="sm" aria-disabled={!editable}>
+              <input class="k-input mono" type="text" {id} value={now.mixed ? '' : (now.value ?? '')} placeholder={now.mixed ? 'mixed' : 'inherited'} disabled={!editable} spellcheck="false" onkeydown={(e) => keys(attribute, e)} onblur={(e) => (now.mixed ? e.currentTarget.value !== '' : e.currentTarget.value !== (now.value ?? '')) && write(attribute, e.currentTarget.value)} data-testid="style-{attribute}" />
+            </span>
+          {/snippet}
+        </PropertyRow>
+      {/each}
+    </div>
+    <div class="span"><RowRefusal {refusal} /></div>
+  </PropertyGroup>
 {/if}
 
 <style>
-  .subheading {
-    margin: var(--space-4) 0 var(--space-2);
-    font-size: var(--text-xs);
+  .data {
+    display: contents;
   }
-  .style {
-    display: grid;
-    gap: var(--space-2);
-  }
-  .row {
-    display: grid;
-    grid-template-columns: 5.25rem minmax(0, 1fr);
-    align-items: center;
-    gap: var(--space-2);
-  }
-  .name {
-    color: var(--muted);
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    white-space: nowrap;
-  }
-  .value {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    min-width: 0;
+  .span {
+    grid-column: 1 / -1;
   }
   .swatches {
     display: flex;
-    gap: 3px;
+    flex-basis: 100%;
+    gap: var(--space-1);
   }
   .swatch {
-    width: 1.125rem;
-    min-height: 1.125rem;
-    height: 1.125rem;
+    width: 1rem;
+    min-width: 1rem;
+    height: 1rem;
+    min-height: 1rem;
     padding: 0;
-    border: 1px solid var(--line);
-    background: linear-gradient(to top right, transparent calc(50% - 1px), var(--muted) 50%, transparent calc(50% + 1px)), var(--surface);
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-xs);
+    background: var(--surface);
+    cursor: pointer;
+  }
+  .swatch.none {
+    background: linear-gradient(to top right, transparent calc(50% - 1px), var(--muted) 50%, transparent calc(50% + 1px)), var(--field);
   }
   .swatch.on {
-    outline: 2px solid var(--text);
+    outline: 2px solid var(--accent);
     outline-offset: 1px;
   }
-  input {
-    flex: 1;
-    width: 100%;
-    min-width: 0;
-    font-size: var(--text-xs);
+  .swatch:disabled {
+    cursor: default;
+    opacity: 0.5;
   }
   .mono {
     font-family: var(--font-mono);
-  }
-  .note {
-    font-size: var(--text-xs);
-    line-height: 1.4;
   }
 </style>

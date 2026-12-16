@@ -313,7 +313,7 @@ again ([ADR 0046](../decisions/0046-a-mimic-change-is-applied-in-place.md));
 before, from its answer, the socket closed after a median 602 ms and the
 page was live again 107 ms later, so the editor could not act for a median
 709 ms (worst 851 ms) after each write. **Ready** is the moment the
-editor's status returns to "every change written": the answer has arrived
+editor's status returns to "All changes written": the answer has arrived
 and its patch, or its redraw, and the overlay's measurement have run, so
 the next gesture writes at once. Measured on 2026-12-16 with the in-place
 apply but before the two changes above, at a load average of 8 to 13; the

@@ -5,10 +5,11 @@
     label: string;
     shortcut?: string;
     id: string;
+    wide?: boolean;
     children: Snippet;
   }
 
-  let { label, shortcut, id, children }: Props = $props();
+  let { label, shortcut, id, wide = false, children }: Props = $props();
 
   let host: HTMLElement | undefined = $state();
   let tip: HTMLElement | undefined = $state();
@@ -51,7 +52,7 @@
   {onkeydown}
 >
   {@render children()}
-  <span class="k-popup tip" popover="manual" role="tooltip" {id} bind:this={tip}>
+  <span class="k-popup tip" class:wide popover="manual" role="tooltip" {id} bind:this={tip}>
     {label}
     {#if shortcut}<kbd>{shortcut}</kbd>{/if}
   </span>
@@ -74,6 +75,10 @@
     display: inline-flex;
     gap: var(--space-2);
     align-items: center;
+  }
+  .wide {
+    max-width: 18rem;
+    white-space: normal;
   }
   kbd {
     padding: 0 var(--space-1);

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Button from '../kit/Button.svelte';
+  import IconButton from '../kit/IconButton.svelte';
   import { COLOR_MAP, removalChanges, shared } from './bindings';
   import type { Node } from './model';
   import { number } from './numbers';
@@ -74,11 +76,11 @@
             <input type="text" inputmode="decimal" class="mono" aria-label="Value of stop {i + 1}" value={Number.isFinite(stop.at) ? number(stop.at) : ''} disabled={!editable} onchange={(e) => at(i, e.currentTarget.value)} data-testid="stop-value-{i}" />
             <input type="color" aria-label="Colour of stop {i + 1}" value={stop.color} disabled={!editable} onchange={(e) => colour(i, e.currentTarget.value)} data-paint data-testid="stop-colour-{i}" />
             <code class="hex">{stop.color}</code>
-            <button type="button" class="quiet" disabled={!editable || shown.length <= 2} onclick={() => edited(shown.filter((_, k) => k !== i))} aria-label="Remove stop {i + 1}" title={shown.length <= 2 ? 'A colour map keeps at least two stops' : 'Remove this stop'}>×</button>
+            <IconButton icon="close" size="sm" label="Remove stop {i + 1}" disabled={!editable || shown.length <= 2} onclick={() => edited(shown.filter((_, k) => k !== i))} />
           </li>
         {/each}
       </ol>
-      <button type="button" class="add-stop" disabled={!editable} onclick={() => edited(withStop(shown))} data-testid="stop-add">+ stop</button>
+      <Button size="sm" variant="ghost" icon="add" disabled={!editable} testid="stop-add" onclick={() => edited(withStop(shown))}>stop</Button>
       {#if problem}<p class="problem" role="alert" data-testid="stop-problem">{problem}; nothing was written.</p>{/if}
       <p class="muted note">Colours blend between stops; below the first and above the last, the end colour holds.{#if now}&nbsp;Now {value === null ? '' : number(value)}.{/if}</p>
     {/if}

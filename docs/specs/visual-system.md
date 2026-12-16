@@ -464,10 +464,12 @@ with the phase that builds them.
   any installed font. `REQ-VIS-031 unit`
 
 > **Status:** the Phase 0 prototype is built: the route `#/edit/<name>`,
-> opened from the Mimics screen under `iron dev`, with the element tree, the
-> tag browser with live values, the page drawn by `Mimic`, the overlay, the
-> inspector with its tag picker, and the diagnostics strip, in light and
-> dark. It selects, binds `data-iron-tag` (by drop, picker, or key, each
+> opened from the Mimics screen under `iron dev`, with a header, a canvas
+> toolbar, a left panel whose tabs hold the element tree and the tag browser
+> with live values, the page drawn by `Mimic`, the overlay, the inspector
+> with its tag picker (the page's own properties when nothing is selected),
+> and a diagnostics panel under a status bar, in light and dark, built on
+> the kit of [the design system](../vision/editor-ux.md#the-design-system). It selects, binds `data-iron-tag` (by drop, picker, or key, each
 > dry-run first), undoes and redoes, and toggles Edit and Run, for the
 > engineer role under `iron dev`. P1's canvas part is built on it:
 > selection by click, Shift/Ctrl-click, marquee, the tree, and group levels;

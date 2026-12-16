@@ -137,9 +137,9 @@ export class EditorCore extends SelectionState {
   }
 
   get status(): string {
-    if (this.busy) return 'writing…';
-    if (this.link === 'applying') return 'applying…';
-    return this.phase === 'ready' ? 'every change written' : '';
+    if (this.busy) return 'Writing…';
+    if (this.link === 'applying') return 'Applying…';
+    return this.phase === 'ready' ? 'All changes written' : '';
   }
 
   setLink(link: Connection): void {

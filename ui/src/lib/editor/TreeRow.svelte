@@ -1,11 +1,12 @@
 <script lang="ts">
-  import type { RowText } from './describe';
-  import Icon from './Icon.svelte';
+  import Icon from '../kit/Icon.svelte';
+  import KitTreeRow from '../kit/TreeRow.svelte';
+  import Badge from '../kit/Badge.svelte';
+  import { binding, rowName } from './describe';
   import { key, type Node } from './model';
 
   interface Props {
     node: Node;
-    text: RowText;
     selected: boolean;
     hidden: boolean;
     locked: boolean;
@@ -13,19 +14,21 @@
     code: string | undefined;
     renaming: boolean;
     renameTitle: string;
-    onchoose: (e: MouseEvent) => void;
-    onkey: (e: KeyboardEvent) => void;
+    expanded: boolean | undefined;
+    onchoose: (e: MouseEvent | KeyboardEvent) => void;
+    ontoggle: () => void;
     onhide: () => void;
     onlock: () => void;
     onrename: (value: string | null) => string | null;
   }
 
-  let { node, text, selected, hidden, locked, outside, code, renaming, renameTitle, onchoose, onkey, onhide, onlock, onrename }: Props = $props();
+  let { node, selected, hidden, locked, outside, code, renaming, renameTitle, expanded, onchoose, ontoggle, onhide, onlock, onrename }: Props = $props();
 
   let problem = $state('');
-  let id = $derived(`element-${key(node.path) || 'root'}`);
+  let described = $derived(rowName(node));
+  let bound = $derived(binding(node));
   let root = $derived(node.path.length === 0);
-  let raw = $derived(node.name === 'path' && node.attributes.d ? `d="${node.attributes.d}"` : null);
+  let label = $derived(`${node.name} ${described.name}${bound ? `, bound to ${bound.full}` : ''}${hidden ? ', hidden in the editor' : ''}${locked ? ', locked' : ''}${outside ? ', outside the page' : ''}`);
 
   function field(input: HTMLInputElement): void {
     problem = '';
@@ -45,186 +48,124 @@
   }
 </script>
 
-<li
-  {id}
-  role="treeitem"
-  aria-selected={selected}
-  aria-level={node.path.length + 1}
-  aria-label="{node.name} {text.primary}{text.secondary ? ` ${text.secondary}` : ''}{hidden ? ', hidden in the editor' : ''}{locked ? ', locked' : ''}{outside ? ', outside the page' : ''}"
-  style="--depth: {node.path.length}"
-  class:hidden
-  onclick={onchoose}
-  onkeydown={onkey}
-  data-path={key(node.path)}
->
-  <span class="kind">{node.name}</span>
+{#snippet body()}
   {#if renaming}
     <span class="rename">
-      <input type="text" value={node.attributes.id ?? ''} aria-label="id of {node.name} /{key(node.path)}" title={renameTitle} {@attach field} onkeydown={keys} onblur={() => onrename(null)} data-testid="rename-input" />
+      <span class="k-field" data-size="sm" aria-invalid={problem ? 'true' : undefined}>
+        <input class="k-input mono" type="text" value={node.attributes.id ?? ''} aria-label="id of {node.name} /{key(node.path)}" title={renameTitle} {@attach field} onkeydown={keys} onblur={() => onrename(null)} data-testid="rename-input" />
+      </span>
       {#if problem}<span class="problem" role="alert" data-testid="rename-problem">{problem}</span>{/if}
     </span>
   {:else}
-    <span class="texts" title={raw ?? (text.secondary ? `${text.primary} · ${text.secondary}` : text.primary)}>
-      <span class="label" class:id={text.primary.startsWith('#')}>{text.primary}</span>
-      <span class="aside">{text.secondary}</span>
+    <span class="label" class:mono={described.mono}>{described.name}</span>
+  {/if}
+{/snippet}
+
+{#snippet trailing()}
+  {#if outside}<Badge>outside</Badge>{/if}
+  {#if code}
+    <span class="refused" title="refused: {code}"><Icon name="warning-filled" size="sm" />{code}</span>
+  {:else if bound}
+    <span class="bound" title={bound.full} data-testid="bound-badge"><Badge>{bound.last}</Badge></span>
+  {/if}
+  {#if !root}
+    <span class="toggles">
+      <button type="button" class="k-btn toggle" data-variant="ghost" data-size="sm" class:on={hidden} aria-pressed={hidden} aria-label="{hidden ? 'Show' : 'Hide'} in the editor (H)" title="{hidden ? 'Show' : 'Hide'} in the editor only, never saved (H)" onclick={(e) => (e.stopPropagation(), onhide())} tabindex="-1" data-testid="hide-toggle"><Icon name={hidden ? 'eye-off' : 'eye'} size="sm" /></button>
+      <button type="button" class="k-btn toggle" data-variant="ghost" data-size="sm" class:on={locked} aria-pressed={locked} aria-label="{locked ? 'Unlock' : 'Lock'} in the editor (L)" title="{locked ? 'Unlock' : 'Lock'}: a locked element is not picked on the page; editor only, never saved (L)" onclick={(e) => (e.stopPropagation(), onlock())} tabindex="-1" data-testid="lock-toggle"><Icon name={locked ? 'lock' : 'unlock'} size="sm" /></button>
     </span>
   {/if}
-  <span class="marks">
-    {#if outside}<span class="badge dashed outside" title="Outside the viewBox: the operator never sees it">outside</span>{/if}
-    {#if code}
-      <span class="refused" title="refused: {code}">{code}</span>
-    {:else if text.bound}
-      <svg class="bound" viewBox="0 0 10 10" role="img" aria-label="bound"><rect x="0.5" y="0.5" width="9" height="9" /><rect x="3.5" y="3.5" width="3" height="3" class="dot" /></svg>
-    {/if}
-    {#if !root}
-      <button type="button" class="toggle" class:on={hidden} aria-pressed={hidden} aria-label="{hidden ? 'Show' : 'Hide'} in the editor (H)" title="{hidden ? 'Show' : 'Hide'} in the editor only, never saved (H)" onclick={(e) => (e.stopPropagation(), onhide())} tabindex="-1" data-testid="hide-toggle"><Icon name={hidden ? 'eye-off' : 'eye'} /></button>
-      <button type="button" class="toggle" class:on={locked} aria-pressed={locked} aria-label="{locked ? 'Unlock' : 'Lock'} in the editor (L)" title="{locked ? 'Unlock' : 'Lock'}: a locked element is not picked on the page; editor only, never saved (L)" onclick={(e) => (e.stopPropagation(), onlock())} tabindex="-1" data-testid="lock-toggle"><Icon name={locked ? 'lock' : 'unlock'} /></button>
-    {/if}
-  </span>
-</li>
+  <span class="kind">{node.name}</span>
+{/snippet}
+
+<KitTreeRow
+  managed
+  {label}
+  {body}
+  {trailing}
+  {selected}
+  {expanded}
+  muted={hidden}
+  depth={node.path.length}
+  id="element-{key(node.path) || 'root'}"
+  attrs={{ 'data-path': key(node.path) }}
+  onselect={onchoose}
+  {ontoggle}
+/>
 
 <style>
-  li {
-    display: grid;
-    grid-template-columns: 3.25rem minmax(0, 1fr) auto;
-    align-items: center;
-    gap: var(--space-2);
-    min-height: 1.75rem;
-    padding: 0 var(--space-2) 0 calc(var(--space-3) + var(--depth) * 0.75rem - 4px);
-    border-left: 4px solid transparent;
+  .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .mono {
+    font-family: var(--font-mono);
     font-size: var(--text-sm);
-    cursor: default;
-    user-select: none;
   }
-  li:hover {
-    background: var(--surface-2);
-  }
-  li[aria-selected='true'] {
-    border-left-color: var(--text);
-    background: var(--surface-2);
-    font-weight: 700;
-  }
-  li.hidden .label,
-  li.hidden .kind,
-  li.hidden .aside {
-    opacity: 0.55;
+  .bound {
+    display: inline-flex;
+    min-width: 0;
+    overflow: hidden;
   }
   .kind {
     color: var(--muted);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
   }
-  .texts {
-    display: flex;
-    align-items: baseline;
-    gap: var(--space-2);
-    min-width: 0;
-  }
-  .label {
-    flex: 1 1 auto;
-    min-width: 3rem;
-  }
-  .aside {
-    flex: 0 2 auto;
-    min-width: 0;
-  }
-  .label,
-  .aside {
-    overflow: hidden;
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .label:not(.id) {
-    font-family: var(--font-sans);
-  }
-  .aside {
-    color: var(--muted);
-    font-weight: 400;
-  }
-  .marks {
-    display: flex;
+  .refused {
+    display: inline-flex;
     align-items: center;
     gap: var(--space-1);
-  }
-  .outside {
-    padding: 0 var(--space-1);
-    font-weight: 600;
-    letter-spacing: 0;
-  }
-  .bound {
-    width: 0.7rem;
-    height: 0.7rem;
-    fill: none;
-    stroke: var(--muted);
-  }
-  .bound .dot {
-    fill: var(--muted);
-    stroke: none;
-  }
-  .refused {
-    padding: 0 var(--space-1);
-    border: 1px dashed var(--fault);
     color: var(--fault);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
   }
-  .toggle {
-    display: grid;
-    place-items: center;
-    width: 1.25rem;
-    min-width: 1.25rem;
-    height: 1.25rem;
-    min-height: 1.25rem;
-    padding: 0;
-    border-color: transparent;
-    background: transparent;
-    color: var(--muted);
-    visibility: hidden;
+  .toggles {
+    display: none;
+    gap: 0;
   }
-  li:hover .toggle,
-  li:focus-within .toggle,
-  .toggle.on {
-    visibility: visible;
+  .toggle {
+    padding: 0;
   }
   .toggle:not(.on) {
     display: none;
-  }
-  li:hover .toggle {
-    display: grid;
   }
   .toggle.on {
     color: var(--text);
   }
   .rename {
     display: flex;
+    flex: 1;
     flex-direction: column;
     min-width: 0;
-    grid-column: span 2;
-  }
-  .rename input {
-    min-height: 1.5rem;
-    padding: 0 var(--space-1);
-    font-family: var(--font-mono);
-    font-size: var(--text-xs);
   }
   .problem {
     color: var(--fault);
     font-size: var(--text-xs);
-    font-weight: 400;
     white-space: normal;
   }
+  :global([role='treeitem']:hover) .toggles,
+  :global([role='treeitem']:focus-within) .toggles {
+    display: inline-flex;
+  }
+  :global([role='treeitem']:hover) .toggle:not(.on) {
+    display: inline-flex;
+  }
+  :global([role='treeitem']:hover) .kind {
+    display: none;
+  }
+  .toggles:has(.on) {
+    display: inline-flex;
+  }
   @media (pointer: coarse) {
-    li {
-      min-height: 2.75rem;
-    }
-    .toggle,
+    .toggles,
     .toggle:not(.on) {
-      display: grid;
-      width: 2.75rem;
-      height: 2.75rem;
-      visibility: visible;
+      display: inline-flex;
+    }
+    .toggle.k-btn {
+      --k-height: 2.75rem;
     }
   }
 </style>

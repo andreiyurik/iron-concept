@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { newProject, runDev, type DevSite } from './devsite';
-import { choose, FILE, openEditor, pumpStation, record, settled, undoAll } from './editor';
+import { arrange, choose, FILE, openEditor, pumpStation, record, settled, undoAll } from './editor';
 
 async function press(page: Page, testId: string, key = 'Enter'): Promise<void> {
   await page.getByTestId(testId).focus();
@@ -27,6 +27,7 @@ test('REQ-VIS-026: from an empty project to a bound, live screen by keyboard alo
     expect(traffic.writes()).toHaveLength(1);
     expect(site.read(file)).toBe('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720">\n  <title>site</title>\n</svg>\n');
 
+    await press(page, 'left-tab-tags');
     await page.getByTestId('tags-search').focus();
     await page.keyboard.type('zone_1.air_temperature');
     await page.keyboard.press('Enter');
@@ -52,7 +53,8 @@ test('REQ-VIS-026: from an empty project to a bound, live screen by keyboard alo
 
     await page.getByTestId('editor-page').focus();
     await page.keyboard.press('Escape');
-    await press(page, 'browse-commands');
+    await press(page, 'left-tab-tags');
+    await press(page, 'browse-commands', ' ');
     await page.getByTestId('commands-search').focus();
     await page.keyboard.type('grow_lights');
     await page.keyboard.press('Enter');
@@ -164,13 +166,13 @@ test('REQ-VIS-026: every row of the binding table is operated by keyboard: state
 
     await choose(page, [1], [11]);
     const unaligned = site.read(FILE);
-    await press(page, 'action-align-top');
+    await arrange(page, 'align', 'Align top edges', true);
     await settled(page);
     expect(site.read(FILE)).toContain('data-iron-format="%.1f bar" x="420" y="');
     expect(site.read(FILE)).not.toBe(unaligned);
     await page.getByTestId('editor-page').focus();
     await page.keyboard.press('Escape');
-    await expect(page.getByTestId('inspector-empty')).toBeVisible();
+    await expect(page.getByTestId('inspector-title')).toHaveText('Page');
     await undoAll(page, site, original);
   } finally {
     await site.stop();
@@ -204,6 +206,7 @@ test('REQ-VIS-026: a rectangle is brought to a chosen position and size by keys 
     expect(site.read(FILE)).toContain('<rect x="210" y="70" width="120" height="50" fill="none" stroke="currentColor" stroke-width="2"/>');
 
     await page.keyboard.press('Escape');
+    await press(page, 'left-tab-tags');
     await page.getByTestId('tags-search').focus();
     await page.keyboard.type('station.flow');
     await page.keyboard.press('Enter');
@@ -237,18 +240,18 @@ test('REQ-VIS-026: a multi-selection is built from the element tree by keys: Shi
     await page.getByTestId('element-tree').focus();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByTestId('selection-count')).toHaveText('1 selected');
+    await expect(page.getByTestId('status-selection')).toHaveAttribute('data-count', '1');
     await page.keyboard.press('Shift+ArrowDown');
     await page.keyboard.press('Shift+ArrowDown');
-    await expect(page.getByTestId('selection-count')).toHaveText('3 selected');
+    await expect(page.getByTestId('status-selection')).toHaveAttribute('data-count', '3');
     await expect(page.getByTestId('element-tree').locator('[aria-selected="true"]')).toHaveCount(3);
     await page.keyboard.press('Shift+ArrowUp');
-    await expect(page.getByTestId('selection-count')).toHaveText('2 selected');
+    await expect(page.getByTestId('status-selection')).toHaveAttribute('data-count', '2');
     await page.keyboard.press('Shift+ArrowDown');
     await page.keyboard.press('Shift+ArrowDown');
-    await expect(page.getByTestId('selection-count')).toHaveText('4 selected');
+    await expect(page.getByTestId('status-selection')).toHaveAttribute('data-count', '4');
     await page.keyboard.press('ControlOrMeta+a');
-    await expect(page.getByTestId('selection-count')).toHaveText('14 selected');
+    await expect(page.getByTestId('status-selection')).toHaveAttribute('data-count', '14');
   } finally {
     await site.stop();
   }

@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { DevSite } from './devsite';
-import { choose, drawn, FILE, openEditor, PUMP, PUMP_GROUP, pumpStation, settled } from './editor';
+import { arrange, choose, drawn, FILE, openEditor, PUMP, PUMP_GROUP, pumpStation, settled } from './editor';
 
 const FONTS = {
   narrow: '.mimic text { font-family: serif !important; font-size: 9px !important; font-weight: 400 !important; }',
@@ -12,11 +12,11 @@ async function gestures(page: Page, site: DevSite, css: string): Promise<{ file:
   await page.addStyleTag({ content: css });
   const measured = await page.evaluate(() => (document.querySelector('[data-testid="editor-page"] .mimic > svg > :nth-child(12)') as unknown as SVGGraphicsElement).getBBox().width);
   await choose(page, PUMP, [11], [12]);
-  await page.getByTestId('action-align-top').click();
+  await arrange(page, 'align', 'Align top edges');
   await settled(page);
-  await page.getByTestId('action-distribute-x').click();
+  await arrange(page, 'align', 'Distribute horizontally');
   await settled(page);
-  await page.getByTestId('action-align-centre').click();
+  await arrange(page, 'align', 'Align centres');
   await settled(page);
   await choose(page, PUMP_GROUP);
   await page.getByTestId('field-left').fill('300');

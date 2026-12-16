@@ -1,4 +1,6 @@
 <script lang="ts">
+  import IconButton from '../kit/IconButton.svelte';
+  import SegmentedControl from '../kit/SegmentedControl.svelte';
   import type { CommandDefinition, TagInfo, TagState } from '../types';
   import CommandList from './CommandList.svelte';
   import type { EditorStore } from './store.svelte';
@@ -15,10 +17,20 @@
 
   let { store, tags, states, commands, onchoosetag, onchoosecommand }: Props = $props();
 
-  let browsing = $state<'tags' | 'commands'>('tags');
+  let browsing = $state('tags');
   let query = $state('');
   let list = $state<{ focus(): void }>();
   let region: HTMLElement;
+
+  let options = $derived([
+    { id: 'tags', label: `Tags ${tags.length}` },
+    { id: 'commands', label: `Commands ${commands.length}` },
+  ]);
+
+  const HINTS: Record<string, string> = {
+    tags: 'Drag a tag onto empty page for a finished, bound element, or onto an element to bind it. Enter binds the selected element, or places one in the middle.',
+    commands: 'Drag a command onto the page for its button, or onto an element to make it send. Edit mode never sends it.',
+  };
 
   export function element(): HTMLElement {
     return region;
@@ -34,10 +46,10 @@
   }
 </script>
 
-<section class="browser" aria-labelledby="browse-heading" data-region="tags" bind:this={region}>
-  <div class="tabs" role="tablist" aria-label="Browse" id="browse-heading">
-    <button type="button" role="tab" aria-selected={browsing === 'tags'} onclick={() => (browsing = 'tags')} data-testid="browse-tags">Tags <span class="muted">{tags.length}</span></button>
-    <button type="button" role="tab" aria-selected={browsing === 'commands'} onclick={() => (browsing = 'commands')} data-testid="browse-commands">Commands <span class="muted">{commands.length}</span></button>
+<section class="browser" aria-label="Tags and commands" data-region="tags" bind:this={region}>
+  <div class="head">
+    <SegmentedControl label="Browse" size="sm" {options} bind:value={browsing} testid="browse" />
+    <IconButton icon="help" size="sm" label="About {browsing === 'tags' ? 'tags' : 'commands'}" hint={HINTS[browsing]} />
   </div>
   {#if browsing === 'tags'}
     <TagList
@@ -54,7 +66,6 @@
         if (!tag) dropped();
       }}
     />
-    <p class="muted">Drag a tag onto empty page for a finished, bound element, or onto an element to bind it. Enter binds the selected element, or places one in the middle.</p>
   {:else}
     <CommandList
       bind:this={list}
@@ -68,7 +79,6 @@
         if (!command) dropped();
       }}
     />
-    <p class="muted">Drag a command onto the page for its button, or onto an element to make it send. Edit mode never sends it.</p>
   {/if}
 </section>
 
@@ -77,33 +87,13 @@
     display: flex;
     flex: 1;
     flex-direction: column;
+    gap: var(--space-2);
     min-height: 0;
-    padding: 0 var(--space-3) var(--space-2);
-    border-top: 1px solid var(--line);
+    padding: 0 var(--space-2);
   }
-  p {
-    padding-top: var(--space-2);
-    font-size: var(--text-xs);
-  }
-  .tabs {
+  .head {
     display: flex;
-    gap: var(--space-1);
-    margin: var(--space-3) 0 var(--space-2);
-  }
-  .tabs button {
-    min-height: 1.75rem;
-    padding: var(--space-1) var(--space-2);
-    border-color: transparent;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: var(--text-xs);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-  .tabs button[aria-selected='true'] {
-    border-bottom-color: var(--text);
-    color: var(--text);
+    align-items: center;
+    justify-content: space-between;
   }
 </style>

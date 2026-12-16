@@ -29,6 +29,7 @@ export class ViewState {
   step = $state(stored().step);
   spaceHeld = $state(false);
   tool = $state<Shape | null>(null);
+  marks = $state(false);
 
   get current(): View {
     return this.fitted ? fitView(this.room, this.page) : this.free;

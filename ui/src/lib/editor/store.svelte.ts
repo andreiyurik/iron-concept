@@ -12,7 +12,7 @@ export type { Measures, Refusal } from './selectionstate.svelte';
 
 export class EditorStore extends EditorHistory {
 
-  pointerAt: Point | null = null;
+  pointerAt = $state.raw<Point | null>(null);
 
   protected moveQueued = false;
 

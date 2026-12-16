@@ -1,6 +1,6 @@
 <script lang="ts">
+  import IconButton from '../kit/IconButton.svelte';
   import { SHAPES, type Shape } from './create';
-  import Icon from './Icon.svelte';
   import type { Operations } from './operations.svelte';
   import type { EditorStore } from './store.svelte';
   import type { ViewState } from './view.svelte';
@@ -24,56 +24,24 @@
 </script>
 
 <div class="group" role="group" aria-label="Insert" data-testid="insert-tools">
-  <span class="label muted" aria-hidden="true">Insert</span>
+  <IconButton icon="select" label="Select" shortcut="Esc" pressed={view.tool === null} testid="tool-select" onclick={() => (view.tool = null)} />
   {#each SHAPES as shape (shape)}
-    <button
-      type="button"
-      class="tool"
-      aria-pressed={view.tool === shape}
-      aria-label="Insert {NAMES[shape].toLowerCase()}"
-      title="{NAMES[shape]}: click, then {shape === 'text' ? 'click' : 'drag'} on the page, on the grid; Enter inserts one in the middle; Esc cancels"
-      aria-disabled={!store.editable}
+    <IconButton
+      icon={shape}
+      label="Insert {NAMES[shape].toLowerCase()}"
+      hint="{NAMES[shape]}: click, then {shape === 'text' ? 'click' : 'drag'} on the page. Enter inserts one in the middle."
+      pressed={view.tool === shape}
+      unavailable={!store.editable}
+      testid="insert-{shape}"
       onclick={(e) => press(shape, e)}
-      data-testid="insert-{shape}"><Icon name={shape} /></button
-    >
+    />
   {/each}
-  {#if view.tool}<span class="armed" role="status" data-testid="insert-armed">{view.tool === 'text' ? 'click' : 'drag'} on the page · Esc cancels</span>{/if}
 </div>
 
 <style>
   .group {
     display: flex;
     align-items: center;
-    gap: 1px;
-  }
-  .label {
-    margin-right: var(--space-1);
-    font-size: var(--text-xs);
-  }
-  .tool {
-    display: grid;
-    place-items: center;
-    width: 1.75rem;
-    min-height: 1.75rem;
-    padding: 0;
-    border-color: transparent;
-    background: transparent;
-  }
-  .tool[aria-pressed='true'] {
-    border-color: var(--text);
-    background: var(--surface-2);
-  }
-  .tool[aria-disabled='true'] {
-    opacity: 0.55;
-  }
-  .armed {
-    margin-left: var(--space-2);
-    font-size: var(--text-xs);
-  }
-  @media (pointer: coarse) {
-    .tool {
-      width: 44px;
-      min-height: 44px;
-    }
+    gap: var(--space-0);
   }
 </style>
