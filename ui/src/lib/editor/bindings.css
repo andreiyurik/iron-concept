@@ -1,0 +1,171 @@
+.bindings {
+  width: 100%;
+  margin-top: var(--space-2);
+  table-layout: fixed;
+  font-size: var(--text-sm);
+}
+.bindings .c-when {
+  width: 3.75rem;
+}
+.bindings .c-effect {
+  width: 4.25rem;
+}
+.bindings .c-now {
+  width: 2.75rem;
+}
+.bindings th,
+.bindings td {
+  padding: var(--space-1);
+  vertical-align: middle;
+}
+.bindings thead th {
+  padding-bottom: var(--space-1);
+  border-top: none;
+}
+.bindings tr[data-now='true'] {
+  background: var(--surface-2);
+}
+.bindings th.when {
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.bindings tr[data-now='true'] th.when {
+  font-weight: 800;
+}
+.bindings td.effect {
+  color: var(--muted);
+}
+.bindings td.now {
+  text-align: right;
+}
+.bindings tr.detail td {
+  padding-top: 0;
+  border-top: none;
+}
+.bindings select,
+.bindings input[type='text'],
+.bindings .pick {
+  width: 100%;
+  min-width: 0;
+  font-size: var(--text-xs);
+}
+.bindings .mono {
+  font-family: var(--font-mono);
+}
+.bindings .pick {
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bindings .builder,
+.bindings .range,
+.bindings .sendvalue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  font-size: var(--text-xs);
+}
+.bindings .builder select,
+.bindings .sendvalue select,
+.bindings .sendvalue input {
+  width: auto;
+}
+.bindings .range input {
+  width: 4rem;
+  text-align: right;
+}
+.bindings .unit {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+.bindings .preview {
+  margin-left: auto;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.bindings .problem {
+  margin-top: var(--space-1);
+  color: var(--fault);
+  font-size: var(--text-xs);
+}
+.bindings .note {
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+.bindings .strip {
+  position: relative;
+  display: block;
+  height: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.bindings .marker {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 0;
+  border-left: 2px solid var(--text);
+  box-shadow: 0 0 0 1px var(--surface);
+}
+.bindings .stops {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-1) 0 0;
+  padding: 0;
+  list-style: none;
+}
+.bindings .stops li {
+  display: grid;
+  grid-template-columns: 4rem 2rem minmax(0, 1fr) 1.75rem;
+  align-items: center;
+  gap: var(--space-2);
+}
+.bindings .stops input[type='text'] {
+  text-align: right;
+}
+.bindings input[type='color'] {
+  width: 2rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 1px solid var(--line);
+}
+.bindings .hex {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.bindings .quiet {
+  background: transparent;
+}
+.bindings .picker {
+  display: flex;
+  flex-direction: column;
+  max-height: 16rem;
+  padding: var(--space-2);
+  border: 1px solid var(--text);
+  border-radius: var(--radius-sm);
+}
+.binding-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+}
+.binding-add .muted {
+  margin-right: var(--space-1);
+  font-size: var(--text-xs);
+}
+.binding-add button {
+  padding-inline: var(--space-2);
+  background: transparent;
+  font-weight: 500;
+}

@@ -211,6 +211,11 @@ select {
   color: var(--text);
 }
 
+input[type='checkbox'],
+input[type='radio'] {
+  accent-color: var(--text);
+}
+
 :focus-visible {
   outline: 2px solid var(--text);
   outline-offset: 2px;

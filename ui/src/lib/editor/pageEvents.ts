@@ -75,7 +75,8 @@ export function wirePage(parts: PageParts): () => void {
   const keydown = (e: KeyboardEvent) => {
     if (e.key === ' ' && !e.repeat) view.spaceHeld = true;
     if (e.key === ' ') e.preventDefault();
-    if (e.key === 'Escape' && canvas.pointer.cancel()) {
+    if (e.key === 'Escape' && (canvas.pointer.cancel() || view.tool !== null)) {
+      view.tool = null;
       e.preventDefault();
       e.stopPropagation();
     } else if (e.key.startsWith('Arrow') && !e.ctrlKey && !e.metaKey && editing()) arrow(e, parts);
@@ -86,9 +87,13 @@ export function wirePage(parts: PageParts): () => void {
     track();
   };
   const over = (e: DragEvent) => {
-    if (!canvas.drop.over(canvas.pickAt(point(e)))) return;
+    const picked = canvas.pickAt(point(e));
+    if (!canvas.drop.over(picked, picked ? null : canvas.toPage(point(e)))) return;
     e.preventDefault();
     if (e.dataTransfer) e.dataTransfer.dropEffect = 'link';
+  };
+  const double = (e: MouseEvent) => {
+    if (editing() && canvas.editTextAt(point(e))) e.preventDefault();
   };
   const menu = (e: MouseEvent) => {
     if (!editing()) return;
@@ -112,6 +117,7 @@ export function wirePage(parts: PageParts): () => void {
     [stage, 'pointerleave', () => ((canvas.hovered = null), (store.pointerAt = null))],
     [stage, 'wheel', canvas.wheel.bind(canvas) as EventListener, { passive: false }],
     [stage, 'contextmenu', menu as EventListener],
+    [stage, 'dblclick', double as EventListener],
     [stage, 'keydown', keydown as EventListener],
     [stage, 'keyup', keyup as EventListener],
     [stage, 'dragover', over as EventListener],

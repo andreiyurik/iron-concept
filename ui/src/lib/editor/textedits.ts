@@ -1,4 +1,4 @@
-import { isAttributeEdit, type Address, type AttributeEdit, type Edit } from './model';
+import { isAttributeEdit, type Address, type AttributeEdit, type Edit, type TextEdit } from './model';
 import { sourceAt, sourceTree, type SourceElement } from './source';
 
 export interface Exact {
@@ -120,6 +120,20 @@ function attribute(text: string, element: SourceElement, edit: AttributeEdit): s
   return splice(text, at, at, ` ${edit.attribute}="${escaped(edit.value, '"')}"`);
 }
 
+function textOnly(text: string, e: SourceElement): [number, number] | null {
+  const content = contentOf(text, e);
+  if (e.children.length > 0) return null;
+  return content ?? [e.open.end - 2, e.open.end];
+}
+
+function contentText(text: string, element: SourceElement, edit: TextEdit): string | null {
+  const span = textOnly(text, element);
+  if (!span) return null;
+  const put = edit.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  if (selfClosing(text, element)) return splice(text, span[0], span[1], `>${put}</${element.name}>`);
+  return splice(text, span[0], span[1], put);
+}
+
 export function applied(text: string, edit: Edit): string | null {
   if (edit.op === 'add') {
     const parent = locate(text, edit.parent);
@@ -128,6 +142,7 @@ export function applied(text: string, edit: Edit): string | null {
   const found = locate(text, edit.element);
   if (!found) return null;
   if (isAttributeEdit(edit)) return attribute(text, found.element, edit);
+  if ('text' in edit) return contentText(text, found.element, edit);
   if (found.path.length === 0) return null;
   const [start, end] = ownLine(text, found.element.span.start, found.element.span.end);
   return splice(text, start, end, '');
@@ -140,6 +155,10 @@ function inverseOf(text: string, edit: Edit): Edit | null {
   }
   const found = locate(text, edit.element);
   if (!found) return null;
+  if ('text' in edit) {
+    const span = textOnly(text, found.element);
+    return span ? { op: 'set', element: found.path, text: selfClosing(text, found.element) ? '' : decoded(text.slice(span[0], span[1])) } : null;
+  }
   if (isAttributeEdit(edit)) {
     const own = found.element.attributes.find((a) => a.name === edit.attribute);
     if (!own) return edit.op === 'set' ? { op: 'remove', element: found.path, attribute: edit.attribute } : null;

@@ -1,10 +1,11 @@
 import { tick } from 'svelte';
 import type { Connection } from '../live.svelte';
 import type { DevStatus, Diagnostic } from '../types';
-import { fileOf, readMimic, writeEdits, type Answer, type Read, type Written } from './api';
+import { checkEdits, fileOf, readMimic, writeEdits, type Answer, type Read, type Written } from './api';
 import { inverse, nodeAt, patchOf, readTree, same, sameTree, stillServes, type AttributeChange, type AttributeEdit, type Edit, type Node, type Served } from './model';
 import type { Plan, Planned } from './structure';
 import { replayed, undoBetween } from './textedits';
+import type { Point } from './geometry';
 import { Waiter } from './waiter';
 import { SelectionState } from './selectionstate.svelte';
 
@@ -61,6 +62,10 @@ export class EditorCore extends SelectionState {
   readonly file: string;
   text = $state('');
 
+  opened = $state<string | null>(null);
+
+  outsideChange = $state(false);
+
   drawing = $state('');
 
   patched = $state.raw<Patched | null>(null);
@@ -94,6 +99,10 @@ export class EditorCore extends SelectionState {
   dragging = $state<string | null>(null);
 
   dropTarget = $state.raw<number[] | null>(null);
+
+  draggingCommand = $state<string | null>(null);
+
+  dropAt = $state.raw<Point | null>(null);
 
   protected chain: Promise<void> = Promise.resolve();
 
@@ -195,8 +204,10 @@ export class EditorCore extends SelectionState {
       const { text, hash } = read.mimic;
       if (known !== null && hash !== known && hash !== expected) {
         this.banner = `${this.file} changed outside the editor: it was reloaded, and the undo stack is cleared.`;
+        this.outsideChange = true;
         this.clearHistory();
       }
+      this.opened ??= text;
       if (hash !== known) {
         const document = new DOMParser().parseFromString(text, 'image/svg+xml');
         this.root = readTree(document.documentElement);
@@ -236,7 +247,7 @@ export class EditorCore extends SelectionState {
     return readMimic(this.name);
   }
 
-  protected async send(label: string, target: number[], edits: Edit[]): Promise<Sent> {
+  protected async send(label: string, target: number[], edits: Edit[], field?: string): Promise<Sent> {
     const base = this.hash;
     if (!(await this.back())) {
       this.notice = `The ${label} was not written: the server did not come back within ${BACK_WITHIN_MS / 1000} s of the last change.`;
@@ -262,11 +273,12 @@ export class EditorCore extends SelectionState {
       return { kind: 'written', hash: answer.hash, text: answer.text, applied: answer.applied, served: answer.served };
     }
     if (answer.kind === 'refused') {
-      this.refuse(target, label, answer.message, answer.diagnostics);
+      this.refuse(target, label, answer.message, answer.diagnostics, field);
       return { kind: 'not written', refused: { message: answer.message, diagnostics: answer.diagnostics } };
     }
     this.adopt(await this.readAgain(), null);
     if (answer.kind === 'stale') {
+      this.outsideChange = true;
       this.banner = `${this.file} changed outside the editor: the ${label} was not written; the file was reloaded, and the undo stack is cleared.`;
       this.clearHistory();
     } else {
@@ -308,13 +320,13 @@ export class EditorCore extends SelectionState {
     return this.write({ label, edits, undo: inverse(root, edits), select: this.selection }, target);
   }
 
-  protected async write(plan: Plan, target: number[]): Promise<boolean> {
+  protected async write(plan: Plan, target: number[], field?: string): Promise<boolean> {
     const hashBefore = this.hash;
     if (hashBefore === null || plan.edits.length === 0) return false;
     const before = this.selection;
     const text = this.text;
     const expect = plan.expect ?? replayed(text, plan.edits);
-    const sent = await this.send(plan.label, target, plan.edits);
+    const sent = await this.send(plan.label, target, plan.edits, field);
     if (sent.kind === 'written') {
       const undo = sent.text === expect ? plan.undo : undoBetween(text, sent.text);
       if (undo) this.undoStack = [...this.undoStack, { label: plan.label, target, edits: plan.edits, undo, before, after: plan.select, hashBefore, hashAfter: sent.hash }];
@@ -327,7 +339,7 @@ export class EditorCore extends SelectionState {
     return sent.kind === 'written';
   }
 
-  apply(build: () => Planned | null): Promise<boolean> {
+  apply(build: () => Planned | null, checked: { target: number[]; field?: string } | null = null): Promise<boolean> {
     let written = false;
     return this.run(async () => {
       await tick();
@@ -338,17 +350,34 @@ export class EditorCore extends SelectionState {
         this.notice = planned.refused;
         return;
       }
-      written = await this.write(planned, planned.select[0] ?? this.selection[0] ?? []);
+      const target = checked?.target ?? planned.select[0] ?? this.selection[0] ?? [];
+      if (checked && !(await this.dryRun(planned, target, checked.field))) return;
+      written = await this.write(planned, target, checked?.field);
     }).then(() => written);
   }
 
-  refuse(target: number[], label: string, message: string, diagnostics: Diagnostic[]): void {
-    this.refusals = [...this.refusals.filter((r) => !same(r.target, target)), { target, label, message, diagnostics, marked: true }];
+  private async dryRun(plan: Plan, target: number[], field: string | undefined): Promise<boolean> {
+    const base = this.hash;
+    if (!(await this.back()) || base === null || base !== this.hash) {
+      this.notice = `The ${plan.label} was not checked: the server did not come back, or ${this.file} changed; nothing was written.`;
+      return false;
+    }
+    const answer = await checkEdits(this.name, base, plan.edits);
+    if (answer.kind === 'accepted') return true;
+    if (answer.kind === 'refused') this.refuse(target, plan.label, answer.message, answer.diagnostics, field);
+    else if (answer.kind === 'stale') this.adopt(await this.readAgain(), null);
+    else this.notice = `The ${plan.label} was not checked (${answer.message}); nothing was written.`;
+    return false;
+  }
+
+  refuse(target: number[], label: string, message: string, diagnostics: Diagnostic[], field?: string): void {
+    this.refusals = [...this.refusals.filter((r) => !same(r.target, target)), { target, label, message, diagnostics, marked: true, field }];
   }
 
   setMode(mode: Mode): void {
     this.mode = mode;
     this.dropTarget = null;
+    this.dropAt = null;
   }
 
   confirmSaved(): void {

@@ -1,3 +1,4 @@
+import type { Shape } from './create';
 import type { Box, Point } from './geometry';
 import { centred, fitView, panned, percent, revealed, stepScale, toPage, wheelScale, zoomAt, type Size, type View } from './zoom';
 
@@ -27,6 +28,7 @@ export class ViewState {
   grid = $state(stored().visible);
   step = $state(stored().step);
   spaceHeld = $state(false);
+  tool = $state<Shape | null>(null);
 
   get current(): View {
     return this.fitted ? fitView(this.room, this.page) : this.free;
@@ -101,6 +103,12 @@ export class ViewState {
 
   toPage(at: Point): Point {
     return toPage(this.current, this.page, at);
+  }
+
+  visibleCentre(): Point {
+    const at = this.toPage(this.centre());
+    const { x, y, width, height } = this.page;
+    return { x: Math.min(x + width, Math.max(x, at.x)), y: Math.min(y + height, Math.max(y, at.y)) };
   }
 
   toggleGrid(): void {

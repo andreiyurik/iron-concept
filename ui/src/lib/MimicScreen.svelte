@@ -63,13 +63,16 @@
 </script>
 
 {#if listed.length === 0}
-  <p class="muted" data-testid="no-mimics">This project has no mimics.</p>
+  <section class="panel empty" data-testid="no-mimics">
+    <p class="muted">This project has no mimics.{#if !editable} Under iron dev, the editor creates one.{/if}</p>
+    {#if editable}<a class="edit" href={href('edit')} data-testid="mimic-new">New mimic</a>{/if}
+  </section>
 {:else if current}
   <section class="panel" aria-labelledby="mimic-heading" data-testid="mimic-screen">
     <h2 class="panel-title" id="mimic-heading">
       {current.title}
       <span class="muted">process mimic</span>
-      {#if editable}<a class="edit" href={href('edit', current.name)} data-testid="mimic-edit">Edit</a>{/if}
+      {#if editable}<a class="edit" href={href('edit', current.name)} data-testid="mimic-edit">Edit</a><a class="edit new" href={href('edit')} data-testid="mimic-new">New mimic</a>{/if}
     </h2>
     {#if listed.length > 1}
       <nav class="tabs" aria-label="Mimics">
@@ -115,5 +118,14 @@
   }
   .edit:hover {
     border-color: var(--muted);
+  }
+  .edit.new {
+    margin-left: 0;
+  }
+  .empty {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-3);
   }
 </style>

@@ -25,6 +25,7 @@
   let problem = $state('');
   let id = $derived(`element-${key(node.path) || 'root'}`);
   let root = $derived(node.path.length === 0);
+  let raw = $derived(node.name === 'path' && node.attributes.d ? `d="${node.attributes.d}"` : null);
 
   function field(input: HTMLInputElement): void {
     problem = '';
@@ -63,8 +64,8 @@
       {#if problem}<span class="problem" role="alert" data-testid="rename-problem">{problem}</span>{/if}
     </span>
   {:else}
-    <span class="label" class:id={text.primary.startsWith('#')} title={text.primary}>{text.primary}</span>
-    <span class="aside" title={text.secondary}>{text.secondary}</span>
+    <span class="label" class:id={text.primary.startsWith('#')} title={raw ?? text.primary}>{text.primary}</span>
+    <span class="aside" title={raw ?? text.secondary}>{text.secondary}</span>
   {/if}
   <span class="marks">
     {#if outside}<span class="badge dashed outside" title="Outside the viewBox: the operator never sees it">outside</span>{/if}

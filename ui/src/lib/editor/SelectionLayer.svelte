@@ -80,6 +80,16 @@
     {#if canvas.guides.findIndex((o) => o.axis === g.axis) === i}<span class="badge chip guide-label {g.axis}" style={guideAt(g)}>{g.label}</span>{/if}
   {/each}
   {#if canvas.marquee}<span class="marquee" style={at(canvas.marquee)} data-testid="marquee"></span>{/if}
+  {#if canvas.draft}
+    {@const a = through(matrix, canvas.draft.from)}
+    {@const b = through(matrix, canvas.draft.to)}
+    {#if canvas.view.tool === 'line'}
+      <svg class="draft-line" aria-hidden="true"><line x1={a.x} y1={a.y} x2={b.x} y2={b.y} /></svg>
+    {:else}
+      <span class="draft" class:round={canvas.view.tool === 'ellipse'} style={at(canvas.draft.box)} data-testid="draft"></span>
+    {/if}
+    <span class="chip readout" style="left: {Math.max(a.x, b.x) + 8}px; top: {Math.max(a.y, b.y) + 8}px">{number(canvas.draft.box.width)} × {number(canvas.draft.box.height)}</span>
+  {/if}
   {#each boxes as { node, box, moved } (key(node.path))}
     <span
       class="outline"
@@ -164,6 +174,21 @@
     .handle::before {
       inset: -16px;
     }
+  }
+  .draft {
+    border: 1px dashed var(--text);
+  }
+  .draft.round {
+    border-radius: 50%;
+  }
+  .draft-line {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    stroke: var(--text);
+    stroke-dasharray: 4 3;
   }
   .marquee {
     border: 1px dashed var(--text);

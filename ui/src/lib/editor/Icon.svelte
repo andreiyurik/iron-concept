@@ -24,7 +24,11 @@
     | 'eye'
     | 'eye-off'
     | 'lock'
-    | 'unlock';
+    | 'unlock'
+    | 'text'
+    | 'rect'
+    | 'ellipse'
+    | 'line';
 
   type Paint = 'none' | 'surface' | 'ink' | 'dash';
 
@@ -54,9 +58,13 @@
     'eye-off': [['M1 8C3 4.5 5.5 3 8 3S13 4.5 15 8C13 11.5 10.5 13 8 13S3 11.5 1 8ZM2.5 13.5L13.5 2.5', 'none']],
     lock: [['M3.25 7.25H12.75V14.25H3.25ZM5.25 7.25V5A2.75 2.75 0 0 1 10.75 5V7.25', 'none']],
     unlock: [['M3.25 7.25H12.75V14.25H3.25ZM5.25 7.25V5A2.75 2.75 0 0 1 10.75 5', 'none']],
+    text: [['M2.75 3.25H13.25M8 3.25V13.25M5.75 13.25H10.25', 'none']],
+    rect: [['M1.75 3.75H14.25V12.25H1.75Z', 'none']],
+    ellipse: [['M8 3.75C11.45 3.75 14.25 5.65 14.25 8S11.45 12.25 8 12.25 1.75 10.35 1.75 8 4.55 3.75 8 3.75Z', 'none']],
+    line: [['M2.25 13.75L13.75 2.25', 'none']],
   };
 
-  const ROUND = new Set<IconName>(['zoom-in', 'zoom-out', 'more', 'eye', 'eye-off', 'lock', 'unlock', 'front', 'forward', 'backward', 'back']);
+  const ROUND = new Set<IconName>(['line', 'ellipse', 'zoom-in', 'zoom-out', 'more', 'eye', 'eye-off', 'lock', 'unlock', 'front', 'forward', 'backward', 'back']);
 </script>
 
 <script lang="ts">

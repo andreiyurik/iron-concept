@@ -1,16 +1,39 @@
+import { BindingOps, type Catalog } from './bindingops.svelte';
 import { clipboard, hold, pastedOnce, placement } from './clipboard';
+import { CreateOps } from './createops.svelte';
 import { GeometryOps } from './geometryops.svelte';
 import { IDENTITY, type Point } from './geometry';
 import { describeNode, drawn, nodeAt, type AttributeEdit, type Node } from './model';
 import { definitions, inheritedAt, offsetsInto, pastePlan } from './paste';
-import { idsOf } from './source';
+import { idsOf, indentOf, reindented, sourceAt } from './source';
 import { deletePlan, duplicatePlan, groupPlan, orderPlan, ungroupPlan, type Doc, type Order, type Planned } from './structure';
 
 export type { Preview } from './geometryops.svelte';
+import type { EditorStore } from './store.svelte';
+import type { ViewState } from './view.svelte';
 
 const ID = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 
 export class Operations extends GeometryOps {
+  readonly bindings: BindingOps;
+  readonly create: CreateOps;
+
+  constructor(store: EditorStore, view: ViewState, catalog: Catalog = { tags: () => [], commands: () => [] }) {
+    super(store, view);
+    this.bindings = new BindingOps(store, view, catalog);
+    this.create = new CreateOps(store, view);
+  }
+
+  dropped(at: Point, tag: string | null, command: string | null): Promise<boolean> {
+    const { x, y, width, height } = this.view.page;
+    const inside = { x: Math.min(x + width, Math.max(x, at.x)), y: Math.min(y + height, Math.max(y, at.y)) };
+    const tagInfo = tag ? this.bindings.catalog.tags().find((t) => t.path === tag) : undefined;
+    const known = command ? this.bindings.catalog.commands().find((c) => c.command === command) : undefined;
+    if (tagInfo) return this.create.fromTag(tagInfo, inside);
+    if (known) return this.create.button(known, inside);
+    this.store.notice = `${tag ?? command ?? 'It'} is not in the project's ${tag ? 'tags' : 'commands'}.`;
+    return Promise.resolve(false);
+  }
   private structural(build: (doc: Doc) => Planned): Promise<boolean> {
     if (this.store.refusedWhy()) return Promise.resolve(false);
     return this.guarded((open) =>
@@ -58,9 +81,8 @@ export class Operations extends GeometryOps {
   }
 
   private sourceText(doc: Doc, path: number[]): string {
-    let at: Doc['source'] | undefined = doc.source;
-    for (const i of path) at = at?.children[i];
-    return at ? doc.text.slice(at.span.start, at.span.end) : '';
+    const at = sourceAt(doc.source, path);
+    return at ? reindented(doc.text, at, indentOf(doc.text, at.span.start) ?? '', '') : '';
   }
 
   async cut(): Promise<boolean> {

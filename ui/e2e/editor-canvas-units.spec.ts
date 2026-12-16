@@ -31,11 +31,11 @@ const translate = (e: number, f: number): Matrix => ({ a: 1, b: 0, c: 0, d: 1, e
 
 test('the source scanner finds each element’s exact bytes, multi-line opening tags and comments included', () => {
   const root = sourceTree(PUMP_STATION);
-  const circle = root && sourceAt(root, [7]);
+  const circle = root && sourceAt(root, [7, 0]);
   expect(circle && PUMP_STATION.slice(circle.span.start, circle.span.end)).toBe(
-    '<circle data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"\n          cx="260" cy="220" r="30" fill="#f4f5f7" stroke="currentColor" stroke-width="3"/>',
+    '<circle data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"\n            cx="260" cy="220" r="30" fill="#f4f5f7" stroke="currentColor" stroke-width="3"/>',
   );
-  const run = root && sourceAt(root, [14, 1]);
+  const run = root && sourceAt(root, [13, 1]);
   expect(run && PUMP_STATION.slice(run.span.start, run.span.end)).toBe('<text x="405" y="86" text-anchor="middle" font-weight="bold" fill="#111827">RUN</text>');
   const tricky = `<svg xmlns="http://www.w3.org/2000/svg"><!-- <rect/> --><?pi x?><text a='1 > 0'><![CDATA[<b>]]></text><g/></svg>`;
   const t = sourceTree(tricky);
@@ -84,7 +84,7 @@ test('a deletion removes the topmost elements last-first, and its undo adds thei
     { op: 'remove', element: [7] },
   ]);
   expect(p.undo.map((e) => e.op === 'add' && [e.parent, e.index, e.fragment.slice(0, 20)])).toEqual([
-    [[], 7, '<circle data-iron-ta'],
+    [[], 7, '<g id="pump_1">\n    '],
     [[], 14, '<g data-iron-command'],
   ]);
   expect('refused' in deletePlan(doc(PUMP_STATION), [])).toBe(true);
@@ -96,37 +96,37 @@ test('z-order is the place among siblings: a move is a remove and an add of the 
   const circle = front.edits[1].op === 'add' ? front.edits[1].fragment : '';
   expect(front.edits).toEqual([
     { op: 'remove', element: [7] },
-    { op: 'add', parent: [], index: 15, fragment: circle },
+    { op: 'add', parent: [], index: 14, fragment: circle },
   ]);
-  expect(front.undo[0]).toEqual({ op: 'remove', element: [15] });
+  expect(front.undo[0]).toEqual({ op: 'remove', element: [14] });
   expect(front.undo[1]).toMatchObject({ op: 'add', parent: [], index: 7, fragment: circle, exact: { before: '  ', after: '\n' } });
   expect(roundTrip(PUMP_STATION, front)).toBe(PUMP_STATION);
-  expect(front.select).toEqual([[15]]);
+  expect(front.select).toEqual([[14]]);
   expect(plan(orderPlan(d, [[7]], 'forward')).edits[1]).toMatchObject({ op: 'add', index: 8 });
   expect(plan(orderPlan(d, [[7]], 'back')).edits[1], 'behind every drawn sibling, still after the title').toMatchObject({ op: 'add', index: 1 });
   expect(plan(orderPlan(d, [[7], [8]], 'backward')).select).toEqual([[6], [7]]);
-  expect('refused' in orderPlan(d, [[15]], 'front')).toBe(true);
-  const nested = plan(orderPlan(d, [[15], [14, 0]], 'forward'));
-  expect(nested.select, 'a nested reorder follows its group when the group moved').toEqual([[14, 1], [15]]);
+  expect('refused' in orderPlan(d, [[14]], 'front')).toBe(true);
+  const nested = plan(orderPlan(d, [[14], [13, 0]], 'forward'));
+  expect(nested.select, 'a nested reorder follows its group when the group moved').toEqual([[13, 1], [14]]);
 });
 
 test('a group wraps siblings in a g at the topmost one’s place, re-indented; ungroup refuses what it cannot do exactly', () => {
   const d = doc(PUMP_STATION);
-  const g = plan(groupPlan(d, [[15], [14]]));
-  expect(g.edits[0]).toMatchObject({ op: 'add', parent: [], index: 16 });
+  const g = plan(groupPlan(d, [[14], [13]]));
+  expect(g.edits[0]).toMatchObject({ op: 'add', parent: [], index: 15 });
   expect(g.edits.slice(1)).toEqual([
-    { op: 'remove', element: [15] },
     { op: 'remove', element: [14] },
+    { op: 'remove', element: [13] },
   ]);
   const fragment = g.edits[0].op === 'add' ? g.edits[0].fragment : '';
   expect(fragment.split('\n')[0]).toBe('<g>');
   expect(fragment.split('\n')[1]).toBe('    <g data-iron-command="pump_1.run" data-iron-command-value="true">');
   expect(fragment.split('\n')[2]).toBe('      <rect x="360" y="60" width="90" height="40" rx="6" fill="#f3f4f6" stroke="currentColor" stroke-width="2"/>');
   expect(fragment.endsWith('\n  </g>')).toBe(true);
-  expect(g.undo.map((e) => e.op === 'add' ? `add ${e.index}` : `remove ${String(e.element)}`)).toEqual(['add 14', 'add 15', 'remove 16']);
-  expect(g.select).toEqual([[14]]);
-  expect('refused' in groupPlan(d, [[14, 0], [7]])).toBe(true);
-  expect(cannotUngroup(d.root.children[14])).toContain('data-iron-command');
+  expect(g.undo.map((e) => e.op === 'add' ? `add ${e.index}` : `remove ${String(e.element)}`)).toEqual(['add 13', 'add 14', 'remove 15']);
+  expect(g.select).toEqual([[13]]);
+  expect('refused' in groupPlan(d, [[13, 0], [7]])).toBe(true);
+  expect(cannotUngroup(d.root.children[13])).toContain('data-iron-command');
   expect(cannotUngroup({ ...node('g', { class: 'x' }), children: [node('rect', {})] })).toContain('class');
   expect(cannotUngroup({ ...node('g', { transform: 'rotate(5)' }), children: [node('rect', {})] })).toContain('only a translate');
 });
@@ -285,11 +285,12 @@ test('keys resolve to actions only where the page can take them: never while typ
 test('a tree row names no invented thing: the id, else the binding, else what the element is', () => {
   const d = doc(PUMP_STATION).root;
   expect(rowText(d.children[1])).toEqual({ primary: '120 × 200', secondary: '', bound: false });
-  expect(rowText(d.children[7])).toEqual({ primary: 'pump_1.running', secondary: 'state', bound: true });
-  expect(rowText(d.children[14])).toEqual({ primary: 'pump_1.run', secondary: '= true', bound: true });
+  expect(rowText(d.children[7])).toEqual({ primary: '#pump_1', secondary: '2 children', bound: false });
+  expect(rowText(d.children[7].children[0])).toEqual({ primary: 'pump_1.running', secondary: 'state', bound: true });
+  expect(rowText(d.children[13])).toEqual({ primary: 'pump_1.run', secondary: '= true', bound: true });
   expect(rowText({ ...d.children[3], text: 'Tank' }).primary).toBe('“Tank”');
   expect(rowText(node('rect', { id: 'tank', width: '1', height: '2' })).primary).toBe('#tank');
-  expect(rowText(node('path', { d: 'M160 220 H230' })).primary).toBe('M160 220 H230');
+  expect(rowText(node('path', { d: 'M160 220 H230' })).primary).toBe('line x 160 → 230');
 });
 
 test('the source scanner always ends: unquoted and unterminated values, a stray slash, and a DOCTYPE with an internal subset', () => {
@@ -334,10 +335,10 @@ test('paste goes into the selection’s parent, keeps the paint it inherited, an
   const p = plan(pastePlan(into, { mimic: 'other', pastes: 0, items: [item], ...found }, offsetsInto([item], { dx: 0, dy: 0 }, translate(50, 0)), [1]));
   expect(p.edits[0]).toEqual({ op: 'add', parent: [], index: 1, fragment: '<defs><linearGradient id="shine" href="#base"/><linearGradient id="base"/></defs>' });
   expect(p.edits[1]).toMatchObject({ op: 'add', parent: [2], index: 1, fragment });
-  expect(p.edits.slice(2).map((e) => e.op === 'set' && `${e.attribute}=${e.value}`), 'a font is carried only to what draws text').toEqual(['fill=#ff0000', 'x=-49']);
+  expect(p.edits.slice(2).map((e) => e.op === 'set' && 'attribute' in e && `${e.attribute}=${e.value}`), 'a font is carried only to what draws text').toEqual(['fill=#ff0000', 'x=-49']);
   const label = { ...item, fragment: '<text x="1" y="1">L</text>', node: { ...item.node, name: 'text', attributes: { x: '1', y: '1' } } };
   const text1 = plan(pastePlan(into, { mimic: 'other', pastes: 0, items: [label], defs: {}, missing: [] }, [{ dx: 0, dy: 0 }], []));
-  expect(text1.edits.slice(1).map((e) => e.op === 'set' && e.attribute)).toEqual(['fill', 'font-size']);
+  expect(text1.edits.slice(1).map((e) => e.op === 'set' && 'attribute' in e && e.attribute)).toEqual(['fill', 'font-size']);
   expect(p.select).toEqual([[2, 1]]);
   expect(roundTrip(text, p)).toBe(text);
   const dangling = definitions(from, ['<rect fill="url(#nowhere)"/>']);

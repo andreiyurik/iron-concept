@@ -1,25 +1,26 @@
 <script lang="ts">
   import type { TagInfo, TagState } from '../types';
   import type { Node } from './model';
-  import { describeNode, type EditorStore } from './store.svelte';
+  import type { EditorStore } from './store.svelte';
   import TagList from './TagList.svelte';
 
   interface Props {
     store: EditorStore;
-    node: Node;
+    node: Node | null;
     tags: TagInfo[];
     states: Record<string, TagState | null>;
+    label: string;
     onchoose: (tag: string) => void;
     onclose: () => void;
   }
 
-  let { store, node, tags, states, onchoose, onclose }: Props = $props();
+  let { store, node, tags, states, label, onchoose, onclose }: Props = $props();
 
   const SETTLE_MS = 150;
 
   let candidate = $state<string | null>(null);
   let settled: ReturnType<typeof setTimeout> | null = null;
-  let previewed = $derived(store.checkOf(node.path, candidate));
+  let previewed = $derived(node ? store.checkOf(node.path, candidate) : undefined);
 
   $effect(() => () => {
     if (settled) clearTimeout(settled);
@@ -28,16 +29,18 @@
   function highlight(tag: string | null): void {
     candidate = tag;
     if (settled) clearTimeout(settled);
-    const at = node.path;
-    if (tag && store.editable) settled = setTimeout(() => void store.check(at, tag), SETTLE_MS);
+    const at = node?.path;
+    if (at && tag && store.editable) settled = setTimeout(() => void store.check(at, tag), SETTLE_MS);
   }
 </script>
 
 <div class="picker" data-testid="tag-picker">
-  <TagList id="picker" {tags} {states} label="Tag for {describeNode(node)}" chooseOnClick autofocus {onchoose} onactive={highlight} onescape={onclose} />
+  <TagList id="picker" {tags} {states} {label} chooseOnClick autofocus {onchoose} onactive={highlight} onescape={onclose} />
   <p class="preview" aria-live="polite" data-testid="picker-check">
     {#if !candidate}
       &nbsp;
+    {:else if !node}
+      <span><code>{candidate}</code>: Enter chooses it, checked before it is written</span>
     {:else if !previewed || previewed.state === 'checking'}
       <span class="muted">checking <code>{candidate}</code>…</span>
     {:else if previewed.state === 'fits'}

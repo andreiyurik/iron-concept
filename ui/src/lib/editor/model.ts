@@ -15,13 +15,21 @@ export interface Node {
 
 export type AttributeEdit = { op: 'set'; element: Address; attribute: string; value: string } | { op: 'remove'; element: Address; attribute: string };
 
+export type TextEdit = { op: 'set'; element: Address; text: string };
+
+export type LocalEdit = AttributeEdit | TextEdit;
+
 export type Edit =
-  | AttributeEdit
+  | LocalEdit
   | { op: 'remove'; element: Address }
   | { op: 'add'; parent: Address; index: number; fragment: string; exact?: { skip: number; before: string; after: string } };
 
 export function isAttributeEdit(edit: Edit): edit is AttributeEdit {
   return 'attribute' in edit;
+}
+
+export function isLocalEdit(edit: Edit): edit is LocalEdit {
+  return 'attribute' in edit || 'text' in edit;
 }
 
 export const OWN_POSITION: Record<string, string[][]> = {

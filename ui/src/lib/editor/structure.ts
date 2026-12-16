@@ -115,7 +115,7 @@ function reordered(order: number[], chosen: Set<number>, how: Order): number[] {
 }
 
 function track(path: number[], edit: Edit): number[] | null {
-  if (edit.op === 'remove' && !('attribute' in edit)) return afterRemove(path, edit.element as number[]);
+  if (edit.op === 'remove' && !('attribute' in edit) && !('text' in edit)) return afterRemove(path, edit.element as number[]);
   if (edit.op === 'add') return afterAdd(path, edit.parent as number[], edit.index);
   return path;
 }

@@ -11,9 +11,10 @@
     ops: Operations;
     actions: Map<ActionId, Action>;
     simulated: boolean;
+    changes: boolean;
   }
 
-  let { store, ops, actions, simulated }: Props = $props();
+  let { store, ops, actions, simulated, changes = $bindable() }: Props = $props();
 
   const MODES: { mode: Mode; label: string }[] = [
     { mode: 'edit', label: 'Edit' },
@@ -72,6 +73,15 @@
   <p class="status" role="status" title={store.readOnly || store.status} data-testid="write-status" data-writing={store.busy}>
     {#if store.readOnly}{store.readOnly}{:else}{store.status}{/if}
   </p>
+  <button
+    type="button"
+    class="changes"
+    aria-expanded={changes}
+    aria-controls="changes-panel"
+    onclick={() => (changes = !changes)}
+    title="What this editing session changed in {store.file}, step by step and as a diff"
+    data-testid="changes-toggle">Changes · <span data-testid="changes-steps-count">{store.undoStack.length}</span></button
+  >
 </div>
 
 <style>
@@ -126,6 +136,12 @@
     margin: 0 var(--space-1);
     background: var(--line);
   }
+  .changes {
+    flex: none;
+  }
+  .changes[aria-expanded='true'] {
+    border-color: var(--text);
+  }
   .status {
     flex: 1 1 0;
     min-width: 4rem;
@@ -137,7 +153,7 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  @media (max-width: 1320px) {
+  @media (max-width: 1480px) {
     .crumb a,
     .crumb span {
       display: none;

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Edit } from '../src/lib/editor/model';
 import type { DevSite } from './devsite';
 import { doc, operations, SHAPES } from './shapes';
-import { centre, changedLines, choose, drawn, FILE, openEditor, PUMP, pagePoint, pumpStation, record, RUN_BUTTON, row, settled, undoAll } from './editor';
+import { centre, changedLines, choose, drawn, FILE, openEditor, PUMP, PUMP_GROUP, pagePoint, pumpStation, record, RUN_BUTTON, row, settled, undoAll } from './editor';
 
 let site: DevSite;
 let original: string;
@@ -16,7 +16,7 @@ test.afterEach(async () => {
   await site.stop();
 });
 
-const STOP_BUTTON = [15];
+const STOP_BUTTON = [14];
 
 test('REQ-VIS-023: a marquee selects several elements, one drag moves them all in one request touching only their opening tags, and one undo restores every byte', async ({ page }) => {
   const traffic = record(page);
@@ -39,10 +39,10 @@ test('REQ-VIS-023: a marquee selects several elements, one drag moves them all i
   await settled(page);
   expect(traffic.writes()).toHaveLength(1);
   expect(traffic.writes()[0].edits.map((e) => [e.element, e.attribute])).toEqual([
+    [[13], 'transform'],
     [[14], 'transform'],
-    [[15], 'transform'],
   ]);
-  expect(changedLines(original, site.read(FILE)).map((c) => c.line)).toEqual([23, 27]);
+  expect(changedLines(original, site.read(FILE)).map((c) => c.line)).toEqual([25, 29]);
   await page.getByTestId('undo').click();
   await settled(page);
   expect(site.read(FILE)).toBe(original);
@@ -52,18 +52,18 @@ test('REQ-VIS-023: a marquee selects several elements, one drag moves them all i
 test('REQ-VIS-023: align and distribute are one request each, to the selection for several and to the page for one, undone in one step', async ({ page }) => {
   const traffic = record(page);
   await openEditor(page, site);
-  await choose(page, PUMP, [12], [13]);
+  await choose(page, PUMP, [11], [12]);
   await expect(page.getByTestId('align-reference')).toHaveText('to selection');
   await page.getByTestId('action-align-top').click();
   await settled(page);
   expect(traffic.writes()).toHaveLength(1);
   const aligned = site.read(FILE);
-  expect(changedLines(original, aligned).map((c) => c.line)).toEqual([13]);
+  expect(changedLines(original, aligned).map((c) => c.line)).toEqual([14]);
   expect(changedLines(original, aligned)[0].after).toContain('cy="');
   await page.getByTestId('action-distribute-x').click();
   await settled(page);
   expect(traffic.writes()).toHaveLength(2);
-  expect(changedLines(aligned, site.read(FILE)).every((c) => [13, 20, 21].includes(c.line))).toBe(true);
+  expect(changedLines(aligned, site.read(FILE)).every((c) => [14, 22, 23].includes(c.line))).toBe(true);
   await page.getByTestId('undo').click();
   await settled(page);
   expect(site.read(FILE)).toBe(aligned);
@@ -109,7 +109,7 @@ test('REQ-VIS-023: a handle resizes by the element’s own size attributes: a re
   await choose(page, PUMP);
   await drag('e', 36, 0);
   now = site.read(FILE);
-  expect(changedLines(before, now).map((c) => c.line)).toEqual([13]);
+  expect(changedLines(before, now).map((c) => c.line)).toEqual([14]);
   expect(changedLines(before, now)[0].after).toMatch(/cx="(?!260")[\d.]+" cy="220" r="(?!30")[\d.]+"/);
 
   before = now;
@@ -154,13 +154,13 @@ test('REQ-VIS-023, REQ-VIS-028: F2 names, Ctrl+D duplicates with a unique id and
   await page.keyboard.press('Enter');
   await settled(page);
   const named = site.read(FILE);
-  expect(changedLines(original, named)).toEqual([{ line: 13, before: expect.any(String), after: expect.stringMatching(/stroke-width="3" id="pump"\/>$/) }]);
+  expect(changedLines(original, named)).toEqual([{ line: 14, before: expect.any(String), after: expect.stringMatching(/stroke-width="3" id="pump"\/>$/) }]);
 
   await page.keyboard.press('ControlOrMeta+d');
   await settled(page);
   const duplicated = site.read(FILE);
   expect(duplicated).toContain(
-    '          cx="260" cy="220" r="30" fill="#f4f5f7" stroke="currentColor" stroke-width="3" id="pump"/>\n  <circle data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"\n          cx="270" cy="230" r="30" fill="#f4f5f7" stroke="currentColor" stroke-width="3" id="pump-2"/>\n',
+    '            cx="260" cy="220" r="30" fill="#f4f5f7" stroke="currentColor" stroke-width="3" id="pump"/>\n    <circle data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"\n            cx="270" cy="230" r="30" fill="#f4f5f7" stroke="currentColor" stroke-width="3" id="pump-2"/>\n',
   );
   await expect(page.getByTestId('inspector-address')).toHaveText('#pump-2');
 
@@ -168,7 +168,7 @@ test('REQ-VIS-023, REQ-VIS-028: F2 names, Ctrl+D duplicates with a unique id and
   await settled(page);
   expect(site.read(FILE)).toBe(named);
 
-  await choose(page, [9]);
+  await choose(page, [8]);
   await page.keyboard.press('F2');
   await page.getByTestId('rename-input').fill('pump');
   await page.keyboard.press('Enter');
@@ -181,7 +181,7 @@ test('REQ-VIS-023, REQ-VIS-028: F2 names, Ctrl+D duplicates with a unique id and
   await page.keyboard.press('ControlOrMeta+v');
   await settled(page);
   const pasted = site.read(FILE);
-  expect(pasted.endsWith('    <text x="515" y="86" text-anchor="middle" font-weight="bold" fill="#111827">STOP</text>\n  </g>\n  <circle data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"\n          cx="270" cy="230" r="30" fill="#f4f5f7" stroke="currentColor" stroke-width="3" id="pump-2"/>\n</svg>\n')).toBe(true);
+  expect(pasted, 'a paste goes into the selection’s group').toContain('    <path d="M260 190 L285 220 L260 250" fill="none" stroke="currentColor" stroke-width="3"/>\n    <circle data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"\n            cx="270" cy="230" r="30" fill="#f4f5f7" stroke="currentColor" stroke-width="3" id="pump-2"/>\n  </g>\n');
   expect(traffic.writes()).toHaveLength(4);
   await undoAll(page, site, original);
 });
@@ -189,14 +189,14 @@ test('REQ-VIS-023, REQ-VIS-028: F2 names, Ctrl+D duplicates with a unique id and
 test('REQ-VIS-023: z-order is the place among siblings, written as a remove and an add in one request; undo restores every byte', async ({ page }) => {
   const traffic = record(page);
   await openEditor(page, site);
-  await choose(page, PUMP);
+  await choose(page, PUMP_GROUP);
   await page.getByTestId('action-front').click();
   await settled(page);
-  const start = original.indexOf('<circle data-iron-tag="pump_1.running"');
-  const circle = original.slice(start, original.indexOf('stroke-width="3"/>', start) + 18);
+  const start = original.indexOf('<g id="pump_1">');
+  const circle = original.slice(start, original.indexOf('</g>', start) + 4);
   expect(site.read(FILE)).toBe(original.replace(`  ${circle}\n`, '').replace('</svg>\n', `  ${circle}\n</svg>\n`));
   expect(traffic.writes()[0].edits.map((e) => e.op)).toEqual(['remove', 'add']);
-  await expect(page.getByTestId('order-note')).toContainText('Drawn 15 of 15');
+  await expect(page.getByTestId('order-note')).toContainText('Drawn 14 of 14');
   await page.getByTestId('editor-page').focus();
   await page.keyboard.press('PageDown');
   await settled(page);
@@ -217,7 +217,7 @@ test('REQ-VIS-023: group wraps the selection in a g and ungroup gives the childr
   const grouped = site.read(FILE);
   expect(grouped).toContain('text-anchor="middle">--</text>\n\n  <g>\n    <g data-iron-command="pump_1.run" data-iron-command-value="true">\n      <rect x="360"');
   expect(grouped).toContain('>STOP</text>\n    </g>\n  </g>\n</svg>\n');
-  await expect(page.getByTestId('inspector-address')).toHaveText('/14');
+  await expect(page.getByTestId('inspector-address')).toHaveText('/13');
   await page.keyboard.press('ControlOrMeta+Shift+g');
   await settled(page);
   expect(site.read(FILE)).toBe(original);
@@ -252,7 +252,7 @@ test('the inspector writes a typed value on Enter, steps by the grid with the ar
   await page.getByTestId('field-cx').press('ArrowUp');
   await settled(page);
   expect(site.read(FILE)).toContain('cx="270"');
-  await choose(page, [12], [13]);
+  await choose(page, [11], [12]);
   await expect(page.getByTestId('field-y')).toHaveValue('200');
   await expect(page.getByTestId('field-x')).toHaveAttribute('placeholder', 'mixed');
   await page.getByTestId('field-x').fill('300');
@@ -337,8 +337,8 @@ test('the element tree hides and locks for the session only, marks what lies out
   await page.mouse.click(run.x, run.y);
   await expect(row(page, RUN_BUTTON)).toHaveAttribute('aria-selected', 'true');
   await page.mouse.click(run.x, run.y);
-  await expect(row(page, [14, 1]), 'a second click goes one level into the group').toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('inspector-address')).toHaveText('/14/1');
+  await expect(row(page, [13, 1]), 'a second click goes one level into the group').toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByTestId('inspector-address')).toHaveText('/13/1');
   expect(traffic.edits).toEqual([]);
 });
 
@@ -348,7 +348,7 @@ test('right-click and a long touch open the same keyboard-operable menu; its act
   const at = await centre(drawn(page, PUMP));
   await page.mouse.click(at.x, at.y, { button: 'right' });
   await expect(page.getByTestId('context-menu')).toBeVisible();
-  await expect(page.getByTestId('inspector-address')).toHaveText('/7');
+  await expect(page.getByTestId('inspector-address'), 'a right-click selects the outermost group under it').toHaveText('#pump_1');
   await expect(page.getByTestId('menu-cut')).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
@@ -404,6 +404,7 @@ test('REQ-VIS-023: what is copied in one mimic pastes into another of the sessio
 test('smart guides show the edge they snap to while dragging; Ctrl releases the snap; nothing is sent before release', async ({ page }) => {
   const traffic = record(page);
   await openEditor(page, site);
+  await choose(page, PUMP);
   const from = await centre(drawn(page, PUMP));
   const scale = Number(await page.getByTestId('editor-page').getAttribute('data-zoom'));
   await page.mouse.move(from.x, from.y);
@@ -411,7 +412,7 @@ test('smart guides show the edge they snap to while dragging; Ctrl releases the 
   await page.mouse.move(from.x + 128 * scale, from.y - 20 * scale, { steps: 10 });
   await expect(page.getByTestId('guide').first()).toBeVisible();
   await expect(page.getByTestId('selection-layer')).toContainText(/(left|centre|right) · “RUN”/);
-  await expect(drawn(page, PUMP)).toHaveAttribute('transform', 'translate(130 -20)');
+  await expect(drawn(page, PUMP)).toHaveAttribute('transform', /^translate\(130 -(19|20)\)$/);
   await page.keyboard.down('Control');
   await page.mouse.move(from.x + 127 * scale, from.y - 23 * scale, { steps: 2 });
   await expect(page.getByTestId('guide')).toHaveCount(0);
@@ -506,7 +507,7 @@ test('a locked element takes part in no operation: each family is refused with t
   await expect(page.getByTestId('editor-notice')).toContainText('1 element was left out for a lock (circle /7 is locked)');
   expect(site.read(FILE)).not.toContain('>Tank</text>');
   expect(site.read(FILE)).toContain('data-iron-tag="pump_1.running" data-iron-class-true');
-  await choose(page, [6]);
+  await choose(page, [6, 0]);
   await expect(page.getByTestId('inspector-locked'), 'the lock followed the pump to its new place').toBeVisible();
   await page.getByTestId('inspector-unlock').click();
   await expect(page.getByTestId('inspector-locked')).toHaveCount(0);

@@ -1,4 +1,5 @@
 import { bindings, drawn, number, type Node } from './model';
+import { describePath } from './paths';
 
 export function textOf(node: Node): string {
   return [node.text, ...node.children.map(textOf)].filter(Boolean).join(' ');
@@ -37,7 +38,7 @@ export function shapeOf(node: Node): string {
       return `${n} ${n === 1 ? 'child' : 'children'}`;
     }
     case 'path':
-      return a.d ? clipped(a.d.trim().replace(/\s+/g, ' '), 18) : 'no d';
+      return describePath(a.d);
     case 'polyline':
     case 'polygon': {
       const points = (a.points ?? '').trim().split(/[\s,]+/).filter(Boolean).length / 2;

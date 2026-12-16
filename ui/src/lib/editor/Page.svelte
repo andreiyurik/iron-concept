@@ -7,7 +7,8 @@
   import type { Point } from './geometry';
   import Grid from './Grid.svelte';
   import type { ActionId } from './keys';
-  import { bindings, viewBoxOf } from './model';
+  import InPlaceText from './InPlaceText.svelte';
+  import { bindings, nodeAt, viewBoxOf } from './model';
   import type { Operations } from './operations.svelte';
   import Overlay from './Overlay.svelte';
   import { wirePage } from './pageEvents';
@@ -97,7 +98,7 @@
 </script>
 
 <section class="canvas" aria-label="Page" data-region="page" bind:this={section}>
-  <PageToolbar {store} {view} {actions} {box} bind:showUnbound />
+  <PageToolbar {store} {ops} {view} {actions} {box} />
   <div
     class="stage"
     bind:this={stage}
@@ -111,21 +112,44 @@
   >
     <div class="sheet" style="width: {box[2] * current.scale}px; height: {box[3] * current.scale}px; transform: translate({current.x}px, {current.y}px)" data-testid="editor-sheet">
       {#if editing && view.grid}<Grid {view} {box} scale={current.scale} />{/if}
+      {#if editing && store.root && store.root.children.every((c) => c.name === 'title' || c.name === 'desc')}
+        <p class="page-hint" data-testid="page-hint">Drag a tag here for a finished, bound element · or Insert a text, a shape, a line</p>
+      {/if}
       {#if store.text}
         <Mimic svg={store.drawing} {states} {onask} interactive={!editing} onrender={(svg) => canvas.rendered(svg)} />
       {:else if store.phase === 'loading'}
         <p class="placeholder muted">Opening {store.name}.svg</p>
       {/if}
       {#if editing && canvas.root}
-        <Overlay {store} nodes={canvas.nodes} boxes={canvas.boxes} {matrix} hovered={canvas.hovered} {showUnbound} />
+        <Overlay {store} nodes={canvas.nodes} boxes={canvas.boxes} {matrix} hovered={canvas.hovered} {showUnbound} step={view.nudgeStep} tags={ops.bindings.catalog.tags()} />
         <SelectionLayer {store} {ops} {canvas} {matrix} />
+        {#if canvas.editingText && store.root}
+          {@const path = canvas.editingText}
+          {@const node = nodeAt(store.root, path)}
+          {#if node}
+            <InPlaceText
+              {node}
+              box={canvas.boxes.get(path.join('/'))}
+              {matrix}
+              oncommit={(text) => {
+                canvas.editingText = null;
+                if (text !== node.text) void ops.bindings.setText(path, text);
+                stage.focus();
+              }}
+              oncancel={() => {
+                canvas.editingText = null;
+                stage.focus();
+              }}
+            />
+          {/if}
+        {/if}
       {/if}
     </div>
   </div>
   <footer class="row muted">
     {#if editing}
       <span><span class="key mark"></span> bound</span>
-      <span><span class="key unbound"></span> unbound</span>
+      <label class="toggle-unbound" title="Outline the elements that are bound to nothing"><input type="checkbox" bind:checked={showUnbound} data-testid="show-unbound" /><span class="key unbound"></span> unbound</label>
       <span><span class="key refused-key"></span> refused</span>
       <span class="hint">Shift: one axis, proportion · Alt: from the centre · Ctrl: no snapping · Space-drag: pan · Ctrl+wheel: zoom</span>
     {/if}
@@ -192,6 +216,23 @@
   }
   .hint {
     font-size: var(--text-xs);
+  }
+  .toggle-unbound {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+  .page-hint {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    padding: var(--space-4);
+    color: var(--muted);
+    font-size: var(--text-md);
+    text-align: center;
+    pointer-events: none;
   }
   .key {
     width: 9px;

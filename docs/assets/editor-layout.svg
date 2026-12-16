@@ -213,7 +213,7 @@
 <rect x="992" y="95" width="288" height="573" fill="#e4e7ea"/>
 <line x1="992" y1="95" x2="992" y2="668" stroke="#a9afb7" stroke-width="1"/>
 <text x="1008" y="122" font-size="16" fill="#1a1e23" font-weight="650">circle</text>
-<text x="1062" y="122" font-size="13" fill="#444d58" font-family="ui-monospace, &apos;SF Mono&apos;, Menlo, Consolas, &apos;Liberation Mono&apos;, monospace">/7</text>
+<text x="1062" y="122" font-size="13" fill="#444d58" font-family="ui-monospace, &apos;SF Mono&apos;, Menlo, Consolas, &apos;Liberation Mono&apos;, monospace">/7/0</text>
 <text x="1008" y="142" font-size="12" fill="#444d58">no id: addressed by position · F2 names it</text>
 <rect x="1008" y="152" width="256" height="26" fill="#e4e7ea" rx="2" stroke="#a9afb7" stroke-width="1"/>
 <text x="1018" y="170" font-size="13" fill="#444d58">Filter properties</text>
@@ -279,7 +279,7 @@
 <rect x="16" y="702" width="4" height="82" fill="#00749c"/>
 <rect x="32" y="712" width="44" height="16" fill="none" rx="2" stroke="#a9afb7" stroke-width="1"/>
 <text x="54.0" y="724" font-size="10.5" fill="#444d58" font-weight="700" text-anchor="middle" letter-spacing="0.5">error</text>
-<text x="86" y="724" font-size="13" fill="#00749c" font-weight="700" font-family="ui-monospace, &apos;SF Mono&apos;, Menlo, Consolas, &apos;Liberation Mono&apos;, monospace">IRON-E114<tspan dx="12" fill="#1a1e23" font-weight="400">config/mimics/pump_station.svg:12:3</tspan><tspan dx="12" fill="#444d58" font-weight="400">pump_1.motor_current</tspan></text>
+<text x="86" y="724" font-size="13" fill="#00749c" font-weight="700" font-family="ui-monospace, &apos;SF Mono&apos;, Menlo, Consolas, &apos;Liberation Mono&apos;, monospace">IRON-E114<tspan dx="12" fill="#1a1e23" font-weight="400">config/mimics/pump_station.svg:13:5</tspan><tspan dx="12" fill="#444d58" font-weight="400">pump_1.motor_current</tspan></text>
 <text x="32" y="746" font-size="13" fill="#1a1e23">&apos;pump_1.motor_current&apos; is not a bool tag, so it has no true/false to switch on<tspan dx="6" fill="#444d58">· REQ-VIS-011</tspan></text>
 <text x="32" y="770" font-size="13" fill="#444d58" font-weight="700">hint:</text>
 <text x="68" y="770" font-size="13" fill="#444d58">Bind a bool tag, or use data-iron-format, data-iron-fill, or data-iron-color-map for a number.</text>

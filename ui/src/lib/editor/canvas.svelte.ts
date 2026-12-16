@@ -4,7 +4,7 @@ import type { Box, Point } from './geometry';
 import { TagDrop } from './gestures';
 import { drawn, findById, flatten, key, movable, nodeAt, type AttributeChange, type AttributeEdit, type Node } from './model';
 import type { Operations } from './operations.svelte';
-import { PagePointer, type Grip, type PointerHost } from './pointer';
+import { PagePointer, type Draft, type Grip, type PointerHost } from './pointer';
 import { pickAt, within } from './selection';
 import { thresholdFor, type Guide, type SnapRules } from './snap';
 import type { EditorStore } from './store.svelte';
@@ -25,6 +25,8 @@ export class Canvas implements PointerHost {
   hovered = $state.raw<number[] | null>(null);
   marquee = $state.raw<Box | null>(null);
   guides = $state.raw<Guide[]>([]);
+  draft = $state.raw<Draft | null>(null);
+  editingText = $state.raw<number[] | null>(null);
   renders = $state(0);
   stage: HTMLElement | null = null;
   readonly pointer: PagePointer;
@@ -40,7 +42,40 @@ export class Canvas implements PointerHost {
     private readonly menu: (client: Point) => void,
   ) {
     this.pointer = new PagePointer(this);
-    this.drop = new TagDrop(store);
+    this.drop = new TagDrop({
+      get editable() {
+        return store.editable;
+      },
+      get dragging() {
+        return store.dragging;
+      },
+      set dragging(tag) {
+        store.dragging = tag;
+      },
+      get draggingCommand() {
+        return store.draggingCommand;
+      },
+      set draggingCommand(command) {
+        store.draggingCommand = command;
+      },
+      get dropTarget() {
+        return store.dropTarget;
+      },
+      set dropTarget(path) {
+        store.dropTarget = path;
+      },
+      get dropAt() {
+        return store.dropAt;
+      },
+      set dropAt(at) {
+        store.dropAt = at;
+      },
+      select: (path) => store.select(path),
+      check: (path, tag) => store.check(path, tag),
+      bind: (path, tag) => store.bind(path, tag),
+      bindCommand: (path, command) => void ops.bindings.bindCommandAt(path, command),
+      createAt: (at, tag, command) => void ops.dropped(at, tag, command),
+    });
     store.measures = { box: (p) => this.boxes.get(key(p)), toRoot: (p) => toRootOf(this.root, p), page: () => view.page };
   }
 
@@ -136,13 +171,33 @@ export class Canvas implements PointerHost {
     this.ops.resizeEnd(commit);
   }
 
-  show(state: { marquee?: Box | null; guides?: Guide[] }): void {
+  get drawing(): boolean {
+    return this.view.tool !== null;
+  }
+
+  drawn(from: Point, to: Point): void {
+    const tool = this.view.tool;
+    this.view.tool = null;
+    if (tool) void this.ops.create.shape(tool, { from, to });
+  }
+
+  show(state: { marquee?: Box | null; guides?: Guide[]; draft?: Draft | null }): void {
     if (state.marquee !== undefined) this.marquee = state.marquee;
+    if (state.draft !== undefined) this.draft = state.draft;
     if (state.guides !== undefined && (state.guides.length > 0 || this.guides.length > 0)) this.guides = state.guides;
   }
 
   panBy(dx: number, dy: number): void {
     this.view.pan(dx, dy);
+  }
+
+  editTextAt(client: Point): boolean {
+    const hit = this.hitAt(client);
+    const node = hit && this.store.root ? nodeAt(this.store.root, hit) : undefined;
+    if (!hit || !node || (node.name !== 'text' && node.name !== 'tspan') || node.children.length > 0 || !this.store.editable) return false;
+    this.store.select(hit);
+    this.editingText = hit;
+    return true;
   }
 
   menuAt(client: Point): void {
@@ -249,7 +304,7 @@ export class Canvas implements PointerHost {
     if (kind === 'pan') return 'grabbing';
     if (this.view.spaceHeld) return 'grab';
     if (kind === 'move') return 'move';
-    if (kind === 'marquee') return 'crosshair';
+    if (kind === 'marquee' || kind === 'draw' || (this.view.tool && this.store.editable)) return 'crosshair';
     const hovered = this.hovered;
     if (!hovered || this.store.mode !== 'edit') return 'default';
     if (!this.store.editable) return 'not-allowed';

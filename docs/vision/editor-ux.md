@@ -70,7 +70,7 @@ size, template, or connection to choose.
 | # | Does | Sees | Written |
 |---|---|---|---|
 | 1 | types `pres` into the tag browser | the list narrows on every key to `station.discharge_pressure · float32 · bar · 0.5`, matching path, name, and unit | nothing |
-| 2 | drags the row over the page | a ghost of the element to be made (`0.5 bar`) follows the pointer on the grid; over a bindable element, that element gets the drop-target outline and a label naming it (`bind to circle /7`) | nothing |
+| 2 | drags the row over the page | a ghost of the element to be made (`0.5 bar`) follows the pointer on the grid; over a bindable element, that element gets the drop-target outline and a label naming it (`bind to circle /7/0`) | nothing |
 | 3 | drops on empty page | the element at the drop point, selected, with a pending mark until the answer, then its live value; the inspector shows its binding table | one `add`: a `text` with `data-iron-tag`, `data-iron-format="%.1f bar"`, `x`, `y`, on one line |
 | 3′ | or drops on an element | that element's binding table gains the row; for a bool, two rows, true and false | one `set` per attribute, in that element's opening tag |
 | 3″ | or, by key, presses Enter on a focused tag | it binds to the selected element; with nothing selected, the default element appears at the centre of the visible page | as 3′ or 3 |
@@ -141,7 +141,7 @@ with the reason.
 | # | Does | Sees | Written |
 |---|---|---|---|
 | 1 | selects the pump circle, bound to the bool `pump_1.running`, opens its tag row's bind control, types `motor` | `pump_1.motor_current · float32 · A`; the highlighted candidate is dry-run, so the row shows the refusal before anything is chosen: `IRON-E114` "is not a bool tag, so it has no true/false to switch on" and its hint | nothing (dry run) |
-| 2 | presses Enter anyway, or drops that tag on the circle | the circle marked refused (a dashed fault outline and the code as text); the row keeps `pump_1.running` with the diagnostic under it; the strip adds `IRON-E114 config/mimics/pump_station.svg:12:3`, the message, the requirement, the hint | nothing; the undo stack is unchanged |
+| 2 | presses Enter anyway, or drops that tag on the circle | the circle marked refused (a dashed fault outline and the code as text); the row keeps `pump_1.running` with the diagnostic under it; the strip adds `IRON-E114 config/mimics/pump_station.svg:13:5`, the message, the requirement, the hint | nothing; the undo stack is unchanged |
 | 3 | presses Esc, or follows the hint (a number is a value text) | the mark cleared; the strip keeps the entry until that element's next written edit | only the valid edit, if made |
 
 ## Visual language

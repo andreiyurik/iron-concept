@@ -1,7 +1,7 @@
 import { boxThrough, invert, type Box, type Matrix, type Offset } from './geometry';
 import { moveEdits, nodeAt, type Edit, type Node } from './model';
 import { referencePattern } from './numbers';
-import { idsOf, sourceTree, uniqueIds, withIds, type SourceElement } from './source';
+import { idsOf, indentOf, indentUnit, reindented, sourceAt, sourceTree, uniqueIds, withIds, type SourceElement } from './source';
 import { afterAdd, exactly, INHERITED, type Doc, type Planned } from './structure';
 
 const TEXT_ONLY = /^(font-.*|text-anchor|dominant-baseline|letter-spacing|word-spacing)$/;
@@ -84,6 +84,19 @@ export function offsetsInto(items: Clipped[], by: Offset, into: Matrix): Offset[
   });
 }
 
+function childIndent(doc: Doc, into: number[]): string | null {
+  const parent = sourceAt(doc.source, into);
+  const last = parent?.children.at(-1);
+  if (last) return indentOf(doc.text, last.span.start);
+  const own = parent && into.length > 0 ? indentOf(doc.text, parent.span.start) : '';
+  return own === null || own === undefined ? null : own + indentUnit(doc.text, doc.source);
+}
+
+function placed(fragment: string, indent: string | null): string {
+  const root = sourceTree(fragment);
+  return root && indent ? reindented(fragment, root, '', indent) : fragment;
+}
+
 export function pastePlan(doc: Doc, clip: Clip, offsets: Offset[], into: number[]): Planned {
   if (clip.items.length === 0) return { refused: 'Nothing to paste: copy or cut an element first.' };
   if (clip.missing.length > 0) return { refused: `It refers to ${clip.missing.map((id) => `#${id}`).join(', ')}, which its own mimic does not have: nothing is pasted with a dangling reference.` };
@@ -107,11 +120,12 @@ export function pastePlan(doc: Doc, clip: Clip, offsets: Offset[], into: number[
   const context = inheritedAt(doc.root, into);
   const select: number[][] = [];
   const drift = new Set<string>();
+  const indent = childIndent(doc, into);
   clip.items.forEach((item, k) => {
     const path = [...parent, base + k];
     const id = item.node.attributes.id;
     const node = { ...item.node, path, attributes: id && rename.has(id) ? { ...item.node.attributes, id: rename.get(id) as string } : item.node.attributes };
-    edits.push({ op: 'add', parent, index: base + k, fragment: withIds(item.fragment, rename) });
+    edits.push({ op: 'add', parent, index: base + k, fragment: withIds(placed(item.fragment, indent), rename) });
     const matters = (name: string) => !TEXT_ONLY.test(name) || /<(text|tspan)\b/.test(item.fragment);
     for (const [name, value] of Object.entries(item.inherited))
       if (matters(name) && item.node.attributes[name] === undefined && context[name] !== value) edits.push({ op: 'set', element: node.attributes.id ?? path, attribute: name, value });

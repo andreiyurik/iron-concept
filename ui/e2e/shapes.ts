@@ -4,6 +4,10 @@ import { sourceTree, type SourceElement } from '../src/lib/editor/source';
 import { IDENTITY } from '../src/lib/editor/geometry';
 import { definitions, inheritedAt, pastePlan } from '../src/lib/editor/paste';
 import { deletePlan, docOf, duplicatePlan, groupPlan, orderPlan, ungroupPlan, type Doc, type Planned } from '../src/lib/editor/structure';
+import { additionChanges, changeEdits, COMMAND, COMMAND_VALUE, removalChanges, TAG, unbindChanges, type Change } from '../src/lib/editor/bindings';
+import { commandButton, layoutOf, shapeElement, tagElement } from '../src/lib/editor/create';
+import { exactPlan } from '../src/lib/editor/exactplan';
+import type { CommandDefinition, TagInfo } from '../src/lib/types';
 
 export const PUMP_STATION = readFileSync('../examples/pump_station/config/mimics/pump_station.svg', 'utf8');
 
@@ -106,4 +110,68 @@ function span(d: Doc, p: number[]): [number, number] {
   let at: SourceElement | undefined = d.source;
   for (const i of p) at = at?.children[i];
   return at ? [at.span.start, at.span.end] : [0, 0];
+}
+
+export const TAGS: TagInfo[] = [
+  { path: 'pump_1.running', area: 'pump_1', type: 'bool', unit: null, description: null, range: null, origin: 'source', alarms: [] },
+  { path: 'station.discharge_pressure', area: 'station', type: 'float32', unit: 'bar', description: null, range: [0, 10], origin: 'source', alarms: [] },
+  { path: 'station.flow', area: 'station', type: 'uint16', unit: 'm³/h', description: null, range: [0, 120], origin: 'source', alarms: [] },
+];
+
+export const RUN: CommandDefinition = {
+  command: 'pump_1.run',
+  type: 'bool',
+  unit: null,
+  description: null,
+  requires_role: 'operator',
+  allowed: true,
+  requires_confirm: true,
+  cooldown_ms: null,
+  limits: null,
+  max_step: null,
+  feedback_tag: null,
+  feedback_timeout_ms: null,
+  feedback_tolerance: null,
+  ttl_ms: 10_000,
+  protection: null,
+  rules: [],
+};
+
+export function bindingOperations(d: Doc): [string, Planned][] {
+  const out: [string, Planned][] = [];
+  const all = paths(d.root).filter((p) => d.root.children[p[0]]?.name !== 'title' && d.root.children[p[0]]?.name !== 'defs');
+  const at = (p: number[]) => {
+    let n: Node | undefined = d.root;
+    for (const i of p) n = n?.children[i];
+    return n as Node;
+  };
+  const plan = (name: string, p: number[], changes: Change[]) => out.push([`${name} /${p.join('/')}`, exactPlan(d, name, changeEdits([at(p)], changes), [p])]);
+  for (const p of all) {
+    const node = at(p);
+    plan('bind', p, [[TAG, 'pump_1.running']]);
+    plan('unbind', p, unbindChanges(node));
+    for (const effect of ['class', 'animate', 'visible', 'format', 'fill', 'color-map', 'command'] as const) {
+      plan(`remove ${effect}`, p, removalChanges(effect));
+      plan(`add ${effect}`, p, [[TAG, 'station.flow'], ...additionChanges(effect, TAGS[2], 'station.flow')]);
+    }
+    plan('command', p, [
+      [COMMAND, 'pump_1.run'],
+      [COMMAND_VALUE, 'false'],
+    ]);
+    plan('style', p, [
+      ['fill', 'currentColor'],
+      ['stroke', null],
+      ['stroke-width', '2'],
+    ]);
+    plan('restyle every paint', p, Object.keys(node.attributes).filter((a) => a !== 'id').map((a): Change => [a, null]));
+    if ((node.name === 'text' || node.name === 'tspan') && node.children.length === 0)
+      out.push([`text /${p.join('/')}`, exactPlan(d, 'text', [{ op: 'set', element: p, text: 'A & <B>' }], [p])]);
+  }
+  const layout = layoutOf(d, 10);
+  const top = d.root.children.length;
+  const add = (name: string, fragment: string) => out.push([name, exactPlan(d, name, [{ op: 'add', parent: [], index: top, fragment }], [[top]])]);
+  for (const tag of TAGS) add(`create from ${tag.path}`, tagElement(tag, { x: 40, y: 40 }, layout).fragment);
+  add('create a button', commandButton(RUN, 'true', { x: 10, y: 10 }, layout).fragment);
+  for (const shape of ['text', 'rect', 'ellipse', 'line'] as const) add(`insert ${shape}`, shapeElement(shape, { x: 10, y: 20, width: 30, height: 40 }, layout).fragment);
+  return out;
 }

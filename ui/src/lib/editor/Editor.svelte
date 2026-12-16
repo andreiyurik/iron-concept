@@ -3,7 +3,12 @@
   import { CommandFlow } from '../commandflow.svelte';
   import CommandConfirm from '../CommandConfirm.svelte';
   import type { Live } from '../live.svelte';
+  import type { CommandDefinition } from '../types';
   import { buildActions } from './actions.svelte';
+  import { listCommands } from './api';
+  import ChangesPanel from './ChangesPanel.svelte';
+  import CommandList from './CommandList.svelte';
+  import EditorStart from './EditorStart.svelte';
   import ContextMenu from './ContextMenu.svelte';
   import Diagnostics from './Diagnostics.svelte';
   import type { Point } from './geometry';
@@ -31,7 +36,10 @@
   );
   const flow = new CommandFlow();
   const view = new ViewState();
-  const ops = new Operations(store, view);
+  let commands = $state.raw<CommandDefinition[]>([]);
+  let browsing = $state<'tags' | 'commands'>('tags');
+  let changes = $state(false);
+  const ops = new Operations(store, view, { tags: () => live.tags, commands: () => commands });
   let menu = $state.raw<{ client: Point; page: Point | null; hidden: boolean; locked: boolean } | null>(null);
   let renaming = $state.raw<number[] | null>(null);
   const actions = buildActions(ops, {
@@ -80,6 +88,29 @@
   });
 
   $effect(() => store.setLink(live.connection));
+
+  $effect(() => {
+    void live.dev?.generation;
+    void listCommands().then((answer) => {
+      if (typeof answer !== 'string') commands = answer;
+    });
+  });
+
+  function chooseTag(tag: string): void {
+    if (store.selection.length === 1) store.bindSelected(tag);
+    else if (store.selection.length > 1) void ops.bindings.selected().bindTag(tag);
+    else {
+      const info = live.tags.find((t) => t.path === tag);
+      if (info) void ops.create.fromTag(info, null);
+    }
+  }
+
+  function chooseCommand(command: string): void {
+    const known = commands.find((c) => c.command === command);
+    if (!known) return;
+    if (store.selected) void ops.bindings.bindCommandAt(store.selected, command);
+    else void ops.create.button(known, null);
+  }
 
   $effect(() => {
     if (store.mode === 'edit') flow.cancel();
@@ -132,7 +163,7 @@
 <svelte:window onkeydown={keys} />
 
 <div class="editor" data-testid="editor" data-mode={store.mode} data-phase={store.phase}>
-  <EditorBar bind:this={bar} {store} {ops} {actions} simulated={live.dev !== null} />
+  <EditorBar bind:this={bar} {store} {ops} {actions} simulated={live.dev !== null} bind:changes />
   {#if store.banner}
     <div class="banner notice" role="alert" data-testid="stale-banner">
       <p>{store.banner}</p>
@@ -152,35 +183,57 @@
         <ElementTree bind:this={treeList} {store} {ops} {actions} bind:renaming />
       </section>
       <section class="tags" aria-labelledby="tags-heading" data-region="tags" bind:this={tagsSection}>
-        <h2 class="subheading" id="tags-heading">Tags</h2>
-        <TagList
-          bind:this={tagList}
-          id="tags"
-          tags={live.tags}
-          states={live.states}
-          label="Tags of the project"
-          bind:query
-          draggable={store.editable}
-          onchoose={(tag) => store.bindSelected(tag)}
-          ondrag={(tag) => {
-            store.dragging = tag;
-            if (!tag) store.dropTarget = null;
-          }}
-        />
-        <p class="muted">Drag a tag onto an element, or press Enter to bind it to the selected one.</p>
+        <div class="tabs" role="tablist" aria-label="Browse" id="tags-heading">
+          <button type="button" role="tab" aria-selected={browsing === 'tags'} onclick={() => (browsing = 'tags')} data-testid="browse-tags">Tags <span class="muted">{live.tags.length}</span></button>
+          <button type="button" role="tab" aria-selected={browsing === 'commands'} onclick={() => (browsing = 'commands')} data-testid="browse-commands">Commands <span class="muted">{commands.length}</span></button>
+        </div>
+        {#if browsing === 'tags'}
+          <TagList
+            bind:this={tagList}
+            id="tags"
+            tags={live.tags}
+            states={live.states}
+            label="Tags of the project"
+            bind:query
+            draggable={store.editable}
+            onchoose={chooseTag}
+            ondrag={(tag) => {
+              store.dragging = tag;
+              if (!tag) (store.dropTarget = null), (store.dropAt = null);
+            }}
+          />
+          <p class="muted">Drag a tag onto empty page for a finished, bound element, or onto an element to bind it. Enter binds the selected element, or places one in the middle.</p>
+        {:else}
+          <CommandList
+            bind:this={tagList}
+            id="commands"
+            {commands}
+            label="Commands of the project"
+            draggable={store.editable}
+            onchoose={chooseCommand}
+            ondrag={(command) => {
+              store.draggingCommand = command;
+              if (!command) (store.dropTarget = null), (store.dropAt = null);
+            }}
+          />
+          <p class="muted">Drag a command onto the page for its button, or onto an element to make it send. Edit mode never sends it.</p>
+        {/if}
       </section>
     </div>
     <div class="center">
-      {#if store.phase === 'missing' || store.phase === 'unavailable' || store.phase === 'failed'}
-        <p class="banner" role="alert" data-testid="editor-problem">
-          {store.phase === 'missing' ? `No mimic named ${name}: ${store.file} does not exist.` : store.problem}
-        </p>
+      {#if store.phase === 'unavailable' || store.phase === 'failed'}
+        <p class="banner" role="alert" data-testid="editor-problem">{store.problem}</p>
       {/if}
+      {#if store.phase === 'missing'}
+        <div class="missing" data-testid="editor-problem"><EditorStart tags={live.tags} missing={name} /></div>
+      {:else}
       <Page bind:this={page} {store} {ops} {view} {actions} states={live.states} onask={flow.ask} onmenu={(client) => openMenu(client)} />
+      {/if}
       <CommandConfirm {flow} />
     </div>
-    <Inspector bind:this={inspector} {store} {ops} {view} tags={live.tags} states={live.states} />
+    <Inspector bind:this={inspector} {store} {ops} {view} tags={live.tags} states={live.states} {commands} />
   </div>
+  {#if changes}<ChangesPanel {store} onclose={() => (changes = false)} />{/if}
   <Diagnostics bind:this={diagnostics} {store} />
   <ContextMenu {actions} at={menu} onclose={() => (menu = null)} />
 </div>
@@ -189,7 +242,7 @@
   .editor {
     display: grid;
     flex: 1;
-    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
     min-height: 0;
   }
   .notice {
@@ -204,7 +257,7 @@
   }
   .main {
     display: grid;
-    grid-template-columns: 18.5rem minmax(0, 1fr) 19rem;
+    grid-template-columns: 18.5rem minmax(0, 1fr) 21rem;
     min-height: 0;
   }
   .left {
@@ -240,6 +293,30 @@
     padding-top: var(--space-2);
     font-size: var(--text-xs);
   }
+  .tabs {
+    display: flex;
+    gap: var(--space-1);
+    margin: var(--space-3) 0 var(--space-2);
+  }
+  .tabs button {
+    min-height: 1.75rem;
+    padding: var(--space-1) var(--space-2);
+    border-color: transparent;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--text-xs);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .tabs button[aria-selected='true'] {
+    border-bottom-color: var(--text);
+    color: var(--text);
+  }
+  .missing {
+    overflow: auto;
+  }
   .center {
     display: flex;
     flex-direction: column;
@@ -256,7 +333,7 @@
   }
   @media (max-width: 1180px) {
     .main {
-      grid-template-columns: 15rem minmax(0, 1fr) 17rem;
+      grid-template-columns: 15rem minmax(0, 1fr) 19rem;
     }
   }
 </style>

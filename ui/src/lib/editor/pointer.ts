@@ -32,7 +32,9 @@ export interface PointerHost {
   resizeStart(grip: Grip): Box | null;
   resizeTo(grip: Grip, box: Box | null, point: Point, proportional: boolean, fromCentre: boolean): void;
   resizeEnd(commit: boolean): void;
-  show(state: { marquee?: Box | null; guides?: Guide[] }): void;
+  show(state: { marquee?: Box | null; guides?: Guide[]; draft?: Draft | null }): void;
+  readonly drawing: boolean;
+  drawn(from: Point, to: Point): void;
   panBy(dx: number, dy: number): void;
   menuAt(client: Point): void;
   precision(): number;
@@ -42,7 +44,18 @@ type Gesture =
   | { kind: 'move'; id: number; start: Point; paths: number[][]; box: Box; moved: boolean; hit: number[] | null; picked: number[]; wasSelected: boolean; rules: SnapRules }
   | { kind: 'resize'; id: number; grip: Grip; from: Box | null; rules: SnapRules }
   | { kind: 'marquee'; id: number; start: Point; prior: number[][] }
-  | { kind: 'pan'; id: number; last: Point };
+  | { kind: 'pan'; id: number; last: Point }
+  | { kind: 'draw'; id: number; start: Point; end: Point };
+
+export interface Draft {
+  from: Point;
+  to: Point;
+  box: Box;
+}
+
+function snapTo(at: Point, step: number | null): Point {
+  return step ? { x: Math.round(at.x / step) * step, y: Math.round(at.y / step) * step } : { x: Math.round(at.x), y: Math.round(at.y) };
+}
 
 export const DRAG_SLOP_PX = 3;
 export const LONG_PRESS_MS = 500;
@@ -72,8 +85,12 @@ export class PagePointer {
     const h = this.host;
     if (press.button === 1 || (press.button === 0 && h.spaceHeld)) return this.begin({ kind: 'pan', id: press.pointerId, last: press.client });
     if (press.button !== 0 || !h.editable) return false;
-    if (press.touch) this.longPress = setTimeout(() => this.long(press.client), LONG_PRESS_MS);
     const start = h.toPage(press.client);
+    if (h.drawing) {
+      const from = snapTo(start, h.rules([]).grid);
+      return this.begin({ kind: 'draw', id: press.pointerId, start: from, end: from });
+    }
+    if (press.touch) this.longPress = setTimeout(() => this.long(press.client), LONG_PRESS_MS);
     if (grip) {
       const from = h.resizeStart(grip);
       return this.begin({ kind: 'resize', id: press.pointerId, grip, from, rules: h.rules(h.selection) });
@@ -126,6 +143,11 @@ export class PagePointer {
       return;
     }
     const at = h.toPage(client);
+    if (g.kind === 'draw') {
+      g.end = free ? { x: Math.round(at.x), y: Math.round(at.y) } : snapTo(at, h.rules([]).grid);
+      h.show({ draft: { from: g.start, to: g.end, box: normalized(g.start, g.end) } });
+      return;
+    }
     if (g.kind === 'marquee') {
       const area = normalized(g.start, at);
       const hits = marqueeHits(h.candidates(), (p) => h.boxOf(p), area);
@@ -166,7 +188,8 @@ export class PagePointer {
     this.clearLong();
     if (!g || g.id !== pointerId) return;
     this.gesture = null;
-    this.host.show({ marquee: null, guides: [] });
+    this.host.show({ marquee: null, guides: [], draft: null });
+    if (g.kind === 'draw') this.host.drawn(g.start, g.end);
     if (g.kind === 'resize') this.host.resizeEnd(true);
     if (g.kind !== 'move') return;
     if (g.moved) this.host.commitMove();
@@ -181,7 +204,7 @@ export class PagePointer {
     this.clearLong();
     if (!g) return false;
     this.gesture = null;
-    this.host.show({ marquee: null, guides: [] });
+    this.host.show({ marquee: null, guides: [], draft: null });
     if (g.kind === 'move') this.host.drag(g.paths, 0, 0);
     if (g.kind === 'resize') this.host.resizeEnd(false);
     if (g.kind === 'marquee') this.host.select(g.prior);

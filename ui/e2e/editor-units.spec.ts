@@ -172,6 +172,8 @@ function host(): PointerHost & { log: string[]; selection: number[][]; offset: {
     panBy: (dx: number, dy: number) => log.push(`pan ${dx} ${dy}`),
     menuAt: () => log.push('menu'),
     precision: () => 1,
+    drawing: false,
+    drawn: (from: { x: number; y: number }, to: { x: number; y: number }) => log.push(`drawn ${from.x},${from.y} ${to.x},${to.y}`),
   };
   return h;
 }
@@ -235,12 +237,16 @@ test('a dragged tag is dry-run only on the element it rests on', async () => {
   const target: DropHost = {
     editable: true,
     dragging: 'pump_1.fault',
+    draggingCommand: null,
     dropTarget: null,
+    dropAt: null,
     select: () => undefined,
     check: async (path, tag) => log.push(`check ${path.join('/')} ${tag}`),
     bind: async (path, tag) => {
       log.push(`bind ${path.join('/')} ${tag}`);
     },
+    bindCommand: (path, command) => log.push(`command ${path.join('/')} ${command}`),
+    createAt: (at, tag, command) => log.push(`create ${at.x},${at.y} ${tag ?? command}`),
   };
   const drop = new TagDrop(target, 40);
   drop.over([3]);

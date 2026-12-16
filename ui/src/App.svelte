@@ -9,6 +9,7 @@
   import CommandPanel from './lib/CommandPanel.svelte';
   import DevOverlay from './lib/DevOverlay.svelte';
   import Editor from './lib/editor/Editor.svelte';
+  import EditorStart from './lib/editor/EditorStart.svelte';
   import { EDITOR_NEEDS, editorGate } from './lib/editor/gate';
   import Faceplate from './lib/Faceplate.svelte';
   import Login from './lib/Login.svelte';
@@ -75,11 +76,13 @@
       <DevOverlay dev={live.dev} />
     {/if}
 
-    {#if route.screen === 'edit' && route.param}
-      {#if gate === 'open'}
+    {#if route.screen === 'edit'}
+      {#if gate === 'open' && route.param}
         {#key route.param}
           <Editor name={route.param} {live} />
         {/key}
+      {:else if gate === 'open'}
+        <div class="start"><EditorStart tags={live.tags} /></div>
       {:else}
         <p class="banner gate" role="alert" data-testid="editor-refused">
           {gate === 'wait' ? 'Connecting…' : EDITOR_NEEDS}
@@ -140,6 +143,11 @@
   }
   .gate {
     margin: var(--space-4);
+  }
+  .start {
+    flex: 1;
+    overflow: auto;
+    padding: 0 var(--space-4);
   }
   .body {
     display: flex;

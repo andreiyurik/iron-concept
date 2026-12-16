@@ -1,4 +1,4 @@
-import type { Diagnostic } from '../types';
+import type { CommandDefinition, Diagnostic } from '../types';
 import type { Edit, Served } from './model';
 
 export interface Opened {
@@ -76,7 +76,7 @@ export async function readMimic(name: string): Promise<Read> {
   }
 }
 
-async function postEdits<T>(name: string, base: string, edits: Edit[], dryRun: boolean, read: (accepted: Partial<T> | null) => T | null): Promise<Answer<T>> {
+async function postEdits<T>(name: string, base: string | null, edits: (Edit | { op: 'add'; page: [number, number] })[], dryRun: boolean, read: (accepted: Partial<T> | null) => T | null): Promise<Answer<T>> {
   const file = fileOf(name);
   try {
     const answer = await fetch('/api/v1/dev/edits', {
@@ -106,6 +106,35 @@ export function checkEdits(name: string, base: string, edits: Edit[]): Promise<A
 function servedOf(value: unknown): Served | null {
   const served = value as Partial<Served> | null | undefined;
   return typeof served?.generation === 'number' && typeof served.config === 'string' ? { generation: served.generation, config: served.config } : null;
+}
+
+export function createMimic(name: string, page: [number, number], dryRun: boolean): Promise<Answer<Checked>> {
+  return postEdits<Checked>(name, null, [{ op: 'add', page }], dryRun, (a) => (typeof a?.hash === 'string' ? { hash: a.hash } : null));
+}
+
+export interface Listed {
+  name: string;
+  title: string;
+}
+
+export async function listMimics(): Promise<Listed[] | string> {
+  try {
+    const answer = await fetch('/api/v1/mimics', { headers: { 'Iron-Background': '1' }, signal: AbortSignal.timeout(ANSWER_WITHIN_MS) });
+    if (!answer.ok) return `HTTP ${answer.status}`;
+    return ((await answer.json()) as { mimics: Listed[] }).mimics;
+  } catch (e) {
+    return unanswered(e);
+  }
+}
+
+export async function listCommands(): Promise<CommandDefinition[] | string> {
+  try {
+    const answer = await fetch('/api/v1/commands', { headers: { 'Iron-Background': '1' }, signal: AbortSignal.timeout(ANSWER_WITHIN_MS) });
+    if (!answer.ok) return `HTTP ${answer.status}`;
+    return ((await answer.json()) as { definitions: CommandDefinition[] }).definitions;
+  } catch (e) {
+    return unanswered(e);
+  }
 }
 
 export function writeEdits(name: string, base: string, edits: Edit[]): Promise<Answer<Written>> {

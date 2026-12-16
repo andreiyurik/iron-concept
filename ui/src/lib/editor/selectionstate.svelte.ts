@@ -1,6 +1,6 @@
 import type { Diagnostic } from '../types';
 import type { Box, Matrix } from './geometry';
-import { describeNode, isAttributeEdit, key, nodeAt, type Edit, type Node } from './model';
+import { describeNode, isAttributeEdit, isLocalEdit, key, nodeAt, type Edit, type Node } from './model';
 import { samePath, topmost, unlocked } from './selection';
 import { afterAdd, afterRemove } from './structure';
 
@@ -23,6 +23,7 @@ export interface Refusal {
   message: string;
   diagnostics: Diagnostic[];
   marked: boolean;
+  field?: string;
 }
 
 export class SelectionState {
@@ -56,12 +57,12 @@ export class SelectionState {
   }
 
   protected remember(edits: Edit[]): void {
-    if (edits.every(isAttributeEdit)) return;
+    if (edits.every(isLocalEdit)) return;
     const remap = (set: Set<string>) => {
       let paths = [...set].map((k) => (k === '' ? [] : k.split('/').map(Number)));
       for (const edit of edits) {
         if (edit.op === 'add') paths = paths.map((p) => afterAdd(p, edit.parent as number[], edit.index));
-        else if (!isAttributeEdit(edit)) paths = paths.flatMap((p) => { const left = afterRemove(p, edit.element as number[]); return left ? [left] : []; });
+        else if (!isLocalEdit(edit)) paths = paths.flatMap((p) => { const left = afterRemove(p, edit.element as number[]); return left ? [left] : []; });
       }
       return new Set(paths.map(key));
     };

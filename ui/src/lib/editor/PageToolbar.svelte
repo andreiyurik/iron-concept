@@ -1,19 +1,21 @@
 <script lang="ts">
   import type { Action } from './actions.svelte';
+  import InsertTools from './InsertTools.svelte';
   import type { ActionId } from './keys';
+  import type { Operations } from './operations.svelte';
   import type { EditorStore } from './store.svelte';
   import ToolButton from './ToolButton.svelte';
   import type { ViewState } from './view.svelte';
 
   interface Props {
     store: EditorStore;
+    ops: Operations;
     view: ViewState;
     actions: Map<ActionId, Action>;
     box: readonly [number, number, number, number];
-    showUnbound: boolean;
   }
 
-  let { store, view, actions, box, showUnbound = $bindable() }: Props = $props();
+  let { store, ops, view, actions, box }: Props = $props();
 
   let editing = $derived(store.mode === 'edit');
   let count = $derived(store.selection.length);
@@ -27,8 +29,8 @@
       <ToolButton action={actions.get('delete')} icon="delete" {store} />
       <ToolButton action={actions.get('menu')} icon="more" {store} />
     </div>
+    <InsertTools {store} {ops} {view} />
     <span class="selected muted" data-testid="selection-count">{count === 0 ? 'nothing selected' : count === 1 ? '1 selected' : `${count} selected`}</span>
-    <label class="muted unbound"><input type="checkbox" bind:checked={showUnbound} data-testid="show-unbound" /> show unbound</label>
   {:else}
     <span class="muted run">Run: the page behaves as the operator's; a command asks for confirmation.</span>
   {/if}
@@ -71,13 +73,6 @@
   .selected {
     min-width: 5rem;
     font-size: var(--text-xs);
-  }
-  .unbound {
-    display: flex;
-    align-items: center;
-    gap: var(--space-1);
-    font-size: var(--text-xs);
-    white-space: nowrap;
   }
   .run {
     font-size: var(--text-xs);

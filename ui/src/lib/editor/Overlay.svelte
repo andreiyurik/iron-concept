@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { pixelBox, type Box, type Matrix } from './geometry';
+  import type { TagInfo } from '../types';
+  import { snapped } from './create';
+  import { pixelBox, through, type Box, type Matrix } from './geometry';
   import { addressLabel, bindings, key, type Node } from './model';
   import { same, type EditorStore } from './store.svelte';
 
@@ -10,9 +12,13 @@
     matrix: Matrix;
     hovered: number[] | null;
     showUnbound: boolean;
+    step: number;
+    tags: TagInfo[];
   }
 
-  let { store, nodes, boxes, matrix, hovered, showUnbound }: Props = $props();
+  let { store, nodes, boxes, matrix, hovered, showUnbound, step, tags }: Props = $props();
+
+  let kind = $derived(tags.find((t) => t.path === store.dragging)?.type === 'bool' ? 'state indicator' : 'value text');
 
   let drop = $derived(store.dropTarget && store.root ? nodes.find((n) => same(n.path, store.dropTarget)) : undefined);
   let dropCheck = $derived(drop ? store.checkOf(drop.path, store.dragging) : undefined);
@@ -54,7 +60,10 @@
       <span class="badge fault solid">{refusal.diagnostics[0]?.code ?? 'refused'}</span> refused · nothing written
     </span>
   {/each}
-  {#if drop}
+  {#if drop && store.draggingCommand}
+    <span class="drop" style={around(boxOf(drop.path))}></span>
+    <span class="badge chip drop-label" style={below(boxOf(drop.path))} data-testid="drop-label">make {drop.name} {addressLabel(drop)} send {store.draggingCommand}</span>
+  {:else if drop}
     <span class="drop" style={around(boxOf(drop.path))}></span>
     <span class="badge chip drop-label" style={below(boxOf(drop.path))} data-testid="drop-label">
       bind to {drop.name} {addressLabel(drop)} ·
@@ -62,6 +71,11 @@
           class="fault-text">refused {dropCheck.diagnostics[0]?.code ?? ''}</span
         >{:else}not checked{/if}
     </span>
+  {/if}
+  {#if store.dropAt && !drop}
+    {@const at = through(matrix, snapped(store.dropAt, step))}
+    <span class="ghost" style="left: {at.x}px; top: {at.y}px" data-testid="drop-ghost"></span>
+    <span class="badge chip drop-label" style="left: {at.x}px; top: {at.y + 26}px" data-testid="drop-label">{store.draggingCommand ? `new button for ${store.draggingCommand}` : `new ${kind} for ${store.dragging}`} · on the grid</span>
   {/if}
 </div>
 
@@ -110,6 +124,12 @@
   .refused-label {
     border-color: var(--fault);
     color: var(--fault);
+  }
+  .ghost {
+    width: 160px;
+    height: 20px;
+    margin: -1px 0 0 -1px;
+    border: 1px dashed var(--text);
   }
   .drop-label {
     border-color: var(--text);

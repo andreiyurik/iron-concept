@@ -2,6 +2,8 @@ import { expect, type Page, test } from '@playwright/test';
 import type { DevSite } from './devsite';
 import { choose, FILE, openEditor, PUMP, pumpStation, record, settled, undoAll } from './editor';
 
+const TANK_WALL = [1];
+
 let site: DevSite;
 let original: string;
 
@@ -68,8 +70,8 @@ test('every built action has a key path: select in the tree, bind from the tag s
   await watchKeys(page);
   await page.getByTestId('mode-edit').focus();
   await page.keyboard.press('F6');
-  for (let i = 0; i < 7; i++) await page.keyboard.press('ArrowDown');
-  await expect(page.getByTestId('inspector-address')).toHaveText('/7');
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
+  await expect(page.getByTestId('inspector-address')).toHaveText('/7/0');
 
   await page.keyboard.press('F6');
   await page.keyboard.type('pump_1.fault');
@@ -124,7 +126,7 @@ test('REQ-VIS-023: the canvas keys reach the page and act: select all, duplicate
 
   await stage.focus();
   await page.keyboard.press('ControlOrMeta+a');
-  await expect(page.getByTestId('selection-count')).toHaveText('15 selected');
+  await expect(page.getByTestId('selection-count')).toHaveText('14 selected');
   await page.keyboard.press('Escape');
   await choose(page, PUMP);
   await stage.focus();
@@ -181,7 +183,7 @@ test('a fast burst of mixed key actions is applied in order, each on what the on
   await openEditor(page, site);
   const keys = ['ArrowRight', 'ControlOrMeta+d', 'ArrowDown', 'Alt+ArrowRight', 'Alt+ArrowRight', 'PageUp', 'ControlOrMeta+g', 'ArrowLeft', 'ControlOrMeta+Shift+g', 'Home', 'ControlOrMeta+c', 'ControlOrMeta+v', 'Alt+ArrowDown', 'Delete', 'ArrowUp'];
   const run = async (wait: boolean) => {
-    await choose(page, PUMP);
+    await choose(page, TANK_WALL);
     await page.getByTestId('editor-page').focus();
     for (const key of keys) {
       await page.keyboard.press(key);
