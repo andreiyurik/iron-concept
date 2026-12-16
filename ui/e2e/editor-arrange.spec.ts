@@ -412,7 +412,7 @@ test('smart guides show the edge they snap to while dragging; Ctrl releases the 
   await page.mouse.move(from.x + 128 * scale, from.y - 20 * scale, { steps: 10 });
   await expect(page.getByTestId('guide').first()).toBeVisible();
   await expect(page.getByTestId('selection-layer')).toContainText(/(left|centre|right) · “RUN”/);
-  await expect(drawn(page, PUMP)).toHaveAttribute('transform', /^translate\(130 -(19|20)\)$/);
+  await expect(drawn(page, PUMP)).toHaveAttribute('transform', 'translate(129 -20)');
   await page.keyboard.down('Control');
   await page.mouse.move(from.x + 127 * scale, from.y - 23 * scale, { steps: 2 });
   await expect(page.getByTestId('guide')).toHaveCount(0);

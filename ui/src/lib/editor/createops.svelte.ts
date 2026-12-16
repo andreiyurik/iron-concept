@@ -53,14 +53,18 @@ export class CreateOps extends OpsBase {
     return this.create('', (doc) => this.inside(point, (p) => commandButton(command, defaultCommandValue(command), p, layoutOf(doc, this.view.nudgeStep))));
   }
 
-  shape(shape: Shape, drawn: { from: Point; to: Point } | null): Promise<boolean> {
+  shape(shape: Shape, drawn: { from: Point; to: Point; dragged: boolean } | null): Promise<boolean> {
     const step = this.view.nudgeStep;
     const from = drawn ? snapped(drawn.from, step) : this.place(null);
     const size = SHAPE_DEFAULT[shape];
-    const to = drawn && (drawn.from.x !== drawn.to.x || drawn.from.y !== drawn.to.y) ? snapped(drawn.to, step) : { x: from.x + size.width, y: from.y + size.height };
+    const to = drawn?.dragged ? snapped(drawn.to, step) : { x: from.x + size.width, y: from.y + size.height };
     const box: Box = { x: Math.min(from.x, to.x), y: Math.min(from.y, to.y), width: Math.abs(to.x - from.x), height: Math.abs(to.y - from.y) };
     if (shape !== 'text' && shape !== 'line' && (box.width === 0 || box.height === 0)) {
       this.store.notice = `A ${shape === 'rect' ? 'rectangle' : 'ellipse'} needs a width and a height: drag across, not along one edge.`;
+      return Promise.resolve(false);
+    }
+    if (shape === 'line' && from.x === to.x && from.y === to.y) {
+      this.store.notice = 'A line needs two different ends: drag across, not a click in one place.';
       return Promise.resolve(false);
     }
     return this.create('', (doc) => ({ ...shapeElement(shape, box, layoutOf(doc, step), from, to), at: from }));

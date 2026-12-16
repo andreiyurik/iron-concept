@@ -116,6 +116,10 @@ export class Canvas implements PointerHost {
     return this.boxes.get(key(path));
   }
 
+  sourceOf(path: number[]): Box | null {
+    return this.store.sourceBox(path);
+  }
+
   candidates(): number[][] {
     return (this.store.root?.children ?? []).filter((c) => drawn(c) && !this.store.isLocked(c.path) && !this.store.isHidden(c.path)).map((c) => c.path);
   }
@@ -135,7 +139,7 @@ export class Canvas implements PointerHost {
   rules(excluding: number[][]): SnapRules {
     const related = (p: number[]) => excluding.some((e) => within(e, p) || within(p, e));
     const targets = this.nodes.flatMap((n) => {
-      const box = this.boxes.get(key(n.path));
+      const box = this.store.sourceBox(n.path);
       return box && !related(n.path) && !this.store.isHidden(n.path) ? [{ box, label: rowText(n).primary || n.name }] : [];
     });
     return { targets, page: this.view.page, grid: this.view.snapStep, threshold: thresholdFor(this.view.scale) };
@@ -175,10 +179,10 @@ export class Canvas implements PointerHost {
     return this.view.tool !== null;
   }
 
-  drawn(from: Point, to: Point): void {
+  drawn(from: Point, to: Point, dragged: boolean): void {
     const tool = this.view.tool;
     this.view.tool = null;
-    if (tool) void this.ops.create.shape(tool, { from, to });
+    if (tool) void this.ops.create.shape(tool, { from, to, dragged });
   }
 
   show(state: { marquee?: Box | null; guides?: Guide[]; draft?: Draft | null }): void {

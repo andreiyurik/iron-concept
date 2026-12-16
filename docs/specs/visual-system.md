@@ -378,9 +378,24 @@ with the phase that builds them.
 - In edit mode a click on a command element MUST select it and send
   nothing. `REQ-VIS-025 integration`
 - Every action of the first phase MUST have a key path, proven by the
-  Playwright suite. `REQ-VIS-026 integration`
+  Playwright suite. A pointer placement has this keyboard equivalent: Enter
+  (or the insert button) places a default-size shape, tag element, or command
+  button at the centre of the view, and the geometry fields and the arrow keys
+  then position and size it; a marquee has this one: Shift+arrow in the element
+  tree extends the selection one element at a time, and Ctrl+A selects all.
+  `REQ-VIS-026 integration`
 - The editor's own chrome MUST use neutral greys, with hue only for
   diagnostics. `REQ-VIS-027 integration`
+- Every value the editor writes (a snap result, a guide alignment, align,
+  distribute, a geometry field, a drop or paste position) and every number
+  it shows in a geometry field or readout MUST be computed from the file's
+  attributes alone, through one source box per element: a shape's geometry
+  attributes, a text's anchor, `text-anchor`, `font-size`, and a fixed
+  per-character width estimate, a group's children under its transform, and a
+  path's coordinates when they are straight segments, otherwise the operation
+  is refused with the reason. A box measured in the browser MUST NOT reach
+  the file, so the same gestures write the same bytes on any machine, with
+  any installed font. `REQ-VIS-031 unit`
 
 > **Status:** the Phase 0 prototype is built: the route `#/edit/<name>`,
 > opened from the Mimics screen under `iron dev`, with the element tree, the

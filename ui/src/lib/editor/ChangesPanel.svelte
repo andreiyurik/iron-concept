@@ -16,7 +16,7 @@
 <section class="changes" id="changes-panel" aria-labelledby="changes-heading" data-testid="changes-panel">
   <header>
     <h2 class="subheading" id="changes-heading">Changes in this session</h2>
-    <span class="muted">{store.file} now, against the file as it was when this editor opened it{store.outsideChange ? '; it was also changed outside the editor meanwhile' : ''}. Git’s diff against HEAD is still <code>git diff</code>.</span>
+    <span class="muted">{store.file} now, against the file as it was {store.outsideAt ? `at ${store.outsideAt}, when it changed outside the editor` : 'when this editor opened it'}. Git’s diff against HEAD is still <code>git diff</code>.</span>
     <button type="button" class="quiet" onclick={onclose} data-testid="changes-close">Close</button>
   </header>
   <div class="body">
@@ -31,7 +31,12 @@
       {/if}
     </div>
     <div class="diff" data-testid="changes-diff">
-      {#if !diff || diff.hunks.length === 0}
+      {#if store.outsideAt}
+        <p class="muted outside" data-testid="changes-outside">The file changed outside the editor at {store.outsideAt}: this list counts from there.</p>
+      {/if}
+      {#if diff?.tooLarge}
+        <p class="muted" data-testid="changes-too-large">Too large to compare line by line: the file changed between line {diff.tooLarge.firstLine} and line {diff.tooLarge.lastBefore} before, line {diff.tooLarge.lastAfter} now.</p>
+      {:else if !diff || diff.hunks.length === 0}
         <p class="muted">The file is as it was when the session opened it.</p>
       {:else}
         <p class="muted summary" data-testid="changes-count">{diff.added} line{diff.added === 1 ? '' : 's'} added, {diff.removed} removed</p>

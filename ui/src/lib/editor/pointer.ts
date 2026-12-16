@@ -22,6 +22,7 @@ export interface PointerHost {
   toPage(client: Point): Point;
   hitAt(client: Point): number[] | null;
   boxOf(path: number[]): Box | undefined;
+  sourceOf(path: number[]): Box | null;
   candidates(): number[][];
   movingPaths(): number[][];
   canMove(paths: number[][]): boolean;
@@ -34,18 +35,18 @@ export interface PointerHost {
   resizeEnd(commit: boolean): void;
   show(state: { marquee?: Box | null; guides?: Guide[]; draft?: Draft | null }): void;
   readonly drawing: boolean;
-  drawn(from: Point, to: Point): void;
+  drawn(from: Point, to: Point, dragged: boolean): void;
   panBy(dx: number, dy: number): void;
   menuAt(client: Point): void;
   precision(): number;
 }
 
 type Gesture =
-  | { kind: 'move'; id: number; start: Point; paths: number[][]; box: Box; moved: boolean; hit: number[] | null; picked: number[]; wasSelected: boolean; rules: SnapRules }
+  | { kind: 'move'; id: number; start: Point; paths: number[][]; box: Box | null; moved: boolean; hit: number[] | null; picked: number[]; wasSelected: boolean; rules: SnapRules }
   | { kind: 'resize'; id: number; grip: Grip; from: Box | null; rules: SnapRules }
   | { kind: 'marquee'; id: number; start: Point; prior: number[][] }
   | { kind: 'pan'; id: number; last: Point }
-  | { kind: 'draw'; id: number; start: Point; end: Point };
+  | { kind: 'draw'; id: number; start: Point; end: Point; dragged: boolean };
 
 export interface Draft {
   from: Point;
@@ -88,7 +89,7 @@ export class PagePointer {
     const start = h.toPage(press.client);
     if (h.drawing) {
       const from = snapTo(start, h.rules([]).grid);
-      return this.begin({ kind: 'draw', id: press.pointerId, start: from, end: from });
+      return this.begin({ kind: 'draw', id: press.pointerId, start: from, end: from, dragged: false });
     }
     if (press.touch) this.longPress = setTimeout(() => this.long(press.client), LONG_PRESS_MS);
     if (grip) {
@@ -109,8 +110,9 @@ export class PagePointer {
     const wasSelected = h.selection.some((s) => s.length === picked.length && s.every((v, i) => picked[i] === v));
     if (!wasSelected) h.select([picked]);
     const paths = h.movingPaths();
-    const box = union(paths.flatMap((p) => h.boxOf(p) ?? []));
-    if (!box || !h.canMove(paths)) return false;
+    const sources = paths.map((p) => h.sourceOf(p));
+    const box = sources.every((b): b is Box => b !== null) ? union(sources) : null;
+    if (!h.canMove(paths)) return false;
     return this.begin({ kind: 'move', id: press.pointerId, start, paths, box, moved: false, hit, picked, wasSelected, rules: h.rules(paths) });
   }
 
@@ -144,6 +146,7 @@ export class PagePointer {
     }
     const at = h.toPage(client);
     if (g.kind === 'draw') {
+      if (this.downAt && Math.hypot(client.x - this.downAt.x, client.y - this.downAt.y) >= DRAG_SLOP_PX) g.dragged = true;
       g.end = free ? { x: Math.round(at.x), y: Math.round(at.y) } : snapTo(at, h.rules([]).grid);
       h.show({ draft: { from: g.start, to: g.end, box: normalized(g.start, g.end) } });
       return;
@@ -170,7 +173,7 @@ export class PagePointer {
     const fixed = shift ? (Math.abs(dx) > Math.abs(dy) ? 'y' : 'x') : null;
     if (fixed === 'y') dy = 0;
     if (fixed === 'x') dx = 0;
-    const snapped = free ? { dx, dy, guides: [] } : snapMove(g.box, { dx, dy }, g.rules, fixed);
+    const snapped = free || !g.box ? { dx, dy, guides: [] } : snapMove(g.box, { dx, dy }, g.rules, fixed);
     h.drag(g.paths, Math.round(snapped.dx * k) / k, Math.round(snapped.dy * k) / k);
     h.show({ guides: snapped.guides });
   }
@@ -189,7 +192,7 @@ export class PagePointer {
     if (!g || g.id !== pointerId) return;
     this.gesture = null;
     this.host.show({ marquee: null, guides: [], draft: null });
-    if (g.kind === 'draw') this.host.drawn(g.start, g.end);
+    if (g.kind === 'draw') this.host.drawn(g.start, g.end, g.dragged);
     if (g.kind === 'resize') this.host.resizeEnd(true);
     if (g.kind !== 'move') return;
     if (g.moved) this.host.commitMove();

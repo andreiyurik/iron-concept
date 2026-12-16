@@ -176,3 +176,80 @@ test('REQ-VIS-026: every row of the binding table is operated by keyboard: state
     await site.stop();
   }
 });
+
+test('REQ-VIS-026: a rectangle is brought to a chosen position and size by keys only, and a tag element is placed and moved to a chosen point', async ({ page }) => {
+  const site = await pumpStation();
+  try {
+    await openEditor(page, site);
+    const before = site.read(FILE);
+    await press(page, 'insert-rect');
+    await settled(page);
+    const created = site.read(FILE);
+    expect(created).toMatch(/<rect x="\d+" y="\d+" width="80" height="40" fill="none" stroke="currentColor" stroke-width="2"\/>\n<\/svg>/);
+    expect(created.replace(/  <rect x="\d+" y="\d+" width="80" height="40" fill="none" stroke="currentColor" stroke-width="2"\/>\n/, '')).toBe(before);
+    for (const [field, value] of [['x', '100'], ['y', '60'], ['width', '120'], ['height', '50']] as const) {
+      await page.getByTestId(`field-${field}`).focus();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.type(value);
+      await page.keyboard.press('Enter');
+      await settled(page);
+    }
+    expect(site.read(FILE)).toBe(before.replace('</svg>', '  <rect x="100" y="60" width="120" height="50" fill="none" stroke="currentColor" stroke-width="2"/>\n</svg>'));
+    await page.getByTestId('editor-page').focus();
+    await page.keyboard.press('ArrowRight');
+    await page.keyboard.press('ArrowDown');
+    await settled(page);
+    await page.keyboard.press('Shift+ArrowRight');
+    await settled(page);
+    expect(site.read(FILE)).toContain('<rect x="210" y="70" width="120" height="50" fill="none" stroke="currentColor" stroke-width="2"/>');
+
+    await page.keyboard.press('Escape');
+    await page.getByTestId('tags-search').focus();
+    await page.keyboard.type('station.flow');
+    await page.keyboard.press('Enter');
+    await settled(page);
+    const placed = site.read(FILE);
+    const label = /<text x="(\d+)" y="(\d+)">Flow/.exec(placed);
+    expect(label, 'the tag element is placed with its label').not.toBeNull();
+    const [left, top] = [Number(label?.[1]), Number(label?.[2]) - 14];
+    await page.getByTestId('field-left').focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('200');
+    await page.keyboard.press('Enter');
+    await settled(page);
+    await page.getByTestId('field-top').focus();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.type('100');
+    await page.keyboard.press('Enter');
+    await settled(page);
+    expect(site.read(FILE)).toContain(`<g id="station_flow" transform="translate(${200 - left} ${100 - top})"`);
+    await expect(page.getByTestId('field-left')).toHaveValue('200');
+    await expect(page.getByTestId('field-top')).toHaveValue('100');
+  } finally {
+    await site.stop();
+  }
+});
+
+test('REQ-VIS-026: a multi-selection is built from the element tree by keys: Shift+arrow extends it one element at a time and back, Ctrl+A takes every element', async ({ page }) => {
+  const site = await pumpStation();
+  try {
+    await openEditor(page, site);
+    await page.getByTestId('element-tree').focus();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByTestId('selection-count')).toHaveText('1 selected');
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(page.getByTestId('selection-count')).toHaveText('3 selected');
+    await expect(page.getByTestId('element-tree').locator('[aria-selected="true"]')).toHaveCount(3);
+    await page.keyboard.press('Shift+ArrowUp');
+    await expect(page.getByTestId('selection-count')).toHaveText('2 selected');
+    await page.keyboard.press('Shift+ArrowDown');
+    await page.keyboard.press('Shift+ArrowDown');
+    await expect(page.getByTestId('selection-count')).toHaveText('4 selected');
+    await page.keyboard.press('ControlOrMeta+a');
+    await expect(page.getByTestId('selection-count')).toHaveText('14 selected');
+  } finally {
+    await site.stop();
+  }
+});

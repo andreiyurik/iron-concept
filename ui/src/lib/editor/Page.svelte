@@ -151,7 +151,9 @@
   <footer class="row muted">
     {#if editing}
       <span><span class="key mark"></span> bound</span>
-      <label class="toggle-unbound" title="Outline the elements that are bound to nothing"><input type="checkbox" bind:checked={showUnbound} data-testid="show-unbound" /><span class="key unbound"></span> unbound</label>
+      <button type="button" class="legend-toggle" aria-pressed={showUnbound} onclick={() => (showUnbound = !showUnbound)} title="{showUnbound ? 'Stop outlining' : 'Outline'} the elements that are bound to nothing" data-testid="show-unbound">
+        <span class="key unbound"></span> unbound · {showUnbound ? 'outlined' : 'not outlined'}
+      </button>
       <span><span class="key refused-key"></span> refused</span>
       <span class="hint">Shift: one axis, proportion · Alt: from the centre · Ctrl: no snapping · Space-drag: pan · Ctrl+wheel: zoom</span>
     {/if}
@@ -219,10 +221,20 @@
   .hint {
     font-size: var(--text-xs);
   }
-  .toggle-unbound {
-    display: flex;
+  .legend-toggle {
+    display: inline-flex;
     align-items: center;
     gap: var(--space-2);
+    min-height: 0;
+    padding: 0 var(--space-2);
+    border: 1px solid var(--line);
+    background: transparent;
+    color: var(--muted);
+    font-size: var(--text-xs);
+  }
+  .legend-toggle[aria-pressed='true'] {
+    border-color: var(--muted);
+    color: var(--text);
   }
   .page-hint {
     position: absolute;
@@ -245,7 +257,7 @@
     background: linear-gradient(var(--muted), var(--muted)) center / 3px 3px no-repeat;
   }
   .unbound {
-    border: 1px dotted var(--line);
+    border: 1px dotted var(--muted);
   }
   .refused-key {
     border: 1px dashed var(--fault);

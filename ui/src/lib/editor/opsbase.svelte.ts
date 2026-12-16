@@ -2,6 +2,7 @@ import type { Change } from './core.svelte';
 import type { Box, Matrix } from './geometry';
 import { describeNode, nodeAt, type Node } from './model';
 import { lockedNotice } from './selection';
+import { rootSourceBox, sourceBoxes } from './sourcebox';
 import type { EditorStore } from './store.svelte';
 import { docOf, type Doc } from './structure';
 import type { ViewState } from './view.svelte';
@@ -60,8 +61,13 @@ export class OpsBase {
   }
 
   protected boxes(paths: number[][]): Box[] | null {
-    const boxes = paths.map((p) => this.store.measures?.box(p));
-    return boxes.every((b): b is Box => b !== undefined) ? boxes : null;
+    const root = this.store.root;
+    const boxes = root ? sourceBoxes(root, paths) : null;
+    if (!boxes && root) {
+      const unreadable = this.nodes(paths).find((n) => rootSourceBox(root, n.path) === null);
+      this.store.notice = `${unreadable ? describeNode(unreadable) : 'An element'} has no box that can be read from the file (a curved path, or a value that is not a plain number), so this is refused.`;
+    }
+    return boxes;
   }
 
   protected doc(): Doc | null {

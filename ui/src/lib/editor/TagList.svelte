@@ -126,7 +126,7 @@
       onkeydown={keydown}
       data-tag={tag.path}
     >
-      <span class="path">{tag.path}</span>
+      <span class="path" title={tag.path}>{tag.path}</span>
       <span class="value">{valueOf(tag)}</span>
       <span class="meta">{tag.type}{tag.unit ? ` · ${tag.unit}` : ''}</span>
     </li>
@@ -194,11 +194,10 @@
     background: var(--surface-2);
   }
   .path {
-    overflow: hidden;
+    min-width: 0;
     font-family: var(--font-mono);
     font-size: var(--text-sm);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .value {
     grid-row: span 2;

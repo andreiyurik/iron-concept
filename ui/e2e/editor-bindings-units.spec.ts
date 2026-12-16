@@ -5,7 +5,7 @@ import { lineDiff } from '../src/lib/editor/diff';
 import { exactPlan } from '../src/lib/editor/exactplan';
 import { buildFormat, defaultFormat, formatProblem, parseFormat, preview, type FormatParts } from '../src/lib/editor/format';
 import type { Node } from '../src/lib/editor/model';
-import { nameProblem, suggestedName } from '../src/lib/editor/newmimic';
+import { nameProblem, sideProblem, suggestedName } from '../src/lib/editor/newmimic';
 import { describePath } from '../src/lib/editor/paths';
 import { pastTense } from '../src/lib/editor/steps';
 import { defaultStops, gradient, parseStops, stopProblem, stopsText, withStop } from '../src/lib/editor/stops';
@@ -241,4 +241,43 @@ test('a path row in the element tree describes the path in words', () => {
   expect(describePath('M0 0 C 10 10 20 10 30 0')).toBe('curve · 30 × 0');
   expect(describePath('M0 0 Q')).toBe('path');
   expect(describePath(undefined)).toBe('no d');
+});
+
+test('REQ-VIS-023: every creation path writes whole numbers on a whole-number grid, odd sizes included', () => {
+  const numeric = (fragment: string) => [...fragment.matchAll(/ (?!stroke-width)[a-z-]+="(-?\d+(?:\.\d+)?)"/g)].map((m) => Number(m[1]));
+  for (const step of [1, 2, 5, 10, 20, 50]) {
+    const layout = layoutOf(doc(PUMP_STATION), step);
+    const made = [
+      ...TAGS.map((t) => tagElement(t, { x: 40, y: 290 }, layout).fragment),
+      commandButton(RUN, 'true', { x: 360, y: 120 }, layout).fragment,
+      commandButton({ ...RUN, command: 'pump_1.run_with_a_longer_name' }, 'true', { x: 360, y: 120 }, layout).fragment,
+      ...[1, 3, 7, 11, 25, 81].flatMap((w) => [
+        shapeElement('ellipse', { x: 10, y: 20, width: w, height: w + 2 }, layout).fragment,
+        shapeElement('rect', { x: 10, y: 20, width: w, height: w }, layout).fragment,
+      ]),
+      shapeElement('text', { x: 10, y: 20, width: 0, height: 0 }, layout).fragment,
+      shapeElement('line', { x: 0, y: 0, width: 0, height: 0 }, layout, { x: 10, y: 5 }, { x: 31, y: 26 }).fragment,
+    ];
+    for (const fragment of made) for (const value of numeric(fragment)) expect(Number.isInteger(value), `${fragment} at step ${step}`).toBe(true);
+  }
+  expect(shapeElement('ellipse', { x: 10, y: 20, width: 41, height: 21 }, layoutOf(doc(PUMP_STATION), 1)).fragment).toContain('cx="30" cy="30" rx="20" ry="10"');
+});
+
+test('a custom page side is a whole number from 1 to the maximum, refused with the reason', () => {
+  for (const bad of ['0.0000001', '12.5', '-3', '', '0', ' ', '1e3', '100001', 'abc']) expect(sideProblem(bad), bad).toContain('whole number');
+  for (const good of ['1', '640', ' 720 ', '100000']) expect(sideProblem(good), good).toBeNull();
+});
+
+test('the session diff trims the common lines first: one edit in 5,000 lines is one hunk, and a huge middle is named, not faked as a rewrite', () => {
+  const lines = Array.from({ length: 5000 }, (_, i) => `line ${i}`);
+  const edited = [...lines];
+  edited[2500] = 'changed';
+  const one = lineDiff(lines.join('\n') + '\n', edited.join('\n') + '\n');
+  expect([one.added, one.removed, one.hunks.length, one.tooLarge]).toEqual([1, 1, 1, null]);
+  const before = ['head', ...Array.from({ length: 3000 }, (_, i) => `old ${i}`), 'tail'].join('\n') + '\n';
+  const after = ['head', ...Array.from({ length: 3000 }, (_, i) => `new ${i}`), 'tail'].join('\n') + '\n';
+  const huge = lineDiff(before, after);
+  expect(huge.tooLarge).toEqual({ firstLine: 2, lastBefore: 3001, lastAfter: 3001 });
+  expect(huge.hunks).toEqual([]);
+  expect([huge.added, huge.removed]).toEqual([0, 0]);
 });

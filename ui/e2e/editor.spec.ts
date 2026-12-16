@@ -384,6 +384,10 @@ test('REQ-VIS-024: a file changed outside the editor refuses the gesture as stal
   await expect(page.getByTestId('undo')).toBeDisabled();
   expect(site.read(FILE)).toBe(outside);
   expect(traffic.writes()).toHaveLength(2);
+  await page.getByTestId('changes-toggle').click();
+  await expect(page.getByTestId('changes-outside')).toContainText(/^The file changed outside the editor at \d\d:\d\d:\d\d/);
+  await expect(page.getByTestId('changes-count')).toHaveCount(0);
+  await expect(page.getByTestId('changes-diff')).toContainText('as it was');
 });
 
 test('REQ-VIS-024: a mimic that stops validating is shown read-only, last valid drawing kept, its diagnostics listed', async ({ page }) => {

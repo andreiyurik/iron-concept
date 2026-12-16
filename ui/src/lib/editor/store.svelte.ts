@@ -1,9 +1,10 @@
 import { checkEdits } from './api';
-import { deltaInto, invert, type Offset, type Point } from './geometry';
+import { deltaInto, invert, type Box, type Offset, type Point } from './geometry';
 import { bindEdit, describeNode, key, moveEdits, movable, nodeAt, same, type AttributeEdit, type Node } from './model';
 import { lockedNotice, samePath, topmost } from './selection';
 import { BACK_WITHIN_MS, type Check } from './core.svelte';
 import { EditorHistory } from './history.svelte';
+import { rootSourceBox } from './sourcebox';
 
 export { describeNode, same };
 export type { Check, Hooks, Mode, Moved, Phase, Step } from './core.svelte';
@@ -53,6 +54,10 @@ export class EditorStore extends EditorHistory {
     const offset = this.offset && this.offset.paths.length === paths.length && this.offset.paths.every((p, i) => samePath(p, paths[i])) ? this.offset : { dx: 0, dy: 0 };
     this.drag(paths, offset.dx + dx, offset.dy + dy);
     return skipped;
+  }
+
+  sourceBox(path: number[]): Box | null {
+    return this.root ? rootSourceBox(this.root, path) : null;
   }
 
   inParent(path: number[], offset: Offset): Offset {

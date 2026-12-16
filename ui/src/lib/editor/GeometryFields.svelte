@@ -16,7 +16,7 @@
   let { ops, view, nodes, editable }: Props = $props();
 
   let own = $derived(sharedFields(nodes));
-  let frame = $derived(union(topmost(nodes.map((n) => n.path)).flatMap((p) => ops.store.measures?.box(p) ?? [])));
+  let frame = $derived(union(topmost(nodes.map((n) => n.path)).flatMap((p) => ops.store.sourceBox(p) ?? [])));
   let fields = $derived<Field[]>(
     own.length > 0
       ? own

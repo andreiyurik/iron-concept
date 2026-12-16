@@ -32,8 +32,8 @@ export function suggestedName(areas: string[], taken: string[]): string {
 }
 
 export function sideProblem(text: string): string | null {
-  const value = Number(text.trim());
-  if (!/^\d+(\.\d+)?$/.test(text.trim()) || !(value > 0)) return 'a positive number of user units';
-  if (value > MOST_SIDE) return `at most ${MOST_SIDE}`;
-  return null;
+  const trimmed = text.trim();
+  if (!/^\d+$/.test(trimmed)) return `a whole number of user units from 1 to ${MOST_SIDE}`;
+  const value = Number(trimmed);
+  return value >= 1 && value <= MOST_SIDE ? null : `a whole number of user units from 1 to ${MOST_SIDE}`;
 }

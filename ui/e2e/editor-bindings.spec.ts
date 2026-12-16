@@ -273,3 +273,56 @@ test('the changes view names each step in words and shows the file now against t
   await undoAll(page, site, original);
   await expect(page.getByTestId('changes-diff')).toContainText('as it was when the session opened it');
 });
+
+test('REQ-VIS-010: unbinding takes the tag and every effect that reads it and nothing else, shown by the whole file text, for a state element, a filled rect, and a coloured text', async ({ page }) => {
+  const circle = `<circle data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500" data-iron-class-false="state-off" data-iron-animate-true="pulse"`;
+  const withEffects = original
+    .replace('<circle data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"', circle)
+    .replace('data-iron-format="%.1f bar"', 'data-iron-format="%.1f bar" data-iron-color-map="0:#6b7280 80:#dc2626"');
+  expect(withEffects).not.toBe(original);
+  site.write(FILE, withEffects);
+  const traffic = record(page);
+  await openEditor(page, site);
+
+  await choose(page, [9]);
+  await page.getByTestId('unbind').click();
+  await settled(page);
+  const circleOff = withEffects.replace(circle, '<circle');
+  expect(site.read(FILE)).toBe(circleOff);
+
+  await choose(page, TANK_FILL);
+  await page.getByTestId('unbind').click();
+  await settled(page);
+  const tankOff = circleOff.replace('<rect data-iron-tag="station.tank_level" data-iron-fill="vertical" data-iron-range="[0, 100]"\n        x="43"', '<rect\n        x="43"');
+  expect(tankOff).not.toBe(circleOff);
+  expect(site.read(FILE)).toBe(tankOff);
+
+  await choose(page, PRESSURE);
+  await page.getByTestId('unbind').click();
+  await settled(page);
+  const pressureOff = tankOff.replace('<text data-iron-tag="station.discharge_pressure" data-iron-format="%.1f bar" data-iron-color-map="0:#6b7280 80:#dc2626" x="420"', '<text x="420"');
+  expect(pressureOff).not.toBe(tankOff);
+  expect(site.read(FILE)).toBe(pressureOff);
+  expect(traffic.writes()).toHaveLength(3);
+
+  for (const expected of [tankOff, circleOff, withEffects]) {
+    await page.getByTestId('undo').click();
+    await settled(page);
+    expect(site.read(FILE)).toBe(expected);
+  }
+});
+
+test('a line whose snapped ends coincide is refused like a zero-size rectangle, with the reason, and writes nothing', async ({ page }) => {
+  const traffic = record(page);
+  await openEditor(page, site);
+  await page.getByTestId('insert-line').click();
+  const from = await pagePoint(page, 20, 20);
+  const near = await pagePoint(page, 24, 23);
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(near.x, near.y, { steps: 4 });
+  await page.mouse.up();
+  await expect(page.getByTestId('editor-notice')).toContainText('A line needs two different ends');
+  expect(traffic.writes()).toEqual([]);
+  expect(site.read(FILE)).toBe(original);
+});

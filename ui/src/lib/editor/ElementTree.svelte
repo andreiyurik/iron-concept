@@ -58,7 +58,16 @@
     if (to === undefined) return;
     e.preventDefault();
     const row = rows[Math.max(0, Math.min(rows.length - 1, to))];
-    if (row) choose(row, new KeyboardEvent('keydown'));
+    if (!row) return;
+    if (e.shiftKey && e.key.startsWith('Arrow') && row.path.length > 0) extend(row);
+    else choose(row, new KeyboardEvent('keydown'));
+  }
+
+  function extend(row: Node): void {
+    const kept = store.selection.filter((p) => !samePath(p, row.path));
+    const leaving = store.selection.some((p) => samePath(p, row.path)) && last ? kept.filter((p) => !samePath(p, last)) : kept;
+    store.selectMany([...leaving, row.path]);
+    ops.reveal(row.path);
   }
 
   function rename(path: number[], value: string | null): string | null {

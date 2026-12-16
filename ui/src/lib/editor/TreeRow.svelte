@@ -64,8 +64,10 @@
       {#if problem}<span class="problem" role="alert" data-testid="rename-problem">{problem}</span>{/if}
     </span>
   {:else}
-    <span class="label" class:id={text.primary.startsWith('#')} title={raw ?? text.primary}>{text.primary}</span>
-    <span class="aside" title={raw ?? text.secondary}>{text.secondary}</span>
+    <span class="texts" title={raw ?? (text.secondary ? `${text.primary} · ${text.secondary}` : text.primary)}>
+      <span class="label" class:id={text.primary.startsWith('#')}>{text.primary}</span>
+      <span class="aside">{text.secondary}</span>
+    </span>
   {/if}
   <span class="marks">
     {#if outside}<span class="badge dashed outside" title="Outside the viewBox: the operator never sees it">outside</span>{/if}
@@ -84,7 +86,7 @@
 <style>
   li {
     display: grid;
-    grid-template-columns: 3.25rem minmax(0, 1fr) auto auto;
+    grid-template-columns: 3.25rem minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-2);
     min-height: 1.75rem;
@@ -112,6 +114,20 @@
     font-family: var(--font-mono);
     font-size: var(--text-xs);
   }
+  .texts {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  .label {
+    flex: 1 1 auto;
+    min-width: 3rem;
+  }
+  .aside {
+    flex: 0 2 auto;
+    min-width: 0;
+  }
   .label,
   .aside {
     overflow: hidden;
@@ -124,7 +140,6 @@
     font-family: var(--font-sans);
   }
   .aside {
-    max-width: 7rem;
     color: var(--muted);
     font-weight: 400;
   }

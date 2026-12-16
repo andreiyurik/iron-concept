@@ -65,6 +65,7 @@ export class EditorCore extends SelectionState {
   opened = $state<string | null>(null);
 
   outsideChange = $state(false);
+  outsideAt = $state<string | null>(null);
 
   drawing = $state('');
 
@@ -198,14 +199,20 @@ export class EditorCore extends SelectionState {
     this.redoStack = [];
   }
 
+  protected changedOutside(text: string): void {
+    this.outsideChange = true;
+    this.outsideAt = new Date().toLocaleTimeString('en-GB');
+    this.opened = text;
+    this.clearHistory();
+  }
+
   protected adopt(read: Read, expected: string | null): void {
     const known = this.hash;
     if (read.kind === 'opened') {
       const { text, hash } = read.mimic;
       if (known !== null && hash !== known && hash !== expected) {
         this.banner = `${this.file} changed outside the editor: it was reloaded, and the undo stack is cleared.`;
-        this.outsideChange = true;
-        this.clearHistory();
+        this.changedOutside(text);
       }
       this.opened ??= text;
       if (hash !== known) {
@@ -278,9 +285,8 @@ export class EditorCore extends SelectionState {
     }
     this.adopt(await this.readAgain(), null);
     if (answer.kind === 'stale') {
-      this.outsideChange = true;
       this.banner = `${this.file} changed outside the editor: the ${label} was not written; the file was reloaded, and the undo stack is cleared.`;
-      this.clearHistory();
+      this.changedOutside(this.text);
     } else {
       this.notice = `The ${label} may not have been written: ${answer.message}. The file was read again.`;
     }

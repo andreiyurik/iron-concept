@@ -154,6 +154,7 @@ function host(): PointerHost & { log: string[]; selection: number[][]; offset: {
     toPage: (p: { x: number; y: number }) => p,
     hitAt: (p: { x: number; y: number }) => (p.x < 100 ? [7] : null),
     boxOf: (p: number[]) => (p[0] === 3 ? { x: 250, y: 10, width: 10, height: 10 } : { x: 0, y: 0, width: 10, height: 10 }),
+    sourceOf: (p: number[]) => (p[0] === 3 ? { x: 250, y: 10, width: 10, height: 10 } : { x: 0, y: 0, width: 10, height: 10 }),
     candidates: () => [[3], [7]],
     movingPaths: () => h.selection,
     canMove: () => true,
@@ -173,7 +174,7 @@ function host(): PointerHost & { log: string[]; selection: number[][]; offset: {
     menuAt: () => log.push('menu'),
     precision: () => 1,
     drawing: false,
-    drawn: (from: { x: number; y: number }, to: { x: number; y: number }) => log.push(`drawn ${from.x},${from.y} ${to.x},${to.y}`),
+    drawn: (from: { x: number; y: number }, to: { x: number; y: number }, _dragged: boolean) => log.push(`drawn ${from.x},${from.y} ${to.x},${to.y}`),
   };
   return h;
 }

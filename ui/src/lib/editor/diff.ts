@@ -11,10 +11,17 @@ export interface Hunk {
   lines: DiffLine[];
 }
 
+export interface TooLarge {
+  firstLine: number;
+  lastBefore: number;
+  lastAfter: number;
+}
+
 export interface Diff {
   hunks: Hunk[];
   added: number;
   removed: number;
+  tooLarge: TooLarge | null;
 }
 
 const MOST_CELLS = 4_000_000;
@@ -26,7 +33,6 @@ function lines(text: string): string[] {
 }
 
 function middle(a: string[], b: string[]): LineKind[] {
-  if (a.length * b.length > MOST_CELLS) return [...a.map((): LineKind => 'removed'), ...b.map((): LineKind => 'added')];
   const width = b.length + 1;
   const table = new Uint32Array((a.length + 1) * width);
   for (let i = a.length - 1; i >= 0; i--)
@@ -60,9 +66,11 @@ export function lineDiff(before: string, after: string, context = 2): Diff {
   while (head < a.length && head < b.length && a[head] === b[head]) head++;
   let tail = 0;
   while (tail < a.length - head && tail < b.length - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail++;
+  const inner = [a.slice(head, a.length - tail), b.slice(head, b.length - tail)];
+  if (inner[0].length * inner[1].length > MOST_CELLS) return { hunks: [], added: 0, removed: 0, tooLarge: { firstLine: head + 1, lastBefore: a.length - tail, lastAfter: b.length - tail } };
   const kinds: LineKind[] = [
     ...Array<LineKind>(head).fill('same'),
-    ...middle(a.slice(head, a.length - tail), b.slice(head, b.length - tail)),
+    ...middle(inner[0], inner[1]),
     ...Array<LineKind>(tail).fill('same'),
   ];
   const all: DiffLine[] = [];
@@ -87,5 +95,5 @@ export function lineDiff(before: string, after: string, context = 2): Diff {
     }
     open.lines.push(line);
   });
-  return { hunks, added: all.filter((l) => l.kind === 'added').length, removed: all.filter((l) => l.kind === 'removed').length };
+  return { hunks, added: all.filter((l) => l.kind === 'added').length, removed: all.filter((l) => l.kind === 'removed').length, tooLarge: null };
 }

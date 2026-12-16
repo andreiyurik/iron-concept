@@ -31,8 +31,8 @@ export interface Made {
 export const FONT_SIZE = 14;
 export const ROW = 20;
 export const BASELINE = 15;
-const REGULAR_EM = 0.56;
-const BOLD_EM = 0.62;
+export const REGULAR_EM = 0.56;
+export const BOLD_EM = 0.62;
 const GAP = 24;
 const LAMP_LEAD = 20;
 const ROW_WIDTH = 240;
@@ -182,7 +182,7 @@ export function commandButton(command: CommandDefinition, value: string, at: Poi
     ['stroke-width', 2],
   ])}/>`;
   const text = `<text${attributes([
-    ['x', at.x + width / 2],
+    ['x', at.x + Math.floor(width / 2)],
     ['y', at.y + 26],
     ['text-anchor', 'middle'],
     ['font-weight', 'bold'],
@@ -221,14 +221,17 @@ export function shapeElement(shape: Shape, box: Box, layout: Layout, from: Point
       return { fragment: `<text${attributes([['x', box.x], ['y', box.y], ...font])}>Text</text>`, id: null, what: 'text', width: 0, height: 0 };
     case 'rect':
       return { fragment: `<rect${attributes([['x', box.x], ['y', box.y], ['width', box.width], ['height', box.height], ['fill', 'none'], ...stroke])}/>`, id: null, what: 'rectangle', width: 0, height: 0 };
-    case 'ellipse':
+    case 'ellipse': {
+      const rx = Math.max(1, Math.floor(box.width / 2));
+      const ry = Math.max(1, Math.floor(box.height / 2));
       return {
-        fragment: `<ellipse${attributes([['cx', box.x + box.width / 2], ['cy', box.y + box.height / 2], ['rx', box.width / 2], ['ry', box.height / 2], ['fill', 'none'], ...stroke])}/>`,
+        fragment: `<ellipse${attributes([['cx', box.x + rx], ['cy', box.y + ry], ['rx', rx], ['ry', ry], ['fill', 'none'], ...stroke])}/>`,
         id: null,
         what: 'ellipse',
         width: 0,
         height: 0,
       };
+    }
     case 'line': {
       const a = from ?? { x: box.x, y: box.y };
       const b = to ?? { x: box.x + box.width, y: box.y + box.height };
