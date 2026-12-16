@@ -414,7 +414,7 @@ one of these sets of fields; an unknown key is refused:
 | `set` | `element`, `text` | sets the text of a `text` or `tspan` |
 | `remove` | `element` | removes the element |
 | `remove` | `element`, `attribute` | removes the attribute |
-| `add` | `parent`, `index`, `fragment` | inserts one element |
+| `add` | `parent`, `index`, `fragment`, and optionally `exact` (`skip`, `before`, `after`, [placed exactly](config-lifecycle.md#edit-operations-on-a-mimic)) | inserts one element |
 | `add` | `page` (`[width, height]`) | creates the file |
 
 The answer is `{"written", "hash"}` for a dry run, `written` being

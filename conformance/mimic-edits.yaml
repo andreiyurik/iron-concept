@@ -723,3 +723,161 @@ cases:
     expect:
       diagnostics:
         - { severity: error, path: "#a", requirement: REQ-CFG-018 }
+
+  - name: an exact add restores an only child its remove took, byte for byte
+    requirement: REQ-CFG-020
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <g id="a">
+            <rect id="r" width="1" height="1"/>
+          </g>
+        </svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: r }
+      - { op: add, file: config/mimics/m.svg, parent: a, index: 0, fragment: '<rect id="r" width="1" height="1"/>', exact: { skip: 1, before: "    ", after: "\n" } }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <g id="a">
+              <rect id="r" width="1" height="1"/>
+            </g>
+          </svg>
+
+  - name: exact adds restore every child of a group, blank line and shared line included
+    requirement: REQ-CFG-020
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <g id="g">
+            <rect id="p" width="1" height="1"/>
+
+            <rect id="q" width="2" height="2"/> <rect id="s" width="3" height="3"/>
+          </g>
+        </svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: s }
+      - { op: remove, file: config/mimics/m.svg, element: q }
+      - { op: remove, file: config/mimics/m.svg, element: p }
+      - { op: add, file: config/mimics/m.svg, parent: g, index: 0, fragment: '<rect id="p" width="1" height="1"/>', exact: { skip: 1, before: "    ", after: "\n" } }
+      - { op: add, file: config/mimics/m.svg, parent: g, index: 1, fragment: '<rect id="q" width="2" height="2"/>', exact: { skip: 2, before: "    ", after: " \n" } }
+      - { op: add, file: config/mimics/m.svg, parent: g, index: 2, fragment: '<rect id="s" width="3" height="3"/>', exact: { skip: 1, before: "", after: "" } }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <g id="g">
+              <rect id="p" width="1" height="1"/>
+
+              <rect id="q" width="2" height="2"/> <rect id="s" width="3" height="3"/>
+            </g>
+          </svg>
+
+  - name: an exact add puts a last child back after its blank line
+    requirement: REQ-CFG-020
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <rect id="a" width="1" height="1"/>
+
+          <rect id="z" width="2" height="2"/>
+        </svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: z }
+      - { op: add, file: config/mimics/m.svg, parent: [], index: 1, fragment: '<rect id="z" width="2" height="2"/>', exact: { skip: 2, before: "  ", after: "\n" } }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <rect id="a" width="1" height="1"/>
+
+            <rect id="z" width="2" height="2"/>
+          </svg>
+
+  - name: an exact add writes CRLF line breaks as given, counting each as two characters
+    requirement: REQ-CFG-020
+    line_endings: crlf
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <rect id="a" width="1" height="1"/>
+
+          <rect id="z" width="2" height="2"/>
+        </svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: z }
+      - { op: add, file: config/mimics/m.svg, parent: [], index: 1, fragment: '<rect id="z" width="2" height="2"/>', exact: { skip: 4, before: "  ", after: "\r\n" } }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <rect id="a" width="1" height="1"/>
+
+            <rect id="z" width="2" height="2"/>
+          </svg>
+
+  - name: an exact add skips a comment before it and stays before the comment after it
+    requirement: REQ-CFG-020
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <!-- before -->
+          <rect id="c" width="1" height="1"/>
+          <!-- after -->
+        </svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: c }
+      - { op: add, file: config/mimics/m.svg, parent: [], index: 0, fragment: '<rect id="c" width="1" height="1"/>', exact: { skip: 19, before: "  ", after: "\n" } }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <!-- before -->
+            <rect id="c" width="1" height="1"/>
+            <!-- after -->
+          </svg>
+
+  - name: an exact add refuses whitespace that is not whitespace
+    requirement: REQ-CFG-020
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"></g></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: a, index: 0, fragment: "<rect/>", exact: { skip: 0, before: "x", after: "" } }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#a", requirement: REQ-CFG-020 }
+
+  - name: an exact add refuses a skip past the next element
+    requirement: REQ-CFG-020
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"> <rect/></g></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: a, index: 0, fragment: "<rect/>", exact: { skip: 2, before: "", after: "" } }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#a", requirement: REQ-CFG-020 }
+
+  - name: an exact add refuses a skip that ends inside a comment
+    requirement: REQ-CFG-020
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"><!-- c --></g></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: a, index: 0, fragment: "<rect/>", exact: { skip: 5, before: "", after: "" } }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#a", requirement: REQ-CFG-020 }
+
+  - name: an exact add refuses a parent with no content
+    requirement: REQ-CFG-020
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><g id="a"/></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: a, index: 0, fragment: "<rect/>", exact: { skip: 0, before: "", after: "" } }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#a", requirement: REQ-CFG-020 }

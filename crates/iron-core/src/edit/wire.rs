@@ -1,4 +1,4 @@
-use super::mimic::{MimicEdit, Page};
+use super::mimic::{Exact, MimicEdit, Page};
 use super::{apply, report, Edit};
 use iron_config::diag;
 use iron_config::mimic::{Address, MimicName};
@@ -6,7 +6,7 @@ use iron_config::yaml::Span;
 use iron_config::{Files, Report};
 use serde_json::{Map, Value as Json};
 
-const SHAPES: &str = "set takes element with attribute and value, or element with text; remove takes element, and attribute to remove only that; add takes parent, index, and fragment, or page [width, height] to create the file";
+const SHAPES: &str = "set takes element with attribute and value, or element with text; remove takes element, and attribute to remove only that; add takes parent, index, and fragment, with exact to place it exactly, or page [width, height] to create the file";
 const HINT: &str = "Nothing was written. Send each edit in the shape of docs/specs/api.md, the iron dev editor.";
 
 pub fn apply_json(files: &Files, edits: &[Json]) -> Result<Files, Report> {
@@ -43,12 +43,21 @@ fn edit_of(object: &Map<String, Json>, mimic: MimicName) -> Result<Edit, String>
         (Some("remove"), ["attribute", "element"]) => {
             MimicEdit::RemoveAttribute { element: field.address("element")?, name: field.text("attribute")? }
         }
-        (Some("add"), ["fragment", "index", "parent"]) => {
-            MimicEdit::AddElement { parent: field.address("parent")?, index: field.index("index")?, fragment: field.text("fragment")? }
-        }
+        (Some("add"), ["fragment", "index", "parent"]) => MimicEdit::AddElement {
+            parent: field.address("parent")?,
+            index: field.index("index")?,
+            fragment: field.text("fragment")?,
+            exact: None,
+        },
+        (Some("add"), ["exact", "fragment", "index", "parent"]) => MimicEdit::AddElement {
+            parent: field.address("parent")?,
+            index: field.index("index")?,
+            fragment: field.text("fragment")?,
+            exact: Some(field.exact("exact")?),
+        },
         (Some("add"), ["page"]) => return Ok(Edit::NewMimic { mimic, page: field.page("page")? }),
         (Some("set" | "remove" | "add"), _) => {
-            let known = ["attribute", "element", "value", "text", "parent", "index", "fragment", "page"];
+            let known = ["attribute", "element", "value", "text", "parent", "index", "fragment", "exact", "page"];
             return Err(match keys.iter().find(|k| !known.contains(k)) {
                 Some(unknown) => format!("unknown key '{unknown}': {SHAPES}"),
                 None => format!("the keys {keys:?} fit no edit: {SHAPES}"),
@@ -77,6 +86,18 @@ impl Fields<'_> {
 
     fn index(&self, key: &str) -> Result<usize, String> {
         self.0.get(key).and_then(index).ok_or_else(|| format!("{key} is a child index: 0 or more"))
+    }
+
+    fn exact(&self, key: &str) -> Result<Exact, String> {
+        let wrong = || format!("{key} is {{\"skip\": a count of characters, \"before\": whitespace, \"after\": whitespace}}");
+        let object = self.0.get(key).and_then(Json::as_object).ok_or_else(wrong)?;
+        let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        if keys != ["after", "before", "skip"] {
+            return Err(wrong());
+        }
+        let inner = Fields(object);
+        Ok(Exact { skip: inner.index("skip")?, before: inner.text("before")?, after: inner.text("after")? })
     }
 
     fn page(&self, key: &str) -> Result<Page, String> {

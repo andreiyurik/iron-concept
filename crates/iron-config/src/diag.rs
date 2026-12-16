@@ -106,6 +106,7 @@ rules! {
     MIMIC_READ_BACK  = "IRON-E072", Some("REQ-CFG-018"), "specs/config-lifecycle.md";
     MIMIC_CREATE     = "IRON-E073", Some("REQ-CFG-019"), "specs/config-lifecycle.md";
     MIMIC_CHARACTER  = "IRON-E074", Some("REQ-CFG-018"), "specs/config-lifecycle.md";
+    MIMIC_EXACT      = "IRON-E075", Some("REQ-CFG-020"), "specs/config-lifecycle.md";
     HISTORIAN        = "IRON-E080", Some("REQ-HIS-013"), "specs/historian.md";
     RAW_RETENTION    = "IRON-E081", Some("REQ-HIS-014"), "specs/historian.md";
     NOTIFICATIONS    = "IRON-E090", Some("REQ-NTF-001"), "specs/notifications.md";

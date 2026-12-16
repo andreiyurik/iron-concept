@@ -9,7 +9,7 @@ use iron_config::{validate, Files};
 
 pub use iron_config::mimic::Address;
 pub use iron_config::yaml::{Member, Value};
-pub use mimic::{MimicEdit, Page};
+pub use mimic::{Exact, MimicEdit, Page};
 pub use wire::apply_json;
 
 #[derive(Debug, Clone, PartialEq)]

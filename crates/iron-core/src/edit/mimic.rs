@@ -10,7 +10,14 @@ pub enum MimicEdit {
     SetText { element: Address, text: String },
     RemoveAttribute { element: Address, name: String },
     RemoveElement { element: Address },
-    AddElement { parent: Address, index: usize, fragment: String },
+    AddElement { parent: Address, index: usize, fragment: String, exact: Option<Exact> },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Exact {
+    pub skip: usize,
+    pub before: String,
+    pub after: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -34,10 +41,16 @@ const READ_BACK_HINT: &str =
     "Nothing was written. Check the value's whitespace and the fragment's markup; an attribute value keeps no line break or tab.";
 const CHARACTER_HINT: &str = "Nothing was written. Remove the control character; a line break or tab belongs only in a text.";
 const DEPTH_HINT: &str = "Nothing was written. Flatten the groups: a mimic nests at most 64 elements deep.";
+const EXACT_HINT: &str =
+    "Nothing was written. Read the file again: skip counts characters after the preceding child, over whitespace and whole comments only.";
 const CREATE_HINT: &str = "Nothing was written. Open the existing mimic or choose another name; a page is a positive width and height.";
 
 fn refused(rule: &'static Rule, span: Span, path: impl Into<String>, message: impl Into<String>, hint: &'static str) -> Refused {
     Refused { rule, span, path: path.into(), message: message.into(), hint }
+}
+
+fn inexact(path: &Address, message: impl Into<String>) -> Refused {
+    refused(&diag::MIMIC_EXACT, Span::default(), path.to_string(), message, EXACT_HINT)
 }
 
 fn not_applicable(path: &Address, message: impl Into<String>) -> Refused {
@@ -157,7 +170,11 @@ fn splice_change(src: &str, element: &Element, position: &[usize], target: &Addr
         }
         MimicEdit::RemoveElement { .. } if position.is_empty() => Err(not_applicable(target, "the root <svg> cannot be removed")),
         MimicEdit::RemoveElement { .. } => Ok(splice(src, own_line(src, element.span), "")),
-        MimicEdit::AddElement { index, fragment, .. } => add(src, element, target, *index, fragment),
+        MimicEdit::AddElement { index, fragment, exact: None, .. } => add(src, element, target, *index, fragment),
+        MimicEdit::AddElement { index, fragment, exact: Some(exact), .. } => {
+            fragment_of(target, fragment)?;
+            add_exactly(src, element, target, *index, fragment, exact)
+        }
     }
 }
 
@@ -169,17 +186,7 @@ fn add(src: &str, parent: &Element, target: &Address, index: usize, fragment: &s
             format!("<{}> has {count} child elements, so a new one goes at 0 to {count}, not {index}", parent.name),
         ));
     }
-    let piece = document(fragment).map_err(|m| match m.rule == diag::MIMIC_DEPTH {
-        true => refused(&diag::MIMIC_DEPTH, Span::default(), target.to_string(), format!("the fragment's {}", m.message), DEPTH_HINT),
-        false => not_applicable(target, format!("the fragment is not one element: {}", m.message)),
-    })?;
-    if !holds_only_xml_chars(&piece) {
-        let message = "the fragment refers to a character XML 1.0 does not allow";
-        return Err(refused(&diag::MIMIC_CHARACTER, Span::default(), target.to_string(), message, CHARACTER_HINT));
-    }
-    if piece.span != (Span { start: 0, end: fragment.len() }) {
-        return Err(not_applicable(target, "the fragment must be exactly one element, with nothing before or after it"));
-    }
+    fragment_of(target, fragment)?;
     let insert = |at: usize, text: String| splice(src, Span { start: at, end: at }, &text);
     Ok(match (parent.children.get(index), parent.children.last(), parent.content) {
         (Some(next), _, _) => match indentation(src, next.span.start) {
@@ -193,6 +200,59 @@ fn add(src: &str, parent: &Element, target: &Address, index: usize, fragment: &s
         (None, None, Some(content)) => insert(content.end, fragment.to_string()),
         (None, None, None) => open_up(src, parent, target, fragment)?,
     })
+}
+
+fn fragment_of(target: &Address, fragment: &str) -> Result<Element, Refused> {
+    let piece = document(fragment).map_err(|m| match m.rule == diag::MIMIC_DEPTH {
+        true => refused(&diag::MIMIC_DEPTH, Span::default(), target.to_string(), format!("the fragment's {}", m.message), DEPTH_HINT),
+        false => not_applicable(target, format!("the fragment is not one element: {}", m.message)),
+    })?;
+    if !holds_only_xml_chars(&piece) {
+        let message = "the fragment refers to a character XML 1.0 does not allow";
+        return Err(refused(&diag::MIMIC_CHARACTER, Span::default(), target.to_string(), message, CHARACTER_HINT));
+    }
+    if piece.span != (Span { start: 0, end: fragment.len() }) {
+        return Err(not_applicable(target, "the fragment must be exactly one element, with nothing before or after it"));
+    }
+    Ok(piece)
+}
+
+fn add_exactly(src: &str, parent: &Element, target: &Address, index: usize, fragment: &str, exact: &Exact) -> Result<String, Refused> {
+    let count = parent.children.len();
+    if index > count {
+        return Err(not_applicable(
+            target,
+            format!("<{}> has {count} child elements, so a new one goes at 0 to {count}, not {index}", parent.name),
+        ));
+    }
+    let blank = |text: &str| text.chars().all(|c| matches!(c, ' ' | '\t' | '\r' | '\n'));
+    if !blank(&exact.before) || !blank(&exact.after) {
+        return Err(inexact(target, "exact before and after hold only spaces, tabs, and line breaks"));
+    }
+    let content =
+        parent.content.ok_or_else(|| inexact(target, format!("<{}/> has no content to place a fragment in exactly", parent.name)))?;
+    let start = if index == 0 { content.start } else { parent.children[index - 1].span.end };
+    let end = parent.children.get(index).map_or(content.end, |next| next.span.start);
+    let gap = &src[start..end];
+    let at = gap.char_indices().map(|(i, _)| i).chain([gap.len()]).nth(exact.skip).ok_or_else(|| {
+        inexact(target, format!("skip {} reaches past the next element: only {} characters lie before it", exact.skip, gap.chars().count()))
+    })?;
+    if !whitespace_and_comments(&gap[..at]) {
+        return Err(inexact(target, "the skipped characters must be whitespace and whole comments"));
+    }
+    let at = start + at;
+    Ok(splice(src, Span { start: at, end: at }, &format!("{}{fragment}{}", exact.before, exact.after)))
+}
+
+fn whitespace_and_comments(text: &str) -> bool {
+    let mut rest = text.trim_start();
+    while let Some(after) = rest.strip_prefix("<!--") {
+        match after.find("-->") {
+            Some(close) => rest = after[close + 3..].trim_start(),
+            None => return false,
+        }
+    }
+    rest.is_empty()
 }
 
 fn open_up(src: &str, element: &Element, target: &Address, inner: &str) -> Result<String, Refused> {

@@ -218,6 +218,17 @@ splices of the file's text; the file is never re-serialized.
   that sibling starts its own line, and directly beside it otherwise; text
   or a child put into a self-closing element opens it (`<g/>` becomes
   `<g>…</g>`). There is no further operation. `REQ-CFG-016 integration`
+- An `add` MAY instead place its fragment exactly, with `exact`: `skip`,
+  a count of characters after the end of the preceding child element (or
+  of the parent's opening tag, at index 0), and `before` and `after`,
+  whitespace. The server MUST then insert `before`, the fragment, and
+  `after` at that point, and no whitespace of its own; and MUST refuse,
+  writing nothing, a `before` or `after` holding anything but space, tab,
+  CR, and LF, a `skip` that reaches past the next child element or the
+  closing tag, skipped characters that are not whitespace and whole
+  comments, and a parent with no content (`<g/>`). The inverse of any
+  `remove`, built from the text the remove applied to, is then an exact
+  `add` that restores that text byte for byte. `REQ-CFG-020 integration`
 - A mimic edit MUST leave every byte it does not name untouched, never
   re-serializing the file, and the project's conformance vectors prove it
   byte for byte. `REQ-CFG-017 integration`
