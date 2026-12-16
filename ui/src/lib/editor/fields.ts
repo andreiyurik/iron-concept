@@ -1,6 +1,6 @@
 import type { Offset } from './geometry';
 import { moveEdits, OWN_POSITION, type Node } from './model';
-import { number, PLAIN_NUMBER } from './numbers';
+import { LEADING_TRANSLATE, number, PLAIN_NUMBER } from './numbers';
 import { sizeAttributes } from './resize';
 
 export function position(node: Node, offset: Offset | null): [string, string][] {
@@ -8,6 +8,16 @@ export function position(node: Node, offset: Offset | null): [string, string][] 
   const own = OWN_POSITION[node.name];
   const names = !own || node.attributes.transform !== undefined || after.has('transform') ? ['transform'] : own.flat();
   return names.map((n) => [n, after.get(n) ?? node.attributes[n] ?? (n === 'transform' ? 'none' : '0')]);
+}
+
+const AXIS_NAMES: Record<string, string> = { cx: 'x', cy: 'y' };
+
+export function readoutOf(shown: [string, string][]): string {
+  if (shown.length === 1 && shown[0][0] === 'transform') {
+    const translation = LEADING_TRANSLATE.exec(shown[0][1]);
+    return `x ${translation ? number(Number(translation[1])) : '0'}  y ${translation?.[2] ? number(Number(translation[2])) : '0'}`;
+  }
+  return shown.map(([name, value]) => `${AXIS_NAMES[name] ?? name} ${value}`).join('  ');
 }
 
 export interface Field {

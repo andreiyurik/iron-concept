@@ -124,17 +124,24 @@
   }
   .mimic :global([data-quality='BAD']),
   .mimic :global([data-quality='UNKNOWN']) {
-    fill: var(--fault) !important;
-    stroke: var(--fault);
-    stroke-dasharray: 4 3;
+    fill: none !important;
+    outline: 1.5px dashed var(--fault);
+    outline-offset: 2px;
   }
   .mimic :global([data-quality='UNCERTAIN']) {
-    stroke: var(--fault);
-    stroke-dasharray: 2 2;
+    outline: 1.5px dotted var(--fault);
+    outline-offset: 2px;
   }
-  .mimic :global(text[data-quality]),
-  .mimic :global(tspan[data-quality]) {
-    stroke: none;
+  .mimic :global(text[data-quality='BAD']),
+  .mimic :global(text[data-quality='UNKNOWN']),
+  .mimic :global(tspan[data-quality='BAD']),
+  .mimic :global(tspan[data-quality='UNKNOWN']) {
+    fill: var(--fault) !important;
+    outline: none;
+  }
+  .mimic :global(text[data-quality='UNCERTAIN']),
+  .mimic :global(tspan[data-quality='UNCERTAIN']) {
+    outline: none;
   }
   .mimic :global(.state-on) {
     fill: var(--state-on) !important;

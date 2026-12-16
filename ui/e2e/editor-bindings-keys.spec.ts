@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import { newProject, runDev, type DevSite } from './devsite';
-import { arrange, choose, FILE, openEditor, pumpStation, record, settled, undoAll } from './editor';
+import { arrange, choose, FILE, openEditor, pumpStation, record, settled, undoAll, address } from './editor';
 
 async function press(page: Page, testId: string, key = 'Enter'): Promise<void> {
   await page.getByTestId(testId).focus();
@@ -33,7 +33,7 @@ test('REQ-VIS-026: from an empty project to a bound, live screen by keyboard alo
     await page.keyboard.press('Enter');
     await settled(page);
     expect(site.read(file)).toContain('<g id="zone_1_air_temperature" font-family="sans-serif" font-size="14">');
-    await expect(page.getByTestId('inspector-address')).toHaveText('#zone_1_air_temperature');
+    await expect((await address(page))).toHaveText('#zone_1_air_temperature');
     await expect(page.locator('[data-testid="editor-page"] .mimic text[data-iron-tag]')).toHaveText(/^-?\d+\.\d °C$/, { timeout: 15_000 });
     await page.getByTestId('editor-page').focus();
     await page.keyboard.press('Escape');

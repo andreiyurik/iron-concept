@@ -1,6 +1,6 @@
 <script lang="ts">
-  import Button from '../kit/Button.svelte';
   import Checkbox from '../kit/Checkbox.svelte';
+  import Icon from '../kit/Icon.svelte';
   import PropertyGroup from '../kit/PropertyGroup.svelte';
   import PropertyRow from '../kit/PropertyRow.svelte';
   import type { CommandDefinition, TagInfo, TagState } from '../types';
@@ -57,16 +57,21 @@
   {#each instance.slots as state (state.slot.name)}
     <PropertyRow label={state.slot.label} hint="{kindWord(state)}{state.slot.optional ? ', optional' : ''}">
       {#snippet children(id)}
-        <Button
-          size="sm"
+        <button
+          class="k-btn slot"
+          data-variant="ghost"
+          data-size="sm"
+          type="button"
+          class:unbound={state.bound === null}
           disabled={!editable}
-          expanded={picking === state.slot.name}
-          label="{state.slot.label}: {state.bound ?? 'not bound'}"
-          testid="slot-{state.slot.name}"
+          aria-expanded={picking === state.slot.name}
+          aria-label="{state.slot.label}: {state.bound ?? 'not bound'}"
+          data-testid="slot-{state.slot.name}"
           onclick={() => (picking = picking === state.slot.name ? null : state.slot.name)}
         >
-          <span class="bound" class:unbound={state.bound === null} data-testid="slot-{state.slot.name}-value">{state.bound ?? 'Not bound'}</span>
-        </Button>
+          {#if state.bound === null}<Icon name="add" size="sm" />{/if}
+          <span class="bound" data-testid="slot-{state.slot.name}-value">{state.bound ?? 'Not bound'}</span>
+        </button>
       {/snippet}
     </PropertyRow>
     {#if picking === state.slot.name}
@@ -94,16 +99,30 @@
     color: var(--muted);
     font-size: var(--text-xs);
   }
+  .slot {
+    justify-content: flex-start;
+    width: 100%;
+    border-color: var(--border-control);
+    background: var(--field);
+  }
+  .slot:hover:not(:disabled) {
+    border-color: var(--accent);
+  }
+  .slot.unbound {
+    border-style: dashed;
+    border-color: var(--border-control);
+    background: transparent;
+    color: var(--muted);
+  }
   .bound {
-    max-width: 10rem;
+    min-width: 0;
     overflow: hidden;
     font-family: var(--font-mono);
     font-size: var(--text-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .unbound {
-    color: var(--muted);
+  .unbound .bound {
     font-family: var(--font-sans);
     font-size: var(--type-body);
   }

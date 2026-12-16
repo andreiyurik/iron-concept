@@ -96,7 +96,7 @@
           <BindingTable {store} {ops} {nodes} {tags} {states} {commands} {editable} />
         {/if}
         <GeometryFields {ops} {view} {nodes} {instance} editable={store.editable && (!node || !store.isLocked(node.path))} />
-        <StyleFields {store} {ops} {nodes} {editable} />
+        {#if !instance}<StyleFields {store} {ops} {nodes} {editable} />{/if}
       {/if}
     </PropertyGrid>
   </div>

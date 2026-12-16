@@ -5,6 +5,9 @@
   import { fetchPoints } from './history';
   import { router } from './route.svelte';
   import { align, type Columns, MAX_PENS, RANGES } from './trend';
+  import Checkbox from './kit/Checkbox.svelte';
+  import Panel from './kit/Panel.svelte';
+  import SegmentedControl from './kit/SegmentedControl.svelte';
   import TrendChart from './TrendChart.svelte';
 
   let { areas, byPath, param }: { areas: Area[]; byPath: Map<string, TagInfo>; param: string } = $props();
@@ -14,6 +17,8 @@
   let loaded = $state<{ paths: string[]; from: number; to: number; data: Columns }>({ paths: [], from: 0, to: 0, data: [[]] });
   let lastPoints = new Map<string, Point[]>();
   let unavailable = $state(0);
+  let rangeLabel = $state(RANGES[0].label);
+  const rangeChoices = RANGES.map((r) => ({ id: r.label, label: r.label }));
   let generation = 0;
 
   let selected = $derived(param.split(',').filter((path) => byPath.has(path)).slice(0, MAX_PENS));
@@ -53,36 +58,28 @@
 </script>
 
 <div class="trends" data-testid="trend-screen">
-  <section class="panel picker" aria-labelledby="pens-heading">
-    <h2 class="panel-title" id="pens-heading">Pens <span class="muted">{selected.length} of {MAX_PENS}</span></h2>
+  <Panel title="Pens">
+    {#snippet actions()}<span class="muted">{selected.length} of {MAX_PENS}</span>{/snippet}
     {#each areas as area (area.name)}
       <fieldset>
         <legend class="subheading">{humanize(area.name)}</legend>
         {#each area.tags as tag (tag.path)}
-          <label>
-            <input
-              type="checkbox"
-              checked={selected.includes(tag.path)}
-              disabled={!selected.includes(tag.path) && selected.length >= MAX_PENS}
-              onchange={(event) => choose(tag.path, event.currentTarget.checked)}
-              data-testid="pen-choice-{tag.path}"
-            />
-            {tagLabel(tag.path)}
-          </label>
+          <Checkbox
+            label={tagLabel(tag.path)}
+            checked={selected.includes(tag.path)}
+            disabled={!selected.includes(tag.path) && selected.length >= MAX_PENS}
+            onchange={(on) => choose(tag.path, on)}
+            testid="pen-choice-{tag.path}"
+          />
         {/each}
       </fieldset>
     {/each}
-  </section>
+  </Panel>
 
-  <section class="panel chart" aria-labelledby="trend-heading">
-    <h2 class="panel-title" id="trend-heading">Trends</h2>
+  <Panel title="Trends">
     <div class="controls">
-      <div class="ranges" role="group" aria-label="Time range">
-        {#each RANGES as r (r.label)}
-          <button type="button" aria-pressed={range === r} onclick={() => (range = r)} data-testid="range-{r.label}">{r.label}</button>
-        {/each}
-      </div>
-      <label><input type="checkbox" bind:checked={follow} data-testid="follow" /> Follow live</label>
+      <SegmentedControl label="Time range" options={rangeChoices} bind:value={rangeLabel} testid="range" onchange={(id) => (range = RANGES.find((r) => r.label === id) ?? range)} />
+      <Checkbox label="Follow live" bind:checked={follow} testid="follow" />
       <span class="muted">{range.width === 'raw' ? 'raw samples' : '1-minute averages'}; bad data is a gap</span>
     </div>
     {#if unavailable > 0}
@@ -95,7 +92,7 @@
     {:else}
       <p class="muted">Loading history…</p>
     {/if}
-  </section>
+  </Panel>
 </div>
 
 <style>
@@ -106,19 +103,18 @@
     align-items: start;
   }
   fieldset {
+    display: flex;
+    flex-direction: column;
     margin: 0;
     padding: 0;
     border: none;
   }
-  .picker label {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 2px 0;
-    font-size: var(--text-sm);
+  legend {
+    padding: 0;
+    margin: 0 0 var(--space-1);
   }
-  .picker input {
-    min-height: 0;
+  fieldset + fieldset {
+    margin-top: var(--space-3);
   }
   .controls {
     display: flex;
@@ -126,23 +122,6 @@
     align-items: center;
     gap: var(--space-4);
     margin-bottom: var(--space-3);
-  }
-  .controls label {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    font-size: var(--text-sm);
-  }
-  .ranges {
-    display: flex;
-  }
-  .ranges button {
-    border-radius: 0;
-  }
-  .ranges button[aria-pressed='true'] {
-    border-color: var(--text);
-    background: var(--text);
-    color: var(--surface);
   }
   @media (max-width: 900px) {
     .trends {

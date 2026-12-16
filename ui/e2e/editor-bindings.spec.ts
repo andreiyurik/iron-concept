@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { DevSite } from './devsite';
-import { changedLines, choose, drawn, FILE, openEditor, pagePoint, PUMP, pumpStation, record, row, RUN_BUTTON, settled, showTags, undoAll, type Traffic } from './editor';
+import { changedLines, choose, drawn, FILE, openEditor, pagePoint, PUMP, pumpStation, record, row, RUN_BUTTON, settled, showTags, undoAll, type Traffic, address } from './editor';
 
 let site: DevSite;
 let original: string;
@@ -202,7 +202,7 @@ test('REQ-VIS-023, REQ-VIS-028: a tag dropped on empty page is a finished elemen
   expect(add.fragment).toContain('<g id="station_flow">');
   expect(add.fragment).toContain('<text x="40" y="305">Flow</text>');
   expect(add.fragment).toContain('data-iron-format="%.1f m³/h"');
-  await expect(page.getByTestId('inspector-address')).toHaveText('#station_flow');
+  await expect((await address(page))).toHaveText('#station_flow');
   await expect(page.getByTestId('binding-table')).toBeVisible();
   await expect(drawn(page, [15, 1])).toHaveText(/^\d+\.\d m³\/h$/, { timeout: 15_000 });
   await page.getByTestId('editor-page').focus();

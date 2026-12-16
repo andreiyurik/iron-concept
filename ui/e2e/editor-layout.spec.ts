@@ -12,14 +12,18 @@ test.afterEach(async () => {
   await site.stop();
 });
 
-function drawnElements(text: string): { all: number; bound: number } {
-  const tags = [...text.matchAll(/<([a-zA-Z]+)\b([^>]*)>/g)].filter((m) => !['svg', 'title', 'desc', 'defs'].includes(m[1]));
-  return { all: tags.length, bound: tags.filter((m) => m[2].includes('data-iron-')).length };
+async function drawnObjects(page: Page, text: string): Promise<{ all: number; bound: number }> {
+  return page.evaluate((source) => {
+    const root = new DOMParser().parseFromString(source, 'image/svg+xml').documentElement;
+    const objects = [...root.children].filter((c) => !['title', 'desc', 'defs', 'style', 'metadata'].includes(c.localName));
+    const bound = objects.filter((o) => [o, ...o.querySelectorAll('*')].some((e) => e.getAttributeNames().some((n) => n.startsWith('data-iron-'))));
+    return { all: objects.length, bound: bound.length };
+  }, text);
 }
 
 async function counts(page: Page): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
-  for (const name of ['elements', 'bound', 'unbound', 'diagnostics']) out[name] = Number(await page.getByTestId(`page-count-${name}`).textContent());
+  for (const name of ['objects', 'bound', 'unbound', 'diagnostics']) out[name] = Number(await page.getByTestId(`page-count-${name}`).textContent());
   return out;
 }
 
@@ -29,8 +33,8 @@ test('the inspector is never empty: with nothing selected it shows the page, its
   await expect(inspector.getByTestId('inspector-title')).toHaveText('Page');
   await expect(inspector.getByTestId('page-size')).toHaveText('640 × 320');
   await expect(inspector.getByTestId('page-title')).toHaveText('Pump station');
-  const expected = drawnElements(site.read(FILE));
-  expect(await counts(page)).toEqual({ elements: expected.all, bound: expected.bound, unbound: expected.all - expected.bound, diagnostics: 0 });
+  const expected = await drawnObjects(page, site.read(FILE));
+  expect(await counts(page)).toEqual({ objects: expected.all, bound: expected.bound, unbound: expected.all - expected.bound, diagnostics: 0 });
   await row(page, PUMP).click();
   await expect(inspector.getByTestId('inspector-title')).toHaveText('Circle r 30');
   await expect(inspector.getByTestId('page-size')).toHaveCount(0);

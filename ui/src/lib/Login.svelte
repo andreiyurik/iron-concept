@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from './kit/Button.svelte';
   let { onlogin }: { onlogin: () => void } = $props();
 
   let user = $state('');
@@ -31,11 +32,11 @@
 </script>
 
 <main class="login">
-  <form class="panel" onsubmit={submit} data-testid="login" aria-labelledby="login-heading">
-    <h1 id="login-heading"><span class="mark">IRON</span> <span class="muted">Log in to the site</span></h1>
-    <label>User <input name="user" autocomplete="username" bind:value={user} required /></label>
-    <label>Password <input name="password" type="password" autocomplete="current-password" bind:value={password} required /></label>
-    <button type="submit" class="primary" disabled={busy}>Log in</button>
+  <form onsubmit={submit} data-testid="login" aria-labelledby="login-heading">
+    <h1 id="login-heading"><span class="mark">IRON</span><span class="muted">Log in to the site</span></h1>
+    <label>User <span class="k-field" data-size="lg"><input class="k-input" name="user" autocomplete="username" bind:value={user} required /></span></label>
+    <label>Password <span class="k-field" data-size="lg"><input class="k-input" name="password" type="password" autocomplete="current-password" bind:value={password} required /></span></label>
+    <Button type="submit" variant="primary" size="lg" disabled={busy}>Log in</Button>
     {#if problem}<p class="banner fault-text" role="alert">{problem}</p>{/if}
   </form>
 </main>
@@ -46,40 +47,46 @@
     place-items: center;
     min-height: 100vh;
     padding: var(--space-4);
+    background: var(--bg);
   }
   form {
+    --accent-fill: var(--blue-60);
+    --accent-fill-hover: var(--blue-60-hover);
+    --accent-fill-active: var(--blue-80);
+    --on-accent: var(--grey-0);
     display: flex;
     flex-direction: column;
     gap: var(--space-4);
     width: min(100%, 22rem);
     padding: var(--space-6);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
   }
   h1 {
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
     margin-bottom: var(--space-2);
-    font-size: 1.75rem;
   }
   .mark {
-    font-weight: 800;
+    font-size: var(--text-value);
+    font-weight: var(--weight-bold);
     letter-spacing: 0.12em;
+  }
+  h1 .muted {
+    font-size: var(--text-md);
   }
   label {
     display: flex;
     flex-direction: column;
     gap: var(--space-1);
     color: var(--muted);
-    font-size: var(--text-sm);
-    font-weight: 600;
+    font-size: var(--type-body);
+    font-weight: var(--weight-semibold);
   }
-  input {
+  label .k-field {
     color: var(--text);
-    font-size: var(--text-md);
-    font-weight: 400;
-  }
-  button {
-    min-height: 2.75rem;
-    font-size: var(--text-md);
+    font-weight: var(--weight-regular);
   }
 </style>

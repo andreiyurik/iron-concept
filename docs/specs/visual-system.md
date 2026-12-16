@@ -66,7 +66,11 @@ to the screen itself:
 > follow the browser's color scheme. Gauges, status widgets, mimics,
 > dashboard files, an event screen, trend zoom and a marker for `UNCERTAIN`
 > trend samples are not built. The sparkline is hand-drawn SVG, not uPlot:
-> it has no axes. The UI's source, build, and embedding:
+> it has no axes. The operator's screens are built on the same design
+> kit as the editor ([the design system](../vision/editor-ux.md#the-design-system)):
+> its tokens, spacing, control heights, tables, buttons, fields, tabs and
+> badges, in the grey chrome with no accent — hue on these screens still
+> means abnormal. The UI's source, build, and embedding:
 > [ADR 0022](../decisions/0022-ui-build-and-embedding.md).
 
 ### The shell and its screens
@@ -308,8 +312,9 @@ Normative:
   of the command's type and inside its `limits` (`IRON-E115`).
   `REQ-VIS-012 unit`
 - A bound element whose tag is `BAD` or has no value MUST show that in text
-  (`BAD`, `NO VALUE`) and be drawn as a fault, with its fill, class, and
-  animation reset; an `UNCERTAIN` value MUST be shown with its quality named
+  (`BAD`, `NO VALUE`) and be drawn as a fault — its fill, class, and
+  animation reset, a dashed outline in the fault colour, its inner detail
+  left readable; an `UNCERTAIN` value MUST be shown with its quality named
   beside it — never a plausible stale number. `REQ-VIS-013 integration`
 - Where the UI draws a mimic, the paint the mimic leaves unset MUST follow
   the theme: the drawing inherits the UI's text colour as its default

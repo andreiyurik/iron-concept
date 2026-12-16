@@ -238,6 +238,10 @@ the gallery at `#/kit` under `iron dev` ([light](../assets/screenshots/kit.png),
   priority, fault, and mimic colours keep their own rules and are never the
   accent. The scope is `data-chrome="engineering"`; outside it the accent
   tokens are the grey text colour.
+- **The operator's shell uses the same kit** — top bar, alarm banner,
+  navigation, cards, tables, filters, confirm step, faceplate, mimics tabs,
+  login — in the grey chrome: no accent, the alarm priorities and the one
+  fault colour unchanged. Its primary button is the inverted text colour.
 - **The font is unchanged**: the shell's stacks.
 - **Licence.** Values and individual icons are MIT; no iX logo, name, brand
   theme, or font is used. The notices are in `ui/THIRD-PARTY.md`.

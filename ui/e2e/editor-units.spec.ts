@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { editorGate } from '../src/lib/editor/gate';
-import { position } from '../src/lib/editor/fields';
+import { position, readoutOf } from '../src/lib/editor/fields';
 import { boxThrough, pixelBox } from '../src/lib/editor/geometry';
 import { TagDrop, type DropHost } from '../src/lib/editor/gestures';
 import { addressLabel, addressOf, countOf, inverse, matches, moveEdits, type Node, number, patchOf, sameTree, shifted, stillServes, translated, viewBoxOf } from '../src/lib/editor/model';
@@ -83,6 +83,14 @@ test('the readout names what a move writes', () => {
   ]);
   expect(position(node('g', {}), null)).toEqual([['transform', 'none']]);
   expect(position(node('g', {}), { dx: 2, dy: 3 })).toEqual([['transform', 'translate(2 3)']]);
+});
+
+test('the on-canvas readout shows coordinates, never a raw attribute', () => {
+  expect(readoutOf(position(node('g', { transform: 'translate(290 130)' }), null))).toBe('x 290  y 130');
+  expect(readoutOf(position(node('g', {}), null))).toBe('x 0  y 0');
+  expect(readoutOf(position(node('g', { transform: 'translate(5)' }), { dx: 1, dy: 2 }))).toBe('x 6  y 2');
+  expect(readoutOf(position(node('circle', { cx: '260', cy: '220' }), null))).toBe('x 260  y 220');
+  expect(readoutOf(position(node('rect', { x: '4', y: '5' }), null))).toBe('x 4  y 5');
 });
 
 test('the page size comes from the viewBox, then width and height', () => {

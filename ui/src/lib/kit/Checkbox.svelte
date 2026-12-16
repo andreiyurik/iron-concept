@@ -8,15 +8,16 @@
     indeterminate?: boolean;
     disabled?: boolean;
     hideLabel?: boolean;
+    testid?: string;
     onchange?: (checked: boolean) => void;
   }
 
-  let { checked = $bindable(), label, id, indeterminate = false, disabled = false, hideLabel = false, onchange }: Props = $props();
+  let { checked = $bindable(), label, id, indeterminate = false, disabled = false, hideLabel = false, testid, onchange }: Props = $props();
 </script>
 
 <label class="check" class:disabled>
   <span class="box">
-    <input class="k-focusable" type="checkbox" {id} {disabled} {indeterminate} bind:checked onchange={() => onchange?.(checked)} />
+    <input class="k-focusable" type="checkbox" {id} data-testid={testid} {disabled} {indeterminate} bind:checked onchange={() => onchange?.(checked)} />
     <span class="mark">{#if indeterminate}<Icon name="minus" size="sm" />{:else}<Icon name="check" size="sm" />{/if}</span>
   </span>
   <span class:visually-hidden={hideLabel}>{label}</span>

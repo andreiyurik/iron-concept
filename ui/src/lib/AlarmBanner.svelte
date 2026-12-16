@@ -38,12 +38,13 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: var(--space-2) var(--space-4);
-    padding: var(--space-1) var(--space-4);
+    gap: var(--space-1) var(--space-4);
+    min-height: var(--control-md);
+    padding: var(--space-1) var(--space-3);
     border-bottom: 1px solid var(--line);
     background: var(--surface-2);
     color: var(--text);
-    font-size: var(--text-sm);
+    font-size: var(--type-body);
   }
   .alarm-banner:hover {
     background: var(--surface);

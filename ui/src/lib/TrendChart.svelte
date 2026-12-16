@@ -132,7 +132,7 @@
 
 <div class="trend" data-testid="trend-chart" data-series={pens.length} data-points={data[0]?.length ?? 0}>
   <div class="plot" bind:this={host}></div>
-  <table class="legend" data-testid="trend-legend">
+  <table class="legend k-table" data-testid="trend-legend">
     <thead>
       <tr><th scope="col">Pen</th><th scope="col">Tag</th><th scope="col">{cursor === null ? 'Latest' : 'At cursor'}</th></tr>
     </thead>

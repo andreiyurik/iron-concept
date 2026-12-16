@@ -65,18 +65,22 @@
         {#if problem}<span class="problem" role="alert" data-testid="inspector-name-problem"><Icon name="warning-filled" size="sm" />{problem}</span>{/if}
       {/snippet}
     </PropertyRow>
+  {/if}
+  <PropertyRow label="Locked" hint="Editor only, never saved. A locked element is not picked on the page.">
+    {#snippet children(id)}<Toggle {id} label="Locked" hideLabel checked={locked} onchange={setLocked} />{/snippet}
+  </PropertyRow>
+  <PropertyRow label="Hidden" hint="Editor only, never saved.">
+    {#snippet children(id)}<Toggle {id} label="Hidden" hideLabel checked={hidden} onchange={setHidden} />{/snippet}
+  </PropertyRow>
+</PropertyGroup>
+<PropertyGroup title="Advanced" bind:open={groups.advanced}>
+  {#if node}
     <PropertyRow label="Address" hint="With no id an element is addressed by its position.">
       {#snippet children()}<code data-testid="inspector-address">{addressLabel(node)}</code>{/snippet}
     </PropertyRow>
   {/if}
   <PropertyRow label="Kind">
     {#snippet children()}<code>{kinds}</code>{/snippet}
-  </PropertyRow>
-  <PropertyRow label="Locked" hint="Editor only, never saved. A locked element is not picked on the page.">
-    {#snippet children(id)}<Toggle {id} label="Locked" hideLabel checked={locked} onchange={setLocked} />{/snippet}
-  </PropertyRow>
-  <PropertyRow label="Hidden" hint="Editor only, never saved.">
-    {#snippet children(id)}<Toggle {id} label="Hidden" hideLabel checked={hidden} onchange={setHidden} />{/snippet}
   </PropertyRow>
 </PropertyGroup>
 

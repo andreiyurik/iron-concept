@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { Connection } from './live.svelte';
   import type { DevStatus } from './types';
+  import Badge from './kit/Badge.svelte';
+  import Button from './kit/Button.svelte';
 
   interface Props {
     site: string;
@@ -29,12 +31,12 @@
 </script>
 
 <header class="top">
-  <h1><span class="mark">IRON</span> <span class="site" data-testid="site">{site}</span></h1>
+  <h1><span class="mark">IRON</span><span class="site" data-testid="site">{site}</span></h1>
   <p class="clock" data-testid="clock">
     <time datetime={new Date(now).toISOString()}>{date} <b>{time}</b></time>
     {#if suspectSamples > 0}
-      <span class="badge fault" data-testid="clock-trust" title="Samples carry a timestamp from a clock that may be wrong"
-        >CLOCK SUSPECT · {suspectSamples} {suspectSamples === 1 ? 'tag' : 'tags'}</span
+      <Badge tone="fault" testid="clock-trust" title="Samples carry a timestamp from a clock that may be wrong"
+        >CLOCK SUSPECT · {suspectSamples} {suspectSamples === 1 ? 'tag' : 'tags'}</Badge
       >
     {:else}
       <span class="trust" data-testid="clock-trust" title="No sample is marked clock-suspect">samples trusted</span>
@@ -48,51 +50,51 @@
   </p>
   <p class="who" data-testid="session">
     <span>{identity} · {role}</span>
-    {#if identity !== 'local'}<button type="button" onclick={onlogout}>Log out</button>{/if}
+    {#if identity !== 'local'}<Button variant="ghost" size="sm" onclick={onlogout}>Log out</Button>{/if}
   </p>
 </header>
 
 <style>
   .top {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1) var(--space-5);
-    padding: var(--space-1) var(--space-4);
+    min-height: var(--control-lg);
+    padding: var(--space-1) var(--space-3);
     border-bottom: 1px solid var(--line);
     background: var(--surface);
-    font-size: var(--text-sm);
+    font-size: var(--type-body);
   }
   h1 {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
     margin-right: auto;
-    font-size: var(--text-md);
-    font-weight: 600;
+    font-size: var(--text-lg);
+    font-weight: var(--weight-semibold);
   }
   .mark {
-    font-weight: 800;
+    font-weight: var(--weight-bold);
     letter-spacing: 0.12em;
   }
   .site {
-    margin-left: var(--space-2);
     color: var(--muted);
+    font-size: var(--text-md);
+    font-weight: var(--weight-regular);
   }
   .clock,
   .connection,
   .who {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
+    gap: var(--space-2);
     color: var(--muted);
   }
   .clock time {
     color: var(--text);
-    font-variant-numeric: tabular-nums;
   }
   .connection.lost {
     color: var(--fault);
-    font-weight: 700;
-  }
-  .who button {
-    min-height: 1.5rem;
+    font-weight: var(--weight-bold);
   }
 </style>

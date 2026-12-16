@@ -187,24 +187,6 @@ code {
   font-size: 0.9em;
 }
 
-.panel {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-  padding: var(--space-3) var(--space-4);
-}
-
-.panel-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-3);
-  margin-bottom: var(--space-3);
-  font-size: var(--text-lg);
-  font-weight: 650;
-}
-
 .subheading {
   margin: var(--space-4) 0 var(--space-2);
   color: var(--muted);
@@ -242,16 +224,6 @@ code {
   color: var(--surface);
 }
 
-.badge.dashed {
-  border-style: dashed;
-}
-
-.badge.inverted {
-  border-color: var(--text);
-  background: var(--text);
-  color: var(--surface);
-}
-
 .fault-text {
   color: var(--fault);
   font-weight: 600;
@@ -259,10 +231,13 @@ code {
 
 .banner {
   padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
   border-left: 4px solid var(--fault);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  font-size: var(--type-body);
 }
+
 
 button {
   font: inherit;
@@ -311,10 +286,6 @@ input[type='radio'] {
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
-}
-
-.table-scroll {
-  overflow-x: auto;
 }
 
 table {

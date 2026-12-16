@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { Diagnostic } from './types';
+  import Badge from './kit/Badge.svelte';
 
   let { d, compact = false }: { d: Diagnostic; compact?: boolean } = $props();
 </script>
 
 {#if !compact}<p class="where">
-  <span class="badge">{d.severity}</span>
+  <Badge>{d.severity}</Badge>
   <code class="code">{d.code}</code>
   <code data-testid="diagnostic-location">{d.location.file}:{d.location.line}:{d.location.col}</code>
   {#if d.location.path}<span class="path">{d.location.path}</span>{/if}
@@ -18,7 +19,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-3);
-    align-items: baseline;
+    align-items: center;
   }
   .code {
     color: var(--fault);

@@ -3,13 +3,17 @@
 
   interface Props {
     tone?: 'neutral' | 'accent' | 'fault' | 'inverted';
+    solid?: boolean;
+    dashed?: boolean;
+    testid?: string;
+    title?: string;
     children: Snippet;
   }
 
-  let { tone = 'neutral', children }: Props = $props();
+  let { tone = 'neutral', solid = false, dashed = false, testid, title, children }: Props = $props();
 </script>
 
-<span class="badge-kit" data-tone={tone}>{@render children()}</span>
+<span class="badge-kit" class:solid class:dashed data-tone={tone} data-testid={testid} {title}>{@render children()}</span>
 
 <style>
   .badge-kit {
@@ -31,6 +35,13 @@
   [data-tone='fault'] {
     border-color: var(--fault);
     color: var(--fault);
+  }
+  [data-tone='fault'].solid {
+    background: var(--fault);
+    color: var(--surface);
+  }
+  .dashed {
+    border-style: dashed;
   }
   [data-tone='inverted'] {
     border-color: var(--text);

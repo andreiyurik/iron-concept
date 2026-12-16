@@ -95,6 +95,36 @@ test('REQ-VIS-026: dragging a tile shows the footprint and drops one symbol; a s
   await undoAll(page, site, EMPTY);
 });
 
+test('REQ-VIS-026: an instance has no Style group, keeps Address and Kind under a collapsed Advanced, shows its slot neutrally, and counts as one object', async ({ page }) => {
+  await openEmpty(page);
+  await page.getByTestId('symbol-pump-centrifugal').dblclick();
+  await settled(page);
+  const inspector = page.getByTestId('inspector');
+  await expect(inspector.getByRole('button', { name: 'Style' })).toHaveCount(0);
+  await expect(inspector.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByTestId('inspector-address')).toHaveCount(0);
+  const neutral = () =>
+    page.getByTestId('slot-state').evaluate((slot) => {
+      const probe = document.createElement('i');
+      slot.append(probe);
+      probe.style.color = 'var(--accent)';
+      const accent = getComputedStyle(probe).color;
+      probe.remove();
+      const style = getComputedStyle(slot);
+      return [style.color, style.borderTopColor, style.backgroundColor].includes(accent);
+    });
+  expect(await neutral()).toBe(false);
+  await page.getByTestId('slot-state').click();
+  await page.getByTestId('picker-search').fill('running');
+  await page.keyboard.press('Enter');
+  await settled(page);
+  expect(await neutral()).toBe(false);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('page-count-objects')).toHaveText('1');
+  await expect(page.getByTestId('page-count-bound')).toHaveText('1');
+  await expect(page.getByTestId('page-count-unbound')).toHaveText('0');
+});
+
 test('REQ-VIS-026: binding a state slot, a level slot and a command slot writes the manifest attributes and validates on the server', async ({ page }) => {
   const traffic = record(page);
   await openEmpty(page);

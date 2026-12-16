@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { EDITOR_NEEDS } from '../src/lib/editor/gate';
 import type { DevSite } from './devsite';
-import { centre, changedLines, connectionTexts, drawn, FILE, openEditor, PUMP, pumpStation, record, row, RUN_BUTTON, showTags, watchConnection, written } from './editor';
+import { centre, changedLines, connectionTexts, drawn, FILE, openEditor, PUMP, pumpStation, record, row, RUN_BUTTON, showTags, watchConnection, written, address } from './editor';
 import type { ServerMessage } from '../src/lib/types';
 import { injectMessages } from './inject';
 
@@ -48,7 +48,7 @@ test('REQ-VIS-023, REQ-VIS-024: the picker dry-runs each candidate; a refused ta
   const traffic = record(page);
   await openEditor(page, site);
   await row(page, PUMP).click();
-  await expect(page.getByTestId('inspector-address')).toHaveText('/7/0');
+  await expect((await address(page))).toHaveText('/7/0');
 
   await test.step('the highlighted candidate is dry-run before anything is chosen', async () => {
     await page.getByTestId('bind-control').click();
@@ -144,7 +144,7 @@ test('REQ-VIS-023: a drag is optimistic, one request on release, written as the 
     await page.mouse.move(from.x + 30, from.y, { steps: 6 });
     await page.mouse.move(from.x + 60, from.y, { steps: 6 });
     await expect(drawn(page, PUMP)).toHaveAttribute('transform', /^translate\(\d+ 0\)$/);
-    await expect(page.getByTestId('readout')).toContainText(/cx \d+ {2}cy 220/);
+    await expect(page.getByTestId('readout')).toContainText(/x \d+ {2}y 220/);
     expect(traffic.edits).toEqual([]);
     await page.mouse.up();
     const after = await written(page, site, original);
@@ -191,7 +191,7 @@ test('REQ-VIS-023: arrow keys nudge the selected element by one grid step, Shift
   await openEditor(page, site);
   await row(page, PUMP).click();
   await page.getByTestId('editor-page').focus();
-  await expect(page.getByTestId('inspector-address')).toHaveText('/7/0');
+  await expect((await address(page))).toHaveText('/7/0');
   await watchConnection(page);
   await page.keyboard.press('ArrowRight');
   await expect.poll(() => site.read(FILE)).toContain('cx="270"');
@@ -334,7 +334,7 @@ test('a drag cancelled by Esc or by a lost pointer capture reverts and sends not
     await expect(drawn(page, PUMP)).not.toHaveAttribute('transform');
     await page.mouse.move(from.x + 80, from.y, { steps: 3 });
     await page.mouse.up();
-    await expect(page.getByTestId('inspector-address')).toHaveText('/7/0');
+    await expect((await address(page))).toHaveText('/7/0');
   }
   await page.waitForTimeout(500);
   expect(traffic.edits).toEqual([]);
@@ -438,7 +438,7 @@ test('REQ-VIS-025: in Edit mode a click on a command element selects it and send
   const traffic = record(page);
   await openEditor(page, site);
   await drawn(page, RUN_BUTTON).locator('text').click();
-  await expect(page.getByTestId('inspector-address')).toHaveText('/13');
+  await expect((await address(page))).toHaveText('/13');
   await expect(drawn(page, RUN_BUTTON)).not.toHaveAttribute('role', 'button');
   for (const key of ['Enter', ' ']) await drawn(page, RUN_BUTTON).dispatchEvent('keydown', { key, bubbles: true });
   await page.waitForTimeout(500);
@@ -453,7 +453,7 @@ test('REQ-VIS-025: in Edit mode a tap on a command element selects it and sends 
   const traffic = record(page);
   await openEditor(page, site);
   await drawn(page, RUN_BUTTON).locator('text').tap();
-  await expect(page.getByTestId('inspector-address')).toHaveText('/13');
+  await expect((await address(page))).toHaveText('/13');
   await page.waitForTimeout(500);
   await expect(page.getByTestId('mimic-confirm')).toHaveCount(0);
   expect(traffic.commands).toEqual([]);
@@ -472,7 +472,7 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.mouse.move(0, 0);
     await page.waitForTimeout(500);
     const offenders = await page.evaluate(() => {
-      const diagnostic = '.fault, [data-testid="diagnostics-summary"], [data-testid^="strip-"], [data-testid="inspector-refusal"], [data-testid="refused-mark"], .refused, .refused-key, .fault-text, .badge.fault';
+      const diagnostic = '.fault, [data-testid="diagnostics-summary"], [data-testid^="strip-"], [data-testid="inspector-refusal"], [data-testid="refused-mark"], .refused, .refused-key, .fault-text, .badge.fault, [data-tone="fault"]';
       const probe = document.createElement('i');
       document.body.append(probe);
       const resolved = (token: string) => {

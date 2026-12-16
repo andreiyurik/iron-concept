@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Edit } from '../src/lib/editor/model';
 import type { DevSite } from './devsite';
 import { doc, operations, SHAPES } from './shapes';
-import { arrange, centre, changedLines, choose, drawn, FILE, openEditor, PUMP, PUMP_GROUP, pagePoint, pumpStation, record, RUN_BUTTON, row, settled, undoAll } from './editor';
+import { arrange, centre, changedLines, choose, drawn, FILE, openEditor, PUMP, PUMP_GROUP, pagePoint, pumpStation, record, RUN_BUTTON, row, settled, undoAll, address } from './editor';
 
 let site: DevSite;
 let original: string;
@@ -162,7 +162,7 @@ test('REQ-VIS-023, REQ-VIS-028: F2 names, Ctrl+D duplicates with a unique id and
   expect(duplicated).toContain(
     '            cx="260" cy="220" r="30" fill="#f4f5f7" stroke="currentColor" stroke-width="3" id="pump"/>\n    <circle data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"\n            cx="270" cy="230" r="30" fill="#f4f5f7" stroke="currentColor" stroke-width="3" id="pump-2"/>\n',
   );
-  await expect(page.getByTestId('inspector-address')).toHaveText('#pump-2');
+  await expect((await address(page))).toHaveText('#pump-2');
 
   await page.keyboard.press('Delete');
   await settled(page);
@@ -217,7 +217,7 @@ test('REQ-VIS-023: group wraps the selection in a g and ungroup gives the childr
   const grouped = site.read(FILE);
   expect(grouped).toContain('text-anchor="middle">--</text>\n\n  <g>\n    <g data-iron-command="pump_1.run" data-iron-command-value="true">\n      <rect x="360"');
   expect(grouped).toContain('>STOP</text>\n    </g>\n  </g>\n</svg>\n');
-  await expect(page.getByTestId('inspector-address')).toHaveText('/13');
+  await expect((await address(page))).toHaveText('/13');
   await page.keyboard.press('ControlOrMeta+Shift+g');
   await settled(page);
   expect(site.read(FILE)).toBe(original);
@@ -338,7 +338,7 @@ test('the element tree hides and locks for the session only, marks what lies out
   await expect(row(page, RUN_BUTTON)).toHaveAttribute('aria-selected', 'true');
   await page.mouse.click(run.x, run.y);
   await expect(row(page, [13, 1]), 'a second click goes one level into the group').toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByTestId('inspector-address')).toHaveText('/13/1');
+  await expect((await address(page))).toHaveText('/13/1');
   expect(traffic.edits).toEqual([]);
 });
 
@@ -348,7 +348,7 @@ test('right-click and a long touch open the same keyboard-operable menu; its act
   const at = await centre(drawn(page, PUMP));
   await page.mouse.click(at.x, at.y, { button: 'right' });
   await expect(page.getByTestId('context-menu')).toBeVisible();
-  await expect(page.getByTestId('inspector-address'), 'a right-click selects the outermost group under it').toHaveText('#pump_1');
+  await expect((await address(page)), 'a right-click selects the outermost group under it').toHaveText('#pump_1');
   await expect(page.getByTestId('menu-cut')).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');

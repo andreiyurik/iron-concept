@@ -50,6 +50,11 @@
 
 .k-btn[data-variant='secondary'] {
   --k-bg: transparent;
+  --k-border: var(--border-control);
+  --k-color: var(--text);
+}
+
+[data-chrome='engineering'] .k-btn[data-variant='secondary'] {
   --k-border: var(--accent);
   --k-color: var(--accent);
 }
@@ -199,4 +204,66 @@
 .k-focusable:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
+}
+
+.k-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--type-body);
+}
+
+.k-table th {
+  height: var(--control-sm);
+  padding: 0 var(--space-3);
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
+  font: var(--weight-semibold) var(--text-xs) / 1 var(--font-sans);
+  letter-spacing: 0.04em;
+  text-align: left;
+  text-transform: uppercase;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+.k-table td {
+  height: var(--control-md);
+  padding: var(--space-1) var(--space-3);
+  border-top: 0;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+
+.k-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.k-table tbody tr:hover {
+  background: var(--hover);
+}
+
+.k-table .num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.k-link {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--weight-semibold);
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.k-link:hover {
+  text-decoration: underline;
+}
+
+.k-scroll {
+  overflow-x: auto;
 }

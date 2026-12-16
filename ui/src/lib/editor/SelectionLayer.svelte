@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Canvas } from './canvas.svelte';
-  import { position } from './fields';
+  import { position, readoutOf } from './fields';
   import { pixelBox, through, union, type Box, type Matrix, type Offset } from './geometry';
   import { key, number } from './model';
   import type { Operations } from './operations.svelte';
@@ -33,7 +33,7 @@
       const shown = position(nodes[0], offset ? store.inParent(nodes[0].path, offset) : null);
       const source = shown.length === 1 && shown[0][1] === 'none' ? store.sourceBox(nodes[0].path) : null;
       if (source) return `left ${number(source.x + (offset?.dx ?? 0))}  top ${number(source.y + (offset?.dy ?? 0))}`;
-      return shown.map(([n, v]) => `${n} ${v}`).join('  ');
+      return readoutOf(shown);
     }
     if (nodes.length > 1 && offset) return `Δx ${number(offset.dx)}  Δy ${number(offset.dy)} · ${nodes.length} elements`;
     return '';

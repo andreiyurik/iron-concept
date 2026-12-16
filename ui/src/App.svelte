@@ -171,7 +171,7 @@
     width: 26rem;
     overflow: auto;
     border-left: 1px solid var(--line);
-    background: var(--surface);
+    background: var(--bg);
   }
   @media (max-width: 720px) {
     .body {

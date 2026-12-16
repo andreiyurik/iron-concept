@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { DevSite } from './devsite';
-import { choose, FILE, openEditor, PUMP, pumpStation, record, settled, undoAll } from './editor';
+import { choose, FILE, openEditor, PUMP, pumpStation, record, settled, undoAll, address } from './editor';
 
 const TANK_WALL = [1];
 
@@ -73,7 +73,7 @@ test('every built action has a key path: select in the tree, bind from the tag s
   expect(await region(page)).toBe('objects');
   await page.keyboard.press('F6');
   for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
-  await expect(page.getByTestId('inspector-address')).toHaveText('/7/0');
+  await expect((await address(page))).toHaveText('/7/0');
 
   await page.keyboard.press('F6');
   await page.keyboard.type('pump_1.fault');

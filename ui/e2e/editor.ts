@@ -127,3 +127,9 @@ export async function undoAll(page: Page, site: DevSite, original: string): Prom
   expect(site.read(FILE)).toBe(original);
   await expect(page.getByText('not as the editor planned it'), 'the guard never fires on an exact undo').toHaveCount(0);
 }
+
+export async function address(page: Page): Promise<Locator> {
+  const heading = page.getByTestId('inspector').getByRole('button', { name: 'Advanced' });
+  if ((await heading.getAttribute('aria-expanded')) !== 'true') await heading.evaluate((button) => (button as HTMLElement).click());
+  return page.getByTestId('inspector-address');
+}

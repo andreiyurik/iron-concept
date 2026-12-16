@@ -1,9 +1,22 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { describe, shown, submitCommand, unsuccessful } from './command';
+  import CommandJournal from './CommandJournal.svelte';
+  import CommandRule from './CommandRule.svelte';
+  import ConfirmStep from './ConfirmStep.svelte';
+  import Badge from './kit/Badge.svelte';
+  import Button from './kit/Button.svelte';
+  import Panel from './kit/Panel.svelte';
+  import Select from './kit/Select.svelte';
   import { COMMAND_STATE_WORDS } from './display';
   import { getInBackground } from './session';
   import type { CommandDefinition, CommandEntry, CommandsView, TagState } from './types';
+
+  const BOOL_CHOICES = [
+    { id: '', label: 'choose' },
+    { id: 'true', label: 'true' },
+    { id: 'false', label: 'false' },
+  ];
 
   let { states, scope }: { states: Record<string, TagState | null>; scope?: (def: CommandDefinition) => boolean } = $props();
 
@@ -68,10 +81,6 @@
     return state.value;
   }
 
-  function onDays(days: string[] | null): string {
-    return days === null || days.length === 7 ? '' : ` on ${days.join(', ')}`;
-  }
-
   function parsed(def: CommandDefinition): number | boolean | null {
     const text = String(drafts[def.command] ?? '').trim();
     if (def.type === 'bool') return text === 'true' ? true : text === 'false' ? false : null;
@@ -133,145 +142,96 @@
   }
 </script>
 
-<section class="panel" aria-labelledby="commands-heading" data-testid="command-panel">
-  <h2 class="panel-title" id="commands-heading">Commands <span class="muted">WRITE path · every write is confirmed and journaled</span></h2>
-  {#if problem}
-    <p class="banner fault-text" role="alert">{problem}</p>
-  {/if}
-  {#if view && !view.enabled}
-    <p class="muted" data-testid="commands-disabled">{view.reason}</p>
-  {:else if view}
-    {#each manual as m (m.scope)}
-      <p class="banner manual" data-testid="manual-scope" data-scope={m.scope}>
-        <span class="badge inverted">MANUAL</span>
-        <span><code>{m.scope}</code> — rules here send nothing · by {m.identity} at {time(m.ts)}{#if m.reason}: {m.reason}{/if}</span>
-        {#if view.manual_allowed}
-          <button type="button" onclick={() => void setManual(m.scope, false)}>Resume automation</button>
-        {/if}
-      </p>
-    {/each}
-    {#if scope && definitions.length === 0}
-      <p class="muted" data-testid="no-commands">No command targets this tag.</p>
+<div data-testid="command-panel">
+  <Panel title="Commands">
+    <p class="muted write-path">WRITE path · every write is confirmed and journaled</p>
+    {#if problem}
+      <p class="banner fault-text" role="alert">{problem}</p>
     {/if}
-    {#each definitions as def (def.command)}
-      {@const entry = entryFor(def)}
-      <div class="control" data-testid="command-{def.command}">
-        <div class="head">
-          <code>{def.command}</code>
-          {#if def.feedback_tag}<span class="muted">feedback <code>{def.feedback_tag}</code>: <strong data-testid="feedback-value">{shown(current(def), def.unit)}</strong></span>{/if}
-        </div>
-        {#each def.rules as r (r.rule)}
-          <p class="rule" data-testid="rule-{r.rule}">
-            <span class="badge mode" class:inverted={r.manual}>{r.manual ? 'MANUAL' : 'AUTO'}</span>
-            <span>
-              <code>{r.rule}</code>:
-              {#if r.when !== null}
-                when <code>{r.when}</code> → {shown(r.value, def.unit)}{#if r.release !== null}; {#if r.until}until <code>{r.until}</code>{:else}after{/if} → {shown(r.release, def.unit)}{/if}
-              {:else if r.at !== null}
-                at <code>{r.at}</code>{onDays(r.days)} → {shown(r.value, def.unit)}
-              {:else}
-                from <code>{r.from}</code> to <code>{r.to}</code>{onDays(r.days)} → {shown(r.value, def.unit)}{#if r.release !== null}; after → {shown(r.release, def.unit)}{/if}
-              {/if}
-            </span>
-            {#if view.manual_allowed && !r.manual}
-              <button type="button" onclick={() => void setManual(r.rule, true)}>Disable</button>
-            {/if}
-          </p>
-        {/each}
-        {#if view.manual_allowed && def.rules.some((r) => !r.manual)}
-          <button type="button" onclick={() => void setManual(def.command, true)} class="take-manual" data-testid="manual-button">Take {def.command} in manual</button>
-        {/if}
-        {#if !def.allowed}
-          <p class="muted">This command needs the {def.requires_role} role.</p>
-        {:else}
-          <div class="row">
-            <label>
-              Setpoint
-              {#if def.type === 'bool'}
-                <select bind:value={drafts[def.command]} data-testid="setpoint-input" disabled={confirming !== null}>
-                  <option value="">choose</option>
-                  <option value="true">true</option>
-                  <option value="false">false</option>
-                </select>
-              {:else}
-                <input
-                  type="number"
-                  step="any"
-                  min={def.limits?.[0]}
-                  max={def.limits?.[1]}
-                  bind:value={drafts[def.command]}
-                  data-testid="setpoint-input"
-                  disabled={confirming !== null}
-                />
-              {/if}
-              {#if def.unit}<span class="muted">{def.unit}</span>{/if}
-            </label>
-            {#if def.limits}<span class="muted">limits {def.limits[0]}–{def.limits[1]}</span>{/if}
-            {#if def.max_step !== null}<span class="muted">max step {def.max_step}</span>{/if}
-            {#if confirming !== def.command}
-              <button type="button" onclick={() => ask(def)} disabled={confirming !== null} data-testid="send-button">Send…</button>
-            {/if}
+    {#if view && !view.enabled}
+      <p class="muted" data-testid="commands-disabled">{view.reason}</p>
+    {:else if view}
+      {#each manual as m (m.scope)}
+        <p class="banner manual" data-testid="manual-scope" data-scope={m.scope}>
+          <Badge tone="inverted">MANUAL</Badge>
+          <span><code>{m.scope}</code> — rules here send nothing · by {m.identity} at {time(m.ts)}{#if m.reason}: {m.reason}{/if}</span>
+          {#if view.manual_allowed}
+            <Button size="sm" onclick={() => void setManual(m.scope, false)}>Resume automation</Button>
+          {/if}
+        </p>
+      {/each}
+      {#if scope && definitions.length === 0}
+        <p class="muted" data-testid="no-commands">No command targets this tag.</p>
+      {/if}
+      {#each definitions as def (def.command)}
+        {@const entry = entryFor(def)}
+        <div class="control" data-testid="command-{def.command}">
+          <div class="head">
+            <code>{def.command}</code>
+            {#if def.feedback_tag}<span class="muted">feedback <code>{def.feedback_tag}</code>: <strong data-testid="feedback-value">{shown(current(def), def.unit)}</strong></span>{/if}
           </div>
-          {#if confirming === def.command}
-            <div class="banner confirm" role="alertdialog" aria-label="Confirm {def.command}" data-testid="confirm-step">
-              <p>
-                Set <code>{def.command}</code> from <strong>{shown(current(def), def.unit)}</strong> to
-                <strong>{shown(parsed(def), def.unit)}</strong>{#if def.max_step !== null}; max step {def.max_step}{/if}. This writes to the
-                device.
-              </p>
-              <button type="button" class="primary" onclick={() => void send(def)} disabled={sending} data-testid="confirm-button">Confirm</button>
-              <button type="button" onclick={() => (confirming = null)} disabled={sending} data-testid="cancel-button">Cancel</button>
+          {#each def.rules as r (r.rule)}
+            <CommandRule {def} rule={r} canSwitch={view.manual_allowed} onswitch={(rule) => void setManual(rule, true)} />
+          {/each}
+          {#if view.manual_allowed && def.rules.some((r) => !r.manual)}
+            <span class="take-manual"><Button size="sm" onclick={() => void setManual(def.command, true)} testid="manual-button">Take {def.command} in manual</Button></span>
+          {/if}
+          {#if !def.allowed}
+            <p class="muted">This command needs the {def.requires_role} role.</p>
+          {:else}
+            <div class="row">
+              <label>
+                Setpoint
+                {#if def.type === 'bool'}
+                  <Select label="Setpoint" options={BOOL_CHOICES} value={String(drafts[def.command] ?? '')} onchange={(v) => (drafts[def.command] = v)} testid="setpoint-input" disabled={confirming !== null} />
+                {:else}
+                  <span class="k-field" data-size="md">
+                    <input class="k-input" type="number" step="any" min={def.limits?.[0]} max={def.limits?.[1]} bind:value={drafts[def.command]} data-testid="setpoint-input" disabled={confirming !== null} />
+                  </span>
+                {/if}
+                {#if def.unit}<span class="muted">{def.unit}</span>{/if}
+              </label>
+              {#if def.limits}<span class="muted">limits {def.limits[0]}–{def.limits[1]}</span>{/if}
+              {#if def.max_step !== null}<span class="muted">max step {def.max_step}</span>{/if}
+              {#if confirming !== def.command}
+                <Button onclick={() => ask(def)} disabled={confirming !== null} testid="send-button">Send…</Button>
+              {/if}
             </div>
+            {#if confirming === def.command}
+              <ConfirmStep label="Confirm {def.command}" testid="confirm-step" confirmTestid="confirm-button" cancelTestid="cancel-button" busy={sending} onconfirm={() => void send(def)} oncancel={() => (confirming = null)}>
+                Set <code>{def.command}</code> from <strong>{shown(current(def), def.unit)}</strong> to
+                <strong>{shown(parsed(def), def.unit)}</strong>{#if def.max_step !== null}; max step {def.max_step}{/if}. This writes to the device.
+              </ConfirmStep>
+            {/if}
+            {#if refusals[def.command]}
+              <p class="banner fault-text" role="alert" data-testid="command-error">{refusals[def.command]}</p>
+            {/if}
+            {#if entry}
+              <p class="state" class:fault-text={unsuccessful(entry)} aria-live="polite" data-testid="command-state" data-state={entry.state}>
+                <Badge tone={unsuccessful(entry) ? 'fault' : 'neutral'}>{COMMAND_STATE_WORDS[entry.state]}</Badge>
+                {shown(entry.value, def.unit)} · {describe(entry)}{#if entry.corrections > 0}<Badge tone="fault">{entry.corrections} correction(s) arrived later — see the journal</Badge>{/if}
+              </p>
+            {/if}
           {/if}
-          {#if refusals[def.command]}
-            <p class="banner fault-text" role="alert" data-testid="command-error">{refusals[def.command]}</p>
-          {/if}
-          {#if entry}
-            <p class="state" class:fault-text={unsuccessful(entry)} aria-live="polite" data-testid="command-state" data-state={entry.state}>
-              <span class="badge" class:fault={unsuccessful(entry)}>{COMMAND_STATE_WORDS[entry.state]}</span>
-              {shown(entry.value, def.unit)} · {describe(entry)}{#if entry.corrections > 0}<span class="badge fault correction"
-                  >{entry.corrections} correction(s) arrived later — see the journal</span
-                >{/if}
-            </p>
-          {/if}
-        {/if}
-      </div>
-    {/each}
-    {#if !scope || definitions.length > 0}
-      <h3 class="subheading">Journal</h3>
-      {#if journal.length === 0}
-        <p class="muted">No commands yet.</p>
-      {:else}
-        <div class="table-scroll">
-          <table>
-            <thead>
-              <tr><th scope="col">Time</th><th scope="col">Command</th><th scope="col">Value</th><th scope="col">State</th><th scope="col">Reason</th><th scope="col">Who</th></tr>
-            </thead>
-            <tbody>
-              {#each journal as c (c.id)}
-                <tr data-testid="journal-row" data-command={c.command} data-state={c.state}>
-                  <td>{time(c.issued_at)}</td>
-                  <td><code>{c.command}</code></td>
-                  <td data-testid="journal-value">{shown(c.value, null)}</td>
-                  <td class:fault-text={unsuccessful(c)}>{COMMAND_STATE_WORDS[c.state]}{#if !c.final}<span class="muted"> (open)</span>{/if}</td>
-                  <td class:fault-text={unsuccessful(c)}>
-                    {c.outcome_unknown ? 'outcome unknown' : (c.reason ?? '')}
-                    {#if c.corrections > 0}<span class="badge fault correction" data-testid="journal-correction">{c.corrections} correction(s)</span>{/if}
-                  </td>
-                  <td>{c.identity} ({c.role})</td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
         </div>
+      {/each}
+      {#if !scope || definitions.length > 0}
+        <h3 class="subheading">Journal</h3>
+        {#if journal.length === 0}
+          <p class="muted">No commands yet.</p>
+        {:else}
+          <CommandJournal {journal} />
+        {/if}
       {/if}
     {/if}
-  {/if}
-</section>
+  </Panel>
+</div>
 
 <style>
-  .manual,
-  .confirm {
+  .write-path {
+    margin-bottom: var(--space-3);
+  }
+  .manual {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -279,22 +239,19 @@
     margin-bottom: var(--space-3);
     border-left-color: var(--text);
   }
-  .confirm {
-    margin: var(--space-3) 0 0;
-  }
-  .confirm p {
-    flex-basis: 100%;
-  }
   .control {
     display: flex;
     flex-direction: column;
     gap: var(--space-3);
-    padding: var(--space-4) 0;
+    padding: var(--space-3) 0;
     border-top: 1px solid var(--line);
   }
+  .control:first-of-type {
+    padding-top: 0;
+    border-top: 0;
+  }
   .head,
-  .row,
-  .rule {
+  .row {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -302,26 +259,7 @@
   }
   .head > code {
     font-size: var(--text-md);
-    font-weight: 700;
-  }
-  .head strong {
-    color: var(--text);
-  }
-  .rule {
-    gap: var(--space-2) var(--space-3);
-    font-size: var(--text-sm);
-  }
-  .mode {
-    min-width: 4.75rem;
-    padding: var(--space-1) var(--space-2);
-    border-width: 2px;
-    border-color: var(--text);
-    color: var(--text);
-    font-size: var(--text-sm);
-    text-align: center;
-  }
-  .mode.inverted {
-    color: var(--surface);
+    font-weight: var(--weight-bold);
   }
   .take-manual {
     align-self: flex-start;
@@ -330,16 +268,16 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    font-weight: 600;
+    font-weight: var(--weight-semibold);
   }
-  input,
-  select {
+  label :global(.k-field) {
     width: 7.5rem;
   }
   .state {
-    font-size: var(--text-sm);
-  }
-  .correction {
-    margin-left: var(--space-2);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--space-2);
+    font-size: var(--type-body);
   }
 </style>
