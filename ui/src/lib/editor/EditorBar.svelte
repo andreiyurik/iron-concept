@@ -49,22 +49,22 @@
 
 <div class="bar" bind:this={region} role="group" aria-label="Editor" data-region="bar" tabindex="-1" data-testid="editor-bar">
   <Tooltip label="Back to the Mimics screen" id={backTip}>
-    <a class="k-btn back" data-variant="ghost" data-size="lg" href={href('mimics', store.name)} aria-label="Back to the Mimics screen" aria-describedby={backTip}><Icon name="arrow-left" /></a>
+    <a class="k-btn back" data-variant="ghost" data-size="md" href={href('mimics', store.name)} aria-label="Back to the Mimics screen" aria-describedby={backTip}><Icon name="arrow-left" /></a>
   </Tooltip>
   <h1>{store.name}</h1>
-  <SegmentedControl label="Mode (Ctrl+Enter toggles)" size="lg" options={MODES} bind:value={mode} testid="mode" onchange={(id) => store.setMode(id as Mode)} />
+  <SegmentedControl label="Mode (Ctrl+Enter toggles)" size="md" options={MODES} bind:value={mode} testid="mode" onchange={(id) => store.setMode(id as Mode)} />
   {#if simulated}<span title="Values come from the iron dev simulator" data-testid="simulated"><Badge>Simulated</Badge></span>{/if}
   {#if store.readOnly}<span data-testid="read-only"><Badge tone="inverted">Read-only</Badge></span>{/if}
   <Divider vertical />
-  <IconButton icon="undo" size="lg" label={undoing ? `Undo the ${undoing.label}` : 'Nothing to undo'} shortcut={KEYS.undo} disabled={!undoing || !store.editable} testid="undo" onclick={() => void store.undo()} />
-  <IconButton icon="redo" size="lg" label={redoing ? `Redo the ${redoing.label}` : 'Nothing to redo'} shortcut={KEYS.redo} disabled={!redoing || !store.editable} testid="redo" onclick={() => void store.redo()} />
+  <IconButton icon="undo" size="md" label={undoing ? `Undo the ${undoing.label}` : 'Nothing to undo'} shortcut={KEYS.undo} disabled={!undoing || !store.editable} testid="undo" onclick={() => void store.undo()} />
+  <IconButton icon="redo" size="md" label={redoing ? `Redo the ${redoing.label}` : 'Nothing to redo'} shortcut={KEYS.redo} disabled={!redoing || !store.editable} testid="redo" onclick={() => void store.redo()} />
   <span class="spacer"></span>
   {#if refused > 0}
     <span class="refused"><Icon name="warning-filled" size="sm" />{refused} refused {refused === 1 ? 'edit' : 'edits'}</span>
   {/if}
   <p class="status" role="status" title={text} data-testid="write-status" data-writing={store.busy}>{text}</p>
-  <Button variant="ghost" size="lg" pressed={changes} onclick={() => (changes = !changes)} testid="changes-toggle">Changes <span data-testid="changes-steps-count">{store.undoStack.length}</span></Button>
-  <IconButton icon="help" size="lg" label="Keyboard shortcuts" shortcut="?" pressed={help} testid="help" onclick={() => (help = !help)} />
+  <Button variant="ghost" size="md" icon="pen" pressed={changes} onclick={() => (changes = !changes)} testid="changes-toggle">Changes <Badge tone={store.undoStack.length > 0 ? 'inverted' : 'neutral'}><span data-testid="changes-steps-count">{store.undoStack.length}</span></Badge></Button>
+  <IconButton icon="help" size="md" label="Keyboard shortcuts" shortcut="?" pressed={help} testid="help" onclick={() => (help = !help)} />
 </div>
 
 <style>
@@ -72,8 +72,8 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    min-height: 3.5rem;
-    padding: var(--space-2) var(--space-4);
+    min-height: 3rem;
+    padding: var(--space-2) var(--space-3);
     border-bottom: 1px solid var(--line);
     background: var(--surface);
   }

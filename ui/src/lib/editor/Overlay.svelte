@@ -1,6 +1,8 @@
 <script lang="ts">
   import type { TagInfo } from '../types';
+  import { symbolById } from '../symbols/manifest';
   import { snapped } from './create';
+  import SymbolThumb from './SymbolThumb.svelte';
   import { pixelBox, through, type Box, type Matrix } from './geometry';
   import { addressLabel, bindings, key, type Node } from './model';
   import { same, type EditorStore } from './store.svelte';
@@ -19,6 +21,16 @@
   let { store, nodes, boxes, matrix, hovered, showUnbound, step, tags }: Props = $props();
 
   let kind = $derived(tags.find((t) => t.path === store.dragging)?.type === 'bool' ? 'state indicator' : 'value text');
+
+  let symbol = $derived(store.draggingSymbol ? symbolById(store.draggingSymbol) : undefined);
+  let footprint = $derived.by(() => {
+    const at = store.symbolAt;
+    if (!symbol || !at) return null;
+    const corner = snapped({ x: at.x - symbol.size.width / 2, y: at.y - symbol.size.height / 2 }, step);
+    const from = through(matrix, corner);
+    const to = through(matrix, { x: corner.x + symbol.size.width, y: corner.y + symbol.size.height });
+    return { left: from.x, top: from.y, width: to.x - from.x, height: to.y - from.y };
+  });
 
   let drop = $derived(store.dropTarget && store.root ? nodes.find((n) => same(n.path, store.dropTarget)) : undefined);
   let dropCheck = $derived(drop ? store.checkOf(drop.path, store.dragging) : undefined);
@@ -71,6 +83,10 @@
           class="fault-text">refused {dropCheck.diagnostics[0]?.code ?? ''}</span
         >{:else}not checked{/if}
     </span>
+  {/if}
+  {#if footprint && symbol}
+    <span class="footprint" style="left: {footprint.left}px; top: {footprint.top}px; width: {footprint.width}px; height: {footprint.height}px" data-testid="symbol-ghost"><SymbolThumb spec={symbol} /></span>
+    <span class="badge chip drop-label" style="left: {footprint.left}px; top: {footprint.top + footprint.height + 6}px" data-testid="drop-label">{symbol.name}</span>
   {/if}
   {#if store.dropAt && !drop}
     {@const at = through(matrix, snapped(store.dropAt, step))}
@@ -130,6 +146,11 @@
     height: 20px;
     margin: -1px 0 0 -1px;
     border: 1px dashed var(--text);
+  }
+  .footprint {
+    border: 1px dashed var(--accent);
+    background: color-mix(in srgb, var(--accent) 8%, transparent);
+    opacity: 0.85;
   }
   .drop-label {
     border-color: var(--text);

@@ -48,7 +48,7 @@ test('the editor’s own keys reach the page: Ctrl+Enter toggles Edit and Run, F
   expect(await handled(page, 'Enter')).toBe(true);
 
   await page.getByTestId('mode-edit').focus();
-  const order = ['bar', 'tree', 'tags', 'page', 'inspector', 'diagnostics', 'bar'];
+  const order = ['bar', 'objects', 'tree', 'tags', 'page', 'inspector', 'diagnostics', 'bar'];
   for (const expected of order.slice(1)) {
     await page.keyboard.press('F6');
     expect(await region(page)).toBe(expected);
@@ -69,6 +69,8 @@ test('every built action has a key path: select in the tree, bind from the tag s
   await openEditor(page, site);
   await watchKeys(page);
   await page.getByTestId('mode-edit').focus();
+  await page.keyboard.press('F6');
+  expect(await region(page)).toBe('objects');
   await page.keyboard.press('F6');
   for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowDown');
   await expect(page.getByTestId('inspector-address')).toHaveText('/7/0');

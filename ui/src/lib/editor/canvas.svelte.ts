@@ -72,7 +72,7 @@ export class Canvas implements PointerHost {
       },
       select: (path) => store.select(path),
       check: (path, tag) => store.check(path, tag),
-      bind: (path, tag) => store.bind(path, tag),
+      bind: (path, tag) => ops.slots.dropTag(path, tag),
       bindCommand: (path, command) => void ops.bindings.bindCommandAt(path, command),
       createAt: (at, tag, command) => void ops.dropped(at, tag, command),
     });

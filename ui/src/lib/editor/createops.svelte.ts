@@ -1,9 +1,14 @@
+import { instantiate } from '../symbols/instantiate';
+import { sourceOf } from '../symbols/library';
+import type { SymbolSpec } from '../symbols/manifest';
 import type { CommandDefinition, TagInfo } from '../types';
 import { defaultCommandValue } from './bindings';
 import { commandButton, layoutOf, onTop, SHAPE_DEFAULT, shapeElement, snapped, tagElement, type Made, type Shape } from './create';
 import { exactPlan } from './exactplan';
 import type { Box, Point } from './geometry';
+import { freeInstanceId } from './instances';
 import { OpsBase } from './opsbase.svelte';
+import { reindented, sourceTree } from './source';
 import type { Doc } from './structure';
 
 export class CreateOps extends OpsBase {
@@ -51,6 +56,23 @@ export class CreateOps extends OpsBase {
   button(command: CommandDefinition, at: Point | null): Promise<boolean> {
     const point = this.place(at);
     return this.create('', (doc) => this.inside(point, (p) => commandButton(command, defaultCommandValue(command), p, layoutOf(doc, this.view.nudgeStep))));
+  }
+
+  symbol(spec: SymbolSpec, at: Point | null): Promise<boolean> {
+    const step = this.view.nudgeStep;
+    const centre = at ?? this.view.visibleCentre();
+    const point = snapped({ x: centre.x - spec.size.width / 2, y: centre.y - spec.size.height / 2 }, step);
+    const source = sourceOf(spec);
+    return this.create('', (doc) => {
+      const layout = layoutOf(doc, step);
+      const id = freeInstanceId(spec, source, layout.taken);
+      const made = (p: Point): Made => {
+        const fragment = instantiate(spec, source, { id, x: p.x, y: p.y }, layout.taken).fragment;
+        const tree = sourceTree(fragment);
+        return { fragment: tree ? reindented(fragment, tree, '', layout.outer).trimStart() : fragment, id, what: `${spec.name} #${id}`, width: spec.size.width, height: spec.size.height };
+      };
+      return this.inside(point, made);
+    });
   }
 
   shape(shape: Shape, drawn: { from: Point; to: Point; dragged: boolean } | null): Promise<boolean> {

@@ -7,6 +7,8 @@
   import BindingTable from './BindingTable.svelte';
   import GeometryFields from './GeometryFields.svelte';
   import IdentityGroup from './IdentityGroup.svelte';
+  import InstanceSlots from './InstanceSlots.svelte';
+  import { recognise } from './instances';
   import { rowName } from './describe';
   import { addressLabel, bindings, flatten, type Node } from './model';
   import type { Operations } from './operations.svelte';
@@ -33,7 +35,8 @@
   let inside = $derived(node && node.name === 'g' && bindings(node).length === 0 ? flatten(node).filter((n) => n !== node && bindings(n).length > 0) : []);
   let insideShown = $derived(inside.filter((c) => c.attributes['data-iron-tag'] !== undefined).slice(0, 2));
   let rest = $derived(inside.filter((c) => !insideShown.includes(c)));
-  let title = $derived(nodes.length === 0 ? 'Page' : node ? rowName(node).name : `${nodes.length} elements`);
+  let instance = $derived(node ? recognise(node) : null);
+  let title = $derived(nodes.length === 0 ? 'Page' : instance ? `${instance.spec.name} · ${instance.id}` : node ? rowName(node).name : `${nodes.length} elements`);
 
   function describeBinding(child: Node): string {
     const quality = child.attributes['data-iron-quality'];
@@ -77,7 +80,9 @@
             </InlineNotice>
           </div>
         {/if}
-        {#if inside.length > 0}
+        {#if instance}
+          <InstanceSlots {store} {ops} {instance} {tags} {states} {commands} {editable} />
+        {:else if inside.length > 0}
           {#each insideShown as child (child.path.join('/'))}
             <BindingTable {store} {ops} nodes={[child]} {tags} {states} {commands} {editable} heading="Inside: {child.name} {addressLabel(child)}" onselect={() => store.select(child.path)} />
           {/each}
@@ -90,7 +95,7 @@
         {:else}
           <BindingTable {store} {ops} {nodes} {tags} {states} {commands} {editable} />
         {/if}
-        <GeometryFields {ops} {view} {nodes} editable={store.editable && (!node || !store.isLocked(node.path))} />
+        <GeometryFields {ops} {view} {nodes} {instance} editable={store.editable && (!node || !store.isLocked(node.path))} />
         <StyleFields {store} {ops} {nodes} {editable} />
       {/if}
     </PropertyGrid>
@@ -110,17 +115,21 @@
     align-items: center;
     gap: var(--space-2);
     min-height: var(--control-lg);
-    padding: 0 var(--space-3);
+    padding: var(--space-1) var(--space-3);
     border-bottom: 1px solid var(--line);
   }
   h2 {
     flex: 1;
     min-width: 0;
     overflow: hidden;
-    font-size: var(--text-lg);
+    font-size: var(--text-md);
     font-weight: var(--weight-semibold);
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
   .scroll {
     flex: 1;

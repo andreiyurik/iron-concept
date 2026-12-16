@@ -1,5 +1,6 @@
 import type { Canvas } from './canvas.svelte';
 import type { Point } from './geometry';
+import { symbolById } from '../symbols/manifest';
 import type { Operations } from './operations.svelte';
 import type { Grip } from './pointer';
 import type { Handle } from './resize';
@@ -42,7 +43,7 @@ function arrow(e: KeyboardEvent, { canvas, store, ops, view }: PageParts): void 
 }
 
 export function wirePage(parts: PageParts): () => void {
-  const { stage, canvas, store, view } = parts;
+  const { stage, canvas, store, view, ops } = parts;
   const editing = () => store.mode === 'edit';
   const track = () => (stage.style.cursor = canvas.cursor());
   const down = (e: PointerEvent) => {
@@ -87,6 +88,13 @@ export function wirePage(parts: PageParts): () => void {
     track();
   };
   const over = (e: DragEvent) => {
+    if (store.draggingSymbol) {
+      if (!store.editable) return;
+      store.symbolAt = canvas.toPage(point(e));
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+      return;
+    }
     const picked = canvas.pickAt(point(e));
     if (!canvas.drop.over(picked, picked ? null : canvas.toPage(point(e)))) return;
     e.preventDefault();
@@ -102,10 +110,21 @@ export function wirePage(parts: PageParts): () => void {
   };
   const dropped = (e: DragEvent) => {
     e.preventDefault();
+    if (store.draggingSymbol) {
+      const spec = symbolById(store.draggingSymbol);
+      const at = store.symbolAt;
+      store.draggingSymbol = null;
+      store.symbolAt = null;
+      if (spec && at) void ops.create.symbol(spec, at);
+      return;
+    }
+    store.dropClient = point(e);
     canvas.drop.drop();
   };
   const left = (e: DragEvent) => {
-    if (!(e.relatedTarget instanceof Node && stage.contains(e.relatedTarget))) canvas.drop.leave();
+    if (e.relatedTarget instanceof Node && stage.contains(e.relatedTarget)) return;
+    store.symbolAt = null;
+    canvas.drop.leave();
   };
   stage.tabIndex = 0;
   const listeners: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [

@@ -53,6 +53,7 @@ export const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { action: 'Show the grid and snap to it', keys: key('grid') },
       { action: 'Switch between Edit and Run', keys: 'Ctrl+Enter' },
       { action: 'Cycle the regions', keys: 'F6, Shift+F6' },
+      { action: 'Place the focused palette object at the centre', keys: 'Enter, double-click' },
       { action: 'This list', keys: '?' },
     ],
   },

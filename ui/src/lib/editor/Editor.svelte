@@ -21,6 +21,7 @@
   import { Operations } from './operations.svelte';
   import Page from './Page.svelte';
   import Shortcuts from './Shortcuts.svelte';
+  import SlotChoice from './SlotChoice.svelte';
   import { EditorStore } from './store.svelte';
   import { ViewState } from './view.svelte';
 
@@ -67,7 +68,7 @@
   }
 
   let bar = $state<Region>();
-  let left = $state<{ treeRegion(): Region; tagsRegion(): Region; focusTree(): void }>();
+  let left = $state<{ objectsRegion(): Region; treeRegion(): Region; tagsRegion(): Region; focusTree(): void }>();
   let page = $state<Region>();
   let inspector = $state<Region>();
   let status = $state<Region>();
@@ -122,7 +123,7 @@
   });
 
   function cycle(direction: number): void {
-    const order = [bar, left?.treeRegion(), left?.tagsRegion(), page, inspector, status].filter((r): r is Region => r !== undefined);
+    const order = [bar, left?.objectsRegion(), left?.treeRegion(), left?.tagsRegion(), page, inspector, status].filter((r): r is Region => r !== undefined);
     const at = order.findIndex((r) => r.element().contains(document.activeElement));
     order[(at + direction + order.length) % order.length]?.focus();
   }
@@ -199,6 +200,7 @@
     <EditorStatus bind:this={status} {store} {view} bind:open={diagnosticsOpen} />
   {/if}
   <Shortcuts bind:open={help} />
+  <SlotChoice {store} {ops} />
   <ContextMenu {actions} at={menu} onclose={() => (menu = null)} />
 </div>
 

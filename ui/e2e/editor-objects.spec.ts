@@ -1,0 +1,196 @@
+import { expect, type Page, test } from '@playwright/test';
+import type { DevSite } from './devsite';
+import { FILE, pagePoint, pumpStation, record, settled, showTags, undoAll } from './editor';
+import { instantiate } from '../src/lib/symbols/instantiate';
+import { symbolById } from '../src/lib/symbols/manifest';
+import { findSymbols } from '../src/lib/symbols/search';
+import { freeInstanceId, recognise } from '../src/lib/editor/instances';
+import { sourceOf } from './symbols';
+
+const EMPTY = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" font-family="sans-serif" font-size="14">\n  <title>Pump station</title>\n</svg>\n';
+
+let site: DevSite;
+
+test.beforeEach(async () => {
+  site = await pumpStation();
+  site.write(FILE, EMPTY);
+});
+
+test.afterEach(async () => {
+  await site.stop();
+});
+
+async function openEmpty(page: Page): Promise<void> {
+  await page.goto(`${site.base}/#/edit/pump_station`);
+  await expect(page.getByTestId('editor')).toHaveAttribute('data-phase', 'ready', { timeout: 20_000 });
+  await expect(page.getByTestId('write-status')).toHaveText('All changes written');
+  await page.getByRole('tab', { name: 'Objects' }).click();
+  await expect(page.getByTestId('objects')).toBeVisible();
+}
+
+function writes(traffic: ReturnType<typeof record>) {
+  return traffic.writes();
+}
+
+function expectedFragment(id: string, symbol: string, x: number, y: number): string {
+  const spec = symbolById(symbol);
+  if (!spec) throw new Error(symbol);
+  return instantiate(spec, sourceOf(spec), { id, x, y }, new Set()).fragment.replace(/\n/g, '\n  ');
+}
+
+test('REQ-VIS-026: search finds symbols by name and keyword', () => {
+  const names = (query: string) => findSymbols(query).map((s) => s.id);
+  expect(names('pump')).toEqual(expect.arrayContaining(['pump-centrifugal', 'pump-positive-displacement']));
+  expect(names('MOV')).toEqual(['valve-motorized']);
+  expect(names('VFD')).toContain('vfd');
+  expect(names('valve').every((id) => id.startsWith('valve') || id.includes('valve'))).toBe(true);
+  expect(names('zzzz')).toEqual([]);
+});
+
+test('REQ-VIS-026: instance ids are distinct and recognised from the file alone', () => {
+  const spec = symbolById('pump-centrifugal');
+  if (!spec) throw new Error('no pump');
+  const source = sourceOf(spec);
+  const first = freeInstanceId(spec, source, new Set());
+  const second = freeInstanceId(spec, source, new Set(instantiate(spec, source, { id: first, x: 0, y: 0 }, new Set()).ids));
+  expect(first).toBe('pump_centrifugal_1');
+  expect(second).toBe('pump_centrifugal_2');
+  expect(recognise({ name: 'g', attributes: { id: 'pump_1' }, children: [], path: [0], text: '' })).toBeNull();
+});
+
+test('REQ-VIS-026: Enter places one symbol with one writing request, the file gains the predicted fragment, undo restores the bytes', async ({ page }) => {
+  const traffic = record(page);
+  await openEmpty(page);
+  await page.getByTestId('symbol-pump-centrifugal').focus();
+  await page.keyboard.press('Enter');
+  await settled(page);
+  expect(writes(traffic)).toHaveLength(1);
+  const after = site.read(FILE);
+  const id = 'pump_centrifugal_1';
+  const placed = after.slice(after.indexOf('<g id="pump_centrifugal_1"'), after.indexOf('</g>', after.indexOf('<g id="pump_centrifugal_1"')) + 4);
+  const [, x, y] = /translate\((\d+) (\d+)\)/.exec(placed) ?? [];
+  const wanted = expectedFragment(id, 'pump-centrifugal', Number(x), Number(y));
+  expect(placed.replace(/\s+/g, ' ')).toBe(wanted.replace(/\s+/g, ' '));
+  await expect(page.getByTestId('inspector-title')).toHaveText(`Centrifugal pump · ${id}`);
+  await undoAll(page, site, EMPTY);
+});
+
+test('REQ-VIS-026: dragging a tile shows the footprint and drops one symbol; a second placement gets a new id', async ({ page }) => {
+  const traffic = record(page);
+  await openEmpty(page);
+  const stage = await page.getByTestId('editor-page').boundingBox();
+  const at = await pagePoint(page, 100, 100);
+  if (!stage) throw new Error('no page');
+  const tile = page.getByTestId('symbol-valve-gate');
+  await tile.dragTo(page.getByTestId('editor-page'), { targetPosition: { x: at.x - stage.x, y: at.y - stage.y } });
+  await settled(page);
+  await page.getByTestId('symbol-valve-gate').dblclick();
+  await settled(page);
+  expect(writes(traffic)).toHaveLength(2);
+  const text = site.read(FILE);
+  expect(text).toContain('<g id="valve_gate_1"');
+  expect(text).toContain('<g id="valve_gate_2"');
+  expect(text).toContain('id="valve_gate_1-body"');
+  expect(text).toContain('id="valve_gate_2-body"');
+  await undoAll(page, site, EMPTY);
+});
+
+test('REQ-VIS-026: binding a state slot, a level slot and a command slot writes the manifest attributes and validates on the server', async ({ page }) => {
+  const traffic = record(page);
+  await openEmpty(page);
+  await page.getByTestId('symbol-pump-centrifugal').dblclick();
+  await settled(page);
+  await expect(page.getByTestId('slot-state-value')).toHaveText('Not bound');
+  await page.getByTestId('slot-state').click();
+  await page.getByTestId('picker-search').fill('running');
+  await page.keyboard.press('Enter');
+  await settled(page);
+  const after = site.read(FILE);
+  expect(after).toContain('id="pump_centrifugal_1-body"');
+  expect(after).toMatch(/<circle[^>]*data-iron-tag="pump_1.running"[^>]*data-iron-class-true="state-on"[^>]*data-iron-class-false="state-off"/);
+  await expect(page.getByTestId('slot-state-value')).toHaveText('pump_1.running');
+  expect(writes(traffic)).toHaveLength(2);
+  await page.getByTestId('slot-fault').click();
+  await page.getByTestId('picker-search').fill('fault');
+  await page.keyboard.press('Enter');
+  await settled(page);
+  expect(site.read(FILE)).toMatch(/id="pump_centrifugal_1-fault"[^>]*data-iron-tag="pump_1.fault"|data-iron-tag="pump_1.fault"[^>]*id="pump_centrifugal_1-fault"/);
+  await page.getByTestId('symbol-tank-vertical').dblclick();
+  await settled(page);
+  await page.getByTestId('slot-level').click();
+  await page.getByTestId('picker-search').fill('tank_level');
+  await page.keyboard.press('Enter');
+  await settled(page);
+  expect(site.read(FILE)).toContain('data-iron-fill="vertical"');
+  expect(site.read(FILE)).toContain('data-iron-tag="station.tank_level"');
+  await page.getByTestId('symbol-command-button').dblclick();
+  await settled(page);
+  await page.getByTestId('slot-command').click();
+  await page.keyboard.type('pump_1.run');
+  await page.keyboard.press('Enter');
+  await settled(page);
+  expect(site.read(FILE)).toMatch(/data-iron-command="pump_1.run"[^>]*data-iron-command-value="true"|data-iron-command-value="true"[^>]*data-iron-command="pump_1.run"/);
+  await undoAll(page, site, EMPTY);
+});
+
+test('REQ-VIS-026: a numeric tag on a state slot is refused by the server, writes nothing and shows the diagnostic on the row', async ({ page }) => {
+  const traffic = record(page);
+  await openEmpty(page);
+  await page.getByTestId('symbol-pump-centrifugal').dblclick();
+  await settled(page);
+  const before = site.read(FILE);
+  await page.getByTestId('slot-state').click();
+  await page.getByText('Show tags of every type').click();
+  await page.getByTestId('picker-search').fill('station.flow');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('inspector-refusal').first()).toBeVisible();
+  await expect(page.getByTestId('inspector-refusal').first()).toHaveAttribute('data-field', 'slot:state');
+  expect(site.read(FILE)).toBe(before);
+  expect(writes(traffic)).toHaveLength(1);
+});
+
+test('REQ-VIS-026: from an empty mimic to a placed and bound pump with the keyboard only', async ({ page }) => {
+  await openEmpty(page);
+  await page.getByTestId('objects-search').focus();
+  await page.keyboard.type('centrifugal');
+  await page.keyboard.press('Enter');
+  await settled(page);
+  expect(site.read(FILE)).toContain('<g id="pump_centrifugal_1"');
+  await page.getByTestId('slot-state').focus();
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('running');
+  await page.keyboard.press('Enter');
+  await settled(page);
+  expect(site.read(FILE)).toContain('data-iron-tag="pump_1.running"');
+});
+
+test('REQ-VIS-026: a tag dropped on an instance binds the one compatible slot', async ({ page }) => {
+  await openEmpty(page);
+  await page.getByTestId('symbol-tank-vertical').dblclick();
+  await settled(page);
+  const [, x, y] = /translate\((\d+) (\d+)\)/.exec(site.read(FILE)) ?? [];
+  await showTags(page);
+  const stage = await page.getByTestId('editor-page').boundingBox();
+  const at = await pagePoint(page, Number(x) + 10, Number(y) + 60);
+  if (!stage) throw new Error('no page');
+  await page.getByTestId('tags-list').locator('[data-tag="station.tank_level"]').dragTo(page.getByTestId('editor-page'), { targetPosition: { x: at.x - stage.x, y: at.y - stage.y } });
+  await settled(page);
+  expect(site.read(FILE)).toContain('data-iron-tag="station.tank_level"');
+  expect(site.read(FILE)).toContain('data-iron-fill="vertical"');
+});
+
+test('REQ-VIS-026: the size presets re-create the instance scale in one request and undo restores the bytes', async ({ page }) => {
+  const traffic = record(page);
+  await openEmpty(page);
+  await page.getByTestId('symbol-pump-centrifugal').dblclick();
+  await settled(page);
+  const placed = site.read(FILE);
+  await page.getByTestId('instance-size').selectOption('200');
+  await settled(page);
+  expect(writes(traffic)).toHaveLength(2);
+  expect(site.read(FILE)).toMatch(/transform="translate\(\d+ \d+\) scale\(2\)"/);
+  await page.getByTestId('instance-size').selectOption('100');
+  await settled(page);
+  expect(site.read(FILE)).toBe(placed);
+  await undoAll(page, site, EMPTY);
+});

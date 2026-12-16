@@ -53,7 +53,7 @@ test('REQ-VIS-023: align and distribute are one request each, to the selection f
   const traffic = record(page);
   await openEditor(page, site);
   await choose(page, PUMP, [11], [12]);
-  await expect(page.getByTestId('align-reference')).toHaveText('to selection');
+  await expect(page.getByTestId('align-menu')).toHaveText('Align to selection');
   await arrange(page, 'align', 'Align top edges');
   await settled(page);
   expect(traffic.writes()).toHaveLength(1);
@@ -68,7 +68,7 @@ test('REQ-VIS-023: align and distribute are one request each, to the selection f
   await settled(page);
   expect(site.read(FILE)).toBe(aligned);
   await choose(page, PUMP);
-  await expect(page.getByTestId('align-reference')).toHaveText('to page');
+  await expect(page.getByTestId('align-menu')).toHaveText('Align to page');
   await arrange(page, 'align', 'Align left edges');
   await settled(page);
   expect(site.read(FILE)).toContain('cx="30" cy="');

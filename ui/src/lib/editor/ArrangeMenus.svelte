@@ -36,19 +36,12 @@
   <ActionButton action={actions.get('group')} icon="group" {store} />
   <ActionButton action={actions.get('ungroup')} icon="ungroup" {store} />
 </div>
-<Menu label="Align" icon="align-left" size="md" variant="ghost" items={entries(ALIGN)} testid="align-menu" onselect={run} />
-<span class="reference" data-testid="align-reference">{ops.reference()}</span>
+<Menu label="Align {ops.reference()}" icon="align-left" size="md" variant="ghost" items={entries(ALIGN)} testid="align-menu" onselect={run} />
 <Menu label="Order" icon="front" size="md" variant="ghost" items={entries(ORDER)} testid="order-menu" onselect={run} />
 
 <style>
   .group {
     display: flex;
     gap: var(--space-0);
-  }
-  .reference {
-    min-width: 5rem;
-    color: var(--muted);
-    font-size: var(--type-body);
-    white-space: nowrap;
   }
 </style>

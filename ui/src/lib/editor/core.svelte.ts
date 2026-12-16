@@ -105,6 +105,14 @@ export class EditorCore extends SelectionState {
 
   dropAt = $state.raw<Point | null>(null);
 
+  draggingSymbol = $state.raw<string | null>(null);
+
+  symbolAt = $state.raw<Point | null>(null);
+
+  dropClient: Point | null = null;
+
+  slotChoice = $state.raw<{ path: number[]; tag: string; slots: string[]; at: Point } | null>(null);
+
   protected chain: Promise<void> = Promise.resolve();
 
   protected served: Served | null = null;

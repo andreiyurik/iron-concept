@@ -98,6 +98,14 @@ export interface RowName {
   mono: boolean;
 }
 
+function pathName(d: string | undefined): string {
+  const text = describePath(d);
+  if (text.startsWith('line ')) return `Line ${text.slice(7)}`;
+  const segments = /^(\d+) segments/.exec(text);
+  if (segments) return `Path, ${segments[1] === '1' ? '1 segment' : `${segments[1]} segments`}`;
+  return text.startsWith('curve') ? `Curve${text.slice(5)}` : 'Path';
+}
+
 export function rowName(node: Node): RowName {
   const a = node.attributes;
   if (node.path.length === 0) return { name: node.children.find((c) => c.name === 'title')?.text || 'Page', mono: false };
@@ -106,6 +114,11 @@ export function rowName(node: Node): RowName {
   if (node.name === 'text' || node.name === 'tspan') return { name: /[\p{L}\p{N}]/u.test(words) ? clipped(words, 32) : 'Text', mono: false };
   if (node.name === 'rect') return { name: `Rectangle ${size(node, 'width', 'height') ?? ''}`.trim(), mono: false };
   if (node.name === 'circle') return { name: a.r === undefined ? 'Circle' : `Circle r ${a.r}`, mono: false };
+  if (node.name === 'path') return { name: pathName(a.d), mono: false };
+  if (node.name === 'polyline' || node.name === 'polygon') {
+    const segments = Math.max(0, Math.floor((a.points ?? '').trim().split(/[\s,]+/).filter(Boolean).length / 2) - (node.name === 'polyline' ? 1 : 0));
+    return { name: `${node.name === 'polyline' ? 'Polyline' : 'Polygon'}, ${segments} ${segments === 1 ? 'segment' : 'segments'}`, mono: false };
+  }
   if (node.name === 'g') return { name: `Group of ${node.children.filter(drawn).length}`, mono: false };
   return { name: KINDS[node.name] ?? node.name, mono: false };
 }

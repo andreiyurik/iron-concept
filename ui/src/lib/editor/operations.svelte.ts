@@ -1,5 +1,6 @@
 import { BindingOps, type Catalog } from './bindingops.svelte';
 import { clipboard, hold, pastedOnce, placement } from './clipboard';
+import { SlotOps } from './slotops.svelte';
 import { CreateOps } from './createops.svelte';
 import { GeometryOps } from './geometryops.svelte';
 import { IDENTITY, type Point } from './geometry';
@@ -17,11 +18,13 @@ const ID = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 export class Operations extends GeometryOps {
   readonly bindings: BindingOps;
   readonly create: CreateOps;
+  readonly slots: SlotOps;
 
   constructor(store: EditorStore, view: ViewState, catalog: Catalog = { tags: () => [], commands: () => [] }) {
     super(store, view);
     this.bindings = new BindingOps(store, view, catalog);
     this.create = new CreateOps(store, view);
+    this.slots = new SlotOps(store, view, catalog);
   }
 
   dropped(at: Point, tag: string | null, command: string | null): Promise<boolean> {

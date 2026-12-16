@@ -400,6 +400,16 @@ only from them: [symbols-demo.png](../assets/screenshots/symbols-demo.png).
   a format; an alarm's `mark` is shown while its bool is true; `command`
   sends a value. What a symbol offers lives in the manifest, never as
   `data-iron-*` in the file (`REQ-VIS-010`).
+- **Recognising an instance.** The editor reads an instance from the file
+  alone, with no extra attribute: a `<g>` whose id is the symbol's id with
+  `-` written `_`, then `_` and a number (`pump_centrifugal_1`) is an
+  instance of that symbol, and a slot's part is the descendant whose id is
+  the instance's id, `-`, and the part's name from the manifest (a copy
+  made by Duplicate keeps the pattern, a trailing `-2` allowed). A slot is
+  offered when all its parts are present, or when it is optional and none
+  is (binding it then adds the part). An instance edited so that a part is
+  gone, or renamed away from the pattern, simply offers fewer slots or none.
+  Choosing a tag writes the slot's attributes in one dry-run request.
 - Every symbol of the library MUST validate as a mimic on its own and when
   placed with every slot bound against the pump station example's tags, and
   the manifest MUST list exactly the library's files with every part and
@@ -444,7 +454,7 @@ with the phase that builds them.
   Playwright suite. A pointer placement has this keyboard equivalent: Enter
   (or the insert button) places a default-size shape, tag element, or command
   button at the centre of the view, and the geometry fields and the arrow keys
-  then position and size it; a marquee has this one: Shift+arrow in the element
+  then position and size it; a symbol tile of the palette is placed by Enter or a double-click at the same centre; a marquee has this one: Shift+arrow in the element
   tree extends the selection one element at a time, and Ctrl+A selects all.
   `REQ-VIS-026 integration`
 - The editor's own chrome MUST use neutral greys, with hue only for
@@ -492,8 +502,11 @@ with the phase that builds them.
 > and a changes view of this session. Its keys and their checks:
 > [editor-ux.md](../vision/editor-ux.md#the-shortcut-map); its measurement:
 > [editor.md](../vision/editor.md#phase-0--the-prototype). Not built: the
-> changes view against Git HEAD (the session's diff is built), the tag
-> table, and symbols.
+> changes view against Git HEAD (the session's diff is built) and the tag
+> table. The symbol library is placed from the Objects tab (search, drag or
+> Enter, slots bound from the inspector, Size presets); not built: pipes that
+> route themselves, quarter-turn rotation of an instance, and instances of
+> device types.
 
 ## Trade-offs accepted
 

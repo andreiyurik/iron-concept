@@ -1,11 +1,12 @@
 <script lang="ts">
   import NumberField from '../kit/NumberField.svelte';
+  import Select from '../kit/Select.svelte';
   import PropertyGroup from '../kit/PropertyGroup.svelte';
   import PropertyRow from '../kit/PropertyRow.svelte';
   import { parsed, sharedFields, type Field } from './fields';
   import { union } from './geometry';
   import { groups } from './groups.svelte';
-  import Hint from './Hint.svelte';
+  import { percentOf, SIZES, type Instance } from './instances';
   import { number, UNDRAWN, type Node } from './model';
   import type { Operations } from './operations.svelte';
   import { topmost } from './selection';
@@ -16,9 +17,10 @@
     view: ViewState;
     nodes: Node[];
     editable: boolean;
+    instance: Instance | null;
   }
 
-  let { ops, view, nodes, editable }: Props = $props();
+  let { ops, view, nodes, editable, instance }: Props = $props();
 
   let own = $derived(sharedFields(nodes));
   let frame = $derived(union(topmost(nodes.map((n) => n.path)).flatMap((p) => ops.store.sourceBox(p) ?? [])));
@@ -42,12 +44,17 @@
     return { at: drawnSiblings.findIndex((c) => c.path.at(-1) === path.at(-1)) + 1, of: drawnSiblings.length };
   });
   let resize = $derived(
-    why
+    instance
+      ? 'A symbol instance is scaled with Size, not with handles.'
+      : why
       ? `No handles: ${why}`
       : nodes.length > 1
         ? 'Handles scale every selected shape; Shift keeps proportion, Alt resizes from the centre.'
         : 'Drag a handle: Shift keeps proportion, Alt resizes from the centre, Ctrl ignores snapping; never smaller than one grid step.',
   );
+  let percent = $derived(instance ? percentOf(instance) : null);
+  let sizeValue = $derived(percent === null ? 'custom' : String(percent));
+  let sizeOptions = $derived([...SIZES.map((p) => ({ id: String(p), label: `${p} %${p === 100 ? ' (default)' : ''}` })), ...(percent !== null && !SIZES.some((p) => p === percent) ? [{ id: String(percent), label: `${percent} %` }] : []), ...(percent === null ? [{ id: 'custom', label: 'Custom', disabled: true }] : [])]);
   let corners = $derived(!why && nodes.some((n) => n.name === 'rect' && (n.attributes.rx !== undefined || n.attributes.ry !== undefined)));
 
   function parseOf(field: Field): (text: string) => number | string {
@@ -88,28 +95,30 @@
       </PropertyRow>
     {/each}
   </div>
-  {#if siblings}
-    <PropertyRow label="Order">
-      {#snippet children()}
-        <span class="value">{siblings.at} of {siblings.of}</span>
-        <Hint label="About the order" testid="order-note" text="Drawn {siblings.at} of {siblings.of} among its siblings. In SVG the order is the element's place among them: Order removes and adds it in one request." />
+  {#if instance}
+    <PropertyRow label="Size" hint="Percent of the symbol's default size: one request writes the transform.">
+      {#snippet children(id)}
+        <Select {id} label="Size" size="sm" value={sizeValue} options={sizeOptions} disabled={!editable} testid="instance-size" onchange={(v) => void ops.slots.resize(instance.node.path, Number(v))} />
       {/snippet}
     </PropertyRow>
   {/if}
-  <PropertyRow label="Resize">
-    {#snippet children()}
-      <span class="value">{why ? 'No handles' : 'Handles on the page'}</span>
-      <Hint label="About resizing" testid="resize-note" text="{resize}{corners ? ' Its rx and ry stay as they are, so the corners keep their radius.' : ''}" />
-    {/snippet}
-  </PropertyRow>
+  {#if siblings || why || corners}
+    <p class="note" data-testid="geometry-note">
+      {#if siblings}<span data-testid="order-note">Drawn {siblings.at} of {siblings.of} among its siblings.</span>{/if}
+      {#if why || corners}<span data-testid="resize-note">{resize}{corners ? ' Its rx and ry stay as they are, so the corners keep their radius.' : ''}</span>{/if}
+    </p>
+  {/if}
 </PropertyGroup>
 
 <style>
   .data {
     display: contents;
   }
-  .value {
-    flex: 1;
+  .note {
+    grid-column: 1 / -1;
+    margin: var(--space-1) 0 0;
     color: var(--muted);
+    font-size: var(--text-xs);
+    line-height: 1.5;
   }
 </style>

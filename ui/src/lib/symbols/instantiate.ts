@@ -224,3 +224,7 @@ export function instantiate(spec: SymbolSpec, source: string, placement: Placeme
   if (clashing.length > 0) throw new Error(`the ids ${clashing.join(', ')} are already in the mimic: use another id, such as ${freeId(spec, source, taken, placement.id)}`);
   return { fragment: text, ids, ports: spec.ports.map((p) => placePort(p, frame)) };
 }
+
+export function transformFor(spec: SymbolSpec, placement: Pick<Placement, 'x' | 'y' | 'width' | 'height' | 'rotate'>): string {
+  return transformOf(frameOf(spec, { id: '', ...placement }));
+}
