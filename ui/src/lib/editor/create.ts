@@ -24,6 +24,8 @@ export interface Made {
   fragment: string;
   id: string | null;
   what: string;
+  width: number;
+  height: number;
 }
 
 export const FONT_SIZE = 14;
@@ -140,7 +142,7 @@ export function tagElement(tag: TagInfo, at: Point, layout: Layout): Made {
       ['y', baseline],
       ['text-anchor', 'end'],
     ])}>NO VALUE</text>`;
-    return { fragment: group(layout, [['id', id]], [lamp, name, quality]), id, what: `state indicator #${id}` };
+    return { fragment: group(layout, [['id', id]], [lamp, name, quality]), id, what: `state indicator #${id}`, width, height: ROW };
   }
   const format = defaultFormat(tag);
   const width = rowWidth(label, widest(format, tag), layout.step);
@@ -156,7 +158,7 @@ export function tagElement(tag: TagInfo, at: Point, layout: Layout): Made {
     ['text-anchor', 'end'],
     ['font-weight', 'bold'],
   ])}>--</text>`;
-  return { fragment: group(layout, [['id', id]], [name, value]), id, what: `value text #${id}` };
+  return { fragment: group(layout, [['id', id]], [name, value]), id, what: `value text #${id}`, width, height: ROW };
 }
 
 export function buttonLabel(command: CommandDefinition, value: string): string {
@@ -198,6 +200,8 @@ export function commandButton(command: CommandDefinition, value: string, at: Poi
     ),
     id,
     what: `button #${id} for ${command.command}`,
+    width,
+    height: BUTTON.height,
   };
 }
 
@@ -214,19 +218,21 @@ export function shapeElement(shape: Shape, box: Box, layout: Layout, from: Point
   ];
   switch (shape) {
     case 'text':
-      return { fragment: `<text${attributes([['x', box.x], ['y', box.y], ...font])}>Text</text>`, id: null, what: 'text' };
+      return { fragment: `<text${attributes([['x', box.x], ['y', box.y], ...font])}>Text</text>`, id: null, what: 'text', width: 0, height: 0 };
     case 'rect':
-      return { fragment: `<rect${attributes([['x', box.x], ['y', box.y], ['width', box.width], ['height', box.height], ['fill', 'none'], ...stroke])}/>`, id: null, what: 'rectangle' };
+      return { fragment: `<rect${attributes([['x', box.x], ['y', box.y], ['width', box.width], ['height', box.height], ['fill', 'none'], ...stroke])}/>`, id: null, what: 'rectangle', width: 0, height: 0 };
     case 'ellipse':
       return {
         fragment: `<ellipse${attributes([['cx', box.x + box.width / 2], ['cy', box.y + box.height / 2], ['rx', box.width / 2], ['ry', box.height / 2], ['fill', 'none'], ...stroke])}/>`,
         id: null,
         what: 'ellipse',
+        width: 0,
+        height: 0,
       };
     case 'line': {
       const a = from ?? { x: box.x, y: box.y };
       const b = to ?? { x: box.x + box.width, y: box.y + box.height };
-      return { fragment: `<line${attributes([['x1', a.x], ['y1', a.y], ['x2', b.x], ['y2', b.y], ...stroke])}/>`, id: null, what: 'line' };
+      return { fragment: `<line${attributes([['x1', a.x], ['y1', a.y], ['x2', b.x], ['y2', b.y], ...stroke])}/>`, id: null, what: 'line', width: 0, height: 0 };
     }
   }
 }

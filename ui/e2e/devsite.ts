@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process';
+import { type ChildProcess, execFileSync, spawn } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -60,5 +60,11 @@ export async function runDev(project: string, args: string[] = [], attempt = 1):
 export function copyExample(name: string): string {
   const project = join(mkdtempSync(join(tmpdir(), `iron-${name}-`)), name);
   cpSync(resolve('../examples', name), project, { recursive: true });
+  return project;
+}
+
+export function newProject(template: string): string {
+  const project = join(mkdtempSync(join(tmpdir(), `iron-new-${template}-`)), 'site');
+  execFileSync(binary, ['new', project, '--template', template], { stdio: 'ignore' });
   return project;
 }

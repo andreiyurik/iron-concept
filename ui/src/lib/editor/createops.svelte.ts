@@ -7,32 +7,50 @@ import { OpsBase } from './opsbase.svelte';
 import type { Doc } from './structure';
 
 export class CreateOps extends OpsBase {
+  private below: { at: Point; hash: string | null } | null = null;
+
   private place(at: Point | null): Point {
-    return snapped(at ?? this.view.visibleCentre(), this.view.nudgeStep);
+    const next = at === null && this.below?.hash === this.store.hash ? this.below.at : null;
+    return snapped(at ?? next ?? this.view.visibleCentre(), this.view.nudgeStep);
   }
 
-  private create(target: string, make: (doc: Doc) => Made | null): Promise<boolean> {
+  private create(target: string, make: (doc: Doc) => (Made & { at: Point }) | null): Promise<boolean> {
     if (this.store.refusedWhy()) return Promise.resolve(false);
-    return this.store.apply(
-      () => {
-        const doc = this.doc();
-        const made = doc ? make(doc) : null;
-        if (!doc || !made) return null;
-        const index = onTop(doc);
-        return exactPlan(doc, `creation of ${made.what}${target}`, [{ op: 'add', parent: [], index, fragment: made.fragment }], [[index]]);
-      },
-      { target: [], field: 'create' },
-    );
+    let placed: (Made & { at: Point }) | null = null;
+    return this.store
+      .apply(
+        () => {
+          const doc = this.doc();
+          placed = doc ? make(doc) : null;
+          if (!doc || !placed) return null;
+          const index = onTop(doc);
+          return exactPlan(doc, `creation of ${placed.what}${target}`, [{ op: 'add', parent: [], index, fragment: placed.fragment }], [[index]]);
+        },
+        { target: [], field: 'create' },
+      )
+      .then((written) => {
+        const last = placed as (Made & { at: Point }) | null;
+        this.below = written && last && last.height > 0 ? { at: { x: last.at.x, y: last.at.y + last.height }, hash: this.store.hash } : null;
+        return written;
+      });
+  }
+
+  private inside(point: Point, made: (at: Point) => Made): Made & { at: Point } {
+    const first = made(point);
+    const { x, y, width, height } = this.view.page;
+    const step = this.view.nudgeStep;
+    const fit = { x: Math.max(x, Math.min(point.x, Math.floor((x + width - first.width) / step) * step)), y: Math.max(y, Math.min(point.y, Math.floor((y + height - first.height) / step) * step)) };
+    return fit.x === point.x && fit.y === point.y ? { ...first, at: point } : { ...made(fit), at: fit };
   }
 
   fromTag(tag: TagInfo, at: Point | null): Promise<boolean> {
     const point = this.place(at);
-    return this.create(` for ${tag.path}`, (doc) => tagElement(tag, point, layoutOf(doc, this.view.nudgeStep)));
+    return this.create(` for ${tag.path}`, (doc) => this.inside(point, (p) => tagElement(tag, p, layoutOf(doc, this.view.nudgeStep))));
   }
 
   button(command: CommandDefinition, at: Point | null): Promise<boolean> {
     const point = this.place(at);
-    return this.create('', (doc) => commandButton(command, defaultCommandValue(command), point, layoutOf(doc, this.view.nudgeStep)));
+    return this.create('', (doc) => this.inside(point, (p) => commandButton(command, defaultCommandValue(command), p, layoutOf(doc, this.view.nudgeStep))));
   }
 
   shape(shape: Shape, drawn: { from: Point; to: Point } | null): Promise<boolean> {
@@ -45,6 +63,6 @@ export class CreateOps extends OpsBase {
       this.store.notice = `A ${shape === 'rect' ? 'rectangle' : 'ellipse'} needs a width and a height: drag across, not along one edge.`;
       return Promise.resolve(false);
     }
-    return this.create('', (doc) => shapeElement(shape, box, layoutOf(doc, step), from, to));
+    return this.create('', (doc) => ({ ...shapeElement(shape, box, layoutOf(doc, step), from, to), at: from }));
   }
 }

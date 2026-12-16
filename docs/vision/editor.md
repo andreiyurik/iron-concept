@@ -194,7 +194,7 @@ before drawing, and drawing stays deliberately small.
 | Phase | Scope |
 |---|---|
 | **P0 prototype** | One lossless edit and one editor route, to confirm the choice before the large work |
-| **P1 bind (MVP)** | Every binding attribute of the [binding contract](../specs/visual-system.md#binding-contract) from a panel, validated before anything is written, with diagnostics on the element; move, resize, delete, align, snap to grid, and (brought forward from P3) copy and paste, grouping, and order; undo and redo; keyboard operation; an edit/run toggle with live simulated values; a changes view (the textual diff against Git HEAD) |
+| **P1 bind (MVP)** | Every binding attribute of the [binding contract](../specs/visual-system.md#binding-contract) from a panel, validated before anything is written, with diagnostics on the element; move, resize, delete, align, snap to grid, and (brought forward from P3) copy and paste, grouping, order, and a small insert set of text, rectangle, ellipse, and line; undo and redo; keyboard operation; an edit/run toggle with live simulated values; a changes view (the textual diff against Git HEAD) |
 | **P2 objects** | Device types built (specified, not built: `REQ-TYP-001 unit pending`); a type's symbol; placing an instance on a mimic; derived faceplates; `iron generate mimic`, completing probe → tags → generated mimic. A tag table — a grid like a spreadsheet for tags, alarms, and commands, writing through the same edit operations — specified with P2 |
 | **P3 draw** | Deliberately minimal: basic shapes, text, pipes with an own orthogonal router, an own ISA-101 symbol set drawn from scratch under Apache-2.0 (copied from no vendor and not from FUXA). No free path editing: complex artwork stays in Inkscape or Figma, and opening and binding such a file remains a first-class path under [ADR 0043](../decisions/0043-svg-mimics-are-validated-not-cleaned.md)'s allowlist |
 | **P4** | A visual before/after diff against a Git revision; tablet polish; localisation of the editor's strings |
@@ -346,11 +346,28 @@ whether the remaining misses revisit ADR 0044 or are answered in P1.
 
 ## Phase 1 — progress
 
-P1 is built in two parts. **The canvas** (selecting, arranging, and
-navigating the drawing) is built; its behaviour is the design of
+P1 is built in two parts, both built: **the canvas** (selecting,
+arranging, and navigating the drawing) and **the bindings** (the binding
+table, creating an element from a tag or a command, a new mimic, the
+session's changes). Their behaviour is the design of
 [editor-ux.md](editor-ux.md), and what changed from it while building is
-recorded there. **The bindings** (the binding tables, creating an element
-from a tag, a new mimic, the changes view) are not built.
+recorded there.
+
+Brought forward from P3: a small insert set — a text, a rectangle, an
+ellipse, and a line, drawn by click-drag on the grid in ink-following
+paint — and fill, stroke, stroke-width, and font-size fields, because an
+editor in which one cannot add a label is not usable. Paths, pipes, and the
+symbol set stay in P3.
+
+Still owed by P1:
+
+- the changes view against Git HEAD: the server reads no Git, so the view
+  built compares the file with the text this editing session opened; the
+  diff against HEAD needs Git access the server does not have, and stays
+  `git diff` until it is designed with P1's remainder or P4's visual diff;
+- the engineer test below;
+- the tablet measurement and a run of both measurement tables on an idle
+  machine ([Phase 0](#phase-0-measurement)).
 
 The owner chose to build P1 before the engineer test its entry criterion
 asks for ([the phases](#the-mvp-and-the-phases)): no automation engineer

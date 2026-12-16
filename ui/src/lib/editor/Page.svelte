@@ -132,8 +132,10 @@
               box={canvas.boxes.get(path.join('/'))}
               {matrix}
               oncommit={(text) => {
+                const at = [...path];
+                const before = node.text;
                 canvas.editingText = null;
-                if (text !== node.text) void ops.bindings.setText(path, text);
+                if (text !== before) void ops.bindings.setText(at, text);
                 stage.focus();
               }}
               oncancel={() => {

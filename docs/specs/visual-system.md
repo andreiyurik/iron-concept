@@ -378,7 +378,7 @@ with the phase that builds them.
 - In edit mode a click on a command element MUST select it and send
   nothing. `REQ-VIS-025 integration`
 - Every action of the first phase MUST have a key path, proven by the
-  Playwright suite. `REQ-VIS-026 integration pending`
+  Playwright suite. `REQ-VIS-026 integration`
 - The editor's own chrome MUST use neutral greys, with hue only for
   diagnostics. `REQ-VIS-027 integration`
 
@@ -395,12 +395,22 @@ with the phase that builds them.
 > within and between mimics, z-order, group and ungroup, written as `add`
 > and `remove` of the elements' own bytes; a grid with snapping and smart
 > guides; zoom and pan; session-only hide and lock; naming by F2; numeric
-> geometry fields; a context menu. Its keys and their checks:
+> geometry fields; a context menu. P1's bindings part is built on that:
+> the inspector's binding table writes every attribute of the
+> [binding contract](#binding-contract) — the tag, a text's format with a
+> builder, the bool rows of class, animate, and visible with the row the
+> live value selects marked, a rect's fill and range, a colour map's stops,
+> quality, and a command and its value — for one element or a
+> multi-selection, each change dry-run and then one request; a tag dropped on
+> empty page, or Enter on a tag with nothing selected, places a finished,
+> bound element, and a command dropped there its button; a small insert set
+> (text, rectangle, ellipse, line) and paint fields, brought forward from
+> the drawing phase; a new mimic ([REQ-CFG-019](config-lifecycle.md#edit-operations-on-a-mimic));
+> and a changes view of this session. Its keys and their checks:
 > [editor-ux.md](../vision/editor-ux.md#the-shortcut-map); its measurement:
 > [editor.md](../vision/editor.md#phase-0--the-prototype). Not built: the
-> other binding attributes' tables, creating an element from a tag, a new
-> mimic, the changes view, the tag table, and symbols, so `REQ-VIS-026`
-> (every action of the first phase) is still pending.
+> changes view against Git HEAD (the session's diff is built), the tag
+> table, and symbols.
 
 ## Trade-offs accepted
 

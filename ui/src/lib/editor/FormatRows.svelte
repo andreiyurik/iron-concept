@@ -79,18 +79,15 @@
   <td></td>
   <td colspan="3">
     <div class="builder">
-      <label
-        ><span class="muted">decimals</span>
-        <select disabled={!editable || !parts} value={parts ? String(parts.decimals) : ''} onchange={(e) => decimals(e.currentTarget.value)} data-testid="format-decimals">
-          {#if !parts}<option value="">custom</option>{/if}
-          {#each DECIMALS as d (d)}<option value={String(d)}>{d === 'whole' ? 'whole' : d}</option>{/each}
-        </select></label
-      >
+      <select aria-label="Decimals" title="Decimals shown: 12 (%d) is a whole number" disabled={!editable || !parts} value={parts ? String(parts.decimals) : ''} onchange={(e) => decimals(e.currentTarget.value)} data-testid="format-decimals">
+        {#if !parts}<option value="">custom</option>{/if}
+        {#each DECIMALS as d (d)}<option value={String(d)}>{d === 'whole' ? '12 (%d)' : d === 0 ? '12' : `12.${'3456'.slice(0, d)}`}</option>{/each}
+      </select>
       <label class="unit" title={tag?.unit ? `Show the tag's unit, ${tag.unit}, after the number` : 'The tag has no unit'}
         ><input type="checkbox" disabled={!editable || !parts || !unit} checked={parts !== null && unit !== '' && parts.suffix === unit} onchange={(e) => withUnit(e.currentTarget.checked)} data-testid="format-unit" />
         <span>unit{tag?.unit ? ` ${tag.unit}` : ''}</span></label
       >
-      <output class="preview" aria-live="polite" title="The live simulated value in this format" data-testid="format-preview"><span class="muted">now</span> {shown ?? '—'}</output>
+      <output class="preview" aria-live="polite" title="The live simulated value in this format" data-testid="format-preview"><span class="now-label">now</span> {shown ?? '—'}</output>
     </div>
     {#if problem}<p class="problem" role="alert" data-testid="format-problem">{problem}</p>{/if}
     {#if !parts && !format.mixed && format.value !== null}<p class="muted note">A format the builder does not cover: edit its printf text.</p>{/if}

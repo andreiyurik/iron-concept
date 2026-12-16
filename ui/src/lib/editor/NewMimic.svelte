@@ -127,6 +127,9 @@
     padding: 0 var(--space-1);
     font-weight: 600;
   }
+  .choice input {
+    margin: 0;
+  }
   .choice {
     align-items: center;
     gap: var(--space-2);

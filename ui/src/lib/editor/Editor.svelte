@@ -5,9 +5,9 @@
   import type { Live } from '../live.svelte';
   import type { CommandDefinition } from '../types';
   import { buildActions } from './actions.svelte';
+  import Browser from './Browser.svelte';
   import { listCommands } from './api';
   import ChangesPanel from './ChangesPanel.svelte';
-  import CommandList from './CommandList.svelte';
   import EditorStart from './EditorStart.svelte';
   import ContextMenu from './ContextMenu.svelte';
   import Diagnostics from './Diagnostics.svelte';
@@ -20,7 +20,6 @@
   import { Operations } from './operations.svelte';
   import Page from './Page.svelte';
   import { EditorStore } from './store.svelte';
-  import TagList from './TagList.svelte';
   import { ViewState } from './view.svelte';
 
   interface Region {
@@ -37,7 +36,6 @@
   const flow = new CommandFlow();
   const view = new ViewState();
   let commands = $state.raw<CommandDefinition[]>([]);
-  let browsing = $state<'tags' | 'commands'>('tags');
   let changes = $state(false);
   const ops = new Operations(store, view, { tags: () => live.tags, commands: () => commands });
   let menu = $state.raw<{ client: Point; page: Point | null; hidden: boolean; locked: boolean } | null>(null);
@@ -66,14 +64,12 @@
 
   let bar = $state<Region>();
   let treeList = $state<{ focus(): void }>();
-  let tagList = $state<{ focus(): void }>();
+  let browser = $state<Region>();
   let page = $state<Region>();
   let inspector = $state<Region>();
   let diagnostics = $state<Region>();
-  let tagsSection = $state<HTMLElement>();
   let treeSection = $state<HTMLElement>();
   let seen: string | null = null;
-  let query = $state('');
 
   let devState = $derived.by(() => {
     const dev = live.dev;
@@ -118,8 +114,7 @@
 
   function cycle(direction: number): void {
     const tree = treeSection && { element: () => treeSection as HTMLElement, focus: () => treeList?.focus() };
-    const tags = tagsSection && { element: () => tagsSection as HTMLElement, focus: () => tagList?.focus() };
-    const order = [bar, tree, tags, page, inspector, diagnostics].filter((r): r is Region => r !== undefined);
+    const order = [bar, tree, browser, page, inspector, diagnostics].filter((r): r is Region => r !== undefined);
     const at = order.findIndex((r) => r.element().contains(document.activeElement));
     order[(at + direction + order.length) % order.length]?.focus();
   }
@@ -129,6 +124,7 @@
     const mod = e.ctrlKey || e.metaKey;
     const letter = e.key.toLowerCase();
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement;
+    if ((e.key === 'Enter' || e.key === ' ') && (e.target instanceof HTMLButtonElement || e.target instanceof HTMLAnchorElement) && !e.ctrlKey && !e.metaKey) return;
     const region = ((document.activeElement as HTMLElement | null)?.closest<HTMLElement>('[data-region]')?.dataset.region ?? null) as RegionName;
     const id = store.mode === 'edit' || ['zoom-in', 'zoom-out', 'zoom-fit', 'zoom-actual'].includes(actionFor(e, { typing, region }) ?? '') ? actionFor(e, { typing, region }) : null;
     if (id && id !== 'undo' && id !== 'redo') {
@@ -182,43 +178,7 @@
         <h2 class="subheading" id="elements-heading">Elements <span class="muted">{store.root ? countOf(store.root) : 0}</span></h2>
         <ElementTree bind:this={treeList} {store} {ops} {actions} bind:renaming />
       </section>
-      <section class="tags" aria-labelledby="tags-heading" data-region="tags" bind:this={tagsSection}>
-        <div class="tabs" role="tablist" aria-label="Browse" id="tags-heading">
-          <button type="button" role="tab" aria-selected={browsing === 'tags'} onclick={() => (browsing = 'tags')} data-testid="browse-tags">Tags <span class="muted">{live.tags.length}</span></button>
-          <button type="button" role="tab" aria-selected={browsing === 'commands'} onclick={() => (browsing = 'commands')} data-testid="browse-commands">Commands <span class="muted">{commands.length}</span></button>
-        </div>
-        {#if browsing === 'tags'}
-          <TagList
-            bind:this={tagList}
-            id="tags"
-            tags={live.tags}
-            states={live.states}
-            label="Tags of the project"
-            bind:query
-            draggable={store.editable}
-            onchoose={chooseTag}
-            ondrag={(tag) => {
-              store.dragging = tag;
-              if (!tag) (store.dropTarget = null), (store.dropAt = null);
-            }}
-          />
-          <p class="muted">Drag a tag onto empty page for a finished, bound element, or onto an element to bind it. Enter binds the selected element, or places one in the middle.</p>
-        {:else}
-          <CommandList
-            bind:this={tagList}
-            id="commands"
-            {commands}
-            label="Commands of the project"
-            draggable={store.editable}
-            onchoose={chooseCommand}
-            ondrag={(command) => {
-              store.draggingCommand = command;
-              if (!command) (store.dropTarget = null), (store.dropAt = null);
-            }}
-          />
-          <p class="muted">Drag a command onto the page for its button, or onto an element to make it send. Edit mode never sends it.</p>
-        {/if}
-      </section>
+      <Browser bind:this={browser} {store} tags={live.tags} states={live.states} {commands} onchoosetag={chooseTag} onchoosecommand={chooseCommand} />
     </div>
     <div class="center">
       {#if store.phase === 'unavailable' || store.phase === 'failed'}
@@ -280,39 +240,11 @@
   .elements .subheading {
     padding-inline: var(--space-3);
   }
-  .tags {
-    border-top: 1px solid var(--line);
-  }
   .left .subheading {
     display: flex;
     justify-content: space-between;
     margin: var(--space-3) 0 var(--space-2);
     font-size: var(--text-xs);
-  }
-  .left p {
-    padding-top: var(--space-2);
-    font-size: var(--text-xs);
-  }
-  .tabs {
-    display: flex;
-    gap: var(--space-1);
-    margin: var(--space-3) 0 var(--space-2);
-  }
-  .tabs button {
-    min-height: 1.75rem;
-    padding: var(--space-1) var(--space-2);
-    border-color: transparent;
-    border-bottom: 2px solid transparent;
-    border-radius: 0;
-    background: transparent;
-    color: var(--muted);
-    font-size: var(--text-xs);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-  .tabs button[aria-selected='true'] {
-    border-bottom-color: var(--text);
-    color: var(--text);
   }
   .missing {
     overflow: auto;

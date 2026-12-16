@@ -64,7 +64,7 @@
       <input type="text" inputmode="decimal" class="mono" aria-label="Range minimum, an empty rect" value={bounds ? number(bounds[0]) : ''} placeholder={range.mixed ? 'mixed' : ''} disabled={!editable} onkeydown={keys} onblur={(e) => writeRange(e.currentTarget.parentElement as HTMLElement)} data-testid="range-min" />
       <span aria-hidden="true">–</span>
       <input type="text" inputmode="decimal" class="mono" aria-label="Range maximum, a full rect" value={bounds ? number(bounds[1]) : ''} placeholder={range.mixed ? 'mixed' : ''} disabled={!editable} onkeydown={keys} onblur={(e) => writeRange(e.currentTarget.parentElement as HTMLElement)} data-testid="range-max" />
-      <output class="preview" aria-live="polite" title="How full the live simulated value draws the rect" data-testid="fill-preview"><span class="muted">now</span> {share === null ? '—' : `${Math.round(share * 100)} % full`}</output>
+      <output class="preview" aria-live="polite" title="How full the live simulated value draws the rect" data-testid="fill-preview"><span class="now-label">now</span> {share === null ? '—' : `${Math.round(share * 100)} % full`}</output>
     </div>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     <RowRefusal refusal={refusalOf('fill') ?? refusalOf('range')} />

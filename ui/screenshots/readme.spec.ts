@@ -1,7 +1,8 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { centre, choose, drawn, openEditor, PUMP, pumpStation, row, RUN_BUTTON } from '../e2e/editor';
+import { newProject, runDev } from '../e2e/devsite';
+import { centre, choose, drawn, openEditor, pagePoint, PUMP, pumpStation, row, RUN_BUTTON, settled } from '../e2e/editor';
 
 const out = resolve(process.env.IRON_SCREENSHOTS ?? '../docs/assets/screenshots');
 const warmupMs = Number(process.env.IRON_SCREENSHOT_WARMUP_S ?? '360') * 1000;
@@ -139,6 +140,89 @@ test('the mimic editor arranging the pump station: a multi-selection with handle
     await page.keyboard.up('Control');
     await page.waitForTimeout(500);
     await shootBothThemes(page, 'editor-zoom');
+  } finally {
+    await site.stop();
+  }
+});
+
+async function quiet(page: Page): Promise<void> {
+  await page.getByTestId('editor-page').focus();
+  await page.getByTestId('editor-page').blur();
+  await page.waitForTimeout(1200);
+}
+
+async function dropTag(page: Page, tag: string, x: number, y: number): Promise<void> {
+  const stage = await page.getByTestId('editor-page').boundingBox();
+  const at = await pagePoint(page, x, y);
+  if (!stage) throw new Error('the page is not drawn');
+  await page.getByTestId('tags-list').locator(`[data-tag="${tag}"]`).dragTo(page.getByTestId('editor-page'), { targetPosition: { x: at.x - stage.x, y: at.y - stage.y } });
+  await settled(page);
+}
+
+test('the mimic editor’s binding table: a bool state, a value text with its format, a colour map, a command, in both themes', async ({ page }) => {
+  const site = await pumpStation();
+  try {
+    await page.setViewportSize(desktop);
+    await openEditor(page, site);
+    await choose(page, PUMP);
+    await page.getByTestId('add-animate').click();
+    await settled(page);
+    await quiet(page);
+    await shootBothThemes(page, 'editor-bool');
+    await choose(page, [11]);
+    await quiet(page);
+    await shootBothThemes(page, 'editor-format');
+    await page.getByTestId('add-color-map').click();
+    await settled(page);
+    await page.getByTestId('stop-add').click();
+    await settled(page);
+    await page.getByTestId('stop-value-1').fill('7');
+    await page.getByTestId('stop-value-1').press('Tab');
+    await settled(page);
+    await quiet(page);
+    await shootBothThemes(page, 'editor-colours');
+    await choose(page, RUN_BUTTON);
+    await quiet(page);
+    await shootBothThemes(page, 'editor-command');
+  } finally {
+    await site.stop();
+  }
+});
+
+test('the mimic editor after tags are dropped on empty page: a value text and a state indicator, each one bound group, in both themes', async ({ page }) => {
+  const site = await pumpStation();
+  try {
+    await page.setViewportSize(desktop);
+    await openEditor(page, site);
+    await dropTag(page, 'station.flow', 340, 260);
+    await dropTag(page, 'pump_1.running', 340, 280);
+    await choose(page, [15]);
+    await quiet(page);
+    await shootBothThemes(page, 'editor-dropped-value');
+    await choose(page, [16]);
+    await quiet(page);
+    await shootBothThemes(page, 'editor-dropped-state');
+    await page.getByTestId('changes-toggle').click();
+    await quiet(page);
+    await shootBothThemes(page, 'editor-changes');
+  } finally {
+    await site.stop();
+  }
+});
+
+test('the mimic editor on a project with no mimic: one clear action, in both themes', async ({ page }) => {
+  const site = await runDev(newProject('greenhouse'));
+  try {
+    await page.setViewportSize(desktop);
+    await page.goto(`${site.base}/#/mimics`);
+    await page.getByTestId('mimic-new').click();
+    await expect(page.getByTestId('new-mimic-name')).toHaveValue('site');
+    await page.waitForTimeout(800);
+    await shootBothThemes(page, 'editor-new');
+    await page.getByTestId('new-mimic-create').click();
+    await expect(page.getByTestId('editor')).toHaveAttribute('data-phase', 'ready', { timeout: 20_000 });
+    await quiet(page);
+    await shootBothThemes(page, 'editor-empty');
   } finally {
     await site.stop();
   }

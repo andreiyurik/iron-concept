@@ -67,6 +67,7 @@
   <td></td>
   <td colspan="3">
     {#if !map.mixed}
+      <div class="stops-head" aria-hidden="true"><span>value</span><span>colour</span></div>
       <ol class="stops" aria-label="Colour stops, values ascending">
         {#each shown as stop, i (i)}
           <li>
@@ -77,9 +78,9 @@
           </li>
         {/each}
       </ol>
-      <button type="button" class="quiet add" disabled={!editable} onclick={() => edited(withStop(shown))} data-testid="stop-add">+ stop</button>
+      <button type="button" class="add-stop" disabled={!editable} onclick={() => edited(withStop(shown))} data-testid="stop-add">+ stop</button>
       {#if problem}<p class="problem" role="alert" data-testid="stop-problem">{problem}; nothing was written.</p>{/if}
-      <p class="muted note">Colours blend between stops; below the first and above the last, the end colour holds.{#if now} Now {value === null ? '' : number(value)}.{/if}</p>
+      <p class="muted note">Colours blend between stops; below the first and above the last, the end colour holds.{#if now}&nbsp;Now {value === null ? '' : number(value)}.{/if}</p>
     {/if}
     <RowRefusal {refusal} />
   </td>

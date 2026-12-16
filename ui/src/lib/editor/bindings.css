@@ -165,7 +165,47 @@
   font-size: var(--text-xs);
 }
 .binding-add button {
-  padding-inline: var(--space-2);
+  min-height: 1.5rem;
+  padding: 0 var(--space-2);
+  border-style: dashed;
   background: transparent;
-  font-weight: 500;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.binding-add button:hover:not(:disabled) {
+  color: var(--text);
+}
+.bindings .now-label {
+  color: var(--muted);
+  font-size: inherit;
+  font-weight: 400;
+}
+.bindings .stops-head {
+  display: grid;
+  grid-template-columns: 4rem 2rem minmax(0, 1fr) 1.75rem;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.bindings .stops-head span:first-child {
+  text-align: right;
+}
+.bindings .stops button {
+  min-height: 1.5rem;
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+.bindings .stops button:hover:not(:disabled) {
+  border-color: var(--line);
+}
+.bindings .add-stop {
+  margin-top: var(--space-1);
+  min-height: 1.5rem;
+  padding: 0 var(--space-2);
+  border-style: dashed;
+  color: var(--muted);
+  font-size: var(--text-xs);
 }

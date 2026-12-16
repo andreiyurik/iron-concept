@@ -14,7 +14,7 @@ vendor screenshots, icons, or text.
 
 ![The editor in Edit mode on the pump-station mimic, light theme](../assets/editor-layout.svg)
 
-The existing 640 × 320 pump-station example open in Edit mode, a design intention, not a screenshot; dark: [editor-layout-dark.svg](../assets/editor-layout-dark.svg). The prototype as built, same state: [editor.png](../assets/screenshots/editor.png), [editor-dark.png](../assets/screenshots/editor-dark.png); arranging, as built in P1: a multi-selection with handles ([light](../assets/screenshots/editor-select.png), [dark](../assets/screenshots/editor-select-dark.png)), guides while dragging ([light](../assets/screenshots/editor-guides.png), [dark](../assets/screenshots/editor-guides-dark.png)), the context menu ([light](../assets/screenshots/editor-menu.png), [dark](../assets/screenshots/editor-menu-dark.png)), zoomed in ([light](../assets/screenshots/editor-zoom.png), [dark](../assets/screenshots/editor-zoom-dark.png)).
+The existing 640 × 320 pump-station example open in Edit mode, a design intention, not a screenshot; dark: [editor-layout-dark.svg](../assets/editor-layout-dark.svg). The prototype as built, same state: [editor.png](../assets/screenshots/editor.png), [editor-dark.png](../assets/screenshots/editor-dark.png); arranging, as built in P1: a multi-selection with handles ([light](../assets/screenshots/editor-select.png), [dark](../assets/screenshots/editor-select-dark.png)), guides while dragging ([light](../assets/screenshots/editor-guides.png), [dark](../assets/screenshots/editor-guides-dark.png)), the context menu ([light](../assets/screenshots/editor-menu.png), [dark](../assets/screenshots/editor-menu-dark.png)), zoomed in ([light](../assets/screenshots/editor-zoom.png), [dark](../assets/screenshots/editor-zoom-dark.png)); binding, as built in P1: a bool's state rows ([light](../assets/screenshots/editor-bool.png), [dark](../assets/screenshots/editor-bool-dark.png)), a value text's format builder ([light](../assets/screenshots/editor-format.png), [dark](../assets/screenshots/editor-format-dark.png)), a colour map's stops ([light](../assets/screenshots/editor-colours.png), [dark](../assets/screenshots/editor-colours-dark.png)), a command ([light](../assets/screenshots/editor-command.png), [dark](../assets/screenshots/editor-command-dark.png)), a dropped value text ([light](../assets/screenshots/editor-dropped-value.png), [dark](../assets/screenshots/editor-dropped-value-dark.png)) and state indicator ([light](../assets/screenshots/editor-dropped-state.png), [dark](../assets/screenshots/editor-dropped-state-dark.png)), the session's changes ([light](../assets/screenshots/editor-changes.png), [dark](../assets/screenshots/editor-changes-dark.png)), a project with no mimic ([light](../assets/screenshots/editor-new.png), [dark](../assets/screenshots/editor-new-dark.png)) and its new, empty page ([light](../assets/screenshots/editor-empty.png), [dark](../assets/screenshots/editor-empty-dark.png)).
 
 ## Coverage and method
 
@@ -62,8 +62,8 @@ size, template, or connection to choose.
 
 | # | Does | Sees | Written |
 |---|---|---|---|
-| 1 | opens the editor | the canvas says "No mimic yet: `config/mimics/` is empty" and offers **New mimic**, the name defaulting to the first area's (`site` for the greenhouse example's tags); from P2 also **Generate from the project** (`iron generate mimic`). A line below: a drawing from Inkscape or Figma, saved as plain SVG in `config/mimics/`, opens here. The tag browser already lists the project's tags with live simulated values | nothing |
-| 2 | clicks **New mimic** | an empty 1280 × 720 page (the default for a new mimic) on the grid, the tree with its root, the inspector saying "Select an element, or drag a tag from the left" (the next flow) | one `add` creating `config/mimics/site.svg`, written by the server: the `svg` root, its `viewBox`, a `title` ([REQ-CFG-019](../specs/config-lifecycle.md#edit-operations-on-a-mimic)) |
+| 1 | opens the editor, from **New mimic** on the Mimics screen or the route `#/edit` | "No mimic yet: `config/mimics/` is empty" and one form: the name, defaulting to the first area's (`site` for the greenhouse example's tags) and checked on every key against the name grammar and the existing mimics, and the page, 1280 × 720 preselected among a few presets drawn to scale, or custom; from P2 also **Generate from the project** (`iron generate mimic`). A line: a drawing from Inkscape or Figma, saved as Plain SVG in `config/mimics/`, opens here. With no tags, a line names what creates them | nothing |
+| 2 | presses **Create and open** | the empty page on the grid, a hint on it ("Drag a tag here for a finished, bound element"), the tree with its root, the inspector saying what the next step is (the next flow) | a dry run, then one `add` creating `config/mimics/site.svg`, written by the server: the `svg` root, its `viewBox`, a `title` ([REQ-CFG-019](../specs/config-lifecycle.md#edit-operations-on-a-mimic)) |
 
 **Bind a tag by dragging it from the tag browser.**
 
@@ -71,20 +71,53 @@ size, template, or connection to choose.
 |---|---|---|---|
 | 1 | types `pres` into the tag browser | the list narrows on every key to `station.discharge_pressure · float32 · bar · 0.5`, matching path, name, and unit | nothing |
 | 2 | drags the row over the page | a ghost of the element to be made (`0.5 bar`) follows the pointer on the grid; over a bindable element, that element gets the drop-target outline and a label naming it (`bind to circle /7/0`) | nothing |
-| 3 | drops on empty page | the element at the drop point, selected, with a pending mark until the answer, then its live value; the inspector shows its binding table | one `add`: a `text` with `data-iron-tag`, `data-iron-format="%.1f bar"`, `x`, `y`, on one line |
+| 3 | drops on empty page | a dashed ghost and the label "new value text for station.discharge_pressure · on the grid" while it hovers; on the drop, the element at the grid point under it, kept inside the page, selected, then its live value; the inspector shows the binding table of what it holds | a dry run, then one `add` of one group with an `id` from the tag path (`station_discharge_pressure`, made unique): the label from the tag's name and, right-aligned on a 240-unit row so readouts dropped one under another share their right edge, the value `text` with `data-iron-tag` and `data-iron-format="%.1f bar"` (`%d` for a whole-number type), bold; a bool is a state indicator instead: a lamp with `state-on` and `state-off` in an ink outline, its label, and a `data-iron-quality` text for [REQ-VIS-013](../specs/visual-system.md#binding-contract) (a value text names its own quality). A new mimic gets the examples' `sans-serif` 14 on the group |
 | 3′ | or drops on an element | that element's binding table gains the row; for a bool, two rows, true and false | one `set` per attribute, in that element's opening tag |
 | 3″ | or, by key, presses Enter on a focused tag | it binds to the selected element; with nothing selected, the default element appears at the centre of the visible page | as 3′ or 3 |
 | 4 | presses Ctrl+Z | the element gone | the inverse `remove`; the file is back byte for byte |
 
-In the prototype every route to a binding (a drop, the bind control's
-picker, Enter on a tag) dry-runs the binding first and writes only what
-validated; a click on a tag row highlights it, a double click or Enter binds
-it. A dragged row shows the browser's own drag image, not a ghost of the
-element; the element it rests on is dry-run once the pointer has stayed on
-it for 250 ms (a **target** value, so passing over elements sends nothing),
-and the drop target's label adds the answer. Steps 3 and
-the centre default of 3″ add an element and are P1: the prototype binds
-only an existing element and says so when nothing is selected.
+Every route to a binding (a drop, the bind control's picker, Enter on a
+tag, a drop on the tag row of the table) dry-runs the binding first and
+writes only what validated; a click on a tag row highlights it, a double
+click or Enter binds it. A dragged row shows the browser's own drag image;
+over empty page a dashed ghost marks where the element lands; the element it
+rests on is dry-run once the pointer has stayed on it for 250 ms (a
+**target** value, so passing over elements sends nothing), and the drop
+target's label adds the answer. A command dragged from the browser's
+Commands tab lands as a button painted as the examples' are (a `#f3f4f6`
+face, an ink outline, `#111827` text), or makes the element it is dropped on
+send it.
+
+**The binding table, as built.** One table per element, `When · Effect ·
+Value`, under the tag row: a bool tag has a true and a false row per effect
+(class, animate, visible), the row the live value selects shaded, its WHEN
+in bold, and a `NOW` badge in text; a value text has its format row, with
+decimals, the tag's unit, and the printf text side by side, and a preview
+of the live value; a `rect` with numeric geometry has a fill row with its
+direction and range, the range defaulting from the tag's; a numeric tag may
+have a colour row with its stops (value, colour, at least two, ascending,
+checked before anything is sent) and a strip with the live value marked; an
+unbound text may show a tag's quality; a click row sends a command chosen
+from a searchable list that shows its type, limits, and role, with a value
+typed by the command and checked against its limits, and the note that Edit
+mode never sends it. Only what the contract allows for the element and its
+tag is offered ("add: + animate · + visible · + command"); what arrives
+from the file is shown as it is, and a refusal is shown under its row, at
+the element, and in the strip. Removing an effect removes its companion
+attributes in the same request (a fill its range, a command its value,
+unbinding a tag every effect that reads it). A group without bindings of its
+own shows the tables of what it holds, so a freshly placed element is
+edited without going in. A multi-selection shows one table, "mixed" where
+the elements differ; a change is one request for all. Under it, the paint
+of the element (fill, stroke, stroke-width, font-size) with swatches for
+ink (`currentColor`), three greys, the button face, and none, and a free
+value the server checks; a text's content is edited there or by a double
+click on the page.
+
+**Open item:** the colour map blends between stops, as the contract says;
+Siemens' Range gives stepped colours. A stepped form is not in the binding
+contract, and the editor writes none: whether the contract gains one is
+decided with the engineer test.
 
 **Move and align a group.**
 
@@ -216,7 +249,7 @@ Below about 0.1 s a response reads as immediate; at 1 s the wait is noticed ([Ni
 | Edit one property across a multi-selection | not described in Ignition Perspective docs (V: absent) | adopt | P1 | common need, no documented precedent |
 | Ungroup loses dynamization | WinCC Unified (readme, V) | by construction: a binding is an attribute of its own element; a group that carries a binding, a class, a style, or a transform other than a translate refuses to ungroup and says why; a translate and inherited paint are applied to each child exactly | P1 | grouping never moves or drops a binding |
 | Mark unlinked widgets in the editor | VTScada: unlinked widgets show simulated values, an optional symbol (V); Optix: red broken, blue unresolved (V) | adopt: an Edit-mode overlay marks bound, unbound, and refused elements | P1 | a design-time state most editors do not show (Ignition Perspective: absent, V) |
-| A dynamization cell per property: Tag, Script, or Expression; a tag has an evaluation type (Range, Multiple bits, Single bit) filling a table of condition rows, each with a colour | WinCC Unified (GSU p.54-57; readme) (V) | adapt: the inspector edits a binding as a small table. A bool tag shows two rows (true, false) writing `class-true` / `class-false`, `visible`, or `animate`; a numeric tag shows value-to-colour rows writing `data-iron-color-map`. Script and the scaling formula are rejected | P1 | one expression language, no implicit scaling, a computed value is a derived tag. Open for the P1 spec: Siemens' Range gives stepped colours while `color-map` interpolates; whether the binding contract gains a stepped form is decided there |
+| A dynamization cell per property: Tag, Script, or Expression; a tag has an evaluation type (Range, Multiple bits, Single bit) filling a table of condition rows, each with a colour | WinCC Unified (GSU p.54-57; readme) (V) | adapt, built: the inspector edits a binding as a small table. A bool tag shows two rows (true, false) writing `class-true` / `class-false`, `visible`, or `animate`; a numeric tag shows value-to-colour rows writing `data-iron-color-map`. Script and the scaling formula are rejected | P1 | one expression language, no implicit scaling, a computed value is a derived tag. Siemens' Range gives stepped colours while `color-map` interpolates; a stepped form is an open item ([the binding table](#the-four-core-flows)) |
 | Drag a screen from the tree onto a screen creates a navigation button | WinCC Unified (GSU p.58-59) (V) | adopt as an idea; needs a navigation binding the contract does not have | P3 | specified with that phase |
 | Inspector filter and a favourites list | WinCC Unified (GSU p.51) (V) | filter adopted, favourites rejected for now | P1 | filter is cheap; favourites are state to keep |
 | Layers 0 to 31 with show and hide | WinCC Unified (C2U p.82) (V) | reject; the element tree shows the SVG's own groups, with show/hide and lock as editor-session state, never saved | P1 | revisit if engineers ask for layers |
@@ -241,7 +274,7 @@ cannot handle changes. `judgement` = our choice; `U` = unverified convention;
 | Copy, cut, paste | Ctrl+C / X / V | Ignition, VTScada (V) | shared |
 | Delete | Del | Ignition, VTScada (V) | shared |
 | Select all | Ctrl+A | Ignition Vision, VTScada (V) | shared |
-| Cancel, deselect | Esc | Ignition, VTScada (V) | shared |
+| Cancel, deselect | Esc (also disarms an insert tool) | Ignition, VTScada (V) | shared |
 | Save (confirms only) | Ctrl+S | Ignition (V); VTScada has none | shared |
 | Duplicate | Ctrl+D | Ignition (V); draw.io, Figma (U) | one verified |
 | Rename (the element's `id`) | F2 | Ignition (V); VTScada uses F2 to align | one verified; collision |
@@ -261,9 +294,15 @@ cannot handle changes. `judgement` = our choice; `U` = unverified convention;
 | Run / edit toggle | Ctrl+Enter (Cmd+Enter on a Mac) | Ignition F5 (V), unusable here | judgement: no browser reserves it, and "run" is its common meaning |
 | Cycle regions | F6, Shift+F6 | the browsers' own pane key, which a page may take | judgement |
 | Select in the element tree | Up, Down, Home, End | tree pattern | shared |
+| Place a tag, or a command's button | Enter on it in the browser with nothing selected: in the middle of the visible page; with an element selected, Enter binds it | — | judgement |
+| Insert a text, rectangle, ellipse, line | Enter on the tool's button: one of default size in the middle; a click arms it for a drag on the page | — | judgement |
+| Edit a text | double-click it on the page, or its text field in the inspector; Enter writes, Esc cancels | draw programs (U) | judgement |
+| Changes of the session | Enter on **Changes** in the editor bar | — | judgement |
 
-Every key of this map is verified by `ui/e2e/editor-keys.spec.ts` in
-Chromium and Firefox: each reaches the page, the page takes it
+Every key of this map is verified by `ui/e2e/editor-keys.spec.ts` and
+`ui/e2e/editor-bindings-keys.spec.ts` in Chromium and Firefox, the latter
+from an empty project to a bound screen and through every row of the
+binding table: each reaches the page, the page takes it
 (`preventDefault`), and it acts; Alt+arrows do not navigate back. On a Mac
 Cmd stands for Ctrl; that Cmd+G and the rest act there is not verified.
 Playwright sends keys to the page, not through a headed browser's own

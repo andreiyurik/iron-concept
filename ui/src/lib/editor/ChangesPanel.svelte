@@ -26,7 +26,7 @@
         <p class="muted">Nothing changed yet{store.outsideChange ? ' through the editor since the file was reloaded' : ''}.</p>
       {:else}
         <ol reversed data-testid="changes-steps">
-          {#each steps as step, i (i)}<li class:last={i === 0}>{pastTense(step.label)}{#if i === 0}<span class="muted"> · Ctrl+Z undoes it</span>{/if}</li>{/each}
+          {#each steps as step, i (i)}<li class:last={i === 0}>{pastTense(step.label)}{#if i === 0}<span class="muted">&nbsp;· Ctrl+Z undoes it</span>{/if}</li>{/each}
         </ol>
       {/if}
     </div>

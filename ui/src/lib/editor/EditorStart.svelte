@@ -57,6 +57,8 @@
     display: grid;
     align-content: start;
     gap: var(--space-3);
+    width: fit-content;
+    min-width: min(100%, 34rem);
     max-width: 56rem;
     margin: var(--space-6) auto;
     padding: var(--space-5) var(--space-6);

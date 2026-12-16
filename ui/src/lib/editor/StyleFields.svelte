@@ -97,7 +97,7 @@
   }
   .row {
     display: grid;
-    grid-template-columns: 4.75rem minmax(0, 1fr);
+    grid-template-columns: 5.25rem minmax(0, 1fr);
     align-items: center;
     gap: var(--space-2);
   }
@@ -105,6 +105,7 @@
     color: var(--muted);
     font-family: var(--font-mono);
     font-size: var(--text-xs);
+    white-space: nowrap;
   }
   .value {
     display: flex;
@@ -117,9 +118,9 @@
     gap: 3px;
   }
   .swatch {
-    width: 1.25rem;
-    min-height: 1.25rem;
-    height: 1.25rem;
+    width: 1.125rem;
+    min-height: 1.125rem;
+    height: 1.125rem;
     padding: 0;
     border: 1px solid var(--line);
     background: linear-gradient(to top right, transparent calc(50% - 1px), var(--muted) 50%, transparent calc(50% + 1px)), var(--surface);
