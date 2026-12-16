@@ -106,6 +106,7 @@ test('REQ-VIS-026: an instance has no Style group, keeps Address and Kind under 
   await expect(page.getByTestId('inspector-address')).toHaveCount(0);
   const neutral = async () => {
     await page.mouse.move(0, 0);
+    await page.getByTestId('slot-state').evaluate((slot) => (slot as HTMLElement).blur());
     return page.getByTestId('slot-state').evaluate((slot) => {
       const probe = document.createElement('i');
       slot.append(probe);
