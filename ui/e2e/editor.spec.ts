@@ -472,7 +472,21 @@ for (const scheme of ['light', 'dark'] as const) {
     await page.mouse.move(0, 0);
     await page.waitForTimeout(500);
     const offenders = await page.evaluate(() => {
-      const diagnostic = '.fault, [data-testid="diagnostics-summary"], [data-testid^="strip-"], [data-testid="inspector-refusal"], [data-testid="refused-mark"], .refused, .refused-key, .fault-text, .badge.fault, [data-tone="fault"]';
+      const diagnostic = '[data-testid="diagnostics-summary"], [data-testid^="strip-"], [data-testid="inspector-refusal"], [data-testid="refused-mark"], [data-testid="refused-outline"], [data-diagnostic]';
+      const accentRoles = [
+        '.k-btn[data-variant="primary"]',
+        '[role="tab"][aria-selected="true"]',
+        '[role="radio"][aria-checked="true"]',
+        '[role="treeitem"][aria-selected="true"]',
+        '[role="option"][aria-selected="true"]',
+        ':focus-visible',
+        'input[type="checkbox"]:checked',
+        'input[type="checkbox"]:checked ~ *',
+        '[data-testid="selection"]',
+        '[data-testid="selection-frame"]',
+        '[data-testid^="handle-"]',
+      ].join(', ');
+      const accentTextRoles = 'a, .link, .k-btn[data-variant="secondary"], .k-btn[aria-pressed="true"], [data-tone="accent"]';
       const probe = document.createElement('i');
       document.body.append(probe);
       const resolved = (token: string) => {
@@ -485,32 +499,46 @@ for (const scheme of ['light', 'dark'] as const) {
       const scoped = document.createElement('i');
       scope.append(scoped);
       document.body.append(scope);
-      const accents = new Set(['--accent', '--accent-hover', '--accent-active', '--accent-fill', '--on-accent', '--accent-wash'].map((token) => {
-        scoped.style.color = `var(${token})`;
-        return getComputedStyle(scoped).color;
-      }));
+      const resolvedIn = (tokens: string[]) =>
+        new Set(
+          tokens.map((token) => {
+            scoped.style.color = `var(${token})`;
+            return getComputedStyle(scoped).color;
+          }),
+        );
+      const accents = resolvedIn(['--accent', '--accent-hover', '--accent-active', '--accent-fill', '--accent-fill-hover', '--accent-fill-active', '--accent-fill-border', '--on-accent', '--accent-wash']);
+      const accentTexts = resolvedIn(['--accent-text', '--accent-text-hover']);
       scope.remove();
       const fault = resolved('--fault');
       probe.remove();
       const found: string[] = [];
+      let allowed = 0;
       for (const element of document.querySelectorAll('[data-testid="editor"] *')) {
         if (element.closest('.mimic, [data-paint]')) continue;
         const style = getComputedStyle(element);
-        const shown = [style.color];
+        const parentColor = element.parentElement ? getComputedStyle(element.parentElement).color : '';
+        const shown = style.color === parentColor ? [] : [style.color];
         if (!style.backgroundColor.endsWith(', 0)')) shown.push(style.backgroundColor);
         if (style.borderTopStyle !== 'none' && style.borderTopWidth !== '0px') shown.push(style.borderTopColor);
         if (style.borderLeftStyle !== 'none' && style.borderLeftWidth !== '0px') shown.push(style.borderLeftColor);
         if (style.outlineStyle !== 'none') shown.push(style.outlineColor);
+        const inScope = element.closest('[data-chrome="engineering"]') !== null;
         for (const color of shown) {
           if (greys.has(color) || color.endsWith(', 0)')) continue;
-          if (accents.has(color) && element.closest('[data-chrome="engineering"]')) continue;
+          const accentRole = inScope && accents.has(color) && (element.matches(accentRoles) || element.closest('.k-btn[data-variant="primary"], input[type="checkbox"]:checked ~ *') !== null);
+          const accentTextRole = inScope && (accentTexts.has(color) || accents.has(color)) && element.matches(accentTextRoles);
+          if (accentRole || accentTextRole) {
+            allowed++;
+            continue;
+          }
           if (color === fault && element.closest(diagnostic)) continue;
           found.push(`${element.tagName.toLowerCase()}.${String(element.className)}: ${color}`);
         }
       }
-      return found;
+      return { found: [...new Set(found)], allowed };
     });
-    expect(offenders).toEqual([]);
+    expect(offenders.found).toEqual([]);
+    expect(offenders.allowed, 'the allow-list is exercised').toBeGreaterThan(0);
   });
 }
 

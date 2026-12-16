@@ -90,30 +90,6 @@ test('REQ-VIS-013: a BAD tag in a mimic is named in text and drawn as a fault, n
   await expect(mimic.locator('#humidity')).toHaveAttribute('height', '98');
 });
 
-test('REQ-VIS-013: a BAD or missing value is drawn with its fill reset and a dashed fault outline, its text in the fault colour', async ({
-  page,
-}) => {
-  await overrideHumidity(page, { value: 61.5, quality: 'BAD', ts: Date.now(), clock_suspect: false });
-  await page.goto('/#/mimics');
-  const mimic = page.getByTestId('mimic');
-  await expect(mimic.locator('#humidity-text')).toHaveText('BAD', { timeout: 20_000 });
-  const fault = await page.evaluate(() => {
-    const probe = document.createElement('span');
-    probe.style.color = 'var(--fault)';
-    document.body.append(probe);
-    const color = getComputedStyle(probe).color;
-    probe.remove();
-    return color;
-  });
-  const look = (id: string) =>
-    mimic.locator(`#${id}`).evaluate((element) => {
-      const style = getComputedStyle(element);
-      return { fill: style.fill, outlineStyle: style.outlineStyle, outlineColor: style.outlineColor };
-    });
-  expect(await look('humidity')).toEqual({ fill: 'none', outlineStyle: 'dashed', outlineColor: fault });
-  expect((await look('humidity-text')).fill).toBe(fault);
-});
-
 test('REQ-VIS-013: before any message the first drawing names every bound value NO VALUE', async ({ page }) => {
   await page.routeWebSocket('**/api/v1/ws', () => {});
   await page.goto('/#/mimics');

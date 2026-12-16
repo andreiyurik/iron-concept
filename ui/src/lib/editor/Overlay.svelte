@@ -67,7 +67,7 @@
   {#each bound as node (key(node.path))}<span class="mark" style={beside(boxOf(node.path))} data-mark={key(node.path)}></span>{/each}
   {#if hovered && !store.isSelected(hovered) && !store.offset}<span class="hover" style={around(boxOf(hovered))} data-testid="hover"></span>{/if}
   {#each store.refusals.filter((r) => r.marked) as refusal (key(refusal.target))}
-    <span class="refused" style={around(boxOf(refusal.target))}></span>
+    <span class="refused" style={around(boxOf(refusal.target))} data-testid="refused-outline"></span>
     <span class="badge chip refused-label" style={below(boxOf(refusal.target))} data-testid="refused-mark" data-path={key(refusal.target)}>
       <span class="badge fault solid">{refusal.diagnostics[0]?.code ?? 'refused'}</span> refused · nothing written
     </span>
@@ -124,11 +124,11 @@
   }
   .refused,
   .drop {
-    outline: 2px dashed var(--fault);
+    outline: 2px solid var(--fault);
     outline-offset: 4px;
   }
   .drop {
-    outline: 2px solid var(--text);
+    outline-color: var(--text);
   }
   .chip {
     display: flex;

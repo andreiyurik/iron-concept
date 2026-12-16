@@ -313,7 +313,7 @@ Normative:
   `REQ-VIS-012 unit`
 - A bound element whose tag is `BAD` or has no value MUST show that in text
   (`BAD`, `NO VALUE`) and be drawn as a fault — its fill, class, and
-  animation reset, a dashed outline in the fault colour, its inner detail
+  animation reset, a dashed stroke in the fault colour, its inner detail
   left readable; an `UNCERTAIN` value MUST be shown with its quality named
   beside it — never a plausible stale number. `REQ-VIS-013 integration`
 - Where the UI draws a mimic, the paint the mimic leaves unset MUST follow
@@ -466,7 +466,8 @@ with the phase that builds them.
   diagnostics and one accent colour for interactive emphasis (a primary
   action, the selected tab or row, the focus ring, links); the alarm
   priority and fault hues stay reserved for their meanings, and the accent
-  appears on no operator screen. `REQ-VIS-027 integration`
+  appears on no operator screen — a screen that shows plant state; the login
+  form shows none and is not one. `REQ-VIS-027 integration`
 - Every value the editor writes (a snap result, a guide alignment, align,
   distribute, a geometry field, a drop or paste position) and every number
   it shows in a geometry field or readout MUST be computed from the file's

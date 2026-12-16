@@ -188,6 +188,8 @@ test('a checkbox and a toggle flip with Space and report their state to assistiv
   await expect(toggle).not.toBeChecked();
 });
 
+const PRIMARY_FILL_FLOOR = { light: 3, dark: 2.7 };
+
 for (const colorScheme of ['light', 'dark'] as const) {
   test(`REQ-VIS-027: the engineering accent meets contrast on every surface, with its text, and the control borders and body text are legible (${colorScheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
@@ -200,12 +202,13 @@ for (const colorScheme of ['light', 'dark'] as const) {
         probe.style.color = `var(${token})`;
         return getComputedStyle(probe).color;
       };
-      const tokens = ['--bg', '--surface', '--surface-2', '--surface-raised', '--field', '--text', '--muted', '--accent', '--accent-hover', '--accent-active', '--accent-fill', '--accent-fill-hover', '--accent-fill-active', '--on-accent', '--border-control', '--focus'];
+      const tokens = ['--bg', '--surface', '--surface-2', '--surface-raised', '--field', '--text', '--muted', '--accent', '--accent-hover', '--accent-active', '--accent-text', '--accent-text-hover', '--accent-fill-border', '--accent-fill', '--accent-fill-hover', '--accent-fill-active', '--on-accent', '--border-control', '--focus'];
       const found = Object.fromEntries(tokens.map((token) => [token, resolve(token)]));
       probe.remove();
       return found;
     });
-    const surfaces = ['--bg', '--surface', '--surface-2', '--surface-raised'].map((token) => colours[token]);
+    const surfaceNames = ['--bg', '--surface', '--surface-2', '--surface-raised'];
+    const surfaces = surfaceNames.map((token) => colours[token]);
     const ratios: Record<string, number> = {};
     for (const token of ['--accent', '--accent-hover', '--accent-active', '--focus']) {
       for (const [index, surface] of surfaces.entries()) {
@@ -213,6 +216,22 @@ for (const colorScheme of ['light', 'dark'] as const) {
         ratios[`${token} on ${['--bg', '--surface', '--surface-2', '--surface-raised'][index]}`] = ratio;
         expect(ratio, `${token} against ${surface}`).toBeGreaterThanOrEqual(3);
       }
+    }
+    for (const token of ['--accent-text', '--accent-text-hover']) {
+      for (const [index, surface] of [...surfaces, colours['--field']].entries()) {
+        const name = [...surfaceNames, '--field'][index];
+        const ratio = contrast(colours[token], surface);
+        ratios[`${token} on ${name}`] = ratio;
+        expect(ratio, `${token} as text on ${name}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    for (const [index, surface] of surfaces.entries()) {
+      const fill = contrast(colours['--accent-fill'], surface);
+      const boundary = contrast(colours['--accent-fill-border'], surface);
+      ratios[`primary fill on ${surfaceNames[index]}`] = fill;
+      ratios[`primary boundary on ${surfaceNames[index]}`] = boundary;
+      expect(fill, `primary fill on ${surfaceNames[index]} has its recorded floor`).toBeGreaterThanOrEqual(PRIMARY_FILL_FLOOR[colorScheme]);
+      expect(boundary, `primary boundary on ${surfaceNames[index]}`).toBeGreaterThanOrEqual(3);
     }
     for (const token of ['--accent-fill', '--accent-fill-hover', '--accent-fill-active']) {
       const ratio = contrast(colours['--on-accent'], colours[token]);

@@ -122,26 +122,33 @@
     outline: 2px solid var(--text);
     outline-offset: 2px;
   }
-  .mimic :global([data-quality='BAD']),
-  .mimic :global([data-quality='UNKNOWN']) {
+  .mimic :global([data-quality='BAD']:not(text, tspan)),
+  .mimic :global([data-quality='UNKNOWN']:not(text, tspan)),
+  .mimic :global(:is([data-quality='BAD'], [data-quality='UNKNOWN']) :is(rect, circle, ellipse, path, polygon, polyline, line)) {
     fill: none !important;
-    outline: 1.5px dashed var(--fault);
-    outline-offset: 2px;
+    stroke: var(--fault) !important;
+    stroke-width: 2px !important;
+    stroke-dasharray: 6 3 !important;
+    vector-effect: non-scaling-stroke;
   }
-  .mimic :global([data-quality='UNCERTAIN']) {
-    outline: 1.5px dotted var(--fault);
-    outline-offset: 2px;
+  .mimic :global([data-quality='UNCERTAIN']:not(text, tspan, g)),
+  .mimic :global([data-quality='UNCERTAIN'] :is(rect, circle, ellipse, path, polygon, polyline, line)) {
+    stroke: var(--fault) !important;
+    stroke-width: 2px !important;
+    stroke-dasharray: 1 4 !important;
+    stroke-linecap: round !important;
+    vector-effect: non-scaling-stroke;
   }
   .mimic :global(text[data-quality='BAD']),
   .mimic :global(text[data-quality='UNKNOWN']),
   .mimic :global(tspan[data-quality='BAD']),
   .mimic :global(tspan[data-quality='UNKNOWN']) {
     fill: var(--fault) !important;
-    outline: none;
+    stroke: none !important;
   }
-  .mimic :global(text[data-quality='UNCERTAIN']),
-  .mimic :global(tspan[data-quality='UNCERTAIN']) {
-    outline: none;
+  .mimic :global(:is([data-quality='BAD'], [data-quality='UNKNOWN'], [data-quality='UNCERTAIN']) text) {
+    fill: var(--text) !important;
+    stroke: none !important;
   }
   .mimic :global(.state-on) {
     fill: var(--state-on) !important;

@@ -46,7 +46,7 @@ export default defineConfig({
   use: { baseURL: base, trace: 'retain-on-failure' },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'], viewport: { width: 1400, height: 1000 } } },
-    { name: 'firefox', testMatch: /editor-(bindings-)?keys\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1400, height: 1000 } } },
+    { name: 'firefox', testMatch: /(editor-(bindings-)?keys|mimic-fault)\.spec\.ts/, use: { ...devices['Desktop Firefox'], viewport: { width: 1400, height: 1000 } } },
   ],
   webServer: ironServer([
     'zone_1.air_temperature=sine:30:42:60s',

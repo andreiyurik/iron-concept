@@ -64,7 +64,7 @@
   <footer>
     <span class="mark bound"></span> bound
     <span class="mark unbound"></span> unbound, outlined by Show binding marks
-    <span class="mark refused"></span> refused
+    <span class="mark refused" data-diagnostic></span> refused
   </footer>
 </div>
 

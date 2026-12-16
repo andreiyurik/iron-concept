@@ -44,7 +44,7 @@
 
 .k-btn[data-variant='primary'] {
   --k-bg: var(--accent-fill);
-  --k-border: var(--accent-fill);
+  --k-border: var(--accent-fill-border, var(--accent-fill));
   --k-color: var(--on-accent);
 }
 
@@ -56,7 +56,7 @@
 
 [data-chrome='engineering'] .k-btn[data-variant='secondary'] {
   --k-border: var(--accent);
-  --k-color: var(--accent);
+  --k-color: var(--accent-text);
 }
 
 .k-btn[data-variant='ghost'] {
@@ -75,28 +75,28 @@
 
 .k-btn[data-variant='primary']:is(:hover, [data-force='hover']):not(:disabled) {
   --k-bg: var(--accent-fill-hover);
-  --k-border: var(--accent-fill-hover);
+  --k-border: var(--accent-fill-border-hover, var(--accent-fill-hover));
 }
 
 .k-btn[data-variant='primary']:is(:active, [data-force='active']):not(:disabled) {
   --k-bg: var(--accent-fill-active);
-  --k-border: var(--accent-fill-active);
+  --k-border: var(--accent-fill-border-hover, var(--accent-fill-active));
 }
 
 .k-btn[data-variant='secondary']:is(:hover, [data-force='hover']):not(:disabled) {
   --k-bg: var(--accent-wash);
   --k-border: var(--accent-hover);
-  --k-color: var(--accent-hover);
+  --k-color: var(--accent-text-hover);
 }
 
 .k-btn[data-variant='secondary']:is(:active, [data-force='active']):not(:disabled) {
   --k-border: var(--accent-active);
-  --k-color: var(--accent-active);
+  --k-color: var(--accent-text-hover);
 }
 
 .k-btn[aria-pressed='true'] {
   --k-bg: var(--accent-wash);
-  --k-color: var(--accent);
+  --k-color: var(--accent-text);
 }
 
 .k-btn:disabled,

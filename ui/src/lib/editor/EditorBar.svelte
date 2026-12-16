@@ -60,7 +60,7 @@
   <IconButton icon="redo" size="md" label={redoing ? `Redo the ${redoing.label}` : 'Nothing to redo'} shortcut={KEYS.redo} disabled={!redoing || !store.editable} testid="redo" onclick={() => void store.redo()} />
   <span class="spacer"></span>
   {#if refused > 0}
-    <span class="refused"><Icon name="warning-filled" size="sm" />{refused} refused {refused === 1 ? 'edit' : 'edits'}</span>
+    <span class="refused" data-diagnostic><Icon name="warning-filled" size="sm" />{refused} refused {refused === 1 ? 'edit' : 'edits'}</span>
   {/if}
   <p class="status" role="status" title={text} data-testid="write-status" data-writing={store.busy}>{text}</p>
   <Button variant="ghost" size="md" icon="pen" pressed={changes} onclick={() => (changes = !changes)} testid="changes-toggle">Changes <Badge tone={store.undoStack.length > 0 ? 'inverted' : 'neutral'}><span data-testid="changes-steps-count">{store.undoStack.length}</span></Badge></Button>

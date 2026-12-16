@@ -489,6 +489,7 @@ test('a locked element takes part in no operation: each family is refused with t
   }
   await page.getByTestId('align-menu').click();
   await expect(page.getByRole('menuitem', { name: 'Align left edges' })).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.getByRole('menuitem', { name: 'Align left edges' })).toHaveAttribute('title', /circle \/7\/0 is locked/);
   await page.getByRole('menuitem', { name: 'Align left edges' }).click({ force: true });
   await expect(page.getByTestId('editor-notice')).toContainText('locked');
   await stage.focus();
@@ -681,4 +682,26 @@ test('a size already negative in the file is not resized into another: no handle
   await width.press('Enter');
   await settled(page);
   expect(site.read(FILE)).toContain('width="30" height="200" fill="none"');
+});
+
+const ALIGN_ITEMS = ['Align left edges', 'Align centres', 'Align right edges', 'Align top edges', 'Align middles', 'Align bottom edges', 'Distribute horizontally', 'Distribute vertically'];
+const ORDER_ITEMS = ['Bring to front', 'Bring forward', 'Send backward', 'Send to back'];
+
+test('REQ-VIS-023: every Align and Order action is reachable by the keyboard alone, the menu opening on Enter and an arrow walk reaching the item', async ({ page }) => {
+  const traffic = record(page);
+  await openEditor(page, site);
+  await choose(page, PUMP, [11], [12]);
+  const counts: number[] = [];
+  for (const [menu, items] of [['align', ALIGN_ITEMS], ['order', ORDER_ITEMS]] as const) {
+    for (const item of items) {
+      await arrange(page, menu, item, true);
+      await settled(page);
+      await expect(page.getByRole('menu')).toHaveCount(0);
+      await expect(page.getByTestId(`${menu}-menu`), item).toBeFocused();
+      counts.push(traffic.writes().length);
+    }
+  }
+  expect(counts.slice(0, 6), 'each of the six alignments, entered by Enter, wrote once').toEqual([1, 2, 3, 4, 5, 6]);
+  expect(counts[counts.length - 1], 'the order actions wrote too').toBeGreaterThan(6);
+  await undoAll(page, site, original);
 });

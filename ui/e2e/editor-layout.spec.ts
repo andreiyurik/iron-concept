@@ -124,8 +124,10 @@ test('REQ-VIS-027: status is never accent-coloured: bound is neutral, a refusal 
       write: styled('[data-testid="write-status"]'),
       summary: styled('[data-testid="diagnostics-summary"]'),
       refused: styled('[data-testid="refused-mark"]'),
+      refusedOutline: getComputedStyle(document.querySelector('[data-testid="refused-outline"]') as Element).outlineStyle,
     };
   });
+  expect(colours.refusedOutline).toBe('solid');
   expect(colours.accents).not.toContain(colours.fault);
   for (const shown of [colours.bound, colours.write, colours.summary]) for (const colour of shown) expect(colours.accents).not.toContain(colour);
   expect(colours.summary[0]).toBe(colours.fault);

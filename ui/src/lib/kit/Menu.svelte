@@ -118,6 +118,7 @@
           role={entry.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
           aria-checked={entry.checked}
           aria-disabled={entry.disabled || entry.unavailable || undefined}
+          title={entry.reason}
           tabindex="-1"
           onclick={() => choose(entry)}
           onkeydown={(event) => onmenukey(event, index)}
@@ -174,7 +175,7 @@
     color: var(--text);
   }
   .item[role='menuitemcheckbox'] .tick {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   .name {
     flex: 1;

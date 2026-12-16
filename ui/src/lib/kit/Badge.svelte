@@ -30,7 +30,7 @@
   }
   [data-tone='accent'] {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--accent-text);
   }
   [data-tone='fault'] {
     border-color: var(--fault);

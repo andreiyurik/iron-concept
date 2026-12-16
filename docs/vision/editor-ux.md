@@ -233,11 +233,16 @@ the gallery at `#/kit` under `iron dev` ([light](../assets/screenshots/kit.png),
 - **The accent is IBM Carbon's blue**: `#0f62fe` on light, `#4589ff` on dark,
   with Carbon's hover and active steps. It may mark interactive emphasis in
   engineering chrome (the editor's primary button, selected tab or row, focus
-  ring, selection handles, links) and in neutral forms such as login. It may
+  ring, selection handles, links) and on the login form, which shows no
+  plant state and is not an operator screen. It may
   not appear on an operator screen, where hue means "abnormal"; alarm
   priority, fault, and mimic colours keep their own rules and are never the
   accent. The scope is `data-chrome="engineering"`; outside it the accent
-  tokens are the grey text colour.
+  tokens are the grey text colour. Text and icons-as-text use `--accent-text`
+  (Blue 70 on light, Blue 40 on dark), at least 4.5:1 on every surface; the
+  primary button's fill alone is 2.78:1 against the dark `--surface-2`
+  (3.24:1 on `--surface`), so it carries a 1 px Blue 50 border at 4.15:1 or
+  more, and its white text is 5.0:1.
 - **The operator's shell uses the same kit** — top bar, alarm banner,
   navigation, cards, tables, filters, confirm step, faceplate, mimics tabs,
   login — in the grey chrome: no accent, the alarm priorities and the one

@@ -11,6 +11,7 @@ export interface MenuItem {
   icon?: IconName;
   disabled?: boolean;
   unavailable?: boolean;
+  reason?: string;
   checked?: boolean;
 }
 

@@ -23,7 +23,9 @@
   function entries(ids: ActionId[]): MenuEntry[] {
     return ids.flatMap((id) => {
       const action = actions.get(id);
-      return action ? [{ id, label: action.label, shortcut: action.key, icon: id as IconName, unavailable: action.why() !== null }] : [];
+      if (!action) return [];
+      const reason = action.why();
+      return [{ id, label: action.label, shortcut: action.key, icon: id as IconName, unavailable: reason !== null, reason: reason ?? undefined }];
     });
   }
 

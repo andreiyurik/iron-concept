@@ -64,7 +64,7 @@
 {#snippet trailing()}
   {#if outside}<Badge>outside</Badge>{/if}
   {#if code}
-    <span class="refused" title="refused: {code}"><Icon name="warning-filled" size="sm" />{code}</span>
+    <span class="refused" data-diagnostic title="refused: {code}"><Icon name="warning-filled" size="sm" />{code}</span>
   {:else if bound}
     <span class="bound" title={bound.full} data-testid="bound-badge"><Badge>{bound.last}</Badge></span>
   {/if}

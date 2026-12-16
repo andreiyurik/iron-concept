@@ -103,8 +103,9 @@ test('REQ-VIS-026: an instance has no Style group, keeps Address and Kind under 
   await expect(inspector.getByRole('button', { name: 'Style' })).toHaveCount(0);
   await expect(inspector.getByRole('button', { name: 'Advanced' })).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByTestId('inspector-address')).toHaveCount(0);
-  const neutral = () =>
-    page.getByTestId('slot-state').evaluate((slot) => {
+  const neutral = async () => {
+    await page.mouse.move(0, 0);
+    return page.getByTestId('slot-state').evaluate((slot) => {
       const probe = document.createElement('i');
       slot.append(probe);
       probe.style.color = 'var(--accent)';
@@ -113,6 +114,7 @@ test('REQ-VIS-026: an instance has no Style group, keeps Address and Kind under 
       const style = getComputedStyle(slot);
       return [style.color, style.borderTopColor, style.backgroundColor].includes(accent);
     });
+  };
   expect(await neutral()).toBe(false);
   await page.getByTestId('slot-state').click();
   await page.getByTestId('picker-search').fill('running');

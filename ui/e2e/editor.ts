@@ -107,7 +107,9 @@ export async function arrange(page: Page, menu: 'align' | 'order', item: string,
   if (keyboard) {
     await trigger.focus();
     await page.keyboard.press('Enter');
-    await entry.focus();
+    await expect(page.getByRole('menu')).toBeVisible();
+    for (let step = 0; step < 12 && !(await entry.evaluate((node) => node === document.activeElement)); step++) await page.keyboard.press('ArrowDown');
+    await expect(entry).toBeFocused();
     await page.keyboard.press('Enter');
     return;
   }

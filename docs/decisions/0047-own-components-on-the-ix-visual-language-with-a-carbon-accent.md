@@ -30,7 +30,9 @@ mimic colours fixed by REQ-VIS-013, 029 and 030.
    iX is a dependency.
 3. **The accent is IBM Carbon's interactive blue**, not iX's turquoise:
    Blue 60 `#0f62fe` on light, Blue 50 `#4589ff` on dark, with Carbon's hover
-   and active steps. It marks interactive emphasis in engineering chrome and
+   and active steps; text and icons-as-text use a separate `--accent-text`
+   (Blue 70 `#0043ce` on light, Blue 40 `#78a9ff` on dark) because the fill
+   blue is below 4.5:1 as text on some surfaces. It marks interactive emphasis in engineering chrome and
    neutral forms only, through the `data-chrome="engineering"` scope; outside
    it the accent tokens are the grey text colour, so a kit component placed
    on an operator screen stays grey ([REQ-VIS-027](../specs/visual-system.md#layer-3--visual-editor)).
@@ -56,6 +58,13 @@ mimic colours fixed by REQ-VIS-013, 029 and 030.
 
 - We track iX's look by hand. iX ships a breaking major about twice a year;
   that does not bind us, because we read values and copy none of its code.
+- The primary button's fill is Blue 60 `#0f62fe` in both themes. Its text
+  (white) meets 5.0:1, but on the dark surfaces the fill alone measures 3.59
+  on `--bg`, 3.24 on `--surface` and 2.78 on `--surface-2` and
+  `--surface-raised`, below the 3:1 non-text floor on the last two. A 1 px
+  Blue 50 `#4589ff` border carries the boundary at 4.15 or more on every dark
+  surface; the kit test asserts the border and records the fill figures
+  with their floor. On light the fill measures 3.33 to 5.00.
 - Two ramps of greys coexist: the operator greys that REQ-VIS-006 and the
   mimic contrast tests fix, and iX's steps for borders and disabled text.
 - A kit that is grey by default and blue by scope needs the scope applied

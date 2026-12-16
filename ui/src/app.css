@@ -79,6 +79,8 @@
   --disabled-fill: color-mix(in srgb, var(--text) 12%, transparent);
 
   --accent: var(--text);
+  --accent-text: var(--text);
+  --accent-text-hover: var(--muted);
   --accent-hover: var(--muted);
   --accent-active: var(--muted);
   --accent-fill: var(--text);
@@ -141,6 +143,9 @@
   --accent-fill-hover: var(--blue-60-hover);
   --accent-fill-active: var(--blue-80);
   --on-accent: var(--grey-0);
+  --accent-text: var(--blue-70);
+  --accent-text-hover: var(--blue-80);
+  --accent-fill-border: var(--blue-60);
   --accent-wash: color-mix(in srgb, var(--accent) 14%, transparent);
   --focus: var(--accent);
 }
@@ -150,6 +155,10 @@
     --accent: var(--blue-50);
     --accent-hover: var(--blue-40);
     --accent-active: var(--blue-30);
+    --accent-text: var(--blue-40);
+    --accent-text-hover: var(--blue-30);
+    --accent-fill-border: var(--blue-50);
+    --accent-fill-border-hover: var(--blue-50);
   }
 }
 

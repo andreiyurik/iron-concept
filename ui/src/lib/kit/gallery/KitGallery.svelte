@@ -32,7 +32,7 @@
     font-size: var(--type-body);
   }
   a {
-    color: var(--accent);
+    color: var(--accent-text);
   }
   a[aria-current='page'] {
     color: var(--text);

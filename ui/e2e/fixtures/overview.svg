@@ -22,6 +22,7 @@
     <rect id="vent-face" x="300" y="60" width="90" height="36" rx="6" fill="#f3f4f6" stroke="currentColor"/>
     <text id="vent-label" x="345" y="83" text-anchor="middle">VENT 40</text>
   </g>
+  <circle id="part-body" data-iron-tag="zone_1.humidity" cx="340" cy="150" r="12" fill="none" stroke="currentColor" stroke-width="1.5"/>
   <use id="tile-copy" href="#tile" x="150" y="176" fill="#6b7280"/>
   <rect id="sky-panel" x="170" y="176" width="40" height="12" fill="url(#sky)" stroke="currentColor"/>
 </svg>
