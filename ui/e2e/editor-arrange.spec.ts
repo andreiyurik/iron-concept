@@ -504,7 +504,7 @@ test('a locked element takes part in no operation: each family is refused with t
   await stage.focus();
   await page.keyboard.press('Delete');
   await settled(page);
-  await expect(page.getByTestId('editor-notice')).toContainText('1 element was left out for a lock (circle /7 is locked)');
+  await expect(page.getByTestId('editor-notice')).toContainText('1 element was left out for a lock (circle /7/0 is locked)');
   expect(site.read(FILE)).not.toContain('>Tank</text>');
   expect(site.read(FILE)).toContain('data-iron-tag="pump_1.running" data-iron-class-true');
   await choose(page, [6, 0]);
@@ -566,14 +566,14 @@ test('the guard names an answer that differs from the plan, so an inexact undo i
 test('a lock anywhere inside a group blocks every change to the group, and the notice names the locked element', async ({ page }) => {
   const traffic = record(page);
   await openEditor(page, site);
-  await row(page, [14, 1]).hover();
-  await row(page, [14, 1]).getByTestId('lock-toggle').click();
+  await row(page, [13, 1]).hover();
+  await row(page, [13, 1]).getByTestId('lock-toggle').click();
   await choose(page, RUN_BUTTON);
   const stage = page.getByTestId('editor-page');
   for (const key of ['Delete', 'ControlOrMeta+x', 'ControlOrMeta+g', 'Home', 'ArrowRight']) {
     await stage.focus();
     await page.keyboard.press(key);
-    await expect(page.getByTestId('editor-notice'), key).toContainText('text /14/1 is locked');
+    await expect(page.getByTestId('editor-notice'), key).toContainText('text /13/1 is locked');
     await page.getByTestId('editor-notice').getByRole('button', { name: 'Dismiss' }).click();
   }
   await settled(page);

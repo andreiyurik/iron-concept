@@ -42,7 +42,7 @@ export class BindingOps extends OpsBase {
       () => {
         const doc = this.doc();
         if (!doc) return null;
-        const open = paths.filter((p) => !this.store.isLocked(p));
+        const open = paths.filter((p) => this.store.lockIn(p) === null);
         if (open.length === 0) return { refused: lockedNotice(paths.length, 0) };
         const nodes = open.flatMap((p) => nodeAt(doc.root, p) ?? []);
         if (nodes.length === 0) return { refused: 'Select an element first.' };
@@ -98,7 +98,7 @@ export class BindingOps extends OpsBase {
         const doc = this.doc();
         const node = doc ? nodeAt(doc.root, path) : undefined;
         if (!doc || !node) return null;
-        if (this.store.isLocked(path)) return { refused: 'It is locked: unlock it in the tree (L) to change its text.' };
+        if (this.store.lockIn(path) !== null) return { refused: 'It is locked: unlock it in the tree (L) to change its text.' };
         if (node.children.length > 0) return { refused: `${named([node])} holds other elements; change their text one by one.` };
         if (node.text === text) return null;
         return exactPlan(doc, `setting of the text of ${named([node])} to "${text}"`, [{ op: 'set', element: node.attributes.id ?? path, text }], this.store.selection);
