@@ -43,7 +43,7 @@ Siemens [WinCC Unified readme](https://docs.tia.siemens.cloud/r/en-us/v20/readme
 |---|---|
 | Fewer concepts, not more features | Five nouns: mimic, element, tag, binding, diagnostic (P2 adds type and instance). No layers, styles, scripts, or resource library; a feature that needs a new noun is a design question first |
 | One way to bind | Every binding of the selected element is a row of one binding table in the inspector. A drop on the canvas, a drop on a row, and the row's bind control all fill that table; no dialog opens, and nothing is typed as a script ([REQ-VIS-004](../specs/visual-system.md#layer-1--widget-dashboards): a computed value is a derived tag) |
-| Nothing to save, everything undoable | A gesture is in the file when its answer arrives; there is no dirty marker and no Save button, and Ctrl+S only reports that every change is written. Ctrl+Z reverts any gesture, a deletion or a binding included; the one exception is a file changed outside the editor, which clears the undo stack ([States](#states)) |
+| Nothing to save, everything undoable | A gesture is in the file when its answer arrives; there is no dirty marker and no Save button, and Ctrl+S only reports that every change is written. Ctrl+Z reverts any gesture, a deletion or a binding included; the exceptions are a file changed outside the editor and a step the server refuses or the file no longer matches: each clears the whole history, with the reason in text, rather than replay a step on a file it was not made for ([States](#states)) |
 | The default result is already good | A dropped numeric tag becomes a value text with its unit and one decimal (`%.1f bar`), on the grid, in the mimic's font; a dropped bool becomes a state indicator with its true and false rows. The engineer adjusts; they do not design. Checked in the entry task: zero property edits to get a readable bound element |
 | Errors where the mistake is, before anything is written | A refused edit is marked on the element, under its inspector row, and in the strip, with the code, `file:line`, and the validator's hint; the file is untouched ([REQ-VIS-024](../specs/visual-system.md#layer-3--visual-editor)) |
 | Simulated values are always visible | Edit and Run both show live values from the simulator, and the editor bar says so in text; an unbound element shows no invented value |
@@ -118,8 +118,12 @@ byte for byte: each `remove` is undone by an `add` placed exactly
 ([REQ-CFG-020](../specs/config-lifecycle.md#edit-operations-on-a-mimic)),
 computed from the file's own text, and the editor names any answer that
 differs from what it planned and builds that step's undo from the text as
-written. An undo or redo the server refuses is dropped from the history
-with its diagnostic named, so the steps below it keep working. Keys pressed faster than the answers are
+written. Each undo and redo step carries the file hash it was made for and
+is sent only while the open file has that hash. When the server refuses a
+step, or the file no longer matches it, nothing is sent and the whole
+history is cleared, with a notice naming the change, the diagnostic, and
+that the earlier steps were discarded: a position-addressed step is never
+replayed on a file it was not computed for. Keys pressed faster than the answers are
 applied in order, each on what the one before left.
 
 Hide and lock are the editor's, for the session, and are never written. A

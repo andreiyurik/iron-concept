@@ -580,13 +580,14 @@ test('a lock anywhere inside a group blocks every change to the group, and the n
   expect(site.read(FILE)).toBe(original);
 });
 
-test('an undo the server refuses is dropped with its diagnostic named, and the steps below it still undo', async ({ page }) => {
+test('an undo the server refuses clears the whole history with its diagnostic named, so no step is replayed on a file it was not made for', async ({ page }) => {
+  const traffic = record(page);
   await openEditor(page, site);
-  await choose(page, PUMP);
-  await page.getByTestId('editor-page').focus();
-  await page.keyboard.press('ArrowRight');
+  await choose(page, [10]);
+  await page.keyboard.press('ControlOrMeta+d');
   await settled(page);
-  await page.keyboard.press('ArrowRight');
+  await choose(page, [2]);
+  await page.keyboard.press('Delete');
   await settled(page);
   await page.route('**/api/v1/dev/edits', (route) =>
     route.fulfill({
@@ -596,12 +597,44 @@ test('an undo the server refuses is dropped with its diagnostic named, and the s
   );
   await page.getByTestId('undo').click();
   await expect(page.getByTestId('editor-notice')).toContainText('IRON-E075');
-  await expect(page.getByTestId('editor-notice')).toContainText('steps below it still work');
+  await expect(page.getByTestId('editor-notice')).toContainText('discarded');
   await page.unroute('**/api/v1/dev/edits');
-  await expect(page.getByTestId('undo')).toBeEnabled();
+  const after = site.read(FILE);
+  const sent = traffic.edits.length;
+  await expect(page.getByTestId('undo')).toBeDisabled();
+  await expect(page.getByTestId('redo')).toBeDisabled();
+  await page.getByTestId('element-tree').focus();
+  await page.keyboard.press('ControlOrMeta+z');
+  await settled(page);
+  expect(traffic.edits.length, 'nothing is sent after the refusal').toBe(sent);
+  expect(site.read(FILE)).toBe(after);
+});
+
+test('an undo whose step expects another file than the one open sends nothing and clears the history', async ({ page }) => {
+  const traffic = record(page);
+  await openEditor(page, site);
+  await choose(page, PUMP);
+  await page.getByTestId('editor-page').focus();
+  await page.keyboard.press('ArrowRight');
+  await settled(page);
+  await page.keyboard.press('ArrowUp');
+  await settled(page);
+  await page.route('**/api/v1/dev/edits', async (route) => {
+    const answer = await route.fetch();
+    const body = (await answer.json()) as { hash?: string };
+    body.hash = '0000000000000000';
+    await route.fulfill({ response: answer, json: body });
+  });
   await page.getByTestId('undo').click();
   await settled(page);
-  expect(site.read(FILE)).toBe(original);
+  await page.unroute('**/api/v1/dev/edits');
+  const sent = traffic.edits.length;
+  const now = site.read(FILE);
+  await page.getByTestId('undo').click();
+  await expect(page.getByTestId('editor-notice')).toContainText('no longer the one that step was made for');
+  await settled(page);
+  expect(traffic.edits.length).toBe(sent);
+  expect(site.read(FILE)).toBe(now);
   await expect(page.getByTestId('undo')).toBeDisabled();
 });
 
