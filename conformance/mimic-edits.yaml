@@ -881,3 +881,72 @@ cases:
     expect:
       diagnostics:
         - { severity: error, path: "#a", requirement: REQ-CFG-020 }
+
+  - name: an exact add skips character data, so a tspan comes back between its words
+    requirement: REQ-CFG-020
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <text id="t" x="1" y="9">Tank <tspan id="ts">A</tspan> end</text>
+        </svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: ts }
+      - { op: add, file: config/mimics/m.svg, parent: t, index: 0, fragment: '<tspan id="ts">A</tspan>', exact: { skip: 5, before: "", after: "" } }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <text id="t" x="1" y="9">Tank <tspan id="ts">A</tspan> end</text>
+          </svg>
+
+  - name: skip counts Unicode scalar values, an emoji and accented letters one each, in one request with other edits
+    requirement: REQ-CFG-020
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+          <text id="t" x="1" y="9">Grüße 🔧 <tspan id="a">A</tspan> déjà <tspan id="b">B</tspan></text>
+        </svg>
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: b }
+      - { op: remove, file: config/mimics/m.svg, element: a }
+      - { op: set, file: config/mimics/m.svg, element: t, attribute: x, value: "2" }
+      - { op: add, file: config/mimics/m.svg, parent: t, index: 0, fragment: '<tspan id="a">A</tspan>', exact: { skip: 8, before: "", after: "" } }
+      - { op: add, file: config/mimics/m.svg, parent: t, index: 1, fragment: '<tspan id="b">B</tspan>', exact: { skip: 6, before: "", after: "" } }
+    expect:
+      files:
+        config/mimics/m.svg: |
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+            <text id="t" x="2" y="9">Grüße 🔧 <tspan id="a">A</tspan> déjà <tspan id="b">B</tspan></text>
+          </svg>
+
+  - name: an exact add refuses a huge skip
+    requirement: REQ-CFG-020
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><text id="t">ab</text></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: t, index: 0, fragment: "<tspan/>", exact: { skip: 18446744073709551615, before: "", after: "" } }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#t", requirement: REQ-CFG-020 }
+
+  - name: an exact add refuses a point inside an entity reference
+    requirement: REQ-CFG-020
+    files:
+      config/mimics/m.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50"><text id="t">a &amp; b</text></svg>
+    edits:
+      - { op: add, file: config/mimics/m.svg, parent: t, index: 0, fragment: "<tspan/>", exact: { skip: 3, before: "", after: "" } }
+    expect:
+      diagnostics:
+        - { severity: error, path: "#t", requirement: REQ-CFG-020 }
+
+  - name: a no-break space beside an element is not whitespace, so its remove keeps the line
+    requirement: REQ-CFG-016
+    files:
+      config/mimics/m.svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 50\">\n  <rect id=\"n\" width=\"1\" height=\"1\"/>\n</svg>\n"
+    edits:
+      - { op: remove, file: config/mimics/m.svg, element: n }
+    expect:
+      files:
+        config/mimics/m.svg: "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 50\">\n  \n</svg>\n"

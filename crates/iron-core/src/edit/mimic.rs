@@ -42,7 +42,7 @@ const READ_BACK_HINT: &str =
 const CHARACTER_HINT: &str = "Nothing was written. Remove the control character; a line break or tab belongs only in a text.";
 const DEPTH_HINT: &str = "Nothing was written. Flatten the groups: a mimic nests at most 64 elements deep.";
 const EXACT_HINT: &str =
-    "Nothing was written. Read the file again: skip counts characters after the preceding child, over whitespace and whole comments only.";
+    "Nothing was written. Read the file again: skip counts Unicode characters after the preceding child and must land between comments, references, and text, never inside one.";
 const CREATE_HINT: &str = "Nothing was written. Open the existing mimic or choose another name; a page is a positive width and height.";
 
 fn refused(rule: &'static Rule, span: Span, path: impl Into<String>, message: impl Into<String>, hint: &'static str) -> Refused {
@@ -237,22 +237,37 @@ fn add_exactly(src: &str, parent: &Element, target: &Address, index: usize, frag
     let at = gap.char_indices().map(|(i, _)| i).chain([gap.len()]).nth(exact.skip).ok_or_else(|| {
         inexact(target, format!("skip {} reaches past the next element: only {} characters lie before it", exact.skip, gap.chars().count()))
     })?;
-    if !whitespace_and_comments(&gap[..at]) {
-        return Err(inexact(target, "the skipped characters must be whitespace and whole comments"));
+    if !lands_between_constructs(gap, at) {
+        return Err(inexact(target, "skip lands inside a comment, a CDATA section, a reference, or markup"));
     }
     let at = start + at;
     Ok(splice(src, Span { start: at, end: at }, &format!("{}{fragment}{}", exact.before, exact.after)))
 }
 
-fn whitespace_and_comments(text: &str) -> bool {
-    let mut rest = text.trim_start();
-    while let Some(after) = rest.strip_prefix("<!--") {
-        match after.find("-->") {
-            Some(close) => rest = after[close + 3..].trim_start(),
+fn lands_between_constructs(gap: &str, at: usize) -> bool {
+    let mut i = 0;
+    while i < at {
+        let rest = &gap[i..];
+        let close = if rest.starts_with("<!--") {
+            "-->"
+        } else if rest.starts_with("<![CDATA[") {
+            "]]>"
+        } else if rest.starts_with("<?") {
+            "?>"
+        } else if rest.starts_with('<') {
+            ">"
+        } else if rest.starts_with('&') {
+            ";"
+        } else {
+            i += rest.chars().next().map_or(1, char::len_utf8);
+            continue;
+        };
+        match rest[1..].find(close) {
+            Some(end) => i += 1 + end + close.len(),
             None => return false,
         }
     }
-    rest.is_empty()
+    i == at
 }
 
 fn open_up(src: &str, element: &Element, target: &Address, inner: &str) -> Result<String, Refused> {
@@ -304,7 +319,7 @@ fn indentation(src: &str, at: usize) -> Option<(&'static str, &str)> {
 fn own_line(src: &str, span: Span) -> Span {
     let line_start = src[..span.start].rfind('\n').map_or(0, |i| i + 1);
     let Some(line_end) = src[span.end..].find('\n').map(|i| span.end + i + 1) else { return span };
-    let blank = |text: &str| text.trim().is_empty();
+    let blank = |text: &str| text.bytes().all(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'));
     if blank(&src[line_start..span.start]) && blank(&src[span.end..line_end]) {
         Span { start: line_start, end: line_end }
     } else {
