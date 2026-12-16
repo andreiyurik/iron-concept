@@ -27,7 +27,9 @@ async function healthy(base: string, child: ChildProcess, log: () => string): Pr
   throw new Error(`iron dev did not answer within 60 s:\n${log()}`);
 }
 
-export async function runDev(project: string, args: string[] = []): Promise<DevSite> {
+const PORT_ATTEMPTS = 5;
+
+export async function runDev(project: string, args: string[] = [], attempt = 1): Promise<DevSite> {
   const port = 49000 + Math.floor(Math.random() * 1000);
   const base = `http://127.0.0.1:${port}`;
   const child = spawn(binary, ['dev', '--project', project, '--port', String(port), ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
@@ -42,6 +44,7 @@ export async function runDev(project: string, args: string[] = []): Promise<DevS
     await healthy(base, child, () => output);
   } catch (e) {
     await stop();
+    if (attempt < PORT_ATTEMPTS && output.includes('Address already in use')) return runDev(project, args, attempt + 1);
     throw e;
   }
   return {
