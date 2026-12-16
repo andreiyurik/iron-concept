@@ -1,8 +1,11 @@
-import type { Offset } from './model';
-
 export interface Point {
   x: number;
   y: number;
+}
+
+export interface Offset {
+  dx: number;
+  dy: number;
 }
 
 export interface Box {
@@ -21,8 +24,44 @@ export interface Matrix {
   f: number;
 }
 
+export const IDENTITY: Matrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+
+const EPSILON = 1e-9;
+
 export function through(m: Matrix, { x, y }: Point): Point {
   return { x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f };
+}
+
+export function multiply(m: Matrix, n: Matrix): Matrix {
+  return {
+    a: m.a * n.a + m.c * n.b,
+    b: m.b * n.a + m.d * n.b,
+    c: m.a * n.c + m.c * n.d,
+    d: m.b * n.c + m.d * n.d,
+    e: m.a * n.e + m.c * n.f + m.e,
+    f: m.b * n.e + m.d * n.f + m.f,
+  };
+}
+
+export function invert(m: Matrix): Matrix | null {
+  const det = m.a * m.d - m.b * m.c;
+  if (Math.abs(det) < EPSILON) return null;
+  return {
+    a: m.d / det,
+    b: -m.b / det,
+    c: -m.c / det,
+    d: m.a / det,
+    e: (m.c * m.f - m.d * m.e) / det,
+    f: (m.b * m.e - m.a * m.f) / det,
+  };
+}
+
+export function deltaInto(toLocal: Matrix, { dx, dy }: Offset): Offset {
+  return { dx: toLocal.a * dx + toLocal.c * dy, dy: toLocal.b * dx + toLocal.d * dy };
+}
+
+export function axisAligned(m: Matrix): boolean {
+  return Math.abs(m.b) < EPSILON && Math.abs(m.c) < EPSILON && m.a > 0 && m.d > 0;
 }
 
 export function boxThrough(m: Matrix, b: Box): Box {
@@ -37,36 +76,33 @@ export function boxThrough(m: Matrix, b: Box): Box {
   return { x: Math.min(...xs), y: Math.min(...ys), width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
 }
 
-export function pixelBox(m: Matrix, box: Box, moved: Offset | null = null): Box {
-  return boxThrough(m, { ...box, x: box.x + (moved?.dx ?? 0), y: box.y + (moved?.dy ?? 0) });
+export function moved(box: Box, offset: Offset | null): Box {
+  return offset ? { ...box, x: box.x + offset.dx, y: box.y + offset.dy } : box;
 }
 
-export function pick(path: number[] | null, selected: number[] | null): number[] | null {
-  if (!path || path.length === 0) return null;
-  if (selected && selected.length > 0 && selected.length <= path.length && selected.every((v, i) => path[i] === v)) return selected;
-  return path.slice(0, 1);
+export function pixelBox(m: Matrix, box: Box, offset: Offset | null = null): Box {
+  const b = boxThrough(m, moved(box, offset));
+  const x = Math.round(b.x);
+  const y = Math.round(b.y);
+  return { x, y, width: Math.round(b.x + b.width) - x, height: Math.round(b.y + b.height) - y };
 }
 
-export class Drag {
-  moved = false;
+export function union(boxes: Box[]): Box | null {
+  if (boxes.length === 0) return null;
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  const right = Math.max(...boxes.map((b) => b.x + b.width));
+  const bottom = Math.max(...boxes.map((b) => b.y + b.height));
+  return { x, y, width: right - x, height: bottom - y };
+}
 
-  constructor(
-    readonly path: number[],
-    readonly pointer: number,
-    private readonly start: Point,
-    readonly base: Offset,
-  ) {}
+export function normalized(a: Point, b: Point): Box {
+  return { x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), width: Math.abs(a.x - b.x), height: Math.abs(a.y - b.y) };
+}
 
-  offset(at: Point, lockAxis: boolean): Offset {
-    let dx = Math.round(at.x - this.start.x);
-    let dy = Math.round(at.y - this.start.y);
-    if (lockAxis) {
-      if (Math.abs(dx) > Math.abs(dy)) dy = 0;
-      else dx = 0;
-    }
-    this.moved ||= dx !== 0 || dy !== 0;
-    return { dx: this.base.dx + dx, dy: this.base.dy + dy };
-  }
+export function intersects(a: Box, b: Box): boolean {
+  const e = 1e-6;
+  return a.x <= b.x + b.width + e && b.x <= a.x + a.width + e && a.y <= b.y + b.height + e && b.y <= a.y + a.height + e;
 }
 
 export class Rest {

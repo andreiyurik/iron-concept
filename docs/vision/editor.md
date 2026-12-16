@@ -169,7 +169,7 @@ Each answers a pain point above.
    faceplate come from the type — P2.
 2. Place a tank and a valve from the ISA-101 symbol set — P3.
 3. Join them with pipes that route themselves — P3.
-4. Copy, group, order — P3 (move, resize, align: P1).
+4. Move, resize, align, copy, group, order — P1, built in its canvas part.
 
 **Commissioning.**
 1. `iron probe` the device; tags are written — today.
@@ -194,9 +194,9 @@ before drawing, and drawing stays deliberately small.
 | Phase | Scope |
 |---|---|
 | **P0 prototype** | One lossless edit and one editor route, to confirm the choice before the large work |
-| **P1 bind (MVP)** | Every binding attribute of the [binding contract](../specs/visual-system.md#binding-contract) from a panel, validated before anything is written, with diagnostics on the element; move, resize, delete, align, snap to grid; undo and redo; keyboard operation; an edit/run toggle with live simulated values; a changes view (the textual diff against Git HEAD) |
+| **P1 bind (MVP)** | Every binding attribute of the [binding contract](../specs/visual-system.md#binding-contract) from a panel, validated before anything is written, with diagnostics on the element; move, resize, delete, align, snap to grid, and (brought forward from P3) copy and paste, grouping, and order; undo and redo; keyboard operation; an edit/run toggle with live simulated values; a changes view (the textual diff against Git HEAD) |
 | **P2 objects** | Device types built (specified, not built: `REQ-TYP-001 unit pending`); a type's symbol; placing an instance on a mimic; derived faceplates; `iron generate mimic`, completing probe → tags → generated mimic. A tag table — a grid like a spreadsheet for tags, alarms, and commands, writing through the same edit operations — specified with P2 |
-| **P3 draw** | Deliberately minimal: basic shapes, text, pipes with an own orthogonal router, an own ISA-101 symbol set drawn from scratch under Apache-2.0 (copied from no vendor and not from FUXA), copy and paste, grouping, order. No free path editing: complex artwork stays in Inkscape or Figma, and opening and binding such a file remains a first-class path under [ADR 0043](../decisions/0043-svg-mimics-are-validated-not-cleaned.md)'s allowlist |
+| **P3 draw** | Deliberately minimal: basic shapes, text, pipes with an own orthogonal router, an own ISA-101 symbol set drawn from scratch under Apache-2.0 (copied from no vendor and not from FUXA). No free path editing: complex artwork stays in Inkscape or Figma, and opening and binding such a file remains a first-class path under [ADR 0043](../decisions/0043-svg-mimics-are-validated-not-cleaned.md)'s allowlist |
 | **P4** | A visual before/after diff against a Git revision; tablet polish; localisation of the editor's strings |
 
 **Every phase after P0 starts with an engineer test.** Three to five
@@ -343,3 +343,20 @@ changes, about 4 ms each, not script. "Met" is unproven for a headed
 browser on the GPU and for a tablet, neither measured; the tablet
 measurement the exit criteria ask for is still owed. The owner decides
 whether the remaining misses revisit ADR 0044 or are answered in P1.
+
+## Phase 1 — progress
+
+P1 is built in two parts. **The canvas** (selecting, arranging, and
+navigating the drawing) is built; its behaviour is the design of
+[editor-ux.md](editor-ux.md), and what changed from it while building is
+recorded there. **The bindings** (the binding tables, creating an element
+from a tag, a new mimic, the changes view) are not built.
+
+The owner chose to build P1 before the engineer test its entry criterion
+asks for ([the phases](#the-mvp-and-the-phases)): no automation engineer
+has yet performed "bind a tag to an element of the example mimic and move
+it" on the P0 build, so that test is still owed, and its findings may change
+what P1 built.
+
+Not measured: the canvas's frame time and release to ready; the targets of
+[editor-ux.md](editor-ux.md#responsiveness) hold as targets only.

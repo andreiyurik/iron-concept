@@ -1,17 +1,22 @@
 <script lang="ts">
   import DiagnosticText from '../DiagnosticText.svelte';
   import type { TagInfo, TagState } from '../types';
-  import { addressLabel, bindings, geometry } from './model';
+  import GeometryFields from './GeometryFields.svelte';
+  import { addressLabel, bindings } from './model';
+  import type { Operations } from './operations.svelte';
   import { describeNode, same, type EditorStore } from './store.svelte';
   import TagPicker from './TagPicker.svelte';
+  import type { ViewState } from './view.svelte';
 
   interface Props {
     store: EditorStore;
+    ops: Operations;
+    view: ViewState;
     tags: TagInfo[];
     states: Record<string, TagState | null>;
   }
 
-  let { store, tags, states }: Props = $props();
+  let { store, ops, view, tags, states }: Props = $props();
 
   let picking = $state(false);
   let opener = $state<HTMLButtonElement | null>(null);
@@ -50,7 +55,14 @@
 </script>
 
 <aside class="inspector" bind:this={region} aria-label="Inspector" data-region="inspector" tabindex="-1" data-testid="inspector">
-  {#if !node}
+  {#if !node && store.selection.length > 1}
+    <header>
+      <h2 data-testid="inspector-address">{store.selection.length} elements</h2>
+      <button type="button" class="quiet" onclick={() => store.deselect()} aria-label="Deselect (Esc)" title="Deselect (Esc)">Deselect</button>
+    </header>
+    <p class="muted how">{[...new Set(store.selectedNodes.map((n) => n.name))].join(', ')}; a value set here applies to all, in one request</p>
+    <GeometryFields {ops} {view} nodes={store.selectedNodes} editable={store.editable} />
+  {:else if !node}
     <p class="empty muted">
       {store.mode === 'edit' ? 'Select an element on the page or in the tree, or drag a tag from the left onto an element.' : 'Run mode: switch to Edit to select and bind elements.'}
     </p>
@@ -59,7 +71,7 @@
       <h2><span class="kind">{node.name}</span> <code class="address" data-testid="inspector-address">{addressLabel(node)}</code></h2>
       <button type="button" class="quiet" onclick={() => store.deselect()} aria-label="Deselect (Esc)" title="Deselect (Esc)">Deselect</button>
     </header>
-    <p class="muted how">{node.attributes.id ? 'addressed by its id' : 'no id: addressed by position'}</p>
+    <p class="muted how">{node.attributes.id ? 'addressed by its id · F2 renames it' : 'no id: addressed by position · F2 names it'}</p>
 
     <h3 class="subheading">Binding</h3>
     <div class="row" data-testid="binding-row">
@@ -102,16 +114,7 @@
       </dl>
     {/if}
 
-    {#if geometry(node).length > 0}
-      <h3 class="subheading">Geometry</h3>
-      <dl class="pairs geometry" data-testid="geometry">
-        {#each geometry(node) as [name, value] (name)}
-          <dt>{name}</dt>
-          <dd><code>{value}</code></dd>
-        {/each}
-      </dl>
-      {#if store.editable}<p class="muted hint">Drag it on the page, or arrow keys (Shift: 10).</p>{/if}
-    {/if}
+    <GeometryFields {ops} {view} nodes={[node]} editable={store.editable} />
   {/if}
 </aside>
 
@@ -196,13 +199,5 @@
   .pairs dd {
     margin: 0;
     overflow-wrap: anywhere;
-  }
-  .geometry {
-    grid-template-columns: repeat(2, auto minmax(0, 1fr));
-    margin-top: 0;
-  }
-  .hint {
-    margin-top: var(--space-2);
-    font-size: var(--text-xs);
   }
 </style>

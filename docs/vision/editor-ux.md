@@ -14,7 +14,7 @@ vendor screenshots, icons, or text.
 
 ![The editor in Edit mode on the pump-station mimic, light theme](../assets/editor-layout.svg)
 
-The existing 640 × 320 pump-station example open in Edit mode, a design intention, not a screenshot; dark: [editor-layout-dark.svg](../assets/editor-layout-dark.svg). The prototype as built, same state: [editor.png](../assets/screenshots/editor.png), [editor-dark.png](../assets/screenshots/editor-dark.png).
+The existing 640 × 320 pump-station example open in Edit mode, a design intention, not a screenshot; dark: [editor-layout-dark.svg](../assets/editor-layout-dark.svg). The prototype as built, same state: [editor.png](../assets/screenshots/editor.png), [editor-dark.png](../assets/screenshots/editor-dark.png); arranging, as built in P1: a multi-selection with handles ([light](../assets/screenshots/editor-select.png), [dark](../assets/screenshots/editor-select-dark.png)), guides while dragging ([light](../assets/screenshots/editor-guides.png), [dark](../assets/screenshots/editor-guides-dark.png)), the context menu ([light](../assets/screenshots/editor-menu.png), [dark](../assets/screenshots/editor-menu-dark.png)), zoomed in ([light](../assets/screenshots/editor-zoom.png), [dark](../assets/screenshots/editor-zoom-dark.png)).
 
 ## Coverage and method
 
@@ -53,8 +53,9 @@ Siemens [WinCC Unified readme](https://docs.tia.siemens.cloud/r/en-us/v20/readme
 
 `Does` → `Sees` → `Written` (to the mimic file). Steps are P1 unless marked;
 from P2 a tag of a device-type instance drops as the type's symbol (device
-types: [specified, not built](../specs/device-types.md), `REQ-TYP-001`), and
-grouping into a `g` and order are P3.
+types: [specified, not built](../specs/device-types.md), `REQ-TYP-001`).
+Grouping into a `g`, order, and copy and paste were brought forward from P3
+into P1's canvas part.
 
 **First open of a project with no mimic.** Zero configuration: no screen
 size, template, or connection to choose.
@@ -89,12 +90,26 @@ only an existing element and says so when nothing is selected.
 
 | # | Does | Sees | Written |
 |---|---|---|---|
-| 1 | drags a marquee over RUN, STOP, and the pressure value | each element outlined, one box with eight handles around all three; the inspector titled "3 elements", with only the properties they share | nothing |
-| 2 | drags the selection | it follows the pointer on every frame; dashed guides at edges and centres aligned with other elements; x and y in tabular numerals; Shift locks the axis | nothing during the drag |
+| 1 | drags a marquee over RUN, STOP, and the pressure value | each element outlined, one dashed box around all three, with eight handles when every selected element has size attributes of its own (a rect, circle, ellipse, or line; here a group and a text have none, and the inspector says why); the inspector titled "3 elements", with only the fields they share, "mixed" where they differ | nothing |
+| 2 | drags the selection | it follows the pointer on every frame; dashed guides at edges and centres aligned with other elements and the page, labelled with what they align (`centre to left · "RUN"`); the readout in tabular numerals; Shift locks the axis; snapping pulls within 6 screen pixels and Ctrl (Cmd) releases it | nothing during the drag |
 | 3 | releases | the elements stay, pending until the answer | one request, only in the opening tags ([REQ-VIS-023](../specs/visual-system.md#layer-3--visual-editor)): an element with its own position (`x`/`y`, `cx`/`cy`, `x1`…`y2`, a `text`'s `x`/`y`) and no `transform` by `set` on the axes that changed; a `g`, `path`, `polyline`, or `polygon`, and an element that has a `transform` or a position that is not a plain number list, by `set` of `transform` to a leading `translate(dx dy)`, added before it, or its numbers updated when the transform already starts with one (`transform` is in the mimic allowlist) |
 | 4 | clicks **Align top**, labelled "to selection" | the three share the selection's top edge | one request, one `set` per element that moved |
 | 5 | presses Ctrl+Z | step 4 undone as one step | the inverse edits, one request |
 | 6 | opens the binding table with the three selected | a value they share, "mixed" where they differ; a value set applies to all | one all-or-nothing request |
+
+How arranging is written. Resize sets the element's own size attributes
+(`x`, `y`, `width`, `height`; `cx`, `cy`, `r`; `rx`, `ry`; `x1`…`y2`), the
+file's geometry and not the live one for a `data-iron-fill` rect; a text, a
+path, a polygon, and a group have no handles, as resizing them would need a
+`scale()` or rewritten points, a later decision. Z-order is the element's
+place among its siblings, written as a `remove` and an `add` of its own bytes
+in one request; group, ungroup, duplicate, paste, and delete are `add`s and
+`remove`s of the elements' own bytes, ids made unique on paste and duplicate
+(REQ-VIS-028). Every one of them undoes in one step, byte for byte, with one
+known exception the editor names when it happens: whitespace differs when
+the element was its parent's last child after a blank line, or when every
+child of a group was removed at once.
+Hide and lock are the editor's, for the session, and are never written.
 
 **A refused edit.**
 
@@ -115,8 +130,8 @@ the custom properties and classes of `ui/src/app.css`, and no palette of its own
 | Hue | neutral greys for all chrome; `--fault` only for diagnostics and refused or broken bindings ([REQ-VIS-027](../specs/visual-system.md#layer-3--visual-editor)); `--p1`..`--p4` only where the shell already shows priorities, the alarm banner; light and dark from `prefers-color-scheme` | `--fault`, `--p1`..`--p4`, the two `:root` blocks |
 | Type | `--font-sans`; panels at `--text-sm`, section labels as `.subheading`; tag paths, codes, and `file:line` in `--font-mono`, as the dev overlay and faceplate show them; tabular numerals everywhere, coordinates and live values included | `--text-xs`..`--text-value`; `body` sets `tabular-nums` |
 | Density | the shell's spacing steps; a row or control at least 1.75rem high | `--space-1`..`--space-6`, `button`, `input` |
-| Selection | a 1 px `--text` outline and 8 px square handles (`--surface` fill, `--text` stroke); the selected tree row as the current nav item: a 4 px `--text` bar, `--surface-2`, bold. The prototype draws the outline and a readout of what a move writes, without handles: a handle promises a resize, which P1 builds. A click on the page selects the element below the root that holds the point; a nested element is selected in the tree, then dragged on the page | `Nav` `aria-current` |
-| Hover | a 1 px dashed `--muted` outline on the canvas; `--surface-2` behind a list row | `Nav` `a:hover` |
+| Selection | a 1 px `--text` outline with a 1 px `--surface` halo, so it reads on light and dark paint; a multi-selection adds a dashed box around all; 8 px square handles (`--surface` fill, `--text` stroke), round at a line's two ends; a locked element's outline is dashed; the selected tree row as the current nav item: a 4 px `--text` bar, `--surface-2`, bold. A click selects the outermost group under the point; a second click, or Enter, goes one level in, Shift+Enter one out; Shift- or Ctrl-click adds or removes; a drag on empty page draws a marquee that selects what it touches; a locked element passes the click to what lies under it | `Nav` `aria-current` |
+| Hover | a 1 px dashed `--muted` outline on the canvas, around what a click would select; `--surface-2` behind a list row; cursors: move over a movable selection, the resize direction on a handle, grab while Space is held, not-allowed when read-only | `Nav` `a:hover` |
 | Focus | the shell's 2 px `--text` ring, offset 2 px, on every control and on the focused element; order: bar → element tree → tag browser → page → inspector → diagnostics, F6 and Shift+F6 cycling regions ([the shortcut map](#the-shortcut-map)) | `:focus-visible` |
 | Icon-only controls | the align buttons and every other icon-only control carry an accessible name and a tooltip with the same words | |
 | Drop target, guides | a drop target: a 2 px `--text` outline and a text label naming the element; a guide: a 1 px dashed `--muted` line with a distance readout in `--text-xs` | |
@@ -125,10 +140,13 @@ the custom properties and classes of `ui/src/app.css`, and no palette of its own
 | Motion | none carries meaning: no transitions on selection, hover, or panels; a refused move returns at once. The only motion is the mimic's own animation, already off under `prefers-reduced-motion` | `Mimic` styles |
 | Touch | on a coarse pointer, handles and rows take a hit area of at least 44 × 44 CSS px while drawn at their size ([WCAG 2.2, 2.5.5](https://www.w3.org/TR/WCAG22/#target-size-enhanced)) | |
 
-**Open items** (no value invented; the P1 spec decides each): no shell
-token for a handle, guide, page edge, drop target, pending mark, motion
-duration, overlay stacking, or touch target. Found in the existing product:
-no grey class pair for bool states, and 28 px controls against a 44 px touch target.
+Decided while building P1's canvas, from the shell's tokens: handles,
+guides, the marquee, and the page edge use `--text`, `--muted`, `--line`,
+and `--surface` only; the grid is `--line` at 45 % opacity, drawn on whole
+pixels, thinned when its lines would come closer than 8 px; on a coarse
+pointer a handle is drawn 12 px with a 44 px hit area, and tree toggles,
+tool buttons, and menu rows are 44 px. **Open items:** no token for a drop
+target, a pending mark, or overlay stacking.
 
 ## States
 
@@ -171,7 +189,7 @@ Below about 0.1 s a response reads as immediate; at 1 s the wait is noticed ([Ni
 | Alignment and distribution | Ignition (first-selected is the size reference) (V) | adopt, reference stated in the UI: the selection's bounding box for several elements, the canvas for one | P1 | answers the "relative to what" confusion users report ([forum](https://forum.inductiveautomation.com/t/alignment-is-relative-to-what/33277.md), V) |
 | Snap to grid works with the grid hidden | Ignition Vision (V) | adopt the opposite: hidden grid, no snapping; step set in the UI | P1 | the verified misreading; Rapid SCADA's grid is an XML edit, not UI (V) |
 | Edit one property across a multi-selection | not described in Ignition Perspective docs (V: absent) | adopt | P1 | common need, no documented precedent |
-| Ungroup loses dynamization | WinCC Unified (readme, V) | by construction: a binding is an attribute of its own element | P3 | grouping never moves or drops a binding |
+| Ungroup loses dynamization | WinCC Unified (readme, V) | by construction: a binding is an attribute of its own element; a group that carries a binding, a class, a style, or a transform other than a translate refuses to ungroup and says why; a translate and inherited paint are applied to each child exactly | P1 | grouping never moves or drops a binding |
 | Mark unlinked widgets in the editor | VTScada: unlinked widgets show simulated values, an optional symbol (V); Optix: red broken, blue unresolved (V) | adopt: an Edit-mode overlay marks bound, unbound, and refused elements | P1 | a design-time state most editors do not show (Ignition Perspective: absent, V) |
 | A dynamization cell per property: Tag, Script, or Expression; a tag has an evaluation type (Range, Multiple bits, Single bit) filling a table of condition rows, each with a colour | WinCC Unified (GSU p.54-57; readme) (V) | adapt: the inspector edits a binding as a small table. A bool tag shows two rows (true, false) writing `class-true` / `class-false`, `visible`, or `animate`; a numeric tag shows value-to-colour rows writing `data-iron-color-map`. Script and the scaling formula are rejected | P1 | one expression language, no implicit scaling, a computed value is a derived tag. Open for the P1 spec: Siemens' Range gives stepped colours while `color-map` interpolates; whether the binding contract gains a stepped form is decided there |
 | Drag a screen from the tree onto a screen creates a navigation button | WinCC Unified (GSU p.58-59) (V) | adopt as an idea; needs a navigation binding the contract does not have | P3 | specified with that phase |
@@ -202,24 +220,32 @@ cannot handle changes. `judgement` = our choice; `U` = unverified convention;
 | Save (confirms only) | Ctrl+S | Ignition (V); VTScada has none | shared |
 | Duplicate | Ctrl+D | Ignition (V); draw.io, Figma (U) | one verified |
 | Rename (the element's `id`) | F2 | Ignition (V); VTScada uses F2 to align | one verified; collision |
-| Nudge | arrows by one grid step; until the grid is built, one user unit | Ignition, VTScada, Rapid SCADA (V) | shared |
+| Nudge | arrows by one grid step (10 by default), one user unit while the grid is hidden; with nothing selected the arrows pan | Ignition, VTScada, Rapid SCADA (V) | shared; pan judgement |
 | Nudge ten steps | Shift+arrows | VTScada (V); Ignition and Rapid SCADA resize with Shift+arrows | judgement: the editors split |
 | Resize by key | Alt+arrows | VTScada (V); Ignition, Rapid SCADA differ | judgement |
 | Constrain to an axis | Shift+drag | Ignition, VTScada (V) | shared |
-| Group, ungroup | Ctrl+G, Ctrl+Shift+G | Ignition uses Alt+G / Alt+U and Ctrl+G for snap (V); the common key (U) | judgement; U; collides with Ignition Vision's snap to grid |
-| Zoom | Ctrl+wheel | Ignition (V) | one verified |
-| Pan, zoom to fit, z-order | chosen with P1 | no documented majority; z-order differs (Home/End, PgUp/PgDn in Ignition; Ctrl+[ / ] in VTScada) (V) | open |
+| Group, ungroup | Ctrl+G, Ctrl+Shift+G | Ignition uses Alt+G / Alt+U and Ctrl+G for snap (V); the common key (U) | judgement; U; collides with Ignition Vision's snap to grid and with the browsers' find-next, which the page takes |
+| Zoom | Ctrl+wheel and pinch around the pointer; + (or =) and − by step; Shift+1 fit, Shift+0 100 % | Ignition: Ctrl+wheel (V); Shift+1 and Shift+0 (U) | Ctrl+wheel one verified; keys judgement: Ctrl+plus and Ctrl+minus are the browsers' own zoom, so bare keys |
+| Pan | Space+drag, middle-button drag, wheel and two-finger scroll (Shift+wheel sideways), arrows with nothing selected | the common canvas convention (U) | judgement |
+| Z-order | Home to front, PgUp forward, PgDn backward, End to back, on the page only | Ignition: Home/End, PgUp/PgDn (V); VTScada: Ctrl+[ / ] (V) | one verified; in the tree Home and End keep selecting the first and last row |
+| Grid shown and snapping | `#` | the common draw-program key (U) | judgement |
+| Context menu | right-click, a long touch (500 ms), Shift+F10, the menu key | platform convention | shared |
+| Hide, lock (editor only, never saved) | H, L | layer panels (U) | judgement |
+| Into a group, out of it | Enter, Shift+Enter, on the page | the common canvas convention (U) | judgement |
+| Release snapping while dragging | hold Ctrl (Cmd) | the editors split (U) | judgement: Shift and Alt are taken by axis and centre |
 | Run / edit toggle | Ctrl+Enter (Cmd+Enter on a Mac) | Ignition F5 (V), unusable here | judgement: no browser reserves it, and "run" is its common meaning |
 | Cycle regions | F6, Shift+F6 | the browsers' own pane key, which a page may take | judgement |
 | Select in the element tree | Up, Down, Home, End | tree pattern | shared |
 
-The prototype's keys — Ctrl+Enter, F6 and Shift+F6, Esc, Ctrl+Z, Ctrl+Y,
-Ctrl+Shift+Z, Ctrl+S, arrows and Shift+arrows, the tree's arrows, and Enter
-on a tag — are verified by `ui/e2e/editor-keys.spec.ts` in Chromium and
-Firefox: each reaches the page and the page takes it (`preventDefault`).
+Every key of this map is verified by `ui/e2e/editor-keys.spec.ts` in
+Chromium and Firefox: each reaches the page, the page takes it
+(`preventDefault`), and it acts; Alt+arrows do not navigate back. On a Mac
+Cmd stands for Ctrl; that Cmd+G and the rest act there is not verified.
 Playwright sends keys to the page, not through a headed browser's own
 menu, so a desktop browser or window manager that keeps a key for itself
-is not ruled out by it. The other rows wait for the functions they serve.
+is not ruled out by it. Align and distribute have no keys: they are reached
+by Tab in the editor bar, and every action is also in the context menu,
+opened from the page or from the toolbar's "More actions" button.
 In a text input (the tag search, the picker) F6, Ctrl+Enter, and Ctrl+S
 still act; Ctrl+Z, Ctrl+Y, and the arrows belong to the input. Esc during a
 drag cancels the drag only: the element returns, nothing is sent, and the

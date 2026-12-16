@@ -1,7 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { openEditor, PUMP, pumpStation, row } from '../e2e/editor';
+import { centre, choose, drawn, openEditor, PUMP, pumpStation, row, RUN_BUTTON } from '../e2e/editor';
 
 const out = resolve(process.env.IRON_SCREENSHOTS ?? '../docs/assets/screenshots');
 const warmupMs = Number(process.env.IRON_SCREENSHOT_WARMUP_S ?? '360') * 1000;
@@ -99,6 +99,46 @@ test('the mimic editor on the pump station: Edit mode, the pump selected, one re
     await page.getByTestId('editor-page').blur();
     await page.waitForTimeout(1500);
     await shootBothThemes(page, 'editor');
+  } finally {
+    await site.stop();
+  }
+});
+
+test('the mimic editor arranging the pump station: a multi-selection with handles, guides while dragging, the context menu, zoomed in, in both themes', async ({ page }) => {
+  const site = await pumpStation();
+  try {
+    await page.setViewportSize(desktop);
+    await openEditor(page, site);
+    await choose(page, [1], PUMP);
+    await page.getByTestId('editor-page').focus();
+    await page.getByTestId('editor-page').blur();
+    await page.waitForTimeout(800);
+    await shootBothThemes(page, 'editor-select');
+
+    await choose(page, PUMP);
+    const from = await centre(drawn(page, PUMP));
+    const scale = Number(await page.getByTestId('editor-page').getAttribute('data-zoom'));
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x + 128 * scale, from.y - 20 * scale, { steps: 10 });
+    await page.waitForTimeout(300);
+    await shootBothThemes(page, 'editor-guides');
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+
+    await page.mouse.click(from.x, from.y, { button: 'right' });
+    await page.waitForTimeout(300);
+    await shootBothThemes(page, 'editor-menu');
+    await page.keyboard.press('Escape');
+
+    await choose(page, RUN_BUTTON);
+    const run = await centre(drawn(page, RUN_BUTTON).locator('text'));
+    await page.mouse.move(run.x, run.y);
+    await page.keyboard.down('Control');
+    for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -120);
+    await page.keyboard.up('Control');
+    await page.waitForTimeout(500);
+    await shootBothThemes(page, 'editor-zoom');
   } finally {
     await site.stop();
   }

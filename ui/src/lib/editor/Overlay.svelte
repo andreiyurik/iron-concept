@@ -1,6 +1,6 @@
 <script lang="ts">
   import { pixelBox, type Box, type Matrix } from './geometry';
-  import { addressLabel, bindings, key, position, type Node, type Offset } from './model';
+  import { addressLabel, bindings, key, type Node } from './model';
   import { same, type EditorStore } from './store.svelte';
 
   interface Props {
@@ -14,8 +14,6 @@
 
   let { store, nodes, boxes, matrix, hovered, showUnbound }: Props = $props();
 
-  let selected = $derived(store.selectedNode);
-  let offset = $derived(store.offset && selected && same(store.offset.path, selected.path) ? store.offset : null);
   let drop = $derived(store.dropTarget && store.root ? nodes.find((n) => same(n.path, store.dropTarget)) : undefined);
   let dropCheck = $derived(drop ? store.checkOf(drop.path, store.dragging) : undefined);
   let bound = $derived(nodes.filter((n) => bindings(n).length > 0));
@@ -25,15 +23,15 @@
     return boxes.get(key(path));
   }
 
-  function around(box: Box | undefined, moved: Offset | null = null): string {
+  function around(box: Box | undefined): string {
     if (!box) return 'display: none';
-    const b = pixelBox(matrix, box, moved);
+    const b = pixelBox(matrix, box);
     return `left: ${b.x}px; top: ${b.y}px; width: ${b.width}px; height: ${b.height}px`;
   }
 
-  function below(box: Box | undefined, moved: Offset | null = null): string {
+  function below(box: Box | undefined): string {
     if (!box) return 'display: none';
-    const b = pixelBox(matrix, box, moved);
+    const b = pixelBox(matrix, box);
     return `left: ${b.x}px; top: ${b.y + b.height + 6}px`;
   }
 
@@ -49,21 +47,13 @@
     {#each unbound as node (key(node.path))}<span class="unbound" style={around(boxOf(node.path))}></span>{/each}
   {/if}
   {#each bound as node (key(node.path))}<span class="mark" style={beside(boxOf(node.path))} data-mark={key(node.path)}></span>{/each}
-  {#if hovered && !same(hovered, store.selected)}<span class="hover" style={around(boxOf(hovered))}></span>{/if}
+  {#if hovered && !store.isSelected(hovered) && !store.offset}<span class="hover" style={around(boxOf(hovered))} data-testid="hover"></span>{/if}
   {#each store.refusals.filter((r) => r.marked) as refusal (key(refusal.target))}
     <span class="refused" style={around(boxOf(refusal.target))}></span>
     <span class="badge chip refused-label" style={below(boxOf(refusal.target))} data-testid="refused-mark" data-path={key(refusal.target)}>
       <span class="badge fault solid">{refusal.diagnostics[0]?.code ?? 'refused'}</span> refused · nothing written
     </span>
   {/each}
-  {#if selected}
-    <span class="selection" style={around(boxOf(selected.path), offset)} data-testid="selection" data-path={key(selected.path)}></span>
-    {#if !store.refusals.some((r) => r.marked && same(r.target, selected.path))}
-      <code class="badge chip" style={below(boxOf(selected.path), offset)} data-testid="readout">
-        {position(selected, offset).map(([n, v]) => `${n} ${v}`).join('  ')}
-      </code>
-    {/if}
-  {/if}
   {#if drop}
     <span class="drop" style={around(boxOf(drop.path))}></span>
     <span class="badge chip drop-label" style={below(boxOf(drop.path))} data-testid="drop-label">
@@ -92,18 +82,15 @@
       linear-gradient(var(--muted), var(--muted)) center / 3px 3px no-repeat,
       var(--surface);
   }
-  .unbound,
-  .hover,
-  .selection {
+  .unbound {
     outline: 1px dotted var(--line);
     outline-offset: 2px;
   }
   .hover {
-    outline: 1px dashed var(--muted);
-  }
-  .selection {
-    outline: 1px solid var(--text);
-    outline-offset: 3px;
+    box-sizing: content-box;
+    margin: -1px 0 0 -1px;
+    border: 1px dashed var(--muted);
+    box-shadow: 0 0 0 1px var(--surface);
   }
   .refused,
   .drop {

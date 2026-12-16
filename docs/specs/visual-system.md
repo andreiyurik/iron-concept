@@ -325,11 +325,7 @@ Normative:
   against both page colours (`--surface`, `--bg`) of its theme, `state-off`
   at least 3:1 from `state-on`, and the theme's ink at least 3:1 on both
   state fills, so a mark drawn in `currentColor` on a two-state element
-  reads in either state. `state-off` is hollow, so it carries its own
-  outline: an element's own `stroke` attribute or `style` wins, and
-  otherwise a `state-off` element is outlined in the theme's ink, also over
-  a stroke inherited from a group; `state-on` adds no stroke, its fill
-  carries the shape. `REQ-VIS-030 integration`
+  reads in either state. `REQ-VIS-030 integration`
 - A mimic MUST NOT write. A click on a command element MUST open a
   confirmation naming the command and the value, MUST send nothing until it
   is confirmed, and then MUST submit the request to the Command Service
@@ -391,14 +387,20 @@ with the phase that builds them.
 > tag browser with live values, the page drawn by `Mimic`, the overlay, the
 > inspector with its tag picker, and the diagnostics strip, in light and
 > dark. It selects, binds `data-iron-tag` (by drop, picker, or key, each
-> dry-run first), moves and nudges one element, undoes and redoes, and
-> toggles Edit and Run, for the engineer role under `iron dev`. Its keys and their checks:
+> dry-run first), undoes and redoes, and toggles Edit and Run, for the
+> engineer role under `iron dev`. P1's canvas part is built on it:
+> selection by click, Shift/Ctrl-click, marquee, the tree, and group levels;
+> move, nudge, resize by handle or key, align and distribute of a
+> multi-selection, each one request; delete, duplicate, copy and paste
+> within and between mimics, z-order, group and ungroup, written as `add`
+> and `remove` of the elements' own bytes; a grid with snapping and smart
+> guides; zoom and pan; session-only hide and lock; naming by F2; numeric
+> geometry fields; a context menu. Its keys and their checks:
 > [editor-ux.md](../vision/editor-ux.md#the-shortcut-map); its measurement:
-> [editor.md](../vision/editor.md#phase-0--the-prototype). Not built:
-> resize, delete, align and distribute, multi-selection, grid snapping, the
-> other binding attributes' tables, a new mimic, the changes view, the tag
-> table, and symbols, so `REQ-VIS-026` (every action of the first phase) is
-> still pending.
+> [editor.md](../vision/editor.md#phase-0--the-prototype). Not built: the
+> other binding attributes' tables, creating an element from a tag, a new
+> mimic, the changes view, the tag table, and symbols, so `REQ-VIS-026`
+> (every action of the first phase) is still pending.
 
 ## Trade-offs accepted
 

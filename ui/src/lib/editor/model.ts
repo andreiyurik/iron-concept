@@ -1,3 +1,5 @@
+import type { Offset } from './geometry';
+
 export type Address = string | number[];
 
 export interface Node {
@@ -8,16 +10,15 @@ export interface Node {
   text: string;
 }
 
-export type Edit =
-  | { op: 'set'; element: Address; attribute: string; value: string }
-  | { op: 'remove'; element: Address; attribute: string };
+export type AttributeEdit = { op: 'set'; element: Address; attribute: string; value: string } | { op: 'remove'; element: Address; attribute: string };
 
-export interface Offset {
-  dx: number;
-  dy: number;
+export type Edit = AttributeEdit | { op: 'remove'; element: Address } | { op: 'add'; parent: Address; index: number; fragment: string };
+
+export function isAttributeEdit(edit: Edit): edit is AttributeEdit {
+  return 'attribute' in edit;
 }
 
-const OWN_POSITION: Record<string, string[][]> = {
+export const OWN_POSITION: Record<string, string[][]> = {
   rect: [['x', 'y']],
   text: [['x', 'y']],
   tspan: [['x', 'y']],
@@ -30,7 +31,7 @@ const OWN_POSITION: Record<string, string[][]> = {
   ],
 };
 const TRANSLATED = new Set(['g', 'path', 'polyline', 'polygon']);
-const UNDRAWN = new Set(['title', 'desc', 'defs', 'linearGradient', 'radialGradient', 'stop', 'clipPath']);
+export const UNDRAWN = new Set(['title', 'desc', 'defs', 'linearGradient', 'radialGradient', 'stop', 'clipPath']);
 const NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
 const NUMBER_LIST = /^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?(?:(?:\s*,\s*|\s+)[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)*\s*$/;
 const LEADING_TRANSLATE = /^\s*translate\(\s*([-+.\deE]+)(?:\s*,\s*|\s+)?([-+.\deE]+)?\s*\)/;
@@ -61,7 +62,7 @@ export function addressOf(node: Node): Address {
   return node.attributes.id ?? node.path;
 }
 
-export function bindEdit(node: Node, tag: string): Edit {
+export function bindEdit(node: Node, tag: string): AttributeEdit {
   return { op: 'set', element: addressOf(node), attribute: 'data-iron-tag', value: tag };
 }
 
@@ -96,17 +97,7 @@ export function bindings(node: Node): [string, string][] {
   return Object.entries(node.attributes).filter(([name]) => name.startsWith('data-iron-'));
 }
 
-export function textOf(node: Node): string {
-  return [node.text, ...node.children.map(textOf)].filter(Boolean).join(' ');
-}
-
-export function label(node: Node): string {
-  if (node.path.length === 0) return node.children.find((c) => c.name === 'title')?.text ?? '';
-  const words = textOf(node);
-  return node.attributes['data-iron-tag'] ?? node.attributes['data-iron-quality'] ?? (words.length > 28 ? `${words.slice(0, 27)}…` : words);
-}
-
-export function inverse(root: Node, edits: Edit[]): Edit[] {
+export function inverse(root: Node, edits: AttributeEdit[]): AttributeEdit[] {
   const seen = new Map<string, Record<string, string>>();
   const attributesOf = (address: Address) => {
     const id = typeof address === 'string' ? address : key(address);
@@ -116,7 +107,7 @@ export function inverse(root: Node, edits: Edit[]): Edit[] {
     }
     return seen.get(id) as Record<string, string>;
   };
-  const undo: Edit[] = [];
+  const undo: AttributeEdit[] = [];
   for (const edit of edits) {
     const attributes = attributesOf(edit.element);
     const before = attributes[edit.attribute];
@@ -166,6 +157,7 @@ export function patchOf(root: Node, edits: Edit[]): { tree: Node; changes: Attri
   let tree = root;
   const changes: AttributeChange[] = [];
   for (const edit of edits) {
+    if (!isAttributeEdit(edit)) return null;
     const node = typeof edit.element === 'string' ? findById(tree, edit.element) : nodeAt(tree, edit.element);
     if (!node || REDRAWN_BY_THE_MIMIC.test(edit.attribute) || node.attributes[FILL] !== undefined) return null;
     const change = { path: node.path, attribute: edit.attribute, value: edit.op === 'set' ? edit.value : null };
@@ -188,7 +180,7 @@ export function sameTree(a: Node, b: Node): boolean {
   );
 }
 
-function findById(node: Node, id: string): Node | undefined {
+export function findById(node: Node, id: string): Node | undefined {
   if (node.attributes.id === id) return node;
   for (const child of node.children) {
     const found = findById(child, id);
@@ -227,11 +219,11 @@ export function movable(node: Node): boolean {
   return node.path.length > 0 && (node.name in OWN_POSITION || TRANSLATED.has(node.name));
 }
 
-export function moveEdits(node: Node, moved: Offset): Edit[] {
+export function moveEdits(node: Node, moved: Offset): AttributeEdit[] {
   const offset = { dx: Number(number(moved.dx)), dy: Number(number(moved.dy)) };
   if (!movable(node) || (offset.dx === 0 && offset.dy === 0)) return [];
   const element = addressOf(node);
-  const changes = (attribute: string, value: string): Edit[] =>
+  const changes = (attribute: string, value: string): AttributeEdit[] =>
     node.attributes[attribute] === value || (node.attributes[attribute] === undefined && Number(value) === 0) ? [] : [{ op: 'set', element, attribute, value }];
   const own = node.attributes.transform === undefined ? OWN_POSITION[node.name] : undefined;
   const pairs = (own ?? []).flatMap(([ax, ay]) => [
@@ -243,11 +235,6 @@ export function moveEdits(node: Node, moved: Offset): Edit[] {
   return changes('transform', translated(node.attributes.transform, offset));
 }
 
-export function geometry(node: Node): [string, string][] {
-  const names = [...(OWN_POSITION[node.name]?.flat() ?? []), 'width', 'height', 'r', 'rx', 'ry', 'transform'];
-  return names.filter((n) => node.attributes[n] !== undefined).map((n) => [n, node.attributes[n]]);
-}
-
 export function matches(haystack: string, query: string): boolean {
   const text = haystack.toLowerCase();
   return query
@@ -255,13 +242,6 @@ export function matches(haystack: string, query: string): boolean {
     .split(/\s+/)
     .filter(Boolean)
     .every((word) => text.includes(word));
-}
-
-export function position(node: Node, offset: Offset | null): [string, string][] {
-  const after = new Map(offset ? moveEdits(node, offset).flatMap((e) => (e.op === 'set' ? [[e.attribute, e.value] as const] : [])) : []);
-  const own = OWN_POSITION[node.name];
-  const names = !own || node.attributes.transform !== undefined || after.has('transform') ? ['transform'] : own.flat();
-  return names.map((n) => [n, after.get(n) ?? node.attributes[n] ?? (n === 'transform' ? 'none' : '0')]);
 }
 
 export function viewBoxOf(root: Node): [number, number, number, number] {

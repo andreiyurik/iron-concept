@@ -1,8 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { editorGate } from '../src/lib/editor/gate';
-import { boxThrough, pick, pixelBox } from '../src/lib/editor/geometry';
-import { Gestures, type Target } from '../src/lib/editor/gestures';
-import { addressLabel, addressOf, countOf, inverse, matches, moveEdits, type Node, number, patchOf, position, sameTree, shifted, stillServes, translated, viewBoxOf } from '../src/lib/editor/model';
+import { position } from '../src/lib/editor/fields';
+import { boxThrough, pixelBox } from '../src/lib/editor/geometry';
+import { TagDrop, type DropHost } from '../src/lib/editor/gestures';
+import { addressLabel, addressOf, countOf, inverse, matches, moveEdits, type Node, number, patchOf, sameTree, shifted, stillServes, translated, viewBoxOf } from '../src/lib/editor/model';
+import { PagePointer, type PointerHost } from '../src/lib/editor/pointer';
+import { oneLevelIn, pickAt } from '../src/lib/editor/selection';
 
 function node(name: string, attributes: Record<string, string>, path = [3], children: Node[] = []): Node {
   return { name, attributes, children, path, text: '' };
@@ -117,11 +120,18 @@ test('the overlay maps through the full matrix, so a non-uniform scale places bo
   expect(turned).toEqual({ x: -4, y: 0, width: 4, height: 10 });
 });
 
-test('a click selects the top-level element, or a nested one already selected', () => {
-  expect(pick([14, 1], null)).toEqual([14]);
-  expect(pick([14, 1], [14, 1])).toEqual([14, 1]);
-  expect(pick([14, 1, 0], [14, 1])).toEqual([14, 1]);
-  expect(pick([], null)).toBeNull();
+test('a click selects the outermost group, a selected one or a sibling inside the group already entered; a second click goes one level in', () => {
+  expect(pickAt([14, 1], [])).toEqual([14]);
+  expect(pickAt([14, 1], [[14, 1]])).toEqual([14, 1]);
+  expect(pickAt([14, 1, 0], [[14, 1]])).toEqual([14, 1]);
+  expect(pickAt([14, 0], [[14, 1]]), 'a sibling inside the entered group').toEqual([14, 0]);
+  expect(pickAt([15, 0], [[14, 1]]), 'another group starts again at the top').toEqual([15]);
+  expect(pickAt([14, 1], [[14]]), 'a selected group keeps the click, so it can be dragged').toEqual([14]);
+  expect(pickAt([], [])).toBeNull();
+  expect(pickAt(null, [[3]])).toBeNull();
+  expect(oneLevelIn([14, 1, 0], [14])).toEqual([14, 1]);
+  expect(oneLevelIn([14], [14])).toBeNull();
+  expect(oneLevelIn([15, 1], [14])).toBeNull();
 });
 
 test('the edit route opens only under iron dev for an engineer or above', () => {
@@ -133,71 +143,113 @@ test('the edit route opens only under iron dev for an engineer or above', () => 
   expect(editorGate('admin', false, 'connecting')).toBe('wait');
 });
 
-function fake(): Target & { log: string[]; offset: { path: number[]; dx: number; dy: number } | null } {
+function host(): PointerHost & { log: string[]; selection: number[][]; offset: { dx: number; dy: number } | null } {
   const log: string[] = [];
-  const target = {
+  const h = {
     log,
-    selected: null as number[] | null,
-    offset: null as { path: number[]; dx: number; dy: number } | null,
+    selection: [] as number[][],
+    offset: null as { dx: number; dy: number } | null,
     editable: true,
-    dragging: null as string | null,
-    dropTarget: null as number[] | null,
-    select: (path: number[] | null) => {
-      target.selected = path;
+    spaceHeld: false,
+    toPage: (p: { x: number; y: number }) => p,
+    hitAt: (p: { x: number; y: number }) => (p.x < 100 ? [7] : null),
+    boxOf: (p: number[]) => (p[0] === 3 ? { x: 250, y: 10, width: 10, height: 10 } : { x: 0, y: 0, width: 10, height: 10 }),
+    candidates: () => [[3], [7]],
+    movingPaths: () => h.selection,
+    canMove: () => true,
+    rules: () => ({ targets: [], page: { x: 0, y: 0, width: 640, height: 320 }, grid: null, threshold: 0 }),
+    select: (paths: number[][]) => {
+      h.selection = paths;
     },
-    deselect: () => log.push('deselect'),
-    drag: (path: number[], dx: number, dy: number) => {
-      target.offset = dx === 0 && dy === 0 ? null : { path, dx, dy };
+    drag: (_: number[][], dx: number, dy: number) => {
+      h.offset = dx === 0 && dy === 0 ? null : { dx, dy };
     },
-    commitMove: async () => {
-      log.push('commit');
-    },
-    nudge: (dx: number, dy: number) => log.push(`nudge ${dx} ${dy}`),
-    check: async (path: number[], tag: string) => log.push(`check ${path.join('/')} ${tag}`),
-    bind: async (path: number[], tag: string) => {
-      log.push(`bind ${path.join('/')} ${tag}`);
-    },
+    commitMove: () => log.push('commit'),
+    resizeStart: () => null,
+    resizeTo: () => undefined,
+    resizeEnd: (commit: boolean) => log.push(`resize ${commit}`),
+    show: () => undefined,
+    panBy: (dx: number, dy: number) => log.push(`pan ${dx} ${dy}`),
+    menuAt: () => log.push('menu'),
+    precision: () => 1,
   };
-  return target;
+  return h;
 }
 
-test('a drag commits once on release; Esc, a lost capture or a second pointer cancel it with nothing sent', () => {
-  const target = fake();
-  const gestures = new Gestures(target);
-  expect(gestures.press([7], 1, { x: 0, y: 0 }, true)).toBe(true);
-  gestures.move(1, { x: 12.4, y: 3.6 }, false);
-  gestures.move(2, { x: 99, y: 99 }, false);
-  expect(target.offset).toEqual({ path: [7], dx: 12, dy: 4 });
-  gestures.release(1);
-  expect(target.log).toEqual(['commit']);
+const press = (x: number, y: number, more: Partial<Parameters<PagePointer['down']>[0]> = {}) => ({ pointerId: 1, client: { x, y }, button: 0, shift: false, free: false, alt: false, touch: false, ...more });
 
-  target.offset = null;
-  gestures.press([7], 1, { x: 0, y: 0 }, true);
-  gestures.move(1, { x: 30, y: 2 }, true);
-  expect(target.offset).toEqual({ path: [7], dx: 30, dy: 0 });
-  expect(gestures.cancel()).toBe(true);
-  expect(target.offset).toBeNull();
-  gestures.release(1);
+test('a drag commits once on release, past a slop of a few pixels; Esc, a lost capture or a second pointer cancel it with nothing sent', () => {
+  const h = host();
+  const pointer = new PagePointer(h);
+  expect(pointer.down(press(0, 0))).toBe(true);
+  expect(h.selection).toEqual([[7]]);
+  pointer.move(1, { x: 1, y: 1 }, false, false, false);
+  expect(h.offset, 'within the slop nothing moves').toBeNull();
+  pointer.move(1, { x: 12.4, y: 3.6 }, false, false, false);
+  pointer.move(2, { x: 99, y: 99 }, false, false, false);
+  expect(h.offset).toEqual({ dx: 12, dy: 4 });
+  pointer.up(1);
+  expect(h.log).toEqual(['commit']);
 
-  gestures.press([7], 1, { x: 0, y: 0 }, true);
-  gestures.move(1, { x: 5, y: 5 }, false);
-  expect(gestures.press([3], 2, { x: 0, y: 0 }, true)).toBe(false);
-  expect(target.offset).toBeNull();
-  expect(gestures.active).toBe(false);
-  expect(target.log).toEqual(['commit']);
+  h.offset = null;
+  pointer.down(press(0, 0));
+  pointer.move(1, { x: 30, y: 2 }, true, false, false);
+  expect(h.offset, 'Shift locks the axis').toEqual({ dx: 30, dy: 0 });
+  expect(pointer.cancel()).toBe(true);
+  expect(h.offset).toBeNull();
+  pointer.up(1);
+
+  pointer.down(press(0, 0));
+  pointer.move(1, { x: 5, y: 5 }, false, false, false);
+  expect(pointer.down(press(0, 0, { pointerId: 2 }))).toBe(false);
+  expect(h.offset).toBeNull();
+  expect(pointer.active).toBe(false);
+  expect(h.log).toEqual(['commit']);
+});
+
+test('a press on empty page starts a marquee and deselects; Shift adds; the middle button and Space pan; a long touch opens the menu', async () => {
+  const h = host();
+  const pointer = new PagePointer(h);
+  h.selection = [[3]];
+  pointer.down(press(200, 0));
+  expect(h.selection).toEqual([]);
+  pointer.move(1, { x: 300, y: 50 }, false, false, false);
+  expect(h.selection, 'only what the area touches').toEqual([[3]]);
+  pointer.cancel();
+  expect(h.selection, 'a cancelled marquee restores what was selected before it').toEqual([]);
+  pointer.down(press(0, 0, { shift: true }));
+  pointer.down(press(0, 0, { shift: true }));
+  expect(h.selection, 'Shift-click toggles').toEqual([]);
+  pointer.down(press(500, 5, { button: 1 }));
+  pointer.move(1, { x: 520, y: 0 }, false, false, false);
+  pointer.up(1);
+  expect(h.log).toEqual(['pan 20 -5']);
+  pointer.down(press(0, 0, { touch: true }));
+  await new Promise((r) => setTimeout(r, 650));
+  expect(h.log).toEqual(['pan 20 -5', 'menu']);
+  expect(pointer.active).toBe(false);
 });
 
 test('a dragged tag is dry-run only on the element it rests on', async () => {
-  const target = fake();
-  target.dragging = 'pump_1.fault';
-  const gestures = new Gestures(target, 40);
-  gestures.over([3]);
-  gestures.over([5]);
-  gestures.over([7]);
+  const log: string[] = [];
+  const target: DropHost = {
+    editable: true,
+    dragging: 'pump_1.fault',
+    dropTarget: null,
+    select: () => undefined,
+    check: async (path, tag) => log.push(`check ${path.join('/')} ${tag}`),
+    bind: async (path, tag) => {
+      log.push(`bind ${path.join('/')} ${tag}`);
+    },
+  };
+  const drop = new TagDrop(target, 40);
+  drop.over([3]);
+  drop.over([5]);
+  drop.over([7]);
   await new Promise((r) => setTimeout(r, 100));
-  expect(target.log).toEqual(['check 7 pump_1.fault']);
-  gestures.drop();
-  expect(target.log).toEqual(['check 7 pump_1.fault', 'bind 7 pump_1.fault']);
+  expect(log).toEqual(['check 7 pump_1.fault']);
+  drop.drop();
+  expect(log).toEqual(['check 7 pump_1.fault', 'bind 7 pump_1.fault']);
   expect(target.dragging).toBeNull();
 });
 

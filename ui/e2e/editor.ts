@@ -76,3 +76,27 @@ export async function watchConnection(page: Page): Promise<void> {
 export async function connectionTexts(page: Page): Promise<string[]> {
   return page.evaluate(() => (window as unknown as { connectionTexts: string[] }).connectionTexts);
 }
+
+export async function pagePoint(page: Page, x: number, y: number): Promise<{ x: number; y: number }> {
+  const sheet = await page.getByTestId('editor-sheet').boundingBox();
+  const scale = Number(await page.getByTestId('editor-page').getAttribute('data-zoom'));
+  if (!sheet) throw new Error('the page is not drawn');
+  return { x: sheet.x + x * scale, y: sheet.y + y * scale };
+}
+
+export async function choose(page: Page, ...paths: number[][]): Promise<void> {
+  for (const [i, path] of paths.entries()) await row(page, path).click(i === 0 ? {} : { modifiers: ['Shift'] });
+  await expect(page.getByTestId('selection-count')).toHaveText(paths.length === 1 ? '1 selected' : `${paths.length} selected`);
+}
+
+export async function settled(page: Page): Promise<void> {
+  await expect(page.getByTestId('write-status')).toHaveText('every change written');
+}
+
+export async function undoAll(page: Page, site: DevSite, original: string): Promise<void> {
+  while (await page.getByTestId('undo').isEnabled()) {
+    await page.getByTestId('undo').click();
+    await settled(page);
+  }
+  expect(site.read(FILE)).toBe(original);
+}

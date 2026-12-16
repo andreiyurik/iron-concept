@@ -182,17 +182,17 @@ test('REQ-VIS-023: a drag is optimistic, one request on release, written as the 
   });
 });
 
-test('REQ-VIS-023: arrow keys nudge the selected element by one unit, Shift by ten, each press written', async ({ page }) => {
+test('REQ-VIS-023: arrow keys nudge the selected element by one grid step, Shift by ten steps, each press written', async ({ page }) => {
   const traffic = record(page);
   await openEditor(page, site);
   await drawn(page, PUMP).click();
   await expect(page.getByTestId('inspector-address')).toHaveText('/7');
   await watchConnection(page);
   await page.keyboard.press('ArrowRight');
-  await expect.poll(() => site.read(FILE)).toContain('cx="261"');
+  await expect.poll(() => site.read(FILE)).toContain('cx="270"');
   await page.keyboard.press('ArrowRight');
-  await page.keyboard.press('Shift+ArrowDown');
-  await expect.poll(() => site.read(FILE)).toContain('cx="262" cy="230"');
+  await page.keyboard.press('Shift+ArrowUp');
+  await expect.poll(() => site.read(FILE)).toContain('cx="280" cy="120"');
   await expect(page.getByTestId('connection')).toHaveText(/ live$/);
   expect(await connectionTexts(page)).not.toContainEqual(expect.stringContaining('lost'));
   await expect(page.getByTestId('editor-notice')).toHaveCount(0);
@@ -229,7 +229,7 @@ test('REQ-API-027: a held arrow key writes a steady series, each write accepted 
     await page.waitForTimeout(33);
   }
   await page.keyboard.up('ArrowRight');
-  await expect.poll(() => site.read(FILE)).toContain('cx="290"');
+  await expect.poll(() => site.read(FILE)).toContain('cx="560"');
   await expect(page.getByTestId('write-status')).toHaveText('every change written');
   await expect.poll(() => answers.length).toBe(traffic.writes().length);
   expect(answers.length).toBeGreaterThan(1);
@@ -241,7 +241,7 @@ test('REQ-API-027: a held arrow key writes a steady series, each write accepted 
   for (const shown of await connectionTexts(page)) expect(shown).toMatch(/^dev · configuration \d+ live$/);
   expect(changedLines(original, site.read(FILE)).map((c) => c.line)).toEqual([13]);
   expect(await page.getByTestId('editor-page').getAttribute('data-renders')).toBe(renders);
-  await expect(drawn(page, PUMP)).toHaveAttribute('cx', '290');
+  await expect(drawn(page, PUMP)).toHaveAttribute('cx', '560');
   await expect(drawn(page, PUMP)).not.toHaveAttribute('transform');
 });
 
@@ -273,9 +273,9 @@ test('REQ-API-027: an attribute edit patches the drawn elements in place, the sa
   await expect(page.getByTestId('write-status')).toHaveText('every change written');
   await page.keyboard.press('Control+y');
   await expect(page.getByTestId('write-status')).toHaveText('every change written');
-  await expect.poll(() => site.read(FILE)).toContain('cx="501" cy="110"');
-  expect(site.read(FILE)).toContain(`x='41' y="50"`);
-  expect(site.read(FILE)).toContain('<g id="group" transform="translate(1 10)">');
+  await expect.poll(() => site.read(FILE)).toContain('cx="510" cy="200"');
+  expect(site.read(FILE)).toContain(`x='50' y="140"`);
+  expect(site.read(FILE)).toContain('<g id="group" transform="translate(10 100)">');
   expect(await page_.getAttribute('data-renders')).toBe(renders);
   const served = site.read(FILE);
   const differences = await page.evaluate((text) => {
@@ -287,7 +287,7 @@ test('REQ-API-027: an attribute edit patches the drawn elements in place, the sa
     );
   }, served);
   expect(differences).toEqual([]);
-  site.write(FILE, served.replace('cx="501"', 'cx="600"'));
+  site.write(FILE, served.replace('cx="510"', 'cx="600"'));
   await expect(drawn(page, [4])).toHaveAttribute('cx', '600', { timeout: 15_000 });
   expect(Number(await page_.getAttribute('data-renders'))).toBeGreaterThan(Number(renders));
 });
@@ -345,7 +345,7 @@ test('an edit request with no answer gives up after 10 s, reverts, reads the fil
   expect(site.read(FILE)).toBe(original);
   await page.unroute('**/api/v1/dev/edits');
   await page.keyboard.press('ArrowRight');
-  await expect.poll(() => site.read(FILE)).toContain('cx="261"');
+  await expect.poll(() => site.read(FILE)).toContain('cx="270"');
 });
 
 test('REQ-VIS-024: a file changed outside the editor refuses the gesture as stale, reverts it, reloads, and clears the undo stack', async ({

@@ -1,8 +1,19 @@
 <script lang="ts">
   import { href } from '../route.svelte';
+  import type { Action } from './actions.svelte';
+  import ArrangeTools from './ArrangeTools.svelte';
+  import type { ActionId } from './keys';
+  import type { Operations } from './operations.svelte';
   import type { EditorStore, Mode } from './store.svelte';
 
-  let { store, simulated }: { store: EditorStore; simulated: boolean } = $props();
+  interface Props {
+    store: EditorStore;
+    ops: Operations;
+    actions: Map<ActionId, Action>;
+    simulated: boolean;
+  }
+
+  let { store, ops, actions, simulated }: Props = $props();
 
   const MODES: { mode: Mode; label: string }[] = [
     { mode: 'edit', label: 'Edit' },
@@ -57,6 +68,7 @@
     title={redoing ? `Redo the ${redoing.label} (Ctrl+Y)` : 'Nothing to redo (Ctrl+Y)'}
     data-testid="redo">Redo</button
   >
+  {#if store.mode === 'edit'}<ArrangeTools {store} {ops} {actions} />{/if}
   <p class="status" role="status" data-testid="write-status" data-writing={store.busy}>
     {#if store.readOnly}{store.readOnly}{:else}{store.status}{/if}
   </p>

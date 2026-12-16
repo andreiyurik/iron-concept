@@ -1,6 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { DevSite } from './devsite';
-import { FILE, openEditor, pumpStation, record } from './editor';
+import { choose, FILE, openEditor, PUMP, pumpStation, record, settled, undoAll } from './editor';
 
 let site: DevSite;
 let original: string;
@@ -81,10 +81,10 @@ test('every built action has a key path: select in the tree, bind from the tag s
   await page.keyboard.press('F6');
   expect(await region(page)).toBe('page');
   await page.keyboard.press('ArrowRight');
-  await expect.poll(() => site.read(FILE)).toContain('cx="261"');
+  await expect.poll(() => site.read(FILE)).toContain('cx="270"');
   const nudged = site.read(FILE);
   await page.keyboard.press('Shift+ArrowUp');
-  await expect.poll(() => site.read(FILE)).toContain('cx="261" cy="210"');
+  await expect.poll(() => site.read(FILE)).toContain('cx="270" cy="120"');
   await expect(page.getByTestId('write-status')).toHaveText('every change written');
 
   await page.keyboard.press('ControlOrMeta+z');
@@ -103,4 +103,74 @@ test('every built action has a key path: select in the tree, bind from the tag s
 
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('inspector')).toContainText('Select an element');
+});
+
+test('REQ-VIS-023: the canvas keys reach the page and act: select all, duplicate, cut, copy, paste, delete, group, ungroup, order, rename, menu, zoom, grid, resize by key', async ({
+  page,
+}) => {
+  const traffic = record(page);
+  await openEditor(page, site);
+  await watchKeys(page);
+  const url = page.url();
+  const stage = page.getByTestId('editor-page');
+  const writes = () => traffic.writes().length;
+  const pressed = async (key: string, wrote: boolean) => {
+    const before = writes();
+    await page.keyboard.press(key);
+    await settled(page);
+    if (wrote) await expect.poll(writes).toBe(before + 1);
+    else expect(writes()).toBe(before);
+  };
+
+  await stage.focus();
+  await page.keyboard.press('ControlOrMeta+a');
+  await expect(page.getByTestId('selection-count')).toHaveText('15 selected');
+  await page.keyboard.press('Escape');
+  await choose(page, PUMP);
+  await stage.focus();
+  await pressed('ControlOrMeta+d', true);
+  await pressed('Delete', true);
+  await choose(page, PUMP);
+  await stage.focus();
+  await pressed('ControlOrMeta+c', false);
+  await pressed('ControlOrMeta+x', true);
+  await pressed('ControlOrMeta+v', true);
+  await pressed('Home', false);
+  await pressed('End', true);
+  await pressed('PageUp', true);
+  await pressed('PageDown', true);
+  await pressed('ControlOrMeta+g', true);
+  await pressed('ControlOrMeta+Shift+g', true);
+  await pressed('Alt+ArrowRight', true);
+  await pressed('Alt+ArrowDown', true);
+  expect(page.url(), 'Alt+arrows never navigate the browser').toBe(url);
+
+  await page.keyboard.press('F2');
+  await expect(page.getByTestId('rename-input')).toBeFocused();
+  await page.keyboard.press('Escape');
+  await stage.focus();
+  await page.keyboard.press('Shift+F10');
+  await expect(page.getByTestId('context-menu')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await stage.focus();
+  const zoom = async () => Number(await stage.getAttribute('data-zoom'));
+  const fitted = await zoom();
+  await page.keyboard.press('+');
+  expect(await zoom()).toBeGreaterThan(fitted);
+  await page.keyboard.press('-');
+  await page.keyboard.press('-');
+  expect(await zoom()).toBeLessThan(fitted);
+  await page.keyboard.press('Shift+Digit0');
+  await expect(page.getByTestId('zoom-readout')).toHaveText('100 %');
+  await page.keyboard.press('Shift+Digit1');
+  expect(await zoom()).toBe(fitted);
+  await page.keyboard.press('#');
+  await expect(page.getByTestId('editor-grid')).toHaveCount(0);
+  await page.keyboard.press('#');
+  await expect(page.getByTestId('editor-grid')).toHaveCount(1);
+
+  for (const key of ['a', 'd', 'c', 'x', 'v', 'g', 'Delete', 'Home', 'End', 'PageUp', 'PageDown', 'F2', 'F10', '+', '-', ')', '!', '#', 'ArrowRight', 'ArrowDown']) {
+    expect(await handled(page, key), key).toBe(true);
+  }
+  await undoAll(page, site, original);
 });

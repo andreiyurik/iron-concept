@@ -240,8 +240,7 @@ with `data-iron-*` attributes; `iron validate` checks every tag and command.
 Unpainted text and shapes, and `currentColor`, take the screen's text colour
 in the light and the dark theme; a shape painted a fixed colour needs its
 text painted too, as the button above. A normal two-state element uses
-`state-on` and `state-off` (filled, and hollow with an ink outline unless
-the element sets its own `stroke`); the
+`state-on` and `state-off` (filled and hollow, so give it an outline); the
 hue classes `fill-red-500`, `fill-amber-500` and `fill-green-500` are for
 abnormal states, and `fill-gray-400` stays for existing drawings.
 

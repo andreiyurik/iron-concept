@@ -1,7 +1,11 @@
+import { tick } from 'svelte';
 import type { Connection } from '../live.svelte';
 import type { DevStatus, Diagnostic } from '../types';
 import { checkEdits, fileOf, readMimic, writeEdits, type Answer, type Read, type Written } from './api';
-import { bindEdit, describeNode, inverse, key, moveEdits, movable, nodeAt, patchOf, readTree, same, sameTree, stillServes, type AttributeChange, type Edit, type Node, type Served } from './model';
+import { deltaInto, invert, type Box, type Matrix, type Offset, type Point } from './geometry';
+import { bindEdit, describeNode, inverse, isAttributeEdit, key, moveEdits, movable, nodeAt, patchOf, readTree, same, sameTree, stillServes, type AttributeChange, type AttributeEdit, type Edit, type Node, type Served } from './model';
+import { samePath, topmost } from './selection';
+import { afterAdd, afterRemove, type Plan, type Planned } from './structure';
 import { Waiter } from './waiter';
 
 export type Mode = 'edit' | 'run';
@@ -13,6 +17,10 @@ export interface Step {
   target: number[];
   edits: Edit[];
   undo: Edit[];
+  before: number[][];
+  after: number[][];
+  hashBefore: string;
+  hashAfter: string;
 }
 
 export interface Refusal {
@@ -24,9 +32,21 @@ export interface Refusal {
 }
 
 export interface Moved {
-  path: number[];
+  paths: number[][];
   dx: number;
   dy: number;
+}
+
+export interface Measures {
+  box(path: number[]): Box | undefined;
+  toRoot(path: number[]): Matrix | null;
+  page(): Box;
+}
+
+export interface Change {
+  label: string;
+  target: number[];
+  edits: AttributeEdit[];
 }
 
 export interface Hooks {
@@ -37,6 +57,13 @@ type Sent = ({ kind: 'written' } & Written) | { kind: 'not written' };
 
 export interface Patched {
   changes: AttributeChange[];
+}
+
+function toggledKey(set: Set<string>, k: string): Set<string> {
+  const next = new Set(set);
+  if (next.has(k)) next.delete(k);
+  else next.add(k);
+  return next;
 }
 
 function treeOf(text: string): Node | null {
@@ -61,8 +88,12 @@ export class EditorStore {
   invalid = $state.raw<Diagnostic[]>([]);
   mode = $state<Mode>('edit');
   link = $state<Connection>('live');
-  selected = $state.raw<number[] | null>(null);
+  selection = $state.raw<number[][]>([]);
+  hidden = $state.raw(new Set<string>());
+  locked = $state.raw(new Set<string>());
   offset = $state.raw<Moved | null>(null);
+  measures = $state.raw<Measures | null>(null);
+  pointerAt: Point | null = null;
   undoStack = $state.raw<Step[]>([]);
   redoStack = $state.raw<Step[]>([]);
   writing = $state(0);
@@ -98,8 +129,21 @@ export class EditorStore {
     return this.phase === 'ready' && this.mode === 'edit' && !this.readOnly;
   }
 
+  get selected(): number[] | null {
+    return this.selection.length === 1 ? this.selection[0] : null;
+  }
+
   get selectedNode(): Node | null {
     return this.root && this.selected ? (nodeAt(this.root, this.selected) ?? null) : null;
+  }
+
+  get selectedNodes(): Node[] {
+    const root = this.root;
+    return root ? this.selection.flatMap((p) => nodeAt(root, p) ?? []) : [];
+  }
+
+  isSelected(path: number[]): boolean {
+    return this.selection.some((s) => samePath(s, path));
   }
 
   get busy(): boolean {
@@ -125,7 +169,7 @@ export class EditorStore {
     return this.live.until(this.link === 'live');
   }
 
-  private refusedWhy(): boolean {
+  refusedWhy(): boolean {
     if (this.editable) return false;
     this.notice = this.readOnly || (this.mode === 'run' ? 'Run mode: switch to Edit (Ctrl+Enter) to change the mimic.' : `${this.file} is not open.`);
     return true;
@@ -170,7 +214,8 @@ export class EditorStore {
         this.hash = hash;
         this.checks = new Map();
       }
-      if (this.selected && !this.selectedNode) this.selected = null;
+      const root = this.root;
+      if (root && this.selection.some((p) => !nodeAt(root, p))) this.selection = this.selection.filter((p) => nodeAt(root, p));
       this.phase = 'ready';
       this.invalid = [];
       this.problem = '';
@@ -265,17 +310,54 @@ export class EditorStore {
     this.patched = { changes: patch.changes };
   }
 
-  private async perform(label: string, target: number[], edits: Edit[]): Promise<boolean> {
+  private async perform(label: string, target: number[], edits: AttributeEdit[]): Promise<boolean> {
     const root = this.root;
     if (!root || edits.length === 0) return false;
-    const undo = inverse(root, edits);
-    const sent = await this.send(label, target, edits);
+    return this.write({ label, edits, undo: inverse(root, edits), select: this.selection }, target);
+  }
+
+  private async write(plan: Plan, target: number[]): Promise<boolean> {
+    const hashBefore = this.hash;
+    if (hashBefore === null || plan.edits.length === 0) return false;
+    const before = this.selection;
+    const sent = await this.send(plan.label, target, plan.edits);
     if (sent.kind === 'written') {
-      this.undoStack = [...this.undoStack, { label, target, edits, undo }];
+      this.undoStack = [...this.undoStack, { label: plan.label, target, edits: plan.edits, undo: plan.undo, before, after: plan.select, hashBefore, hashAfter: sent.hash }];
       this.redoStack = [];
+      this.remember(plan.edits);
     }
-    await this.settle(sent, edits);
+    await this.settle(sent, plan.edits);
+    if (sent.kind === 'written') this.selection = plan.select.filter((p) => this.root && nodeAt(this.root, p));
     return sent.kind === 'written';
+  }
+
+  apply(build: () => Planned | null): Promise<boolean> {
+    let written = false;
+    return this.run(async () => {
+      await tick();
+      if (this.refusedWhy()) return;
+      const planned = build();
+      if (!planned) return;
+      if ('refused' in planned) {
+        this.notice = planned.refused;
+        return;
+      }
+      written = await this.write(planned, planned.select[0] ?? this.selection[0] ?? []);
+    }).then(() => written);
+  }
+
+  private remember(edits: Edit[]): void {
+    if (edits.every(isAttributeEdit)) return;
+    const remap = (set: Set<string>) => {
+      let paths = [...set].map((k) => (k === '' ? [] : k.split('/').map(Number)));
+      for (const edit of edits) {
+        if (edit.op === 'add') paths = paths.map((p) => afterAdd(p, edit.parent as number[], edit.index));
+        else if (!isAttributeEdit(edit)) paths = paths.flatMap((p) => { const left = afterRemove(p, edit.element as number[]); return left ? [left] : []; });
+      }
+      return new Set(paths.map(key));
+    };
+    this.hidden = remap(this.hidden);
+    this.locked = remap(this.locked);
   }
 
   refuse(target: number[], label: string, message: string, diagnostics: Diagnostic[]): void {
@@ -283,12 +365,39 @@ export class EditorStore {
   }
 
   select(path: number[] | null): void {
-    this.selected = path;
+    this.selection = path ? [path] : [];
+  }
+
+  selectMany(paths: number[][]): void {
+    this.selection = paths;
   }
 
   deselect(): void {
-    this.selected = null;
+    this.selection = [];
     this.refusals = this.refusals.map((r) => ({ ...r, marked: false }));
+  }
+
+  toggleHidden(path: number[]): void {
+    this.hidden = toggledKey(this.hidden, key(path));
+    if (this.hidden.has(key(path))) this.selection = this.selection.filter((p) => !samePath(p, path));
+  }
+
+  toggleLocked(path: number[]): void {
+    this.locked = toggledKey(this.locked, key(path));
+  }
+
+  isLocked(path: number[]): boolean {
+    return this.blockedBy(this.locked, path);
+  }
+
+  isHidden(path: number[]): boolean {
+    return this.blockedBy(this.hidden, path);
+  }
+
+  private blockedBy(set: Set<string>, path: number[]): boolean {
+    if (set.size === 0) return false;
+    for (let n = 1; n <= path.length; n++) if (set.has(key(path.slice(0, n)))) return true;
+    return false;
   }
 
   setMode(mode: Mode): void {
@@ -308,12 +417,17 @@ export class EditorStore {
       const [from, to] = direction === 'undo' ? (['undoStack', 'redoStack'] as const) : (['redoStack', 'undoStack'] as const);
       const step = this[from].at(-1);
       if (!step || this.refusedWhy()) return;
-      const sent = await this.send(`${direction} of the ${step.label}`, step.target, direction === 'undo' ? step.undo : step.edits);
+      const edits = direction === 'undo' ? step.undo : step.edits;
+      const sent = await this.send(`${direction} of the ${step.label}`, step.target, edits);
       if (sent.kind === 'written') {
         this[from] = this[from].slice(0, -1);
         this[to] = [...this[to], step];
+        this.remember(edits);
+        const expected = direction === 'undo' ? step.hashBefore : step.hashAfter;
+        if (sent.hash !== expected) this.notice = `The ${direction} of the ${step.label} was written, but the file is not byte for byte what it was: its whitespace differs. Review the diff before committing.`;
       }
-      await this.settle(sent, direction === 'undo' ? step.undo : step.edits);
+      await this.settle(sent, edits);
+      if (sent.kind === 'written') this.selection = (direction === 'undo' ? step.before : step.after).filter((p) => this.root && nodeAt(this.root, p));
     });
   }
 
@@ -325,20 +439,41 @@ export class EditorStore {
     return this.replay('redo');
   }
 
-  drag(path: number[], dx: number, dy: number): void {
-    this.offset = dx === 0 && dy === 0 ? null : { path, dx, dy };
+  drag(paths: number[][], dx: number, dy: number): void {
+    this.offset = dx === 0 && dy === 0 ? null : { paths, dx, dy };
+  }
+
+  moving(): number[][] {
+    return topmost(this.selection).filter((p) => !this.isLocked(p));
   }
 
   nudge(dx: number, dy: number): void {
-    const node = this.selectedNode;
-    if (!node || this.refusedWhy()) return;
-    if (!movable(node)) {
-      this.notice = `${describeNode(node)} has no position to move.`;
+    const paths = this.moving();
+    const nodes = paths.flatMap((p) => (this.root ? (nodeAt(this.root, p) ?? []) : []));
+    if (nodes.length === 0 || this.refusedWhy()) return;
+    const fixed = nodes.find((n) => !movable(n));
+    if (fixed) {
+      this.notice = `${describeNode(fixed)} has no position to move.`;
       return;
     }
-    const base = this.offset && same(this.offset.path, node.path) ? this.offset : { dx: 0, dy: 0 };
-    this.drag(node.path, base.dx + dx, base.dy + dy);
+    const held = this.offset && this.offset.paths.length === paths.length && this.offset.paths.every((p, i) => samePath(p, paths[i])) ? this.offset : { dx: 0, dy: 0 };
+    this.drag(paths, held.dx + dx, held.dy + dy);
     void this.commitMove();
+  }
+
+  inParent(path: number[], offset: Offset): Offset {
+    const toRoot = this.measures?.toRoot(path.slice(0, -1));
+    const back = toRoot ? invert(toRoot) : null;
+    return back ? deltaInto(back, offset) : offset;
+  }
+
+  moveEditsOf(paths: number[][], offset: Offset): AttributeEdit[] {
+    const root = this.root;
+    if (!root) return [];
+    return paths.flatMap((p) => {
+      const node = nodeAt(root, p);
+      return node ? moveEdits(node, this.inParent(p, offset)) : [];
+    });
   }
 
   commitMove(): Promise<void> {
@@ -347,16 +482,29 @@ export class EditorStore {
     return this.run(async () => {
       this.moveQueued = false;
       const moved = this.offset;
-      const node = moved && this.root ? nodeAt(this.root, moved.path) : undefined;
-      if (!moved || !node || this.refusedWhy()) {
+      const nodes = moved && this.root ? moved.paths.flatMap((p) => nodeAt(this.root as Node, p) ?? []) : [];
+      if (!moved || nodes.length !== moved.paths.length || this.refusedWhy()) {
         this.offset = null;
         return;
       }
-      const written = await this.perform(`move of ${describeNode(node)}`, moved.path, moveEdits(node, moved));
+      const label = nodes.length === 1 ? `move of ${describeNode(nodes[0])}` : `move of ${nodes.length} elements`;
+      const written = await this.perform(label, moved.paths[0], this.moveEditsOf(moved.paths, moved));
       const now = this.offset;
-      const left = written && now && same(now.path, moved.path) ? { dx: now.dx - moved.dx, dy: now.dy - moved.dy } : null;
-      this.offset = left && (left.dx !== 0 || left.dy !== 0) ? { path: moved.path, ...left } : null;
+      const same = now && now.paths.length === moved.paths.length && now.paths.every((p, i) => samePath(p, moved.paths[i]));
+      const left = written && same ? { dx: now.dx - moved.dx, dy: now.dy - moved.dy } : null;
+      this.offset = left && (left.dx !== 0 || left.dy !== 0) ? { paths: moved.paths, ...left } : null;
     });
+  }
+
+  writeAttributes(build: () => Change | null): Promise<boolean> {
+    let written = false;
+    return this.run(async () => {
+      await tick();
+      if (this.refusedWhy()) return;
+      const change = build();
+      if (!change || change.edits.length === 0) return;
+      written = await this.perform(change.label, change.target, change.edits);
+    }).then(() => written);
   }
 
   private checkKey(path: number[], tag: string): string {
@@ -412,7 +560,7 @@ export class EditorStore {
 
   bindSelected(tag: string): void {
     if (!this.selected) {
-      this.notice = `Select an element first, then choose ${tag} to bind it.`;
+      this.notice = this.selection.length > 1 ? `Select one element to bind ${tag}: ${this.selection.length} are selected.` : `Select an element first, then choose ${tag} to bind it.`;
       return;
     }
     void this.bind(this.selected, tag);
