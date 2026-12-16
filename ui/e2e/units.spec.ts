@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { humanize, mostUrgent, outstanding, tagLabel } from '../src/lib/display';
 import { FrameBatch } from '../src/lib/frame';
 import { bucketPoints, itemPoints } from '../src/lib/history';
-import { type Binding, look, paint, type Surface } from '../src/lib/mimic';
+import { type Binding, geometryOf, look, paint, type Surface } from '../src/lib/mimic';
 import { align } from '../src/lib/trend';
 import { alarmOf } from './inject';
 
@@ -88,7 +88,7 @@ function binding(overrides: Partial<Binding>): Binding {
 
 const good = (value: number | boolean) => ({ value, quality: 'GOOD' as const, ts: 1, clock_suspect: false });
 
-test('REQ-VIS-013: changes within one frame are applied together in that frame, the last state of each tag wins', () => {
+test('REQ-VIS-013: a change is flushed by the first frame after it, together with the others of that frame, the last state of each tag winning', () => {
   const frames: (() => void)[] = [];
   const flushed: Map<string, number>[] = [];
   const batch = new FrameBatch<string, number>((changes) => flushed.push(changes), (run) => frames.push(run));
@@ -122,13 +122,13 @@ test('REQ-VIS-013: a BAD or missing value is named and resets fill, size, and cl
   });
   expect(look(tank, good(25))).toMatchObject({ fill: 'rgb(64, 64, 64)', geometry: { y: '160', height: '50' } });
   expect(look(tank, { ...good(25), quality: 'BAD' })).toMatchObject({ quality: 'BAD', fill: '', geometry: { y: '10', height: '200' } });
-  const pump = binding({ classes: { true: ['fill-green-500'], false: ['fill-gray-400'] }, animation: { true: 'spin', false: null } });
-  expect(look(pump, good(true)).classes).toEqual({ 'fill-green-500': true, 'iron-animate-spin': true, 'fill-gray-400': false });
-  expect(look(pump, null).classes).toEqual({ 'fill-green-500': false, 'iron-animate-spin': false, 'fill-gray-400': false });
+  const pump = binding({ classes: { true: ['state-on'], false: ['state-off'] }, animation: { true: 'spin', false: null } });
+  expect(look(pump, good(true)).classes).toEqual({ 'state-on': true, 'iron-animate-spin': true, 'state-off': false });
+  expect(look(pump, null).classes).toEqual({ 'state-on': false, 'iron-animate-spin': false, 'state-off': false });
   expect(look(binding({ tag: null, quality: 'a.b', text: true }), good(1)).text).toBe('');
 });
 
-test('a patch writes only what differs from what the element already shows', () => {
+function recording(): { surface: Surface; writes: string[] } {
   const writes: string[] = [];
   const surface: Surface = {
     set textContent(text: string | null) {
@@ -152,6 +152,11 @@ test('a patch writes only what differs from what the element already shows', () 
       removeProperty: (name) => (writes.push(`no ${name}`), ''),
     },
   };
+  return { surface, writes };
+}
+
+test('a patch writes only what differs from what the element already shows', () => {
+  const { surface, writes } = recording();
   const swatch = binding({ text: false, colors: [{ at: 0, rgb: [0, 0, 0] }, { at: 10, rgb: [10, 10, 10] }] });
   const first = look(swatch, good(5));
   paint(surface, null, first);
@@ -161,4 +166,24 @@ test('a patch writes only what differs from what the element already shows', () 
   expect(writes).toEqual([]);
   paint(surface, first, look(swatch, good(7)));
   expect(writes).toEqual(['fill: rgb(7, 7, 7)']);
+});
+
+test('REQ-VIS-013: a quality change with an unchanged value is written, in the attribute and in the text', () => {
+  const { surface, writes } = recording();
+  const reading = binding({ text: true, format: '%.0f' });
+  const shown = look(reading, good(5));
+  paint(surface, null, shown);
+  writes.length = 0;
+  paint(surface, shown, look(reading, { ...good(5), quality: 'UNCERTAIN' }));
+  expect(writes).toEqual(['data-quality=UNCERTAIN', 'text 5 UNCERTAIN']);
+});
+
+test('a fill writes only the size attributes its rect has', () => {
+  const attributes: Record<string, string> = { x: '4', width: '20' };
+  const original = geometryOf({ getAttribute: (name: string) => attributes[name] ?? null });
+  expect(original).toEqual({ x: '4', width: '20' });
+  const bar = binding({ fill: { direction: 'horizontal', min: 0, max: 10, origin: 4, extent: 20 }, original: { fill: null, geometry: original } });
+  const { surface, writes } = recording();
+  paint(surface, null, look(bar, good(5)));
+  expect(writes).toEqual(['data-quality=GOOD', 'x=4', 'width=10']);
 });

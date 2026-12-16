@@ -86,6 +86,15 @@ function fillOf(element: Element): Fill | null {
   return { direction, min, max, origin: Number(element.getAttribute(origin)), extent: Number(element.getAttribute(extent)) };
 }
 
+export function geometryOf(element: Pick<Element, 'getAttribute'>): Record<string, string> {
+  return Object.fromEntries(
+    ['x', 'y', 'width', 'height'].flatMap((name) => {
+      const value = element.getAttribute(name);
+      return value === null ? [] : [[name, value]];
+    }),
+  );
+}
+
 function isText(element: Element): boolean {
   return ['text', 'tspan'].includes(element.tagName.toLowerCase());
 }
@@ -108,7 +117,7 @@ function bind(element: SVGElement): Bound {
     command: command !== null && value !== null ? { name: command, value: parseCommandValue(value) } : null,
     original: {
       fill: element.style.getPropertyValue('fill') || null,
-      geometry: fill ? Object.fromEntries(['x', 'y', 'width', 'height'].map((a) => [a, element.getAttribute(a) ?? ''])) : {},
+      geometry: fill ? geometryOf(element) : {},
     },
   };
   return { element, binding, shown: null };
