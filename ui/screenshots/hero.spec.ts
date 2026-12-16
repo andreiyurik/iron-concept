@@ -5,7 +5,7 @@ import { copyExample, newProject, runDev } from '../e2e/devsite';
 import { demoStation, SHEET_TAGS } from '../e2e/symbols';
 
 const out = resolve(process.env.IRON_SCREENSHOTS ?? '../docs/assets/screenshots');
-const warmupMs = Number(process.env.IRON_HERO_WARMUP_S ?? '600') * 1000;
+const warmupMs = Number(process.env.IRON_SCREENSHOT_WARMUP_S ?? '600') * 1000;
 const viewport = { width: 1600, height: 900 };
 const operatorViewport = { width: 1280, height: 720 };
 const pens = ['zone_1.air_temperature', 'zone_1.humidity', 'zone_1.vpd', 'site.outdoor_temperature'];
@@ -73,7 +73,7 @@ test('the mimic editor on the pump station, in both themes', async ({ page }) =>
     await expect(page.getByTestId('editor')).toHaveAttribute('data-phase', 'ready', { timeout: 20_000 });
     await expect(page.getByTestId('write-status')).toHaveText('All changes written');
     await page.getByRole('tab', { name: 'Objects' }).click();
-    await page.waitForTimeout(15_000);
+    await page.waitForTimeout(Math.min(15_000, warmupMs));
     const pump = page.locator('[data-testid="editor-page"] .mimic svg [id^="pump-centrifugal"]').first();
     await pump.click();
     await expect(page.getByTestId('status-selection')).toHaveAttribute('data-count', '1');
@@ -97,7 +97,7 @@ test.describe('operator screens, drawn at 1280 x 720 and shot at 1600 x 900', ()
       await page.setViewportSize(operatorViewport);
       await page.goto(`${site.base}/#/mimics/pump_station`);
       await expect(page.getByTestId('mimic')).toBeVisible();
-      await page.waitForTimeout(20_000);
+      await page.waitForTimeout(Math.min(20_000, warmupMs));
       await idle(page);
       await both(page, 'run');
     } finally {
