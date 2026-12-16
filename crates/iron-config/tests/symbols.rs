@@ -57,7 +57,7 @@ fn req_vis_032_the_pump_station_drawn_only_from_the_library_validates() {
 }
 
 #[test]
-fn req_vis_031_single_slot_instances_of_every_slot_kind_validate_against_the_pump_station() {
+fn req_vis_032_single_slot_instances_of_every_slot_kind_validate_against_the_pump_station() {
     let single = fixture("symbols-single-slot.svg");
     assert_eq!(on_the_pump_station(&single), Vec::<String>::new());
     for kind in ["data-iron-tag=", "data-iron-fill=", "data-iron-format=", "data-iron-command="] {
