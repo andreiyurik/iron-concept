@@ -26,37 +26,37 @@
     | 'lock'
     | 'unlock';
 
-  type Paint = 'none' | 'surface' | 'ink';
+  type Paint = 'none' | 'surface' | 'ink' | 'dash';
 
   const SHAPES: Record<IconName, [string, Paint][]> = {
-    'align-left': [['M2.5 1.5V14.5M4.5 3.5H12.5V6.5H4.5ZM4.5 9.5H9.5V12.5H4.5Z', 'none']],
-    'align-centre': [['M8 1V15M3.5 3.5H12.5V6.5H3.5ZM5.5 9.5H10.5V12.5H5.5Z', 'none']],
-    'align-right': [['M13.5 1.5V14.5M3.5 3.5H11.5V6.5H3.5ZM6.5 9.5H11.5V12.5H6.5Z', 'none']],
-    'align-top': [['M1.5 2.5H14.5M3.5 4.5H6.5V12.5H3.5ZM9.5 4.5H12.5V9.5H9.5Z', 'none']],
-    'align-middle': [['M1 8H15M3.5 3.5H6.5V12.5H3.5ZM9.5 5.5H12.5V10.5H9.5Z', 'none']],
-    'align-bottom': [['M1.5 13.5H14.5M3.5 3.5H6.5V11.5H3.5ZM9.5 6.5H12.5V11.5H9.5Z', 'none']],
-    'distribute-x': [['M1.5 2.5V13.5M14.5 2.5V13.5M5.5 4.5H10.5V11.5H5.5Z', 'none']],
-    'distribute-y': [['M2.5 1.5H13.5M2.5 14.5H13.5M4.5 5.5H11.5V10.5H4.5Z', 'none']],
-    forward: [['M1.5 1.5H10.5V10.5H1.5Z', 'surface'], ['M5.5 5.5H14.5V14.5H5.5Z', 'ink']],
-    backward: [['M5.5 5.5H14.5V14.5H5.5Z', 'ink'], ['M1.5 1.5H10.5V10.5H1.5Z', 'surface']],
-    front: [['M1.5 1.5H8.5V8.5H1.5Z', 'surface'], ['M4.5 4.5H11.5V11.5H4.5Z', 'surface'], ['M7.5 7.5H14.5V14.5H7.5Z', 'ink']],
-    back: [['M7.5 7.5H14.5V14.5H7.5Z', 'ink'], ['M4.5 4.5H11.5V11.5H4.5Z', 'surface'], ['M1.5 1.5H8.5V8.5H1.5Z', 'surface']],
-    group: [['M1.5 1.5H3.5M5.5 1.5H7.5M9.5 1.5H11.5M13.5 1.5V3.5M13.5 5.5V7.5M13.5 9.5V11.5M14.5 14.5H12.5M10.5 14.5H8.5M6.5 14.5H4.5M1.5 12.5V10.5M1.5 8.5V6.5M1.5 4.5V2.5M4.5 4.5H8.5V8.5H4.5ZM7.5 7.5H11.5V11.5H7.5Z', 'none']],
-    ungroup: [['M1.5 1.5H7.5V7.5H1.5ZM8.5 8.5H14.5V14.5H8.5Z', 'none']],
-    duplicate: [['M1.5 4.5H11.5V14.5H1.5ZM4.5 4.5V1.5H14.5V11.5H11.5', 'none']],
-    delete: [['M1.5 3.5H14.5M5.5 3.5V1.5H10.5V3.5M3.5 3.5L4.5 14.5H11.5L12.5 3.5M6.5 6V12M9.5 6V12', 'none']],
-    grid: [['M1.5 1.5H14.5V14.5H1.5ZM5.5 1.5V14.5M10.5 1.5V14.5M1.5 5.5H14.5M1.5 10.5H14.5', 'none']],
-    'zoom-in': [['M6.5 1.5A5 5 0 1 0 6.51 1.5ZM10 10L14.5 14.5M4 6.5H9M6.5 4V9', 'none']],
-    'zoom-out': [['M6.5 1.5A5 5 0 1 0 6.51 1.5ZM10 10L14.5 14.5M4 6.5H9', 'none']],
-    'zoom-fit': [['M1.5 5.5V1.5H5.5M10.5 1.5H14.5V5.5M14.5 10.5V14.5H10.5M5.5 14.5H1.5V10.5M5.5 5.5H10.5V10.5H5.5Z', 'none']],
+    'align-left': [['M2.75 1.5V14.5M5.75 3.75H13.25V6.75H5.75ZM5.75 9.25H10.25V12.25H5.75Z', 'none']],
+    'align-centre': [['M8 1V15M3.75 3.75H12.25V6.75H3.75ZM5.75 9.25H10.25V12.25H5.75Z', 'none']],
+    'align-right': [['M13.25 1.5V14.5M2.75 3.75H10.25V6.75H2.75ZM5.75 9.25H10.25V12.25H5.75Z', 'none']],
+    'align-top': [['M1.5 2.75H14.5M3.75 5.75H6.75V13.25H3.75ZM9.25 5.75H12.25V10.25H9.25Z', 'none']],
+    'align-middle': [['M1 8H15M3.75 3.75H6.75V12.25H3.75ZM9.25 5.75H12.25V10.25H9.25Z', 'none']],
+    'align-bottom': [['M1.5 13.25H14.5M3.75 2.75H6.75V10.25H3.75ZM9.25 5.75H12.25V10.25H9.25Z', 'none']],
+    'distribute-x': [['M1.75 2V14M14.25 2V14M5.75 4.75H10.25V11.25H5.75Z', 'none']],
+    'distribute-y': [['M2 1.75H14M2 14.25H14M4.75 5.75H11.25V10.25H4.75Z', 'none']],
+    front: [['M2 2.25H14M8 14.5V5.5M4.5 9 8 5.5 11.5 9', 'none']],
+    forward: [['M8 14V3M4.5 6.5 8 3 11.5 6.5', 'none']],
+    backward: [['M8 2V13M4.5 9.5 8 13 11.5 9.5', 'none']],
+    back: [['M2 13.75H14M8 1.5V10.5M4.5 7 8 10.5 11.5 7', 'none']],
+    group: [['M1.75 1.75H14.25V14.25H1.75Z', 'none'], ['M4.25 4.25H7.75V7.75H4.25ZM8.25 8.25H11.75V11.75H8.25Z', 'ink']],
+    ungroup: [['M1.75 1.75H6.25V6.25H1.75ZM9.75 9.75H14.25V14.25H9.75Z', 'ink'], ['M9.75 1.75H14.25V6.25M1.75 9.75V14.25H6.25', 'dash']],
+    duplicate: [['M1.75 4.75H11.25V14.25H1.75ZM4.75 4.75V1.75H14.25V11.25H11.25', 'none']],
+    delete: [['M1.5 3.75H14.5M5.75 3.75V1.75H10.25V3.75M3.5 3.75L4.5 14.25H11.5L12.5 3.75M6.5 6.5V11.5M9.5 6.5V11.5', 'none']],
+    grid: [['M1.75 1.75H14.25V14.25H1.75ZM6 1.75V14.25M10 1.75V14.25M1.75 6H14.25M1.75 10H14.25', 'none']],
+    'zoom-in': [['M6.75 1.75A5 5 0 1 0 6.76 1.75ZM10.5 10.5L14.5 14.5M4.25 6.75H9.25M6.75 4.25V9.25', 'none']],
+    'zoom-out': [['M6.75 1.75A5 5 0 1 0 6.76 1.75ZM10.5 10.5L14.5 14.5M4.25 6.75H9.25', 'none']],
+    'zoom-fit': [['M1.75 5.5V1.75H5.5M10.5 1.75H14.25V5.5M14.25 10.5V14.25H10.5M5.5 14.25H1.75V10.5', 'none']],
     more: [['M3 8H3.01M8 8H8.01M13 8H13.01', 'none']],
-    eye: [['M1 8C3 4.5 5.5 3 8 3S13 4.5 15 8C13 11.5 10.5 13 8 13S3 11.5 1 8ZM8 5.5A2.5 2.5 0 1 0 8.01 5.5Z', 'none']],
-    'eye-off': [['M1 8C3 4.5 5.5 3 8 3S13 4.5 15 8C13 11.5 10.5 13 8 13S3 11.5 1 8ZM2 14L14 2', 'none']],
-    lock: [['M3.5 7.5H12.5V14.5H3.5ZM5.5 7.5V5A2.5 2.5 0 0 1 10.5 5V7.5M8 10V12', 'none']],
-    unlock: [['M3.5 7.5H12.5V14.5H3.5ZM5.5 7.5V5A2.5 2.5 0 0 1 10.5 5M8 10V12', 'none']],
+    eye: [['M1 8C3 4.5 5.5 3 8 3S13 4.5 15 8C13 11.5 10.5 13 8 13S3 11.5 1 8ZM8 5.75A2.25 2.25 0 1 0 8.01 5.75Z', 'none']],
+    'eye-off': [['M1 8C3 4.5 5.5 3 8 3S13 4.5 15 8C13 11.5 10.5 13 8 13S3 11.5 1 8ZM2.5 13.5L13.5 2.5', 'none']],
+    lock: [['M3.25 7.25H12.75V14.25H3.25ZM5.25 7.25V5A2.75 2.75 0 0 1 10.75 5V7.25', 'none']],
+    unlock: [['M3.25 7.25H12.75V14.25H3.25ZM5.25 7.25V5A2.75 2.75 0 0 1 10.75 5', 'none']],
   };
 
-  const ROUND = new Set<IconName>(['zoom-in', 'zoom-out', 'more', 'eye', 'eye-off', 'lock', 'unlock']);
+  const ROUND = new Set<IconName>(['zoom-in', 'zoom-out', 'more', 'eye', 'eye-off', 'lock', 'unlock', 'front', 'forward', 'backward', 'back']);
 </script>
 
 <script lang="ts">
@@ -73,8 +73,8 @@
     flex: none;
     fill: none;
     stroke: currentColor;
-    stroke-width: 1;
-    shape-rendering: crispEdges;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
   }
   .round {
     shape-rendering: geometricPrecision;
@@ -82,7 +82,10 @@
     stroke-linejoin: round;
   }
   .dots {
-    stroke-width: 2;
+    stroke-width: 2.25;
+  }
+  .dash {
+    stroke-dasharray: 1.5 1.5;
   }
   .surface {
     fill: var(--surface-2);

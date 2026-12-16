@@ -1,19 +1,7 @@
-import { boxThrough, invert, union, type Box, type Matrix, type Offset, type Point } from './geometry';
-import type { Node } from './model';
-import type { Pasted } from './structure';
+import { union, type Box, type Offset, type Point } from './geometry';
+import type { Clip } from './paste';
 
-export interface Clipped {
-  fragment: string;
-  node: Node;
-  box: Box;
-  parent: Matrix;
-}
-
-export interface Clip {
-  mimic: string;
-  items: Clipped[];
-  pastes: number;
-}
+export type { Clip, Clipped } from './paste';
 
 let held: Clip | null = null;
 
@@ -34,14 +22,6 @@ export function placement(clip: Clip, into: string, step: number, pointer: Point
   }
   const n = clip.mimic === into ? clip.pastes + 1 : clip.pastes;
   return { dx: n * step, dy: n * step };
-}
-
-export function pasted(clip: Clip, by: Offset): Pasted[] {
-  return clip.items.map((item) => {
-    const back = invert(item.parent);
-    const local = back ? boxThrough(back, item.box) : item.box;
-    return { fragment: item.fragment, node: item.node, offset: { dx: item.box.x + by.dx - local.x, dy: item.box.y + by.dy - local.y } };
-  });
 }
 
 export function pastedOnce(clip: Clip, pointer: boolean): void {

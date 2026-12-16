@@ -45,6 +45,11 @@
 
   let region: HTMLElement;
 
+  function lockOwner(path: number[]): number[] {
+    for (let n = 1; n <= path.length; n++) if (store.locked.has(path.slice(0, n).join('/'))) return path.slice(0, n);
+    return path;
+  }
+
   export function element(): HTMLElement {
     return region;
   }
@@ -72,23 +77,28 @@
       <button type="button" class="quiet" onclick={() => store.deselect()} aria-label="Deselect (Esc)" title="Deselect (Esc)">Deselect</button>
     </header>
     <p class="muted how">{node.attributes.id ? 'addressed by its id · F2 renames it' : 'no id: addressed by position · F2 names it'}</p>
+    {#if store.isLocked(node.path)}
+      <div class="locked" data-testid="inspector-locked">
+        <span><strong>Locked</strong> in the editor: it takes part in no change until unlocked.</span>
+        <button type="button" onclick={() => store.toggleLocked(lockOwner(node.path))} data-testid="inspector-unlock">Unlock</button>
+      </div>
+    {/if}
 
     <h3 class="subheading">Binding</h3>
-    <div class="row" data-testid="binding-row">
-      <span class="name">tag</span>
-      <span class="value" data-testid="bound-tag">
-        <code>{bound ?? 'not bound'}</code>
-        {#if tagInfo}<span class="muted">{tagInfo.type}</span>{/if}
-      </span>
+    <div class="binding" data-testid="binding-row">
+      <span class="name">tag {#if tagInfo}<span class="muted">· {tagInfo.type}{tagInfo.unit ? ` · ${tagInfo.unit}` : ''}</span>{/if}</span>
       <button
         type="button"
         bind:this={opener}
         onclick={() => (picking = !picking)}
-        disabled={!store.editable}
+        disabled={!store.editable || store.isLocked(node.path)}
         aria-expanded={picking}
         aria-label="Bind data-iron-tag of {describeNode(node)}"
         title="Choose the tag, checked before it is written"
         data-testid="bind-control">{bound ? 'Change' : 'Bind'}</button
+      >
+      <code class="path" class:unbound={!bound} title={bound ?? 'not bound'} data-testid="bound-tag"
+        >{#each (bound ?? 'not bound').split('.') as part, i (i)}{#if i > 0}.<wbr />{/if}{part}{/each}</code
       >
     </div>
     {#if picking}
@@ -114,7 +124,7 @@
       </dl>
     {/if}
 
-    <GeometryFields {ops} {view} nodes={[node]} editable={store.editable} />
+    <GeometryFields {ops} {view} nodes={[node]} editable={store.editable && !store.isLocked(node.path)} />
   {/if}
 </aside>
 
@@ -156,30 +166,38 @@
     margin: var(--space-4) 0 var(--space-2);
     font-size: var(--text-xs);
   }
-  .row {
+  .binding {
     display: grid;
-    grid-template-columns: 2.5rem minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-1) var(--space-2);
   }
-  .name {
+  .path {
+    grid-column: 1 / -1;
+    min-height: 1.75rem;
+    padding: var(--space-1) var(--space-2);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+  .path.unbound {
     color: var(--muted);
   }
-  .value {
+  .locked {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    min-height: 1.75rem;
-    padding: 0 var(--space-2);
-    overflow: hidden;
-    border: 1px solid var(--line);
+    margin-top: var(--space-2);
+    padding: var(--space-2);
+    border: 1px dashed var(--muted);
     border-radius: var(--radius-sm);
+    font-size: var(--text-xs);
   }
-  .value code {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  .name {
+    color: var(--muted);
   }
   .refusal {
     display: flex;

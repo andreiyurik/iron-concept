@@ -63,8 +63,8 @@
       {#if problem}<span class="problem" role="alert" data-testid="rename-problem">{problem}</span>{/if}
     </span>
   {:else}
-    <span class="label" class:id={text.primary.startsWith('#')}>{text.primary}</span>
-    <span class="aside">{text.secondary}</span>
+    <span class="label" class:id={text.primary.startsWith('#')} title={text.primary}>{text.primary}</span>
+    <span class="aside" title={text.secondary}>{text.secondary}</span>
   {/if}
   <span class="marks">
     {#if outside}<span class="badge dashed outside" title="Outside the viewBox: the operator never sees it">outside</span>{/if}

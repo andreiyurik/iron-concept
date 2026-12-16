@@ -178,11 +178,11 @@
       {/if}
       <Page bind:this={page} {store} {ops} {view} {actions} states={live.states} onask={flow.ask} onmenu={(client) => openMenu(client)} />
       <CommandConfirm {flow} />
-      <ContextMenu {actions} at={menu} onclose={() => (menu = null)} />
     </div>
     <Inspector bind:this={inspector} {store} {ops} {view} tags={live.tags} states={live.states} />
   </div>
   <Diagnostics bind:this={diagnostics} {store} />
+  <ContextMenu {actions} at={menu} onclose={() => (menu = null)} />
 </div>
 
 <style>

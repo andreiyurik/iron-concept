@@ -1,4 +1,7 @@
 import type { Offset } from './geometry';
+import { LEADING_TRANSLATE, NUMBER_LIST, NUMBER_PATTERN, number } from './numbers';
+
+export { number };
 
 export type Address = string | number[];
 
@@ -12,7 +15,10 @@ export interface Node {
 
 export type AttributeEdit = { op: 'set'; element: Address; attribute: string; value: string } | { op: 'remove'; element: Address; attribute: string };
 
-export type Edit = AttributeEdit | { op: 'remove'; element: Address } | { op: 'add'; parent: Address; index: number; fragment: string };
+export type Edit =
+  | AttributeEdit
+  | { op: 'remove'; element: Address }
+  | { op: 'add'; parent: Address; index: number; fragment: string; exact?: { skip: number; before: string; after: string } };
 
 export function isAttributeEdit(edit: Edit): edit is AttributeEdit {
   return 'attribute' in edit;
@@ -32,9 +38,6 @@ export const OWN_POSITION: Record<string, string[][]> = {
 };
 const TRANSLATED = new Set(['g', 'path', 'polyline', 'polygon']);
 export const UNDRAWN = new Set(['title', 'desc', 'defs', 'linearGradient', 'radialGradient', 'stop', 'clipPath']);
-const NUMBER = /[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?/g;
-const NUMBER_LIST = /^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?(?:(?:\s*,\s*|\s+)[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)*\s*$/;
-const LEADING_TRANSLATE = /^\s*translate\(\s*([-+.\deE]+)(?:\s*,\s*|\s+)?([-+.\deE]+)?\s*\)/;
 
 export function readTree(element: Element, path: number[] = []): Node {
   const children = [...element.children].map((child, i) => readTree(child, [...path, i]));
@@ -189,13 +192,6 @@ export function findById(node: Node, id: string): Node | undefined {
   return undefined;
 }
 
-const PLAIN = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 3 });
-
-export function number(value: number): string {
-  const text = PLAIN.format(value);
-  return text === '-0' ? '0' : text;
-}
-
 export function countOf(node: Node): number {
   return node.children.reduce((n, child) => n + countOf(child), 1);
 }
@@ -203,7 +199,7 @@ export function countOf(node: Node): number {
 export function shifted(value: string | undefined, by: number): string | null {
   if (value === undefined) return number(by);
   if (!NUMBER_LIST.test(value)) return null;
-  return value.replace(NUMBER, (n) => number(Number(n) + by));
+  return value.replace(NUMBER_PATTERN, (n) => number(Number(n) + by));
 }
 
 export function translated(transform: string | undefined, { dx, dy }: Offset): string {

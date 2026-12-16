@@ -80,4 +80,15 @@
     margin: 0 var(--space-1);
     background: var(--line);
   }
+  @media (max-width: 1320px) {
+    .label {
+      display: none;
+    }
+    .reference {
+      min-width: 0;
+    }
+    .divider {
+      margin: 0;
+    }
+  }
 </style>

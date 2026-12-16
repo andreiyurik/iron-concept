@@ -1,3 +1,5 @@
+import { referencePattern } from './numbers';
+
 export interface Span {
   start: number;
   end: number;
@@ -5,7 +7,9 @@ export interface Span {
 
 export interface SourceAttribute {
   name: string;
+  start: number;
   value: Span;
+  quote: string;
 }
 
 export interface SourceElement {
@@ -18,10 +22,18 @@ export interface SourceElement {
 
 const NAME = /[^\s/>=]+/y;
 const SPACE = /\s*/y;
+const BARE = /[^\s>]*/y;
 
 function skip(text: string, at: number, close: string): number {
   const end = text.indexOf(close, at);
   return end < 0 ? text.length : end + close.length;
+}
+
+function doctype(text: string, at: number): number {
+  const bracket = text.indexOf('[', at);
+  const close = text.indexOf('>', at);
+  if (bracket < 0 || (close >= 0 && close < bracket)) return close < 0 ? text.length : close + 1;
+  return skip(text, skip(text, bracket, ']'), '>');
 }
 
 function match(pattern: RegExp, text: string, at: number): string {
@@ -38,6 +50,7 @@ function openTag(text: string, start: number): { element: SourceElement; closed:
     at += match(SPACE, text, at).length;
     if (text.startsWith('/>', at)) return { element: { name, span: { start, end: at + 2 }, open: { start, end: at + 2 }, attributes, children: [] }, closed: true };
     if (text[at] === '>' || at >= text.length) return { element: { name, span: { start, end: at + 1 }, open: { start, end: at + 1 }, attributes, children: [] }, closed: false };
+    const from = at;
     const attribute = match(NAME, text, at);
     at += attribute.length;
     at += match(SPACE, text, at).length;
@@ -47,8 +60,15 @@ function openTag(text: string, start: number): { element: SourceElement; closed:
     }
     at += 1 + match(SPACE, text, at + 1).length;
     const quote = text[at];
-    const end = text.indexOf(quote, at + 1);
-    attributes.push({ name: attribute, value: { start: at + 1, end } });
+    if (quote !== '"' && quote !== "'") {
+      const bare = match(BARE, text, at);
+      attributes.push({ name: attribute, start: from, value: { start: at, end: at + bare.length }, quote: '' });
+      at += Math.max(1, bare.length);
+      continue;
+    }
+    const close = text.indexOf(quote, at + 1);
+    const end = close < 0 ? text.length : close;
+    attributes.push({ name: attribute, start: from, value: { start: at + 1, end }, quote });
     at = end + 1;
   }
 }
@@ -62,6 +82,7 @@ export function sourceTree(text: string): SourceElement | null {
     if (lt < 0) break;
     if (text.startsWith('<!--', lt)) at = skip(text, lt, '-->');
     else if (text.startsWith('<![CDATA[', lt)) at = skip(text, lt, ']]>');
+    else if (text.startsWith('<!DOCTYPE', lt)) at = doctype(text, lt);
     else if (text.startsWith('<?', lt) || text.startsWith('<!', lt)) at = skip(text, lt, '>');
     else if (text[lt + 1] === '/') {
       at = skip(text, lt, '>');
@@ -74,6 +95,7 @@ export function sourceTree(text: string): SourceElement | null {
       if (!closed) stack.push(element);
       at = element.open.end;
     }
+    at = Math.max(at, lt + 1);
   }
   return root;
 }
@@ -144,7 +166,6 @@ export function reindented(text: string, element: SourceElement, from: string, t
   return out + text.slice(last, element.span.end);
 }
 
-const REFERENCE = /(url\(\s*#|^#)([^)\s]+)/g;
 
 export function withIds(fragment: string, rename: Map<string, string>): string {
   const root = sourceTree(fragment);
@@ -154,7 +175,7 @@ export function withIds(fragment: string, rename: Map<string, string>): string {
     for (const a of e.attributes) {
       const value = fragment.slice(a.value.start, a.value.end);
       const next =
-        a.name === 'id' ? (rename.get(value) ?? value) : value.replace(REFERENCE, (whole, lead: string, id: string) => (rename.has(id) ? `${lead}${rename.get(id)}` : whole));
+        a.name === 'id' ? (rename.get(value) ?? value) : value.replace(referencePattern(a.name), (whole, lead: string, id: string) => (rename.has(id) ? `${lead}${rename.get(id)}` : whole));
       if (next !== value) changes.push([a.value, next]);
     }
     e.children.forEach(walk);

@@ -25,7 +25,8 @@ export interface Hooks {
 export function buildActions(ops: Operations, hooks: Hooks): Map<ActionId, Action> {
   const { store, view } = ops;
   const editable = () => (store.editable ? null : store.readOnly || (store.mode === 'run' ? 'Run mode: switch to Edit (Ctrl+Enter) to change the mimic.' : 'The mimic is not open.'));
-  const some = () => editable() ?? (store.selection.length > 0 ? null : 'Select an element first.');
+  const chosen = () => (store.selection.length > 0 ? ops.lockedReason() : 'Select an element first.');
+  const some = () => editable() ?? chosen();
   const many = (n: number, what: string) => () => some() ?? (topmost(store.selection).length >= n ? null : `${what} needs ${n === 2 ? 'two' : 'three'} or more selected elements.`);
   const one = () => some() ?? (store.selection.length === 1 ? null : 'Select one element.');
   const shared = () => {
@@ -37,7 +38,7 @@ export function buildActions(ops: Operations, hooks: Hooks): Map<ActionId, Actio
     ['redo', 'Redo', () => editable() ?? (store.redoStack.length > 0 ? null : 'Nothing to redo.'), () => void store.redo()],
     ['select-all', 'Select all', () => (store.mode === 'edit' ? null : 'Run mode.'), () => ops.selectAll()],
     ['cut', 'Cut', some, () => void ops.cut()],
-    ['copy', 'Copy', () => (store.selection.length > 0 ? null : 'Select an element first.'), () => void ops.copy()],
+    ['copy', 'Copy', chosen, () => void ops.copy()],
     ['paste', 'Paste', () => editable() ?? (clipboard() ? null : 'Nothing to paste: copy or cut an element first.'), (at) => void ops.paste(at === undefined ? store.pointerAt : at)],
     ['duplicate', 'Duplicate', some, () => void ops.duplicate()],
     ['delete', 'Delete', some, () => void ops.remove()],

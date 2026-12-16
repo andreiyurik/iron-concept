@@ -35,6 +35,17 @@ export function toggled(selection: number[][], path: number[]): number[][] {
   return selection.some((s) => samePath(s, path)) ? selection.filter((s) => !samePath(s, path)) : [...selection, path];
 }
 
+export function unlocked(selection: number[][], locked: (path: number[]) => boolean): { paths: number[][]; skipped: number } {
+  const all = topmost(selection);
+  const paths = all.filter((p) => !locked(p));
+  return { paths, skipped: all.length - paths.length };
+}
+
+export function lockedNotice(skipped: number, left: number): string {
+  if (left === 0) return `${skipped === 1 ? 'The selected element is' : `All ${skipped} selected elements are`} locked: unlock ${skipped === 1 ? 'it' : 'them'} in the tree (L) to change ${skipped === 1 ? 'it' : 'them'}.`;
+  return `${skipped} locked element${skipped === 1 ? ' was' : 's were'} left out; the rest ${left === 1 ? 'was' : 'were'} changed.`;
+}
+
 export function marqueeHits(candidates: number[][], boxOf: (path: number[]) => Box | undefined, area: Box): number[][] {
   return candidates.filter((path) => {
     const box = boxOf(path);

@@ -99,17 +99,33 @@ only an existing element and says so when nothing is selected.
 
 How arranging is written. Resize sets the element's own size attributes
 (`x`, `y`, `width`, `height`; `cx`, `cy`, `r`; `rx`, `ry`; `x1`…`y2`), the
-file's geometry and not the live one for a `data-iron-fill` rect; a text, a
-path, a polygon, and a group have no handles, as resizing them would need a
-`scale()` or rewritten points, a later decision. Z-order is the element's
-place among its siblings, written as a `remove` and an `add` of its own bytes
-in one request; group, ungroup, duplicate, paste, and delete are `add`s and
-`remove`s of the elements' own bytes, ids made unique on paste and duplicate
-(REQ-VIS-028). Every one of them undoes in one step, byte for byte, with one
-known exception the editor names when it happens: whitespace differs when
-the element was its parent's last child after a blank line, or when every
-child of a group was removed at once.
-Hide and lock are the editor's, for the session, and are never written.
+file's geometry and not the live one for a `data-iron-fill` rect, and never
+below one grid step (one unit while the grid is hidden): a handle dragged
+past the opposite edge stops there, nothing flips, and a typed size must be
+above 0. A rect's `rx` and `ry` are kept, so its corners keep their radius.
+A text, a path, a polygon, and a group have no handles, as resizing them
+would need a `scale()` or rewritten points, a later decision. Z-order is the
+element's place among its siblings, written as a `remove` and an `add` of
+its own bytes in one request; group, ungroup, duplicate, paste, and delete
+are `add`s and `remove`s of the elements' own bytes, ids made unique on paste
+and duplicate (REQ-VIS-028). Paste goes into the parent of the selection, or
+the root when nothing is selected; it sets on each pasted element the
+inherited paint it had where it came from (a font only on what draws text),
+says which inherited property it now takes from its new place, and brings
+the definitions it refers to (`url(#…)`, `href="#…"`) into the target's
+`defs`, or refuses with the missing id. Every one of them undoes in one step,
+byte for byte: each `remove` is undone by an `add` placed exactly
+([REQ-CFG-020](../specs/config-lifecycle.md#edit-operations-on-a-mimic)),
+computed from the file's own text, and the editor names any answer that
+differs from what it planned. Keys pressed faster than the answers are
+applied in order, each on what the one before left.
+
+Hide and lock are the editor's, for the session, and are never written. A
+locked element takes part in no change: the tree still selects it, the
+inspector says it is locked, offers Unlock, and shows its fields read-only;
+a selection holding locked and unlocked elements changes the unlocked ones
+and says how many were left out; one holding only locked ones is refused
+with the reason.
 
 **A refused edit.**
 

@@ -102,7 +102,8 @@
   {#each fields.filter((f) => problems[f.name]) as f (f.name)}<p class="problem" role="alert" data-testid="field-problem">{problems[f.name]}</p>{/each}
 {/if}
 <p class="muted note" data-testid="resize-note">
-  {#if why}No handles: {why}{:else if nodes.length > 1}Handles scale every selected shape; Shift keeps proportion, Alt resizes from the centre.{:else}Drag a handle: Shift keeps proportion, Alt resizes from the centre, Ctrl ignores snapping.{/if}
+  {#if why}No handles: {why}{:else if nodes.length > 1}Handles scale every selected shape; Shift keeps proportion, Alt resizes from the centre.{:else}Drag a handle: Shift keeps proportion, Alt resizes from the centre, Ctrl ignores snapping; never smaller than one grid step.{/if}
+  {#if !why && nodes.some((n) => n.name === 'rect' && (n.attributes.rx !== undefined || n.attributes.ry !== undefined))}Its rx and ry stay as they are, so the corners keep their radius.{/if}
 </p>
 {#if siblings}
   <p class="muted note" data-testid="order-note">

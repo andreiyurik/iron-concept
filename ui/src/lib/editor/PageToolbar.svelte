@@ -113,4 +113,15 @@
   .actual:hover {
     border-color: var(--line);
   }
+  @media (max-width: 1320px) {
+    .selected {
+      display: none;
+    }
+    .toolbar {
+      gap: var(--space-1) var(--space-2);
+    }
+    .divider {
+      margin: 0 var(--space-1);
+    }
+  }
 </style>

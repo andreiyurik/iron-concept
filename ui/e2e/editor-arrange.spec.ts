@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
+import type { Edit } from '../src/lib/editor/model';
 import type { DevSite } from './devsite';
+import { doc, operations, SHAPES } from './shapes';
 import { centre, changedLines, choose, drawn, FILE, openEditor, PUMP, pagePoint, pumpStation, record, RUN_BUTTON, row, settled, undoAll } from './editor';
 
 let site: DevSite;
@@ -438,4 +440,124 @@ test('on a coarse pointer the handles and the tree’s toggles take a 44 px targ
   const toggle = await row(page, [1]).getByTestId('lock-toggle').boundingBox();
   expect(toggle?.width).toBeGreaterThanOrEqual(44);
   await context.close();
+});
+
+test('REQ-CFG-020, REQ-VIS-023: the server writes exactly what each structural plan predicts, and every undo gives the file back byte for byte', async ({ page }) => {
+  test.setTimeout(240_000);
+  await openEditor(page, site);
+  const api = page.request;
+  const read = async () => (await (await api.get(`${site.base}/api/v1/dev/mimics/pump_station`)).json()) as { text: string; hash: string };
+  const post = async (base: string, edits: Edit[]) => {
+    const answer = await api.post(`${site.base}/api/v1/dev/edits`, { data: { file: FILE, base, dry_run: false, edits: edits.map((e) => ({ ...e, file: FILE })) } });
+    expect(answer.status(), await answer.text()).toBe(200);
+    return (await answer.json()) as { text: string; hash: string };
+  };
+  let checked = 0;
+  for (const [shape, text] of SHAPES) {
+    site.write(FILE, text);
+    await expect.poll(async () => (await read()).text, { timeout: 15_000 }).toBe(text);
+    let base = (await read()).hash;
+    for (const [name, planned] of operations(doc(text))) {
+      if ('refused' in planned) continue;
+      const done = await post(base, planned.edits);
+      expect(done.text, `${shape}: ${name}`).toBe(planned.expect);
+      const back = await post(done.hash, planned.undo);
+      expect(back.text, `${shape}: undo of ${name}`).toBe(text);
+      base = back.hash;
+      checked++;
+    }
+  }
+  expect(checked).toBeGreaterThan(200);
+});
+
+test('a locked element takes part in no operation: each family is refused with the reason, the inspector shows it locked, and a mixed selection acts on the rest', async ({ page }) => {
+  const traffic = record(page);
+  await openEditor(page, site);
+  await choose(page, PUMP);
+  await page.keyboard.press('l');
+  await expect(page.getByTestId('inspector-locked')).toBeVisible();
+  await expect(page.getByTestId('field-r')).toBeDisabled();
+  await expect(page.getByTestId('bind-control')).toBeDisabled();
+  await expect(page.locator('[data-grip]')).toHaveCount(0);
+  const stage = page.getByTestId('editor-page');
+  for (const key of ['Delete', 'ControlOrMeta+x', 'ControlOrMeta+d', 'ControlOrMeta+g', 'Home', 'PageUp', 'ArrowRight', 'Alt+ArrowRight', 'ControlOrMeta+c']) {
+    await stage.focus();
+    await page.keyboard.press(key);
+    await expect(page.getByTestId('editor-notice'), key).toContainText('locked');
+    await page.getByTestId('editor-notice').getByRole('button', { name: 'Dismiss' }).click();
+  }
+  await expect(page.getByTestId('action-align-left')).toHaveAttribute('title', /locked/);
+  await page.getByTestId('action-align-left').click({ force: true });
+  await expect(page.getByTestId('editor-notice')).toContainText('locked');
+  await stage.focus();
+  await page.keyboard.press('F2');
+  await page.getByTestId('rename-input').fill('pump');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('rename-problem')).toContainText('locked');
+  await page.keyboard.press('Escape');
+  await settled(page);
+  expect(traffic.writes()).toEqual([]);
+  expect(site.read(FILE)).toBe(original);
+
+  await choose(page, PUMP, [3]);
+  await stage.focus();
+  await page.keyboard.press('Delete');
+  await settled(page);
+  await expect(page.getByTestId('editor-notice')).toContainText('1 locked element was left out');
+  expect(site.read(FILE)).not.toContain('>Tank</text>');
+  expect(site.read(FILE)).toContain('data-iron-tag="pump_1.running" data-iron-class-true');
+  await choose(page, [6]);
+  await expect(page.getByTestId('inspector-locked'), 'the lock followed the pump to its new place').toBeVisible();
+  await page.getByTestId('inspector-unlock').click();
+  await expect(page.getByTestId('inspector-locked')).toHaveCount(0);
+  await stage.focus();
+  await page.keyboard.press('Delete');
+  await settled(page);
+  expect(traffic.writes()).toHaveLength(2);
+  await undoAll(page, site, original);
+});
+
+test('a handle dragged past the opposite edge stops at one grid step, never a negative or zero size', async ({ page }) => {
+  await openEditor(page, site);
+  await choose(page, [1]);
+  const at = await centre(page.getByTestId('handle-e'));
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(at.x - 400, at.y, { steps: 8 });
+  await page.mouse.up();
+  await settled(page);
+  expect(changedLines(original, site.read(FILE))[0].after).toContain('x="40" y="40" width="10" height="200"');
+  await undoAll(page, site, original);
+});
+
+test('the context menu fits a 600 px tall window: it opens upward near the bottom, scrolls inside, and keyboard focus stays in view', async ({ page }) => {
+  await page.setViewportSize({ width: 1400, height: 600 });
+  await openEditor(page, site);
+  const at = await centre(drawn(page, PUMP));
+  await page.mouse.click(at.x, at.y, { button: 'right' });
+  const menu = page.getByTestId('context-menu');
+  await expect(menu).toBeVisible();
+  const box = await menu.boundingBox();
+  expect(box?.y ?? -1).toBeGreaterThanOrEqual(0);
+  expect((box?.y ?? 0) + (box?.height ?? 999)).toBeLessThanOrEqual(600);
+  expect((box?.x ?? 0) + (box?.width ?? 9999)).toBeLessThanOrEqual(1400);
+  await page.keyboard.press('End');
+  const last = page.getByTestId('menu-select-all');
+  await expect(last).toBeFocused();
+  const item = await last.boundingBox();
+  expect((item?.y ?? 0) + (item?.height ?? 999)).toBeLessThanOrEqual((box?.y ?? 0) + (box?.height ?? 0) + 1);
+  await page.keyboard.press('Escape');
+});
+
+test('the guard names an answer that differs from the plan, so an inexact undo is never silent', async ({ page }) => {
+  await openEditor(page, site);
+  await page.route('**/api/v1/dev/edits', async (route) => {
+    const answer = await route.fetch();
+    const body = (await answer.json()) as { text?: string };
+    if (typeof body.text === 'string') body.text = body.text.replace('</svg>', ' </svg>');
+    await route.fulfill({ response: answer, json: body });
+  });
+  await choose(page, RUN_BUTTON, STOP_BUTTON);
+  await page.keyboard.press('ControlOrMeta+g');
+  await expect(page.getByTestId('editor-notice')).toContainText('not as the editor planned it');
 });

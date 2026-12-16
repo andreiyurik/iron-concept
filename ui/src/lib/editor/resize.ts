@@ -1,5 +1,6 @@
 import { axisAligned, boxThrough, invert, through, type Box, type Matrix, type Point } from './geometry';
-import { addressOf, number, type AttributeEdit, type Node } from './model';
+import { addressOf, type AttributeEdit, type Node } from './model';
+import { number, plainNumber } from './numbers';
 
 export type Handle = 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
 export const HANDLES: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
@@ -12,7 +13,6 @@ const OWN_SIZE: Record<string, string[]> = {
   line: ['x1', 'y1', 'x2', 'y2'],
 };
 const POSITIONAL = new Set(['x', 'y', 'cx', 'cy', 'x1', 'y1', 'x2', 'y2']);
-const PLAIN = /^\s*[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?\s*$/;
 
 export function sizeAttributes(node: Node): string[] | undefined {
   return OWN_SIZE[node.name];
@@ -21,7 +21,7 @@ export function sizeAttributes(node: Node): string[] | undefined {
 function value(node: Node, name: string): number | null {
   const text = node.attributes[name];
   if (text === undefined) return POSITIONAL.has(name) ? 0 : null;
-  return PLAIN.test(text) ? Number(text) : null;
+  return plainNumber(text);
 }
 
 export function ownBox(node: Node): Box | null {

@@ -99,4 +99,5 @@ export async function undoAll(page: Page, site: DevSite, original: string): Prom
     await settled(page);
   }
   expect(site.read(FILE)).toBe(original);
+  await expect(page.getByText('not as the editor planned it'), 'the guard never fires on an exact undo').toHaveCount(0);
 }

@@ -145,6 +145,7 @@ test('REQ-VIS-023: the canvas keys reach the page and act: select all, duplicate
   await pressed('Alt+ArrowDown', true);
   expect(page.url(), 'Alt+arrows never navigate the browser').toBe(url);
 
+  await expect(page.getByTestId('selection-count')).toHaveText('1 selected');
   await page.keyboard.press('F2');
   await expect(page.getByTestId('rename-input')).toBeFocused();
   await page.keyboard.press('Escape');
@@ -156,14 +157,14 @@ test('REQ-VIS-023: the canvas keys reach the page and act: select all, duplicate
   const zoom = async () => Number(await stage.getAttribute('data-zoom'));
   const fitted = await zoom();
   await page.keyboard.press('+');
-  expect(await zoom()).toBeGreaterThan(fitted);
+  await expect.poll(zoom).toBeGreaterThan(fitted);
   await page.keyboard.press('-');
   await page.keyboard.press('-');
-  expect(await zoom()).toBeLessThan(fitted);
+  await expect.poll(zoom).toBeLessThan(fitted);
   await page.keyboard.press('Shift+Digit0');
   await expect(page.getByTestId('zoom-readout')).toHaveText('100 %');
   await page.keyboard.press('Shift+Digit1');
-  expect(await zoom()).toBe(fitted);
+  await expect.poll(zoom).toBe(fitted);
   await page.keyboard.press('#');
   await expect(page.getByTestId('editor-grid')).toHaveCount(0);
   await page.keyboard.press('#');
@@ -172,5 +173,32 @@ test('REQ-VIS-023: the canvas keys reach the page and act: select all, duplicate
   for (const key of ['a', 'd', 'c', 'x', 'v', 'g', 'Delete', 'Home', 'End', 'PageUp', 'PageDown', 'F2', 'F10', '+', '-', ')', '!', '#', 'ArrowRight', 'ArrowDown']) {
     expect(await handled(page, key), key).toBe(true);
   }
+  await undoAll(page, site, original);
+});
+
+test('a fast burst of mixed key actions is applied in order, each on what the one before left: the same file as the same keys pressed one by one', async ({ page }) => {
+  const traffic = record(page);
+  await openEditor(page, site);
+  const keys = ['ArrowRight', 'ControlOrMeta+d', 'ArrowDown', 'Alt+ArrowRight', 'Alt+ArrowRight', 'PageUp', 'ControlOrMeta+g', 'ArrowLeft', 'ControlOrMeta+Shift+g', 'Home', 'ControlOrMeta+c', 'ControlOrMeta+v', 'Alt+ArrowDown', 'Delete', 'ArrowUp'];
+  const run = async (wait: boolean) => {
+    await choose(page, PUMP);
+    await page.getByTestId('editor-page').focus();
+    for (const key of keys) {
+      await page.keyboard.press(key);
+      if (wait) await settled(page);
+    }
+    await settled(page);
+    return site.read(FILE);
+  };
+  const burst = await run(false);
+  const sent = traffic.writes().length;
+  const shown = traffic.writes().map((w) => w.edits.map((e) => `${e.op} ${e.attribute ?? ''} ${String(e.element ?? '')}`).join(','));
+  await expect(page.getByTestId('editor-notice')).toHaveCount(0);
+  await undoAll(page, site, original);
+  traffic.edits.length = 0;
+  const slow = await run(true);
+  expect(burst).toBe(slow);
+  expect(sent, `no press was dropped or merged: ${JSON.stringify(shown)}`).toBe(traffic.writes().length);
+  expect(sent, 'every press but the copy, and the last arrow, which pans once nothing is selected').toBe(keys.length - 2);
   await undoAll(page, site, original);
 });

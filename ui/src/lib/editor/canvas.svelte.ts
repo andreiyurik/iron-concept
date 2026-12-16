@@ -110,12 +110,18 @@ export class Canvas implements PointerHost {
     this.store.selectMany(paths);
   }
 
+  private draggedFrom: string | null | undefined = undefined;
+
   drag(paths: number[][], dx: number, dy: number): void {
+    if (this.draggedFrom === undefined) this.draggedFrom = this.store.hash;
+    if (dx === 0 && dy === 0) this.draggedFrom = undefined;
     this.store.drag(paths, dx, dy);
   }
 
   commitMove(): void {
-    void this.store.commitMove();
+    const from = this.draggedFrom ?? null;
+    this.draggedFrom = undefined;
+    void this.store.commitDrag(from);
   }
 
   resizeStart(): Box | null {

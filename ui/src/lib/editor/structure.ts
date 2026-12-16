@@ -1,6 +1,8 @@
 import type { Offset } from './geometry';
+import { ONLY_TRANSLATE as TRANSLATE } from './numbers';
 import { bindings, drawn, moveEdits, nodeAt, UNDRAWN, type AttributeEdit, type Edit, type Node } from './model';
 import { compare, samePath, topmost, within } from './selection';
+import { undoOf } from './textedits';
 import { idsOf, indentOf, indentUnit, newline, reindented, sourceAt, sourceTree, uniqueIds, withIds, type SourceElement } from './source';
 
 export interface Doc {
@@ -14,17 +16,19 @@ export interface Plan {
   edits: Edit[];
   undo: Edit[];
   select: number[][];
+  expect?: string;
+  note?: string;
+}
+
+export function exactly(doc: Doc, label: string, edits: Edit[], select: number[][]): Planned {
+  const undone = undoOf(doc.text, edits);
+  if (!undone) return { refused: `The ${label} could not be planned against the file as it is: read it again and retry.` };
+  return { label, edits, undo: undone.undo, select, expect: undone.after };
 }
 
 export type Planned = Plan | { refused: string };
 
 export type Order = 'forward' | 'backward' | 'front' | 'back';
-
-export interface Pasted {
-  fragment: string;
-  node: Node;
-  offset: Offset;
-}
 
 export function docOf(root: Node, text: string): Doc | null {
   const source = sourceTree(text);
@@ -62,12 +66,7 @@ export function afterAdd(path: number[], parent: number[], index: number): numbe
 export function deletePlan(doc: Doc, paths: number[][]): Planned {
   const targets = topmost(paths);
   if (targets.length === 0) return { refused: 'Select an element to delete.' };
-  return {
-    label: `deletion of ${count(targets.length, 'element')}`,
-    edits: [...targets].reverse().map((p) => ({ op: 'remove', element: p })),
-    undo: targets.map((p) => ({ op: 'add', parent: p.slice(0, -1), index: p[p.length - 1], fragment: own(doc, p) })),
-    select: [],
-  };
+  return exactly(doc, `deletion of ${count(targets.length, 'element')}`, [...targets].reverse().map((p) => ({ op: 'remove', element: p })), []);
 }
 
 function allIds(doc: Doc): Set<string> {
@@ -97,24 +96,7 @@ export function duplicatePlan(doc: Doc, paths: number[][], offsetOf: (path: numb
     copies.push(copy);
   }
   copies.sort(compare);
-  return { label: `duplicate of ${count(targets.length, 'element')}`, edits, undo: [...copies].reverse().map((c) => ({ op: 'remove', element: c })), select: copies };
-}
-
-export function pastePlan(doc: Doc, items: Pasted[]): Planned {
-  if (items.length === 0) return { refused: 'Nothing to paste: copy or cut an element first.' };
-  const taken = allIds(doc);
-  const base = doc.root.children.length;
-  const edits: Edit[] = [];
-  const select: number[][] = [];
-  items.forEach((item, k) => {
-    const tree = sourceTree(item.fragment);
-    const rename = uniqueIds(taken, tree ? idsOf(item.fragment, tree) : []);
-    const path = [base + k];
-    edits.push({ op: 'add', parent: [], index: base + k, fragment: withIds(item.fragment, rename) });
-    edits.push(...moveEdits(renamed(item.node, path, rename), item.offset));
-    select.push(path);
-  });
-  return { label: `paste of ${count(items.length, 'element')}`, edits, undo: [...select].reverse().map((p) => ({ op: 'remove', element: p })), select };
+  return exactly(doc, `duplicate of ${count(targets.length, 'element')}`, edits, copies);
 }
 
 function reordered(order: number[], chosen: Set<number>, how: Order): number[] {
@@ -143,7 +125,6 @@ export function orderPlan(doc: Doc, paths: number[][], how: Order): Planned {
   if (targets.length === 0) return { refused: 'Select an element to reorder.' };
   const parents = [...new Map(targets.map((t) => [t.slice(0, -1).join('/'), t.slice(0, -1)])).values()].sort((a, b) => a.length - b.length || compare(a, b));
   const edits: Edit[] = [];
-  const undoGroups: Edit[][] = [];
   const select: number[][] = [];
   let pending = parents.map((p) => [...p]);
   for (let g = 0; g < parents.length; g++) {
@@ -165,10 +146,6 @@ export function orderPlan(doc: Doc, paths: number[][], how: Order): Planned {
       ...[...chosen].sort((a, b) => b - a).map((i): Edit => ({ op: 'remove', element: [...now, i] })),
       ...[...chosen].sort((a, b) => at(a) - at(b)).map((i): Edit => ({ op: 'add', parent: now, index: at(i), fragment: own(doc, [...original, i]) })),
     ];
-    undoGroups.unshift([
-      ...[...chosen].sort((a, b) => at(b) - at(a)).map((i): Edit => ({ op: 'remove', element: [...now, at(i)] })),
-      ...[...chosen].sort((a, b) => a - b).map((i): Edit => ({ op: 'add', parent: now, index: i, fragment: own(doc, [...original, i]) })),
-    ]);
     for (const edit of group) {
       edits.push(edit);
       pending = pending.map((p, k) => (k > g ? (track(p, edit) ?? p) : p));
@@ -177,7 +154,8 @@ export function orderPlan(doc: Doc, paths: number[][], how: Order): Planned {
     select.push(...[...chosen].map((i) => [...now, at(i)]));
   }
   if (edits.length === 0) return { refused: `Already ${how === 'front' || how === 'forward' ? 'in front of' : 'behind'} its siblings: nothing to reorder.` };
-  return { label: `${how === 'front' ? 'bring to front' : how === 'back' ? 'send to back' : how === 'forward' ? 'bring forward' : 'send backward'} of ${count(targets.length, 'element')}`, edits, undo: undoGroups.flat(), select: select.sort(compare) };
+  const name = how === 'front' ? 'bring to front' : how === 'back' ? 'send to back' : how === 'forward' ? 'bring forward' : 'send backward';
+  return exactly(doc, `${name} of ${count(targets.length, 'element')}`, edits, select.sort(compare));
 }
 
 export function groupPlan(doc: Doc, paths: number[][]): Planned {
@@ -196,12 +174,7 @@ export function groupPlan(doc: Doc, paths: number[][]): Planned {
   const fragment = inline
     ? `<g>${sources.map((s) => doc.text.slice(s.span.start, s.span.end)).join('')}</g>`
     : `<g>${nl}${sources.map((s) => inner + reindented(doc.text, s, outer ?? '', inner)).join(nl)}${nl}${outer}</g>`;
-  return {
-    label: `group of ${count(targets.length, 'element')}`,
-    edits: [{ op: 'add', parent, index: last + 1, fragment }, ...[...indices].reverse().map((i): Edit => ({ op: 'remove', element: [...parent, i] }))],
-    undo: [...targets.map((t, k): Edit => ({ op: 'add', parent, index: indices[k], fragment: own(doc, t) })), { op: 'remove', element: [...parent, last + 1] }],
-    select: [[...parent, at]],
-  };
+  return exactly(doc, `group of ${count(targets.length, 'element')}`, [{ op: 'add', parent, index: last + 1, fragment }, ...[...indices].reverse().map((i): Edit => ({ op: 'remove', element: [...parent, i] }))], [[...parent, at]]);
 }
 
 export const INHERITED = new Set([
@@ -209,7 +182,6 @@ export const INHERITED = new Set([
   'stroke-dashoffset', 'stroke-miterlimit', 'font-family', 'font-size', 'font-weight', 'font-style', 'font-variant', 'font-stretch',
   'text-anchor', 'dominant-baseline', 'letter-spacing', 'word-spacing', 'color', 'visibility', 'paint-order', 'xml:space',
 ]);
-const TRANSLATE = /^\s*translate\(\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)(?:\s*,\s*|\s+)?([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)?\s*\)\s*$/;
 
 export function cannotUngroup(node: Node): string | null {
   if (node.name !== 'g') return 'Only a group (a g) can be ungrouped.';
@@ -255,10 +227,5 @@ export function ungroupPlan(doc: Doc, path: number[]): Planned {
     for (const [name, value] of carried) if (moved.attributes[name] === undefined) sets.push({ op: 'set', element: moved.attributes.id ?? moved.path, attribute: name, value });
     if (offset) sets.push(...moveEdits(moved, offset));
   });
-  return {
-    label: `ungroup of ${node.attributes.id ? `#${node.attributes.id}` : `g /${path.join('/')}`}`,
-    edits: [...edits, { op: 'remove', element: [...parent, index + count] }, ...sets],
-    undo: [{ op: 'add', parent, index, fragment: own(doc, path) }, ...group.children.map((_, k): Edit => ({ op: 'remove', element: [...parent, index + count - k] }))],
-    select,
-  };
+  return exactly(doc, `ungroup of ${node.attributes.id ? `#${node.attributes.id}` : `g /${path.join('/')}`}`, [...edits, { op: 'remove', element: [...parent, index + count] }, ...sets], select);
 }

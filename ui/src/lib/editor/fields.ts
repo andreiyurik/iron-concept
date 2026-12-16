@@ -1,5 +1,6 @@
 import type { Offset } from './geometry';
-import { moveEdits, number, OWN_POSITION, type Node } from './model';
+import { moveEdits, OWN_POSITION, type Node } from './model';
+import { number, PLAIN_NUMBER } from './numbers';
 import { sizeAttributes } from './resize';
 
 export function position(node: Node, offset: Offset | null): [string, string][] {
@@ -34,7 +35,7 @@ export function sharedFields(nodes: Node[]): Field[] {
 
 export function parsed(text: string, positive: boolean): number | string {
   const trimmed = text.trim();
-  if (!/^[-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?$/.test(trimmed)) return 'a plain number, such as 40 or 12.5';
+  if (!PLAIN_NUMBER.test(trimmed)) return 'a plain number, such as 40 or 12.5';
   const value = Number(trimmed);
   if (!Number.isFinite(value)) return 'a finite number';
   if (positive && value <= 0) return 'a number above 0';

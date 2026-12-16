@@ -69,7 +69,7 @@
     data-testid="redo">Redo</button
   >
   {#if store.mode === 'edit'}<ArrangeTools {store} {ops} {actions} />{/if}
-  <p class="status" role="status" data-testid="write-status" data-writing={store.busy}>
+  <p class="status" role="status" title={store.readOnly || store.status} data-testid="write-status" data-writing={store.busy}>
     {#if store.readOnly}{store.readOnly}{:else}{store.status}{/if}
   </p>
 </div>
@@ -127,8 +127,23 @@
     background: var(--line);
   }
   .status {
+    flex: 1 1 0;
+    min-width: 4rem;
     margin-left: auto;
+    overflow: hidden;
     color: var(--muted);
     font-size: var(--text-sm);
+    text-align: right;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  @media (max-width: 1320px) {
+    .crumb a,
+    .crumb span {
+      display: none;
+    }
+    .modes button {
+      min-width: 3rem;
+    }
   }
 </style>

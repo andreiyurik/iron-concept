@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { readFileSync } from 'node:fs';
 import { alignOffsets, distributeOffsets, referenceOf } from '../src/lib/editor/arrange';
-import { pasted, placement } from '../src/lib/editor/clipboard';
+import { placement } from '../src/lib/editor/clipboard';
+import { definitions, inheritedAt, offsetsInto, pastePlan } from '../src/lib/editor/paste';
 import { rowText } from '../src/lib/editor/describe';
 import { deltaInto, invert, multiply, type Matrix } from '../src/lib/editor/geometry';
 import { actionFor } from '../src/lib/editor/keys';
@@ -9,31 +9,21 @@ import type { Node } from '../src/lib/editor/model';
 import { cannotResize, resizedBox, scaleEdits } from '../src/lib/editor/resize';
 import { snapMove } from '../src/lib/editor/snap';
 import { idsOf, reindented, sourceAt, sourceTree, uniqueIds, withIds } from '../src/lib/editor/source';
-import { afterAdd, afterRemove, cannotUngroup, deletePlan, docOf, duplicatePlan, groupPlan, orderPlan, pastePlan, ungroupPlan, type Doc, type Plan, type Planned } from '../src/lib/editor/structure';
+import { afterAdd, afterRemove, cannotUngroup, deletePlan, duplicatePlan, groupPlan, orderPlan, ungroupPlan, type Doc, type Plan, type Planned } from '../src/lib/editor/structure';
+import { replayed } from '../src/lib/editor/textedits';
+import { doc, operations, PUMP_STATION, SHAPES, tree } from './shapes';
 import { fitView, revealed, stepScale, toPage, toStage, zoomAt } from '../src/lib/editor/zoom';
-
-const PUMP_STATION = readFileSync('../examples/pump_station/config/mimics/pump_station.svg', 'utf8');
-
-function tree(text: string): Node {
-  const source = sourceTree(text);
-  if (!source) throw new Error('no element');
-  const read = (at: NonNullable<typeof source>, path: number[]): Node => ({
-    name: at.name,
-    attributes: Object.fromEntries(at.attributes.map((a) => [a.name, text.slice(a.value.start, a.value.end)])),
-    children: at.children.map((c, i) => read(c, [...path, i])),
-    path,
-    text: '',
-  });
-  return read(source, []);
-}
-
-function doc(text: string): Doc {
-  return docOf(tree(text), text) as Doc;
-}
 
 function plan(planned: Planned): Plan {
   if ('refused' in planned) throw new Error(planned.refused);
   return planned;
+}
+
+function roundTrip(text: string, p: Plan): string | null {
+  const done = replayed(text, p.edits);
+  expect(done, 'the plan applies').not.toBeNull();
+  expect(done).toBe(p.expect);
+  return replayed(done as string, p.undo);
 }
 
 const node = (name: string, attributes: Record<string, string>, path = [1]): Node => ({ name, attributes, children: [], path, text: '' });
@@ -108,10 +98,9 @@ test('z-order is the place among siblings: a move is a remove and an add of the 
     { op: 'remove', element: [7] },
     { op: 'add', parent: [], index: 15, fragment: circle },
   ]);
-  expect(front.undo).toEqual([
-    { op: 'remove', element: [15] },
-    { op: 'add', parent: [], index: 7, fragment: circle },
-  ]);
+  expect(front.undo[0]).toEqual({ op: 'remove', element: [15] });
+  expect(front.undo[1]).toMatchObject({ op: 'add', parent: [], index: 7, fragment: circle, exact: { before: '  ', after: '\n' } });
+  expect(roundTrip(PUMP_STATION, front)).toBe(PUMP_STATION);
   expect(front.select).toEqual([[15]]);
   expect(plan(orderPlan(d, [[7]], 'forward')).edits[1]).toMatchObject({ op: 'add', index: 8 });
   expect(plan(orderPlan(d, [[7]], 'back')).edits[1], 'behind every drawn sibling, still after the title').toMatchObject({ op: 'add', index: 1 });
@@ -154,11 +143,7 @@ test('ungroup moves the children up, carries inherited paint, and applies a tran
     { op: 'set', element: [1], attribute: 'y', value: '7' },
     { op: 'set', element: 'c', attribute: 'transform', value: 'translate(10 5) rotate(9)' },
   ]);
-  expect(p.undo).toEqual([
-    { op: 'add', parent: [], index: 1, fragment: text.slice(text.indexOf('<g'), text.indexOf('</g>') + 4) },
-    { op: 'remove', element: [3] },
-    { op: 'remove', element: [2] },
-  ]);
+  expect(roundTrip(text, p)).toBe(text);
   expect(p.select).toEqual([[1], [2]]);
 });
 
@@ -175,12 +160,13 @@ test('a duplicate goes right after its source, ids renamed, moved by one step in
     { op: 'set', element: 'a-2', attribute: 'y', value: '10' },
   ]);
   expect(p.select).toEqual([[1], [2, 1]]);
-  expect(p.undo).toEqual([
-    { op: 'remove', element: [2, 1] },
+  expect(p.undo.filter((e) => e.op === 'remove' && !('attribute' in e)), 'each copy removed where it stood when it was added').toEqual([
     { op: 'remove', element: [1] },
+    { op: 'remove', element: [1, 1] },
   ]);
-  const clip = { mimic: 'other', pastes: 0, items: [{ fragment: '<rect id="a" x="0" y="0" width="5" height="5"/>', node: node('rect', { id: 'a', x: '0', y: '0' }, [0]), box: { x: 100, y: 50, width: 5, height: 5 }, parent: translate(100, 50) }] };
-  const into = pastePlan(d, pasted(clip, placement(clip, 'mine', 10, null)));
+  expect(roundTrip(text, p)).toBe(text);
+  const clip = { mimic: 'other', pastes: 0, defs: {}, missing: [], items: [{ fragment: '<rect id="a" x="0" y="0" width="5" height="5"/>', node: node('rect', { id: 'a', x: '0', y: '0' }, [0]), box: { x: 100, y: 50, width: 5, height: 5 }, parent: translate(100, 50), inherited: {} }] };
+  const into = pastePlan(d, clip, offsetsInto(clip.items, placement(clip, 'mine', 10, null), translate(0, 0)), []);
   expect(plan(into).edits).toEqual([
     { op: 'add', parent: [], index: 2, fragment: '<rect id="a-2" x="0" y="0" width="5" height="5"/>' },
     { op: 'set', element: 'a-2', attribute: 'x', value: '100' },
@@ -302,4 +288,65 @@ test('a tree row names no invented thing: the id, else the binding, else what th
   expect(rowText({ ...d.children[3], text: 'Tank' }).primary).toBe('“Tank”');
   expect(rowText(node('rect', { id: 'tank', width: '1', height: '2' })).primary).toBe('#tank');
   expect(rowText(node('path', { d: 'M160 220 H230' })).primary).toBe('M160 220 H230');
+});
+
+test('the source scanner always ends: unquoted and unterminated values, a stray slash, and a DOCTYPE with an internal subset', () => {
+  for (const text of ['<svg><rect x=1 y=2/></svg>', '<svg><rect x="1/></svg>', "<svg><rect x='1 / ></svg>", '<svg><rect / / x="1"/></svg>', '<svg <<<', '<svg><g a=></g></svg>', '<svg><g =="1"></g></svg>']) {
+    expect(() => sourceTree(text), text).not.toThrow();
+  }
+  expect(sourceTree('<svg><rect x=1 y=2/></svg>')?.children[0].attributes.map((a) => a.name)).toEqual(['x', 'y']);
+  const open = '<svg><rect x="1/></svg>';
+  const value = sourceTree(open)?.children[0]?.attributes[0]?.value;
+  expect(value && open.slice(value.start, value.end), 'an unterminated value runs to the end, it never rewinds').toBe('1/></svg>');
+  const doctype = '<!DOCTYPE svg [ <!ENTITY a "<g>"> <!ELEMENT x ANY> ]><svg><rect/></svg>';
+  expect(sourceTree(doctype)?.name).toBe('svg');
+  expect(sourceTree(doctype)?.children.map((c) => c.name)).toEqual(['rect']);
+});
+
+for (const [shape, text] of SHAPES) {
+  test(`every structural operation undoes byte for byte, and its predicted result is what applying it gives: ${shape}`, () => {
+    const checked: string[] = [];
+    for (const [name, planned] of operations(doc(text))) {
+      if ('refused' in planned) continue;
+      const done = replayed(text, planned.edits);
+      expect(done, `${name} applies`).not.toBeNull();
+      expect(done, `${name} predicts its result`).toBe(planned.expect);
+      expect(replayed(done as string, planned.undo), `${name} undoes`).toBe(text);
+      expect(replayed(replayed(done as string, planned.undo) as string, planned.edits), `${name} redoes`).toBe(done);
+      checked.push(name);
+    }
+    expect(checked.length).toBeGreaterThan(40);
+  });
+}
+
+test('paste goes into the selection’s parent, keeps the paint it inherited, and brings the definitions it refers to, or refuses a dangling reference', () => {
+  const from = doc('<svg xmlns="http://www.w3.org/2000/svg" font-size="14">\n  <defs>\n    <linearGradient id="shine" href="#base"/>\n    <linearGradient id="base"/>\n  </defs>\n  <g fill="#ff0000"><rect id="r" x="1" y="1" width="2" height="2" stroke="url(#shine)"/></g>\n</svg>\n');
+  const fragment = '<rect id="r" x="1" y="1" width="2" height="2" stroke="url(#shine)"/>';
+  const found = definitions(from, [fragment]);
+  expect(found.missing).toEqual([]);
+  expect(Object.keys(found.defs), 'a definition’s own references come along').toEqual(['shine', 'base']);
+  const item = { fragment, node: from.root.children[1].children[0], box: { x: 1, y: 1, width: 2, height: 2 }, parent: translate(0, 0), inherited: inheritedAt(from.root, [1]) };
+  expect(item.inherited).toEqual({ fill: '#ff0000', 'font-size': '14' });
+  const text = '<svg xmlns="http://www.w3.org/2000/svg">\n  <title>t</title>\n  <g id="box" transform="translate(50 0)">\n    <circle cx="0" cy="0" r="1"/>\n  </g>\n</svg>\n';
+  const into = doc(text);
+  const p = plan(pastePlan(into, { mimic: 'other', pastes: 0, items: [item], ...found }, offsetsInto([item], { dx: 0, dy: 0 }, translate(50, 0)), [1]));
+  expect(p.edits[0]).toEqual({ op: 'add', parent: [], index: 1, fragment: '<defs><linearGradient id="shine" href="#base"/><linearGradient id="base"/></defs>' });
+  expect(p.edits[1]).toMatchObject({ op: 'add', parent: [2], index: 1, fragment });
+  expect(p.edits.slice(2).map((e) => e.op === 'set' && `${e.attribute}=${e.value}`), 'a font is carried only to what draws text').toEqual(['fill=#ff0000', 'x=-49']);
+  const label = { ...item, fragment: '<text x="1" y="1">L</text>', node: { ...item.node, name: 'text', attributes: { x: '1', y: '1' } } };
+  const text1 = plan(pastePlan(into, { mimic: 'other', pastes: 0, items: [label], defs: {}, missing: [] }, [{ dx: 0, dy: 0 }], []));
+  expect(text1.edits.slice(1).map((e) => e.op === 'set' && e.attribute)).toEqual(['fill', 'font-size']);
+  expect(p.select).toEqual([[2, 1]]);
+  expect(roundTrip(text, p)).toBe(text);
+  const dangling = definitions(from, ['<rect fill="url(#nowhere)"/>']);
+  expect(dangling.missing).toEqual(['nowhere']);
+  const refused = pastePlan(into, { mimic: 'other', pastes: 0, items: [{ ...item, fragment: '<rect fill="url(#nowhere)"/>' }], ...dangling }, [{ dx: 0, dy: 0 }], []);
+  expect('refused' in refused && refused.refused).toContain('#nowhere');
+});
+
+test('a colour is not a reference: only url(#…) and an href of #id name another element', () => {
+  expect(withIds('<rect id="f00" fill="#f00" stroke="url(#f00)"/>', new Map([['f00', 'f00-2']]))).toBe('<rect id="f00-2" fill="#f00" stroke="url(#f00-2)"/>');
+  const d = doc('<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#f4f5f7"/><use href="#x"/><g id="x"/></svg>');
+  expect(definitions(d, ['<rect fill="#f4f5f7"/>']).missing).toEqual([]);
+  expect(Object.keys(definitions(d, ['<use href="#x"/>']).defs)).toEqual(['x']);
 });

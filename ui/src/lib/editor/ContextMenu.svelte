@@ -19,6 +19,8 @@
     ['rename', 'hide', 'lock', 'select-all'],
   ];
 
+  const EDGE = 4;
+
   let menu = $state<HTMLDivElement>();
   let opener: Element | null = null;
   let place = $state({ left: 0, top: 0 });
@@ -36,8 +38,11 @@
     void tick().then(() => {
       if (!menu) return;
       const r = menu.getBoundingClientRect();
-      place = { left: Math.max(4, Math.min(at.client.x, innerWidth - r.width - 4)), top: Math.max(4, Math.min(at.client.y, innerHeight - r.height - 4)) };
-      menu.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus();
+      const below = innerHeight - at.client.y - EDGE;
+      const top = r.height <= below ? at.client.y : at.client.y - r.height >= EDGE ? at.client.y - r.height : Math.max(EDGE, innerHeight - r.height - EDGE);
+      place = { left: Math.max(EDGE, Math.min(at.client.x, innerWidth - r.width - EDGE)), top };
+      menu.querySelector<HTMLElement>('[role="menuitem"]:not([aria-disabled="true"])')?.focus({ preventScroll: true });
+      menu.querySelector<HTMLElement>(':focus')?.scrollIntoView({ block: 'nearest' });
     });
   });
 
@@ -64,7 +69,9 @@
     } else if (to !== undefined) {
       e.preventDefault();
       e.stopPropagation();
-      items[(to + items.length) % items.length]?.focus();
+      const item = items[(to + items.length) % items.length];
+      item?.focus({ preventScroll: true });
+      item?.scrollIntoView({ block: 'nearest' });
     }
   }
 </script>
@@ -96,6 +103,10 @@
     display: flex;
     flex-direction: column;
     min-width: 15rem;
+    max-width: calc(100vw - 8px);
+    max-height: calc(100vh - 8px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
     padding: var(--space-1) 0;
     border: 1px solid var(--muted);
     border-radius: var(--radius);
