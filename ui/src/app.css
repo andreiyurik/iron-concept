@@ -1,6 +1,33 @@
 :root {
   color-scheme: light dark;
 
+  --grey-0: #ffffff;
+  --grey-5: #f4f5f7;
+  --grey-10: #e4e7ea;
+  --grey-12: #e4e7eb;
+  --grey-20: #d3d7dc;
+  --grey-25: #cfd3d8;
+  --grey-40: #a9afb7;
+  --grey-45: #98a2ae;
+  --grey-50: #919ca1;
+  --grey-60: #5b6a71;
+  --grey-65: #444d58;
+  --grey-70: #3a424b;
+  --grey-80: #272d34;
+  --grey-85: #1d2126;
+  --grey-90: #1a1e23;
+  --grey-95: #14171b;
+
+  --blue-10: #edf5ff;
+  --blue-30: #a6c8ff;
+  --blue-40: #78a9ff;
+  --blue-50: #4589ff;
+  --blue-60: #0f62fe;
+  --blue-60-hover: #0050e6;
+  --blue-70: #0043ce;
+  --blue-80: #002d9c;
+
+  --space-0: 0.125rem;
   --space-1: 0.25rem;
   --space-2: 0.5rem;
   --space-3: 0.75rem;
@@ -8,8 +35,18 @@
   --space-5: 1.5rem;
   --space-6: 2rem;
 
-  --radius: 3px;
-  --radius-sm: 2px;
+  --radius-xs: 2px;
+  --radius-md: 4px;
+  --radius-sm: var(--radius-xs);
+  --radius: var(--radius-md);
+
+  --motion: 120ms;
+  --control-sm: 1.5rem;
+  --control-md: 2rem;
+  --control-lg: 2.5rem;
+  --icon-sm: 1rem;
+  --icon-md: 1.25rem;
+  --icon-lg: 1.5rem;
 
   --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
@@ -18,15 +55,38 @@
   --text-md: 0.875rem;
   --text-lg: 1rem;
   --text-value: 1.5rem;
+  --type-body: 0.75rem;
+  --type-lead: 0.875rem;
+  --weight-regular: 400;
+  --weight-semibold: 600;
+  --weight-bold: 700;
 
-  --bg: #cfd3d8;
-  --surface: #e4e7ea;
-  --surface-2: #d3d7dc;
-  --line: #a9afb7;
-  --text: #1a1e23;
-  --muted: #444d58;
+  --bg: var(--grey-25);
+  --surface: var(--grey-10);
+  --surface-2: var(--grey-20);
+  --surface-raised: var(--grey-0);
+  --field: var(--grey-5);
+  --line: var(--grey-40);
+  --border-control: var(--grey-60);
+  --text: var(--grey-90);
+  --muted: var(--grey-65);
+  --text-disabled: var(--grey-50);
   --trend: #4d5762;
   --shadow: none;
+  --shadow-raised: 0 4px 12px rgb(0 6 9 / 0.14), 0 -0.25px 2px rgb(0 6 9 / 0.08);
+  --hover: color-mix(in srgb, var(--text) 8%, transparent);
+  --pressed: color-mix(in srgb, var(--text) 14%, transparent);
+  --disabled-fill: color-mix(in srgb, var(--text) 12%, transparent);
+
+  --accent: var(--text);
+  --accent-hover: var(--muted);
+  --accent-active: var(--muted);
+  --accent-fill: var(--text);
+  --accent-fill-hover: var(--grey-65);
+  --accent-fill-active: var(--grey-60);
+  --on-accent: var(--surface);
+  --accent-wash: var(--hover);
+  --focus: var(--text);
 
   --fault: #00749c;
 
@@ -49,14 +109,20 @@
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #14171b;
-    --surface: #1d2126;
-    --surface-2: #272d34;
-    --line: #3a424b;
-    --text: #e4e7eb;
-    --muted: #98a2ae;
+    --bg: var(--grey-95);
+    --surface: var(--grey-85);
+    --surface-2: var(--grey-80);
+    --surface-raised: var(--grey-80);
+    --field: var(--grey-95);
+    --line: var(--grey-70);
+    --border-control: var(--grey-50);
+    --text: var(--grey-12);
+    --muted: var(--grey-45);
+    --text-disabled: var(--grey-60);
     --trend: #a3acb7;
-    --shadow: none;
+    --shadow-raised: 0 4px 12px rgb(0 6 9 / 0.6), 0 -0.25px 2px rgb(0 6 9 / 0.2);
+    --accent-fill-hover: var(--grey-0);
+    --accent-fill-active: var(--grey-40);
     --fault: #4cc2e6;
     --state-on: #78808b;
     --state-off: #262b31;
@@ -64,6 +130,32 @@
     --mimic-red: #ef4444;
     --mimic-amber: #f59e0b;
     --mimic-gray: #9ca3af;
+  }
+}
+
+[data-chrome='engineering'] {
+  --accent: var(--blue-60);
+  --accent-hover: var(--blue-70);
+  --accent-active: var(--blue-80);
+  --accent-fill: var(--blue-60);
+  --accent-fill-hover: var(--blue-60-hover);
+  --accent-fill-active: var(--blue-80);
+  --on-accent: var(--grey-0);
+  --accent-wash: color-mix(in srgb, var(--accent) 14%, transparent);
+  --focus: var(--accent);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-chrome='engineering'] {
+    --accent: var(--blue-50);
+    --accent-hover: var(--blue-40);
+    --accent-active: var(--blue-30);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion: 0ms;
   }
 }
 
@@ -217,7 +309,7 @@ input[type='radio'] {
 }
 
 :focus-visible {
-  outline: 2px solid var(--text);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 

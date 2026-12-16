@@ -448,7 +448,10 @@ with the phase that builds them.
   tree extends the selection one element at a time, and Ctrl+A selects all.
   `REQ-VIS-026 integration`
 - The editor's own chrome MUST use neutral greys, with hue only for
-  diagnostics. `REQ-VIS-027 integration`
+  diagnostics and one accent colour for interactive emphasis (a primary
+  action, the selected tab or row, the focus ring, links); the alarm
+  priority and fault hues stay reserved for their meanings, and the accent
+  appears on no operator screen. `REQ-VIS-027 integration`
 - Every value the editor writes (a snap result, a guide alignment, align,
   distribute, a geometry field, a drop or paste position) and every number
   it shows in a geometry field or readout MUST be computed from the file's

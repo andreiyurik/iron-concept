@@ -53,6 +53,7 @@ support are in [../specs/](../specs/).
 | [0044](0044-a-web-editor-of-edit-operations.md) | A web editor of edit operations, with no canvas engine | Proposed |
 | [0045](0045-mimic-spans-and-the-injected-edit-function.md) | Mimic spans from the one reader, and a pure edit function injected into `iron dev` | Proposed |
 | [0046](0046-a-mimic-change-is-applied-in-place.md) | A change of mimics alone is applied in place, and the editor applies its own write | Proposed |
+| [0047](0047-own-components-on-the-ix-visual-language-with-a-carbon-accent.md) | Own Svelte components on iX's open visual language, with a Carbon accent | Proposed |
 
 ## Proposing a decision
 

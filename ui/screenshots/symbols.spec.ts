@@ -1,7 +1,8 @@
 import { expect, type Locator, type Page, test } from '@playwright/test';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { copyExample, type DevSite, runDev } from '../e2e/devsite';
+import { bothThemes } from './themes';
 import { contactSheet, demoStation, SHEET_TAGS } from '../e2e/symbols';
 
 const shots = process.env.IRON_SCREENSHOTS;
@@ -26,16 +27,6 @@ async function drawnAt(page: Page, site: DevSite, name: string, svg: string, wid
   await page.setViewportSize({ width: Math.round(viewport.width + width - measured), height: viewport.height });
   await expect.poll(async () => Math.round((await drawing.boundingBox())?.width ?? 0)).toBe(width);
   return drawing;
-}
-
-async function bothThemes(page: Page, target: Locator, dir: string, name: string): Promise<void> {
-  mkdirSync(dir, { recursive: true });
-  for (const [scheme, suffix] of [['light', ''], ['dark', '-dark']] as const) {
-    await page.emulateMedia({ colorScheme: scheme });
-    await page.waitForTimeout(300);
-    await target.screenshot({ path: join(dir, `${name}${suffix}.png`), animations: 'disabled' });
-  }
-  await page.emulateMedia({ colorScheme: 'light' });
 }
 
 test('the symbol library: a contact sheet of every symbol in its states, and a pump station drawn only from it, in both themes', async ({ page }) => {

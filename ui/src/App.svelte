@@ -12,6 +12,7 @@
   import EditorStart from './lib/editor/EditorStart.svelte';
   import { EDITOR_NEEDS, editorGate } from './lib/editor/gate';
   import Faceplate from './lib/Faceplate.svelte';
+  import KitGallery from './lib/kit/gallery/KitGallery.svelte';
   import Login from './lib/Login.svelte';
   import MimicScreen from './lib/MimicScreen.svelte';
   import Nav from './lib/Nav.svelte';
@@ -112,6 +113,8 @@
           />
         {:else if route.screen === 'mimics'}
           <MimicScreen states={live.states} generation={live.dev?.generation ?? 0} param={route.param} editable={gate === 'open'} />
+        {:else if route.screen === 'kit' && live.dev}
+          <KitGallery page={route.param} />
         {:else if route.screen === 'commands'}
           <CommandPanel states={live.states} />
         {:else}

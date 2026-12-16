@@ -1,4 +1,5 @@
 import { expect, type Page, test, type WebSocketRoute } from '@playwright/test';
+import { contrast } from './contrast';
 import type { ServerMessage, TagState } from '../src/lib/types';
 
 const humidity = 'zone_1.humidity';
@@ -186,19 +187,6 @@ test('REQ-VIS-029: unpainted text and currentColor take the theme ink, a fill se
   }
   expect(inks[0]).not.toBe(inks[1]);
 });
-
-function luminance(rgb: string): number {
-  const [r, g, b] = (rgb.match(/[\d.]+/g) ?? []).slice(0, 3).map((c) => {
-    const v = Number(c) / 255;
-    return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-function contrast(a: string, b: string): number {
-  const [high, low] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (high + 0.05) / (low + 0.05);
-}
 
 test('REQ-VIS-030: the state and hue classes resolve per theme to fills that read on both page colours, and the ink reads on both states', async ({
   page,

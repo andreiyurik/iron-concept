@@ -459,7 +459,7 @@ test('REQ-VIS-025: in Edit mode a tap on a command element selects it and sends 
 });
 
 for (const scheme of ['light', 'dark'] as const) {
-  test(`REQ-VIS-027: the editor's chrome is neutral grey, with hue only in diagnostics (${scheme})`, async ({ page }) => {
+  test(`REQ-VIS-027: the editor's chrome is neutral grey, with hue only in diagnostics and the one accent (${scheme})`, async ({ page }) => {
     await page.emulateMedia({ colorScheme: scheme });
     await openEditor(page, site);
     await row(page, PUMP).click();
@@ -476,6 +476,16 @@ for (const scheme of ['light', 'dark'] as const) {
         return getComputedStyle(probe).color;
       };
       const greys = new Set(['--bg', '--surface', '--surface-2', '--line', '--text', '--muted'].map(resolved));
+      const scope = document.createElement('div');
+      scope.setAttribute('data-chrome', 'engineering');
+      const scoped = document.createElement('i');
+      scope.append(scoped);
+      document.body.append(scope);
+      const accents = new Set(['--accent', '--accent-hover', '--accent-active', '--accent-fill', '--on-accent'].map((token) => {
+        scoped.style.color = `var(${token})`;
+        return getComputedStyle(scoped).color;
+      }));
+      scope.remove();
       const fault = resolved('--fault');
       probe.remove();
       const found: string[] = [];
@@ -489,6 +499,7 @@ for (const scheme of ['light', 'dark'] as const) {
         if (style.outlineStyle !== 'none') shown.push(style.outlineColor);
         for (const color of shown) {
           if (greys.has(color) || color.endsWith(', 0)')) continue;
+          if (accents.has(color) && element.closest('[data-chrome="engineering"]')) continue;
           if (color === fault && element.closest(diagnostic)) continue;
           found.push(`${element.tagName.toLowerCase()}.${String(element.className)}: ${color}`);
         }

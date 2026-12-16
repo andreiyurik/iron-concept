@@ -180,22 +180,22 @@ with the reason.
 ## Visual language
 
 The same product as the operator shell ([visual-system.md](../specs/visual-system.md#the-shell-and-its-screens)):
-the custom properties and classes of `ui/src/app.css`, and no palette of its own.
+the custom properties and classes of `ui/src/app.css`, and no palette of its own; the controls come from the kit described under [the design system](#the-design-system).
 
 | Concern | Rule | From the shell |
 |---|---|---|
 | Surfaces | panels on `--surface` with `--line` borders; the workspace `--bg`; the page `--surface` with a `--line` edge, so what lies outside the `viewBox` is visibly outside | `.panel`, `--radius`, `--radius-sm` |
-| Hue | neutral greys for all chrome; `--fault` only for diagnostics and refused or broken bindings ([REQ-VIS-027](../specs/visual-system.md#layer-3--visual-editor)); `--p1`..`--p4` only where the shell already shows priorities, the alarm banner; light and dark from `prefers-color-scheme` | `--fault`, `--p1`..`--p4`, the two `:root` blocks |
+| Hue | neutral greys for all chrome, plus the one accent for interactive emphasis; `--fault` only for diagnostics and refused or broken bindings ([REQ-VIS-027](../specs/visual-system.md#layer-3--visual-editor)); `--p1`..`--p4` only where the shell already shows priorities, the alarm banner; light and dark from `prefers-color-scheme` | `--fault`, `--p1`..`--p4`, the two `:root` blocks |
 | Type | `--font-sans`; panels at `--text-sm`, section labels as `.subheading`; tag paths, codes, and `file:line` in `--font-mono`, as the dev overlay and faceplate show them; tabular numerals everywhere, coordinates and live values included | `--text-xs`..`--text-value`; `body` sets `tabular-nums` |
-| Density | the shell's spacing steps; a row or control at least 1.75rem high | `--space-1`..`--space-6`, `button`, `input` |
+| Density | the 4 px spacing steps; controls 24 px (dense panels), 32 px, or 40 px high | `--space-1`..`--space-6`, `button`, `input` |
 | Selection | a 1 px `--text` outline with a 1 px `--surface` halo, so it reads on light and dark paint; a multi-selection adds a dashed box around all; 8 px square handles (`--surface` fill, `--text` stroke), round at a line's two ends; a locked element's outline is dashed; the selected tree row as the current nav item: a 4 px `--text` bar, `--surface-2`, bold. A click selects the outermost group under the point; a second click, or Enter, goes one level in, Shift+Enter one out; Shift- or Ctrl-click adds or removes; a drag on empty page draws a marquee that selects what it touches; a locked element passes the click to what lies under it | `Nav` `aria-current` |
 | Hover | a 1 px dashed `--muted` outline on the canvas, around what a click would select; `--surface-2` behind a list row; cursors: move over a movable selection, the resize direction on a handle, grab while Space is held, not-allowed when read-only | `Nav` `a:hover` |
-| Focus | the shell's 2 px `--text` ring, offset 2 px, on every control and on the focused element; order: bar → element tree → tag browser → page → inspector → diagnostics, F6 and Shift+F6 cycling regions ([the shortcut map](#the-shortcut-map)) | `:focus-visible` |
+| Focus | the shell's 2 px ring (`--focus`: the accent in engineering chrome, `--text` elsewhere), offset 2 px, on every control and on the focused element; order: bar → element tree → tag browser → page → inspector → diagnostics, F6 and Shift+F6 cycling regions ([the shortcut map](#the-shortcut-map)) | `:focus-visible` |
 | Icon-only controls | the align buttons and every other icon-only control carry an accessible name and a tooltip with the same words | |
 | Drop target, guides | a drop target: a 2 px `--text` outline and a text label naming the element; a guide: a 1 px dashed `--muted` line with a distance readout in `--text-xs` | |
 | Bound, unbound, refused (Edit only) | bound: a small tag mark at the element's corner, `--muted`; unbound: no mark, or a dotted `--line` outline with "show unbound"; refused or broken: a dashed `--fault` outline and the code in text. Shape, line style, and text carry the state; colour is never alone | `.badge.fault`, `.badge.dashed` |
 | Simulated | a `.badge.dashed` "SIMULATED" in the editor bar, beside the Edit/Run toggle, whenever values come from the simulator | `.badge.dashed` |
-| Motion | none carries meaning: no transitions on selection, hover, or panels; a refused move returns at once. The only motion is the mimic's own animation, already off under `prefers-reduced-motion` | `Mimic` styles |
+| Motion | none carries meaning: only colour changes of a control ease over `--motion` (120 ms), and none under `prefers-reduced-motion`; a refused move returns at once; the mimic's own animation is off under `prefers-reduced-motion` too | `Mimic` styles |
 | Touch | on a coarse pointer, handles and rows take a hit area of at least 44 × 44 CSS px while drawn at their size ([WCAG 2.2, 2.5.5](https://www.w3.org/TR/WCAG22/#target-size-enhanced)) | |
 
 Decided while building P1's canvas, from the shell's tokens: handles,
@@ -205,6 +205,30 @@ pixels, thinned when its lines would come closer than 8 px; on a coarse
 pointer a handle is drawn 12 px with a 44 px hit area, and tree toggles,
 tool buttons, and menu rows are 44 px. **Open items:** no token for a drop
 target, a pending mark, or overlay stacking.
+
+## The design system
+
+The controls are our own Svelte components in `ui/src/lib/kit/`, reviewed in
+the gallery at `#/kit` under `iron dev` ([light](../assets/screenshots/kit.png),
+[dark](../assets/screenshots/kit-dark.png)), decided in
+[ADR 0047](../decisions/0047-own-components-on-the-ix-visual-language-with-a-carbon-accent.md).
+
+- **From iX.** The open community theme of the Siemens Industrial Experience
+  design system, read from its published package: the 4 px grid, control
+  heights, 2 and 4 px radii, the 12 and 14 px type scale at weights 400, 600
+  and 700, control borders, hover, pressed, focus, and disabled anatomy, and a
+  shadow on raised surfaces only.
+- **The accent is IBM Carbon's blue**: `#0f62fe` on light, `#4589ff` on dark,
+  with Carbon's hover and active steps. It may mark interactive emphasis in
+  engineering chrome (the editor's primary button, selected tab or row, focus
+  ring, selection handles, links) and in neutral forms such as login. It may
+  not appear on an operator screen, where hue means "abnormal"; alarm
+  priority, fault, and mimic colours keep their own rules and are never the
+  accent. The scope is `data-chrome="engineering"`; outside it the accent
+  tokens are the grey text colour.
+- **The font is unchanged**: the shell's stacks.
+- **Licence.** Values and individual icons are MIT; no iX logo, name, brand
+  theme, or font is used. The notices are in `ui/THIRD-PARTY.md`.
 
 ## States
 
