@@ -30,5 +30,5 @@ export function grouped(specs: readonly SymbolSpec[]): Group[] {
 
 export function slotWords(spec: SymbolSpec): string {
   const slots = spec.slots.map((s) => s.label.toLowerCase());
-  return slots.length === 0 ? 'nothing to bind' : `binds: ${slots.join(', ')}`;
+  return slots.length === 0 ? 'No bindable parts' : `binds: ${slots.join(', ')}`;
 }

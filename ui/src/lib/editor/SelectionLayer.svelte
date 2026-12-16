@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Canvas } from './canvas.svelte';
   import { position, readoutOf } from './fields';
+  import { recognise } from './recognition';
   import { pixelBox, through, union, type Box, type Matrix, type Offset } from './geometry';
   import { key, number } from './model';
   import type { Operations } from './operations.svelte';
@@ -31,7 +32,7 @@
     if (ops.preview) return `${number(ops.preview.box.width)} × ${number(ops.preview.box.height)}`;
     if (nodes.length === 1) {
       const shown = position(nodes[0], offset ? store.inParent(nodes[0].path, offset) : null);
-      const source = shown.length === 1 && shown[0][1] === 'none' ? store.sourceBox(nodes[0].path) : null;
+      const source = (shown.length === 1 && shown[0][1] === 'none') || recognise(nodes[0]) ? store.sourceBox(nodes[0].path) : null;
       if (source) return `left ${number(source.x + (offset?.dx ?? 0))}  top ${number(source.y + (offset?.dy ?? 0))}`;
       return readoutOf(shown);
     }

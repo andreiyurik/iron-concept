@@ -262,3 +262,33 @@ test('REQ-VIS-026: a size change on an instance whose transform is not in the wr
   await expect(page.getByTestId('editor-notice')).toContainText('transform is not in the form the editor writes');
   expect(site.read(FILE)).toBe(odd);
 });
+
+test('REQ-VIS-026: the on-canvas readout and the inspector show the same left and top for an instance', async ({ page }) => {
+  await openEmpty(page);
+  await page.getByTestId('symbol-pump-centrifugal').dblclick();
+  await settled(page);
+  const left = await page.getByTestId('field-left').inputValue();
+  const top = await page.getByTestId('field-top').inputValue();
+  await expect(page.getByTestId('readout')).toHaveText(`left ${left}  top ${top}`);
+});
+
+test('REQ-VIS-026: every palette label fits its two lines, the last row is reachable above the hint, and a symbol without slots says so', async ({ page }) => {
+  await openEmpty(page);
+  const clipped = await page.locator('[data-symbol] .name').evaluateAll((names) => names.filter((n) => n.scrollHeight > n.clientHeight + 1 || n.scrollWidth > n.clientWidth + 1).map((n) => n.textContent));
+  expect(clipped).toEqual([]);
+  const scroll = page.locator('[data-testid="objects"] .scroll');
+  await scroll.evaluate((element) => element.scrollTo(0, element.scrollHeight));
+  const geometry = await page.evaluate(() => {
+    const area = (document.querySelector('[data-testid="objects"] .scroll') as HTMLElement).getBoundingClientRect();
+    const hint = (document.querySelector('[data-testid="objects"] .hint') as HTMLElement).getBoundingClientRect();
+    const tiles = [...document.querySelectorAll('[data-symbol]')];
+    const last = tiles[tiles.length - 1].getBoundingClientRect();
+    return { areaAboveHint: area.bottom <= hint.top + 0.5, lastInsideArea: last.bottom <= area.bottom + 0.5 };
+  });
+  expect(geometry).toEqual({ areaAboveHint: true, lastInsideArea: true });
+  await expect(page.getByTestId('symbol-valve-check')).toHaveAttribute('title', /No bindable parts/);
+  await expect(page.getByTestId('symbol-pipe-elbow')).toHaveAttribute('title', /No bindable parts/);
+  await page.getByTestId('symbol-instrument-field').dblclick();
+  await settled(page);
+  await expect(page.getByTestId('instance-no-slots')).toHaveText('No bindable parts.');
+});

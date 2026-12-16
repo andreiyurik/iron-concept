@@ -6,10 +6,11 @@
     shortcut?: string;
     id: string;
     wide?: boolean;
+    shrink?: boolean;
     children: Snippet;
   }
 
-  let { label, shortcut, id, wide = false, children }: Props = $props();
+  let { label, shortcut, id, wide = false, shrink = false, children }: Props = $props();
 
   let host: HTMLElement | undefined = $state();
   let tip: HTMLElement | undefined = $state();
@@ -43,6 +44,7 @@
 
 <span
   class="host"
+  class:shrink
   bind:this={host}
   role="presentation"
   onmouseenter={() => (shown = true)}
@@ -61,6 +63,11 @@
 <style>
   .host {
     display: inline-flex;
+  }
+  .shrink {
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
   }
   .tip {
     display: none;

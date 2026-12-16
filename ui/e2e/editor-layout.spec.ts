@@ -209,3 +209,19 @@ for (const [width, height] of [[1280, 800], [1600, 900]] as const) {
     expect(await measure()).toEqual(idle);
   });
 }
+
+test('a long page title is cut with an ellipsis inside the inspector and its full text is in the tooltip', async ({ page }) => {
+  const long = 'Pump station with a very long descriptive title that cannot fit the inspector panel';
+  site.write(FILE, site.read(FILE).replace('<title>Pump station</title>', `<title>${long}</title>`));
+  await openEditor(page, site);
+  const title = page.getByTestId('page-title');
+  await expect(title).toHaveText(long);
+  const fit = await title.evaluate((element) => {
+    const panel = (element.closest('[data-testid="inspector"]') as HTMLElement).getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return { inside: element.getBoundingClientRect().right <= panel.right, ellipsis: style.textOverflow === 'ellipsis', clipped: element.scrollWidth > element.clientWidth };
+  });
+  expect(fit).toEqual({ inside: true, ellipsis: true, clipped: true });
+  await title.hover();
+  await expect(page.getByRole('tooltip', { name: new RegExp(long) })).toBeVisible();
+});

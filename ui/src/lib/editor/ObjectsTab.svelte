@@ -6,7 +6,8 @@
   import { findSymbols, grouped, slotWords } from '../symbols/search';
   import type { Operations } from './operations.svelte';
   import type { EditorStore } from './store.svelte';
-  import SymbolThumb from './SymbolThumb.svelte';
+  import SymbolTile from './SymbolTile.svelte';
+  import { neighbour } from './tilenav';
 
   interface Props {
     store: EditorStore;
@@ -40,22 +41,6 @@
     return [...region.querySelectorAll<HTMLButtonElement>('[data-symbol]')];
   }
 
-  function neighbour(from: HTMLElement, key: string): HTMLElement | null {
-    const all = tiles();
-    const at = all.indexOf(from as HTMLButtonElement);
-    if (key === 'ArrowRight') return all[at + 1] ?? null;
-    if (key === 'ArrowLeft') return all[at - 1] ?? null;
-    if (key === 'Home') return all[0] ?? null;
-    if (key === 'End') return all.at(-1) ?? null;
-    const here = from.getBoundingClientRect();
-    const down = key === 'ArrowDown';
-    const rows = all.filter((t) => (down ? t.getBoundingClientRect().top > here.top + 1 : t.getBoundingClientRect().top < here.top - 1));
-    if (rows.length === 0) return down ? null : input;
-    const nearest = (down ? Math.min : Math.max)(...rows.map((t) => t.getBoundingClientRect().top));
-    const row = rows.filter((t) => Math.abs(t.getBoundingClientRect().top - nearest) < 2);
-    return row.reduce((a, b) => (Math.abs(a.getBoundingClientRect().left - here.left) <= Math.abs(b.getBoundingClientRect().left - here.left) ? a : b));
-  }
-
   function place(spec: SymbolSpec): void {
     if (store.editable) void ops.create.symbol(spec, null);
   }
@@ -63,7 +48,7 @@
   function tileKeys(e: KeyboardEvent, spec: SymbolSpec): void {
     if (['ArrowRight', 'ArrowLeft', 'ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) {
       e.preventDefault();
-      const next = neighbour(e.currentTarget as HTMLElement, e.key);
+      const next = neighbour(tiles(), e.currentTarget as HTMLElement, e.key) ?? (e.key === 'ArrowUp' ? input : null);
       next?.focus();
     } else if (e.key === 'Enter') {
       e.preventDefault();
@@ -135,24 +120,16 @@
         {#if open}
           <div class="grid" role="group" aria-label={group.label}>
             {#each group.specs as spec (spec.id)}
-              <button
-                class="tile k-focusable"
-                type="button"
-                draggable={store.editable ? 'true' : undefined}
-                tabindex={spec.id === stop ? 0 : -1}
-                title="{spec.name}: {slotWords(spec)}"
-                aria-label="{spec.name}, {slotWords(spec)}"
-                data-symbol={spec.id}
-                data-testid="symbol-{spec.id}"
+              <SymbolTile
+                {spec}
+                editable={store.editable}
+                tabbable={spec.id === stop}
                 onfocus={() => (focused = spec.id)}
                 onkeydown={(e) => tileKeys(e, spec)}
-                ondblclick={() => place(spec)}
+                onplace={() => place(spec)}
                 ondragstart={(e) => start(e, spec)}
                 ondragend={end}
-              >
-                <span class="art"><SymbolThumb {spec} /></span>
-                <span class="name">{spec.name}</span>
-              </button>
+              />
             {/each}
           </div>
         {/if}
@@ -223,44 +200,6 @@
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: var(--space-1);
     padding: var(--space-1) 0 var(--space-3);
-  }
-  .tile {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-1);
-    min-width: 0;
-    padding: var(--space-2) var(--space-1);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    background: var(--bg);
-    color: var(--text);
-    cursor: grab;
-  }
-  .tile:hover {
-    border-color: var(--muted);
-    background: var(--hover);
-  }
-  .tile[tabindex='0']:focus-visible {
-    outline-offset: -2px;
-  }
-  .art {
-    display: block;
-    width: 3.5rem;
-    height: 3.5rem;
-  }
-  .name {
-    display: -webkit-box;
-    width: 100%;
-    min-height: 2.25em;
-    overflow: hidden;
-    font-size: var(--text-xs);
-    font-weight: var(--weight-regular);
-    line-height: 1.25;
-    text-align: center;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
   }
   .none,
   .hint {

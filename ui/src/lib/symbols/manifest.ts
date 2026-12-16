@@ -26,6 +26,7 @@ export interface SymbolSpec {
   id: string;
   category: Category;
   name: string;
+  short?: string;
   keywords: readonly string[];
   size: { width: number; height: number };
   ports: readonly Port[];
@@ -119,7 +120,24 @@ function pipe(id: string, name: string, keywords: string[], size: SymbolSpec['si
   return { id, category: 'piping', name, keywords: ['pipe', 'line', ...keywords], size, ports, slots, texts: [] };
 }
 
-export const SYMBOLS: readonly SymbolSpec[] = [
+const SHORT_NAMES: Readonly<Record<string, string>> = {
+  'pump-positive-displacement': 'PD pump',
+  agitator: 'Agitator',
+  'valve-motorized': 'Motor valve',
+  basin: 'Basin',
+  filter: 'Filter',
+  cyclone: 'Cyclone',
+  breaker: 'Breaker',
+  vfd: 'VFD',
+  'instrument-field': 'Field instrument',
+  'instrument-panel': 'Room instrument',
+  'instrument-local': 'Panel instrument',
+  'instrument-shared': 'Shared instrument',
+  'auto-manual': 'Auto / manual',
+  'flow-arrow': 'Flow arrow',
+};
+
+const DEFINED: readonly SymbolSpec[] = [
   machine('pump-centrifugal', 'Centrifugal pump', ['pump', 'centrifugal', 'P', 'motor pump', 'end suction'], [port('suction', 0, 30, 'west'), port('discharge', 60, 10, 'east')]),
   machine('pump-positive-displacement', 'Positive-displacement pump', ['pump', 'positive displacement', 'PD', 'gear', 'dosing', 'metering', 'lobe'], inline),
   machine('fan', 'Fan / blower', ['fan', 'blower', 'ventilator', 'exhaust', 'supply air', 'AHU'], inline),
@@ -281,6 +299,8 @@ export const SYMBOLS: readonly SymbolSpec[] = [
   pipe('end-cap', 'End cap', ['cap', 'end', 'blind', 'plug'], { width: 20, height: 20 }, [port('start', 0, 10, 'west')]),
   { ...pipe('off-page-connector', 'Off-page connector', ['off-page', 'connector', 'continuation', 'to', 'from', 'link'], { width: 100, height: 20 }, [port('start', 0, 10, 'west')]), texts: ['label'] },
 ];
+
+export const SYMBOLS: readonly SymbolSpec[] = DEFINED.map((s) => (SHORT_NAMES[s.id] ? { ...s, short: SHORT_NAMES[s.id] } : s));
 
 export function symbolById(id: string): SymbolSpec | undefined {
   return SYMBOLS.find((s) => s.id === id);

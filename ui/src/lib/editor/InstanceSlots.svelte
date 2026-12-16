@@ -52,7 +52,7 @@
 
 <PropertyGroup title="Binding" bind:open={groups.binding}>
   {#if instance.slots.length === 0}
-    <p class="note" data-testid="instance-no-slots">This object has nothing to bind.</p>
+    <p class="note" data-testid="instance-no-slots">No bindable parts.</p>
   {/if}
   {#each instance.slots as state (state.slot.name)}
     <PropertyRow label={state.slot.label} hint="{kindWord(state)}{state.slot.optional ? ', optional' : ''}">

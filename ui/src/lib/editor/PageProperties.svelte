@@ -42,7 +42,7 @@
 
 <PropertyGroup title="Page" bind:open={groups.page}>
   <PropertyRow label="Title" hint="The page's title element, shown on the Mimics screen. Set it in the file: no edit operation writes it.">
-    {#snippet children()}<Tooltip label="Read-only: the title is edited in the file" id={titleTip}><span class="value title" aria-describedby={titleTip} data-testid="page-title">{title}</span></Tooltip>{/snippet}
+    {#snippet children()}<Tooltip label="{title} (read-only: the title is edited in the file)" id={titleTip} wide shrink><span class="value title" aria-describedby={titleTip} data-testid="page-title">{title}</span></Tooltip>{/snippet}
   </PropertyRow>
   <PropertyRow label="Size" hint="From the viewBox, in user units.">
     {#snippet children()}<span class="value" data-testid="page-size">{box ? `${box[2]} × ${box[3]}` : '—'}</span>{/snippet}
