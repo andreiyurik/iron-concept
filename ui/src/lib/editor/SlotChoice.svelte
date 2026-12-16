@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from 'svelte';
-  import { recognise } from './instances';
+  import { recognise } from './recognition';
   import { nodeAt } from './model';
   import type { Operations } from './operations.svelte';
   import type { EditorStore } from './store.svelte';

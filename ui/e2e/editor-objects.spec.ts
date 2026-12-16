@@ -1,10 +1,11 @@
 import { expect, type Page, test } from '@playwright/test';
 import type { DevSite } from './devsite';
-import { FILE, pagePoint, pumpStation, record, settled, showTags, undoAll } from './editor';
+import { choose, FILE, pagePoint, pumpStation, record, settled, showTags, undoAll } from './editor';
 import { instantiate } from '../src/lib/symbols/instantiate';
 import { symbolById } from '../src/lib/symbols/manifest';
 import { findSymbols } from '../src/lib/symbols/search';
-import { freeInstanceId, recognise } from '../src/lib/editor/instances';
+import { freeInstanceId } from '../src/lib/editor/instances';
+import { recognise } from './recognised';
 import { sourceOf } from './symbols';
 
 const EMPTY = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 320" font-family="sans-serif" font-size="14">\n  <title>Pump station</title>\n</svg>\n';
@@ -225,4 +226,39 @@ test('REQ-VIS-026: the size presets re-create the instance scale in one request 
   await settled(page);
   expect(site.read(FILE)).toBe(placed);
   await undoAll(page, site, EMPTY);
+});
+
+test('REQ-VIS-026: renaming an instance to P101 renames its parts in one request, keeps its slots, a bound slot still writes, and two undos restore the bytes', async ({ page }) => {
+  const traffic = record(page);
+  await openEmpty(page);
+  await page.getByTestId('symbol-pump-centrifugal').dblclick();
+  await settled(page);
+  const before = traffic.writes().length;
+  await page.getByTestId('inspector-name').fill('P101');
+  await page.keyboard.press('Enter');
+  await settled(page);
+  expect(traffic.writes().length - before).toBe(1);
+  const renamed = site.read(FILE);
+  expect(renamed).toContain('<g id="P101"');
+  expect(renamed).toContain('id="P101-body"');
+  expect(renamed).not.toContain('pump_centrifugal_1');
+  await expect(page.getByTestId('slot-fault')).toBeVisible();
+  await page.getByTestId('slot-fault').click();
+  await page.getByTestId('picker-search').fill('fault');
+  await page.keyboard.press('Enter');
+  await settled(page);
+  expect(site.read(FILE)).toMatch(/id="P101-fault"[^>]*data-iron-tag="pump_1.fault"|data-iron-tag="pump_1.fault"[^>]*id="P101-fault"/);
+  expect(site.read(FILE)).not.toContain('pump_centrifugal_1');
+  await undoAll(page, site, EMPTY);
+});
+
+test('REQ-VIS-026: a size change on an instance whose transform is not in the written form is refused with the reason', async ({ page }) => {
+  const fragment = expectedFragment('pump_centrifugal_1', 'pump-centrifugal', 40, 40).replace(/transform="[^"]*"/, 'transform="matrix(1 0 0 1 40 40)"');
+  const odd = EMPTY.replace('</svg>', `  ${fragment}\n</svg>`);
+  site.write(FILE, odd);
+  await openEmpty(page);
+  await choose(page, [1]);
+  await page.getByTestId('instance-size').selectOption('200');
+  await expect(page.getByTestId('editor-notice')).toContainText('transform is not in the form the editor writes');
+  expect(site.read(FILE)).toBe(odd);
 });

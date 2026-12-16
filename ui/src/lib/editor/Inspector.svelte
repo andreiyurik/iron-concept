@@ -8,7 +8,7 @@
   import GeometryFields from './GeometryFields.svelte';
   import IdentityGroup from './IdentityGroup.svelte';
   import InstanceSlots from './InstanceSlots.svelte';
-  import { recognise } from './instances';
+  import { recognise } from './recognition';
   import { rowName } from './describe';
   import { addressLabel, bindings, flatten, type Node } from './model';
   import type { Operations } from './operations.svelte';

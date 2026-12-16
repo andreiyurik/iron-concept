@@ -4,7 +4,9 @@ import { SlotOps } from './slotops.svelte';
 import { CreateOps } from './createops.svelte';
 import { GeometryOps } from './geometryops.svelte';
 import { IDENTITY, type Point } from './geometry';
+import { descendantsOf, renameEdits, renamedIds } from './instances';
 import { describeNode, drawn, nodeAt, type AttributeEdit, type Node } from './model';
+import { recognise } from './recognition';
 import { definitions, inheritedAt, offsetsInto, pastePlan } from './paste';
 import { idsOf, indentOf, reindented, sourceAt } from './source';
 import { deletePlan, duplicatePlan, groupPlan, orderPlan, ungroupPlan, type Doc, type Order, type Planned } from './structure';
@@ -126,16 +128,21 @@ export class Operations extends GeometryOps {
     return this.structural((doc) => (this.targets.length === 1 ? ungroupPlan(doc, this.targets[0]) : { refused: 'Select one group to ungroup.' }));
   }
 
-  private named1(path: number[], wanted: string, doc: Doc): { problem: string } | { edit: AttributeEdit; label: string } | null {
+  private named1(path: number[], wanted: string, doc: Doc): { problem: string } | { edits: AttributeEdit[]; label: string } | null {
     const node = nodeAt(doc.root, path);
     if (!node) return { problem: 'The element is no longer in the file.' };
     if (this.store.isLocked(path)) return { problem: 'It is locked: unlock it in the tree (L) to name it.' };
     const id = wanted.trim();
     if (id === (node.attributes.id ?? '')) return null;
     if (id !== '' && !ID.test(id)) return { problem: 'An id starts with a letter or _ and holds only letters, digits, _, - and .' };
-    if (id !== '' && idsOf(doc.text, doc.source).includes(id)) return { problem: `#${id} is already used by another element: an id names one element (REQ-VIS-028).` };
+    const inst = id === '' ? null : recognise(node);
+    const existing = idsOf(doc.text, doc.source);
+    const own = new Set(inst ? [inst.id, ...descendantsOf(inst.node).flatMap((n) => n.attributes.id ?? [])] : [node.attributes.id ?? '']);
+    const taken = (inst ? renamedIds(inst, id) : [id]).find((wantedId) => wantedId !== '' && existing.includes(wantedId) && !own.has(wantedId));
+    if (taken !== undefined) return { problem: `#${taken} is already used by another element: an id names one element (REQ-VIS-028).` };
+    if (inst) return { edits: renameEdits(inst, id), label: `naming of ${describeNode(node)} #${id} and its parts` };
     const edit: AttributeEdit = id === '' ? { op: 'remove', element: path, attribute: 'id' } : { op: 'set', element: path, attribute: 'id', value: id };
-    return { edit, label: id === '' ? `removal of the id of ${describeNode(node)}` : `naming of ${describeNode(node)} #${id}` };
+    return { edits: [edit], label: id === '' ? `removal of the id of ${describeNode(node)}` : `naming of ${describeNode(node)} #${id}` };
   }
 
   rename(path: number[], wanted: string): string | null {
@@ -146,7 +153,7 @@ export class Operations extends GeometryOps {
       const later = this.doc();
       const checked = later ? this.named1(path, wanted, later) : null;
       if (checked && 'problem' in checked) this.store.notice = checked.problem;
-      return checked && 'edit' in checked ? { label: checked.label, target: path, edits: [checked.edit] } : null;
+      return checked && 'edits' in checked ? { label: checked.label, target: path, edits: checked.edits } : null;
     });
     return null;
   }

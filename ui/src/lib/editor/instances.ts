@@ -1,9 +1,9 @@
 import { instanceIds, instantiate, transformFor, type SlotBinding } from '../symbols/instantiate';
 import { SYMBOLS, type Slot, type SymbolSpec } from '../symbols/manifest';
-import { flatten, type Edit, type Node } from './model';
-import { reindented, sourceTree, type SourceElement } from './source';
+import type { AttributeEdit, Edit, Node } from './model';
+import { referencePattern } from './numbers';
+import { nodesOf, reindented, sourceTree, type SourceElement } from './source';
 
-const ROOT_ID = /^(.+)_(\d+)(?:-\d+)?$/;
 export const COMMAND_VALUE = 'data-iron-command-value';
 
 export interface SlotState {
@@ -19,6 +19,54 @@ export interface Instance {
   id: string;
   base: string;
   slots: SlotState[];
+}
+
+interface Variant {
+  absent: ReadonlySet<string>;
+  print: string;
+}
+
+export interface Shape {
+  spec: SymbolSpec;
+  kinds: ReadonlyMap<string, string>;
+  variants: readonly Variant[];
+}
+
+export type Catalogue = readonly Shape[];
+
+const GEOMETRY = ['d', 'cx', 'cy', 'r', 'rx', 'ry', 'x', 'y', 'width', 'height', 'points', 'x1', 'y1', 'x2', 'y2'];
+
+export function descendantsOf(node: Node): Node[] {
+  return node.children.flatMap((child) => [child, ...descendantsOf(child)]);
+}
+
+function printOf(nodes: readonly Node[]): string {
+  return nodes
+    .map((n) => `${n.name}|${GEOMETRY.map((name) => n.attributes[name] ?? '').join('|')}`)
+    .sort()
+    .join('\n');
+}
+
+function subtreeOf(node: Node): Node[] {
+  return [node, ...descendantsOf(node)];
+}
+
+export function catalogueOf(entries: readonly { spec: SymbolSpec; source: string }[]): Catalogue {
+  return entries.flatMap(({ spec, source }): Shape[] => {
+    const root = nodesOf(source);
+    if (!root) return [];
+    const prefix = `${spec.id}-`;
+    const below = descendantsOf(root);
+    const kinds = new Map(below.flatMap((n) => (n.attributes.id?.startsWith(prefix) ? [[n.attributes.id.slice(prefix.length), n.name] as [string, string]] : [])));
+    const optional = spec.slots.filter((slot) => slot.optional);
+    const variants = Array.from({ length: 2 ** optional.length }, (_, mask): Variant => {
+      const left = optional.filter((_slot, i) => (mask >> i) & 1);
+      const absent = new Set(left.flatMap((slot) => slot.parts.map((p) => p.part)));
+      const dropped = new Set(below.filter((n) => absent.has((n.attributes.id ?? '').slice(prefix.length)) && n.attributes.id?.startsWith(prefix)).flatMap(subtreeOf));
+      return { absent, print: printOf(below.filter((n) => !dropped.has(n))) };
+    });
+    return [{ spec, kinds, variants }];
+  });
 }
 
 export function stemOf(spec: SymbolSpec): string {
@@ -44,15 +92,55 @@ function stateOf(slot: Slot, descendants: Node[], base: string): SlotState | nul
   return { slot, nodes, present: nodes.length > 0, bound: nodes[0]?.attributes[reference] ?? null };
 }
 
-export function recognise(node: Node, specs: readonly SymbolSpec[] = SYMBOLS): Instance | null {
+function baseOf(shape: Shape, descendants: Node[], print: string, id: string): string | null {
+  for (const base of new Set([id, id.replace(/-\d+$/, '')])) {
+    const fits = shape.variants.some(
+      (variant) =>
+        variant.print === print &&
+        [...shape.kinds].every(([part, kind]) => variant.absent.has(part) || partNode(descendants, base, part)?.name === kind),
+    );
+    if (fits) return base;
+  }
+  return null;
+}
+
+export function recogniseIn(node: Node, catalogue: Catalogue): Instance | null {
   const id = node.attributes.id;
-  const parsed = node.name === 'g' && id ? ROOT_ID.exec(id) : null;
-  const spec = parsed ? specs.find((s) => stemOf(s) === parsed[1]) : undefined;
-  if (!parsed || !spec) return null;
-  const descendants = flatten(node).filter((n) => n !== node);
-  const base = `${parsed[1]}_${parsed[2]}`;
-  const slots = spec.slots.flatMap((slot) => stateOf(slot, descendants, base) ?? []);
-  return { node, spec, id: id as string, base, slots };
+  if (node.name !== 'g' || !id) return null;
+  const descendants = descendantsOf(node);
+  const print = printOf(descendants);
+  const found = catalogue.flatMap((shape) => {
+    const base = baseOf(shape, descendants, print, id);
+    return base === null ? [] : [{ shape, base }];
+  });
+  if (found.length !== 1) return null;
+  const { shape, base } = found[0];
+  const slots = shape.spec.slots.flatMap((slot) => stateOf(slot, descendants, base) ?? []);
+  return { node, spec: shape.spec, id, base, slots };
+}
+
+export function renameEdits(inst: Instance, wanted: string): AttributeEdit[] {
+  const prefix = `${inst.base}-`;
+  const renames = new Map<string, string>([[inst.id, wanted]]);
+  const nodes = subtreeOf(inst.node);
+  for (const n of nodes) {
+    const id = n.attributes.id;
+    if (id?.startsWith(prefix)) renames.set(id, `${wanted}-${id.slice(prefix.length)}`);
+  }
+  return nodes.flatMap((n) =>
+    Object.entries(n.attributes).flatMap(([attribute, value]): AttributeEdit[] => {
+      const next =
+        attribute === 'id'
+          ? (renames.get(value) ?? value)
+          : value.replace(referencePattern(attribute), (whole, lead: string, id: string) => (renames.has(id) ? `${lead}${renames.get(id)}` : whole));
+      return next === value ? [] : [{ op: 'set', element: n.path, attribute, value: next }];
+    }),
+  );
+}
+
+export function renamedIds(inst: Instance, wanted: string): string[] {
+  const prefix = `${inst.base}-`;
+  return [wanted, ...descendantsOf(inst.node).flatMap((n) => (n.attributes.id?.startsWith(prefix) ? [`${wanted}-${n.attributes.id.slice(prefix.length)}`] : []))];
 }
 
 function elementById(text: string, element: SourceElement, id: string): SourceElement | null {

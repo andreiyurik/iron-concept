@@ -1,5 +1,5 @@
 import { bindings, flatten, type Node } from './model';
-import { recognise } from './instances';
+import { recognise } from './recognition';
 
 const NOT_OBJECTS = new Set(['title', 'desc', 'defs', 'style', 'metadata']);
 

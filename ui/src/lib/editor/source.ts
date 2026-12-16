@@ -1,3 +1,4 @@
+import type { Node } from './model';
 import { referencePattern } from './numbers';
 
 export interface Span {
@@ -98,6 +99,18 @@ export function sourceTree(text: string): SourceElement | null {
     at = Math.max(at, lt + 1);
   }
   return root;
+}
+
+export function nodesOf(text: string): Node | null {
+  const source = sourceTree(text);
+  const read = (at: SourceElement, path: number[]): Node => ({
+    name: at.name,
+    attributes: Object.fromEntries(at.attributes.map((a) => [a.name, text.slice(a.value.start, a.value.end)])),
+    children: at.children.map((c, i) => read(c, [...path, i])),
+    path,
+    text: '',
+  });
+  return source ? read(source, []) : null;
 }
 
 export function sourceAt(root: SourceElement, path: number[]): SourceElement | undefined {
