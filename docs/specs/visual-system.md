@@ -325,7 +325,11 @@ Normative:
   against both page colours (`--surface`, `--bg`) of its theme, `state-off`
   at least 3:1 from `state-on`, and the theme's ink at least 3:1 on both
   state fills, so a mark drawn in `currentColor` on a two-state element
-  reads in either state. `REQ-VIS-030 integration`
+  reads in either state. `state-off` is hollow, so it carries its own
+  outline: an element's own `stroke` attribute or `style` wins, and
+  otherwise a `state-off` element is outlined in the theme's ink, also over
+  a stroke inherited from a group; `state-on` adds no stroke, its fill
+  carries the shape. `REQ-VIS-030 integration`
 - A mimic MUST NOT write. A click on a command element MUST open a
   confirmation naming the command and the value, MUST send nothing until it
   is confirmed, and then MUST submit the request to the Command Service

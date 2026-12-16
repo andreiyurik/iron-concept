@@ -209,14 +209,16 @@ test('REQ-VIS-030: the state and hue classes resolve per theme to fills that rea
     await expect(page.getByTestId('mimic').locator('svg')).toBeVisible({ timeout: 20_000 });
     const seen = await page.evaluate(() => {
       const svg = document.querySelector('[data-testid="mimic"] svg') as SVGSVGElement;
-      const fillOf = (name: string) => {
+      const paintOf = (name: string, stroke: string | null = null) => {
         const probe = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
         probe.setAttribute('class', name);
+        if (stroke) probe.setAttribute('stroke', stroke);
         svg.append(probe);
-        const fill = getComputedStyle(probe).fill;
+        const { fill, stroke: outline } = getComputedStyle(probe);
         probe.remove();
-        return fill;
+        return { fill, outline };
       };
+      const fillOf = (name: string) => paintOf(name).fill;
       const background = (token: string) => {
         const probe = document.createElement('div');
         probe.style.background = `var(${token})`;
@@ -228,11 +230,15 @@ test('REQ-VIS-030: the state and hue classes resolve per theme to fills that rea
       const classes = ['state-on', 'state-off', 'fill-green-500', 'fill-red-500', 'fill-amber-500', 'fill-gray-400'];
       return {
         fills: Object.fromEntries(classes.map((name) => [name, fillOf(name)])),
+        outlines: { bare: paintOf('state-off').outline, authored: paintOf('state-off', '#ff0000').outline },
         pages: [background('--surface'), background('--bg')],
         ink: getComputedStyle(document.body).color,
       };
     });
-    const { fills, pages, ink } = seen;
+    const { fills, outlines, pages, ink } = seen;
+    expect(outlines.bare, `a state-off shape without a stroke is outlined in ink in ${colorScheme}`).toBe(ink);
+    for (const behind of pages) expect(contrast(outlines.bare, behind), `state-off outline on ${behind} in ${colorScheme}`).toBeGreaterThanOrEqual(3);
+    expect(outlines.authored).toBe('rgb(255, 0, 0)');
     for (const name of ['state-on', 'fill-green-500', 'fill-red-500', 'fill-amber-500', 'fill-gray-400']) {
       for (const behind of pages) expect(contrast(fills[name], behind), `${name} on ${behind} in ${colorScheme}`).toBeGreaterThanOrEqual(3);
     }

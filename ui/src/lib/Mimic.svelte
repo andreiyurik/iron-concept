@@ -142,6 +142,9 @@
   .mimic :global(.state-off) {
     fill: var(--state-off) !important;
   }
+  .mimic :global(.state-off:not([stroke])) {
+    stroke: currentColor;
+  }
   .mimic :global(.fill-green-500) {
     fill: var(--mimic-green) !important;
   }
