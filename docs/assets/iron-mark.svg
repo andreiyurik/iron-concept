@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 220" width="240" height="220">
+  <title>IRON mark: a flat iron, steam as air quotes, one eyebrow raised</title>
+  <g transform="translate(0,0) scale(1)" stroke-linecap="round" stroke-linejoin="round">
+    <g fill="#f2711c" stroke="#f2711c" stroke-width=".95" transform="translate(0,20) scale(10)">
+      <circle cx="11.2" cy="3.5" r="1.2" stroke="none"/>
+      <path d="M10.1 3.2q.1 -1.7 1.5 -2.5" fill="none"/>
+      <circle cx="15.2" cy="3.5" r="1.2" stroke="none"/>
+      <path d="M14.1 3.2q.1 -1.7 1.5 -2.5" fill="none"/>
+    </g>
+    <g transform="translate(0,20) scale(10)">
+      <path fill-rule="evenodd" d="M3 18a7 7 0 0 1 7 -7h9.8l1 5.84a1 1 0 0 1 -.985 1.164zM9.05 15a.95 .95 0 1 0 1.9 0a.95 .95 0 1 0 -1.9 0zM14.05 15a.95 .95 0 1 0 1.9 0a.95 .95 0 1 0 -1.9 0zM13.5 13.1q1.6 -1 3.1 -.3l-.2 .9q-1.3 -.6 -2.7 .2z" fill="#f2711c" stroke="none"/>
+      <path d="M9 6h7.459a3 3 0 0 1 2.959 2.507l.577 3.464l.81 4.865a1 1 0 0 1 -.985 1.164h-16.82a7 7 0 0 1 7 -7h9.8" fill="none" stroke="#1f2328" stroke-width="1.7"/>
+    </g>
+  </g>
+</svg>

@@ -1,8 +1,12 @@
 <div align="center">
 
-# IRON
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-hero-dark.svg">
+  <img alt="IRON: a flat iron whose steam rises as quotation marks, and the line: supervisory SCADA, pressed into plain text. Still a prototype." src="docs/assets/readme-hero.svg" width="880">
+</picture>
 
-### Open-source supervisory SCADA for small sites: configuration as text in Git, one Rust binary, a live dashboard on a mini-PC
+**Open-source supervisory SCADA for small sites: configuration as text in Git,
+one Rust binary, a live dashboard on a mini-PC.**
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/status-prototype-orange.svg)](#what-works-today-and-what-does-not)
@@ -12,9 +16,37 @@
 [How it works](#how-it-works) · [Docs](#documentation) ·
 [Why IRON](docs/vision/problem.md) · [Compared honestly](docs/vision/honest-comparison.md)
 
-</div>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/readme-editor-dark.png">
+  <img alt="The mimic editor of iron dev: the Objects palette on the left, a pump station drawn from library symbols with live simulated values, one pump selected and its binding slots in the inspector" src="docs/assets/screenshots/readme-editor.png" width="780">
+</picture>
 
-![The greenhouse template on simulated sources: navigation, an alarm banner, and live tag cards](docs/assets/screenshots/area.png)
+<sub>The mimic editor under `iron dev`: a pump station drawn from the symbol library, one pump selected, its two slots bound to tags. Values are simulated.</sub>
+
+<table>
+<tr>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/readme-run-dark.png">
+  <img alt="The same pump station on the operator Mimics screen, with live simulated values" src="docs/assets/screenshots/readme-run.png" width="400">
+</picture><br><sub>The same file on the operator's Mimics screen, values live (simulated).</sub></td>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/readme-area-dark.png">
+  <img alt="An area screen: one card per tag with value, unit, quality badge, and a sparkline" src="docs/assets/screenshots/readme-area.png" width="400">
+</picture><br><sub>An area: a card per tag, its quality, and a sparkline of the last ten minutes.</sub></td>
+</tr>
+<tr>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/readme-alarms-dark.png">
+  <img alt="The alarm summary with unacknowledged alarms of priorities P1, P2, and P3" src="docs/assets/screenshots/readme-alarms.png" width="400">
+</picture><br><sub>The alarm summary, ISA-18.2 priorities P1 to P3, with a per-alarm acknowledge.</sub></td>
+<td width="50%"><picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/readme-trends-dark.png">
+  <img alt="Trends: four pens with their own axes and a legend with the latest values" src="docs/assets/screenshots/readme-trends.png" width="400">
+</picture><br><sub>Trends: four pens, each on the axis of its unit.</sub></td>
+</tr>
+</table>
+
+</div>
 
 IRON monitors and records a site — a greenhouse, a pump station, a small
 plant — alarms on it, notifies people, and lets an operator (or a declared
@@ -24,7 +56,8 @@ supervisory ([what IRON does not claim](docs/specs/security.md)).
 
 **Status: prototype.** Everything below marked built is tested in CI on
 simulated sources and an in-process Modbus device. IRON has not yet run
-against a real PLC, and it has no measurements of its own performance.
+against a real PLC, and it has no measurements of its own performance. The
+screenshots show simulated sources.
 
 ## Try it
 
@@ -59,15 +92,11 @@ Then:
 Five minutes from `iron new` to a live dashboard is a **target**: the CI
 end-to-end test runs this sequence and records its wall time
 ([cli.md](docs/specs/cli.md#iron-new)). Other screens: [overview](docs/assets/screenshots/overview.png),
-[a process mimic](docs/assets/screenshots/mimics.png),
-[alarm summary](docs/assets/screenshots/alarms.png),
-[trends](docs/assets/screenshots/trends.png),
 [a faceplate](docs/assets/screenshots/faceplate.png),
 [commands with a rule in manual](docs/assets/screenshots/commands.png),
 [login](docs/assets/screenshots/login.png),
-[dark](docs/assets/screenshots/area-dark.png),
 [tablet](docs/assets/screenshots/tablet.png) (`npm run screenshots` in `ui/`
-regenerates them).
+regenerates them and the pictures above).
 
 ## What is different, and where to check it
 
@@ -93,6 +122,11 @@ ahead today is in the [honest comparison](docs/vision/honest-comparison.md).
 | Logins, four roles, sessions, HTTPS off loopback | Built |
 | `.deb` for amd64 | Built; install, watchdog, upgrade, and rollback tested in CI |
 | `.deb` for arm64 (Raspberry Pi) | Package built in CI; not yet installed on ARM hardware |
+| Control-room shell: top bar, alarm banner and summary, uPlot trends, faceplate, light and dark | Built; browser tests run in CI on simulated sources ([visual-system.md](docs/specs/visual-system.md#the-shell-and-its-screens)) |
+| Mimic editor under `iron dev`: binding table, Objects palette, undo that restores the file byte for byte | Built, for the engineer role under `iron dev` only; its edits go through the core edit operations into the mimic's SVG file ([visual-system.md § layer 3](docs/specs/visual-system.md#layer-3--visual-editor), [editor-ux.md](docs/vision/editor-ux.md)) |
+| Standard symbol library and the design system it is drawn on | Built ([symbols](docs/specs/visual-system.md#the-standard-symbol-library), [design system](docs/vision/editor-ux.md#the-design-system)) |
+| Editor: device-type instances, pipes that route themselves, the tag table, a changes view against Git HEAD | Not built ([editor.md § progress](docs/vision/editor.md#phase-1--progress)) |
+| Editor: any test by an automation engineer, measurements on a tablet | Not done; the frame-time and release-to-ready numbers are targets ([editor.md](docs/vision/editor.md#phase-1--progress)) |
 | A real PLC or a real site | Not yet: no run against real hardware |
 | Long unattended run | A soak harness runs the `.deb` in an x86_64 VM ([testing.md](docs/specs/testing.md#soak)); no 72 h run has passed yet |
 | Performance and scale | Not measured; every number in the specs is a **target** |
@@ -146,3 +180,13 @@ with its test. [CONTRIBUTING.md](CONTRIBUTING.md) has the path.
 ## License
 
 [Apache 2.0](LICENSE).
+
+## The name
+
+IRON is a flat iron because it presses a site into text files, and because the
+pun was free; the steam is in air quotes for a reason. The mark in
+[`docs/assets/iron-mark.svg`](docs/assets/iron-mark.svg) is drawn over the
+`ironing` icon of [Tabler Icons](https://github.com/tabler/tabler-icons)
+(MIT, Copyright (c) 2020-2026 Paweł Kuna); the notice is in
+[`ui/THIRD-PARTY.md`](ui/THIRD-PARTY.md). It appears in the README and the
+docs only, never on an operator screen.
