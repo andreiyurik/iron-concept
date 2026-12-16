@@ -26,6 +26,7 @@ export interface Instance {
 
 const ID_PATTERN = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
 const TAG = /<(\/?)([A-Za-z]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>/g;
+const COMMAND_VALUE = 'data-iron-command-value';
 const TURNS: readonly Direction[] = ['north', 'east', 'south', 'west'];
 
 interface Tag {
@@ -56,8 +57,12 @@ function escapeText(value: string): string {
   return value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
+function rounded(n: number): number {
+  return Math.round(n * 1000) / 1000 + 0;
+}
+
 function number(n: number): string {
-  return String(Math.round(n * 1000) / 1000);
+  return String(rounded(n));
 }
 
 export function idsOf(source: string): string[] {
@@ -117,6 +122,9 @@ function slotAttributes(spec: SymbolSpec, slot: Slot, binding: SlotBinding): Map
   for (const name of Object.keys(binding.attributes ?? {})) {
     if (!declared.has(name)) throw new Error(`the slot '${slot.name}' of ${spec.id} does not write ${name}`);
   }
+  if (slot.kind === 'command' && !binding.attributes?.[COMMAND_VALUE]) {
+    throw new Error(`the slot '${slot.name}' of ${spec.id} sends a command: give ${COMMAND_VALUE}, a number or true or false`);
+  }
   const reference = slot.kind === 'command' ? 'data-iron-command' : 'data-iron-tag';
   const byPart = new Map<string, Record<string, string>>();
   for (const part of slot.parts) {
@@ -144,7 +152,7 @@ function frameOf(spec: SymbolSpec, placement: Placement): Frame {
   const scaleY = (sideways ? width : height) / spec.size.height;
   const offset: Record<QuarterTurn, [number, number]> = { 0: [0, 0], 90: [width, 0], 180: [width, height], 270: [0, height] };
   const [ox, oy] = offset[turn];
-  return { scaleX, scaleY, turn, dx: placement.x + ox, dy: placement.y + oy };
+  return { scaleX: rounded(scaleX), scaleY: rounded(scaleY), turn, dx: rounded(placement.x + ox), dy: rounded(placement.y + oy) };
 }
 
 function transformOf(frame: Frame): string {
@@ -162,7 +170,16 @@ function placePort(port: Port, frame: Frame): Port {
   const turned: Record<QuarterTurn, [number, number]> = { 0: [u, v], 90: [-v, u], 180: [-u, -v], 270: [v, -u] };
   const [x, y] = turned[frame.turn];
   const direction = TURNS[(TURNS.indexOf(port.direction) + frame.turn / 90) % 4];
-  return { name: port.name, x: Number(number(x + frame.dx)), y: Number(number(y + frame.dy)), direction };
+  return { name: port.name, x: rounded(x + frame.dx), y: rounded(y + frame.dy), direction };
+}
+
+function uprightTexts(source: string, turn: QuarterTurn): string {
+  if (turn === 0) return source;
+  const counter = (360 - turn) % 360;
+  return source.replace(/<text\b([^>]*)>/g, (_head, attributes: string) => {
+    const at = (name: string) => Number(new RegExp(`\\s${name}="([^"]*)"`).exec(attributes)?.[1] ?? 0);
+    return `<text${attributes} transform="rotate(${counter} ${number(at('x'))} ${number(at('y'))})">`;
+  });
 }
 
 function renamed(source: string, stem: string, id: string): string {
@@ -180,7 +197,7 @@ export function freeId(spec: SymbolSpec, source: string, taken: ReadonlySet<stri
   }
 }
 
-export function instantiate(spec: SymbolSpec, source: string, placement: Placement): Instance {
+export function instantiate(spec: SymbolSpec, source: string, placement: Placement, taken: ReadonlySet<string>): Instance {
   if (!ID_PATTERN.test(placement.id)) throw new Error(`'${placement.id}' cannot be an id: start with a letter or _, then letters, digits, _, -, or .`);
   const bind = placement.bind ?? {};
   const unknown = Object.keys(bind).find((name) => !spec.slots.some((s) => s.name === name));
@@ -199,7 +216,11 @@ export function instantiate(spec: SymbolSpec, source: string, placement: Placeme
     text = replaceText(text, `${spec.id}-${part}`, value);
   }
   const frame = frameOf(spec, placement);
+  text = uprightTexts(text, frame.turn);
   text = addAttributes(text, spec.id, { transform: transformOf(frame) });
   text = renamed(text, spec.id, placement.id);
-  return { fragment: text, ids: idsOf(text), ports: spec.ports.map((p) => placePort(p, frame)) };
+  const ids = idsOf(text);
+  const clashing = ids.filter((id) => taken.has(id));
+  if (clashing.length > 0) throw new Error(`the ids ${clashing.join(', ')} are already in the mimic: use another id, such as ${freeId(spec, source, taken, placement.id)}`);
+  return { fragment: text, ids, ports: spec.ports.map((p) => placePort(p, frame)) };
 }

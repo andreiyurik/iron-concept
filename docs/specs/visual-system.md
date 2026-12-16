@@ -377,12 +377,17 @@ only from them: [symbols-demo.png](../assets/screenshots/symbols-demo.png).
   state: only the alarm marks carry the shell's priority tones and shapes.
   Ports lie on the cell's edge on the 10-unit grid, so a pipe placed on
   the page grid meets a symbol without a gap or an overlap. A symbol scaled
-  away from its default size scales its strokes too, and its text is meant
-  for the default size or larger.
+  away from its default size scales its strokes too, and its text is
+  legible from the default size up, not at thumbnail size. A symbol with
+  no state part looks the same in every state.
 - **Placing copies.** A placed symbol is ordinary SVG copied into the
   mimic: one `<g>` with a `transform`, its ids renamed under the
-  instance's prefix (`REQ-VIS-028`), its bindings written as plain
-  `data-iron-*` attributes. It is not an instance: a later change to the
+  instance's prefix (`REQ-VIS-028`; placing refuses a prefix whose ids,
+  internal ones included, are already in the mimic), its bindings written
+  as plain `data-iron-*` attributes, a command slot's value always
+  supplied by the placer. In a symbol turned by a quarter turn, each text
+  is turned back about its own anchor so it still reads left to right.
+  It is not an instance: a later change to the
   library does not reach a mimic that holds a copy. Instances that stay
   linked arrive with device types in the editor's P2
   ([editor.md](../vision/editor.md#the-mvp-and-the-phases)).

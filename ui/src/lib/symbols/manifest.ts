@@ -261,7 +261,7 @@ export const SYMBOLS: readonly SymbolSpec[] = [
     keywords: ['button', 'command', 'start', 'stop', 'open', 'close', 'pushbutton'],
     size: { width: 80, height: 30 },
     ports: [],
-    slots: [{ name: 'command', label: 'Command', kind: 'command', optional: false, parts: [{ part: 'command', attributes: { 'data-iron-command-value': 'true' } }] }],
+    slots: [{ name: 'command', label: 'Command', kind: 'command', optional: false, parts: [{ part: 'command', attributes: { 'data-iron-command-value': '' } }] }],
     texts: ['label'],
   },
 

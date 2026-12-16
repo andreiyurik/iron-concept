@@ -31,7 +31,7 @@
   </g>
   <g id="placed-motor" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(580 20)">
     <circle id="placed-motor-body" cx="30" cy="30" r="20" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
-    <path d="M21 39V21L30 33L39 21V39"/>
+    <text id="placed-motor-letter" x="30" y="37" text-anchor="middle" font-size="22" font-weight="700" fill="currentColor" stroke="none">M</text>
     <circle id="placed-motor-fault" cx="52" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
   </g>
   <g id="placed-agitator" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(720 20)">

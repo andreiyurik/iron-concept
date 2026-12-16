@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
+  <title>Single-slot instances</title>
+  <g id="pump-centrifugal" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 0)">
+    <path d="M0 30H10M30 10H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M17 45L12 55H48L43 45" stroke-width="1.5"/>
+    <circle id="pump-centrifugal-body" cx="30" cy="30" r="20" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+  </g>
+  <g id="pump-centrifugal-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 0)">
+    <path d="M0 30H10M30 10H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M17 45L12 55H48L43 45" stroke-width="1.5"/>
+    <circle id="pump-centrifugal-2-body" cx="30" cy="30" r="20"/>
+    <circle id="pump-centrifugal-2-fault" cx="8" cy="8" r="5" stroke-width="1.5" data-iron-tag="pump_1.running" data-iron-visible-true="" data-iron-class-true="fill-red-500"/>
+  </g>
+  <g id="pump-centrifugal-3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 0)">
+    <path d="M0 30H10M30 10H60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M17 45L12 55H48L43 45" stroke-width="1.5"/>
+    <circle id="pump-centrifugal-3-body" cx="30" cy="30" r="20" data-iron-tag="pump_1.running" data-iron-class-true="state-on" data-iron-class-false="state-off"/>
+  </g>
+  <g id="tank-horizontal" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 0)">
+    <clipPath id="tank-horizontal-clip"><path d="M30 10H110A20 20 0 0 1 110 50H30A20 20 0 0 1 30 10Z"/></clipPath>
+    <path d="M70 0V10M70 50V60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M38 50L34 57H50L46 50M94 50L90 57H106L102 50" stroke-width="1.5"/>
+    <rect id="tank-horizontal-level" x="10" y="10" width="120" height="40" clip-path="url(#tank-horizontal-clip)" fill="currentColor" fill-opacity="0.3" stroke="none" data-iron-tag="station.tank_level" data-iron-fill="vertical" data-iron-range="[0, 100]"/>
+    <path d="M30 10H110A20 20 0 0 1 110 50H30A20 20 0 0 1 30 10Z"/>
+  </g>
+  <g id="tank-horizontal-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 0)">
+    <clipPath id="tank-horizontal-2-clip"><path d="M30 10H110A20 20 0 0 1 110 50H30A20 20 0 0 1 30 10Z"/></clipPath>
+    <path d="M70 0V10M70 50V60" stroke-width="4" stroke-opacity="0.5" stroke-linecap="butt"/>
+    <path d="M38 50L34 57H50L46 50M94 50L90 57H106L102 50" stroke-width="1.5"/>
+    <path d="M30 10H110A20 20 0 0 1 110 50H30A20 20 0 0 1 30 10Z"/>
+  </g>
+  <g id="value-box" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 0)">
+    <rect x="1" y="1" width="98" height="38" rx="2" stroke-width="1.5"/>
+    <text id="value-box-label" x="7" y="14" font-size="10" fill-opacity="0.75" fill="currentColor" stroke="none">PT-100</text>
+    <text id="value-box-value" x="70" y="32" text-anchor="end" font-size="16" font-weight="700" fill="currentColor" stroke="none" data-iron-tag="station.tank_level" data-iron-format="%.1f">--.-</text>
+    <text id="value-box-unit" x="74" y="32" font-size="11" fill="currentColor" stroke="none">bar</text>
+  </g>
+  <g id="command-button" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 0)">
+    <g id="command-button-command" data-iron-command="pump_1.run" data-iron-command-value="true">
+      <rect x="1" y="1" width="78" height="28" rx="3" fill="currentColor" fill-opacity="0.08" stroke-width="2"/>
+      <text id="command-button-label" x="40" y="19.5" text-anchor="middle" font-size="12" font-weight="700" fill="currentColor" stroke="none">START</text>
+    </g>
+  </g>
+  <g id="alarm-p1" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" transform="translate(0 0)">
+    <g id="alarm-p1-mark" fill="#d32f2f" stroke="none" data-iron-tag="pump_1.running" data-iron-visible-true="">
+      <polygon points="15,2.4 28.8,27.6 1.2,27.6"/>
+      <text x="15" y="24.5" text-anchor="middle" font-size="12" font-weight="800" fill="#ffffff">1</text>
+    </g>
+  </g>
+</svg>
