@@ -45,7 +45,15 @@ const TRICKY = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
 </svg>
 `;
 
+const MIXED = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">
+  <text id="label" x="1" y="9">Tank <tspan id="ts">A</tspan> end, Grüße 🔧 <tspan>B</tspan>&amp; <!-- c --> tail</text>
+  <text x="2" y="20"><tspan>only</tspan></text>
+  <g><text x="3" y="30">x<tspan>y</tspan>z</text></g>
+</svg>
+`;
+
 export const SHAPES: [string, string][] = [
+  ['text with tspans and character data around them', MIXED],
   ['the pump station', PUMP_STATION],
   ['comments, blank lines, shared lines, tabs', TRICKY],
   ['the same with CRLF line breaks', TRICKY.replace(/\n/g, '\r\n')],

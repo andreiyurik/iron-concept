@@ -1,7 +1,7 @@
 import type { Diagnostic } from '../types';
 import type { Box, Matrix } from './geometry';
-import { isAttributeEdit, key, nodeAt, type Edit, type Node } from './model';
-import { samePath } from './selection';
+import { describeNode, isAttributeEdit, key, nodeAt, type Edit, type Node } from './model';
+import { samePath, topmost, unlocked } from './selection';
 import { afterAdd, afterRemove } from './structure';
 
 function toggledKey(set: Set<string>, k: string): Set<string> {
@@ -89,6 +89,19 @@ export class SelectionState {
 
   toggleLocked(path: number[]): void {
     this.locked = toggledKey(this.locked, key(path));
+  }
+
+  lockIn(path: number[]): number[] | null {
+    for (let n = 1; n <= path.length; n++) if (this.locked.has(key(path.slice(0, n)))) return path.slice(0, n);
+    const below = [...this.locked].find((k) => path.length === 0 || k.startsWith(`${key(path)}/`));
+    return below === undefined ? null : below.split('/').map(Number);
+  }
+
+  lockReport(): { paths: number[][]; skipped: number; name: string } {
+    const { paths, skipped } = unlocked(this.selection, (p) => this.lockIn(p) !== null);
+    const first = topmost(this.selection).map((p) => this.lockIn(p)).find((p): p is number[] => p !== null);
+    const node = first && this.root ? nodeAt(this.root, first) : undefined;
+    return { paths, skipped, name: node ? describeNode(node) : '' };
   }
 
   isLocked(path: number[]): boolean {

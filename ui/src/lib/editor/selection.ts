@@ -41,9 +41,10 @@ export function unlocked(selection: number[][], locked: (path: number[]) => bool
   return { paths, skipped: all.length - paths.length };
 }
 
-export function lockedNotice(skipped: number, left: number): string {
-  if (left === 0) return `${skipped === 1 ? 'The selected element is' : `All ${skipped} selected elements are`} locked: unlock ${skipped === 1 ? 'it' : 'them'} in the tree (L) to change ${skipped === 1 ? 'it' : 'them'}.`;
-  return `${skipped} locked element${skipped === 1 ? ' was' : 's were'} left out; the rest ${left === 1 ? 'was' : 'were'} changed.`;
+export function lockedNotice(skipped: number, left: number, name = ''): string {
+  const which = name ? ` (${name} is locked)` : '';
+  if (left === 0) return `${skipped === 1 ? 'The selection holds' : `All ${skipped} selected elements hold`} a locked element${which}: unlock it in the tree (L) to change ${skipped === 1 ? 'it' : 'them'}.`;
+  return `${skipped} element${skipped === 1 ? ' was' : 's were'} left out for a lock${which}; the rest ${left === 1 ? 'was' : 'were'} changed.`;
 }
 
 export function marqueeHits(candidates: number[][], boxOf: (path: number[]) => Box | undefined, area: Box): number[][] {

@@ -117,11 +117,16 @@ the definitions it refers to (`url(#…)`, `href="#…"`) into the target's
 byte for byte: each `remove` is undone by an `add` placed exactly
 ([REQ-CFG-020](../specs/config-lifecycle.md#edit-operations-on-a-mimic)),
 computed from the file's own text, and the editor names any answer that
-differs from what it planned. Keys pressed faster than the answers are
+differs from what it planned and builds that step's undo from the text as
+written. An undo or redo the server refuses is dropped from the history
+with its diagnostic named, so the steps below it keep working. Keys pressed faster than the answers are
 applied in order, each on what the one before left.
 
 Hide and lock are the editor's, for the session, and are never written. A
-locked element takes part in no change: the tree still selects it, the
+locked element takes part in no change, and neither does anything that
+holds one: a selected element is left out of every operation when it, a
+group around it, or anything inside it is locked, and the notice names the
+locked element. The tree still selects a locked element, the
 inspector says it is locked, offers Unlock, and shows its fields read-only;
 a selection holding locked and unlocked elements changes the unlocked ones
 and says how many were left out; one holding only locked ones is refused

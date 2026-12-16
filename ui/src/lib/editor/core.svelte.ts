@@ -4,6 +4,7 @@ import type { DevStatus, Diagnostic } from '../types';
 import { fileOf, readMimic, writeEdits, type Answer, type Read, type Written } from './api';
 import { inverse, nodeAt, patchOf, readTree, same, sameTree, stillServes, type AttributeChange, type AttributeEdit, type Edit, type Node, type Served } from './model';
 import type { Plan, Planned } from './structure';
+import { replayed, undoBetween } from './textedits';
 import { Waiter } from './waiter';
 import { SelectionState } from './selectionstate.svelte';
 
@@ -32,7 +33,7 @@ export interface Hooks {
   restartExpected?: () => void;
 }
 
-type Sent = ({ kind: 'written' } & Written) | { kind: 'not written' };
+type Sent = ({ kind: 'written' } & Written) | { kind: 'not written'; refused?: { message: string; diagnostics: Diagnostic[] } };
 
 export interface Patched {
   changes: AttributeChange[];
@@ -45,8 +46,8 @@ function treeOf(text: string): Node | null {
 
 export const BACK_WITHIN_MS = 10_000;
 
-export const UNEXPECTED = (label: string): string =>
-  `The ${label} was written, but not as the editor planned it, so its undo may not give back every byte: review the diff before committing.`;
+export const UNEXPECTED = (label: string, undoable = true): string =>
+  `The ${label} was written, but not as the editor planned it: ${undoable ? 'its undo was built from the file as written' : 'it cannot be undone in the editor, and the steps before it still can'}; review the diff before committing.`;
 
 export interface Moved {
   paths: number[][];
@@ -262,7 +263,7 @@ export class EditorCore extends SelectionState {
     }
     if (answer.kind === 'refused') {
       this.refuse(target, label, answer.message, answer.diagnostics);
-      return { kind: 'not written' };
+      return { kind: 'not written', refused: { message: answer.message, diagnostics: answer.diagnostics } };
     }
     this.adopt(await this.readAgain(), null);
     if (answer.kind === 'stale') {
@@ -311,12 +312,15 @@ export class EditorCore extends SelectionState {
     const hashBefore = this.hash;
     if (hashBefore === null || plan.edits.length === 0) return false;
     const before = this.selection;
+    const text = this.text;
+    const expect = plan.expect ?? replayed(text, plan.edits);
     const sent = await this.send(plan.label, target, plan.edits);
     if (sent.kind === 'written') {
-      this.undoStack = [...this.undoStack, { label: plan.label, target, edits: plan.edits, undo: plan.undo, before, after: plan.select, hashBefore, hashAfter: sent.hash }];
+      const undo = sent.text === expect ? plan.undo : undoBetween(text, sent.text);
+      if (undo) this.undoStack = [...this.undoStack, { label: plan.label, target, edits: plan.edits, undo, before, after: plan.select, hashBefore, hashAfter: sent.hash }];
       this.redoStack = [];
       this.remember(plan.edits);
-      if (plan.expect !== undefined && sent.text !== plan.expect) this.notice = UNEXPECTED(plan.label);
+      if (sent.text !== expect) this.notice = UNEXPECTED(plan.label, undo !== null);
     }
     await this.settle(sent, plan.edits);
     if (sent.kind === 'written') this.selection = plan.select.filter((p) => this.root && nodeAt(this.root, p));

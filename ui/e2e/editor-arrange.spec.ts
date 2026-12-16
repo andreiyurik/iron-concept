@@ -503,7 +503,7 @@ test('a locked element takes part in no operation: each family is refused with t
   await stage.focus();
   await page.keyboard.press('Delete');
   await settled(page);
-  await expect(page.getByTestId('editor-notice')).toContainText('1 locked element was left out');
+  await expect(page.getByTestId('editor-notice')).toContainText('1 element was left out for a lock (circle /7 is locked)');
   expect(site.read(FILE)).not.toContain('>Tank</text>');
   expect(site.read(FILE)).toContain('data-iron-tag="pump_1.running" data-iron-class-true');
   await choose(page, [6]);
@@ -560,4 +560,90 @@ test('the guard names an answer that differs from the plan, so an inexact undo i
   await choose(page, RUN_BUTTON, STOP_BUTTON);
   await page.keyboard.press('ControlOrMeta+g');
   await expect(page.getByTestId('editor-notice')).toContainText('not as the editor planned it');
+});
+
+test('a lock anywhere inside a group blocks every change to the group, and the notice names the locked element', async ({ page }) => {
+  const traffic = record(page);
+  await openEditor(page, site);
+  await row(page, [14, 1]).hover();
+  await row(page, [14, 1]).getByTestId('lock-toggle').click();
+  await choose(page, RUN_BUTTON);
+  const stage = page.getByTestId('editor-page');
+  for (const key of ['Delete', 'ControlOrMeta+x', 'ControlOrMeta+g', 'Home', 'ArrowRight']) {
+    await stage.focus();
+    await page.keyboard.press(key);
+    await expect(page.getByTestId('editor-notice'), key).toContainText('text /14/1 is locked');
+    await page.getByTestId('editor-notice').getByRole('button', { name: 'Dismiss' }).click();
+  }
+  await settled(page);
+  expect(traffic.writes()).toEqual([]);
+  expect(site.read(FILE)).toBe(original);
+});
+
+test('an undo the server refuses is dropped with its diagnostic named, and the steps below it still undo', async ({ page }) => {
+  await openEditor(page, site);
+  await choose(page, PUMP);
+  await page.getByTestId('editor-page').focus();
+  await page.keyboard.press('ArrowRight');
+  await settled(page);
+  await page.keyboard.press('ArrowRight');
+  await settled(page);
+  await page.route('**/api/v1/dev/edits', (route) =>
+    route.fulfill({
+      status: 422,
+      json: { error: { code: 'invalid_edit', message: 'the edits were refused; nothing was written' }, diagnostics: [{ code: 'IRON-E075', message: 'skip lands inside a reference', severity: 'error', location: { file: FILE, line: 1, col: 1 } }] },
+    }),
+  );
+  await page.getByTestId('undo').click();
+  await expect(page.getByTestId('editor-notice')).toContainText('IRON-E075');
+  await expect(page.getByTestId('editor-notice')).toContainText('steps below it still work');
+  await page.unroute('**/api/v1/dev/edits');
+  await expect(page.getByTestId('undo')).toBeEnabled();
+  await page.getByTestId('undo').click();
+  await settled(page);
+  expect(site.read(FILE)).toBe(original);
+  await expect(page.getByTestId('undo')).toBeDisabled();
+});
+
+test('an answer that differs from the plan gets an undo built from the text as written, which still restores every byte', async ({ page }) => {
+  await openEditor(page, site);
+  let once = true;
+  await page.route('**/api/v1/dev/edits', async (route) => {
+    const answer = await route.fetch();
+    const body = (await answer.json()) as { text?: string };
+    if (once && typeof body.text === 'string') body.text = body.text.replace('cx="270"', 'cx="270" data-extra=""');
+    once = false;
+    await route.fulfill({ response: answer, json: body });
+  });
+  await choose(page, PUMP);
+  await page.getByTestId('editor-page').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByTestId('editor-notice')).toContainText('its undo was built from the file as written');
+  await page.getByTestId('undo').click();
+  await settled(page);
+  expect(site.read(FILE)).toBe(original);
+});
+
+test('a size already negative in the file is not resized into another: no handles, keys refuse, fields accept only a size above 0', async ({ page }) => {
+  const traffic = record(page);
+  const flat = original.replace('<rect x="40" y="40" width="120"', '<rect x="40" y="40" width="-5"');
+  site.write(FILE, flat);
+  await openEditor(page, site);
+  await choose(page, [1]);
+  await expect(page.locator('[data-grip]')).toHaveCount(0);
+  await expect(page.getByTestId('resize-note')).toContainText('-5');
+  await page.getByTestId('editor-page').focus();
+  await page.keyboard.press('Alt+ArrowRight');
+  await expect(page.getByTestId('editor-notice')).toContainText('-5');
+  const width = page.getByTestId('field-width');
+  await width.press('ArrowDown');
+  await width.fill('-1');
+  await width.press('Enter');
+  await expect(page.getByTestId('field-problem')).toContainText('above 0');
+  await settled(page);
+  expect(traffic.writes()).toEqual([]);
+  await width.fill('30');
+  await width.press('Enter');
+  await settled(page);
+  expect(site.read(FILE)).toContain('width="30" height="200" fill="none"');
 });

@@ -1,7 +1,7 @@
 import { checkEdits } from './api';
 import { deltaInto, invert, type Offset, type Point } from './geometry';
 import { bindEdit, describeNode, key, moveEdits, movable, nodeAt, same, type AttributeEdit, type Node } from './model';
-import { lockedNotice, samePath, topmost, unlocked } from './selection';
+import { lockedNotice, samePath, topmost } from './selection';
 import { BACK_WITHIN_MS, type Check } from './core.svelte';
 import { EditorHistory } from './history.svelte';
 
@@ -20,7 +20,7 @@ export class EditorStore extends EditorHistory {
   }
 
   moving(): number[][] {
-    return topmost(this.selection).filter((p) => !this.isLocked(p));
+    return topmost(this.selection).filter((p) => this.lockIn(p) === null);
   }
 
   nudge(dx: number, dy: number): void {
@@ -38,11 +38,11 @@ export class EditorStore extends EditorHistory {
   }
 
   private held(dx: number, dy: number): number | null {
-    const { paths, skipped } = unlocked(this.selection, (p) => this.isLocked(p));
+    const { paths, skipped, name } = this.lockReport();
     const nodes = paths.flatMap((p) => (this.root ? (nodeAt(this.root, p) ?? []) : []));
     if (this.refusedWhy()) return null;
     if (nodes.length === 0) {
-      if (skipped > 0) this.notice = lockedNotice(skipped, 0);
+      if (skipped > 0) this.notice = lockedNotice(skipped, 0, name);
       return null;
     }
     const fixed = nodes.find((n) => !movable(n));

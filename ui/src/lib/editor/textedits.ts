@@ -50,7 +50,7 @@ export function ownLine(text: string, start: number, end: number): [number, numb
   const lineStart = text.lastIndexOf('\n', start - 1) + 1;
   const newline = text.indexOf('\n', end);
   if (newline < 0) return [start, end];
-  const blank = (s: string) => s.trim() === '';
+  const blank = (s: string) => /^[ \t\r\n]*$/.test(s);
   return blank(text.slice(lineStart, start)) && blank(text.slice(end, newline + 1)) ? [lineStart, newline + 1] : [start, end];
 }
 
@@ -166,6 +166,36 @@ export function undoOf(text: string, edits: Edit[]): { undo: Edit[]; after: stri
     now = next;
   }
   return { undo, after: now };
+}
+
+function spanning(before: SourceElement, after: SourceElement, from: number, toBefore: number, toAfter: number): number[] {
+  const path: number[] = [];
+  let b = before;
+  let a = after;
+  for (;;) {
+    const i = a.children.findIndex((c, k) => c.span.start <= from && toAfter <= c.span.end && b.children[k] && b.children[k].span.start <= from && toBefore <= b.children[k].span.end);
+    if (i < 0) return path;
+    path.push(i);
+    a = a.children[i];
+    b = b.children[i];
+  }
+}
+
+export function undoBetween(before: string, after: string): Edit[] | null {
+  if (before === after) return [];
+  let p = 0;
+  while (p < before.length && p < after.length && before[p] === after[p]) p++;
+  let q = 0;
+  while (q < before.length - p && q < after.length - p && before[before.length - 1 - q] === after[after.length - 1 - q]) q++;
+  const a = sourceTree(after);
+  const b = sourceTree(before);
+  if (!a || !b) return null;
+  const path = spanning(b, a, p, before.length - q, after.length - q);
+  if (path.length === 0) return null;
+  const restore = inverseOf(before, { op: 'remove', element: path });
+  if (!restore) return null;
+  const undo: Edit[] = [{ op: 'remove', element: path }, restore];
+  return replayed(after, undo) === before ? undo : null;
 }
 
 export function replayed(text: string, edits: Edit[]): string | null {

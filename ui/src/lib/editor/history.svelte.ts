@@ -16,6 +16,11 @@ export class EditorHistory extends EditorCore {
         const expected = direction === 'undo' ? step.hashBefore : step.hashAfter;
         if (sent.hash !== expected) this.notice = UNEXPECTED(`${direction} of the ${step.label}`);
       }
+      if (sent.kind === 'not written' && sent.refused) {
+        this[from] = this[from].slice(0, -1);
+        const code = sent.refused.diagnostics[0]?.code;
+        this.notice = `The ${direction} of the ${step.label} was refused${code ? ` (${code}: ${sent.refused.diagnostics[0]?.message ?? sent.refused.message})` : `: ${sent.refused.message}`}, so that step was dropped and nothing was written; the steps ${direction === 'undo' ? 'below' : 'above'} it still work.`;
+      }
       await this.settle(sent, edits);
       if (sent.kind === 'written') this.selection = (direction === 'undo' ? step.before : step.after).filter((p) => this.root && nodeAt(this.root, p));
     });

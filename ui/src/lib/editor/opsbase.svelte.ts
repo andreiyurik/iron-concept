@@ -1,7 +1,7 @@
 import type { Change } from './core.svelte';
 import type { Box, Matrix } from './geometry';
 import { describeNode, nodeAt, type Node } from './model';
-import { lockedNotice, unlocked } from './selection';
+import { lockedNotice } from './selection';
 import type { EditorStore } from './store.svelte';
 import { docOf, type Doc } from './structure';
 import type { ViewState } from './view.svelte';
@@ -13,22 +13,22 @@ export class OpsBase {
   ) {}
 
   protected get targets(): number[][] {
-    return unlocked(this.store.selection, (p) => this.store.isLocked(p)).paths;
+    return this.store.lockReport().paths;
   }
 
   lockedReason(): string | null {
-    const { paths, skipped } = unlocked(this.store.selection, (p) => this.store.isLocked(p));
-    return skipped > 0 && paths.length === 0 ? lockedNotice(skipped, 0) : null;
+    const { paths, skipped, name } = this.store.lockReport();
+    return skipped > 0 && paths.length === 0 ? lockedNotice(skipped, 0, name) : null;
   }
 
   protected locks(): { why: string | null; after: (written: boolean) => void } {
     const why = this.lockedReason();
     if (why) this.store.notice = why;
-    const { paths, skipped } = unlocked(this.store.selection, (p) => this.store.isLocked(p));
+    const { paths, skipped, name } = this.store.lockReport();
     return {
       why,
       after: (written) => {
-        if (written && skipped > 0) this.store.notice = lockedNotice(skipped, paths.length);
+        if (written && skipped > 0) this.store.notice = lockedNotice(skipped, paths.length, name);
       },
     };
   }

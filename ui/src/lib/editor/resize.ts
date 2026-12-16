@@ -55,6 +55,8 @@ export function cannotResize(node: Node, toRoot: Matrix | null): string | null {
   if (!names) return WHY[node.name] ?? `A ${node.name} has no size attributes of its own to resize.`;
   const bad = names.find((n) => value(node, n) === null);
   if (bad) return `Its ${bad} is ${node.attributes[bad] === undefined ? 'missing' : `"${node.attributes[bad]}", not a plain number`}: set it in text first.`;
+  const flat = names.find((n) => !POSITIONAL.has(n) && (value(node, n) as number) <= 0);
+  if (flat) return `Its ${flat} is ${node.attributes[flat]}, which draws nothing: type a size above 0 in the field below first.`;
   if (!toRoot || !axisAligned(toRoot)) return 'It is rotated, skewed, or mirrored: handles would not follow its edges.';
   return null;
 }

@@ -10,7 +10,7 @@ import { cannotResize, resizedBox, scaleEdits } from '../src/lib/editor/resize';
 import { snapMove } from '../src/lib/editor/snap';
 import { idsOf, reindented, sourceAt, sourceTree, uniqueIds, withIds } from '../src/lib/editor/source';
 import { afterAdd, afterRemove, cannotUngroup, deletePlan, duplicatePlan, groupPlan, orderPlan, ungroupPlan, type Doc, type Plan, type Planned } from '../src/lib/editor/structure';
-import { replayed } from '../src/lib/editor/textedits';
+import { replayed, undoBetween } from '../src/lib/editor/textedits';
 import { doc, operations, PUMP_STATION, SHAPES, tree } from './shapes';
 import { fitView, revealed, stepScale, toPage, toStage, zoomAt } from '../src/lib/editor/zoom';
 
@@ -245,6 +245,8 @@ test('a resize writes each kind’s own size attributes through a non-uniform sc
   expect(cannotResize(node('rect', { x: '0', y: '0', width: '50%', height: '4' }), translate(0, 0))).toContain('"50%"');
   expect(cannotResize(node('rect', { width: '5', height: '4' }), { a: 0, b: 1, c: -1, d: 0, e: 0, f: 0 })).toContain('rotated');
   expect(cannotResize(node('ellipse', { rx: '5', ry: '4' }), translate(3, 3))).toBeNull();
+  expect(cannotResize(node('rect', { x: '0', y: '0', width: '-5', height: '4' }), translate(0, 0)), 'a stored negative size is never resized into another').toContain('-5');
+  expect(cannotResize(node('circle', { r: '0' }), translate(0, 0))).toContain('above 0');
 });
 
 test('zoom keeps the point under the pointer fixed, fits the page with a margin, steps through readable levels, and reveals a box', () => {
@@ -349,4 +351,19 @@ test('a colour is not a reference: only url(#…) and an href of #id name anothe
   const d = doc('<svg xmlns="http://www.w3.org/2000/svg"><rect fill="#f4f5f7"/><use href="#x"/><g id="x"/></svg>');
   expect(definitions(d, ['<rect fill="#f4f5f7"/>']).missing).toEqual([]);
   expect(Object.keys(definitions(d, ['<use href="#x"/>']).defs)).toEqual(['x']);
+});
+
+test('the text mirror sees only space, tab, CR, and LF as whitespace, and counts skip in code points', () => {
+  const nbsp = '<svg>\n\u00a0 <rect id="n"/>\n</svg>\n';
+  const kept = replayed(nbsp, [{ op: 'remove', element: 'n' }]);
+  expect(kept, 'a no-break space keeps the line, as the server does').toBe('<svg>\n\u00a0 \n</svg>\n');
+  const astral = '<svg><text id="t">a🔧b <tspan id="s">x</tspan></text></svg>';
+  const p = plan(deletePlan(doc(astral), [[0, 0]]));
+  expect(p.undo[0], 'four scalar values, where UTF-16 would count five').toMatchObject({ op: 'add', exact: { skip: 4 } });
+  expect(roundTrip(astral, p)).toBe(astral);
+  expect(undoBetween('<svg><g><a/></g><b/></svg>', '<svg><g><a x="1"/></g><b/></svg>')).toEqual([
+    { op: 'remove', element: [0, 0] },
+    { op: 'add', parent: [0], index: 0, fragment: '<a/>', exact: { skip: 0, before: '', after: '' } },
+  ]);
+  expect(undoBetween('<svg><a/></svg>', '<svg><a/> </svg>'), 'a change outside every element cannot be undone by element').toBeNull();
 });
