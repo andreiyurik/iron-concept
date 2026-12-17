@@ -5,8 +5,8 @@
   <img alt="IRON: a flat iron whose steam rises as quotation marks, and the line: supervisory SCADA, pressed into plain text. Still a prototype." src="docs/assets/readme-hero.svg" width="880">
 </picture>
 
-**Open-source supervisory SCADA for small sites: configuration as text in Git,
-one Rust binary, a live dashboard on a mini-PC.**
+**Open-source supervisory SCADA: configuration as text in Git, one Rust binary,
+designed to scale from a mini-PC at a pump station to a large plant.**
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/status-prototype-orange.svg)](#what-works-today-and-what-does-not)
@@ -48,7 +48,7 @@ one Rust binary, a live dashboard on a mini-PC.**
 
 </div>
 
-IRON monitors and records a site — a greenhouse, a pump station, a small
+IRON monitors and records a site — a greenhouse, a pump station, a
 plant — alarms on it, notifies people, and lets an operator (or a declared
 rule) change a setpoint through one checked, journaled path. Control loops
 and protection stay in the PLC and in hard-wired safety; IRON is
@@ -129,7 +129,7 @@ ahead today is in the [honest comparison](docs/vision/honest-comparison.md).
 | Editor: any test by an automation engineer, measurements on a tablet | Not done; the frame-time and release-to-ready numbers are targets ([editor.md](docs/vision/editor.md#phase-1--progress)) |
 | A real PLC or a real site | Not yet: no run against real hardware |
 | Long unattended run | A soak harness runs the `.deb` in an x86_64 VM ([testing.md](docs/specs/testing.md#soak)); no 72 h run has passed yet |
-| Performance and scale | Not measured; every number in the specs is a **target** |
+| Performance and scale | Not measured; the design target is 100,000 tags ([architecture.md § scaling design](docs/specs/architecture.md#scaling-design)), and every number in the specs is a **target** |
 | OPC-UA, S7, MQTT drivers | Not built |
 | `iron deploy`, `iron field`, `iron diff` | Specified, not built |
 | Plant tier (remote edges, NATS JetStream, TimescaleDB) and cloud instance | Not built — [deferred](docs/business/deferred.md) with the trigger that brings each back |
