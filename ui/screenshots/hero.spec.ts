@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { copyExample, newProject, runDev } from '../e2e/devsite';
-import { demoStation, SHEET_TAGS } from '../e2e/symbols';
+import { demoStation } from '../e2e/symbols';
 
 const out = resolve(process.env.IRON_SCREENSHOTS ?? '../docs/assets/screenshots');
 const warmupMs = Number(process.env.IRON_SCREENSHOT_WARMUP_S ?? '600') * 1000;
@@ -60,30 +60,6 @@ async function idle(page: Page): Promise<void> {
 }
 
 test.beforeAll(() => mkdirSync(out, { recursive: true }));
-
-test('the mimic editor on the pump station, in both themes', async ({ page }) => {
-  test.setTimeout(240_000);
-  const project = copyExample('pump_station');
-  writeFileSync(join(project, 'config/tags/sheet.yaml'), SHEET_TAGS);
-  writeFileSync(join(project, 'config/mimics/pump_station.svg'), demoStation());
-  const site = await runDev(project, sets(stationSimulation));
-  try {
-    await page.setViewportSize(viewport);
-    await page.goto(`${site.base}/#/edit/pump_station`);
-    await expect(page.getByTestId('editor')).toHaveAttribute('data-phase', 'ready', { timeout: 20_000 });
-    await expect(page.getByTestId('write-status')).toHaveText('All changes written');
-    await page.getByRole('tab', { name: 'Objects' }).click();
-    await page.waitForTimeout(Math.min(15_000, warmupMs));
-    const pump = page.locator('[data-testid="editor-page"] .mimic svg [id^="pump-centrifugal"]').first();
-    await pump.click();
-    await expect(page.getByTestId('status-selection')).toHaveAttribute('data-count', '1');
-    await idle(page);
-    await both(page, 'editor');
-
-  } finally {
-    await site.stop();
-  }
-});
 
 test.describe('operator screens, drawn at 1280 x 720 and shot at 1600 x 900', () => {
   test.use({ deviceScaleFactor: 1.25 });
