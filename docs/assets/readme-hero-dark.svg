@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 400" width="1280" height="400" font-family="system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
-  <title>IRON: supervisory SCADA, pressed into plain text. Still a prototype.</title>
+  <title>IRON: SCADA you can git diff. Still a prototype.</title>
   <rect x="1" y="1" width="1278" height="398" rx="22" fill="#0d1117" stroke="#30363d" stroke-width="2"/>
   <g transform="translate(64,60) scale(1.16)" stroke-linecap="round" stroke-linejoin="round">
     <g fill="#f2711c" stroke="#f2711c" stroke-width=".95" transform="translate(0,20) scale(10)">
@@ -21,8 +21,8 @@
     <g transform="translate(660,0)"><rect x="0" y="98" width="24" height="104"/><rect x="56" y="98" width="24" height="104"/>
       <path d="M0 98H26L80 202H54z"/></g>
   </g>
-  <text x="388" y="252" font-size="24" font-weight="600" fill="#e6edf3">Supervisory SCADA, pressed into plain text.</text>
-  <text x="388" y="286" font-size="24" fill="#f2711c" font-weight="600">Still a prototype.</text>
-  <g font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15" fill="#6e7681" xml:space="preserve" transform="translate(990,112)"><text x="0" y="0" xml:space="preserve">zone_1:</text><text x="0" y="26" xml:space="preserve">  air_temperature:</text><text x="0" y="52" xml:space="preserve">    type: float32</text><text x="0" y="78" xml:space="preserve">    unit: "°C"</text><text x="0" y="104" xml:space="preserve">    alarms:</text><text x="0" y="130" xml:space="preserve">      low_low:</text><text x="0" y="156" xml:space="preserve" fill="#f2711c">        limit: 2</text></g>
-  <rect x="960" y="100" width="3" height="190" rx="1.5" fill="#30363d"/>
+  <text x="386" y="262" font-size="40" font-weight="700" fill="#e6edf3">SCADA you can <tspan font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" fill="#f2711c">git diff</tspan>.</text>
+  <text x="388" y="304" font-size="22" fill="#e6edf3" font-weight="600" opacity=".7">Still a prototype.</text>
+  <g font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="15" fill="#6e7681" xml:space="preserve" transform="translate(990,112)"><text x="0" y="0" xml:space="preserve">zone_1:</text><text x="0" y="26" xml:space="preserve">  air_temperature:</text><text x="0" y="52" xml:space="preserve">    type: float32</text><text x="0" y="78" xml:space="preserve">    unit: "°C"</text><text x="0" y="104" xml:space="preserve">    alarms:</text><text x="0" y="130" xml:space="preserve">      low_low:</text><text x="0" y="156" xml:space="preserve" fill="#f85149">-       limit: 2</text><text x="0" y="182" xml:space="preserve" fill="#3fb950">+       limit: 4</text></g>
+  <rect x="960" y="100" width="3" height="204" rx="1.5" fill="#30363d"/>
 </svg>

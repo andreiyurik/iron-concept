@@ -2,11 +2,14 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-hero-dark.svg">
-  <img alt="IRON: a flat iron whose steam rises as quotation marks, and the line: supervisory SCADA, pressed into plain text. Still a prototype." src="docs/assets/readme-hero.svg" width="880">
+  <img alt="IRON: a flat iron whose steam rises as quotation marks, and the line: SCADA you can git diff. Still a prototype." src="docs/assets/readme-hero.svg" width="880">
 </picture>
 
-**Open-source supervisory SCADA: configuration as text in Git, one Rust binary,
-designed to scale from a mini-PC at a pump station to a large plant.**
+**Supervisory SCADA with the developer experience of a modern web framework:
+plain-text config in Git, one Rust binary, a live mimic editor in the browser.**
+
+Designed to scale from a mini-PC at a pump station to a large plant.
+Open source, no per-tag license.
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/status-prototype-orange.svg)](#what-works-today-and-what-does-not)
