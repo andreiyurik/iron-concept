@@ -20,11 +20,11 @@ Open source, no per-tag license.
 [Why IRON](docs/vision/problem.md) · [Compared honestly](docs/vision/honest-comparison.md)
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/readme-editor-dark.png">
-  <img alt="The mimic editor of iron dev: the Objects palette on the left, a pump station drawn from library symbols with live simulated values, one pump selected and its binding slots in the inspector" src="docs/assets/screenshots/readme-editor.png" width="780">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/readme-demo-dark.gif">
+  <img alt="A recording of the mimic editor under iron dev: a pump is placed from the Objects palette, dragged across the pump station, bound to the tag pump_1.running, and the Changes panel shows the five lines the session added to the SVG file" src="docs/assets/screenshots/readme-demo.gif" width="880">
 </picture>
 
-<sub>The mimic editor under `iron dev`: a pump station drawn from the symbol library, one pump selected, its two slots bound to tags. Values are simulated.</sub>
+<sub>The mimic editor under `iron dev`: place a pump, move it, bind it to a tag, and read the change as lines of the SVG file. Values are simulated.</sub>
 
 <table>
 <tr>
