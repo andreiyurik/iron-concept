@@ -7,6 +7,7 @@ pub mod model;
 pub mod protocol;
 pub mod schema;
 pub mod system_alarms;
+pub mod staged;
 pub mod validate;
 pub mod yaml;
 

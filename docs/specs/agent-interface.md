@@ -87,8 +87,11 @@ and nothing else.
   limit or the rule for equipment below applies. `REQ-AGT-011 integration`
 - An answer longer than 32,000 characters MUST be cut to about that size by
   shortening its largest fields, with `truncated` naming each field, how
-  much of it is shown, and what to ask instead. `status`, `apply`, `next`,
-  and `base` are never cut. The CLI prints the whole document. `REQ-AGT-022 integration`
+  much of it is shown, what to ask instead, and, when nothing was written,
+  as `full` the CLI command that prints the whole document. `status`,
+  `apply`, `next`, `base`, `written`, and `equipment` are never cut, nor is
+  the diff of a change left to a person: a decision is never asked on a
+  part, so such an answer may be longer than the limit. `REQ-AGT-022 integration`
 - `generate` called with `from-io-list` and without `map` MUST NOT write
   anything; it returns the proposed mapping of the sheet's columns, the
   same proposal the CLI confirms interactively. `REQ-AGT-012 integration`
@@ -114,7 +117,11 @@ The exchanges are pinned in
   file by that path, and answer with the diff, the diagnostics, and what was
   written; `edits` applies several together or none. A result that would not
   validate is refused with its diagnostics and nothing is written
-  (REQ-CFG-008). `REQ-AGT-016 integration`
+  (REQ-CFG-008). Every new text is first written in full beside its file,
+  and a file that cannot be written stops the batch there, with nothing
+  changed; only then is each put in place by a rename. `REQ-AGT-016 integration`
+  Renames are one per file: a crash or a disk failure between two leaves
+  each file whole, some new and some old. `git status` shows which.
 - `edit` answers with `base`, a hash of the files it touches as they were. A
   call that passes a `base` MUST be refused when those files have changed
   since. Every tool that writes also refuses when a file changed between its
@@ -132,7 +139,9 @@ A change *can move equipment* when it adds, removes, or alters:
   through derived tags — except its description, unit, alarms, evidence, and
   simulated source, which only inform;
 - a connection that such a command or tag uses;
-- a mimic's command buttons: which command, which value, which label.
+- a mimic that has a command button before or after the change: anything
+  drawn in it, because a caption moved or a shape hidden changes which
+  button an operator believes to press.
 
 Both versions of the project are compared after validation has resolved
 them, not by file path, so a change in `config/tags/` that alters when a

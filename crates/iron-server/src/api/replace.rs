@@ -1,11 +1,9 @@
-use std::collections::hash_map::RandomState;
-use std::fs::{File, OpenOptions};
-use std::hash::BuildHasher;
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::io;
+use std::path::Path;
 
 use iron_config::file_hash;
 use iron_config::mimic::{self, MimicName};
+use iron_config::staged::Staged;
 
 pub enum Failure {
     Stale(Option<String>),
@@ -18,28 +16,11 @@ impl From<io::Error> for Failure {
     }
 }
 
-struct Staged(Option<PathBuf>);
-
-impl Drop for Staged {
-    fn drop(&mut self) {
-        if let Some(path) = self.0.take() {
-            let _ = std::fs::remove_file(path);
-        }
-    }
-}
-
 pub fn replace(project: &Path, mimic: &MimicName, text: &str, base: Option<&str>) -> Result<(), Failure> {
     let dir = project.join(mimic::DIR);
     std::fs::create_dir_all(&dir)?;
     let target = dir.join(format!("{}.svg", mimic.as_str()));
-    let suffix = RandomState::new().hash_one(std::process::id());
-    let temporary = dir.join(format!(".{}.svg.{suffix:016x}.tmp", mimic.as_str()));
-    let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary)?;
-    let mut staged = Staged(Some(temporary.clone()));
-    keep_permissions(&target, &file)?;
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    drop(file);
+    let staged = Staged::write(&target, text)?;
     let on_disk = match std::fs::read_to_string(&target) {
         Ok(text) => Some(file_hash(&text)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => None,
@@ -48,17 +29,7 @@ pub fn replace(project: &Path, mimic: &MimicName, text: &str, base: Option<&str>
     if on_disk.as_deref() != base {
         return Err(Failure::Stale(on_disk));
     }
-    std::fs::rename(&temporary, &target)?;
-    staged.0 = None;
-    Ok(())
-}
-
-fn keep_permissions(target: &Path, file: &File) -> io::Result<()> {
-    match std::fs::metadata(target) {
-        Ok(existing) => file.set_permissions(existing.permissions()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
-    }
+    Ok(staged.place()?)
 }
 
 #[cfg(test)]

@@ -26,7 +26,7 @@ const INSTRUCTIONS: &str = "Tools over one IRON project, a plant described in te
 
 pub const MAX_LINE: usize = 16 * 1024 * 1024;
 pub const MAX_ANSWER_CHARS: usize = 32_000;
-const NEVER_CUT: [&str; 4] = ["status", "apply", "next", "base"];
+const NEVER_CUT: [&str; 6] = ["status", "apply", "next", "base", "written", "equipment"];
 const CACHE_TTL_MS: u64 = 3_600_000;
 
 pub struct Server {
@@ -205,10 +205,11 @@ impl Server {
         let run = args.and_then(|a| {
             std::panic::catch_unwind(AssertUnwindSafe(|| ops::run(op, &context, a)))
                 .unwrap_or_else(|_| Err(format!("{name} failed unexpectedly")))
+                .map(|outcome| (outcome, a))
         });
         Ok(match run {
-            Ok(outcome) => {
-                let answer = fitted(outcome.json, op.narrower);
+            Ok((outcome, a)) => {
+                let answer = fitted(outcome.json, op.narrower, &format!("{} --json", ops::command_line(op, a)));
                 json!({
                     "content": [{ "type": "text", "text": answer.to_string() }],
                     "structuredContent": answer,
@@ -233,6 +234,17 @@ fn length(value: &Json) -> usize {
     }
 }
 
+fn place_to_cut(value: &Json) -> Option<String> {
+    let children: Vec<(String, &Json)> = match value {
+        Json::Array(items) => items.iter().enumerate().map(|(i, item)| (i.to_string(), item)).collect(),
+        Json::Object(entries) => entries.iter().map(|(key, entry)| (key.replace('~', "~0").replace('/', "~1"), entry)).collect(),
+        _ => Vec::new(),
+    };
+    let dominant = children.into_iter().find(|(_, child)| size(child) > size(value) / 2);
+    let within = dominant.and_then(|(key, child)| Some(format!("/{key}{}", place_to_cut(child)?)));
+    within.or_else(|| (length(value) > 1).then(String::new))
+}
+
 fn halve(value: &mut Json) {
     let half = length(value) / 2;
     match value {
@@ -243,21 +255,39 @@ fn halve(value: &mut Json) {
     }
 }
 
-fn fitted(mut answer: Json, narrower: &str) -> Json {
+fn never_cut(name: &str, left_to_a_person: bool) -> bool {
+    NEVER_CUT.contains(&name) || (left_to_a_person && name == "diff")
+}
+
+fn fitted(mut answer: Json, narrower: &str, full: &str) -> Json {
     let Some(fields) = answer.as_object_mut() else { return answer };
-    let mut sizes: Vec<(String, usize)> = fields.iter().map(|(k, v)| (k.clone(), size(v))).collect();
+    let left_to_a_person = fields.contains_key("apply");
+    let changed_files = left_to_a_person || fields.get("written").is_some_and(|w| length(w) > 0);
+    let mut total: usize = fields.values().map(size).sum();
+    let mut sizes: Vec<(String, usize)> =
+        fields.iter().filter(|(k, _)| !never_cut(k, left_to_a_person)).map(|(k, v)| (k.clone(), size(v))).collect();
     let mut cut: Map<String, Json> = Map::new();
-    while sizes.iter().map(|(_, s)| s).sum::<usize>() > MAX_ANSWER_CHARS {
-        let largest = sizes.iter_mut().filter(|(k, _)| length(&fields[k]) > 0 && !NEVER_CUT.contains(&k.as_str())).max_by_key(|(_, s)| *s);
-        let Some((name, size_now)) = largest else { break };
-        let value = &mut fields[name.as_str()];
-        cut.entry(name.clone()).or_insert_with(|| json!({ "of": length(value) }));
+    while total > MAX_ANSWER_CHARS {
+        let Some(largest) = (0..sizes.len()).max_by_key(|i| sizes[*i].1) else { break };
+        let (name, before) = sizes[largest].clone();
+        let field = &mut fields[name.as_str()];
+        let place = place_to_cut(field);
+        let Some((value, place)) = place.and_then(|place| Some((field.pointer_mut(&place)?, place))) else {
+            sizes.remove(largest);
+            continue;
+        };
+        let entry = cut.entry(format!("{name}{place}")).or_insert_with(|| json!({ "of": length(value) }));
         halve(value);
-        *size_now = size(value);
-        cut[name.as_str()]["shown"] = json!(length(value));
+        entry["shown"] = json!(length(value));
+        sizes[largest].1 = size(&fields[name.as_str()]);
+        total = total - before + sizes[largest].1;
     }
     if !cut.is_empty() {
-        fields.insert("truncated".into(), json!({ "fields": cut, "next": narrower }));
+        let mut truncated = json!({ "fields": cut, "next": narrower });
+        if !changed_files {
+            truncated["full"] = json!(full);
+        }
+        fields.insert("truncated".into(), truncated);
     }
     answer
 }

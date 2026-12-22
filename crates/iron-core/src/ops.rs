@@ -510,11 +510,12 @@ fn quoted(text: &str) -> String {
     }
 }
 
-fn command_line(op: &Operation, args: &Map<String, Json>) -> String {
-    let mut out = format!("iron {}", op.name);
+pub(crate) fn command_line(op: &Operation, args: &Map<String, Json>) -> String {
+    let mut out = format!("iron {}", if op.name == TEST.name { "test --sim" } else { op.name });
     let shown = |value: &Json| quoted(&value.as_str().map_or_else(|| value.to_string(), str::to_string));
     for p in op.params {
         match (p.cli, args.get(p.name)) {
+            _ if p.name == "sim" => {}
             (_, None | Some(Json::Bool(false))) => {}
             (Cli::Positional, Some(value)) => _ = write!(out, " {}", shown(value)),
             (Cli::Named(flag), Some(Json::Bool(true))) if p.kind == Kind::Flag => _ = write!(out, " {flag}"),

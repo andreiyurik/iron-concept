@@ -378,3 +378,46 @@ fn req_agt_022_an_answer_over_the_limit_is_cut_and_says_what_to_ask_instead() {
     assert_eq!(doc["truncated"]["fields"]["tags"]["shown"], doc["tags"].as_object().unwrap().len());
     assert!(doc["truncated"]["next"].as_str().unwrap().contains("ref"));
 }
+
+#[test]
+fn req_agt_019_a_button_that_only_looks_different_is_left_to_a_person() {
+    let dir = TempDir::new("mcp-button");
+    let files = iron_core::project::load(&repo::path("examples/pump_station")).unwrap();
+    iron_core::project::write(dir.path(), &iron_core::Files::new(), &files).unwrap();
+    let before = tree(&dir);
+    let button = first_button(&files);
+    let edit = json!({ "edits": [{ "op": "set", "file": "config/mimics/pump_station.svg", "element": button, "attribute": "opacity", "value": "0" }] });
+    let answer = tool_results(&dir, &[("edit", edit)])[0]["structuredContent"].clone();
+    assert_eq!((&answer["status"], &answer["equipment"][0]["kind"]), (&json!("needs_person"), &json!("button")), "{answer:#}");
+    assert_eq!(tree(&dir), before);
+}
+
+fn first_button(files: &iron_core::Files) -> Json {
+    let drawings = iron_core::drawing::drawings(&iron_core::check(files).project);
+    let button = drawings["pump_station"].bindings.iter().find(|b| b.attributes.contains_key("command")).unwrap();
+    button.element.clone()
+}
+
+#[test]
+fn req_agt_022_what_a_person_decides_on_is_never_cut_and_one_huge_entry_is_shown_in_part() {
+    let dir = copy_of_greenhouse("uncut");
+    let long = "word ".repeat(9_000);
+    let edit = json!({ "op": "set", "ref": "site.vent_setpoint.description", "value": long.trim() });
+    let answer = tool_results(&dir, &[("edit", edit)])[0]["structuredContent"].clone();
+    assert_eq!(answer["status"], "needs_person");
+    assert_eq!(answer["equipment"][0]["fields"][0]["after"].as_str().unwrap().matches("word").count(), 9_000);
+    assert_eq!(answer["diff"].as_str().unwrap().matches("word").count(), 9_000);
+    assert!(answer["truncated"].is_null(), "{}", answer["truncated"]);
+
+    let one = TempDir::new("mcp-one-huge");
+    std::fs::create_dir_all(one.join("config/tags")).unwrap();
+    let tag = format!(
+        "a:\n  t: {{ source: \"sim://sine:0:10:60s\", type: float32, unit: m, range: [0, 10], description: \"{}\" }}\n",
+        long.trim()
+    );
+    std::fs::write(one.join("config/tags/a.yaml"), tag).unwrap();
+    let doc = tool_results(&one, &[("explain", json!({ "ref": "a.t" }))])[0]["structuredContent"].clone();
+    let shown = doc["tags"]["a.t"]["config"].as_object().expect("the one entry is still there");
+    assert!(!shown.is_empty() && doc.to_string().chars().count() < iron_core::mcp::MAX_ANSWER_CHARS + 1_000);
+    assert_eq!(doc["truncated"]["full"], "iron explain a.t --json", "{:#}", doc["truncated"]);
+}
