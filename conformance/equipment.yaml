@@ -23,7 +23,9 @@ files:
         rules:
           hot: { when: "a.mean > 50", until: "a.mean < 40", value: true, release: false }
   config/mimics/plant.svg: |
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text id="t" data-iron-tag="a.mean" data-iron-format="%.0f">0</text><g id="open" data-iron-command="a.valve" data-iron-command-value="true"><text>OPEN</text></g></svg>
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text id="t" data-iron-tag="a.mean" data-iron-format="%.0f">0</text><text id="caption" x="10">OPEN</text><g id="open" data-iron-command="a.valve" data-iron-command-value="true"><text>OPEN</text></g></svg>
+  config/mimics/screen.svg: |
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text id="t" x="1" data-iron-tag="a.mean" data-iron-format="%.0f">0</text></svg>
 cases:
   - name: a command's own fields and its rules
     edits:
@@ -50,12 +52,21 @@ cases:
     expect: [[connection, meter, changed, [port]], [connection, plc_01, changed, [host]]]
   - name: the value a mimic's button sends
     edits: [{ op: set, file: config/mimics/plant.svg, element: open, attribute: data-iron-command-value, value: "false" }]
-    expect: [[button, plant, changed, [buttons]]]
+    expect: [[button, plant, changed, [buttons, drawing]]]
+  - name: a caption beside a button moves, so the operator reads another word there
+    edits: [{ op: set, file: config/mimics/plant.svg, element: caption, attribute: x, value: "90" }]
+    expect: [[button, plant, changed, [drawing]]]
+  - name: a button becomes invisible
+    edits: [{ op: set, file: config/mimics/plant.svg, element: open, attribute: opacity, value: "0" }]
+    expect: [[button, plant, changed, [drawing]]]
+  - name: a mimic without a button only informs
+    edits: [{ op: set, file: config/mimics/screen.svg, element: t, attribute: x, value: "50" }]
+    expect: []
   - name: alarms, units, and descriptions only inform
     edits:
       - { op: set, ref: a.raw.alarms.high.limit, value: 70 }
       - { op: set, ref: a.raw.description, value: "Outlet" }
-      - { op: set, file: config/mimics/plant.svg, element: t, attribute: data-iron-format, value: "%.1f" }
+      - { op: set, file: config/mimics/screen.svg, element: t, attribute: data-iron-format, value: "%.1f" }
     expect: []
   - name: a tag and a connection no command reaches
     edits:

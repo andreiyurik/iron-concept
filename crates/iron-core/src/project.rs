@@ -1,4 +1,5 @@
 use iron_config::schema::CONFIG_DIR;
+use iron_config::staged::Staged;
 use iron_config::Files;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -80,23 +81,44 @@ pub fn inside(root: &Path, rel: &str) -> io::Result<PathBuf> {
 }
 
 pub fn write(root: &Path, loaded: &Files, files: &Files) -> io::Result<()> {
-    let targets = files.keys().map(|rel| inside(root, rel)).collect::<io::Result<Vec<_>>>()?;
-    for (path, rel) in targets.iter().zip(files.keys()).filter(|(_, rel)| rel.starts_with(CONFIG_DIR)) {
+    let targets = files.keys().map(|rel| Ok((rel, inside(root, rel)?))).collect::<io::Result<Vec<_>>>()?;
+    let mut made = Vec::new();
+    let staged = stage(&targets, loaded, files, &mut made);
+    if staged.is_err() {
+        made.iter().rev().for_each(|dir| drop(std::fs::remove_dir(dir)));
+    }
+    let mut placed: Vec<&str> = Vec::new();
+    for ((rel, path), staged) in targets.iter().zip(staged?) {
+        staged.place().map_err(|e| {
+            let already = if placed.is_empty() { "nothing written".to_string() } else { format!("already written: {}", placed.join(", ")) };
+            io::Error::new(e.kind(), format!("{}: {e}; {already}", path.display()))
+        })?;
+        placed.push(rel);
+    }
+    Ok(())
+}
+
+fn stage(targets: &[(&String, PathBuf)], loaded: &Files, files: &Files, made: &mut Vec<PathBuf>) -> io::Result<Vec<Staged>> {
+    let mut staged = Vec::with_capacity(targets.len());
+    for (rel, path) in targets {
+        if let Some(dir) = path.parent() {
+            make_dirs(dir, made)?;
+        }
+        staged.push(Staged::write(path, &files[*rel]).map_err(|e| {
+            let why = format!("{}: {e}; nothing written", path.display());
+            io::Error::new(e.kind(), why)
+        })?);
+    }
+    for (rel, path) in targets.iter().filter(|(rel, _)| rel.starts_with(CONFIG_DIR)) {
         let on_disk = match std::fs::read_to_string(path) {
             Ok(text) => Some(text),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(at(path, e)),
         };
-        if on_disk.as_ref() != loaded.get(rel) {
+        if on_disk.as_ref() != loaded.get(*rel) {
             let why = format!("{rel} changed on disk meanwhile; nothing written: read it again and repeat the change");
             return Err(io::Error::new(io::ErrorKind::InvalidData, why));
         }
     }
-    for (path, text) in targets.iter().zip(files.values()) {
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| at(dir, e))?;
-        }
-        std::fs::write(path, text).map_err(|e| at(path, e))?;
-    }
-    Ok(())
+    Ok(staged)
 }

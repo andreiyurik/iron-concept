@@ -20,6 +20,9 @@ behaviour is in
   compared and a change is judged by whether a command can feel it. Guarding
   `config/commands/` alone would miss the tag a rule reads, where a changed
   scaling opens a vent.
+- **A mimic with a button is guarded whole.** What an operator sees decides
+  what they press, and swapped captions or an invisible STOP need no change
+  to a binding. Judging which drawing change misleads is a person's work.
 - **One gate, at the one place that writes.** `edit`, `generate`, the IO
   list import, and `probe --write` share it, so a new writing tool inherits
   it.
@@ -53,8 +56,8 @@ behaviour is in
 
 ## Trade-offs
 
-- A harmless change to a commanded entry, such as its description, also
-  needs a person. Over-reporting is the safe side.
+- A harmless change to a commanded entry, such as its description, or to
+  the colour of a mimic with a button, also needs a person. Over-reporting is the safe side.
 - When a side does not validate, the comparison sees only what resolved, so
   `--check` fails on it instead of guessing.
 - Whoever uses the CLI is trusted as a person, which an agent with a shell

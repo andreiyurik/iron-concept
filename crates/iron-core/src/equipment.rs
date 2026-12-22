@@ -5,7 +5,7 @@ use iron_config::diag::plural;
 use iron_config::model::{Declaration, Project};
 use iron_config::schema::EVIDENCE;
 use iron_config::yaml::Member;
-use iron_config::{check, Files};
+use iron_config::{check, file_hash, Files};
 use iron_domain::expr::Expr;
 use iron_domain::rule::Trigger;
 use serde::Serialize;
@@ -152,7 +152,11 @@ fn entry(project: &Project, kind: Kind, name: &str) -> Option<Entry> {
         Kind::Button => project.mimics.get(name).map(|mimic| {
             let shown: Vec<String> =
                 drawing::buttons(&mimic.svg).iter().map(|b| format!("{:?} sends {} = {}", b.label, b.command, b.value)).collect();
-            Entry { file: drawing::file(name), line: 1, fields: [("buttons".to_string(), shown.join(", "))].into() }
+            Entry {
+                file: drawing::file(name),
+                line: 1,
+                fields: [("buttons".to_string(), shown.join(", ")), ("drawing".to_string(), file_hash(&mimic.svg))].into(),
+            }
         }),
     }
 }
@@ -185,7 +189,7 @@ pub fn text(changes: &[Change]) -> String {
             (Kind::Command, how) => ("command", how),
             (Kind::Tag, how) => ("tag", how),
             (Kind::Connection, how) => ("connection", how),
-            (Kind::Button, how) => ("buttons on mimic", how),
+            (Kind::Button, how) => ("mimic with buttons,", how),
         };
         let how = match how {
             How::Added => "added",
