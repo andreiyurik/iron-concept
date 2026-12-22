@@ -37,3 +37,19 @@ fn req_agt_018_an_invalid_side_hides_no_command() {
     assert!(found.iter().any(|c| c.name == "a.valve"), "{found:#?}");
     assert!(changes(&broken, &files).iter().any(|c| c.name == "a.valve"));
 }
+
+#[test]
+fn req_agt_016_text_in_a_type_or_an_instance_stays_text_whatever_it_looks_like() {
+    let doc = vector("equipment.yaml");
+    let files: Files =
+        doc["files"].as_object().unwrap().iter().map(|(file, text)| (file.clone(), text.as_str().unwrap().to_string())).collect();
+    let of_type = json!({ "op": "set", "ref": "tags.speed.unit", "value": "5", "file": "config/types/pump.yaml" });
+    let of_instance = json!({ "op": "set", "ref": "instances.p1.tags", "value": "{ speed: { unit: rpm } }" });
+    let first = apply(&files, &[parse_request(&files, &of_type).unwrap(), parse_request(&files, &of_instance).unwrap()]).unwrap();
+    assert!(first["config/types/pump.yaml"].contains("unit: \"5\""), "{}", first["config/types/pump.yaml"]);
+    let mut files = files;
+    files.extend(first);
+    let of_instance = json!({ "op": "set", "ref": "instances.p1.tags.speed.unit", "value": "7" });
+    let second = apply(&files, &[parse_request(&files, &of_instance).unwrap()]).unwrap();
+    assert!(second["config/tags/pumps.yaml"].contains("unit: \"7\""), "{}", second["config/tags/pumps.yaml"]);
+}
