@@ -5,7 +5,7 @@
   <rect data-iron-tag="station.tank_level" data-iron-fill="vertical" data-iron-range="[0, 100]"
         x="43" y="43" width="114" height="194" fill="#6b7280"/>
   <text x="100" y="30" text-anchor="middle" font-weight="bold">Tank</text>
-  <text data-iron-tag="station.tank_level" data-iron-format="%.0f %%" x="100" y="265" text-anchor="middle">--</text>
+  <text data-iron-tag="station.tank_level" data-iron-format="%.1f %%" x="100" y="265" text-anchor="middle">--</text>
   <text data-iron-quality="station.tank_level" x="100" y="285" text-anchor="middle">NO VALUE</text>
 
   <path d="M160 220 H230" fill="none" stroke="#6b7280" stroke-width="8"/>
@@ -19,8 +19,8 @@
           cx="300" cy="190" r="8" fill="#ef4444" stroke="currentColor"/>
 
   <path data-iron-tag="pump_1.running" data-iron-animate-true="flow" d="M290 220 H600" fill="none" stroke="#6b7280" stroke-width="8"/>
-  <text data-iron-tag="station.discharge_pressure" data-iron-format="%.1f bar" x="420" y="200" text-anchor="middle">--</text>
-  <text data-iron-tag="station.flow" data-iron-format="%.0f m³/h" x="520" y="200" text-anchor="middle">--</text>
+  <text data-iron-tag="station.discharge_pressure" data-iron-format="%.2f bar" x="420" y="200" text-anchor="middle">--</text>
+  <text data-iron-tag="station.flow" data-iron-format="%.1f m³/h" x="520" y="200" text-anchor="middle">--</text>
 
   <g data-iron-command="pump_1.run" data-iron-command-value="true">
     <rect x="360" y="60" width="90" height="40" rx="6" fill="#f3f4f6" stroke="currentColor" stroke-width="2"/>

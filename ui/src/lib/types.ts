@@ -21,6 +21,7 @@ export interface TagInfo {
   unit: string | null;
   description: string | null;
   range: [number, number] | null;
+  decimals: number | null;
   origin: 'source' | 'derived';
   alarms: AlarmInfo[];
 }
@@ -162,6 +163,16 @@ export interface CommandsView {
   manual_allowed: boolean;
 }
 
+export interface CommandChoice {
+  value: number | boolean;
+  label: string;
+}
+
+export interface Words {
+  true: string | null;
+  false: string | null;
+}
+
 export type WidgetWidth = 'quarter' | 'third' | 'half' | 'two_thirds' | 'full';
 
 export type Widget = { title: string | null; width: WidgetWidth } & (
@@ -171,7 +182,7 @@ export type Widget = { title: string | null; width: WidgetWidth } & (
   | { type: 'alarm_panel'; areas: string[] }
   | { type: 'mimic'; mimic: string }
   | { type: 'faceplate'; area: string; widgets: Widget[] }
-  | { type: 'command_button'; command: string; value: number | boolean; label: string | null }
+  | { type: 'command_button'; command: string; buttons: CommandChoice[] }
   | { type: 'setpoint'; command: string }
   | { type: 'heading'; text: string }
   | { type: 'text'; text: string }

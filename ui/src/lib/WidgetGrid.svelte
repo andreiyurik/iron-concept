@@ -11,7 +11,7 @@
   import TagCard from './TagCard.svelte';
   import { RANGES } from './trend';
   import TrendView from './TrendView.svelte';
-  import type { AlarmView, Widget } from './types';
+  import type { AlarmView, Widget, Words } from './types';
   import WidgetGrid from './WidgetGrid.svelte';
 
   const TREND_HEIGHT = 220;
@@ -34,6 +34,10 @@
     return areaOfTag(path) === area ? tagLabel(path) : `${humanize(areaOfTag(path))} · ${tagLabel(path)}`;
   }
 
+  let words = $derived(
+    new Map(widgets.flatMap((w): [string, Words][] => (w.type === 'status' ? [[w.tag, { true: w.when_true, false: w.when_false }]] : []))),
+  );
+
   function alarmsOf(areas: string[]): AlarmView[] {
     return listedAlarms(alarms).filter((a) => areas.length === 0 || areas.includes(areaOfTag(a.tag)));
   }
@@ -43,7 +47,7 @@
   }
 </script>
 
-{#snippet card(path: string, title: string | null, words?: { true: string | null; false: string | null })}
+{#snippet card(path: string, title: string | null, words?: Words)}
   {@const tag = live.byPath.get(path)}
   {#if tag}
     <TagCard
@@ -57,6 +61,8 @@
       {words}
       {onselect}
     />
+  {:else}
+    <p class="banner fault-text" data-testid="missing-tag">This page has no tag {path}. Reload the page.</p>
   {/if}
 {/snippet}
 
@@ -102,7 +108,7 @@
           </Panel>
         {:else if widget.type === 'mimic'}
           <Panel title={widget.title ?? humanize(widget.mimic)}>
-            <MimicDrawing name={widget.mimic} generation={live.dev?.generation ?? 0} states={live.states} />
+            <MimicDrawing name={widget.mimic} generation={live.dev?.generation ?? 0} states={live.states} tags={live.byPath} {board} />
           </Panel>
         {:else if widget.type === 'faceplate'}
           <Panel title={widget.title ?? titleOf(widget.area)}>
@@ -112,19 +118,22 @@
         {:else if widget.type === 'command_button'}
           <CommandButton
             command={widget.command}
-            value={widget.value}
+            buttons={widget.buttons}
             title={widget.title ?? labelOf(widget.command)}
-            label={widget.label}
             {board}
             states={live.states}
+            tags={live.byPath}
+            {words}
           />
         {:else if widget.type === 'setpoint'}
           <CommandPanel
             title={widget.title ?? labelOf(widget.command)}
             states={live.states}
             scope={(def) => def.command === widget.command}
-            withJournal={false}
-            shared={board}
+            tags={live.byPath}
+            {board}
+            {words}
+            operator
           />
         {:else if widget.type === 'heading'}
           <h3 class="subheading">{widget.text}</h3>

@@ -167,6 +167,15 @@ pub fn number(text: &str) -> Option<f64> {
 }
 
 #[must_use]
+pub fn number_json(n: f64) -> serde_json::Value {
+    if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 {
+        serde_json::Value::from(n as i64)
+    } else {
+        serde_json::Value::from(n)
+    }
+}
+
+#[must_use]
 pub fn parse(src: &str) -> (Option<Node>, Vec<Problem>) {
     let problem = |span, message: &str, syntax| Problem { span, path: String::new(), message: message.into(), syntax };
     let parsed = YamlFile::parse(src);

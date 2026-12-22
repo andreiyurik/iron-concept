@@ -1,3 +1,4 @@
+import { formatReading } from './display';
 import type { TagState } from './types';
 
 const PREFIX = 'data-iron-';
@@ -194,22 +195,23 @@ function geometryAt(fill: Fill, value: number, original: Record<string, string>)
   return { ...original, height: String(size), y: String(fill.origin + fill.extent - size) };
 }
 
-function textFor(binding: Binding, state: TagState | null): string | null {
+function textFor(binding: Binding, state: TagState | null, decimals: number | null): string | null {
   if (!binding.text) return null;
   if (binding.tag === null) return state?.quality === 'GOOD' ? '' : qualityWord(state);
   if (!usable(state)) return qualityWord(state);
-  const body = formatPrintf(binding.format ?? '%s', state.value);
+  const plain = typeof state.value === 'number' && binding.format === null;
+  const body = plain ? formatReading(state.value as number, decimals) : formatPrintf(binding.format ?? '%s', state.value);
   return state.quality === 'GOOD' ? body : `${body} ${state.quality}`;
 }
 
-export function look(binding: Binding, state: TagState | null): Look {
+export function look(binding: Binding, state: TagState | null, decimals: number | null = null): Look {
   const value = binding.tag !== null && usable(state) ? state.value : null;
   const flag = typeof value === 'boolean' ? value : null;
   const number = typeof value === 'number' ? value : null;
   const showing = binding.visible.true || binding.visible.false;
   return {
     quality: qualityOf(state),
-    text: textFor(binding, state),
+    text: textFor(binding, state, decimals),
     classes: binding.tag === null ? {} : classesFor(binding, flag),
     display: showing ? (flag === null || binding.visible[`${flag}`] ? '' : 'none') : null,
     fill: binding.colors ? (number === null ? (binding.original.fill ?? '') : colorAt(binding.colors, number)) : null,
@@ -235,9 +237,9 @@ export function paint(target: Surface, last: Look | null, next: Look): void {
   for (const [name, value] of Object.entries(next.geometry ?? {})) if (last?.geometry?.[name] !== value) target.setAttribute(name, value);
 }
 
-export function show(bounds: Bound[], state: TagState | null): void {
+export function show(bounds: Bound[], state: TagState | null, decimals: number | null): void {
   for (const bound of bounds) {
-    const next = look(bound.binding, state);
+    const next = look(bound.binding, state, decimals);
     paint(bound.element, bound.shown, next);
     bound.shown = next;
   }

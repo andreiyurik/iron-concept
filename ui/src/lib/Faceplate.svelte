@@ -7,6 +7,7 @@
   import Button from './kit/Button.svelte';
   import Panel from './kit/Panel.svelte';
   import PriorityMark from './PriorityMark.svelte';
+  import QualityBadge from './QualityBadge.svelte';
   import Sparkline from './Sparkline.svelte';
 
   interface Props {
@@ -15,14 +16,14 @@
     points: Point[];
     alarms: AlarmView[];
     now: number;
+    tags: Map<string, TagInfo>;
     onclose: () => void;
   }
 
-  let { tag, states, points, alarms, now, onclose }: Props = $props();
+  let { tag, states, points, alarms, now, tags, onclose }: Props = $props();
 
   let state = $derived(states[tag.path] ?? null);
-  let quality = $derived(state ? state.quality : 'UNKNOWN');
-  let shown = $derived(formatValue(state));
+  let shown = $derived(formatValue(state, tag));
 
   function targets(def: CommandDefinition): boolean {
     return def.command === tag.path || def.feedback_tag === tag.path;
@@ -53,7 +54,7 @@
     <p class="value" class:absent={shown === '—'}>
       <span data-testid="faceplate-value">{shown}</span>
       {#if shown !== '—' && tag.unit}<span class="unit">{tag.unit}</span>{/if}
-      <Badge tone={quality === 'GOOD' ? 'neutral' : 'fault'} solid={quality === 'BAD'} dashed={quality === 'UNKNOWN'}>{quality}</Badge>
+      <QualityBadge {state} testid="faceplate-quality" />
       {#if state?.clock_suspect}<Badge tone="fault">CLOCK SUSPECT</Badge>{/if}
     </p>
     <Sparkline {points} {now} label={tag.path} range={tag.type === 'bool' ? [0, 1] : tag.range} />
@@ -68,7 +69,7 @@
           {#each tag.alarms as a (a.name)}
             <tr>
               <td><PriorityMark priority={a.priority} unacknowledged={unacknowledged(a.name)} /></td>
-              <td>{a.message}{#if a.limit !== null} <span class="muted">limit {formatLimit(a.limit, tag.unit)}</span>{/if}</td>
+              <td>{a.message}{#if a.limit !== null} <span class="muted">limit {formatLimit(a.limit, tag)}</span>{/if}</td>
               <td>{lifecycle(a.name)}</td>
             </tr>
           {/each}
@@ -77,7 +78,7 @@
     {/if}
   </Panel>
 
-  <CommandPanel {states} scope={targets} />
+  <CommandPanel {states} {tags} scope={targets} />
 </aside>
 
 <style>

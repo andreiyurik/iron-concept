@@ -78,27 +78,33 @@ test.describe('states the server reports, injected into the live WebSocket', () 
     expect(await style(page.getByTestId(`tag-${bad}`), 'border-top-color')).toBe(fault);
   });
 
-  test('REQ-VIS-006: normal state has no hue; UNCERTAIN, clock suspect, and no value are named in the fault color', async ({
+  test('REQ-VIS-006 REQ-VIS-042: normal state has no hue and no quality mark; UNCERTAIN, clock suspect, and no value are named in the fault color', async ({
     page,
   }) => {
-    await expect(page.getByTestId(`quality-${good}`)).toHaveText('GOOD', { timeout: 20_000 });
+    await expect(page.getByTestId(`value-${good}`)).toHaveText(/\d/, { timeout: 20_000 });
+    await expect(page.getByTestId(`quality-${good}`)).toHaveCount(0);
     const fault = await resolved(page, '--fault');
     const neutral = await resolved(page, '--muted');
 
-    expect(await style(page.getByTestId(`quality-${good}`), 'color')).toBe(neutral);
     expect(await style(page.getByTestId(`tag-${good}`), 'border-top-color')).toBe(await resolved(page, '--line'));
     expect(await style(page.getByTestId('connection'), 'color')).toBe(neutral);
     expect(await style(page.getByTestId(`sparkline-${good}`).locator('path'), 'stroke')).toBe(await resolved(page, '--trend'));
 
     await expect(page.getByTestId(`quality-${suspect}`)).toHaveText('UNCERTAIN');
     expect(await style(page.getByTestId(`quality-${suspect}`), 'color')).toBe(fault);
-    await expect(page.getByTestId(`value-${suspect}`)).toHaveText('44');
+    await expect(page.getByTestId(`value-${suspect}`)).toHaveText('44.0');
     await expect(page.getByTestId(`suspect-${suspect}`)).toHaveText('CLOCK SUSPECT');
     expect(await style(page.getByTestId(`suspect-${suspect}`), 'color')).toBe(fault);
 
     await expect(page.getByTestId(`quality-${absent}`)).toHaveText('UNKNOWN');
     await expect(page.getByTestId(`value-${absent}`)).toHaveText('—');
     expect(await style(page.getByTestId(`quality-${absent}`), 'color')).toBe(fault);
+
+    await page.getByTestId(`tag-${suspect}`).getByRole('button').click();
+    await expect(page.getByTestId('faceplate-quality')).toHaveText('UNCERTAIN');
+    await page.getByTestId(`tag-${good}`).getByRole('button').click();
+    await expect(page.getByTestId('faceplate-value')).toHaveText(/\d/);
+    await expect(page.getByTestId('faceplate-quality')).toHaveCount(0);
   });
 
   test('REQ-VIS-007, REQ-VIS-017: each alarm priority has its own color, shape and label; unacknowledged is filled, acknowledged outlined', async ({

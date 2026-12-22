@@ -33,7 +33,7 @@
     {#snippet actions()}<span class="muted">{areas.length} {areas.length === 1 ? 'area' : 'areas'}</span>{/snippet}
     <table class="k-table">
       <thead>
-        <tr><th scope="col">Area</th><th scope="col">Tags</th><th scope="col">Active alarms</th><th scope="col">Data quality</th></tr>
+        <tr><th scope="col">Area</th><th scope="col">Tags</th><th scope="col">Active alarms</th><th scope="col">Tags not GOOD</th></tr>
       </thead>
       <tbody>
         {#each rows as row (row.area.name)}
@@ -49,7 +49,7 @@
             </div></td>
             <td>
               {#if row.notGood === 0}
-                <span class="muted">all GOOD</span>
+                <span class="muted">none</span>
               {:else}
                 <Badge tone="fault">{row.notGood} not GOOD</Badge>
               {/if}

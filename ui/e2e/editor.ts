@@ -35,7 +35,7 @@ export async function openEditor(page: Page, site: DevSite): Promise<void> {
   await page.goto(`${site.base}/#/edit/pump_station`);
   await expect(page.getByTestId('editor')).toHaveAttribute('data-phase', 'ready', { timeout: 20_000 });
   await expect(page.getByTestId('write-status')).toHaveText('All changes written');
-  await expect(drawn(page, [12])).toHaveText(/^\d+ m³\/h$/, { timeout: 20_000 });
+  await expect(drawn(page, [12])).toHaveText(/^\d+\.\d m³\/h$/, { timeout: 20_000 });
 }
 
 export function drawn(page: Page, path: number[]): Locator {

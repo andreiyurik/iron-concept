@@ -2,19 +2,21 @@
   import { untrack } from 'svelte';
   import { FrameBatch } from './frame';
   import { byTag, collect, show, type Binding } from './mimic';
-  import type { TagState } from './types';
+  import type { TagInfo, TagState } from './types';
 
   type Ask = (command: string, value: number | boolean) => void;
 
   interface Props {
     svg: string;
     states: Record<string, TagState | null>;
+    tags: Map<string, TagInfo>;
     onask: Ask;
     interactive?: boolean;
+    refusal?: (command: string) => string;
     onrender?: (root: SVGSVGElement) => void;
   }
 
-  let { svg, states, onask, interactive = true, onrender }: Props = $props();
+  let { svg, states, tags, onask, interactive = true, refusal = () => '', onrender }: Props = $props();
 
   let host: HTMLDivElement;
   let problem = $state('');
@@ -25,8 +27,16 @@
     return document.querySelector('parsererror') ? null : (document.documentElement as unknown as SVGSVGElement);
   }
 
-  function arm(element: Element, command: NonNullable<Binding['command']>, armed: boolean): void {
-    if (!armed) {
+  function decimalsOf(path: string): number | null {
+    return tags.get(path)?.decimals ?? null;
+  }
+
+  function arm(element: Element, command: NonNullable<Binding['command']>, why: string): void {
+    const refused = interactive && why !== '';
+    element.classList.toggle('iron-command-refused', refused);
+    if (refused) element.setAttribute('aria-disabled', 'true');
+    else element.removeAttribute('aria-disabled');
+    if (!interactive) {
       for (const name of ['role', 'tabindex', 'aria-label']) element.removeAttribute(name);
       element.classList.remove('iron-command');
       return;
@@ -34,7 +44,7 @@
     element.setAttribute('role', 'button');
     element.setAttribute('tabindex', '0');
     element.setAttribute('aria-label', `${command.name} = ${command.value}`);
-    element.classList.add('iron-command');
+    element.classList.toggle('iron-command', !refused);
   }
 
   $effect(() => {
@@ -51,10 +61,10 @@
     commands = new Map(bounds.flatMap((b) => (b.binding.command ? [[b.element, b.binding.command] as const] : [])));
     const index = byTag(bounds);
     const frame = new FrameBatch<string, TagState | null>((changes) => {
-      for (const [path, state] of changes) show(index.get(path) ?? [], state);
+      for (const [path, state] of changes) show(index.get(path) ?? [], state, decimalsOf(path));
     });
     untrack(() => {
-      for (const [path, list] of index) show(list, states[path] ?? null);
+      for (const [path, list] of index) show(list, states[path] ?? null, decimalsOf(path));
     });
     const stop = $effect.root(() => {
       for (const path of index.keys()) $effect(() => frame.queue(path, states[path] ?? null));
@@ -67,7 +77,7 @@
   });
 
   $effect(() => {
-    for (const [element, command] of commands) arm(element, command, interactive);
+    for (const [element, command] of commands) arm(element, command, refusal(command.name));
   });
 
   function commandAt(target: EventTarget | null): NonNullable<Binding['command']> | undefined {
@@ -81,7 +91,7 @@
   function ask(target: EventTarget | null): void {
     if (!interactive) return;
     const command = commandAt(target);
-    if (command) onask(command.name, command.value);
+    if (command && refusal(command.name) === '') onask(command.name, command.value);
   }
 
   $effect(() => {
@@ -118,7 +128,11 @@
   .mimic :global(.iron-command) {
     cursor: pointer;
   }
-  .mimic :global(.iron-command:focus-visible) {
+  .mimic :global(.iron-command-refused) {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+  .mimic :global([role='button']:focus-visible) {
     outline: 2px solid var(--text);
     outline-offset: 2px;
   }

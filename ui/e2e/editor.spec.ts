@@ -25,7 +25,7 @@ test('REQ-VIS-022: under iron dev the Mimics screen opens the editor, which draw
   await expect(page.getByTestId('editor')).toHaveAttribute('data-phase', 'ready', { timeout: 20_000 });
   await expect(page.getByTestId('simulated')).toHaveText('Simulated');
   const pressure = drawn(page, [11]);
-  await expect(pressure).toHaveText(/^\d+\.\d bar$/, { timeout: 20_000 });
+  await expect(pressure).toHaveText(/^\d+\.\d{2} bar$/, { timeout: 20_000 });
   await expect(pressure).toHaveAttribute('data-quality', 'GOOD');
   await showTags(page);
   await expect(page.getByTestId('tags-list').locator('[data-tag="station.discharge_pressure"]')).toContainText('bar');

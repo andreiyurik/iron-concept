@@ -1,12 +1,31 @@
-import type { CommandEntry } from './types';
+import { areaOfTag, formatExact, formatValue, humanize, tagLabel } from './display';
+import type { CommandDefinition, CommandEntry, TagInfo, TagState, Words } from './types';
 
 const UNKNOWN_TEXT = 'outcome unknown — the write may or may not have happened; check the process';
 
 export function shown(value: number | boolean | null | undefined, unit: string | null): string {
   if (value === null || value === undefined) return '—';
   if (typeof value === 'boolean') return value ? 'true' : 'false';
-  const text = Number.isInteger(value) ? String(value) : value.toFixed(2);
+  const text = formatExact(value);
   return unit ? `${text} ${unit}` : text;
+}
+
+export function commandLabel(command: string): string {
+  return `${humanize(areaOfTag(command))} · ${tagLabel(command)}`;
+}
+
+export function feedbackText(
+  def: CommandDefinition,
+  states: Record<string, TagState | null>,
+  tags: Map<string, TagInfo>,
+  words?: Map<string, Words>,
+): string {
+  const path = def.feedback_tag;
+  const state = path ? states[path] : null;
+  const reading = path ? formatValue(state, tags.get(path)) : '—';
+  if (!path || !state || reading === '—') return '—';
+  const text = typeof state.value === 'boolean' ? (words?.get(path)?.[`${state.value}`] ?? reading) : def.unit ? `${reading} ${def.unit}` : reading;
+  return state.quality === 'GOOD' ? text : `${text} ${state.quality}`;
 }
 
 export function describe(entry: CommandEntry): string {

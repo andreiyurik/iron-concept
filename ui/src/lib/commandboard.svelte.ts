@@ -1,5 +1,5 @@
 import { getInBackground } from './session';
-import type { CommandsView } from './types';
+import type { CommandDefinition, CommandsView } from './types';
 
 const OPEN_POLL_MS = 500;
 const IDLE_POLL_MS = 3000;
@@ -7,6 +7,8 @@ const IDLE_POLL_MS = 3000;
 export class CommandBoard {
   view = $state<CommandsView | null>(null);
   problem = $state('');
+  private users = 0;
+  private halt: () => void = () => {};
 
   load = async (): Promise<boolean> => {
     try {
@@ -21,7 +23,32 @@ export class CommandBoard {
     }
   };
 
+  definition(command: string): CommandDefinition | null {
+    return this.view?.definitions.find((d) => d.command === command) ?? null;
+  }
+
+  refusal(command: string): string {
+    if (this.problem) return this.problem;
+    if (!this.view) return 'Reading the commands…';
+    if (!this.view.enabled) return this.view.reason ?? 'Commands are not enabled.';
+    const def = this.definition(command);
+    if (!def) return 'The server has no such command.';
+    return def.allowed ? '' : `This command needs the ${def.requires_role} role.`;
+  }
+
   start(): () => void {
+    this.users += 1;
+    if (this.users === 1) this.halt = this.follow();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      this.users -= 1;
+      if (this.users === 0) this.halt();
+    };
+  }
+
+  private follow(): () => void {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
     const poll = async (): Promise<void> => {

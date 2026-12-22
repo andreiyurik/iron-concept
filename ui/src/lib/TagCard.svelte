@@ -1,8 +1,9 @@
 <script lang="ts">
-  import type { AlarmView, Point, TagInfo, TagState } from './types';
+  import type { AlarmView, Point, TagInfo, TagState, Words } from './types';
   import { countByPriority, formatValue, tagLabel } from './display';
   import Badge from './kit/Badge.svelte';
   import PriorityMark from './PriorityMark.svelte';
+  import QualityBadge from './QualityBadge.svelte';
   import Sparkline from './Sparkline.svelte';
 
   interface Props {
@@ -13,14 +14,14 @@
     alarms: AlarmView[];
     selected: boolean;
     label?: string | null;
-    words?: { true: string | null; false: string | null };
+    words?: Words;
     onselect: (path: string) => void;
   }
 
   let { tag, state, points, now, alarms, selected, label = null, words, onselect }: Props = $props();
 
   let quality = $derived(state ? state.quality : 'UNKNOWN');
-  let value = $derived(formatValue(state));
+  let value = $derived(formatValue(state, tag));
   let shown = $derived((value === 'true' || value === 'false' ? words?.[value] : null) ?? value);
   let age = $derived(state ? Math.max(0, Math.round((now - state.ts) / 1000)) : null);
   let marks = $derived(countByPriority(alarms));
@@ -30,7 +31,7 @@
   <header>
     <h4 title={tag.path}><button class="k-link k-focusable" type="button" onclick={() => onselect(tag.path)}>{label ?? tagLabel(tag.path)}</button></h4>
     {#each marks as m (m.priority)}<PriorityMark priority={m.priority} unacknowledged={m.unacknowledged} />{/each}
-    <Badge tone={quality === 'GOOD' ? 'neutral' : 'fault'} solid={quality === 'BAD'} dashed={quality === 'UNKNOWN'} testid="quality-{tag.path}">{quality}</Badge>
+    <QualityBadge {state} testid="quality-{tag.path}" />
   </header>
   <p class="value" class:absent={shown === '—'}>
     <span data-testid="value-{tag.path}">{shown}</span>

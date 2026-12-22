@@ -58,3 +58,30 @@ fn req_cli_018_only_screens_differ_is_false_when_any_other_part_of_the_project_c
         assert!(!before.only_screens_differ(&after), "a change of {part} with a mimic restarts");
     }
 }
+
+#[test]
+fn req_vis_043_decimals_come_from_the_deadband_then_the_range_and_an_integer_has_none() {
+    let decimals = |fields: &str| {
+        let tag = format!("a:\n  t: {{ source: \"modbus://h/holding/0\", {fields} }}\n");
+        let files: Files = [("config/tags/a.yaml".to_string(), tag)].into();
+        let checked = iron_config::check(&files);
+        assert!(checked.report.is_valid(), "{fields}: {}", checked.report.text());
+        checked.project.tags["a.t"].decimals()
+    };
+    let cases = [
+        ("type: float32, deadband: 0.5, range: [0, 100]", Some(1)),
+        ("type: float32, deadband: 0.05, range: [0, 10]", Some(2)),
+        ("type: float32, deadband: 0.1, range: [0, 10]", Some(1)),
+        ("type: float32, deadband: 0.001, range: [0, 10]", Some(3)),
+        ("type: float32, deadband: 5, range: [0, 1000]", Some(0)),
+        ("type: float32, deadband: 0.000000001, range: [0, 1]", Some(6)),
+        ("type: float32, range: [0, 100]", Some(1)),
+        ("type: float32, range: [0, 5000]", Some(0)),
+        ("type: uint16, deadband: 0.5, range: [0, 100]", Some(0)),
+        ("type: uint16, deadband: 0.5, range: [0, 100], scaling: { raw: [0, 1000], engineering: [0, 100] }", Some(1)),
+        ("type: bool", None),
+    ];
+    for (fields, expected) in cases {
+        assert_eq!(decimals(fields), expected, "{fields}");
+    }
+}

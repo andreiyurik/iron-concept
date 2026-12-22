@@ -29,9 +29,9 @@ for (const { example, screens } of SITES) {
     try {
       await page.goto(`${site.base}/#/${screens[0]}`);
       await expect(page.getByTestId('connection')).toContainText('live', { timeout: 20_000 });
-      const start = page.getByTestId('button-pump_1.run=true');
+      const start = page.getByTestId('button-pump_1.run');
       if (example === 'pump_station') {
-        await start.getByTestId('ask').click();
+        await start.getByTestId('ask-true').click();
         await start.getByRole('button', { name: 'Confirm' }).click();
       }
       await page.mouse.move(0, 0);

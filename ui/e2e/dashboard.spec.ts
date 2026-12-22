@@ -22,12 +22,12 @@ test('the greenhouse dashboard: every tag, live values, a trend, an alarm raised
     await page.goto('/#/area/zone_1');
   });
 
-  await test.step('values from the simulator change live, with their quality', async () => {
+  await test.step('values from the simulator change live, quiet while GOOD', async () => {
     const value = page.getByTestId(`value-${temperature}`);
     await expect(value).not.toHaveText('—', { timeout: 20_000 });
     const first = await value.textContent();
     await expect(value).not.toHaveText(first ?? '', { timeout: 20_000 });
-    await expect(page.getByTestId(`quality-${temperature}`)).toHaveText('GOOD');
+    await expect(page.getByTestId(`quality-${temperature}`)).toHaveCount(0);
   });
 
   await test.step('REQ-HIS-002: a trend from the historian, drawn as steps', async () => {

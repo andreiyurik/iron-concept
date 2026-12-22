@@ -61,7 +61,7 @@
 
   function valueOf(tag: TagInfo): string {
     const state = states[tag.path];
-    const text = formatValue(state);
+    const text = formatValue(state, tag);
     const unit = text !== '—' && tag.unit ? ` ${tag.unit}` : '';
     return state && state.quality !== 'GOOD' ? `${text}${unit} ${state.quality}` : `${text}${unit}`;
   }

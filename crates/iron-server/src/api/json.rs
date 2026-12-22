@@ -52,6 +52,7 @@ fn tag(path: &TagPath, tag: &Tag) -> Json {
         "unit": tag.unit,
         "description": tag.description,
         "range": tag.range.map(|(lo, hi)| json!([lo, hi])),
+        "decimals": tag.decimals(),
         "origin": if tag.derived.is_some() { "derived" } else { "source" },
         "alarms": alarms,
     })

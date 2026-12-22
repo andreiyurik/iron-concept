@@ -76,15 +76,15 @@ test('REQ-VIS-010: the format builder writes the printf text it shows, the previ
   const traffic = record(page);
   await openEditor(page, site);
   await choose(page, PRESSURE);
-  await expect(page.getByTestId('format-text')).toHaveValue('%.1f bar');
-  await expect(page.getByTestId('format-preview')).toHaveText(/^now \d+\.\d bar$/);
-  await page.getByTestId('format-decimals').selectOption('2');
-  await settled(page);
-  expect(site.read(FILE)).toContain('data-iron-format="%.2f bar"');
+  await expect(page.getByTestId('format-text')).toHaveValue('%.2f bar');
   await expect(page.getByTestId('format-preview')).toHaveText(/^now \d+\.\d{2} bar$/);
+  await page.getByTestId('format-decimals').selectOption('3');
+  await settled(page);
+  expect(site.read(FILE)).toContain('data-iron-format="%.3f bar"');
+  await expect(page.getByTestId('format-preview')).toHaveText(/^now \d+\.\d{3} bar$/);
   await page.getByTestId('format-unit').uncheck();
   await settled(page);
-  expect(site.read(FILE)).toContain('data-iron-format="%.2f"');
+  expect(site.read(FILE)).toContain('data-iron-format="%.3f"');
   const sent = traffic.writes().length;
   await page.getByTestId('format-text').fill('%d and %d');
   await page.getByTestId('format-text').press('Enter');
@@ -282,7 +282,7 @@ test('REQ-VIS-010: unbinding takes the tag and every effect that reads it and no
   const circle = `<circle data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500" data-iron-class-false="state-off" data-iron-animate-true="pulse"`;
   const withEffects = original
     .replace('<circle data-iron-tag="pump_1.fault" data-iron-visible-true="" data-iron-class-true="fill-red-500"', circle)
-    .replace('data-iron-format="%.1f bar"', 'data-iron-format="%.1f bar" data-iron-color-map="0:#6b7280 80:#dc2626"');
+    .replace('data-iron-format="%.2f bar"', 'data-iron-format="%.2f bar" data-iron-color-map="0:#6b7280 80:#dc2626"');
   expect(withEffects).not.toBe(original);
   site.write(FILE, withEffects);
   const traffic = record(page);
@@ -304,7 +304,7 @@ test('REQ-VIS-010: unbinding takes the tag and every effect that reads it and no
   await choose(page, PRESSURE);
   await page.getByTestId('unbind').click();
   await settled(page);
-  const pressureOff = tankOff.replace('<text data-iron-tag="station.discharge_pressure" data-iron-format="%.1f bar" data-iron-color-map="0:#6b7280 80:#dc2626" x="420"', '<text x="420"');
+  const pressureOff = tankOff.replace('<text data-iron-tag="station.discharge_pressure" data-iron-format="%.2f bar" data-iron-color-map="0:#6b7280 80:#dc2626" x="420"', '<text x="420"');
   expect(pressureOff).not.toBe(tankOff);
   expect(site.read(FILE)).toBe(pressureOff);
   expect(traffic.writes()).toHaveLength(3);

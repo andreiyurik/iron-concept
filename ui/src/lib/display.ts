@@ -3,7 +3,25 @@ import type { AlarmView, CommandStateName, Lifecycle, TagInfo, TagState } from '
 const ACRONYMS = new Set(['ph', 'ec', 'pid', 'plc', 'vpd', 'hvac', 'vfd', 'rtc', 'ntp']);
 const LETTERS_THEN_DIGITS = /^[a-z]{1,3}\d+$/;
 
-const number = new Intl.NumberFormat('en', { maximumFractionDigits: 2 });
+const FINEST = 6;
+const UNDECLARED_DECIMALS = 2;
+
+const styles = new Map<string, Intl.NumberFormat>();
+
+function written(value: number, least: number, most: number): string {
+  const key = `${least}/${most}`;
+  const style = styles.get(key) ?? new Intl.NumberFormat('en', { minimumFractionDigits: least, maximumFractionDigits: most });
+  styles.set(key, style);
+  return style.format(Number(value.toFixed(most)) || 0);
+}
+
+export function formatReading(value: number, decimals: number | null): string {
+  return written(value, decimals ?? 0, decimals ?? UNDECLARED_DECIMALS);
+}
+
+export function formatExact(value: number): string {
+  return written(value, 0, FINEST);
+}
 
 export const STATE_WORDS: Record<Lifecycle, string> = {
   NORMAL: 'Normal',
@@ -37,15 +55,16 @@ export function tagLabel(path: string): string {
   return humanize(path.slice(path.lastIndexOf('.') + 1));
 }
 
-export function formatValue(state: TagState | null | undefined): string {
+export function formatValue(state: TagState | null | undefined, tag: TagInfo | undefined): string {
   if (!state || state.quality === 'BAD' || state.value === null) return '—';
   if (typeof state.value === 'boolean') return state.value ? 'true' : 'false';
-  return number.format(state.value);
+  return formatReading(state.value, tag?.decimals ?? null);
 }
 
-export function formatLimit(limit: number | null, unit: string | null): string {
+export function formatLimit(limit: number | null, tag: TagInfo | undefined): string {
   if (limit === null) return '';
-  return unit ? `${number.format(limit)} ${unit}` : number.format(limit);
+  const text = formatExact(limit);
+  return tag?.unit ? `${text} ${tag.unit}` : text;
 }
 
 export function limitOf(tag: TagInfo | undefined, alarm: string): number | null {

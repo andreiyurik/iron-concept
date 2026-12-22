@@ -1,12 +1,12 @@
 <script lang="ts">
-  import { describe, shown, submitCommand, unsuccessful } from './command';
+  import { describe, feedbackText, shown, submitCommand, unsuccessful } from './command';
   import CommandRule from './CommandRule.svelte';
   import ConfirmStep from './ConfirmStep.svelte';
   import { COMMAND_STATE_WORDS } from './display';
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
   import Select from './kit/Select.svelte';
-  import type { CommandDefinition, CommandEntry, TagState } from './types';
+  import type { CommandDefinition, CommandEntry, TagInfo, TagState, Words } from './types';
 
   const BOOL_CHOICES = [
     { id: '', label: 'choose' },
@@ -19,12 +19,15 @@
     commands: CommandEntry[];
     manualAllowed: boolean;
     states: Record<string, TagState | null>;
+    tags: Map<string, TagInfo>;
+    words?: Map<string, Words>;
+    name?: string;
     confirming: string | null;
     onswitch: (scope: string, manual: boolean) => void;
     onrefresh: () => Promise<boolean>;
   }
 
-  let { def, commands, manualAllowed, states, confirming = $bindable(), onswitch, onrefresh }: Props = $props();
+  let { def, commands, manualAllowed, states, tags, words, name, confirming = $bindable(), onswitch, onrefresh }: Props = $props();
 
   let draft = $state<string | number | null>(null);
   let refusal = $state('');
@@ -34,12 +37,7 @@
 
   let entry = $derived((latest ? commands.find((c) => c.id === latest) : undefined) ?? commands.find((c) => c.command === def.command) ?? null);
 
-  function current(): number | boolean | null {
-    if (!def.feedback_tag) return null;
-    const state = states[def.feedback_tag];
-    if (!state || state.quality === 'BAD') return null;
-    return state.value;
-  }
+  let current = $derived(feedbackText(def, states, tags, words));
 
   function parsed(): number | boolean | null {
     const text = String(draft ?? '').trim();
@@ -76,14 +74,16 @@
 
 <div class="control" data-testid="command-{def.command}">
   <div class="head">
-    <code>{def.command}</code>
-    {#if def.feedback_tag}<span class="muted">feedback <code>{def.feedback_tag}</code>: <strong data-testid="feedback-value">{shown(current(), def.unit)}</strong></span>{/if}
+    {#if name === undefined}<code>{def.command}</code>{:else if def.description}<span class="muted">{def.description}</span>{/if}
+    {#if def.feedback_tag}
+      <span class="muted">{#if name === undefined}feedback <code>{def.feedback_tag}</code>{:else}Now{/if}: <strong data-testid="feedback-value">{current}</strong></span>
+    {/if}
   </div>
   {#each def.rules as r (r.rule)}
-    <CommandRule {def} rule={r} canSwitch={manualAllowed} onswitch={(rule) => onswitch(rule, true)} />
+    <CommandRule {def} rule={r} operator={name !== undefined} canSwitch={manualAllowed} onswitch={(rule) => onswitch(rule, true)} />
   {/each}
   {#if manualAllowed && def.rules.some((r) => !r.manual)}
-    <span class="take-manual"><Button size="sm" onclick={() => onswitch(def.command, true)} testid="manual-button">Take {def.command} in manual</Button></span>
+    <span class="take-manual"><Button size="sm" onclick={() => onswitch(def.command, true)} testid="manual-button">{name === undefined ? `Take ${def.command} in manual` : 'Take manual'}</Button></span>
   {/if}
   {#if !def.allowed}
     <p class="muted">This command needs the {def.requires_role} role.</p>
@@ -107,8 +107,8 @@
       {/if}
     </div>
     {#if confirming === def.command}
-      <ConfirmStep label="Confirm {def.command}" testid="confirm-step" confirmTestid="confirm-button" cancelTestid="cancel-button" busy={sending} onconfirm={() => void send()} oncancel={() => (confirming = null)}>
-        Set <code>{def.command}</code> from <strong>{shown(current(), def.unit)}</strong> to
+      <ConfirmStep label="Confirm {name ?? def.command}" testid="confirm-step" confirmTestid="confirm-button" cancelTestid="cancel-button" busy={sending} onconfirm={() => void send()} oncancel={() => (confirming = null)}>
+        Set {#if name === undefined}<code>{def.command}</code>{:else}{name}{/if} from <strong>{current}</strong> to
         <strong>{shown(parsed(), def.unit)}</strong>{#if def.max_step !== null}; max step {def.max_step}{/if}. This writes to the device.
       </ConfirmStep>
     {/if}

@@ -26,8 +26,8 @@
 
   function reading(a: AlarmView): string {
     const tag = tags.get(a.tag);
-    const value = formatValue(states[a.tag]);
-    const limit = formatLimit(limitOf(tag, a.alarm), tag?.unit ?? null);
+    const value = formatValue(states[a.tag], tag);
+    const limit = formatLimit(limitOf(tag, a.alarm), tag);
     const shownValue = tag?.unit && value !== '—' ? `${value} ${tag.unit}` : value;
     return limit ? `${shownValue} / ${limit}` : shownValue;
   }

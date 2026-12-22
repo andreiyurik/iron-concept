@@ -389,7 +389,7 @@ fn req_agt_019_a_button_that_only_looks_different_is_left_to_a_person() {
     let edit = json!({ "edits": [{ "op": "set", "file": "config/mimics/pump_station.svg", "element": button, "attribute": "opacity", "value": "0" }] });
     let answer = tool_results(&dir, &[("edit", edit)])[0]["structuredContent"].clone();
     assert_eq!((&answer["status"], &answer["equipment"][0]["kind"]), (&json!("needs_person"), &json!("button")), "{answer:#}");
-    let of_type = json!({ "op": "set", "ref": "dashboard.widgets.2.label", "value": "Stop", "file": "config/types/pump.yaml" });
+    let of_type = json!({ "op": "set", "ref": "dashboard.widgets.2.buttons.0.label", "value": "Stop", "file": "config/types/pump.yaml" });
     let of_site = json!({ "op": "set", "ref": "title", "value": "Station", "file": "config/dashboards/pump_station.yaml" });
     let results = tool_results(&dir, &[("edit", of_type), ("edit", of_site)]);
     for (result, name, file) in

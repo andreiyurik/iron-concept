@@ -143,7 +143,7 @@ dashboard:
   title: "{title}"
   widgets:
     - { type: status, tag: "{instance}.running", when_true: Running, when_false: Stopped }
-    - { type: command_button, command: "{instance}.run", value: true, label: Start }
+    - { type: command_button, command: "{instance}.run", buttons: [{ value: true, label: Start }, { value: false, label: Stop }] }
     - { type: trend, tags: ["{instance}.current"] }
 ```
 

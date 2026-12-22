@@ -1,10 +1,9 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import { CommandBoard } from './commandboard.svelte';
   import { humanize } from './display';
   import type { Live } from './live.svelte';
   import { href } from './route.svelte';
-  import type { AlarmView, Dashboard, Widget } from './types';
+  import type { AlarmView, Dashboard } from './types';
   import WidgetGrid from './WidgetGrid.svelte';
 
   interface Props {
@@ -18,16 +17,7 @@
 
   let { dashboard, live, alarms, tagCount, selected, onselect }: Props = $props();
 
-  function hasControls(widgets: Widget[]): boolean {
-    return widgets.some((w) => w.type === 'command_button' || w.type === 'setpoint' || (w.type === 'faceplate' && hasControls(w.widgets)));
-  }
-
   const board = new CommandBoard();
-  let controls = $derived(hasControls(dashboard.widgets));
-
-  $effect(() => {
-    if (controls) return untrack(() => board.start());
-  });
 </script>
 
 <section class="dashboard" data-testid="dashboard-{dashboard.name}">
