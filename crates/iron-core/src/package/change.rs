@@ -7,6 +7,7 @@ use crate::plc::{diagnostic, span};
 use iron_config::diag::{plural, Diagnostic, Report, PACKAGE_EDITED, PACKAGE_INSTALLED, PACKAGE_IN_USE, PACKAGE_REFUSED, TYPE_UNUSED};
 use iron_config::model::{Position, Project};
 use iron_config::schema::{type_name, INSTANCES, SCENARIOS_DIR, TAGS};
+use iron_config::visible::one_line;
 use iron_config::yaml::{self, line_col, Node};
 use iron_config::{check, Files};
 use serde_json::{json, Value as Json};
@@ -162,7 +163,14 @@ pub fn list(files: &Files) -> (Json, String) {
             locked.and_then(|locked| locked.at.as_ref().or(locked.commit.as_ref())).map(|at| format!(" at {at}")).unwrap_or_default();
         let source = locked.map_or("unknown source", |locked| locked.source.as_str());
         let mark = if edited { "  ⚠️  edited since it was installed" } else { "" };
-        let _ = writeln!(text, "{name}  {source}{version}{mark}\n  types      {}\n  instances  {}", listed(&types), listed(&instances));
+        let _ = writeln!(
+            text,
+            "{name}  {}{}{mark}\n  types      {}\n  instances  {}",
+            one_line(source),
+            one_line(&version),
+            listed(&types),
+            listed(&instances)
+        );
         json!({
             "name": name,
             "installed": locked,
@@ -280,7 +288,7 @@ fn planned(files: &Files, lock: &mut Lock, arrived: Arrived, old: Files, mut tex
     changed.retain(|file, text| files.get(file) != Some(text));
     let licences = contents.keys().filter(|inner| is_licence(inner));
     notes.extend(licences.map(|inner| format!("the text of {inner} is installed and left out of the diff")));
-    notes.iter().for_each(|note| _ = writeln!(text, "⚠️  {note}"));
+    notes.iter().for_each(|note| _ = writeln!(text, "⚠️  {}", one_line(note)));
     if !left_out.is_empty() {
         let shown: Vec<String> = left_out.iter().take(LEFT_OUT_SHOWN).map(|file| file.escape_debug().to_string()).collect();
         let more = left_out.len() - shown.len();
@@ -331,7 +339,8 @@ fn installed(files: &Files, name: &str, discard_changes: bool) -> Result<Install
     };
     let old = contents(files, name);
     if hash(&old) != locked.hash && !discard_changes {
-        let hint = format!("Nothing was written. To keep the change, move it into a type of your own that extends the package's, or into an instance's override. --discard-changes gives it up; `git log -p {}` shows it.", directory(name));
+        let inside = directory(name);
+        let hint = format!("Nothing was written. To keep the change, move it into a type of your own that extends the package's, or into an instance's override. --discard-changes gives it up; `git diff HEAD -- {inside}` shows what is not committed yet and `git log -p -- {inside}` the rest.");
         let message = format!("the files of package '{name}' were changed since it was installed");
         return Ok(Err(vec![diagnostic(PACKAGE_EDITED, line_of(files, name), message, hint)]));
     }

@@ -2,6 +2,7 @@ use std::fmt::Write;
 use std::net::IpAddr;
 use std::time::Duration;
 
+use iron_config::visible::one_line;
 use iron_domain::time::{Millis, Timestamp};
 use serde_json::{json, Map, Value as Json};
 use ureq::http::Uri;
@@ -185,7 +186,7 @@ fn entries(doc: &Json, key: &str) -> Vec<Json> {
 
 fn text_of(entry: &Json) -> String {
     let fields = entry.as_object().into_iter().flatten();
-    fields.map(|(k, v)| format!("{k}={}", v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect::<Vec<_>>().join("  ")
+    fields.map(|(k, v)| format!("{k}={}", v.as_str().map_or_else(|| v.to_string(), one_line))).collect::<Vec<_>>().join("  ")
 }
 
 fn page_that_fits(entries: impl Iterator<Item = Json>, room: usize) -> Vec<Json> {

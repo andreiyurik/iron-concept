@@ -59,6 +59,7 @@ struct Validator<'a> {
     instances: Vec<instances::Written<'a>>,
     instance_by_name: BTreeMap<String, usize>,
     origins: Origins<'a>,
+    expanded: instances::Expanded,
     dashboards: BTreeMap<String, dashboards::Written<'a>>,
 }
 
@@ -149,6 +150,7 @@ impl<'a> Validator<'a> {
             instances: Vec::new(),
             instance_by_name: BTreeMap::new(),
             origins: Origins::default(),
+            expanded: instances::Expanded::default(),
             dashboards: BTreeMap::new(),
         }
     }

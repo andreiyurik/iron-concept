@@ -7,6 +7,7 @@ use iron_config::schema::{
     in_package, FieldSpec, COMMAND_FIELDS, EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT, EVIDENCE_QUOTE, NOTIFICATIONS, TAG_FIELDS,
 };
 use iron_config::system_alarms::rule_alarm;
+use iron_config::visible::one_line;
 use iron_config::yaml::{member, Member};
 use iron_config::Files;
 use iron_domain::time::Millis;
@@ -75,7 +76,7 @@ fn not_found(m: &Manifest, name: &str, wanted: Wanted) -> Answer {
         Wanted::Scope => ("an area, a tag, or a command", "Name an area, or a tag or a command by its full path.".into()),
     };
     let json = json!({ "status": "not_found", "ref": name, "hint": hint });
-    Answer { found: false, text: format!("'{name}' is not {what} in this project\nhint: {hint}\n"), json }
+    Answer { found: false, text: format!("'{}' is not {what} in this project\nhint: {}\n", one_line(name), one_line(&hint)), json }
 }
 
 fn listed_or_none<'a>(names: impl Iterator<Item = &'a String>) -> String {
@@ -117,7 +118,8 @@ fn mimic(m: &Manifest, name: &str) -> Answer {
     let Some(drawing) = m.mimics.get(name) else { return not_found(m, name, Wanted::Mimic) };
     let mut json = drawing.to_json();
     json["status"] = json!("ok");
-    let mut text = format!("{name}  {}  ({})\n", drawing.title.as_deref().unwrap_or("untitled"), count(drawing.elements, "element"));
+    let mut text =
+        format!("{name}  {}  ({})\n", one_line(drawing.title.as_deref().unwrap_or("untitled")), count(drawing.elements, "element"));
     for b in &drawing.bindings {
         let attributes: Vec<String> = b.attributes.iter().map(|(k, v)| format!("{k}={v}")).collect();
         let label = if b.label.is_empty() { String::new() } else { format!("  \"{}\"", b.label) };
@@ -632,13 +634,13 @@ fn evidence_lines(r: &Reader) -> Vec<(String, String)> {
 
 fn shown(v: &Value) -> String {
     match v {
-        Value::Raw(t) | Value::Text(t) => t.clone(),
+        Value::Raw(t) | Value::Text(t) => one_line(t),
         other => inline(other),
     }
 }
 
 fn line(out: &mut String, label: &str, value: &str) {
-    let _ = writeln!(out, "{label:<12}{value}");
+    let _ = writeln!(out, "{:<12}{}", one_line(label), one_line(value));
 }
 
 fn not_built() -> String {

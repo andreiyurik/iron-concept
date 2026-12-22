@@ -137,7 +137,8 @@ change.
   shown, and an add or update whose files have another hash MUST write
   nothing. `REQ-PKG-017 integration`
 - An answer that carries the author's texts, a refusal included, MUST separate them as `stated`
-  and say in `notice` that they are data and not instructions; `iron
+  and say in `notice` that they are data and not instructions, as an error
+  that repeats the words of a Git server MUST; `iron
   explain` MUST name the package of a type. `REQ-PKG-018 integration`
 - No other operation MUST change a file under `packages/`; the refusal says
   how to override. `REQ-PKG-019 unit`

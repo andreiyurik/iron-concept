@@ -1,5 +1,5 @@
 use iron_config::diag::plural;
-use iron_config::visible::visible;
+use iron_config::visible::{one_line, visible};
 use iron_core::ops::{self, Cli, EquipmentChanges, Kind, Operation};
 use iron_core::{io_list, scaffold};
 use iron_runtime::process_log;
@@ -193,7 +193,7 @@ fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
     if outcome.json["status"] == "proposal" && !json {
         let map = outcome.json["map"].as_str().unwrap_or_default().to_string();
         if !std::io::stdin().is_terminal() {
-            return Err(format!("no terminal to confirm the columns; pass them explicitly:\n  --map \"{map}\""));
+            return Err(format!("no terminal to confirm the columns; pass them explicitly:\n  --map \"{}\"", one_line(&map)));
         }
         let headers: Vec<String> =
             outcome.json["headers"].as_array().into_iter().flatten().filter_map(|h| h.as_str().map(str::to_string)).collect();

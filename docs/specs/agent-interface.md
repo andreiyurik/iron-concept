@@ -100,7 +100,9 @@ and nothing else.
   and over MCP, as text and as JSON, MUST show as an escape such as
   `\u{202e}` each control character other than a tab and a line end, a
   carriage return that does not end a line, and each character that is
-  invisible or reorders text; and `apply` MUST quote them so that the command
+  invisible or reorders text. In text, a line end inside a value MUST show as
+  `\n`, so that no value starts a line of its own; diffs and the YAML of a
+  project keep their lines. `apply` MUST quote them so that the command
   shows them and still means the same (`$'…'`, for bash and zsh). `REQ-AGT-025 integration`
 - `generate` called with `from-io-list` and without `map` MUST NOT write
   anything; it returns the proposed mapping of the sheet's columns, the
