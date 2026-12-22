@@ -385,6 +385,11 @@ fn req_plc_017_a_variable_at_an_address_is_a_variable_and_nothing_else() {
         assert_eq!(errors.len(), usize::from(shares), "{one} and {other}: {errors:#?}");
         assert!(errors.iter().all(|d| d.message.contains("share")), "{errors:#?}");
     }
+    let assumed = |declared: &str| found(&at(declared)).into_iter().filter(|(code, _, _)| *code == "IRON-W154").collect::<Vec<_>>();
+    let neighbours = "  a AT %MW0 : INT;\n  b AT %MW1 : INT;\n  c AT %MW2 : INT;\n  d AT %QW4 : INT;\n  e AT %QW5 : INT;";
+    let line = line_of(&at(neighbours)[STATION], "b AT");
+    assert_eq!(assumed(neighbours), [("IRON-W154", STATION.to_string(), line)]);
+    assert_eq!(assumed("  a AT %MW0 : INT;\n  b AT %MW2 : INT;\n  c AT %MB8 : BYTE;\n  d AT %MB9 : BYTE;"), []);
     let mut inside = example();
     let block = inside[PUMP].replacen("VAR_INPUT", "VAR\n  door AT %IX0.0 : BOOL;\nEND_VAR\nVAR_INPUT", 1);
     inside.insert(PUMP.into(), block);

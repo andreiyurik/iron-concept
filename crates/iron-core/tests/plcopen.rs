@@ -1,4 +1,5 @@
 use iron_core::{plc, plcopen, sim, Diagnostic, Files};
+use iron_testkit::dir::TempDir;
 use iron_testkit::repo;
 
 const PLC: &str = "ps_plc";
@@ -534,7 +535,8 @@ fn with_the_foreign_program() -> Files {
 fn req_plc_024_a_program_not_written_for_iron_runs_under_its_own_names() {
     let files = with_the_foreign_program();
     let report = plc::validate(&files);
-    assert!(report.diagnostics.iter().all(|d| d.code.starts_with("IRON-W0")), "{:#?}", report.diagnostics);
+    let of_the_program = report.diagnostics.iter().map(|d| d.code).filter(|code| !code.starts_with("IRON-W0"));
+    assert_eq!(of_the_program.collect::<Vec<_>>(), ["IRON-W154"], "{:#?}", report.diagnostics);
     let outcomes = sim::test(&files, sim::TIME_LIMIT).unwrap();
     assert!(outcomes.len() == 1 && outcomes[0].passed, "{outcomes:#?}");
 }
@@ -548,6 +550,8 @@ fn req_plc_025_a_variable_list_keeps_its_name_addresses_and_comments_both_ways()
     }
     let xml = plcopen::export(&files, "fill_plc").unwrap_or_else(|d| panic!("{d:#?}")).xml;
     assert_eq!(xml.matches("<globalVars name=\"GVL\"").count(), 2);
+    let listed = plcopen::export(&files, "fill_plc").unwrap().text("x.xml");
+    assert!(listed.lines().any(|line| line.contains("wStatus AT %MW1 ") && line.contains("fill.status")), "{listed}");
     assert!(xml.contains("<variable name=\"wStatus\" address=\"%MW1\">") && xml.contains("<value name=\"Done\" value=\"20\" />"), "{xml}");
     let back = plcopen::import(&files, "fill_plc", XML, &xml).unwrap_or_else(|d| panic!("{d:#?}"));
     assert_eq!((back.files, back.unchanged.len()), (Files::new(), 7), "{:#?}", back.changed);
@@ -639,6 +643,25 @@ fn req_plc_024_a_wrong_name_is_an_error_at_its_line() {
     let mut alone = around_the_foreign_program();
     alone.retain(|file, _| !file.starts_with("test/"));
     assert_eq!(plc::validate(&alone).diagnostics.iter().filter(|d| d.code == "IRON-E159").count(), 1);
+    for elsewhere in [
+        "fill_plc/Names.yaml",
+        "fill_plc/names.yml",
+        "fill_plc/NAMES.YAML",
+        "names.yaml",
+        "fill_plc/lists/names.yaml",
+        "fill_plc/tags.yaml",
+    ] {
+        let dir = TempDir::new("plc-names");
+        let site = dir.path().join("site");
+        let mut files = with_the_foreign_program();
+        let names = files.remove(FOREIGN_NAMES).unwrap();
+        let place = format!("plc/{elsewhere}");
+        files.insert(place.clone(), names);
+        iron_core::project::create(&site, &files).unwrap();
+        let report = plc::validate(&iron_core::project::load(&site).unwrap());
+        let lost = report.diagnostics.iter().filter(|d| d.code == "IRON-E159" && d.location.file == place).count();
+        assert_eq!(lost, 1, "{place}: {:#?}", report.diagnostics);
+    }
 }
 
 #[test]
