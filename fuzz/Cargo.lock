@@ -441,6 +441,7 @@ version = "0.0.0"
 name = "iron-drivers"
 version = "0.0.0"
 dependencies = [
+ "iron-config",
  "iron-domain",
  "tokio",
 ]
