@@ -567,3 +567,40 @@ fn req_drv_041_043_045_protocol_mistakes_have_their_own_codes() {
     assert!(node.parse("opcua://plc/ns=3;s=Reactor/Temp;1=x").is_ok());
     assert!(node.parse("opcua://plc/Reactor.Temp").is_err());
 }
+
+#[test]
+fn req_drv_067_mqtt_addresses_are_read_and_refused_as_the_vectors_say() {
+    let mqtt = iron_config::protocol::Protocol::of_scheme("mqtt").unwrap();
+    for case in repo::vector("mqtt.yaml")["addresses"].as_array().unwrap() {
+        let parsed = mqtt.parse(case["text"].as_str().unwrap());
+        assert_eq!(parsed.is_ok(), case["valid"].as_bool().unwrap(), "{case}: {parsed:?}");
+    }
+    let uri = "mqtt://broker/stat/node/POWER?field=a.0&true=ON&false=OFF&availability=tele/node/LWT&max_age=15m";
+    let address = mqtt.parse(uri).unwrap().mqtt().unwrap().clone();
+    assert_eq!((address.host.as_str(), address.topic.as_str(), address.field.join("/").as_str()), ("broker", "stat/node/POWER", "a/0"));
+    assert_eq!(address.availability.as_deref(), Some("tele/node/LWT"));
+    assert_eq!(address.words.map(|w| (w.yes, w.no)), Some(("ON".to_string(), "OFF".to_string())));
+}
+
+#[test]
+fn req_drv_069_072_073_mqtt_mistakes_have_their_own_codes_and_an_open_broker_is_a_warning() {
+    let site = |connection: &str, source: &str, command: &str| {
+        let files = [
+            ("config/connections.yaml", format!("broker: {{ host: 10.0.0.5{connection} }}\n")),
+            ("config/tags/a.yaml", format!("a:\n  x: {{ source: \"mqtt://broker/{source}\", type: bool }}\n")),
+            ("config/commands/a.yaml", format!("a:\n  c: {{ target: \"mqtt://broker/set\", type: bool{command} }}\n")),
+        ];
+        let report = iron_config::validate(&files.into_iter().map(|(file, text)| (file.to_string(), text)).collect());
+        found(&report).into_iter().map(|(code, path)| format!("{code} {path}")).collect::<Vec<_>>()
+    };
+    let (sealed, confirmed) = (", security: tls, user: iron", ", feedback_tag: a.x");
+    assert_eq!(site(sealed, "x", confirmed), Vec::<String>::new());
+    assert_eq!(site("", "x", confirmed), ["IRON-W120 broker"]);
+    assert_eq!(site(", user: iron", "x", confirmed), ["IRON-W120 broker"], "the password can be read on the way");
+    assert_eq!(site(", security: tls", "x", confirmed), ["IRON-W120 broker"], "anonymous");
+    assert_eq!(site(sealed, "x?max_age=none", confirmed), ["IRON-E128 a.x.source"]);
+    assert_eq!(site(sealed, "x", ""), ["IRON-E129 a.c"]);
+    assert_eq!(site(sealed, "set", confirmed), ["IRON-E129 a.c.feedback_tag"]);
+    let pinned = format!(", {PINNED}");
+    assert_eq!(site(&pinned, "x", confirmed), ["IRON-E130 broker.server_certificate"]);
+}

@@ -371,6 +371,19 @@ pub struct Declarations {
 
 impl Project {
     #[must_use]
+    pub fn addresses_behind(&self, tag: &str) -> Vec<&Address> {
+        let (mut waiting, mut seen, mut addresses) = (vec![tag], BTreeSet::new(), Vec::new());
+        while let Some(path) = waiting.pop() {
+            let Some(tag) = self.tags.get(path).filter(|_| seen.insert(path)) else { continue };
+            if let Some(Source::Device(address)) = &tag.source {
+                addresses.push(address);
+            }
+            waiting.extend(tag.derived.iter().flat_map(|derived| derived.refs()));
+        }
+        addresses
+    }
+
+    #[must_use]
     pub fn connection_of(&self, address: &Address) -> (Alias, Connection) {
         match self.connections.get_key_value(address.host()) {
             Some((alias, connection)) => (alias.clone(), connection.clone()),

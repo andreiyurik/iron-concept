@@ -137,7 +137,8 @@ ahead today is in the [honest comparison](docs/vision/honest-comparison.md).
 | Performance and scale | Not measured; the design target is 100,000 tags ([architecture.md § scaling design](docs/specs/architecture.md#scaling-design)), and every number in the specs is a **target** |
 | Siemens S7 driver: DB, M, I, Q addresses, commands with read-back | Built; tested against a Snap7 server, not yet against a PLC ([spec](docs/specs/protocol-drivers.md#siemens-s7)) |
 | OPC UA client: subscriptions, commands, encryption with a pinned certificate | Built; tested against two software servers, not yet against a PLC ([spec](docs/specs/protocol-drivers.md#opc-ua)) |
-| MQTT, Modbus RTU, EtherNet/IP drivers | Not built |
+| MQTT client: sensors and gateways through the site's broker, silent devices found out, commands confirmed by feedback | Built; tested against Mosquitto, not yet with a real device ([spec](docs/specs/protocol-drivers.md#mqtt)) |
+| Modbus RTU, EtherNet/IP drivers | Not built |
 | `iron deploy`, `iron field`, `iron diff` | Specified, not built |
 | Plant tier (remote edges, NATS JetStream, TimescaleDB) and cloud instance | Not built — [deferred](docs/business/deferred.md) with the trigger that brings each back |
 | PLC logic in Structured Text | Checked with the tags and executed in `iron test --sim`; never run on a real PLC — [plc-logic.md](docs/specs/plc-logic.md) |

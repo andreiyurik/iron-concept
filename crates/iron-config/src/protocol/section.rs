@@ -1,3 +1,4 @@
+use super::opcua::Fingerprint;
 use super::Problem;
 use crate::diag;
 use crate::model::{Field, Setting};
@@ -33,6 +34,15 @@ impl<'a> Section<'a> {
 
     pub fn text(&self, field: &'static str) -> Option<&'a str> {
         self.entry.value.get(field).and_then(Node::as_str)
+    }
+
+    pub fn fingerprint(&mut self, field: &'static str) -> Option<Fingerprint> {
+        let parsed = Fingerprint::parse(self.text(field)?);
+        if parsed.is_none() {
+            let hint = "Write the 64 hexadecimal digits of the certificate's SHA-256, with or without colons.";
+            self.problem(field, Problem::new(diag::CONNECTION, "not a SHA-256 fingerprint", hint));
+        }
+        parsed
     }
 
     pub fn host(&mut self) -> String {

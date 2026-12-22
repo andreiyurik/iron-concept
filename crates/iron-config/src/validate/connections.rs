@@ -2,7 +2,7 @@ use super::{ConnectionUse, Validator};
 use crate::diag::{self, Diagnostic};
 use crate::files::Files;
 use crate::model::Project;
-use crate::protocol::{opcua, Access, Problem, Protocol, Section};
+use crate::protocol::{Access, Problem, Protocol, Section};
 use crate::schema::{self, CONNECTIONS, CONNECTION_FIELDS};
 use crate::yaml::{self, Node};
 use iron_domain::path::{is_path_segment, Alias};
@@ -15,12 +15,11 @@ pub fn missing_passwords(files: &Files, project: &Project, is_set: impl Fn(&str)
     let file = CONNECTIONS.location.path();
     let Some(root) = files.get(file).and_then(|src| yaml::parse(src).0) else { return Vec::new() };
     for c in root.entries().unwrap_or_default() {
-        let user = project.connections.get(c.key.as_str()).and_then(|c| c.settings.opcua()?.user.as_ref());
-        let variable = opcua::password_variable(&c.key);
-        if let Some(user) = user.filter(|_| !is_set(&variable)) {
+        let login = project.connections.get(c.key.as_str()).and_then(|connection| connection.settings.login(&c.key));
+        if let Some((user, variable)) = login.filter(|(_, variable)| !is_set(variable)) {
             let message = format!("`{}` logs in as `{user}`, but {variable} is not set", c.key);
             let hint = format!("Set the password in the server's environment: `read -rs {variable} && export {variable}` in a shell, or an EnvironmentFile only its owner can read for a service.");
-            v.report(diag::OPCUA_PASSWORD, file, &format!("{}.user", c.key), c.key_span, &message, &hint);
+            v.report(diag::MISSING_PASSWORD, file, &format!("{}.user", c.key), c.key_span, &message, &hint);
         }
     }
     v.diags
@@ -39,8 +38,10 @@ impl Validator<'_> {
             let written: Vec<&str> =
                 fields.iter().map(|f| f.key.as_str()).filter(|f| schema::find(CONNECTION_FIELDS, f).is_some()).collect();
             let protocol = used_by.unwrap_or_else(|| Protocol::covering(&written));
-            let variable = opcua::password_variable(&c.key);
-            let hint = format!("Remove it and set the {variable} environment variable of the server.");
+            let hint = protocol.password_variable(&c.key).map_or_else(
+                || format!("Remove it: a {}:// connection takes no password.", protocol.scheme()),
+                |variable| format!("Remove it and set the {variable} environment variable of the server."),
+            );
             let published = "a password in configuration would be published with the repository";
             self.fields(file, &c.key, fields, CONNECTION_FIELDS, Some(("password", diag::PASSWORD_FIELD, published, &hint)));
             let known = protocol.connection_fields();

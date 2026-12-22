@@ -93,13 +93,6 @@ impl OpcuaDriver {
     pub fn asking_again_every(self, ask_again: Duration) -> OpcuaDriver {
         OpcuaDriver { ask_again, ..self }
     }
-
-    fn login(&self) -> Result<Option<(String, String)>, String> {
-        let Some(user) = &self.settings.user else { return Ok(None) };
-        let variable = password_variable(self.alias.as_str());
-        let password = (self.site.secret)(&variable).ok_or_else(|| format!("{variable} is not set"))?;
-        Ok(Some((user.clone(), password)))
-    }
 }
 
 fn node(address: &Address) -> Result<NodeId, String> {
@@ -116,7 +109,8 @@ impl Driver for OpcuaDriver {
             .collect::<Result<Vec<_>, String>>()?;
         let health = Arc::new(Health::default());
         let link = Link { alias: Arc::from(self.alias.as_str()), points: points.len(), health: Arc::clone(&health), events };
-        let session = session::OpcuaSession::new(link, &self.connection, &self.settings, points, self.login()?, &self.site)?
+        let login = self.site.login(self.settings.user.as_deref(), &password_variable(self.alias.as_str()))?;
+        let session = session::OpcuaSession::new(link, &self.connection, &self.settings, points, login, &self.site)?
             .asking_again_every(self.ask_again);
         let task = tokio::spawn(supervise(Arc::new(session), self.writes.clone(), self.backoff.clone()));
         Ok(Connection::new(health, task))

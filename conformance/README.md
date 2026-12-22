@@ -19,6 +19,7 @@ assumptions. **Status:** `validate`, `edits`, `mimic-edits`, `io-list`, `dashboa
 | `mcp.yaml` | JSON-RPC lines into `iron agent mcp` → the replies, or none | [agent-interface](../docs/specs/agent-interface.md) |
 | `expressions.yaml` | Expression + inputs → value and quality | [expressions](../docs/specs/expressions.md) |
 | `decode.yaml` | Registers → values; raw → engineering units | [protocol-drivers](../docs/specs/protocol-drivers.md), [tag-model](../docs/specs/tag-model.md) |
+| `mqtt.yaml` | MQTT address text → valid or not; payload → value; availability words; command value → payload | [protocol-drivers](../docs/specs/protocol-drivers.md#mqtt) |
 | `s7.yaml` | S7 address text → the types it holds, or the correction; bytes ↔ values; points + PDU length → read requests | [protocol-drivers](../docs/specs/protocol-drivers.md#siemens-s7) |
 | `sim.yaml` | `sim://` source → accepted or rejected; generator + tag + time → value; value → what the tag type holds; duration text → milliseconds | [protocol-drivers](../docs/specs/protocol-drivers.md#simulator-addressing), [tag-model](../docs/specs/tag-model.md#durations) |
 | `polling.yaml` | Points + connection limits → read requests; scan timing → next due time and overruns; driver outcomes → acquisition quality; exception code → outcome and isolation; isolation history → rejoin; literal host → system-tag segment | [protocol-drivers](../docs/specs/protocol-drivers.md#polling), [edge-agent](../docs/specs/edge-agent.md#data-quality) |

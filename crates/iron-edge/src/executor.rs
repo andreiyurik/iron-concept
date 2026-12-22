@@ -134,7 +134,8 @@ fn prepare(
                 errors.push(fail(&format!("connection '{alias}' has no write handle")));
                 continue;
             };
-            match writer.target(target, spec.def.ty) {
+            let feedback = spec.def.feedback_tag.as_ref().map(|tag| project.addresses_behind(tag.as_str())).unwrap_or_default();
+            match writer.target_confirmed_by(target, spec.def.ty, &feedback) {
                 Ok(target) => Destination::Device(target),
                 Err(reason) => {
                     errors.push(fail(&reason));

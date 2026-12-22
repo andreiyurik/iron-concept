@@ -70,6 +70,7 @@ struct FeedbackRef {
     tag: String,
     ty: Option<TagType>,
     unit: Option<String>,
+    target: Option<Address>,
 }
 
 struct ConnectionUse {

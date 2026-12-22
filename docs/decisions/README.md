@@ -62,6 +62,7 @@ support are in [../specs/](../specs/).
 | [0053](0053-plc-logic-in-structured-text.md) | PLC logic in the project, in Structured Text, on IronPLC | Proposed |
 | [0054](0054-a-dashboard-is-a-list-of-widgets.md) | A dashboard is a list of widgets with widths in words, and an area is its own faceplate | Proposed |
 | [0056](0056-own-s7-client.md) | Our own S7 client: many addresses per request, a bit written as a bit | Proposed |
+| [0057](0057-mqtt-client.md) | MQTT: an adopted codec, our own session, and what a broker does not prove | Proposed |
 
 ## Proposing a decision
 

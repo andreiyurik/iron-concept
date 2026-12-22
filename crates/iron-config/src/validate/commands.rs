@@ -3,7 +3,7 @@ use crate::diag;
 use crate::model::{
     Command, Field, Setting, Source, COMMAND_TTL, DEFAULT_FEEDBACK_TIMEOUT, DEFAULT_REQUIRES_CONFIRM, DEFAULT_REQUIRES_ROLE,
 };
-use crate::protocol::Access;
+use crate::protocol::{Access, Address};
 use crate::schema::COMMAND_FIELDS;
 use crate::yaml::{Node, Value};
 use iron_domain::auth::Role;
@@ -31,13 +31,19 @@ impl Validator<'_> {
                 let get = |name: &str| cmd.value.get(name);
                 let ty = self.tag_type(diag::COMMAND, file, &path, cmd);
                 let target = match get("target") {
-                    Some(t) => self.source(file, &at("target"), t, ty, Access::Write).map(Source::Device),
+                    Some(t) => self.source(file, &at("target"), t, ty, Access::Write),
                     None => {
                         let hint = "Add `target:` with the writable address.";
                         self.report(diag::COMMAND, file, &path, cmd.key_span, "a command needs `target`", hint);
                         None
                     }
                 };
+                if target.as_ref().is_some_and(Address::needs_feedback) && get("feedback_tag").is_none() {
+                    let message = "nothing would tell whether this command arrived: a broker only passes it on";
+                    let hint =
+                        "Add `feedback_tag:` naming a tag that reads the state the device reports back, or a sensor that sees the effect.";
+                    self.report(diag::MQTT_FEEDBACK, file, &path, cmd.key_span, message, hint);
+                }
                 if let Some(r) = get("requires_role") {
                     match r.as_str().and_then(Role::parse) {
                         None => self.report(
@@ -73,7 +79,8 @@ impl Validator<'_> {
                 if let Some(f) = get("feedback_tag") {
                     let tag = f.as_str().unwrap_or_default().into();
                     let unit = get("unit").and_then(Node::as_str).map(str::to_string);
-                    self.feedback.push(FeedbackRef { file: file.into(), path: at("feedback_tag"), span: f.span, tag, ty, unit });
+                    let target = target.clone();
+                    self.feedback.push(FeedbackRef { file: file.into(), path: at("feedback_tag"), span: f.span, tag, ty, unit, target });
                 }
                 self.command_shape(file, &path, &cmd.value, ty, limits);
                 let text = |key: &str| get(key).and_then(Node::as_str).map(str::to_string);
@@ -105,7 +112,7 @@ impl Validator<'_> {
                 if let Some(declaration) = declaration {
                     self.project.declared.commands.insert(command_path.clone(), declaration);
                 }
-                let (Some(def), Some(target)) = (def, target) else { continue };
+                let (Some(def), Some(target)) = (def, target.map(Source::Device)) else { continue };
                 let command = Command { def, target, unit: text("unit"), description: text("description"), protection, rules };
                 self.project.commands.insert(command_path, command);
             }
@@ -157,6 +164,14 @@ impl Validator<'_> {
     pub(super) fn check_feedback(&mut self) {
         let mut found = Vec::new();
         for f in &self.feedback {
+            let read = self.project.addresses_behind(&f.tag);
+            if f.target.as_ref().is_some_and(|target| read.iter().any(|address| target.hears_itself_on(address))) {
+                let message = format!(
+                    "feedback tag '{}' reads the topic this command is published on, so IRON would hear itself and call the command done",
+                    f.tag
+                );
+                found.push((diag::MQTT_FEEDBACK, f.clone(), message, "Name a tag on the topic where the device reports its state."));
+            }
             match (self.project.tags.get(f.tag.as_str()), f.ty) {
                 (None, _) => {
                     let hint = "Name an existing tag by its full path.";

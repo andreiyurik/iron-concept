@@ -150,7 +150,7 @@ Quality transitions always publish (deadband does not apply).
   per-point outcomes ([protocol-drivers.md](protocol-drivers.md#the-driver-contract)):
   a value is `GOOD`, or `UNCERTAIN` when the device marks it so; a timeout is `UNCERTAIN`, and `BAD` from the third
   consecutive one; a protocol exception or refusal, an undecodable answer,
-  or an unreachable device is `BAD` at once,
+  a silent device behind a broker, or an unreachable device is `BAD` at once,
   and a timeout after any of them stays `BAD` until a value arrives. Range
   quality from scaling then applies on top. Sequences are pinned in
   [`conformance/polling.yaml`](../../conformance/polling.yaml). `REQ-EDG-013 unit`

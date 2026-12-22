@@ -153,6 +153,8 @@ def main():
             seeds["s7_client"].add(bytes([chunk, 0, 0, 0, 3]) + stream)
     for case in vectors.get("s7.yaml", {}).get("addresses", []):
         seeds["source"].add(f"s7://plc/{case['text']}".encode("utf-8"))
+    for case in vectors.get("mqtt.yaml", {}).get("addresses", []):
+        seeds["source"].add(case["text"].encode("utf-8"))
 
     alarm = struct.pack(">Bd", 0, 180.0) + struct.pack(">HHH", 8, 1000, 0)
     for value in [170.0, 185.0, 190.0, 175.0, 160.0]:

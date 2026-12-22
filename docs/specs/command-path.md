@@ -51,7 +51,7 @@ reactor_01:
 
 | Field | Meaning |
 |---|---|
-| `target` | Writable address. Only `modbus://` targets are written today: a coil (FC05) or a whole holding register value (FC06, FC16) — [protocol-drivers.md](protocol-drivers.md#writes) |
+| `target` | Writable address: a Modbus coil or whole holding register value, an S7 address, an OPC UA node, or an MQTT topic — [protocol-drivers.md](protocol-drivers.md#writes) |
 | `type` | The value's type, as for a tag; required |
 | `requires_role` | Minimum role, default `operator`, never `viewer` ([security.md](security.md#roles)) |
 | `requires_confirm` | Explicit confirmation before send, default `false` |
@@ -112,7 +112,7 @@ a command without a `feedback_tag` — it means the write succeeded and, where
 the protocol allows, read back as written; it never claims a confirmation
 that was not asked for. For a command with a `feedback_tag`, `EXECUTED` is
 an intermediate state, followed by `CONFIRMED` or `FAILED`; it may carry
-`readback_failed` — the device acknowledged the write but it was not read
+`readback_failed` — the device, or an MQTT broker on its behalf, acknowledged the write but it was not read
 back — so only `CONFIRMED` proves the state, and a command whose feedback
 then times out ends `FAILED` with `readback_failed`, an unknown outcome,
 because the write may or may not have taken effect. The envelope's

@@ -7,7 +7,7 @@ use crate::yaml::{Entry, Member, Node};
 use iron_domain::TagType;
 
 const SIMULATOR: &str = "sim";
-const WITHOUT_A_DRIVER: [&str; 6] = ["modbus+rtu", "mqtt", "i2c", "gpio", "1wire", "spi"];
+const WITHOUT_A_DRIVER: [&str; 5] = ["modbus+rtu", "i2c", "gpio", "1wire", "spi"];
 
 fn known_schemes() -> Vec<&'static str> {
     let mut schemes: Vec<&str> = Protocol::ALL.iter().map(|p| p.scheme()).collect();

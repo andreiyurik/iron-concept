@@ -188,14 +188,7 @@ pub fn read(section: &mut Section<'_>) -> Connection {
     let names = Security::ALL.map(Security::name).join(", ");
     let unknown = Problem::new(diag::CONNECTION, "unknown security policy", &format!("Use one of {names}."));
     let security = section.one_of("security", Security::parse, unknown, (Security::None.name(), Security::None));
-    let server_certificate = section.text("server_certificate").and_then(|text| {
-        let parsed = Fingerprint::parse(text);
-        if parsed.is_none() {
-            let hint = "Write the 64 hexadecimal digits of the certificate's SHA-256, with or without colons.";
-            section.problem("server_certificate", Problem::new(diag::CONNECTION, "not a SHA-256 fingerprint", hint));
-        }
-        parsed
-    });
+    let server_certificate = section.fingerprint("server_certificate");
     let user = section.text("user").map(str::to_string);
     let open = section.text("security").is_none_or(|written| Security::parse(written) == Some(Security::None));
     if open {

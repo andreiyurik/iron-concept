@@ -4,12 +4,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use common::{areas, edge_id, modbus_over, project, InMemory};
+use iron_config::model::Project;
 use iron_domain::path::CommandPath;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{Command, CommandResult, CommandState, Issuer, Ownership};
 use iron_domain::Value;
+use iron_drivers::Driver;
 use iron_edge::{Commands, ConnectionPlan, EdgeConfig, Plan};
 use iron_testkit::modbus::{device, writes, Shared};
+use iron_testkit::mqtt::{Broker, Device};
 use iron_transport::{in_process, Bus, CommandSender, Config, ManualClock, SessionStatus};
 use log::{LevelFilter, Log, Metadata, Record};
 
@@ -65,20 +68,21 @@ struct Site {
 }
 
 async fn site(plc: &Shared) -> Site {
+    let plc = plc.clone();
     let project = project(&[("config/tags/site.yaml", TAGS), ("config/commands/site.yaml", COMMANDS)]);
+    site_of(&project, move |m| modbus_over(m, InMemory(plc.clone()))).await
+}
+
+async fn site_of(project: &Project, dial: impl Fn(&ConnectionPlan) -> Box<dyn Driver>) -> Site {
     let clock = Arc::new(ManualClock::new(START));
     let mut bus = Config::new("site", "h", vec![Ownership { edge: edge_id(), areas: areas(&["site".to_string()]) }]);
     bus.longest_command_window = Millis::from_secs(1);
     bus.result_retention = Millis::from_secs(1);
     let Bus { commands: sender, edges, sessions, .. } = in_process(bus, clock.clone()).unwrap();
     let config = EdgeConfig::new(&edge_id(), areas(&["site".to_string()]), "h");
-    let plan = Plan::new(&project, &config).unwrap();
-    let commands = Commands::from_project(&project, &config, false);
-    let dial = {
-        let plc = plc.clone();
-        move |m: &ConnectionPlan| modbus_over(m, InMemory(plc.clone()))
-    };
-    let edge = iron_edge::start_commanding(plan, config, &project, &commands, clock.clone(), dial, edges).unwrap();
+    let plan = Plan::new(project, &config).unwrap();
+    let commands = Commands::from_project(project, &config, false);
+    let edge = iron_edge::start_commanding(plan, config, project, &commands, clock.clone(), dial, edges).unwrap();
     for _ in 0..100 {
         if matches!(sessions.status(&edge_id()), SessionStatus::Live { accepts_commands: true, .. }) {
             break;
@@ -131,4 +135,37 @@ async fn req_cmd_001_a_command_that_waits_for_the_device_past_its_ttl_expires_an
     let last = results(&mut sender, "late", CommandState::Expired).await.pop().unwrap();
     assert_eq!(last.reason.as_deref(), Some("ttl"));
     assert!(writes(&plc).is_empty());
+}
+
+const LAMP_TAGS: &str = "site:\n  lamp: { source: \"mqtt://broker/lamp/state?true=ON&false=OFF\", type: bool }\n  shown: { derived: \"site.lamp\", type: bool }\n";
+const LAMP: &str =
+    "site:\n  lamp: { target: \"mqtt://broker/lamp/set?true=ON&false=OFF\", type: bool, feedback_tag: site.shown, feedback_timeout: 2s }\n";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_drv_072_a_state_said_before_the_command_does_not_confirm_it_and_one_said_after_does() {
+    let broker = Broker::start().await;
+    let mut lamp = Device::connect(broker.port, "lamp", None).await;
+    lamp.listens("lamp/set").await;
+    let connections = format!("broker: {{ host: 127.0.0.1, port: {} }}\n", broker.port);
+    let files = [("config/tags/site.yaml", LAMP_TAGS), ("config/commands/site.yaml", LAMP), ("config/connections.yaml", &connections)];
+    let open = |c: &ConnectionPlan| {
+        let site = iron_drivers::Site { data_dir: std::path::PathBuf::new(), secret: |_| None };
+        iron_drivers::open(&c.alias, &c.connection, &c.points, &site)
+    };
+    let Site { mut sender, _edge, .. } = site_of(&project(&files), open).await;
+    while broker.subscribed().is_empty() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let on = |id: &str| Command { value: Value::Bool(true), ..command(id, "site.lamp", START, true) };
+    lamp.says("lamp/state", "ON").await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    sender.send(on("before")).unwrap();
+    assert_eq!(&lamp.hears().await.payload[..], b"ON");
+    let states: Vec<CommandState> = results(&mut sender, "before", CommandState::Failed).await.iter().map(|r| r.state).collect();
+    assert_eq!(states, [CommandState::Delivered, CommandState::Executed, CommandState::Failed]);
+    sender.send(on("after")).unwrap();
+    lamp.hears().await;
+    results(&mut sender, "after", CommandState::Executed).await;
+    lamp.says("lamp/state", "ON").await;
+    results(&mut sender, "after", CommandState::Confirmed).await;
 }
