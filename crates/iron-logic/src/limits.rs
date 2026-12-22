@@ -3,7 +3,7 @@ use ironplc_dsl::common::{
     ArraySubranges, DataTypeDeclarationKind, FunctionDeclaration, Library, LibraryElementKind, SignedInteger, SignedIntegerRef, Subrange,
     TypeName, VarDecl, VariableType,
 };
-use ironplc_dsl::core::{Id, Located, SourceSpan};
+use ironplc_dsl::core::{FileId, Id, Located, SourceSpan};
 use ironplc_dsl::direct_address::AddressAssignment;
 use ironplc_dsl::textual::StmtKind;
 use ironplc_dsl::visitor::Visitor;
@@ -15,6 +15,9 @@ pub const NESTING: usize = 256;
 pub const BRANCHES: usize = 1000;
 pub const PATH_STEPS: usize = 8;
 pub const ELEMENTS: u64 = 65_536;
+pub const SOURCE_BYTES: usize = 1 << 20;
+const TOKENS: usize = 250_000;
+const NAMES: usize = 5_000;
 
 #[derive(Default)]
 struct Group {
@@ -22,7 +25,46 @@ struct Group {
     steps: usize,
 }
 
-pub fn too_deep(tokens: &[Token]) -> Option<Problem> {
+const PRAGMAS_WITHOUT_EFFECT: [&str; 6] = ["attribute", "region", "endregion", "text", "info", "warning"];
+const LEAVE_OUT_THE_UNUSED: &str = "Leave out the blocks and libraries the program does not use.";
+
+pub fn too_large(sources: &[(&str, &str)]) -> Option<Problem> {
+    let mut left = SOURCE_BYTES;
+    for (file, text) in sources {
+        if text.len() > left {
+            let start = (0..=left).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0);
+            let span = SourceSpan { start, end: start, file_id: FileId::from_string(file) };
+            return Some(Problem::ours(
+                &span,
+                format!("the program is larger than {} MB of source here", SOURCE_BYTES >> 20),
+                LEAVE_OUT_THE_UNUSED,
+            ));
+        }
+        left -= text.len();
+    }
+    None
+}
+
+pub fn too_long(files: &[Vec<Token>]) -> Option<Problem> {
+    let counted =
+        files.iter().flatten().filter(|t| !matches!(t.token_type, TokenType::Whitespace | TokenType::Newline | TokenType::Comment));
+    let first_over = counted.into_iter().nth(TOKENS)?;
+    Some(Problem::ours(&first_over.span, format!("the program holds more than {TOKENS} words and signs"), LEAVE_OUT_THE_UNUSED))
+}
+
+pub fn unreadable(tokens: &[Token]) -> Option<Problem> {
+    too_deep(tokens).or_else(|| conditional(tokens))
+}
+
+fn conditional(tokens: &[Token]) -> Option<Problem> {
+    let pragmas = tokens.iter().filter(|t| t.token_type == TokenType::Pragma);
+    let word = |t: &Token| t.text.trim_start_matches(['{', ' ', '\t']).chars().take_while(char::is_ascii_alphabetic).collect::<String>();
+    let mut conditions = pragmas.filter(|t| !PRAGMAS_WITHOUT_EFFECT.contains(&word(t).to_ascii_lowercase().as_str()));
+    let said = "this pragma can change what is compiled, and IRON does not evaluate it".to_string();
+    conditions.next().map(|t| Problem::ours(&t.span, said, "Keep only the code the condition selects, without the pragma."))
+}
+
+fn too_deep(tokens: &[Token]) -> Option<Problem> {
     let mut groups = vec![Group::default()];
     let mut operators = 0;
     let mut branches: Vec<usize> = Vec::new();
@@ -108,6 +150,7 @@ pub fn refused_declarations(libraries: &[Library]) -> Vec<Problem> {
         known: BTreeMap::new(),
         sum: 0,
     };
+    let crowded = elements.iter().find_map(|element| too_many_names(element));
     let oversized = elements.iter().find_map(|element| {
         let name = declared_name(element)?;
         (sizes.of(&name.lower_case) > ELEMENTS).then(|| {
@@ -118,7 +161,26 @@ pub fn refused_declarations(libraries: &[Library]) -> Vec<Problem> {
             )
         })
     });
-    unsupported.found.into_iter().chain(oversized).collect()
+    unsupported.found.into_iter().chain(crowded).chain(oversized).collect()
+}
+
+fn too_many_names(element: &LibraryElementKind) -> Option<Problem> {
+    let names = match element {
+        LibraryElementKind::ProgramDeclaration(p) => p.variables.len(),
+        LibraryElementKind::FunctionBlockDeclaration(f) => f.variables.len(),
+        LibraryElementKind::FunctionDeclaration(f) => f.variables.len(),
+        LibraryElementKind::DataTypeDeclaration(DataTypeDeclarationKind::Structure(s)) => s.elements.len(),
+        LibraryElementKind::ConfigurationDeclaration(c) => {
+            c.global_var.len() + c.resource_decl.iter().map(|r| r.global_vars.len()).sum::<usize>()
+        }
+        _ => return None,
+    };
+    let name = declared_name(element).filter(|_| names > NAMES)?;
+    Some(Problem::ours(
+        &name.span(),
+        format!("{} declares {names} variables; IRON checks at most {NAMES} in one place", name.original),
+        "Group them in structures or function blocks.",
+    ))
 }
 
 #[derive(Default)]

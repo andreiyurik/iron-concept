@@ -24,8 +24,9 @@ iron plc export
    pick the file.
 2. Check the task: its interval, its priority, and that it calls the program.
    The export prints all three.
-3. Map each variable to its register in the device's I/O mapping. The export
-   prints the list; the addresses must be the ones IRON reads.
+3. Map each variable to its register in the device's I/O mapping, or for OPC UA
+   tick it in a symbol configuration. The export prints the list; the addresses
+   must be the ones IRON reads.
 4. Build, download, and test on site as usual. IRON never does this for you.
 
 ## Back
@@ -49,9 +50,10 @@ listed in [plc-logic.md](../specs/plc-logic.md#into-the-engineers-tool-and-back)
 
 ## In one click
 
-Two scripts for CODESYS's own engine (**Tools > Scripting > Execute Script
-File**). **Untested**: written from the published interface of the scripting
-API, never run. The file is `iron.xml` beside the CODESYS project.
+A script for CODESYS's own engine (**Tools > Scripting > Execute Script
+File**) writes `iron.xml` beside the CODESYS project. **Untested**: written from
+the published interface of the scripting API, never run. There is none for the
+way in: the published descriptions of `import_xml` disagree on its arguments.
 
 ```python
 import os
@@ -59,12 +61,3 @@ project = projects.primary
 path = os.path.join(os.path.dirname(project.path), "iron.xml")
 project.active_application.export_xml(path=path, recursive=True, declarations_as_plaintext=True)
 ```
-
-```python
-import os
-project = projects.primary
-path = os.path.join(os.path.dirname(project.path), "iron.xml")
-project.active_application.import_xml(path, ConflictResolve.Replace)
-```
-
-The second replaces objects of the same name in the open project. Save first.

@@ -1,6 +1,8 @@
 mod read;
 mod write;
 
+pub use read::MAX_BYTES;
+
 use crate::edit::inline;
 use crate::plc::{self, diagnostic, problem, span, start_of, Flow, Logic, PLC_DIR};
 use iron_config::diag::{plural, Diagnostic, Severity, PLC_EXCHANGE, PLC_NOT_CARRIED};
@@ -9,7 +11,7 @@ use iron_config::yaml::line_col;
 use iron_config::Files;
 use iron_logic::outline::{self, Configuration, Content, Initial, Kind, Object, Outline, Section, Task, Type, Variable};
 use serde::Serialize;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 const NAMESPACES: [&str; 2] = ["http://www.plcopen.org/xml/tc6_0200", "http://www.plcopen.org/xml/tc6_0201"];
@@ -19,6 +21,9 @@ const PLAIN_TEXT: &str = "interfaceasplaintext";
 const GLOBALS: &str = "globalvars";
 const PRODUCT: &str = "IRON";
 const FIXED_TIME: &str = "2000-01-01T00:00:00";
+const MAX_QUOTED: usize = 60;
+const TURN_ON_PLAIN_TEXT: &str =
+    "In CODESYS turn on Tools > Options > PLCopenXML > Additionally export declarations as plain text, and export again.";
 const NEW_CONFIGURATION: &str = "task.st";
 
 fn namespace() -> String {
@@ -43,7 +48,7 @@ struct Incoming {
     object: Object,
     text: String,
     plain: bool,
-    documented: bool,
+    comments: Vec<String>,
     comment_outside: bool,
 }
 
@@ -78,6 +83,7 @@ pub struct Imported {
     #[serde(skip)]
     pub files: Files,
     pub changed: Vec<String>,
+    pub emptied: Vec<String>,
     pub added: Vec<String>,
     pub unchanged: Vec<String>,
     pub not_in_the_export: Vec<String>,
@@ -87,7 +93,12 @@ pub struct Imported {
 
 pub fn connection(files: &Files, given: Option<String>) -> Result<String, String> {
     if let Some(given) = given {
-        return Ok(given);
+        let connections = iron_config::check(files).project.connections;
+        let known: Vec<&str> = connections.keys().map(|alias| alias.as_str()).collect();
+        if known.contains(&given.as_str()) {
+            return Ok(given);
+        }
+        return Err(format!("plc: '{given}' is no connection in config/connections.yaml; it has {}", plc::listed(&known)));
     }
     let mut programs: Vec<&str> =
         files.keys().filter(|file| plc::is_source(file)).filter_map(|file| Some(file[PLC_DIR.len()..].split_once('/')?.0)).collect();
@@ -126,6 +137,10 @@ fn single(text: &str) -> Result<(Object, bool), (usize, String)> {
         (1, Some(object)) => Ok((object, !outline.comments_outside.is_empty())),
         (n, _) => Err((1, format!("{n} declarations are here instead of one"))),
     }
+}
+
+fn no_code(body: &str) -> bool {
+    outline::same_code(body, "")
 }
 
 fn standalone_type(text: &str, object: &Object) -> String {
@@ -234,7 +249,23 @@ fn compact(text: &str) -> String {
     if text.contains(['\'', '"']) {
         text.to_string()
     } else {
-        text.split_whitespace().collect()
+        let text: String = text.split_whitespace().collect();
+        let value = text.split_once('#').filter(|(ty, _)| outline::elementary(ty).is_some_and(|ty| ty != Type::Elementary("TIME".into())));
+        without_outer_parentheses(value.map_or(text.as_str(), |(_, value)| value)).to_string()
+    }
+}
+
+fn without_outer_parentheses(text: &str) -> &str {
+    let Some(inner) = text.strip_prefix('(').and_then(|text| text.strip_suffix(')')) else { return text };
+    let mut depth = 0_i32;
+    let closes_early = inner.chars().any(|c| {
+        depth += i32::from(c == '(') - i32::from(c == ')');
+        depth < 0
+    });
+    if closes_early {
+        text
+    } else {
+        without_outer_parentheses(inner)
     }
 }
 
@@ -278,16 +309,33 @@ fn joined(sections: impl Iterator<Item = Section>) -> Vec<Section> {
     filled.map(|((scope, storage), variables)| Section { scope, storage, variables }).collect()
 }
 
-fn same_meaning(one: &Content, other: &Content) -> bool {
-    match (one, other) {
-        (Content::Type { ty, initial }, Content::Type { ty: other_ty, initial: other_initial }) => {
-            plain_type(ty) == plain_type(other_ty) && initial.as_ref().map(plain_initial) == other_initial.as_ref().map(plain_initial)
+fn difference(one: &Content, other: &Content) -> Option<String> {
+    let whole = |content: &Content| match content {
+        Content::Type { ty: Type::Structure(members), .. } => members.iter().map(|m| plain_variable(m).to_string()).collect(),
+        Content::Type { ty, initial } => {
+            let ty = plain_type(ty);
+            vec![initial.as_ref().map_or_else(|| ty.to_string(), |initial| format!("{ty} := {}", plain_initial(initial)))]
         }
-        (Content::Unit { returns, sections }, Content::Unit { returns: other_returns, sections: other_sections }) => {
-            returns.as_ref().map(plain_type) == other_returns.as_ref().map(plain_type) && gathered(sections) == gathered(other_sections)
+        Content::Unit { returns, sections } => {
+            let of_sections = gathered(sections).into_iter().flat_map(|section| {
+                let place = section
+                    .storage
+                    .map_or_else(|| section.scope.keyword().to_string(), |s| format!("{} {}", section.scope.keyword(), s.keyword()));
+                section.variables.into_iter().map(move |variable| format!("{variable} in {place}"))
+            });
+            returns.iter().map(|ty| plain_type(ty).to_string()).chain(of_sections).collect()
         }
-        _ => false,
+        Content::Configuration(_) => Vec::new(),
+    };
+    let (one, other): (Vec<String>, Vec<String>) = (whole(one), whole(other));
+    if one == other {
+        return None;
     }
+    let only_in = |these: &[String], those: &[String]| {
+        let known: BTreeSet<&String> = those.iter().collect();
+        these.iter().find(|part| !known.contains(part)).cloned()
+    };
+    only_in(&one, &other).or_else(|| only_in(&other, &one)).or_else(|| Some("the order of its variables".to_string()))
 }
 
 struct Merge<'a> {
@@ -347,7 +395,21 @@ impl Merge<'_> {
             self.imported.diagnostics.push(not_carried(
                 span(file, text, "", span_of.start, span_of.end),
                 format!("the comments in the declaration of {what} are lost: the export does not have them"),
-                "In CODESYS turn on Tools > Options > PLCopenXML > Additionally export declarations as plain text, and export again.",
+                TURN_ON_PLAIN_TEXT,
+            ));
+        }
+    }
+
+    fn comments_not_carried(&mut self, incoming: &Incoming, file: &str, ours: &str, what: &str) {
+        let ours = ours.split_whitespace().collect::<Vec<_>>().join(" ");
+        let missing: Vec<&str> = incoming.comments.iter().map(String::as_str).filter(|comment| !ours.contains(comment)).collect();
+        if let Some(first) = missing.first() {
+            let short: String = first.chars().take(MAX_QUOTED).collect();
+            let more = if missing.len() > 1 { format!(" and {} more", missing.len() - 1) } else { String::new() };
+            self.imported.diagnostics.push(not_carried(
+                start_of(file),
+                format!("not carried: the comment \"{short}\"{more} on the variables of {what}"),
+                TURN_ON_PLAIN_TEXT,
             ));
         }
     }
@@ -361,9 +423,16 @@ impl Merge<'_> {
         });
         let Some((file, whole, ours)) = found else {
             self.add(&format!("{}.st", theirs.name.to_ascii_lowercase()), text);
+            self.comments_not_carried(
+                incoming,
+                &format!("{PLC_DIR}{}/{}.st", self.connection, theirs.name.to_ascii_lowercase()),
+                "",
+                &what,
+            );
             self.imported.added.push(what);
             return;
         };
+        self.comments_not_carried(incoming, &file, &whole[ours.span.clone()], &what);
         if incoming.comment_outside {
             self.imported.diagnostics.push(not_carried(
                 start_of(&file),
@@ -375,7 +444,7 @@ impl Merge<'_> {
         let declaration_differs = if incoming.plain {
             ours.name != theirs.name || !outline::same_code(&whole[ours.declaration.clone()], &text[theirs.declaration.clone()])
         } else {
-            !same_meaning(&ours.content, &theirs.content)
+            difference(&ours.content, &theirs.content).is_some()
         };
         if !body_differs && !declaration_differs {
             self.imported.unchanged.push(what);
@@ -397,14 +466,8 @@ impl Merge<'_> {
         if declaration_differs && !incoming.plain {
             self.comments_lost(&file, whole, &ours.declaration, &what);
         }
-        if incoming.documented && !incoming.plain {
-            self.imported.diagnostics.push(not_carried(
-                start_of(&file),
-                format!("the comments the PLC tool holds for the variables of {what} are not carried"),
-                "In CODESYS turn on Tools > Options > PLCopenXML > Additionally export declarations as plain text, and export again.",
-            ));
-        }
-        self.imported.changed.push(what);
+        let emptied = theirs.kind != Kind::Type && no_code(&text[theirs.body.clone()]) && !no_code(&whole[ours.body.clone()]);
+        if emptied { &mut self.imported.emptied } else { &mut self.imported.changed }.push(what);
     }
 
     fn add(&mut self, name: &str, text: &str) {
@@ -480,11 +543,15 @@ impl Merge<'_> {
 
     fn finish(mut self) -> Imported {
         for (file, mut edits) in self.edits {
-            let mut text = self.files.get(&file).cloned().unwrap_or_default();
-            edits.sort_by_key(|(range, _)| std::cmp::Reverse(range.start));
+            let before = self.files.get(&file).map_or("", String::as_str);
+            edits.sort_by_key(|(range, _)| range.start);
+            let (mut text, mut at) = (String::with_capacity(before.len()), 0);
             for (range, with) in edits {
-                text.replace_range(range, &with);
+                text.push_str(&before[at..range.start]);
+                text.push_str(&with);
+                at = range.end;
             }
+            text.push_str(&before[at..]);
             self.imported.files.insert(file, text);
         }
         self.imported
@@ -494,7 +561,13 @@ impl Merge<'_> {
 impl Exported {
     #[must_use]
     pub fn text(&self, file: &str) -> String {
-        let mut out = String::from("Map these variables to the PLC's registers in the PLC tool; IRON reads and writes the addresses:\n");
+        let scheme = self.points.first().and_then(|p| p.address.split_once("://")).map_or("", |(scheme, _)| scheme);
+        let mut out = match scheme {
+            "opcua" => "Publish these variables over OPC UA: in CODESYS add a symbol configuration and tick them there. IRON reads and writes the nodes:\n",
+            "s7" => "TIA Portal does not import PLCopen XML: copy the code from plc/ as SCL sources. IRON reads and writes these addresses:\n",
+            _ => "Map these variables to the PLC's registers in the PLC tool; IRON reads and writes the addresses:\n",
+        }
+        .to_string();
         let width = |of: fn(&Point) -> &str| self.points.iter().map(|p| of(p).len()).max().unwrap_or(0);
         let (names, types) = (width(|p| &p.variable), width(|p| &p.ty));
         for p in &self.points {
@@ -503,6 +576,9 @@ impl Exported {
         for c in &self.cycles {
             let Cycle { task, interval, priority, program } = c;
             out.push_str(&format!("Task {task}: calls {program} every {interval}, priority {priority}. Check it after the import.\n"));
+        }
+        if scheme == "s7" {
+            return out;
         }
         out.push_str(&format!("In CODESYS: select Application, then Project > Import PLCopenXML > {file}\n"));
         out
@@ -513,9 +589,12 @@ impl Imported {
     #[must_use]
     pub fn text(&self) -> String {
         let mut out = String::new();
-        for (said, names) in
-            [("changed", &self.changed), ("added", &self.added), ("not in the export, kept as it is", &self.not_in_the_export)]
-        {
+        for (said, names) in [
+            ("changed", &self.changed),
+            ("changed, and lost all its code", &self.emptied),
+            ("added", &self.added),
+            ("not in the export, kept as it is", &self.not_in_the_export),
+        ] {
             names.iter().for_each(|name| out.push_str(&format!("  {said}: {name}\n")));
         }
         out.push_str(&format!("  {} unchanged\n", plural(self.unchanged.len(), "declaration")));

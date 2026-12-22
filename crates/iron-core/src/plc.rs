@@ -136,7 +136,7 @@ pub fn check(files: &Files) -> Checked {
     Checked { project, report, logic }
 }
 
-fn listed(names: &[&str]) -> String {
+pub(crate) fn listed(names: &[&str]) -> String {
     if names.is_empty() {
         "it has none".to_string()
     } else {

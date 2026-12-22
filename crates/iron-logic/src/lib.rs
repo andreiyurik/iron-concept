@@ -2,6 +2,8 @@ mod limits;
 pub mod outline;
 mod usage;
 
+pub use limits::SOURCE_BYTES;
+
 use iron_domain::time::Millis;
 use iron_domain::{TagType, Value};
 use ironplc_codegen::EmptyLookup;
@@ -33,14 +35,14 @@ pub struct Problem {
 
 impl Problem {
     fn of_the_compiler(d: &Diagnostic) -> Problem {
-        let label = said_about_the_program(&d.primary.message).map(|m| format!(": {m}")).unwrap_or_default();
+        let label = said_about_the_program(&d.primary.message).map(|m| format!(": {}", without_flags(m))).unwrap_or_default();
         Problem {
             code: Some(d.code.clone()),
             file: d.primary.file_id.to_string(),
             start: d.primary.location.start,
             end: d.primary.location.end,
-            message: format!("{}{label}", d.description()),
-            help: d.help.join(" "),
+            message: format!("{}{label}", without_flags(&d.description())),
+            help: without_flags(&d.help.join(" ")),
         }
     }
 }
@@ -50,6 +52,8 @@ fn options() -> CompilerOptions {
         allow_c_style_comments: true,
         allow_empty_var_blocks: true,
         allow_missing_semicolon: true,
+        allow_paren_string_length: true,
+        allow_pragmas: true,
         ..CompilerOptions::default()
     }
 }
@@ -186,10 +190,15 @@ impl Program {
     fn compile_here(sources: &[(&str, &str)]) -> Result<Program, Refused> {
         let options = options();
         let id = |file: &str| FileId::from_string(file);
-        let deep: Vec<Problem> =
-            sources.iter().filter_map(|(file, text)| limits::too_deep(&tokenize_program(text, &id(file), &options, 0, 0).0)).collect();
-        if !deep.is_empty() {
-            return Err(Refused::Source(deep));
+        if let Some(problem) = limits::too_large(sources) {
+            return Err(Refused::Source(vec![problem]));
+        }
+        let tokens: Vec<_> = sources.iter().map(|(file, text)| tokenize_program(text, &id(file), &options, 0, 0).0).collect();
+        let unreadable = tokens.iter().filter_map(|tokens| limits::unreadable(tokens));
+        let unreadable: Vec<Problem> = unreadable.chain(limits::too_long(&tokens)).collect();
+        drop(tokens);
+        if !unreadable.is_empty() {
+            return Err(Refused::Source(unreadable));
         }
         let parsed: Vec<_> = sources.iter().filter_map(|(file, text)| parse_program(text, &id(file), &options).ok()).collect();
         let refused = limits::refused_declarations(&parsed);
@@ -279,17 +288,32 @@ fn explained(trap: &Trap) -> String {
     }
 }
 
+fn without_flags(text: &str) -> String {
+    let mut kept = text.to_string();
+    while let Some(at) = kept.find(" (--") {
+        let end = kept[at..].find(')').map_or(kept.len(), |end| at + end + 1);
+        kept.replace_range(at..end, "");
+    }
+    kept.split_inclusive(". ").filter(|sentence| !sentence.contains("--")).collect::<String>().trim_end().to_string()
+}
+
 fn said_about_the_program(label: &str) -> Option<&str> {
     Some(label).filter(|label| !label.is_empty() && !label.contains(COMPILER_SOURCE_LINE))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::said_about_the_program;
+    use super::{said_about_the_program, without_flags};
 
     #[test]
     fn req_plc_003_a_message_never_names_a_path_of_the_machine_that_built_iron() {
         assert_eq!(said_about_the_program("Not implemented at /home/me/.cargo/git/ironplc/dsl/src/core.rs#L12"), None);
         assert_eq!(said_about_the_program("Type declaration"), Some("Type declaration"));
+    }
+
+    #[test]
+    fn req_plc_003_a_message_never_names_a_flag_iron_does_not_have() {
+        assert_eq!(without_flags("Declare it so. Or allow it with --allow-this. Then build."), "Declare it so. Then build.");
+        assert_eq!(without_flags("RuSTy extends CONCAT (--allow-extensible-concat)."), "RuSTy extends CONCAT.");
     }
 }

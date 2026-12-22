@@ -43,10 +43,14 @@ plc/
 ## The program
 
 - The language is IEC 61131-3 Edition 2 Structured Text, the subset the
-  common tools share, plus three notations they write: `//` comments, an empty
-  `VAR` block, and a missing semicolon after `END_IF` and the like. A problem the compiler reports MUST appear in
-  `iron validate` at its file, line, and column, with the compiler's own
-  code. `REQ-PLC-003 unit`
+  common tools share, plus notations they write: `//` comments, an empty `VAR`
+  block, a missing semicolon after `END_IF` and the like, `STRING(80)` for
+  `STRING[80]`, and the pragmas `attribute`, `region`, `text`, `info`, and
+  `warning`, which IRON ignores. Any other pragma, such as `{IF ...}`, MUST be
+  refused: it can change what is compiled. A problem the compiler reports MUST
+  appear in `iron validate` at its file, line, and column, with the compiler's
+  own code, and never name an option of the compiler that `iron` lacks.
+  `REQ-PLC-003 unit`
 - A directory MUST declare exactly one program instance, in a task whose
   `INTERVAL` is a whole number of milliseconds. IRON assumes no cycle time:
   every timer in the program depends on it. `REQ-PLC-004 unit`
@@ -57,6 +61,10 @@ plc/
   declaration that holds more than 65 536 array elements and variables,
   types it uses included. A compiler that stops without a diagnostic MUST be
   an error, never the end of the process that asked. `REQ-PLC-016 unit`
+- The source of one PLC MUST be refused, at the place that exceeds it, above
+  1 MB, 250 000 words and signs, or 5 000 variables declared in one block,
+  structure, or configuration: the compiler's memory grows with the source and
+  its time with the square of the variables. `REQ-PLC-023 unit`
 - An address in the program (`AT %IX0.0`, `%QX0.1`) MUST be refused: the
   tag owns it, and nothing would drive it in a scenario. So MUST `VAR_IN_OUT`
   of a program or function block, which IronPLC does not execute; a
@@ -160,16 +168,20 @@ opened an exported file yet.**
 - Importing an unchanged export MUST change nothing, and an edit made in the
   tool MUST change only the declaration or body that differs, in the file that
   holds it, with that file's line ends. A new object gets its own file; one
-  missing from the export stays and is named. `REQ-PLC-019 unit`
+  missing from the export stays and is named, and so is one that lost all its
+  code. `REQ-PLC-019 unit`
 - Nothing may be dropped silently. What changes the meaning of the program and
   cannot be carried MUST be refused at its line, with nothing written: bodies in
   LD, FBD, SFC, or IL, actions, methods, properties, pointers, addresses,
   persistent variables, tasks without a fixed interval, and any element IRON
-  does not know. What stays in the tool MUST be named once: libraries,
-  pragmas, a watchdog, metadata, and comments the export lost. `REQ-PLC-020 unit`
+  does not know. So MUST a declaration whose structure and plain text
+  disagree. What stays in the tool MUST be named once: libraries, pragmas
+  the plain text does not have, a watchdog, metadata, and comments the export
+  lost or holds only in its structure. `REQ-PLC-020 unit`
 - An imported file is hostile input: a document type or entity, more than 64
-  nested elements, a tag over 8 KB, or a file over 16 MB MUST be refused before
-  the document is built. `REQ-PLC-021 unit`
+  nested elements, a tag over 8 KB or with more than 64 attributes, more than 16
+  namespace prefixes, or a file over 16 MB MUST be refused before the document
+  is built. `REQ-PLC-021 unit`
 - An import MUST write nothing unless the whole project then validates, and
   like any change of a program it is left to a person over MCP (REQ-AGT-019).
   An export MUST NOT overwrite a file that IRON did not write, which may hold

@@ -388,3 +388,51 @@ fn req_plc_003_notation_the_common_tools_write_is_accepted() {
     assert!(text.contains("// both") && text.contains("VAR\nEND_VAR"));
     assert_eq!(iron_core::validate(&files).diagnostics, []);
 }
+
+fn with_block(source: &str) -> Files {
+    let mut files = example();
+    files.insert("plc/ps_plc/added.st".into(), source.into());
+    files
+}
+
+#[test]
+fn req_plc_003_a_string_length_in_either_brackets_is_accepted() {
+    for length in ["(20)", "[20]"] {
+        let files = with_block(&format!(
+            "FUNCTION_BLOCK FB_Label\nVAR\n  label : STRING{length} := 'a';\nEND_VAR\nlabel := 'b';\nEND_FUNCTION_BLOCK\n"
+        ));
+        assert!(iron_core::validate(&files).errors() == 0, "{:#?}", iron_core::validate(&files).diagnostics);
+    }
+    let foreign = with_block("FUNCTION F : INT\nVAR_INPUT a, b : INT; END_VAR\nF := a + b;\nEND_FUNCTION\nFUNCTION G : INT\nVAR_INPUT a : INT; END_VAR\nG := F(a, b := 2);\nEND_FUNCTION\n");
+    let report = iron_core::validate(&foreign);
+    assert!(
+        report.errors() > 0 && report.diagnostics.iter().all(|d| !d.hint.contains("--") && !d.message.contains("--")),
+        "{:#?}",
+        report.diagnostics
+    );
+}
+
+#[test]
+fn req_plc_023_a_program_too_large_to_check_is_refused_before_it_is_compiled() {
+    let block = |variables: usize, body: &str| {
+        let names: String = (0..variables).map(|n| format!("v{n} : INT;\n")).collect();
+        with_block(&format!("FUNCTION_BLOCK FB_Large\nVAR\n{names}END_VAR\n{body}END_FUNCTION_BLOCK\n"))
+    };
+    let start = std::time::Instant::now();
+    for (files, line, said) in [
+        (block(1, &" ".repeat(1 << 20)), 5, "larger than 1 MB"),
+        (block(1, &"v0:=v0;".repeat(70_000)), 5, "more than 250000 words"),
+        (block(20_000, ""), 1, "declares 20000 variables"),
+    ] {
+        let report = plc::validate(&files);
+        assert_eq!(report.errors(), 1, "{:#?}", report.diagnostics);
+        let first = &report.diagnostics[0];
+        assert_eq!(
+            (first.code, first.location.file.as_str(), first.location.line),
+            ("IRON-E150", "plc/ps_plc/added.st", line),
+            "{first:#?}"
+        );
+        assert!(first.message.contains(said), "{}", first.message);
+    }
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+}

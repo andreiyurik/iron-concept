@@ -224,16 +224,23 @@ pub fn without_its_type_block(text: &str) -> String {
     out.trim().to_string()
 }
 
+fn is_remark(token: &Token) -> bool {
+    matches!(token.token_type, TokenType::Comment | TokenType::Pragma)
+}
+
 fn is_blank(token: &Token) -> bool {
     matches!(token.token_type, TokenType::Whitespace | TokenType::Newline)
 }
 
 #[must_use]
 pub fn has_comments(text: &str) -> bool {
-    tokenize_program(text, &FileId::default(), &options(), 0, 0).0.iter().any(|t| t.token_type == TokenType::Comment)
+    tokenize_program(text, &FileId::default(), &options(), 0, 0).0.iter().any(is_remark)
 }
 
 pub fn outline(file: &str, text: &str) -> Result<Outline, Problem> {
+    if let Some(problem) = limits::too_large(&[(file, text)]) {
+        return Err(problem);
+    }
     if let Some(start) = text.find(CUT_BY_THE_COMPILER) {
         return Err(Problem {
             code: None,
@@ -248,18 +255,21 @@ pub fn outline(file: &str, text: &str) -> Result<Outline, Problem> {
     if let Some(problem) = problems.first() {
         return Err(Problem::of_the_compiler(problem));
     }
-    if let Some(problem) = limits::too_deep(&tokens) {
+    if let Some(problem) = limits::unreadable(&tokens) {
         return Err(problem);
     }
-    let comments: Vec<Range<usize>> = tokens.iter().filter(|t| t.token_type == TokenType::Comment).map(range).collect();
-    let tokens = tokens.into_iter().filter(|t| !is_blank(t) && t.token_type != TokenType::Comment).collect();
+    let comments: Vec<Range<usize>> = tokens.iter().filter(|t| is_remark(t)).map(range).collect();
+    let tokens = tokens.into_iter().filter(|t| !is_blank(t) && !is_remark(t)).collect();
     let mut reader = Reader { file, text, tokens, at: 0, comments };
     let mut objects: Vec<Object> = Vec::new();
     while reader.at < reader.tokens.len() {
         let after = objects.last().map_or(0, |o| o.span.end);
         reader.object(after, &mut objects)?;
     }
-    let inside = |c: &Range<usize>| objects.iter().any(|o| o.span.start <= c.start && c.end <= o.span.end);
+    let inside = |c: &Range<usize>| {
+        let before = objects.partition_point(|o| o.span.start <= c.start);
+        before.checked_sub(1).is_some_and(|last| c.end <= objects[last].span.end)
+    };
     let comments_outside = reader.comments.iter().filter(|c| !inside(c)).cloned().collect();
     Ok(Outline { objects, comments_outside })
 }
@@ -350,7 +360,20 @@ impl Reader<'_> {
     }
 
     fn leading(&self, after: usize, start: usize) -> usize {
-        self.comments.iter().find(|c| c.start >= after && c.end <= start).map_or(start, |c| c.start)
+        let first = self.comments.partition_point(|c| c.start < after);
+        self.comments.get(first).filter(|c| c.end <= start).map_or(start, |c| c.start)
+    }
+
+    fn end_with_its_comments(&self) -> usize {
+        let mut end = self.end();
+        let first = self.comments.partition_point(|c| c.start < end);
+        for comment in self.comments[first..].iter().take_while(|c| c.end <= self.start()) {
+            if self.text[end..comment.start].contains('\n') {
+                break;
+            }
+            end = comment.end;
+        }
+        end
     }
 
     fn object(&mut self, after: usize, objects: &mut Vec<Object>) -> Read<()> {
@@ -413,15 +436,15 @@ impl Reader<'_> {
 
     fn types(&mut self, start: usize, objects: &mut Vec<Object>) -> Read<()> {
         self.at += 1;
-        let mut found = Vec::new();
+        let mut found: Vec<Object> = Vec::new();
         while !self.next_is(&TokenType::EndType) {
-            let from = self.leading(self.end(), self.start());
+            let from = self.leading(found.last().map_or(self.end(), |o| o.span.end), self.start());
             let name = self.name()?;
             self.need(&TokenType::Colon, "a colon")?;
             let ty = self.ty()?;
             let initial = self.initial(&[TokenType::Semicolon])?;
             self.need(&TokenType::Semicolon, "a semicolon")?;
-            let span = from..self.end();
+            let span = from..self.end_with_its_comments();
             let content = Content::Type { ty, initial };
             found.push(Object {
                 kind: Kind::Type,
@@ -507,6 +530,10 @@ impl Reader<'_> {
         if self.take(&TokenType::String) || self.take(&TokenType::WString) {
             let length = if self.take(&TokenType::LeftBracket) {
                 let length = self.until(&[TokenType::RightBracket], "a length")?;
+                self.at += 1;
+                Some(length)
+            } else if self.take(&TokenType::LeftParen) {
+                let length = self.until(&[TokenType::RightParen], "a length")?;
                 self.at += 1;
                 Some(length)
             } else {

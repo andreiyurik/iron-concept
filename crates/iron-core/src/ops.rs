@@ -896,7 +896,11 @@ fn export_program(call: &Call, connection: &str, file: &str, dry_run: bool) -> R
 }
 
 fn import_program(call: &Call, connection: &str, file: &str, dry_run: bool) -> Result<Outcome, String> {
-    let bytes = std::fs::read(call.context.scope.input(file)?).map_err(|e| format!("{file}: {e}"))?;
+    let path = call.context.scope.input(file)?;
+    if std::fs::metadata(&path).is_ok_and(|found| found.len() > plcopen::MAX_BYTES as u64) {
+        return Err(format!("plc: {file} is larger than {} MB; nothing imported", plcopen::MAX_BYTES >> 20));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("{file}: {e}"))?;
     if std::str::from_utf8(&bytes).is_err() {
         return Err(format!(
             "plc: {file} is not UTF-8 text, so its comments and strings cannot be read safely; export it again from the PLC tool"
