@@ -131,6 +131,7 @@ myplant/
     mimics/          # SVG mnemonics
     connections.yaml # host aliases and protocol parameters (optional)
     deploy.yml       # deploy targets and their areas (used only by iron deploy)
+  plc/               # PLC programs in Structured Text (optional; plc-logic.md)
   test/
     sim/scenarios/
 ```
@@ -193,8 +194,8 @@ implementation.
   edge buffer all live in the data directory: neither `IRON_DATA_DIR` nor
   `IRON_BUFFER_PATH` is read, so a development run never writes into a
   production data directory. `REQ-CLI-007 integration`
-- `iron dev` MUST watch the files `iron validate` reads (`config/` and
-  `test/sim/scenarios/`) and act once they have stopped changing for one
+- `iron dev` MUST watch the files a site is configured by (`config/` and
+  `test/sim/scenarios/`, not `plc/`) and act once they have stopped changing for one
   poll interval (250 ms), so an editor's burst of writes is one change.
   A change that validates, and whose `--set` overrides still apply, MUST
   be applied without stopping the process. Unless it changes mimics alone

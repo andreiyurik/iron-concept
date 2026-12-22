@@ -139,6 +139,7 @@ ahead today is in the [honest comparison](docs/vision/honest-comparison.md).
 | MQTT, Modbus RTU, EtherNet/IP drivers | Not built |
 | `iron deploy`, `iron field`, `iron diff` | Specified, not built |
 | Plant tier (remote edges, NATS JetStream, TimescaleDB) and cloud instance | Not built — [deferred](docs/business/deferred.md) with the trigger that brings each back |
+| PLC logic in Structured Text | Checked with the tags and executed in `iron test --sim`; never run on a real PLC — [plc-logic.md](docs/specs/plc-logic.md) |
 | PLC runtime | Exploration only, not committed scope — [plc-runtime.md](docs/specs/plc-runtime.md) |
 
 What comes next, and why in that order: [roadmap](docs/business/roadmap.md).

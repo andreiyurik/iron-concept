@@ -104,6 +104,7 @@ docs/
     extensions.md          plugins in any language (separate processes) — WASM modules later
     agent-interface.md     CLI/MCP parity, context packs, diagnostics, no LLM in runtime
     operations.md          observability, format version, backup, engineering gates
+    plc-logic.md           PLC programs in Structured Text, checked and simulated
     plc-runtime.md         long-term exploration (clearly gated)
 
   decisions/               ← WHY — one ADR per choice (0009–0014: Rust server, Svelte, AI-native surface,

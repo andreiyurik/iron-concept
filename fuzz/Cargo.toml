@@ -87,3 +87,10 @@ path = "fuzz_targets/command_request.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "structured_text"
+path = "fuzz_targets/structured_text.rs"
+test = false
+doc = false
+bench = false

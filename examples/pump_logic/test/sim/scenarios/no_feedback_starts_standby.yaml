@@ -1,0 +1,7 @@
+name: no_feedback_starts_standby
+timeline:
+  - { t: 0s, set: { pump_1.contactor_closed: false } }
+  - { t: 1s, command: { station.run: true } }
+assertions:
+  - { at: 3900ms, expect: { pump_1.contactor: true, pump_1.running: false, pump_1.fault: false } }
+  - { at: 4500ms, expect: { pump_1.contactor: false, pump_1.fault.trip: active, pump_2.running: true } }

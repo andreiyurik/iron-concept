@@ -1,0 +1,15 @@
+station:
+  run:
+    target: modbus://ps_plc/coil/0x0000
+    type: bool
+    description: "Run the station; the PLC chooses the duty pump"
+    requires_role: operator
+    requires_confirm: true
+    feedback_tag: station.running
+    feedback_timeout: 10s
+
+  reset:
+    target: modbus://ps_plc/coil/0x0001
+    type: bool
+    description: "Clear latched pump faults on the change to true"
+    requires_role: operator

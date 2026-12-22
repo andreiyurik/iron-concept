@@ -4,6 +4,7 @@ unmaintained = "all"
 unsound = "all"
 ignore = [
     { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known vulnerability; only async-opcua uses it, for OPC UA timestamps, and no release of it does without", expiry = "2027-03-31" },
+    { id = "RUSTSEC-2024-0436", reason = "paste is unmaintained, not vulnerable: a build-time macro IronPLC 0.262.0 depends on", expiry = "2027-06-30" },
 ]
 
 [licenses]
@@ -29,4 +30,4 @@ wildcards = "allow"
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = []
+allow-git = ["https://github.com/ironplc/ironplc"]

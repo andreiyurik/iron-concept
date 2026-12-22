@@ -147,7 +147,8 @@ Not a SCADA — the open-source IEC 61131-3 *runtime*, and the obvious
 comparison for IRON's [long-term PLC exploration](../specs/plc-runtime.md).
 Respected in education and security research; not positioned for production
 process control (no online change, limited fieldbus, no deterministic-runtime
-story). Detailed comparison lives in the PLC runtime spec.
+story). IRON's own PLC logic is Structured Text too, but IRON does not execute
+it on a machine: [plc-logic.md](../specs/plc-logic.md).
 
 ## The full comparison
 

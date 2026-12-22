@@ -1,6 +1,7 @@
 use crate::drawing;
 use crate::edit::{inline, Value};
 use crate::manifest::source_host;
+use crate::plc::{is_source, PLC_DIR};
 use iron_config::diag::plural;
 use iron_config::model::{Declaration, Project};
 use iron_config::schema::EVIDENCE;
@@ -21,6 +22,7 @@ pub enum Kind {
     Tag,
     Connection,
     Button,
+    Program,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -59,12 +61,47 @@ struct Entry {
 
 #[must_use]
 pub fn changes(before: &Files, after: &Files) -> Vec<Change> {
+    let programs = programs(before, after);
     let (before, after) = (check(before).project, check(after).project);
     let mut reached = reach(&before);
     for (key, commands) in reach(&after) {
         reached.entry(key).or_default().extend(commands);
     }
-    reached.into_iter().filter_map(|((kind, name), commands)| compare(kind, name, commands, &before, &after)).collect()
+    let programs = programs.into_iter().map(|program| Change { commands: commands_on(&program.name, [&before, &after]), ..program });
+    reached.into_iter().filter_map(|((kind, name), commands)| compare(kind, name, commands, &before, &after)).chain(programs).collect()
+}
+
+fn programs(before: &Files, after: &Files) -> Vec<Change> {
+    let sources: BTreeSet<&String> = before.keys().chain(after.keys()).filter(|file| is_source(file)).collect();
+    let differing = sources.into_iter().filter(|file| before.get(*file) != after.get(*file));
+    differing
+        .map(|file| {
+            let (old, new) = (before.get(file), after.get(file));
+            let hash = |text: Option<&String>| text.map(|text| file_hash(text));
+            Change {
+                kind: Kind::Program,
+                name: file.clone(),
+                change: match (old, new) {
+                    (None, _) => How::Added,
+                    (_, None) => How::Removed,
+                    _ => How::Changed,
+                },
+                file: file.clone(),
+                line: 1,
+                fields: vec![FieldChange { field: "program".to_string(), before: hash(old), after: hash(new) }],
+                commands: BTreeSet::new(),
+            }
+        })
+        .collect()
+}
+
+fn commands_on(program: &str, versions: [&Project; 2]) -> BTreeSet<String> {
+    let connection = program.trim_start_matches(PLC_DIR).split('/').next().unwrap_or_default();
+    let commands = versions.into_iter().flat_map(|project| &project.commands);
+    commands
+        .filter(|(_, command)| source_host(&command.target).is_some_and(|host| host == connection))
+        .map(|(path, _)| path.to_string())
+        .collect()
 }
 
 fn compare(kind: Kind, name: String, commands: BTreeSet<String>, before: &Project, after: &Project) -> Option<Change> {
@@ -146,6 +183,7 @@ impl Trace<'_> {
 
 fn entry(project: &Project, kind: Kind, name: &str) -> Option<Entry> {
     match kind {
+        Kind::Program => None,
         Kind::Command => project.declared.commands.get(name).map(|d| declared(d, &[])),
         Kind::Tag => project.declared.tags.get(name).map(|d| declared(d, &TAG_FIELDS_WITHOUT_EFFECT)),
         Kind::Connection => project.declared.connections.get(name).map(|d| declared(d, &[EVIDENCE.name])),
@@ -189,6 +227,7 @@ pub fn text(changes: &[Change]) -> String {
             (Kind::Command, how) => ("command", how),
             (Kind::Tag, how) => ("tag", how),
             (Kind::Connection, how) => ("connection", how),
+            (Kind::Program, how) => ("PLC program", how),
             (Kind::Button, how) => ("mimic with buttons,", how),
         };
         let how = match how {
@@ -197,7 +236,7 @@ pub fn text(changes: &[Change]) -> String {
             How::Changed => "changed",
         };
         let commands = c.commands.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
-        let why = if c.kind == Kind::Command { String::new() } else { format!(" — reaches {commands}") };
+        let why = if c.kind == Kind::Command || c.commands.is_empty() { String::new() } else { format!(" — reaches {commands}") };
         let _ = writeln!(out, "  {kind} {} {how}  {}:{}{why}", c.name, c.file, c.line);
         for f in &c.fields {
             let side = |v: &Option<String>| v.clone().unwrap_or_else(|| "(none)".into());

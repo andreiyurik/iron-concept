@@ -40,6 +40,24 @@ S7_SETUP = b"\x32\x03\0\0\0\x01\0\x08\0\0\0\0\xf0\0\0\x01\0\x01\0\xf0"
 S7_ITEMS = [b"\xff\x04\0\x20\x41\x48\0\0", b"\x05\0\0\0"]
 
 
+MINIMAL_PROGRAM = b"""PROGRAM Main
+VAR_INPUT a_go : BOOL; END_VAR
+VAR_OUTPUT a_out : BOOL; END_VAR
+VAR delay : TON; count : INT; END_VAR
+delay(IN := a_go, PT := T#200ms);
+IF delay.Q THEN count := count + 1; END_IF;
+WHILE count > 100 DO count := count - 1; END_WHILE;
+a_out := delay.Q;
+END_PROGRAM
+CONFIGURATION c
+RESOURCE r ON PLC
+TASK t(INTERVAL := T#100ms, PRIORITY := 1);
+PROGRAM m WITH t : Main;
+END_RESOURCE
+END_CONFIGURATION
+"""
+
+
 def load(path):
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
@@ -100,7 +118,7 @@ def main():
         with open(p, encoding="utf-8") as f:
             greenhouse[rel] = f.read()
 
-    seeds = {name: set() for name in ["expression", "source", "yaml", "project", "modbus_frame", "modbus_client", "s7_client", "domain", "command_request"]}
+    seeds = {name: set() for name in ["expression", "source", "yaml", "project", "modbus_frame", "modbus_client", "s7_client", "domain", "command_request", "structured_text"]}
     all_projects = [greenhouse] + [files for data in vectors.values() for files in projects(data)]
     parsed_files = [load_text(text) for files in all_projects for text in files.values()]
 
@@ -153,6 +171,17 @@ def main():
             request["confirmed"] = case["request"]["confirmed"]
         seeds["command_request"].add(json.dumps(request).encode("utf-8"))
     seeds["command_request"].add(b'{"command":"site.vent_setpoint","value":40,"request_id":"has space"}')
+
+    seeds["structured_text"].add(MINIMAL_PROGRAM)
+    for deep in (b"count := 1" + b" + count" * 240 + b";", b"IF a_go THEN " * 120 + b"count := 1;" + b" END_IF;" * 120):
+        seeds["structured_text"].add(MINIMAL_PROGRAM.replace(b"a_out := delay.Q;", deep + b" a_out := delay.Q;"))
+    programs = sorted(glob.glob(os.path.join(ROOT, "examples", "*", "plc", "**", "*.st"), recursive=True))
+    sources = []
+    for p in programs:
+        with open(p, "rb") as f:
+            sources.append(f.read())
+    seeds["structured_text"].update(sources)
+    seeds["structured_text"].add(b"\n".join(sources))
 
     for name, items in seeds.items():
         directory = os.path.join(CORPUS, name)

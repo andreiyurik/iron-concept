@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 iron-config = { path = "../iron-config" }
 iron-domain = { path = "../iron-domain" }
+iron-logic = { path = "../iron-logic" }
 serde = { version = "1", features = ["derive"] }
 calamine = { version = "0.40.0", default-features = false }
 serde_json = "1"

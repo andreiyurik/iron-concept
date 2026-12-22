@@ -1,0 +1,238 @@
+use crate::Problem;
+use ironplc_dsl::common::{
+    ArraySubranges, DataTypeDeclarationKind, FunctionDeclaration, Library, LibraryElementKind, SignedInteger, SignedIntegerRef, Subrange,
+    TypeName, VarDecl, VariableType,
+};
+use ironplc_dsl::core::{Id, Located, SourceSpan};
+use ironplc_dsl::direct_address::AddressAssignment;
+use ironplc_dsl::textual::StmtKind;
+use ironplc_dsl::visitor::Visitor;
+use ironplc_parser::token::{Token, TokenType};
+use std::collections::BTreeMap;
+use std::convert::Infallible;
+
+pub const NESTING: usize = 256;
+pub const BRANCHES: usize = 1000;
+pub const PATH_STEPS: usize = 8;
+pub const ELEMENTS: u64 = 65_536;
+
+#[derive(Default)]
+struct Group {
+    operators: usize,
+    steps: usize,
+}
+
+pub fn too_deep(tokens: &[Token]) -> Option<Problem> {
+    let mut groups = vec![Group::default()];
+    let mut operators = 0;
+    let mut branches: Vec<usize> = Vec::new();
+    for token in tokens {
+        let steps = groups.last().map_or(0, |g| g.steps);
+        match token.token_type {
+            TokenType::LeftParen => groups.push(Group { operators: 0, steps }),
+            TokenType::LeftBracket => groups.push(Group { operators: 0, steps: steps + 1 }),
+            TokenType::RightParen | TokenType::RightBracket if groups.len() > 1 => {
+                operators -= groups.pop().map_or(0, |g| g.operators);
+                if token.token_type == TokenType::RightBracket {
+                    groups.last_mut().into_iter().for_each(|g| g.steps += 1);
+                }
+            }
+            TokenType::If | TokenType::Case | TokenType::For | TokenType::While | TokenType::Repeat => branches.push(0),
+            TokenType::EndIf | TokenType::EndCase | TokenType::EndFor | TokenType::EndWhile | TokenType::EndRepeat => drop(branches.pop()),
+            TokenType::Elsif => branches.last_mut().into_iter().for_each(|n| *n += 1),
+            _ => {}
+        }
+        let outer_steps = groups.iter().rev().nth(1).map_or(0, |g| g.steps);
+        if let Some(group) = groups.last_mut() {
+            match token.token_type {
+                TokenType::Period => group.steps += 1,
+                TokenType::Semicolon | TokenType::Comma | TokenType::Then | TokenType::Do | TokenType::Of | TokenType::Else => {
+                    operators -= group.operators;
+                    *group = Group { operators: 0, steps: outer_steps };
+                }
+                TokenType::Assignment | TokenType::RightArrow | TokenType::Colon => group.steps = outer_steps,
+                _ if is_operator(&token.token_type) => {
+                    group.operators += 1;
+                    operators += 1;
+                    group.steps = outer_steps;
+                }
+                _ => {}
+            }
+        }
+        let depth = groups.len() + operators + branches.len();
+        let steps = groups.last().map_or(0, |g| g.steps);
+        let said = if depth > NESTING {
+            format!("the code nests more than {NESTING} levels here, counting blocks, parentheses, and the operators of one expression")
+        } else if steps > PATH_STEPS {
+            format!("a variable is reached through more than {PATH_STEPS} members and subscripts here")
+        } else if branches.last().is_some_and(|n| *n > BRANCHES) {
+            format!("one IF has more than {BRANCHES} ELSIF branches")
+        } else {
+            continue;
+        };
+        return Some(Problem::ours(&token.span, said, "Split it: compute parts into variables, or move them into a function block."));
+    }
+    None
+}
+
+fn is_operator(token: &TokenType) -> bool {
+    matches!(
+        token,
+        TokenType::Plus
+            | TokenType::Minus
+            | TokenType::Star
+            | TokenType::Div
+            | TokenType::Mod
+            | TokenType::Power
+            | TokenType::And
+            | TokenType::Or
+            | TokenType::Xor
+            | TokenType::Not
+            | TokenType::Equal
+            | TokenType::NotEqual
+            | TokenType::Less
+            | TokenType::Greater
+            | TokenType::LessEqual
+            | TokenType::GreaterEqual
+    )
+}
+
+pub fn refused_declarations(libraries: &[Library]) -> Vec<Problem> {
+    let mut unsupported = Unsupported::default();
+    for library in libraries {
+        let Ok(()) = unsupported.walk(library);
+    }
+    let elements: Vec<&LibraryElementKind> = libraries.iter().flat_map(|l| &l.elements).collect();
+    let mut sizes = Sizes {
+        declared: elements.iter().filter_map(|e| Some((declared_name(e)?.lower_case.clone(), *e))).collect(),
+        known: BTreeMap::new(),
+        sum: 0,
+    };
+    let oversized = elements.iter().find_map(|element| {
+        let name = declared_name(element)?;
+        (sizes.of(&name.lower_case) > ELEMENTS).then(|| {
+            Problem::ours(
+                &name.span(),
+                format!("{} holds more than {ELEMENTS} array elements and variables", name.original),
+                "Make its arrays smaller.",
+            )
+        })
+    });
+    unsupported.found.into_iter().chain(oversized).collect()
+}
+
+#[derive(Default)]
+struct Unsupported {
+    found: Vec<Problem>,
+    in_function: bool,
+}
+
+impl Visitor<Infallible> for Unsupported {
+    type Value = ();
+
+    fn visit_function_declaration(&mut self, node: &FunctionDeclaration) -> Result<(), Infallible> {
+        self.in_function = true;
+        node.recurse_visit(self)?;
+        self.in_function = false;
+        Ok(())
+    }
+
+    fn visit_var_decl(&mut self, node: &VarDecl) -> Result<(), Infallible> {
+        if node.var_type == VariableType::InOut && !self.in_function {
+            self.found.push(Problem::ours(
+                &node.span(),
+                "VAR_IN_OUT of a function block or a program is not supported".to_string(),
+                "Pass the value in through VAR_INPUT and take it back through VAR_OUTPUT.",
+            ));
+        }
+        node.recurse_visit(self)
+    }
+
+    fn visit_address_assignment(&mut self, node: &AddressAssignment) -> Result<(), Infallible> {
+        self.found.push(Problem::ours(
+            &node.position,
+            "an address in the program: nothing drives it in iron test --sim".to_string(),
+            "Declare the signal in the program's VAR_INPUT or VAR_OUTPUT and give the address to its tag in config/.",
+        ));
+        Ok(())
+    }
+}
+
+fn declared_name(element: &LibraryElementKind) -> Option<&Id> {
+    Some(match element {
+        LibraryElementKind::FunctionDeclaration(f) => &f.name,
+        LibraryElementKind::FunctionBlockDeclaration(f) => &f.name.id,
+        LibraryElementKind::ProgramDeclaration(p) => &p.name,
+        LibraryElementKind::ConfigurationDeclaration(c) => &c.name,
+        LibraryElementKind::DataTypeDeclaration(declaration) => match declaration {
+            DataTypeDeclarationKind::Array(a) => &a.type_name.id,
+            DataTypeDeclarationKind::Structure(s) => &s.type_name.id,
+            DataTypeDeclarationKind::StructureInitialization(s) => &s.type_name.id,
+            DataTypeDeclarationKind::LateBound(l) => &l.data_type_name.id,
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+struct Sizes<'a> {
+    declared: BTreeMap<String, &'a LibraryElementKind>,
+    known: BTreeMap<String, u64>,
+    sum: u64,
+}
+
+impl Sizes<'_> {
+    fn of(&mut self, name: &str) -> u64 {
+        if let Some(known) = self.known.get(name) {
+            return *known;
+        }
+        let Some(element) = self.declared.get(name).copied() else { return 1 };
+        self.known.insert(name.to_string(), 1);
+        let outer = std::mem::take(&mut self.sum);
+        let Ok(()) = self.visit_library_element_kind(element);
+        let size = std::mem::replace(&mut self.sum, outer);
+        self.known.insert(name.to_string(), size);
+        size
+    }
+}
+
+impl Visitor<Infallible> for Sizes<'_> {
+    type Value = ();
+
+    fn visit_stmt_kind(&mut self, _: &StmtKind) -> Result<(), Infallible> {
+        Ok(())
+    }
+
+    fn visit_type_name(&mut self, node: &TypeName) -> Result<(), Infallible> {
+        let size = self.of(&node.id.lower_case);
+        self.sum = self.sum.saturating_add(size);
+        Ok(())
+    }
+
+    fn visit_array_subranges(&mut self, node: &ArraySubranges) -> Result<(), Infallible> {
+        let count = node.ranges.iter().map(length).fold(1, u64::saturating_mul);
+        let outer = std::mem::take(&mut self.sum);
+        node.recurse_visit(self)?;
+        self.sum = outer.saturating_add(count.saturating_mul(self.sum.max(1)));
+        Ok(())
+    }
+}
+
+fn length(range: &Subrange) -> u64 {
+    match (bound(&range.start), bound(&range.end)) {
+        (Some(start), Some(end)) => u64::try_from(end.saturating_sub(start).saturating_add(1)).unwrap_or(1),
+        _ => 1,
+    }
+}
+
+fn bound(bound: &SignedIntegerRef) -> Option<i128> {
+    let SignedInteger { value, is_neg } = bound.as_signed_integer()?;
+    let value = i128::try_from(value.value).unwrap_or(i128::MAX);
+    Some(if *is_neg { -value } else { value })
+}
+
+impl Problem {
+    fn ours(span: &SourceSpan, message: String, help: &str) -> Problem {
+        Problem { code: None, file: span.file_id.to_string(), start: span.start, end: span.end, message, help: help.to_string() }
+    }
+}

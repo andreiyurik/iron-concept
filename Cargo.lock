@@ -59,6 +59,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "arrayvec"
+version = "0.7.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
+
+[[package]]
 name = "asn1-rs"
 version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -183,7 +189,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3926e1d004dd489883899d4dc2193173b484a2c337cf29819356218114c9944e"
 dependencies = [
  "base64 0.22.1",
- "convert_case",
+ "convert_case 0.11.0",
  "proc-macro2",
  "quote",
  "syn 2.0.119",
@@ -410,6 +416,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake3"
+version = "1.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6"
+dependencies = [
+ "arrayvec",
+ "cc",
+ "cfg-if",
+ "constant_time_eq",
+ "cpufeatures 0.3.2",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -601,10 +620,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "container_derive"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "convert_case"
 version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "affbf0190ed2caf063e3def54ff444b449371d55c58e513a95ab98eca50adb49"
+dependencies = [
+ "unicode-segmentation",
+]
+
+[[package]]
+name = "convert_case"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1af709f1f33454bf52eadfc8c78b3b9ef9cb26fb54d16dc9cd9a7299f899fd1b"
 dependencies = [
  "unicode-segmentation",
 ]
@@ -704,6 +742,27 @@ checksum = "3633a51a39c69ebbaa4feaa694bd83d241e4093901c84a0963b19d9bb3f0cf8f"
 dependencies = [
  "crypto-bigint",
  "rand_core 0.10.1",
+]
+
+[[package]]
+name = "csv"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52cd9d68cf7efc6ddfaaee42e7288d3a99d613d4b50f76ce9827ae0c6e14f938"
+dependencies = [
+ "csv-core",
+ "itoa",
+ "ryu",
+ "serde_core",
+]
+
+[[package]]
+name = "csv-core"
+version = "0.1.13"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "704a3c26996a80471189265814dbc2c257598b96b8a7feae2d31ace646bb9782"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]
@@ -807,6 +866,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "dsl_macro_derive"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "convert_case 0.12.0",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "dunce"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -877,6 +947,12 @@ name = "find-msvc-tools"
 version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f35b0b9b788e7109a8eb0607f5c8a13495edee3ef8e246f60f0664a7cd25b277"
+
+[[package]]
+name = "fixedbitset"
+version = "0.5.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "flagset"
@@ -1399,6 +1475,7 @@ dependencies = [
  "calamine",
  "iron-config",
  "iron-domain",
+ "iron-logic",
  "iron-testkit",
  "serde",
  "serde_json",
@@ -1455,6 +1532,20 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "iron-logic"
+version = "0.0.0"
+dependencies = [
+ "iron-domain",
+ "ironplc-codegen",
+ "ironplc-container",
+ "ironplc-dsl",
+ "ironplc-parser",
+ "ironplc-project",
+ "ironplc-vm",
+ "ironplc-vm-variables",
 ]
 
 [[package]]
@@ -1550,6 +1641,175 @@ version = "0.0.0"
 dependencies = [
  "iron-domain",
  "tokio",
+]
+
+[[package]]
+name = "ironplc-analyzer"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "fixedbitset",
+ "indexmap",
+ "ironplc-base-sets",
+ "ironplc-container",
+ "ironplc-dsl",
+ "ironplc-ir",
+ "ironplc-parser",
+ "ironplc-problems",
+ "ironplc-spec-requirements-gen",
+ "log",
+ "petgraph",
+ "toml",
+]
+
+[[package]]
+name = "ironplc-base-sets"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "toml",
+]
+
+[[package]]
+name = "ironplc-codegen"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "blake3",
+ "ironplc-container",
+ "ironplc-ir",
+ "ironplc-problems",
+ "ironplc-spec-requirements-gen",
+ "paste",
+]
+
+[[package]]
+name = "ironplc-container"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "blake3",
+ "container_derive",
+ "ironplc-spec-requirements-gen",
+ "time",
+]
+
+[[package]]
+name = "ironplc-dsl"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "dsl_macro_derive",
+ "ironplc-problems",
+ "lazy_static",
+ "paste",
+ "regex",
+ "time",
+]
+
+[[package]]
+name = "ironplc-ir"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "ironplc-dsl",
+ "ironplc-spec-requirements-gen",
+ "time",
+]
+
+[[package]]
+name = "ironplc-lowering"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "ironplc-analyzer",
+ "ironplc-container",
+ "ironplc-dsl",
+ "ironplc-ir",
+ "ironplc-spec-requirements-gen",
+]
+
+[[package]]
+name = "ironplc-parser"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "ironplc-base-sets",
+ "ironplc-container",
+ "ironplc-dsl",
+ "ironplc-problems",
+ "ironplc-spec-requirements-gen",
+ "logos",
+ "peg",
+ "time",
+]
+
+[[package]]
+name = "ironplc-problems"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "csv",
+]
+
+[[package]]
+name = "ironplc-project"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "ironplc-analyzer",
+ "ironplc-codegen",
+ "ironplc-container",
+ "ironplc-dsl",
+ "ironplc-ir",
+ "ironplc-lowering",
+ "ironplc-parser",
+ "ironplc-problems",
+ "ironplc-sources",
+ "log",
+ "serde_json",
+]
+
+[[package]]
+name = "ironplc-sources"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "encoding_rs",
+ "ironplc-dsl",
+ "ironplc-parser",
+ "ironplc-problems",
+ "ironplc-spec-requirements-gen",
+ "log",
+ "roxmltree",
+ "time",
+ "toml",
+]
+
+[[package]]
+name = "ironplc-spec-requirements-gen"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+
+[[package]]
+name = "ironplc-vm"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "csv",
+ "ironplc-container",
+ "ironplc-spec-requirements-gen",
+]
+
+[[package]]
+name = "ironplc-vm-variables"
+version = "0.262.0"
+source = "git+https://github.com/ironplc/ironplc?tag=v0.262.0#e0fabb0078dc388026732b9641767f5cf00fad75"
+dependencies = [
+ "ironplc-container",
+ "ironplc-spec-requirements-gen",
+ "ironplc-vm",
+ "time",
 ]
 
 [[package]]
@@ -1670,6 +1930,38 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "logos"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "43aa7fd33c3475f72ae40d32be4e4b317123328ccd0d82bc6e5d201255b43a2b"
+dependencies = [
+ "logos-derive",
+]
+
+[[package]]
+name = "logos-codegen"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b90b35c1a21797fd0906d863686fb868f7320207e4181c0806ed35492a8524a"
+dependencies = [
+ "fnv",
+ "proc-macro2",
+ "quote",
+ "regex-automata",
+ "regex-syntax",
+ "syn 3.0.10",
+]
+
+[[package]]
+name = "logos-derive"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8b915f4c80ef3d8d1108ceb52f698129f02f7d9c1b30b82b2c57b7aa391b4735"
+dependencies = [
+ "logos-codegen",
+]
 
 [[package]]
 name = "matchit"
@@ -1844,6 +2136,39 @@ dependencies = [
 ]
 
 [[package]]
+name = "paste"
+version = "1.0.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57c0d7b74b563b49d38dae00a0c37d4d6de9b432382b2892f0574ddcae73fd0a"
+
+[[package]]
+name = "peg"
+version = "0.8.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0aad070be5b63aa72103f2fcdd70a83adbd5e90112ce5b574171ff1c65501773"
+dependencies = [
+ "peg-macros",
+ "peg-runtime",
+]
+
+[[package]]
+name = "peg-macros"
+version = "0.8.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ddd8ef6825cae95355031ae26a99b616a2a21f22ba2de0197c43dfb05acbe7ee"
+dependencies = [
+ "peg-runtime",
+ "proc-macro2",
+ "quote",
+]
+
+[[package]]
+name = "peg-runtime"
+version = "0.8.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7011d97b484a5ebdc4b1fdb3b12d5e4bbbea56e9d22b688f2e79e04b65a7d8a6"
+
+[[package]]
 name = "pem"
 version = "4.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1873,6 +2198,18 @@ name = "percent-encoding-rfc3986"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3637c05577168127568a64e9dc5a6887da720efef07b3d9472d45f63ab191166"
+
+[[package]]
+name = "petgraph"
+version = "0.8.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8701b58ea97060d5e5b155d383a69952a60943f0e6dfe30b04c287beb0b27455"
+dependencies = [
+ "fixedbitset",
+ "hashbrown 0.15.5",
+ "indexmap",
+ "serde",
+]
 
 [[package]]
 name = "pin-project"
@@ -2148,6 +2485,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "roxmltree"
+version = "0.21.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a9cd7b33b8883867a277a43930e18c9ba8a6e0c4950fddc95e4bab50609787a"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "rsa"
 version = "0.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2314,6 +2660,15 @@ checksum = "10a9ff822e371bb5403e391ecd83e182e0e77ba7f6fe0160b795797109d1b457"
 dependencies = [
  "itoa",
  "serde",
+ "serde_core",
+]
+
+[[package]]
+name = "serde_spanned"
+version = "1.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
+dependencies = [
  "serde_core",
 ]
 
@@ -2665,6 +3020,45 @@ dependencies = [
  "pin-project-lite",
  "tokio",
 ]
+
+[[package]]
+name = "toml"
+version = "1.2.3+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
+dependencies = [
+ "indexmap",
+ "serde_core",
+ "serde_spanned",
+ "toml_datetime",
+ "toml_parser",
+ "toml_writer",
+ "winnow",
+]
+
+[[package]]
+name = "toml_datetime"
+version = "1.1.3+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "173f25c883cd2176a2d8212155638c0a60d484a9d84546d270866f40f56b6e49"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
+name = "toml_parser"
+version = "1.1.7+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0bb28d6e049a9766c3bd91a8326e6179f5b132dec87906bb97018ef7a2f3431a"
+dependencies = [
+ "winnow",
+]
+
+[[package]]
+name = "toml_writer"
+version = "1.2.0+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tower"
@@ -3086,6 +3480,12 @@ name = "windows_x86_64_msvc"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
+
+[[package]]
+name = "winnow"
+version = "1.0.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8c3b93199df0ab874cdf0c6a94f0a0dc3423fe41f1cafb62b8bd7b1deb277aef"
 
 [[package]]
 name = "wit-bindgen"

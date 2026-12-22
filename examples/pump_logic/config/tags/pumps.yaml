@@ -1,0 +1,7 @@
+instances:
+  pump_1:
+    type: pump
+    number: 1
+    base: 0x0010
+    tags: { contactor: { simulate: "calc:station.running" } }
+  pump_2: { type: pump, number: 2, base: 0x0020 }

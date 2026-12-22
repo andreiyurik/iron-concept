@@ -66,9 +66,12 @@ the de-facto "open" option, is closed source C with per-device licensing
 (~€200–500) and binary project files Git cannot diff. It is not open in any
 meaningful sense; it is just less closed than TIA Portal.
 
-IRON's committed scope is SCADA. The long-term exploration of an open PLC
-runtime — and an honest accounting of why that is much harder than it sounds —
-lives in [specs/plc-runtime.md](../specs/plc-runtime.md).
+IRON's scope is SCADA together with the PLC logic behind it: Structured Text
+in the same project, checked and simulated with the tags and alarms
+([specs/plc-logic.md](../specs/plc-logic.md)), then run by the runtime the
+plant already has. It has not run on a real PLC yet. A runtime of our own stays
+exploration, and why it is much harder than it sounds is in
+[specs/plc-runtime.md](../specs/plc-runtime.md).
 
 ## The window
 

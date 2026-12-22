@@ -197,16 +197,17 @@ assertions:
 ```
 
 Fault injection vocabulary: `nats_disconnect/reconnect`, `plc_timeout`,
-`sensor_out_of_range`, `clock_skew`. When the PLC runtime exists
-([plc-runtime.md](plc-runtime.md)), Structured Text programs compile to WASM
-and run inside these same scenarios.
+`sensor_out_of_range`, `clock_skew`. A project's PLC program in Structured
+Text runs inside these same scenarios ([plc-logic.md](plc-logic.md)).
 
 A scenario sets tags in **engineering units** and refers to an alarm as
-`<tag path>.<alarm name>`. Implemented so far: `set` on the timeline and
-alarm states (`active` / `normal`) in assertions; fault injection and
+`<tag path>.<alarm name>`. Implemented so far: `set` and, with a PLC program,
+`command` on the timeline; alarm states (`active` / `normal`) and tag values
+in assertions; fault injection and
 historian assertions are specified below and not yet built. `sim://`
 generators ([protocol-drivers.md](protocol-drivers.md#simulator-addressing))
-do not yet feed scenarios: a tag has a value only once the timeline sets it.
+feed a scenario only when the project has a PLC program; otherwise a tag has a
+value only once the timeline sets it.
 
 ```bash
 iron test --sim                          # all scenarios
@@ -227,7 +228,8 @@ above test the cases someone thought of; fuzzing tests the rest.
   (cargo-fuzz with libFuzzer), and a pull request that adds such a parser
   MUST add its target. The targets today: Modbus TCP frame reassembly and
   reply parsing, and the Modbus and S7 clients reading a byte stream; the YAML
-  subset parser together with the edit operations; validation, manifest
+  subset parser together with the edit operations; a PLC program from its
+  Structured Text through a scenario; validation, manifest
   building, and simulation over arbitrary project files; the expression
   parser, evaluator, and device-type expansion; `modbus://`, `s7://`, and `sim://`
   sources, durations, and literal-host segments; register decoding,
@@ -235,7 +237,9 @@ above test the cases someone thought of; fuzzing tests the rest.
 - For every input a target MUST return without a panic within 10 s, with
   no single allocation above 512 MB and at most 2 GB resident. libFuzzer
   enforces the limits (`-timeout=10 -malloc_limit_mb=512 -rss_limit_mb=2048`);
-  a violation is a failure like a panic. `REQ-TST-002 ci`
+  a violation is a failure like a panic. The Structured Text target alone
+  runs without leak detection: IronPLC leaks a few hundred bytes per
+  compilation by design. `REQ-TST-002 ci`
 - Where a spec promises a property of a parser's output, its target MUST
   assert that property on every input, not only the absence of a crash:
   the frames taken from a Modbus stream do not depend on how the stream
@@ -292,8 +296,10 @@ graph is held to the same gates as IRON's own code. The policy lives in
 - A RustSec advisory — vulnerability, unsound, or unmaintained — against
   any crate in the graph, or a yanked crate version in the lockfile, MUST
   fail CI. `REQ-TST-008 ci`
-- Crates MUST come from crates.io only; a git dependency or another
-  registry fails CI. `REQ-TST-009 ci`
+- Crates MUST come from crates.io, or from a Git repository that `deny.toml`
+  names in `allow-git` and the manifest pins to a release tag; any other Git
+  dependency or registry fails CI. The one such repository is IronPLC
+  ([ADR 0053](../decisions/0053-plc-logic-in-structured-text.md)). `REQ-TST-009 ci`
 - An exception MUST be an entry in `deny.toml` that names one crate (a
   license allowed for that crate alone) or one advisory identifier (an
   ignored advisory, with a `reason` and an `expiry` date), and the pull

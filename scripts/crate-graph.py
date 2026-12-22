@@ -8,7 +8,7 @@ import sys
 WRITE_PATH = {"iron-drivers", "iron-edge"}
 WRITE_PATH_PREFIX = "iron-command"
 SHARED = {"iron-domain", "iron-config", "iron-transport", "iron-sqlite"}
-AGENT_INTERFACE = {"iron-core"}
+AGENT_INTERFACE = {"iron-core", "iron-logic"}
 AGENT_INTERFACE_CLIENTS = {"iron-cli"}
 WIRING = {"iron-cli", "iron-runtime"}
 TEST_SUPPORT = {"iron-testkit"}

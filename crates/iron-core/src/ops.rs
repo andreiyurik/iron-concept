@@ -387,7 +387,7 @@ const REVIEW: Operation = Operation {
     title: "Show which changes can move equipment",
     summary: "of the uncommitted changes, or of COMMIT or FROM..TO, show those that can move equipment",
     description: "Compare two versions of the project and list the changes that can move equipment: a command or its rules, the \
-                  tags its rules and feedback read, the connections those use, and a mimic's command buttons. Without `range`: the \
+                  tags its rules and feedback read, the connections those use, a mimic's command buttons, and PLC programs. Without `range`: the \
                   files as they are against the last commit.",
     params: &[
         param("range", Cli::Positional, Kind::Text, "COMMIT|FROM..TO", "A commit to compare the files with, or a Git range."),
@@ -643,7 +643,7 @@ pub fn run(op: &Operation, context: &Context, args: &Map<String, Json>) -> Resul
     let files = || project::load(root).map_err(|e| e.to_string());
     match op.name {
         "validate" => {
-            let report = iron_config::validate(&files()?);
+            let report = crate::validate(&files()?);
             Ok(Outcome { json: report.to_json(), text: report.text(), ok: report.is_valid() })
         }
         "explain" => {
@@ -798,7 +798,7 @@ fn edit_config(call: &Call, dry_run: bool) -> Result<Outcome, String> {
     args.insert("base".into(), json!(base));
     let landed = Call { args: &args, ..*call }.land(&changed, dry_run)?;
     now.extend(changed);
-    let report = iron_config::validate(&now);
+    let report = crate::validate(&now);
     let mut json = json!({ "base": base, "diff": diff, "diagnostics": report.diagnostics });
     let mut text = format!("{diff}{}", report.text());
     landed.describe(&mut json, &mut text);
@@ -840,7 +840,7 @@ fn review(root: &Path, range: Option<&str>, check: bool) -> Result<Outcome, Stri
     let changes = equipment::changes(&before, &after);
     let invalid: Vec<&str> = [("before", &before), ("after", &after)]
         .into_iter()
-        .filter(|(_, files)| !files.is_empty() && !iron_config::validate(files).is_valid())
+        .filter(|(_, files)| !files.is_empty() && !crate::validate(files).is_valid())
         .map(|(side, _)| side)
         .collect();
     let mut text = equipment::text(&changes);

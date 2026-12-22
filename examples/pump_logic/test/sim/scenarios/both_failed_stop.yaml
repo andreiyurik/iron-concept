@@ -1,0 +1,7 @@
+name: both_failed_stop
+timeline:
+  - { t: 0s, set: { pump_1.contactor_closed: false, pump_2.contactor_closed: false } }
+  - { t: 1s, command: { station.run: true } }
+assertions:
+  - { at: 6s, expect: { pump_1.fault.trip: active, pump_2.contactor: true, pump_2.fault.trip: normal } }
+  - { at: 8s, expect: { pump_2.fault.trip: active, pump_1.contactor: false, pump_2.contactor: false } }

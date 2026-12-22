@@ -1,0 +1,368 @@
+use iron_core::explain::{explain, Query};
+use iron_core::{equipment, plc, sim, Files};
+use iron_testkit::dir::TempDir;
+use iron_testkit::repo;
+
+const PUMP: &str = "plc/ps_plc/pump.st";
+const STATION: &str = "plc/ps_plc/station.st";
+const TASK: &str = "plc/ps_plc/task.st";
+const PUMP_TYPE: &str = "config/types/pump.yaml";
+const PUMP_2_LIMIT: &str = "motor_current := pump_2_motor_current,\n         current_limit := 12.0";
+const SCENARIO: &str = "test/sim/scenarios/s.yaml";
+
+fn example() -> Files {
+    iron_core::project::load(&repo::path("examples/pump_logic")).unwrap()
+}
+
+fn changed(file: &str, from: &str, to: &str) -> Files {
+    let mut files = example();
+    let text = files.get_mut(file).unwrap();
+    assert!(text.contains(from), "{file} has no {from:?}");
+    *text = text.replace(from, to);
+    files
+}
+
+fn found(files: &Files) -> Vec<(&'static str, String, usize)> {
+    plc::validate(files).diagnostics.into_iter().map(|d| (d.code, d.location.file, d.location.line)).collect()
+}
+
+fn failed(files: &Files) -> Vec<String> {
+    sim::test(files, sim::TIME_LIMIT).unwrap().into_iter().filter(|o| !o.passed).map(|o| o.name).collect()
+}
+
+fn scenario(files: &mut Files, text: &str) -> sim::Outcome {
+    files.retain(|file, _| !file.starts_with("test/"));
+    files.insert(SCENARIO.to_string(), text.to_string());
+    sim::test(files, sim::TIME_LIMIT).unwrap().remove(0)
+}
+
+#[test]
+fn req_plc_001_a_program_belongs_to_the_connection_its_directory_names() {
+    assert_eq!(found(&example()), []);
+    let moved = |to: &str| {
+        let mut files = example();
+        for file in [PUMP, STATION, TASK] {
+            let text = files.remove(file).unwrap();
+            files.insert(file.replace("plc/ps_plc/", to), text);
+        }
+        found(&files)
+    };
+    assert_eq!(moved("plc/other/"), [("IRON-E151", "plc/other/pump.st".to_string(), 1)]);
+    assert_eq!(moved("plc/").iter().map(|d| d.0).collect::<Vec<_>>(), ["IRON-E151"; 3]);
+}
+
+#[test]
+fn req_plc_002_the_site_runs_the_same_configuration_with_and_without_the_program() {
+    let with = example();
+    let mut without = with.clone();
+    without.retain(|file, _| !file.starts_with(plc::PLC_DIR));
+    assert!(without.len() < with.len());
+    let hash = |files: &Files| iron_config::config_hash(&iron_core::check(files).project);
+    assert_eq!(hash(&with), hash(&without));
+    assert_eq!(iron_config::load(&repo::path("examples/pump_logic")).unwrap(), without);
+    assert_eq!(found(&without), []);
+}
+
+#[test]
+fn req_plc_003_a_compiler_problem_is_reported_at_its_line_of_structured_text() {
+    let files = changed(STATION, "pump_1_running := pump_1.running;", "pump_1_running := pump_1.runing;");
+    let line = files[STATION].lines().position(|l| l.contains("runing")).unwrap() + 1;
+    assert_eq!(found(&files), [("IRON-E150", STATION.to_string(), line)]);
+    let report = plc::validate(&files);
+    assert!(report.diagnostics[0].hint.contains("P4084"), "{:?}", report.diagnostics[0]);
+    assert!(sim::test(&files, sim::TIME_LIMIT).is_err());
+}
+
+#[test]
+fn req_plc_004_one_program_instance_with_a_cycle_time_in_whole_milliseconds() {
+    let codes = |files: Files| found(&files).into_iter().map(|d| d.0).collect::<Vec<_>>();
+    let mut untimed = example();
+    untimed.remove(TASK);
+    assert_eq!(codes(untimed), ["IRON-E155"]);
+    assert_eq!(codes(changed(TASK, "T#100ms", "T#1.5ms")), ["IRON-E155"]);
+    let twice = "PROGRAM station WITH main_task : Station;\n    PROGRAM again WITH main_task : Station;";
+    let twice = plc::validate(&changed(TASK, "PROGRAM station WITH main_task : Station;", twice));
+    assert_eq!((twice.errors(), twice.diagnostics[0].code), (1, "IRON-E150"));
+    assert!(twice.diagnostics[0].hint.contains("single PROGRAM"), "{:?}", twice.diagnostics[0]);
+}
+
+#[test]
+fn req_plc_005_tags_and_commands_agree_with_the_variables_of_the_program() {
+    let renamed = changed(STATION, "pump_1_fault", "pump_1_failure");
+    let line = renamed[PUMP_TYPE].lines().position(|l| l == "  fault:").unwrap() + 1;
+    assert_eq!(found(&renamed), [("IRON-E152", PUMP_TYPE.to_string(), line)]);
+    let codes = |files: Files| found(&files).into_iter().map(|d| d.0).collect::<Vec<_>>();
+    assert_eq!(codes(changed(PUMP_TYPE, "type: float32", "type: float64")), ["IRON-E153"; 2], "once per pump");
+    let mut output = changed(STATION, "  station_reset : BOOL;\n", "");
+    let text = output.get_mut(STATION).unwrap();
+    *text = text.replace("VAR_OUTPUT\n", "VAR_OUTPUT\n  station_reset : BOOL;\n");
+    assert_eq!(codes(output), ["IRON-E154"]);
+    assert_eq!(codes(changed(PUMP_TYPE, "  running:", "  Contactor:")), ["IRON-E156"; 2], "once per pump");
+}
+
+#[test]
+fn req_plc_006_a_program_input_nothing_drives_is_a_warning_at_its_declaration() {
+    let files = changed(STATION, "  station_reset : BOOL;\n", "  station_reset : BOOL;\n  door_open : BOOL;\n");
+    let line = files[STATION].lines().position(|l| l.contains("door_open")).unwrap() + 1;
+    assert_eq!(found(&files), [("IRON-W150", STATION.to_string(), line)]);
+    assert!(plc::validate(&files).is_valid());
+}
+
+#[test]
+fn req_plc_007_a_scenario_runs_the_program_cycle_by_cycle_and_fails_when_the_logic_is_broken() {
+    assert_eq!(sim::test(&example(), sim::TIME_LIMIT).unwrap().len(), 6);
+    assert_eq!(failed(&example()), Vec::<String>::new());
+    for (file, from, to, caught_by) in [
+        (PUMP, "PT := T#3s", "PT := T#30s", "no_feedback_starts_standby"),
+        (PUMP, "PT := T#2s", "PT := T#500ms", "overcurrent_latches"),
+        (PUMP, "ELSIF reset_pressed.Q THEN", "ELSE", "overcurrent_latches"),
+        (PUMP, "request AND NOT fault", "request", "both_failed_stop"),
+        (STATION, "duty_is_pump_2 := NOT duty_is_pump_2;", "duty_is_pump_2 := FALSE;", "duty_rotates"),
+        (PUMP, "running := contactor AND contactor_closed;", "running := contactor;", "no_feedback_starts_standby"),
+        (PUMP, "ELSIF reset_pressed.Q THEN", "ELSIF reset THEN", "held_reset_keeps_fault"),
+        (
+            STATION,
+            PUMP_2_LIMIT,
+            "motor_current := pump_2_motor_current,\n         current_limit := 999.0",
+            "standby_overcurrent_returns_duty",
+        ),
+        (STATION, "  ELSIF pump_2.fault THEN\n    duty_is_pump_2 := FALSE;\n", "", "standby_overcurrent_returns_duty"),
+    ] {
+        let failed = failed(&changed(file, from, to));
+        assert!(failed.iter().any(|name| name == caught_by), "{to}: {failed:?}");
+    }
+}
+
+#[test]
+fn req_plc_008_a_scenario_drives_what_the_program_reads_and_never_what_it_computes() {
+    let outcome = |timeline: &str| {
+        scenario(
+            &mut example(),
+            &format!("timeline:\n  - {timeline}\nassertions:\n  - {{ at: 1s, expect: {{ station.running: false }} }}\n"),
+        )
+    };
+    for (timeline, said) in [
+        ("{ t: 0s, set: { pump_1.running: true } }", "computed by the PLC program"),
+        ("{ t: 0s, command: { station.stop: true } }", "unknown command"),
+        ("{ t: 0s, command: { station.run: 1 } }", "wrong value type"),
+    ] {
+        let outcome = outcome(timeline);
+        assert!(outcome.failures.iter().any(|f| f.contains(said)), "{timeline}: {:?}", outcome.failures);
+    }
+    let mut without = example();
+    without.retain(|file, _| !file.starts_with(plc::PLC_DIR));
+    let unreachable = scenario(
+        &mut without,
+        "timeline:\n  - { t: 0s, command: { station.run: true } }\nassertions:\n  - { at: 1s, expect: { pump_1.fault.trip: normal } }\n",
+    );
+    assert!(unreachable.failures[0].contains("no PLC program"), "{:?}", unreachable.failures);
+}
+
+#[test]
+fn req_plc_009_an_assertion_on_a_tag_names_what_it_expected_and_what_it_got() {
+    let outcome = scenario(
+        &mut example(),
+        "assertions:\n  - { at: 1s, expect: { pump_1.motor_current: 0, pump_1.running: true, pump_1.nothing: true } }\n",
+    );
+    assert_eq!(
+        outcome.failures,
+        [
+            "at 1s: expected pump_1.running true, got false".to_string(),
+            "at 1s: 'pump_1.nothing' is not a tag or an alarm (write <tag path> or <tag path>.<alarm name>)".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn req_plc_010_a_program_that_never_ends_its_cycle_fails_the_scenario() {
+    let endless = "  started(CLK := station_run);\n  WHILE station_run DO\n    started(CLK := station_run);\n  END_WHILE;\n";
+    let files = changed(STATION, "  started(CLK := station_run);\n", endless);
+    let outcomes = sim::test(&files, sim::TIME_LIMIT).unwrap();
+    assert!(outcomes.iter().all(|o| !o.passed));
+    assert!(outcomes[0].failures[0].contains("endless loop"), "{:?}", outcomes[0].failures);
+}
+
+#[test]
+fn req_plc_007_a_scaled_tag_exchanges_its_raw_value_with_the_program() {
+    let scaled = "    type: int16\n    scaling: { raw: [0, 400], engineering: [0, 40] }";
+    let mut files = changed(PUMP_TYPE, "    simulate: \"follow:if({instance}.contactor_closed, 8, 0):500ms\"\n    type: float32", scaled);
+    let text = files.get_mut(STATION).unwrap();
+    *text = text
+        .replace("_motor_current : REAL;", "_motor_current : INT;")
+        .replace("motor_current := pump_1_motor_current", "motor_current := INT_TO_REAL(pump_1_motor_current) / 10.0")
+        .replace("motor_current := pump_2_motor_current", "motor_current := INT_TO_REAL(pump_2_motor_current) / 10.0");
+    let run = |current: &str, state: &str| {
+        let text = format!(
+            "timeline:\n  - {{ t: 0s, set: {{ pump_1.motor_current: {current} }} }}\nassertions:\n  - {{ at: 5s, expect: {{ pump_1.fault.trip: {state} }} }}\n"
+        );
+        scenario(&mut files.clone(), &text).failures
+    };
+    assert_eq!(run("12.5", "active"), Vec::<String>::new());
+    assert_eq!(run("11.5", "normal"), Vec::<String>::new());
+}
+
+#[test]
+fn req_plc_011_explain_names_the_variable_and_which_way_it_flows() {
+    let files = example();
+    let answer = |name: &str| explain(&files, &Query::Ref(name.to_string())).unwrap();
+    let fault = answer("pump_1.fault");
+    assert_eq!(
+        fault.json["plc"],
+        serde_json::json!({ "program": "plc/ps_plc/", "variable": "pump_1_fault", "type": "BOOL", "flow": "the program computes it" })
+    );
+    assert!(fault.text.contains("plc/ps_plc/ variable pump_1_fault : BOOL, the program computes it"), "{}", fault.text);
+    assert_eq!(answer("pump_1.motor_current").json["plc"]["flow"], "the program reads it");
+    assert_eq!(answer("station.run").json["plc"]["variable"], "station_run");
+    let greenhouse = iron_core::project::load(&repo::path("examples/greenhouse")).unwrap();
+    assert!(explain(&greenhouse, &Query::Ref("zone_1.air_temperature".into())).unwrap().json.get("plc").is_none());
+}
+
+#[test]
+fn req_plc_012_every_change_of_a_program_is_left_to_a_person() {
+    let edited = changed(PUMP, "PT := T#3s", "PT := T#4s");
+    let found = |before: &Files, after: &Files| {
+        let changes = equipment::changes(before, after);
+        changes.iter().map(|c| serde_json::json!([c.kind, c.name, c.change, c.commands])).collect::<Vec<_>>()
+    };
+    let expected = |how: &str| [serde_json::json!(["program", PUMP, how, ["station.reset", "station.run"]])];
+    assert_eq!(found(&example(), &edited), expected("changed"));
+    let mut without = example();
+    without.remove(PUMP);
+    assert_eq!(found(&without, &example()), expected("added"));
+    assert_eq!(found(&example(), &without), expected("removed"));
+    assert!(equipment::text(&equipment::changes(&example(), &edited)).contains("PLC program plc/ps_plc/pump.st changed"));
+}
+
+#[test]
+fn req_agt_015_plc_cycles_stop_at_the_time_limit() {
+    let mut files = example();
+    files.retain(|file, _| !file.starts_with("test/"));
+    files.insert(SCENARIO.to_string(), "assertions:\n  - { at: 1000d, expect: { pump_1.running: false } }\n".to_string());
+    let stopped = sim::test(&files, std::time::Duration::from_millis(300)).unwrap();
+    assert!(stopped[0].failures[0].contains("time limit"), "{stopped:?}");
+}
+
+fn moved(variable: &str, to: &str) -> Files {
+    let line = format!("  {variable};\n");
+    let mut files = changed(STATION, &line, "");
+    let text = files.get_mut(STATION).unwrap();
+    *text = text.replacen(&format!("{to}\n"), &format!("{to}\n{line}"), 1);
+    files
+}
+
+fn line_of(text: &str, part: &str) -> usize {
+    text.lines().position(|l| l.contains(part)).unwrap() + 1
+}
+
+#[test]
+fn req_plc_015_a_variable_in_the_wrong_section_is_an_error_where_it_shows() {
+    let dead_protection = moved("pump_2_motor_current : REAL", "VAR_OUTPUT");
+    let line = line_of(&dead_protection[STATION], "pump_2_motor_current : REAL");
+    assert_eq!(found(&dead_protection), [("IRON-E157", STATION.to_string(), line)]);
+    let overwritten = moved("pump_1_fault : BOOL", "VAR_INPUT");
+    let line = line_of(&overwritten[STATION], "pump_1_fault := pump_1.fault");
+    assert_eq!(found(&overwritten), [("IRON-E154", STATION.to_string(), line)]);
+    let forgotten = changed(STATION, "  pump_2_fault := pump_2.fault;\n", "");
+    let line = line_of(&forgotten[STATION], "pump_2_fault : BOOL");
+    assert_eq!(found(&forgotten), [("IRON-E157", STATION.to_string(), line)]);
+    let cleared = changed(STATION, "  started(CLK := station_run);\n", "  started(CLK := station_run);\n  station_reset := FALSE;\n");
+    assert_eq!(found(&cleared), [], "a program may clear the request it has served");
+}
+
+#[test]
+fn req_plc_015_every_way_of_assigning_counts() {
+    let assigning = |statement: &str, block: &str| {
+        let mut files = changed(STATION, "  pump_2_fault := pump_2.fault;\n", &format!("  {statement}\n"));
+        let text = files.get_mut(STATION).unwrap();
+        *text = text.replace("  started : R_TRIG;", "  started : R_TRIG;\n  copied : BOOL;");
+        if block.starts_with("FUNCTION_BLOCK") {
+            *text = text.replace("  copied : BOOL;", "  copy : FB_Copy;");
+        }
+        files.insert("plc/ps_plc/copy.st".to_string(), block.to_string());
+        found(&files)
+    };
+    let output =
+        "FUNCTION_BLOCK FB_Copy\nVAR_INPUT\n  a : BOOL;\nEND_VAR\nVAR_OUTPUT\n  b : BOOL;\nEND_VAR\n  b := a;\nEND_FUNCTION_BLOCK\n";
+    let in_out = "FUNCTION F_Copy : BOOL\nVAR_INPUT\n  a : BOOL;\nEND_VAR\nVAR_IN_OUT\n  b : BOOL;\nEND_VAR\n  b := a;\n  F_Copy := a;\nEND_FUNCTION\n";
+    assert_eq!(assigning("copy(a := pump_2.fault, b => pump_2_fault);", output), []);
+    assert_eq!(assigning("copied := F_Copy(a := pump_2.fault, b := pump_2_fault);", in_out), []);
+    assert_eq!(assigning("copy(a := pump_2_fault);", output).iter().map(|d| d.0).collect::<Vec<_>>(), ["IRON-E157"]);
+}
+
+#[test]
+fn req_plc_006_an_input_the_program_never_reads_is_a_warning() {
+    let files = changed(STATION, "motor_current := pump_2_motor_current", "motor_current := pump_1_motor_current");
+    let line = line_of(&files[STATION], "pump_2_motor_current : REAL");
+    assert_eq!(found(&files), [("IRON-W151", STATION.to_string(), line)]);
+}
+
+fn refused(files: &Files, at: &str, said: &str) {
+    let report = plc::validate(files);
+    let first = &report.diagnostics[0];
+    assert_eq!((report.errors(), first.code, first.location.file.as_str()), (1, "IRON-E150", STATION), "{:#?}", report.diagnostics);
+    assert_eq!(first.location.line, line_of(&files[STATION], at));
+    assert!(first.message.contains(said), "{}", first.message);
+}
+
+#[test]
+fn req_plc_016_code_the_compiler_cannot_survive_is_refused_at_its_line() {
+    let with = |statement: &str| {
+        let text = format!("  started(CLK := station_run);\n  {statement}\n");
+        changed(STATION, "  started(CLK := station_run);\n", &text)
+    };
+    let sum = |terms: usize| format!("station_running := 0.0 < 1.0{};", " + pump_1_motor_current".repeat(terms));
+    assert_eq!(found(&with(&sum(200))), []);
+    refused(&with(&sum(700)), "0.0 < 1.0", "nests more than");
+    let ifs = |n: usize| format!("{}started(CLK := FALSE);{}", "IF station_run THEN ".repeat(n), " END_IF;".repeat(n));
+    assert_eq!(found(&with(&ifs(100))), []);
+    refused(&with(&ifs(5000)), "IF station_run THEN IF", "nests more than");
+    refused(&with(&format!("station_running := {}station_run{};", "(".repeat(5000), ")".repeat(5000))), "((((", "nests more than");
+    let branches = " ELSIF station_run THEN started(CLK := FALSE);".repeat(2000);
+    refused(&with(&format!("IF station_run THEN started(CLK := FALSE);{branches} END_IF;")), "ELSIF station_run", "ELSIF");
+    refused(&with(&format!("station_running := a{};", ".a".repeat(30))), "a.a.a", "members and subscripts");
+    refused(&with(&format!("station_running := {}0{};", "a[".repeat(30), "]".repeat(30))), "a[a[", "members and subscripts");
+}
+
+#[test]
+fn req_plc_016_an_array_too_large_to_compile_is_refused_before_it_is_expanded() {
+    let huge = |declared: &str| changed(STATION, "  started : R_TRIG;", &format!("  started : R_TRIG;\n  {declared}"));
+    assert_eq!(found(&huge("log : ARRAY[0..999] OF REAL;")), []);
+    refused(&huge("log : ARRAY[0..200000000] OF REAL;"), "PROGRAM Station", "array elements");
+    refused(&huge("log : ARRAY[0..999, 0..999] OF TON;"), "PROGRAM Station", "array elements");
+    let mut nested = huge("log : Table;");
+    let types = "TYPE\n  Row : ARRAY[1..30000] OF REAL;\n  Table : ARRAY[1..30000] OF Row;\nEND_TYPE\n";
+    nested.insert("plc/ps_plc/types.st".to_string(), types.to_string());
+    let report = plc::validate(&nested);
+    assert_eq!(report.errors(), 1, "{:#?}", report.diagnostics);
+    assert!(report.diagnostics[0].message.contains("holds more than"), "{}", report.diagnostics[0].message);
+}
+
+#[test]
+fn req_plc_017_an_address_in_the_program_is_refused() {
+    let located = changed(STATION, "  started : R_TRIG;", "  started : R_TRIG;\n  door AT %IX0.0 : BOOL;");
+    refused(&located, "door AT", "address");
+    refused(&changed(STATION, "started(CLK := station_run)", "started(CLK := %IX0.0)"), "%IX0.0", "address");
+}
+
+#[test]
+fn req_plc_018_files_as_windows_tools_write_them() {
+    let dir = TempDir::new("plc-files");
+    let site = dir.path().join("site");
+    iron_core::project::create(&site, &example()).unwrap();
+    let write = |file: &str, bytes: &[u8]| std::fs::write(site.join(file), bytes).unwrap();
+    let validate = || found(&iron_core::project::load(&site).unwrap());
+    let pump = example()[PUMP].replace('\n', "\r\n");
+    write(PUMP, &[b"\xef\xbb\xbf", pump.as_bytes()].concat());
+    write("plc/ps_plc/.#pump.st", b"\xff not a program");
+    #[cfg(unix)]
+    std::os::unix::fs::symlink("someone@host.1234:1", site.join("plc/ps_plc/.#station.st")).unwrap();
+    assert_eq!(validate(), []);
+    write(PUMP, &[pump.as_bytes(), b"(* \xcd\xe0\xf1\xee\xf1 *)\r\n"].concat());
+    assert_eq!(validate(), [("IRON-E150", PUMP.to_string(), pump.lines().count() + 1)]);
+}
+
+#[test]
+fn req_plc_017_in_out_variables_of_a_block_are_refused() {
+    let files = changed(STATION, "END_VAR\nVAR_OUTPUT", "END_VAR\nVAR_IN_OUT\n  shared : INT;\nEND_VAR\nVAR_OUTPUT");
+    refused(&files, "shared : INT", "VAR_IN_OUT");
+}

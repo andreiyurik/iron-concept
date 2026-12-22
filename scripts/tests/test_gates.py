@@ -153,16 +153,27 @@ class TestDependencies(unittest.TestCase):
         self.assertEqual(advisories["yanked"], "deny")
         self.assertEqual(advisories["unmaintained"], "all")
         self.assertEqual(advisories["unsound"], "all")
-        self.assertEqual([ignored["id"] for ignored in advisories["ignore"]], ["RUSTSEC-2026-0543"])
+        self.assertEqual([ignored["id"] for ignored in advisories["ignore"]], ["RUSTSEC-2026-0543", "RUSTSEC-2024-0436"])
         for ignored in advisories["ignore"]:
             self.assertTrue(ignored["reason"])
             datetime.date.fromisoformat(ignored["expiry"])
 
-    def test_req_tst_009_crates_come_from_crates_io_only(self):
+    def test_req_tst_009_crates_come_from_crates_io_or_the_one_named_repository_at_a_release_tag(self):
         sources = toml("deny.toml")["sources"]
         self.assertEqual(sources["unknown-registry"], "deny")
         self.assertEqual(sources["unknown-git"], "deny")
-        self.assertEqual(sources["allow-git"], [])
+        self.assertEqual(sources["allow-git"], ["https://github.com/ironplc/ironplc"])
+        tags = set()
+        for manifest in glob.glob(os.path.join(ROOT, "crates/*/Cargo.toml")):
+            with open(manifest, "rb") as source:
+                parsed = tomllib.load(source)
+            for table in ("dependencies", "dev-dependencies", "build-dependencies"):
+                for name, spec in parsed.get(table, {}).items():
+                    if isinstance(spec, dict) and "git" in spec:
+                        self.assertEqual(set(spec), {"git", "tag"}, name)
+                        self.assertIn(spec["git"], sources["allow-git"], name)
+                        tags.add(spec["tag"])
+        self.assertEqual(len(tags), 1, tags)
         self.assertEqual(sources["allow-registry"], ["https://github.com/rust-lang/crates.io-index"])
 
 

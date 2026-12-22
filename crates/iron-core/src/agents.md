@@ -29,8 +29,8 @@ MCP server, which `.mcp.json` declares.
 ## What only a person decides
 
 A change can move equipment when it touches a command or its rules, a tag
-that a rule or a command's feedback reads, the connection behind either, or
-anything in a mimic that has a command button. The MCP tools do not write such a change: they
+that a rule or a command's feedback reads, the connection behind either,
+anything in a mimic that has a command button, or a program under `plc/`. The MCP tools do not write such a change: they
 answer `needs_person` with the diff and the command to `apply` it. Show it
 and stop. Do not apply it through the CLI or by editing the file unless the
 person asked for that change; a review still has to approve it.
@@ -43,6 +43,7 @@ config/
   commands/      WRITE: what an operator may change — always separate from tags/
   types/         device types: one file per kind of equipment (optional)
   connections.yaml  host aliases and protocol parameters (optional)
+plc/             PLC programs in Structured Text, one directory per connection (optional)
 test/
   sim/scenarios/ simulation timelines; run them with `iron test --sim`
 ```
@@ -196,6 +197,29 @@ instances:
 - `extends: pump` starts a type from another and overrides the same way.
 - After a change to a type, `iron explain --effective INSTANCE` shows what
   one device became.
+
+## PLC logic (`plc/<connection>/*.st`, optional)
+
+The program of the PLC behind a connection, in Structured Text (IEC 61131-3
+Edition 2: `(* *)` comments only). `iron validate` compiles it and checks it
+against the tags and commands on that connection:
+
+- `VAR_INPUT` and `VAR_OUTPUT` of the one `PROGRAM` are the interface. The tag
+  `pump_1.fault` is the variable `pump_1_fault`, with the matching type
+  (`bool` BOOL, `int16` INT, `uint16` UINT, `int32` DINT, `uint32` UDINT,
+  `float32` REAL, `float64` LREAL). Addresses stay in `config/`, never in ST.
+- A command is a `VAR_INPUT`. A tag the field drives is a `VAR_INPUT`, a tag
+  the program computes is a `VAR_OUTPUT`.
+- The program assigns every bound `VAR_OUTPUT` and never a field `VAR_INPUT`. No
+  addresses (`AT %IX0.0`), no `VAR_IN_OUT` of a block.
+- A `CONFIGURATION` gives the cycle time: `TASK main_task(INTERVAL := T#100ms, PRIORITY := 1);`.
+
+Prove every change with a scenario: `set` drives what the program reads,
+`command: { station.run: true }` sends a command, and
+`expect: { pump_1.running: true }` checks a tag. The other field inputs follow
+their `simulate:` generators. A passing scenario proves the logic, not the
+real PLC, and IRON never downloads a program. A person must approve every
+change under `plc/`: it can move equipment.
 
 ## Evidence: where a fact comes from
 

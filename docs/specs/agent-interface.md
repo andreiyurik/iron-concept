@@ -161,6 +161,7 @@ A change *can move equipment* when it adds, removes, or alters:
   through derived tags — except its description, unit, alarms, evidence, and
   simulated source, which only inform;
 - a connection that such a command or tag uses;
+- a PLC program: any `.st` file under `plc/` ([plc-logic.md](plc-logic.md));
 - a mimic that has a command button before or after the change: anything
   drawn in it, because a caption moved or a shape hidden changes which
   button an operator believes to press.

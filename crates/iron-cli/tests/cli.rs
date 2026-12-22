@@ -337,6 +337,11 @@ fn req_cli_022_023_review_shows_what_can_move_equipment_in_the_files_and_in_a_ra
     assert_eq!(review(&["HEAD~1..HEAD", "--check"]).0, 1);
     assert_eq!(review(&["HEAD~1...HEAD", "--check"]).0, 1);
     assert_eq!(review(&["HEAD~1"]).1["equipment"].as_array().unwrap().len(), 1);
+    std::fs::create_dir_all(dir.join("plc/plc_01")).unwrap();
+    std::fs::write(dir.join("plc/plc_01/main.st"), "PROGRAM").unwrap();
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-qm", "three"]);
+    assert_eq!(review(&["HEAD~1..HEAD"]).1["equipment"][0]["kind"], "program", "a committed PLC program is read from Git");
     let (code, _, err) = review(&["nowhere"]);
     assert!(code == 2 && err.contains("names no commit"), "{err}");
 }
@@ -358,4 +363,22 @@ fn req_agt_016_a_negative_number_is_a_value_and_an_unknown_path_names_what_is_th
     assert!(text.starts_with("a: # kept\n") && text.contains("limit: -5") && text.contains("message: \"Low: a\""), "{text}");
     let (code, _, err) = iron_in(dir.path(), &["edit", "remove", "a.t.alarm.low"]);
     assert!(code == 2 && err.contains("'a.t' in config/tags/a.yaml holds: source"), "{err}");
+}
+
+#[test]
+fn req_plc_007_iron_test_executes_the_plc_program_and_fails_when_its_logic_is_broken() {
+    let example = repo::path("examples/pump_logic");
+    let (code, out, _) = iron(&["test", "--sim", &example.to_string_lossy()]);
+    assert_eq!((code, out.contains("6 passed")), (0, true), "{out}");
+    let dir = TempDir::new("plc-logic");
+    let mut files = iron_core::project::load(&example).unwrap();
+    let pump = files.get_mut("plc/ps_plc/pump.st").unwrap();
+    *pump = pump.replace("request AND NOT fault", "request");
+    let project = dir.path().join("site");
+    iron_core::project::create(&project, &files).unwrap();
+    let path = project.to_string_lossy();
+    assert_eq!(iron(&["validate", &path]).0, 0);
+    let (code, out, _) = iron(&["test", "--sim", &path]);
+    assert_eq!(code, 1, "{out}");
+    assert!(out.contains("❌ both_failed_stop") && out.contains("expected pump_2.contactor false, got true"), "{out}");
 }
