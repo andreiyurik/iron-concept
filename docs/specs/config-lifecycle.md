@@ -157,7 +157,7 @@ and in no other way
   (`range: [0, 200]`), plain and quoted scalars, and comments. Anchors,
   aliases, merge keys, explicit tags, block scalars (`|`, `>`), complex keys
   (`? `), directives, multi-document files, multi-line flow collections,
-  and duplicate keys are not allowed; `iron validate` MUST
+  duplicate keys, and more than 32 levels of nesting are not allowed; `iron validate` MUST
   reject them with a diagnostic. `REQ-CFG-005 integration`
 - Reading a file and writing it back with no edit MUST reproduce it
   byte-for-byte. `REQ-CFG-006 integration`
@@ -258,6 +258,10 @@ spaces — so such a `set` is refused by `REQ-CFG-018`.
 The editor's request, its stale-file refusal, and its dry run are in
 [api.md](api.md#the-iron-dev-editor); the same operations reach agents
 through the registry ([agent-interface.md](agent-interface.md)).
+
+Files under `packages/` are copies of someone else's text and no edit
+operation changes them: [packages.md](packages.md) says how they are replaced
+and overridden.
 
 ## Evidence: where a fact comes from
 

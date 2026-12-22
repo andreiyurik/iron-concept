@@ -1,9 +1,11 @@
+use crate::package;
 use iron_config::diag::{Diagnostic, Location, Report, Rule};
 use iron_config::diag::{
     PLC_AMBIGUOUS, PLC_DIRECTION, PLC_DIRECTORY, PLC_PROGRAM, PLC_SOURCE, PLC_TYPE, PLC_UNASSIGNED, PLC_UNBOUND, PLC_UNREAD,
     PLC_UNSIMULATED, PLC_VARIABLE,
 };
 use iron_config::model::{Declaration, Project, Source};
+use iron_config::schema::in_package;
 use iron_config::yaml::line_col;
 use iron_config::Files;
 use iron_domain::path::{CommandPath, TagPath};
@@ -20,6 +22,12 @@ const UNDECODABLE: char = char::REPLACEMENT_CHARACTER;
 pub fn is_source(file: &str) -> bool {
     let hidden = file.rsplit('/').next().is_some_and(|name| name.starts_with('.'));
     file.starts_with(PLC_DIR) && !hidden && file.to_ascii_lowercase().ends_with(EXTENSION)
+}
+
+#[must_use]
+pub fn is_shared(file: &str) -> bool {
+    let inner = in_package(file).map_or(file, |(_, inner)| inner);
+    is_source(inner) && !inner[PLC_DIR.len()..].contains('/')
 }
 
 #[must_use]
@@ -87,20 +95,30 @@ pub fn validate(files: &Files) -> Report {
 pub fn check(files: &Files) -> Checked {
     let iron_config::Checked { project, mut report, .. } = iron_config::check(files);
     let configuration_is_valid = report.is_valid();
+    report.diagnostics.extend(package::check(files));
     let mut directories: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
-    for (file, text) in files.iter().filter(|(file, _)| is_source(file)) {
-        match file[PLC_DIR.len()..].split_once('/') {
-            Some((connection, _)) => directories.entry(connection).or_default().push((file, text)),
-            None => report.diagnostics.push(diagnostic(
+    let mut shared: Vec<(&str, &str)> = Vec::new();
+    for (file, text) in files {
+        if is_shared(file) {
+            shared.push((file, text));
+        } else if is_source(file) {
+            let (connection, _) = file[PLC_DIR.len()..].split_once('/').unwrap_or_default();
+            directories.entry(connection).or_default().push((file, text));
+        }
+    }
+    if directories.is_empty() {
+        for (file, _) in shared.iter().filter(|(file, _)| is_source(file)) {
+            report.diagnostics.push(diagnostic(
                 PLC_DIRECTORY,
                 start_of(file),
-                format!("{file} belongs to no PLC"),
-                format!("Move it to {PLC_DIR}<connection>/, named after the PLC's connection in config/connections.yaml."),
-            )),
+                format!("no PLC runs {file}"),
+                format!("A file directly in {PLC_DIR} is shared by the programs in {PLC_DIR}<connection>/, and there is none. Put the program there, in a directory named after the PLC's connection in config/connections.yaml."),
+            ));
         }
     }
     let mut logic = Vec::new();
-    for (connection, sources) in directories {
+    for (connection, mut sources) in directories {
+        sources.extend(&shared);
         let undecodable: Vec<Diagnostic> = sources.iter().filter_map(|(file, text)| not_utf8(file, text)).collect();
         if !undecodable.is_empty() {
             report.diagnostics.extend(undecodable);
@@ -135,6 +153,14 @@ pub fn check(files: &Files) -> Checked {
         report.diagnostics.append(&mut binding.diagnostics);
         logic.push(Logic { connection: connection.to_string(), program, tags, commands });
     }
+    let mut said = Vec::with_capacity(report.diagnostics.len());
+    report.diagnostics.retain(|d| {
+        let first = !said.contains(d);
+        if first {
+            said.push(d.clone());
+        }
+        first
+    });
     Checked { project, report, logic }
 }
 

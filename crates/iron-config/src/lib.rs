@@ -10,6 +10,7 @@ pub mod schema;
 pub mod staged;
 pub mod system_alarms;
 pub mod validate;
+pub mod visible;
 pub mod yaml;
 
 pub use canonical::{config_hash, file_hash};

@@ -133,6 +133,9 @@ centrifugal_pump` the parameters and the instances.
   reviewed as exactly that, MUST be part of `iron validate`.
   `REQ-TYP-016 integration pending`
 
+A type can also come from an installed [package](packages.md), and is then used,
+overridden, and extended like one of the project's own.
+
 Why the rules are these is
 [ADR 0049](../decisions/0049-device-types-expand-in-the-configuration-model.md).
 

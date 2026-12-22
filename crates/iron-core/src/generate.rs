@@ -4,7 +4,8 @@ use iron_config::dashboard::starting_point;
 use iron_config::diag::Report;
 use iron_config::protocol::{mqtt, s7};
 use iron_config::schema::{
-    self, FieldSpec, Location, Shape, ALARM_FIELDS, COMMANDS, CONNECTIONS, DASHBOARDS, INSTANCES, INSTANCE_FIELDS, RULE_FIELDS, TAGS, TYPES,
+    self, in_package, FieldSpec, Location, Shape, ALARM_FIELDS, COMMANDS, CONNECTIONS, DASHBOARDS, INSTANCES, INSTANCE_FIELDS, RULE_FIELDS,
+    TAGS, TYPES,
 };
 use iron_config::yaml::{self, Node, Span};
 use iron_config::{check, validate, Files};
@@ -55,6 +56,7 @@ const HOST_ARGUMENT: &str = "connection";
 const STARTER_ARGUMENT: &str = "starter";
 const PARAMS_ARGUMENT: &str = "params";
 const DIFF_CONTEXT: usize = 3;
+const DIFF_CELLS: usize = 4_000_000;
 
 impl Primitive {
     #[must_use]
@@ -240,9 +242,9 @@ pub fn generate(files: &Files, request: &Request) -> Result<Generated, Report> {
 }
 
 fn new_type(files: &Files, request: &Request, file: String) -> Result<Generated, Report> {
-    if let Some(src) = files.get(&file) {
-        let name = &request.path[0];
-        return Err(edit::refused(&file, src, Span::default(), name, &format!("type '{name}' already exists")));
+    let name = &request.path[0];
+    if let Some((file, src)) = files.iter().find(|(file, _)| schema::type_name(file) == Some(name)) {
+        return Err(edit::refused(file, src, Span::default(), name, &format!("type '{name}' already exists")));
     }
     let set = |m: &Member| Edit::Set { file: file.clone(), path: vec![m.key.clone()], value: m.value.clone() };
     let edits: Vec<Edit> = request.fields.iter().map(set).collect();
@@ -303,12 +305,16 @@ fn refuse_expanded(files: &Files, what: &str, path: &[String]) -> Result<(), Rep
     }
     let (file, of) = (&instance.at.file, &instance.of);
     let owner = format!("{INSTANCES}.{}.{section}.{}", path[0], path[1]);
-    let message = format!(
-        "{}.{} comes from device type '{of}': write the {what} in {}{of}.yaml for every instance, or under {owner} in {file} for this one",
-        path[0],
-        path[1],
-        TYPES.location.path()
-    );
+    let entry = format!("{}.{}", path[0], path[1]);
+    let of_file = project.types.get(of).map_or("", |ty| ty.at.file.as_str());
+    let message = match in_package(of_file) {
+        Some((package, _)) => {
+            format!("{entry} comes from device type '{of}' of package '{package}', which is not edited here: write the {what} under {owner} in {file}")
+        }
+        None => format!(
+            "{entry} comes from device type '{of}': write the {what} in {of_file} for every instance, or under {owner} in {file} for this one"
+        ),
+    };
     Err(edit::refused(file, files.get(file).map_or("", String::as_str), Span::default(), &owner, &message))
 }
 
@@ -361,16 +367,65 @@ pub fn add_to_area(homes: &mut BTreeMap<String, String>, location: Location, are
 
 #[must_use]
 pub fn diff(file: &str, before: &str, after: &str) -> String {
-    let old: Vec<&str> = before.lines().collect();
-    let new: Vec<&str> = after.lines().collect();
-    let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+    let (old, new): (Vec<&str>, Vec<&str>) = (before.lines().collect(), after.lines().collect());
+    let rows = rows(&old, &new);
+    let mut out = format!("--- a/{file}\n+++ b/{file}\n");
+    let (mut at, mut old_line, mut new_line) = (0, 0, 0);
+    while let Some(first) = rows[at..].iter().position(|(mark, _)| *mark != ' ').map(|offset| at + offset) {
+        let start = first.saturating_sub(DIFF_CONTEXT).max(at);
+        let mut end = first;
+        while let Some(next) = rows[end..].iter().take(2 * DIFF_CONTEXT + 1).position(|(mark, _)| *mark != ' ') {
+            end += next + 1;
+        }
+        let end = (end + DIFF_CONTEXT).min(rows.len());
+        let count = |rows: &[(char, &str)], other: char| rows.iter().filter(|(mark, _)| *mark != other).count();
+        old_line += count(&rows[at..start], '+');
+        new_line += count(&rows[at..start], '-');
+        let hunk = &rows[start..end];
+        let (old_count, new_count) = (count(hunk, '+'), count(hunk, '-'));
+        let shown = |line: usize, count: usize| if count == 0 { line } else { line + 1 };
+        out.push_str(&format!("@@ -{},{old_count} +{},{new_count} @@\n", shown(old_line, old_count), shown(new_line, new_count)));
+        hunk.iter().for_each(|(mark, line)| out.push_str(&format!("{mark}{line}\n")));
+        old_line += old_count;
+        new_line += new_count;
+        at = end;
+    }
+    out
+}
+
+fn rows<'a>(old: &[&'a str], new: &[&'a str]) -> Vec<(char, &'a str)> {
+    let head = old.iter().zip(new).take_while(|(a, b)| a == b).count();
     let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| a == b).count();
     let (gone, added) = (&old[head..old.len() - tail], &new[head..new.len() - tail]);
-    let (before, after) = (&old[head.saturating_sub(DIFF_CONTEXT)..head], &old[old.len() - tail..][..tail.min(DIFF_CONTEXT)]);
-    let (old_count, new_count) = (before.len() + gone.len() + after.len(), before.len() + added.len() + after.len());
-    let start = |count: usize| if count == 0 { head - before.len() } else { head - before.len() + 1 };
-    let mut out = format!("--- a/{file}\n+++ b/{file}\n@@ -{},{old_count} +{},{new_count} @@\n", start(old_count), start(new_count));
-    let lines = before.iter().map(|l| (' ', l)).chain(gone.iter().map(|l| ('-', l))).chain(added.iter().map(|l| ('+', l)));
-    lines.chain(after.iter().map(|l| (' ', l))).for_each(|(mark, l)| out.push_str(&format!("{mark}{l}\n")));
-    out
+    let mut rows: Vec<(char, &str)> = old[..head].iter().map(|line| (' ', *line)).collect();
+    let (mut i, mut j) = (0, 0);
+    if gone.len() * added.len() <= DIFF_CELLS {
+        let width = added.len() + 1;
+        let mut common = vec![0_u32; (gone.len() + 1) * width];
+        for i in (0..gone.len()).rev() {
+            for j in (0..added.len()).rev() {
+                common[i * width + j] = if gone[i] == added[j] {
+                    common[(i + 1) * width + j + 1] + 1
+                } else {
+                    common[(i + 1) * width + j].max(common[i * width + j + 1])
+                };
+            }
+        }
+        while i < gone.len() && j < added.len() {
+            if gone[i] == added[j] {
+                rows.push((' ', gone[i]));
+                (i, j) = (i + 1, j + 1);
+            } else if common[(i + 1) * width + j] >= common[i * width + j + 1] {
+                rows.push(('-', gone[i]));
+                i += 1;
+            } else {
+                rows.push(('+', added[j]));
+                j += 1;
+            }
+        }
+    }
+    rows.extend(gone[i..].iter().map(|line| ('-', *line)));
+    rows.extend(added[j..].iter().map(|line| ('+', *line)));
+    rows.extend(old[old.len() - tail..].iter().map(|line| (' ', *line)));
+    rows
 }

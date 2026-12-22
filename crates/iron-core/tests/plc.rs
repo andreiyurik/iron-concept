@@ -52,6 +52,17 @@ fn req_plc_001_a_program_belongs_to_the_connection_its_directory_names() {
 }
 
 #[test]
+fn req_plc_001_a_file_directly_in_plc_is_shared_by_every_program() {
+    let mut files = example();
+    let block = files.remove(PUMP).unwrap();
+    files.insert("plc/pump.st".into(), block.clone());
+    assert_eq!(found(&files), []);
+    files.insert("plc/pump.st".into(), block.replace("fault := TRUE;", "fault := nothing;"));
+    let problems = found(&files);
+    assert!(!problems.is_empty() && problems.iter().all(|d| d.1 == "plc/pump.st"), "{problems:?}");
+}
+
+#[test]
 fn req_plc_002_the_site_runs_the_same_configuration_with_and_without_the_program() {
     let with = example();
     let mut without = with.clone();

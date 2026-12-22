@@ -4,7 +4,7 @@ use super::types::{argument, keys, Body, Field, Layer, Part, Resolved, INSTANCE_
 use super::Validator;
 use crate::diag;
 use crate::model::Instance;
-use crate::schema::INSTANCE_FIELDS;
+use crate::schema::{in_package, INSTANCE_FIELDS};
 use crate::yaml::{Entry, Kind, Node, Span};
 use iron_domain::expr::{expand, template_names, Param};
 use iron_domain::path::is_path_segment;
@@ -90,8 +90,13 @@ impl<'a> Validator<'a> {
             instances.iter().any(|i| i.node.get("type").and_then(Node::as_str) == Some(name))
                 || self.project.types.values().any(|t| t.extends.as_deref() == Some(name))
         };
-        let unused: Vec<_> =
-            self.project.types.iter().filter(|(name, _)| !used(name)).map(|(n, t)| (n.clone(), t.at.file.clone())).collect();
+        let unused: Vec<_> = self
+            .project
+            .types
+            .iter()
+            .filter(|(name, t)| !used(name) && in_package(&t.at.file).is_none())
+            .map(|(n, t)| (n.clone(), t.at.file.clone()))
+            .collect();
         for (name, file) in unused {
             let hint = format!("Add one under `instances:` in config/tags/, or run iron generate instance {name} NAME.");
             let message = "no instance uses this type, so its tags and commands were not checked";

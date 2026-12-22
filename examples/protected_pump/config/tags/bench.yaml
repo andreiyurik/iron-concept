@@ -1,0 +1,2 @@
+instances:
+  pump: { type: protected_pump, title: Bench pump, plc: bench, signals: 0, current: 0, controls: 0 }

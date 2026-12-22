@@ -1,7 +1,9 @@
+use crate::package::{takes, LOCK, MANIFEST};
 use crate::plc::{decode, is_source, PLC_DIR};
-use iron_config::schema::CONFIG_DIR;
+use iron_config::schema::{in_package, CONFIG_DIR, PACKAGES_DIR};
 use iron_config::staged::Staged;
 use iron_config::Files;
+use std::collections::BTreeSet;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
@@ -9,25 +11,46 @@ pub fn load(root: &Path) -> io::Result<Files> {
     let mut files = iron_config::load(root)?;
     let programs = root.join(PLC_DIR);
     if programs.is_dir() {
-        add_programs(root, &programs, &mut files)?;
+        add_texts(root, &programs, &is_source, &mut files)?;
+    }
+    for directory in iron_config::files::packages(root)? {
+        add_texts(root, &directory, &|file| in_package(file).is_some(), &mut files)?;
+    }
+    for file in [LOCK, MANIFEST] {
+        match std::fs::read_to_string(root.join(file)) {
+            Ok(text) => drop(files.insert(file.to_string(), text)),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+            Err(e) => return Err(at(&root.join(file), e)),
+        }
     }
     Ok(files)
 }
 
-fn add_programs(root: &Path, dir: &Path, files: &mut Files) -> io::Result<()> {
+fn add_texts(root: &Path, dir: &Path, wanted: &dyn Fn(&str) -> bool, files: &mut Files) -> io::Result<()> {
     for entry in std::fs::read_dir(dir).map_err(|e| at(dir, e))? {
         let path = entry?.path();
         if path.is_dir() {
-            add_programs(root, &path, files)?;
+            add_texts(root, &path, wanted, files)?;
             continue;
         }
         let relative = path.strip_prefix(root).unwrap_or(&path).components().map(|c| c.as_os_str().to_string_lossy());
         let relative = relative.collect::<Vec<_>>().join("/");
-        if is_source(&relative) {
-            files.insert(relative, decode(&std::fs::read(&path).map_err(|e| at(&path, e))?));
+        if wanted(&relative) {
+            let text = if is_program(&relative) {
+                decode(&std::fs::read(&path).map_err(|e| at(&path, e))?)
+            } else if in_package(&relative).is_some_and(|(_, inner)| !takes(inner)) {
+                String::from_utf8_lossy(&std::fs::read(&path).map_err(|e| at(&path, e))?).into_owned()
+            } else {
+                std::fs::read_to_string(&path).map_err(|e| at(&path, e))?
+            };
+            files.insert(relative, text);
         }
     }
     Ok(())
+}
+
+fn is_program(file: &str) -> bool {
+    is_source(in_package(file).map_or(file, |(_, inner)| inner))
 }
 
 pub fn create(root: &Path, files: &Files) -> io::Result<()> {
@@ -105,9 +128,17 @@ pub fn inside(root: &Path, rel: &str) -> io::Result<PathBuf> {
 }
 
 pub fn write(root: &Path, loaded: &Files, files: &Files) -> io::Result<()> {
+    replace(root, loaded, files, &BTreeSet::new())
+}
+
+pub fn replace(root: &Path, loaded: &Files, files: &Files, removed: &BTreeSet<String>) -> io::Result<()> {
+    let gone = removed.iter().map(|rel| inside(root, rel)).collect::<io::Result<Vec<_>>>()?;
+    for rel in removed {
+        unchanged_since(root, loaded, rel)?;
+    }
     let targets = files.keys().map(|rel| Ok((rel, inside(root, rel)?))).collect::<io::Result<Vec<_>>>()?;
     let mut made = Vec::new();
-    let staged = stage(&targets, loaded, files, &mut made);
+    let staged = stage(root, &targets, loaded, files, &mut made);
     if staged.is_err() {
         made.iter().rev().for_each(|dir| drop(std::fs::remove_dir(dir)));
     }
@@ -119,10 +150,30 @@ pub fn write(root: &Path, loaded: &Files, files: &Files) -> io::Result<()> {
         })?;
         placed.push(rel);
     }
+    for path in gone {
+        std::fs::remove_file(&path).map_err(|e| at(&path, e))?;
+        let emptied = path.ancestors().skip(1).take_while(|dir| *dir != root).take_while(|dir| std::fs::remove_dir(dir).is_ok());
+        emptied.for_each(drop);
+    }
     Ok(())
 }
 
-fn stage(targets: &[(&String, PathBuf)], loaded: &Files, files: &Files, made: &mut Vec<PathBuf>) -> io::Result<Vec<Staged>> {
+fn unchanged_since(root: &Path, loaded: &Files, rel: &str) -> io::Result<()> {
+    let path = root.join(rel);
+    let on_disk = match std::fs::read(&path) {
+        Ok(bytes) if is_program(rel) => Some(decode(&bytes)),
+        Ok(bytes) => Some(String::from_utf8_lossy(&bytes).into_owned()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(at(&path, e)),
+    };
+    if on_disk.as_ref() == loaded.get(rel) {
+        return Ok(());
+    }
+    let why = format!("{rel} changed on disk meanwhile; nothing written: read it again and repeat the change");
+    Err(io::Error::new(io::ErrorKind::InvalidData, why))
+}
+
+fn stage(root: &Path, targets: &[(&String, PathBuf)], loaded: &Files, files: &Files, made: &mut Vec<PathBuf>) -> io::Result<Vec<Staged>> {
     let mut staged = Vec::with_capacity(targets.len());
     for (rel, path) in targets {
         if let Some(dir) = path.parent() {
@@ -133,16 +184,9 @@ fn stage(targets: &[(&String, PathBuf)], loaded: &Files, files: &Files, made: &m
             io::Error::new(e.kind(), why)
         })?);
     }
-    for (rel, path) in targets.iter().filter(|(rel, _)| rel.starts_with(CONFIG_DIR) || is_source(rel)) {
-        let on_disk = match std::fs::read(path) {
-            Ok(bytes) => Some(decode(&bytes)),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => return Err(at(path, e)),
-        };
-        if on_disk.as_ref() != loaded.get(*rel) {
-            let why = format!("{rel} changed on disk meanwhile; nothing written: read it again and repeat the change");
-            return Err(io::Error::new(io::ErrorKind::InvalidData, why));
-        }
+    let guarded = |rel: &str| rel.starts_with(CONFIG_DIR) || rel.starts_with(PACKAGES_DIR) || is_source(rel);
+    for (rel, _) in targets.iter().filter(|(rel, _)| guarded(rel)) {
+        unchanged_since(root, loaded, rel)?;
     }
     Ok(staged)
 }

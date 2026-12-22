@@ -1,0 +1,14 @@
+station:
+  pressure:
+    source: modbus://ps_plc/input/0x0000
+    simulate: "follow:if(pump_1.running, 2.5, 0) + if(pump_2.running, 2.5, 0):3s"
+    type: float32
+    unit: "bar"
+    deadband: 0.05
+    range: [0, 10]
+    alarms:
+      high:
+        limit: 7
+        priority: 2
+        message: "Discharge pressure high: closed valve or blocked line"
+        deadband: 0.3

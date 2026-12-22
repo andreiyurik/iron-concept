@@ -1,0 +1,9 @@
+name: dry_run_trips
+timeline:
+  - { t: 1s, command: { pump.run: true } }
+  - { t: 5s, set: { pump.suction_ok: false } }
+  - { t: 15s, set: { pump.suction_ok: true } }
+assertions:
+  - { at: 6500ms, expect: { pump.running: true, pump.fault: false } }
+  - { at: 7500ms, expect: { pump.contactor: false, pump.fault.trip: active } }
+  - { at: 20s, expect: { pump.contactor: false, pump.fault.trip: active } }

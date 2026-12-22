@@ -1,4 +1,5 @@
 use iron_domain::time::Millis;
+use std::collections::BTreeSet;
 use yaml_edit::{TextPosition, YamlFile, YamlKind, YamlNode};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -137,6 +138,15 @@ impl Node {
         }
     }
 
+    fn is_deeper_than(&self, levels: usize) -> bool {
+        let deeper = |child: &Node| levels == 0 || child.is_deeper_than(levels - 1);
+        match &self.kind {
+            Kind::Scalar { .. } => false,
+            Kind::Seq(items) => items.iter().any(deeper),
+            Kind::Map(entries) => entries.iter().any(|e| deeper(&e.value)),
+        }
+    }
+
     fn scalars(&self, out: &mut Vec<Span>) {
         match &self.kind {
             Kind::Scalar { .. } => out.push(self.span),
@@ -175,6 +185,9 @@ pub fn number_json(n: f64) -> serde_json::Value {
     }
 }
 
+const DEEPEST: usize = 32;
+const PROBLEMS_SHOWN: usize = 100;
+
 #[must_use]
 pub fn parse(src: &str) -> (Option<Node>, Vec<Problem>) {
     let problem = |span, message: &str, syntax| Problem { span, path: String::new(), message: message.into(), syntax };
@@ -183,6 +196,8 @@ pub fn parse(src: &str) -> (Option<Node>, Vec<Problem>) {
         parsed.positioned_errors().iter().map(|e| problem(span_of(&e.range), &format!("YAML syntax error: {}", e.message), true)).collect();
     problems.extend(lexical(src));
     if problems.iter().any(|p| p.syntax) {
+        problems.sort_by_key(|p| !p.syntax);
+        problems.truncate(PROBLEMS_SHOWN);
         return (None, problems);
     }
     let file = parsed.tree();
@@ -200,7 +215,12 @@ pub fn parse(src: &str) -> (Option<Node>, Vec<Problem>) {
     let node = map(src, &root, span_of(&root.byte_range()), "", &mut problems);
     let mut scalars = Vec::new();
     node.scalars(&mut scalars);
-    problems.retain(|p| !scalars.iter().any(|s| s.start < p.span.start && p.span.start < s.end));
+    let inside = |at: usize| scalars.get(scalars.partition_point(|s| s.end <= at)).is_some_and(|s| s.start < at);
+    problems.retain(|p| !inside(p.span.start));
+    problems.truncate(PROBLEMS_SHOWN);
+    if node.is_deeper_than(DEEPEST) {
+        problems.push(problem(node.span, &format!("nested deeper than {DEEPEST} levels"), false));
+    }
     for p in problems.iter_mut().filter(|p| p.path.is_empty()) {
         p.path = node.path_at(p.span.start, "");
     }
@@ -282,6 +302,7 @@ fn one_line(src: &str, flow: bool, span: Span, path: &str, problems: &mut Vec<Pr
 fn map(src: &str, m: &yaml_edit::Mapping, span: Span, path: &str, problems: &mut Vec<Problem>) -> Node {
     one_line(src, m.is_flow_style(), span, path, problems);
     let mut entries: Vec<Entry> = Vec::new();
+    let mut seen = BTreeSet::new();
     for (k, v) in m.iter() {
         let key_span = span_of(&k.byte_range());
         let Some(key) = k.as_scalar().map(yaml_edit::Scalar::as_string) else {
@@ -291,7 +312,7 @@ fn map(src: &str, m: &yaml_edit::Mapping, span: Span, path: &str, problems: &mut
         let child = if path.is_empty() { key.clone() } else { format!("{path}.{key}") };
         if key == "<<" {
             violation(problems, key_span, path, "merge keys are outside IRON's YAML subset");
-        } else if entries.iter().any(|e| e.key == key) {
+        } else if !seen.insert(key.clone()) {
             violation(problems, key_span, &child, "duplicate key");
         } else {
             let value = node(src, &v, &child, problems);
@@ -386,6 +407,8 @@ mod tests {
 
     #[test]
     fn req_cfg_005_rejects_constructs_outside_the_subset() {
+        let nested = |levels: usize| format!("a: {}{}\n", "[".repeat(levels), "]".repeat(levels));
+        assert_eq!(parse(&nested(32)).1, vec![]);
         let cases = [
             ("a:\n  x: &b { t: 1 }\n  y: 2\n", "anchors", "a.x"),
             ("a:\n  r: [&b 1, 2]\n", "anchors", "a.r"),
@@ -400,6 +423,7 @@ mod tests {
             ("a:\n  d: |\n    multi\n    line\n", "block scalars", "a.d"),
             ("a:\n  d: >-\n    folded\n", "block scalars", "a.d"),
             ("? a\n: 1\n", "complex keys", ""),
+            (&nested(33), "nested deeper", "a"),
         ];
         for (src, needle, path) in cases {
             let (_, problems) = parse(src);

@@ -1,7 +1,8 @@
 use crate::drawing;
 use crate::edit::{inline, Value};
 use crate::manifest::source_host;
-use crate::plc::{is_source, PLC_DIR};
+use crate::package;
+use crate::plc::{is_shared, is_source, PLC_DIR};
 use crate::screen::written;
 use iron_config::dashboard::{Dashboard, Show, Widget};
 use iron_config::diag::plural;
@@ -26,6 +27,7 @@ pub enum Kind {
     Button,
     Program,
     Dashboard,
+    Package,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -65,13 +67,19 @@ struct Entry {
 #[must_use]
 pub fn changes(before: &Files, after: &Files) -> Vec<Change> {
     let programs = programs(before, after);
+    let packages = packages(before, after);
     let (before, after) = (check(before).project, check(after).project);
     let mut reached = reach(&before);
     for (key, commands) in reach(&after) {
         reached.entry(key).or_default().extend(commands);
     }
     let programs = programs.into_iter().map(|program| Change { commands: commands_on(&program.name, [&before, &after]), ..program });
-    reached.into_iter().filter_map(|((kind, name), commands)| compare(kind, name, commands, &before, &after)).chain(programs).collect()
+    reached
+        .into_iter()
+        .filter_map(|((kind, name), commands)| compare(kind, name, commands, &before, &after))
+        .chain(programs)
+        .chain(packages)
+        .collect()
 }
 
 fn programs(before: &Files, after: &Files) -> Vec<Change> {
@@ -98,11 +106,37 @@ fn programs(before: &Files, after: &Files) -> Vec<Change> {
         .collect()
 }
 
+fn packages(before: &Files, after: &Files) -> Vec<Change> {
+    let names: BTreeSet<&str> = package::names(before).union(&package::names(after)).copied().collect();
+    let changed = names.into_iter().filter_map(|name| {
+        let (old, new) = (package::that_move_equipment(before, name), package::that_move_equipment(after, name));
+        let fields: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
+        let fields = fields.into_iter().filter(|field| old.get(*field) != new.get(*field));
+        let fields: Vec<FieldChange> = fields
+            .map(|field| FieldChange { field: field.clone(), before: old.get(field).cloned(), after: new.get(field).cloned() })
+            .collect();
+        (!fields.is_empty()).then(|| Change {
+            kind: Kind::Package,
+            name: name.to_string(),
+            change: match (old.is_empty(), new.is_empty()) {
+                (true, _) => How::Added,
+                (_, true) => How::Removed,
+                _ => How::Changed,
+            },
+            file: format!("{}{}", package::directory(name), package::MANIFEST),
+            line: 1,
+            fields,
+            commands: BTreeSet::new(),
+        })
+    });
+    changed.collect()
+}
+
 fn commands_on(program: &str, versions: [&Project; 2]) -> BTreeSet<String> {
-    let connection = program.trim_start_matches(PLC_DIR).split('/').next().unwrap_or_default();
+    let connection = (!is_shared(program)).then(|| program.trim_start_matches(PLC_DIR).split('/').next().unwrap_or_default());
     let commands = versions.into_iter().flat_map(|project| &project.commands);
     commands
-        .filter(|(_, command)| source_host(&command.target).is_some_and(|host| host == connection))
+        .filter(|(_, command)| source_host(&command.target).is_some_and(|host| connection.is_none_or(|connection| host == connection)))
         .map(|(path, _)| path.to_string())
         .collect()
 }
@@ -191,7 +225,7 @@ impl Trace<'_> {
 
 fn entry(project: &Project, kind: Kind, name: &str) -> Option<Entry> {
     match kind {
-        Kind::Program => None,
+        Kind::Program | Kind::Package => None,
         Kind::Command => project.declared.commands.get(name).map(|d| declared(d, &[])),
         Kind::Tag => project.declared.tags.get(name).map(|d| declared(d, &TAG_FIELDS_WITHOUT_EFFECT)),
         Kind::Connection => project.declared.connections.get(name).map(|d| declared(d, &[EVIDENCE.name])),
@@ -269,6 +303,7 @@ pub fn text(changes: &[Change]) -> String {
             (Kind::Tag, how) => ("tag", how),
             (Kind::Connection, how) => ("connection", how),
             (Kind::Program, how) => ("PLC program", how),
+            (Kind::Package, how) => ("package", how),
             (Kind::Button, how) => ("mimic with buttons,", how),
             (Kind::Dashboard, how) => ("dashboard with buttons,", how),
         };

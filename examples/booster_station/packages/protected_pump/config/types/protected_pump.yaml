@@ -1,0 +1,88 @@
+description: Pump whose PLC stops it on dry run, overcurrent, or a starter that does not close
+params:
+  title: { type: text, description: "The pump's name in alarm messages" }
+  plc: { type: text, description: "The connection of the PLC that runs FB_ProtectedPump for this pump" }
+  signals: { type: integer, description: "First of five discrete inputs: contactor, contactor closed, suction ok, running, fault" }
+  current: { type: integer, description: "Input register pair of the motor current, float32" }
+  controls: { type: integer, description: "First of two coils: run, reset" }
+  rated_current: { default: 12.0, description: "From the motor's nameplate, in A; the PLC's own limit is current_limit of the function block" }
+
+tags:
+  contactor:
+    source: modbus://{plc}/discrete/{signals}
+    simulate: "calc:{instance}.running"
+    type: bool
+    description: "The PLC's output to the motor starter"
+
+  contactor_closed:
+    source: modbus://{plc}/discrete/{signals + 1}
+    simulate: "calc:{instance}.contactor"
+    type: bool
+    description: "Auxiliary contact of the motor starter"
+
+  suction_ok:
+    source: modbus://{plc}/discrete/{signals + 2}
+    simulate: "step:true:true:0s"
+    type: bool
+    description: "Suction pressure or level switch: true while there is liquid"
+
+  running:
+    source: modbus://{plc}/discrete/{signals + 3}
+    simulate: "step:false:false:0s"
+    type: bool
+
+  fault:
+    source: modbus://{plc}/discrete/{signals + 4}
+    simulate: "step:false:false:0s"
+    type: bool
+    description: "Latched in the PLC until reset"
+    alarms:
+      trip:
+        state: true
+        priority: 1
+        message: "{title} tripped: dry run, overcurrent, or no contactor feedback"
+        operator_action: "Find the cause before the reset"
+
+  motor_current:
+    source: modbus://{plc}/input/{current}
+    simulate: "follow:if({instance}.contactor_closed, {rated_current * 0.7}, 0):500ms"
+    type: float32
+    unit: "A"
+    deadband: 0.2
+    range: [0, "{rated_current * 8}"]
+    alarms:
+      high:
+        limit: "{rated_current * 1.05}"
+        priority: 2
+        message: "{title}: motor current above its rating"
+        on_delay: 1s
+        deadband: "{rated_current * 0.05}"
+
+commands:
+  run:
+    target: modbus://{plc}/coil/{controls}
+    type: bool
+    requires_role: operator
+    requires_confirm: true
+    cooldown: 10s
+    feedback_tag: "{instance}.running"
+    feedback_timeout: 10s
+
+  reset:
+    target: modbus://{plc}/coil/{controls + 1}
+    type: bool
+    description: "Clears a latched fault on the change to true"
+    requires_role: operator
+    requires_confirm: true
+
+dashboard:
+  title: "{title}"
+  widgets:
+    - { type: status, tag: "{instance}.running", when_true: Running, when_false: Stopped }
+    - { type: status, tag: "{instance}.fault", when_true: Tripped, when_false: Ready }
+    - { type: status, tag: "{instance}.suction_ok", when_true: Liquid, when_false: Dry, title: Suction }
+    - { type: numeric, tag: "{instance}.motor_current" }
+    - { type: command_button, command: "{instance}.run", buttons: [{ value: true, label: Start }, { value: false, label: Stop }], width: half }
+    - { type: command_button, command: "{instance}.reset", buttons: [{ value: true, label: Reset }, { value: false, label: Release }], width: half }
+    - { type: trend, tags: ["{instance}.motor_current"], span: 1h, width: full }
+    - { type: alarm_panel, areas: ["{instance}"] }

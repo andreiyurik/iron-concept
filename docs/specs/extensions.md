@@ -190,6 +190,8 @@ until there is a second stable contract to diff
 
 ## Distribution
 
+What is only configuration (device types, screens, PLC blocks, scenarios)
+travels as a [package](packages.md): text, vendored, nothing executed.
 Plugins are ordinary programs and ship however their language ships.
 When WASM modules arrive, `iron module add <path|url>` installs into the
 project (vendored, committed to Git like all configuration — a plant's

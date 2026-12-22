@@ -1,8 +1,8 @@
 use crate::mimic;
-use crate::schema::{self, CONFIG_DIR, SCENARIOS_DIR, TAGS};
+use crate::schema::{self, CONFIG_DIR, PACKAGES_DIR, SCENARIOS_DIR, TAGS, TYPES};
 use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 pub type Files = BTreeMap<String, String>;
 
@@ -17,7 +17,24 @@ pub fn load(root: &Path) -> io::Result<Files> {
     if scenarios.is_dir() {
         walk(root, &scenarios, &mut files)?;
     }
+    for package in packages(root)? {
+        let types = package.join(TYPES.location.path());
+        if types.is_dir() {
+            walk(root, &types, &mut files)?;
+        }
+    }
     Ok(files)
+}
+
+pub fn packages(root: &Path) -> io::Result<Vec<PathBuf>> {
+    let dir = root.join(PACKAGES_DIR);
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut packages: Vec<PathBuf> = std::fs::read_dir(dir)?.map(|entry| Ok(entry?.path())).collect::<io::Result<_>>()?;
+    packages.retain(|path| path.is_dir());
+    packages.sort();
+    Ok(packages)
 }
 
 fn walk(root: &Path, dir: &Path, files: &mut Files) -> io::Result<()> {

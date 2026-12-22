@@ -5,6 +5,7 @@
 # /config/commands/        @OWNER
 # /config/connections.yaml @OWNER
 # /plc/                    @OWNER
+# /packages/               @OWNER
 # /.github/                @OWNER
 # /.mcp.json               @OWNER
 #
