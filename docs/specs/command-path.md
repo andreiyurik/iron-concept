@@ -183,7 +183,8 @@ them:
   `issued_at + ttl` has not passed, measured in server time using the
   session's clock-offset estimate. An edge with no current estimate MUST
   reject. The TTL does not depend on NTP being configured correctly on a box
-  in a cabinet. `REQ-CMD-001 integration`
+  in a cabinet. The limit holds until the write is sent: a command that
+  waits for the device past it ends as `EXPIRED`. `REQ-CMD-001 integration`
 - **Duplicate ids MUST be rejected.** The edge remembers the id of every command
   it accepted for at least twice the maximum TTL and rejects a repeat. After
   a restart it rejects any command issued before it started. `REQ-CMD-005 integration`

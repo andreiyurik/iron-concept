@@ -14,6 +14,7 @@ pub const DEFAULT_ROLE: Role = Role::Operator;
 pub const DEFAULT_TOLERANCE_SHARE_OF_LIMITS: f64 = 0.01;
 pub const SEEN_IDS_KEPT_FOR_TTLS: i64 = 2;
 pub const OUTCOME_UNKNOWN: &str = "outcome_unknown";
+pub const EXPIRED_BY_TTL: &str = "ttl";
 pub const READBACK_FAILED: &str = "readback_failed";
 pub const EXCEPTIONS_THAT_MAY_HAVE_EXECUTED: [u8; 3] = [0x04, 0x05, 0x0B];
 pub const ISSUED: &str = "ISSUED";
@@ -223,7 +224,7 @@ pub fn admit(command: &Command, edge: &EdgeCheck<'_>, seen: bool, def: Option<&C
     }
     let Some(now) = edge.server_now else { return Err(Refused::new(CommandState::Expired, "no_clock_estimate")) };
     if command.expired_at(now) {
-        return Err(Refused::new(CommandState::Expired, "ttl"));
+        return Err(Refused::new(CommandState::Expired, EXPIRED_BY_TTL));
     }
     if command.config_hash != edge.config_hash {
         return Err(Refused::new(CommandState::Rejected, "config_mismatch"));
@@ -241,6 +242,7 @@ pub enum Execution {
     Exception(u8),
     Refused(&'static str),
     Down,
+    Expired,
     Unknown,
     ReadBackFailed,
     Unencodable,
@@ -257,6 +259,7 @@ impl Execution {
         match self {
             Execution::ReadBack { matches: true, .. } => CommandState::Executed,
             Execution::ReadBackFailed if awaits_feedback => CommandState::Executed,
+            Execution::Expired => CommandState::Expired,
             _ => CommandState::Failed,
         }
     }
@@ -270,6 +273,7 @@ impl Execution {
             Execution::Exception(code) => format!("exception_{code:02x}"),
             Execution::Refused(status) => format!("refused_{status}"),
             Execution::Down => "connection_down".to_string(),
+            Execution::Expired => EXPIRED_BY_TTL.to_string(),
             Execution::Unknown => OUTCOME_UNKNOWN.to_string(),
             Execution::ReadBackFailed => READBACK_FAILED.to_string(),
             Execution::Unencodable => "unencodable".to_string(),

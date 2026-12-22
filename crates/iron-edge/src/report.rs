@@ -27,7 +27,7 @@ impl Cause {
 
 #[must_use]
 pub fn link_state(outcomes: &[(usize, Outcome)]) -> Option<Result<(), Cause>> {
-    let answered = outcomes.iter().any(|(_, o)| matches!(o, Outcome::Value(_) | Outcome::Exception(_) | Outcome::Undecodable));
+    let answered = outcomes.iter().any(|(_, o)| !matches!(o, Outcome::Timeout | Outcome::Unreachable));
     if answered {
         return Some(Ok(()));
     }

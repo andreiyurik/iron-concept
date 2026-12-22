@@ -9,7 +9,7 @@ use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{Command, CommandResult, CommandState, Issuer, Ownership};
 use iron_domain::Value;
 use iron_edge::{Commands, ConnectionPlan, EdgeConfig, Plan};
-use iron_testkit::modbus::{device, writes};
+use iron_testkit::modbus::{device, writes, Shared};
 use iron_transport::{in_process, Bus, CommandSender, Config, ManualClock, SessionStatus};
 use log::{LevelFilter, Log, Metadata, Record};
 
@@ -56,44 +56,55 @@ async fn results(sender: &mut CommandSender, id: &str, until: CommandState) -> V
     seen
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn req_cmd_005_req_cmd_010_the_executor_rejects_a_repeated_id_and_logs_a_result_the_transport_refuses() {
-    log::set_logger(&CAPTURE).unwrap();
-    log::set_max_level(LevelFilter::Trace);
+const START: Timestamp = Timestamp::from_epoch_ms(1_700_000_000_000);
+
+struct Site {
+    sender: CommandSender,
+    clock: Arc<ManualClock>,
+    _edge: iron_edge::Running,
+}
+
+async fn site(plc: &Shared) -> Site {
     let project = project(&[("config/tags/site.yaml", TAGS), ("config/commands/site.yaml", COMMANDS)]);
-    let start = Timestamp::from_epoch_ms(1_700_000_000_000);
-    let clock = Arc::new(ManualClock::new(start));
+    let clock = Arc::new(ManualClock::new(START));
     let mut bus = Config::new("site", "h", vec![Ownership { edge: edge_id(), areas: areas(&["site".to_string()]) }]);
     bus.longest_command_window = Millis::from_secs(1);
     bus.result_retention = Millis::from_secs(1);
-    let Bus { commands: mut sender, edges, sessions, .. } = in_process(bus, clock.clone()).unwrap();
+    let Bus { commands: sender, edges, sessions, .. } = in_process(bus, clock.clone()).unwrap();
     let config = EdgeConfig::new(&edge_id(), areas(&["site".to_string()]), "h");
     let plan = Plan::new(&project, &config).unwrap();
     let commands = Commands::from_project(&project, &config, false);
-    let plc = device();
     let dial = {
         let plc = plc.clone();
         move |m: &ConnectionPlan| modbus_over(m, InMemory(plc.clone()))
     };
-    let _edge = iron_edge::start_commanding(plan, config, &project, &commands, clock.clone(), dial, edges).unwrap();
+    let edge = iron_edge::start_commanding(plan, config, &project, &commands, clock.clone(), dial, edges).unwrap();
     for _ in 0..100 {
         if matches!(sessions.status(&edge_id()), SessionStatus::Live { accepts_commands: true, .. }) {
             break;
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
+    Site { sender, clock, _edge: edge }
+}
 
-    sender.send(command("c-1", "site.plain", start, false)).unwrap();
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_005_req_cmd_010_the_executor_rejects_a_repeated_id_and_logs_a_result_the_transport_refuses() {
+    log::set_logger(&CAPTURE).unwrap();
+    log::set_max_level(LevelFilter::Trace);
+    let plc = device();
+    let Site { mut sender, clock, _edge } = site(&plc).await;
+    sender.send(command("c-1", "site.plain", START, false)).unwrap();
     let first = results(&mut sender, "c-1", CommandState::Executed).await;
     assert!(first.iter().any(|r| r.state == CommandState::Delivered));
-    sender.send(command("c-1", "site.plain", start, false)).unwrap();
+    sender.send(command("c-1", "site.plain", START, false)).unwrap();
     let again = results(&mut sender, "c-1", CommandState::Rejected).await;
     let again: Vec<(CommandState, Option<&str>)> = again.iter().map(|r| (r.state, r.reason.as_deref())).collect();
     assert_eq!(again, [(CommandState::Rejected, Some("duplicate"))], "the repeat is refused before anything else happens");
     let to_plain = writes(&plc).iter().filter(|(_, start, _)| *start == 0x20).count();
     assert_eq!(to_plain, 1, "the same id wrote to the device once");
 
-    sender.send(command("c-2", "site.set", start, true)).unwrap();
+    sender.send(command("c-2", "site.set", START, true)).unwrap();
     results(&mut sender, "c-2", CommandState::Executed).await;
     clock.advance(Millis::from_secs(2));
     tokio::time::sleep(Duration::from_millis(800)).await;
@@ -102,4 +113,16 @@ async fn req_cmd_005_req_cmd_010_the_executor_rejects_a_repeated_id_and_logs_a_r
         lines.iter().any(|l| l.contains("command result refused by the transport") && l.contains("id=c-2") && l.contains("state=FAILED")),
         "the feedback timeout the transport no longer accepts leaves a trace: {lines:#?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_001_a_command_that_waits_for_the_device_past_its_ttl_expires_and_is_not_written() {
+    let plc = device();
+    plc.lock().unwrap().delay = Duration::from_millis(400);
+    let Site { mut sender, _edge, .. } = site(&plc).await;
+    let brief = Command { ttl: Millis::from_ms(100), ..command("late", "site.plain", START, false) };
+    sender.send(brief).unwrap();
+    let last = results(&mut sender, "late", CommandState::Expired).await.pop().unwrap();
+    assert_eq!(last.reason.as_deref(), Some("ttl"));
+    assert!(writes(&plc).is_empty());
 }

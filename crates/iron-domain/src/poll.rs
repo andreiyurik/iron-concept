@@ -129,6 +129,8 @@ pub fn next_due(due: Duration, period: Duration, finished: Duration) -> Next {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Outcome {
     Value(Value),
+    Uncertain(Value),
+    Refused,
     Exception(u8),
     Timeout,
     Unreachable,
@@ -224,6 +226,10 @@ impl QualityTracker {
                 self.missed = 0;
                 Quality::Good
             }
+            Outcome::Uncertain(_) => {
+                self.missed = 0;
+                Quality::Uncertain
+            }
             Outcome::Timeout => {
                 self.missed = self.missed.saturating_add(1);
                 if self.missed >= self.bad_after {
@@ -232,7 +238,7 @@ impl QualityTracker {
                     Quality::Uncertain
                 }
             }
-            Outcome::Exception(_) | Outcome::Unreachable | Outcome::Undecodable => {
+            Outcome::Refused | Outcome::Exception(_) | Outcome::Unreachable | Outcome::Undecodable => {
                 self.missed = self.bad_after;
                 Quality::Bad
             }

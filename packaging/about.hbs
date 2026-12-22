@@ -1,0 +1,13 @@
+IRON and the third-party crates in it, each group followed by its licence.
+The crates are unmodified; the source of each is at the address beside it.
+{{#each licenses}}
+
+================================================================================
+{{{name}}} ({{{id}}})
+
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}}{{#if crate.source}}  https://crates.io/crates/{{{crate.name}}}/{{{crate.version}}}{{/if}}
+{{/each}}
+
+{{{text}}}
+{{/each}}

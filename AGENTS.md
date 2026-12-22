@@ -102,6 +102,7 @@ these are the rules everything else follows.
   `Driver`), registered in the `protocols!` macro and in `driver::open`
   ([ADR 0050](docs/decisions/0050-industrial-protocols-and-the-driver-seam.md)).
   `crates/iron-drivers` holds the protocol drivers (Modbus TCP polling, Siemens S7,
+  the OPC UA client,
   supervision, connection health, the read-only `probe`); `iron-core`
   reaches the probe only through the `Device` function the CLI injects
   ([ADR 0037](docs/decisions/0037-commissioning-probe.md)).

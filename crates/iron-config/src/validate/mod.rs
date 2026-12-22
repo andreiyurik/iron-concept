@@ -29,6 +29,7 @@ use types::{TypeFile, QUOTE_BRACES};
 
 pub(crate) use shared::DURATION_HINT;
 
+pub use connections::missing_passwords;
 pub use notifications::{missing_secrets, TELEGRAM_TOKEN_VARIABLE};
 
 struct Pending {

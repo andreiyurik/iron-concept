@@ -3,7 +3,7 @@ mod common;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::time::Duration;
 
-use common::{encode, next_reading, number, point};
+use common::{encode, next_reading, number, point, soon};
 use iron_domain::decode::ByteOrder;
 use iron_domain::poll::Outcome;
 use iron_domain::source::Table;
@@ -152,7 +152,7 @@ async fn req_drv_032_033_write_and_read_back_against_diagslave() {
             WriteData::Registers(words) => Reply::Registers(words.clone()),
             WriteData::Coil(on) => Reply::Bits(vec![*on]),
         };
-        assert_eq!(writer.write(address, data).await, WriteOutcome::ReadBack(want), "address 0x{address:04X}");
+        assert_eq!(writer.write(address, data, soon()).await, WriteOutcome::ReadBack(want), "address 0x{address:04X}");
     }
     let mut stream = TcpStream::connect(simulator.address).await.unwrap();
     stream.write_all(&[0x51, 0x52, 0, 0, 0, 6, 1, 3, 0x01, 0x02, 0, 2]).await.unwrap();

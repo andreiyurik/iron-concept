@@ -1,4 +1,5 @@
 use iron_config::model::{Project, Source};
+use iron_config::protocol::Protocol;
 use iron_config::{check, Files};
 use iron_core::manifest::{self, Evaluated, Manifest};
 use iron_domain::alarm::Condition;
@@ -42,7 +43,9 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
                 differ(format!("{path}: range differs"));
             }
         }
-        if matches!(tag.source, Some(Source::Device(_))) != config["source"].as_str().is_some_and(|s| s.starts_with("modbus://")) {
+        let shown = config["source"].as_str().and_then(|s| Protocol::ALL.iter().find(|p| s.starts_with(&format!("{}://", p.scheme()))));
+        let run = tag.source.as_ref().and_then(|s| if let Source::Device(address) = s { Some(address.protocol()) } else { None });
+        if shown.copied() != run {
             differ(format!("{path}: source differs"));
         }
         for alarm in &tag.alarms {

@@ -15,4 +15,4 @@ pub use canonical::{config_hash, file_hash};
 pub use diag::{Diagnostic, Report, Severity};
 pub use files::{load, Files};
 pub use model::Project;
-pub use validate::{check, missing_secrets, validate, Checked, TELEGRAM_TOKEN_VARIABLE};
+pub use validate::{check, missing_passwords, missing_secrets, validate, Checked, TELEGRAM_TOKEN_VARIABLE};

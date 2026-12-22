@@ -11,7 +11,7 @@ use iron_domain::scaling::Scaling;
 use iron_domain::sim::seed;
 use iron_domain::TagType;
 use iron_drivers::sim::SimPoint;
-use iron_drivers::{Driver, Point};
+use iron_drivers::{Driver, Point, Site};
 
 use crate::config::EdgeConfig;
 
@@ -36,8 +36,8 @@ pub struct ConnectionPlan {
 
 impl ConnectionPlan {
     #[must_use]
-    pub fn open(&self) -> Box<dyn Driver> {
-        iron_drivers::open(&self.alias, &self.connection, &self.points)
+    pub fn open(&self, site: &Site) -> Box<dyn Driver> {
+        iron_drivers::open(&self.alias, &self.connection, &self.points, site)
     }
 }
 

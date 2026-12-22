@@ -110,7 +110,6 @@ macro_rules! protocols {
             pub fn unfit(&self, ty: TagType, connection: &Connection) -> Option<Problem> {
                 match (self, &connection.settings) {
                     $((Address::$name(address), Settings::$name(settings)) => $module::unfit(address, ty, settings),)+
-                    #[allow(unreachable_patterns)]
                     _ => None,
                 }
             }
@@ -120,8 +119,7 @@ macro_rules! protocols {
                 pub fn $module(&self) -> Option<&$module::Address> {
                     match self {
                         Address::$name(address) => Some(address),
-                        #[allow(unreachable_patterns)]
-                        _ => None,
+                            _ => None,
                     }
                 }
             )+
@@ -135,13 +133,19 @@ macro_rules! protocols {
                 }
             }
 
+            #[must_use]
+            pub fn concerns(&self, name: &str) -> Vec<Problem> {
+                match self {
+                    $(Settings::$name(settings) => $module::concerns(name, settings),)+
+                }
+            }
+
             $(
                 #[must_use]
                 pub fn $module(&self) -> Option<&$module::Settings> {
                     match self {
                         Settings::$name(settings) => Some(settings),
-                        #[allow(unreachable_patterns)]
-                        _ => None,
+                            _ => None,
                     }
                 }
             )+
@@ -152,6 +156,7 @@ macro_rules! protocols {
 protocols! {
     Modbus => modbus;
     S7 => s7;
+    Opcua => opcua;
 }
 
 impl Protocol {

@@ -1,11 +1,30 @@
 use super::{ConnectionUse, Validator};
-use crate::diag;
-use crate::protocol::{Access, Problem, Protocol, Section};
+use crate::diag::{self, Diagnostic};
+use crate::files::Files;
+use crate::model::Project;
+use crate::protocol::{opcua, Access, Problem, Protocol, Section};
 use crate::schema::{self, CONNECTIONS, CONNECTION_FIELDS};
-use crate::yaml::Node;
+use crate::yaml::{self, Node};
 use iron_domain::path::{is_path_segment, Alias};
 use std::collections::BTreeMap;
 use std::net::IpAddr;
+
+#[must_use]
+pub fn missing_passwords(files: &Files, project: &Project, is_set: impl Fn(&str) -> bool) -> Vec<Diagnostic> {
+    let mut v = Validator::new(files);
+    let file = CONNECTIONS.location.path();
+    let Some(root) = files.get(file).and_then(|src| yaml::parse(src).0) else { return Vec::new() };
+    for c in root.entries().unwrap_or_default() {
+        let user = project.connections.get(c.key.as_str()).and_then(|c| c.settings.opcua()?.user.as_ref());
+        let variable = opcua::password_variable(&c.key);
+        if let Some(user) = user.filter(|_| !is_set(&variable)) {
+            let message = format!("`{}` logs in as `{user}`, but {variable} is not set", c.key);
+            let hint = format!("Set the password in the server's environment: `read -rs {variable} && export {variable}` in a shell, or an EnvironmentFile only its owner can read for a service.");
+            v.report(diag::OPCUA_PASSWORD, file, &format!("{}.user", c.key), c.key_span, &message, &hint);
+        }
+    }
+    v.diags
+}
 
 impl Validator<'_> {
     pub(super) fn connections(&mut self, file: &str, root: &Node) {
@@ -20,7 +39,10 @@ impl Validator<'_> {
             let written: Vec<&str> =
                 fields.iter().map(|f| f.key.as_str()).filter(|f| schema::find(CONNECTION_FIELDS, f).is_some()).collect();
             let protocol = used_by.unwrap_or_else(|| Protocol::covering(&written));
-            self.fields(file, &c.key, fields, CONNECTION_FIELDS, None);
+            let variable = opcua::password_variable(&c.key);
+            let hint = format!("Remove it and set the {variable} environment variable of the server.");
+            let published = "a password in configuration would be published with the repository";
+            self.fields(file, &c.key, fields, CONNECTION_FIELDS, Some(("password", diag::PASSWORD_FIELD, published, &hint)));
             let known = protocol.connection_fields();
             for f in fields.iter().filter(|f| written.contains(&f.key.as_str()) && schema::find(known, &f.key).is_none()) {
                 let message = format!("`{}` does not apply to a {}:// connection", f.key, protocol.scheme());
@@ -30,8 +52,12 @@ impl Validator<'_> {
             let mut section = Section::new(c);
             let connection = protocol.read(&mut section);
             let Section { defaults, problems, .. } = section;
+            let concerns = if problems.is_empty() { connection.settings.concerns(&c.key) } else { Vec::new() };
             for (field, span, p) in problems {
                 self.report(p.rule, file, &format!("{}.{field}", c.key), span, &p.message, &p.hint);
+            }
+            for p in concerns {
+                self.report(p.rule, file, &c.key, c.key_span, &p.message, &p.hint);
             }
             let declaration = self.declaration(file, c, defaults, Vec::new());
             self.connections.insert(c.key.clone(), connection.clone());
@@ -51,6 +77,7 @@ impl Validator<'_> {
         let has_connections_file = self.files.contains_key(CONNECTIONS.location.path());
         for u in &self.uses {
             let (host, protocol) = (u.address.host(), u.address.protocol());
+            let seen = protocols.contains_key(host);
             let first = *protocols.entry(host).or_insert(protocol);
             if first != protocol {
                 let message = format!("`{host}` is used by both {}:// and {}:// addresses", first.scheme(), protocol.scheme());
@@ -58,6 +85,9 @@ impl Validator<'_> {
                     "One connection speaks one protocol. Define an alias for each in config/connections.yaml, both with the same `host`.";
                 found.push((u, Problem::new(diag::MIXED_PROTOCOLS, &message, hint)));
                 continue;
+            }
+            if !seen && !self.connections.contains_key(host) {
+                found.extend(protocol.literal(host).settings.concerns(host).into_iter().map(|p| (u, p)));
             }
             if u.access == Access::Write {
                 continue;

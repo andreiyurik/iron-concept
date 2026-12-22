@@ -307,7 +307,8 @@ impl Executor {
         let delivered = self.result(&command.id, CommandState::Delivered, None, None);
         self.report(delivered);
         let Some(prepared) = self.commands.get(&command.command) else { return };
-        let execution = write(prepared, value).await;
+        let left = server_now.map_or(Millis::ZERO, |server_now| command.time_left(server_now));
+        let execution = write(prepared, value, Instant::now() + left.to_duration()).await;
         let feedback_timeout = prepared.def.feedback_timeout;
         let state = execution.state(command.awaits_feedback);
         let result = execution.result(&command.id, self.clock.now(), command.awaits_feedback);
@@ -364,7 +365,7 @@ impl Executor {
     }
 }
 
-async fn write(prepared: &Prepared, value: Value) -> Execution {
+async fn write(prepared: &Prepared, value: Value, until: Instant) -> Execution {
     match &prepared.destination {
         Destination::Sim { actuator, point, motion } => {
             if !actuator.alive() {
@@ -377,6 +378,6 @@ async fn write(prepared: &Prepared, value: Value) -> Execution {
             }
             Execution::ReadBack { observed: value, matches: true }
         }
-        Destination::Device(target) => target.write(value).await,
+        Destination::Device(target) => target.write(value, until).await,
     }
 }

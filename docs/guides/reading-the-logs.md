@@ -81,6 +81,11 @@ warn edge: connection down alias=gh_node_2 target=127.0.0.1:15020 cause=unreacha
 | `connection down … cause=unreachable` | No TCP connection to `target`: the device is off, the IP or port is wrong, or a firewall is in the way. One line per outage, however many retries. |
 | `connection down … cause=no-answer` | Connected, but no reply within the connection's `timeout`: wrong `unit`, a gateway with nothing behind it, or a timeout too short for the link. |
 | `connection up … changes=14` | The connection is flapping: 14 changes since the last line. Check cabling or Wi-Fi; the `online` system tag in history has every change. |
+| `server certificate not trusted … sha256=…` | The OPC UA server's certificate is not the one in `config/connections.yaml`. Compare the fingerprint with the one the server itself shows; if they match, write it as `server_certificate`. If you changed nothing, find out why it changed first |
+| `opc ua connection refused … status=…` | The server ended the attempt. `BadUserAccessDenied` or `BadIdentityTokenRejected`: the user or the password. `BadSecurityChecksFailed` or `BadCertificateUntrusted`: tell the server to trust the file named in `client_certificate` |
+| `opc ua server offers no matching endpoint … offered=…` | Choose a `security` the server offers, or enable the wanted one on the server |
+| `opc ua subscription is dead …` | The server stopped sending while its connection stayed open; the tags go stale and IRON connects again |
+| `opc ua node status … status=…` | The server reports a node as not good. `BadNodeIdUnknown`: the node id in the tag's `source` is wrong, or the PLC program is not loaded |
 | `device exception … code=2 suppressed=599` | The device refuses an address (code 2, illegal data address) — the tag's register is wrong for this device. Logged once a minute while it repeats. |
 | `s7 connection refused … rack=0 slot=2 hint=…` | The PLC is reachable but gave no session: usually the wrong `cpu` or `slot` in `config/connections.yaml`. |
 | `s7 address refused … address=DB10.DBD4 code=0x05 points=3 hint=…` | The CPU refuses this address, and `points` tags of that area in the same answer. The hint names the usual cause: PUT/GET not permitted, `Optimized block access` still set, or a block that is missing or shorter. |

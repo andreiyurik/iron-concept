@@ -57,3 +57,7 @@ pub fn drain(mut events: mpsc::Receiver<Event>) -> Arc<Mutex<Vec<Event>>> {
     });
     seen
 }
+
+pub fn soon() -> tokio::time::Instant {
+    tokio::time::Instant::now() + std::time::Duration::from_secs(60)
+}

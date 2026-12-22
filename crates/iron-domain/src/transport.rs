@@ -204,6 +204,11 @@ impl CommandResult {
 
 impl Command {
     #[must_use]
+    pub fn time_left(&self, now: Timestamp) -> Millis {
+        self.issued_at.saturating_add(self.ttl).saturating_since(now)
+    }
+
+    #[must_use]
     pub fn expired_at(&self, now: Timestamp) -> bool {
         now > self.issued_at.saturating_add(self.ttl)
     }

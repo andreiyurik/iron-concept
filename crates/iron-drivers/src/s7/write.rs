@@ -3,14 +3,15 @@ use iron_config::protocol::Address;
 use iron_domain::command::Execution;
 use iron_domain::{TagType, Value};
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
+use tokio::time::Instant;
 
 use super::client::Client;
 use super::frame::{Range, Reply};
 use super::refusal::{of_item, of_job};
 use super::value::{decode, encode};
 use crate::driver::{Executing, Target, WriteHandle};
-use crate::writes::Refusable;
+use crate::writes::{NotWritten, Refusable, Requests};
 
 #[derive(Debug, Clone, Copy)]
 struct Destination {
@@ -26,12 +27,12 @@ pub struct WriteRequest {
 }
 
 impl Refusable for WriteRequest {
-    fn refuse(self) {
-        let _ = self.answer.send(Execution::Down);
+    fn refuse(self, why: NotWritten) {
+        let _ = self.answer.send(why.into());
     }
 }
 
-pub(super) struct S7Writes(pub mpsc::Sender<WriteRequest>);
+pub(super) struct S7Writes(pub Requests<WriteRequest>);
 
 impl WriteHandle for S7Writes {
     fn target(&self, address: &Address, ty: TagType) -> Result<Box<dyn Target>, String> {
@@ -47,16 +48,16 @@ impl WriteHandle for S7Writes {
 }
 
 struct S7Target {
-    requests: mpsc::Sender<WriteRequest>,
+    requests: Requests<WriteRequest>,
     to: Destination,
 }
 
 impl Target for S7Target {
-    fn write(&self, value: Value) -> Executing<'_> {
+    fn write(&self, value: Value, until: Instant) -> Executing<'_> {
         Box::pin(async move {
             let Some(bytes) = encode(self.to.item.size, self.to.ty, value) else { return Execution::Unencodable };
             let (answer, answered) = oneshot::channel();
-            if self.requests.try_send(WriteRequest { to: self.to, bytes, answer }).is_err() {
+            if !self.requests.send(WriteRequest { to: self.to, bytes, answer }, until) {
                 return Execution::Down;
             }
             answered.await.unwrap_or(Execution::Unknown)

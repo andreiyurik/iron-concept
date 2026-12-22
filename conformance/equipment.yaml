@@ -7,6 +7,7 @@ files:
     plc_01: { host: 10.0.0.1 }
     meter: { host: 10.0.0.2 }
     logger: { host: 10.0.0.3 }
+    vessel: { host: 10.0.0.5, security: Basic256Sha256, server_certificate: "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff" }
   config/tags/a.yaml: |
     a:
       raw: { source: "modbus://meter/holding/0", type: float32, unit: "°C", range: [0, 100], alarms: { high: { limit: 80, priority: 2, message: Hot } } }
@@ -16,6 +17,7 @@ files:
       idle: { source: "modbus://logger/holding/0", type: float32, unit: m, range: [0, 10] }
   config/commands/a.yaml: |
     a:
+      drain: { target: "opcua://vessel/ns=2;s=Drain", type: bool }
       valve:
         target: modbus://plc_01/coil/0
         type: bool
@@ -78,6 +80,11 @@ cases:
       - { op: set, ref: plc_01.host, value: 10.0.0.9 }
       - { op: set, ref: meter.port, value: 503 }
     expect: [[connection, meter, changed, [port]], [connection, plc_01, changed, [host]]]
+  - name: which OPC UA server a command trusts, and how it is protected
+    edits:
+      - { op: set, ref: vessel.security, value: Aes256_Sha256_RsaPss }
+      - { op: set, ref: vessel.server_certificate, value: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }
+    expect: [[connection, vessel, changed, [security, server_certificate]]]
   - name: the value a mimic's button sends
     edits: [{ op: set, file: config/mimics/plant.svg, element: open, attribute: data-iron-command-value, value: "false" }]
     expect: [[button, plant, changed, [buttons, drawing]]]

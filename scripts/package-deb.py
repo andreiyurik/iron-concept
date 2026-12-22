@@ -17,6 +17,7 @@ FILES = (
     ("sysusers.conf", "usr/lib/sysusers.d/iron.conf", 0o644),
 )
 DIRECTORIES = ("etc/iron",)
+COPYRIGHT = "usr/share/doc/iron/copyright"
 MAINTAINER_SCRIPTS = ("preinst", "postinst", "prerm", "postrm")
 VERSION_PLACEHOLDER = "@VERSION@"
 GLIBC_SYMBOL = re.compile(r"\bGLIBC_(\d+(?:\.\d+)+)\b")
@@ -82,8 +83,9 @@ def install(source, target, mode):
     os.chmod(target, mode)
 
 
-def stage(root, binary, version):
+def stage(root, binary, version, licences):
     install(binary, os.path.join(root, "usr/bin/iron"), 0o755)
+    install(licences, os.path.join(root, COPYRIGHT), 0o644)
     for name, target, mode in FILES:
         install(os.path.join(PACKAGING, name), os.path.join(root, target), mode)
     for directory in DIRECTORIES:
@@ -99,14 +101,14 @@ def stage(root, binary, version):
         os.chmod(target, 0o755)
 
 
-def build(binary, architecture, version, out_dir):
+def build(binary, architecture, version, out_dir, licences):
     if not DEBIAN_VERSION.match(version):
         raise SystemExit(f"package-deb: '{version}' is not a Debian version (digits first, then letters, digits, . + ~ -)")
     objdump = subprocess.run(["objdump", "-T", binary], check=True, capture_output=True, text=True).stdout
     os.umask(0o022)
     with tempfile.TemporaryDirectory(prefix="iron-deb-") as root:
         os.chmod(root, 0o755)
-        stage(root, binary, version)
+        stage(root, binary, version, licences)
         with open(os.path.join(root, "DEBIAN", "control"), "w", encoding="utf-8") as staged:
             staged.write(control(version, architecture, glibc_floor(objdump), tree_kib(root)))
         os.makedirs(out_dir, exist_ok=True)
@@ -119,6 +121,7 @@ def main():
     parser = argparse.ArgumentParser(prog="scripts/package-deb.py", description="Build the iron .deb from a release binary.")
     parser.add_argument("--binary", required=True, help="the release build of iron, e.g. target/release/iron")
     parser.add_argument("--arch", required=True, choices=ARCHITECTURES, help="the Debian architecture the binary was built for")
+    parser.add_argument("--licences", required=True, help="the licences of the crates in the binary, written by cargo about generate")
     parser.add_argument("--version", help="the package version (default: the version of iron-cli, a pre-release such as 0.2.0-rc.1 as 0.2.0~rc.1)")
     parser.add_argument(
         "--git-revision",
@@ -128,7 +131,7 @@ def main():
     parser.add_argument("--out", default="dist", help="the directory the .deb is written to (default: dist)")
     args = parser.parse_args()
     version = (args.version or debian_upstream_version(cargo_version())) + (git_revision() if args.git_revision else "")
-    print(build(args.binary, args.arch, version, args.out))
+    print(build(args.binary, args.arch, version, args.out, args.licences))
     return 0
 
 

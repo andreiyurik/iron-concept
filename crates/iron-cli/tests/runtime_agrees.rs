@@ -84,14 +84,16 @@ fn edge_differs(project: &Project, m: &Manifest) -> Option<Vec<String>> {
         }
         let Some(connection) = m.connections.get(planned.alias.as_str()) else { continue };
         let c = connection.to_json()["config"].clone();
-        let shown = (c["host"].as_str(), number(&c["port"]), number(&c["unit"]), duration(&c["timeout"]), number(&c["retries"]));
-        let device = planned.connection.settings.modbus();
+        let endpoint = c["host"].as_str().zip(number(&c["port"])).map(|(host, port)| format!("{host}:{port}"));
+        let retries = number(&c["retries"]).unwrap_or(0.0);
+        let shown = (endpoint, number(&c["unit"]), c["security"].as_str(), duration(&c["timeout"]), retries);
+        let settings = &planned.connection.settings;
         let run = (
-            device.map(|m| m.host.as_str()),
-            device.map(|m| f64::from(m.port)),
-            device.map(|m| f64::from(m.unit)),
+            Some(settings.endpoint()),
+            settings.modbus().map(|m| f64::from(m.unit)),
+            settings.opcua().map(|o| o.security.name()),
             Some(planned.connection.timeout.to_duration()),
-            Some(f64::from(planned.connection.retries)),
+            f64::from(planned.connection.retries),
         );
         if shown != run {
             found.push(format!("connection {}: shown {shown:?}, edge runs {run:?}", planned.alias));

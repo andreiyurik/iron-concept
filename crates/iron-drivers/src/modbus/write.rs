@@ -1,10 +1,11 @@
 use iron_domain::source::Table;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::oneshot;
+use tokio::time::Instant;
 
 use super::client::{Client, ReadError};
 use super::frame::{Frame, Reply, EXCEPTION_FLAG, MBAP_LEN};
-use crate::writes::{self, Refusable};
+use crate::writes::{self, NotWritten, Refusable};
 
 pub const WRITE_COIL: u8 = 0x05;
 pub const WRITE_REGISTER: u8 = 0x06;
@@ -98,7 +99,7 @@ pub fn parse_write_reply(frame: &Frame, address: u16, data: &WriteData) -> Resul
 pub enum WriteOutcome {
     ReadBack(Reply),
     Exception(u8),
-    Down,
+    NotWritten(NotWritten),
     Unknown,
     ReadBackFailed,
 }
@@ -112,14 +113,14 @@ pub struct WriteRequest {
 
 #[derive(Debug, Clone)]
 pub struct Writer {
-    requests: mpsc::Sender<WriteRequest>,
+    requests: writes::Requests<WriteRequest>,
 }
 
 pub type Writes = writes::Writes<WriteRequest>;
 
 impl Refusable for WriteRequest {
-    fn refuse(self) {
-        let _ = self.answer.send(WriteOutcome::Down);
+    fn refuse(self, why: NotWritten) {
+        let _ = self.answer.send(WriteOutcome::NotWritten(why));
     }
 }
 
@@ -130,10 +131,10 @@ pub fn write_channel() -> (Writer, Writes) {
 }
 
 impl Writer {
-    pub async fn write(&self, address: u16, data: WriteData) -> WriteOutcome {
+    pub async fn write(&self, address: u16, data: WriteData, until: Instant) -> WriteOutcome {
         let (answer, answered) = oneshot::channel();
-        if self.requests.try_send(WriteRequest { address, data, answer }).is_err() {
-            return WriteOutcome::Down;
+        if !self.requests.send(WriteRequest { address, data, answer }, until) {
+            return WriteOutcome::NotWritten(NotWritten::Down);
         }
         answered.await.unwrap_or(WriteOutcome::Unknown)
     }

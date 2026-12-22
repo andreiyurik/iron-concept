@@ -231,6 +231,11 @@ pub fn unfit(_: &Address, _: TagType, _: &Settings) -> Option<Problem> {
 }
 
 #[must_use]
+pub fn concerns(_: &str, _: &Settings) -> Vec<Problem> {
+    Vec::new()
+}
+
+#[must_use]
 pub fn endpoint(settings: &Settings) -> String {
     format!("{}:{}", settings.host, settings.port)
 }

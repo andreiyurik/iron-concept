@@ -4,6 +4,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use iron_config::protocol::opcua::PASSWORD_VARIABLE_PREFIX;
 pub use log::LevelFilter;
 use log::{Level, Log, Metadata, Record};
 
@@ -88,6 +89,8 @@ pub fn redact(text: &str, secrets: &[String]) -> String {
 pub fn secrets_from_env() -> Vec<String> {
     [iron_config::TELEGRAM_TOKEN_VARIABLE, iron_config::model::PING_URL_VARIABLE]
         .iter()
+        .map(ToString::to_string)
+        .chain(std::env::vars_os().filter_map(|(name, _)| name.into_string().ok()).filter(|n| n.starts_with(PASSWORD_VARIABLE_PREFIX)))
         .filter_map(|name| std::env::var(name).ok())
         .map(|value| value.trim().to_string())
         .filter(|value| value.len() >= SHORTEST_SECRET)
