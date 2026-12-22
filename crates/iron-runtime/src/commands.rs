@@ -4,12 +4,11 @@ use std::sync::Arc;
 
 use axum::Router;
 use iron_command::{Commander, Definition, Journal, Settings};
-use iron_config::model::{Project, DEFAULT_RETRIES, DEFAULT_TIMEOUT};
+use iron_config::model::Project;
 use iron_config::system_alarms::correction_alarm;
-use iron_domain::command::grace;
+use iron_domain::command::RESULT_RETENTION;
 use iron_domain::path::CommandPath;
 use iron_domain::time::Millis;
-use iron_domain::transport::DEFAULT_HEARTBEAT_INTERVAL;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
 use iron_domain::Sample;
 use iron_drivers::Site;
@@ -24,7 +23,6 @@ use crate::subsystem::Subsystem;
 use crate::{Error, CLOSE_GRACE};
 
 pub const COMMAND_JOURNAL_FILE: &str = "commands.db";
-pub const RESULT_RETENTION: Millis = Millis::from_mins(10);
 
 fn command_service(mut task: JoinHandle<()>, inbox_held_open: Commander, automation: Automation) -> Subsystem {
     Subsystem::spawn("commands", CLOSE_GRACE, move |stop| async move {
@@ -53,11 +51,7 @@ pub fn definitions(project: &Project) -> BTreeMap<CommandPath, Definition> {
         .commands
         .iter()
         .map(|(path, c)| {
-            let (timeout, retries) = c.target.device().map_or((DEFAULT_TIMEOUT, DEFAULT_RETRIES), |target| {
-                let (_, connection) = project.connection_of(target);
-                (connection.timeout, connection.retries)
-            });
-            let grace = grace(DEFAULT_HEARTBEAT_INTERVAL, timeout, retries);
+            let grace = project.grace_of(c);
             (
                 path.clone(),
                 Definition {

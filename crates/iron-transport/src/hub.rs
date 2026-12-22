@@ -1,4 +1,5 @@
 use crate::Clock;
+use iron_domain::command::RESULT_RETENTION;
 use iron_domain::path::{AreaName, EdgeId};
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{
@@ -41,7 +42,7 @@ impl Config {
             replay_capacity: 1024,
             command_capacity: 16,
             outstanding_capacity: 1024,
-            result_retention: Millis::from_mins(10),
+            result_retention: RESULT_RETENTION,
             longest_command_window: Millis::from_secs(10),
         }
     }

@@ -8,6 +8,7 @@ use std::path::Path;
 use std::process::Command;
 
 const HEAD: &str = "HEAD";
+const REPOSITORY_FROM_THE_ENVIRONMENT: [&str; 5] = ["GIT_DIR", "GIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Range {
@@ -24,10 +25,11 @@ pub enum NewRepository {
 
 #[must_use]
 pub fn start(root: &Path) -> NewRepository {
-    if git(root, &["rev-parse", "--git-dir"]).is_ok() {
+    let around = |args: &[&str]| run(from_the_directory_alone(root), args);
+    if around(&["rev-parse", "--git-dir"]).is_ok() {
         return NewRepository::AlreadyInside;
     }
-    git(root, &["init", "--quiet"]).map_or_else(NewRepository::NotStarted, |_| NewRepository::Started)
+    around(&["init", "--quiet"]).map_or_else(NewRepository::NotStarted, |_| NewRepository::Started)
 }
 
 pub fn parse(root: &Path, range: Option<&str>) -> Result<Range, String> {
@@ -80,8 +82,26 @@ fn resolve(root: &Path, revision: &str) -> Result<String, String> {
     Ok(String::from_utf8_lossy(&found).trim().to_string())
 }
 
+fn command(root: &Path) -> Command {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(root);
+    command
+}
+
+fn from_the_directory_alone(root: &Path) -> Command {
+    let mut command = command(root);
+    for name in REPOSITORY_FROM_THE_ENVIRONMENT {
+        command.env_remove(name);
+    }
+    command
+}
+
 fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = Command::new("git").arg("-C").arg(root).args(args).output().map_err(|e| match e.kind() {
+    run(command(root), args)
+}
+
+fn run(mut command: Command, args: &[&str]) -> Result<Vec<u8>, String> {
+    let out = command.args(args).output().map_err(|e| match e.kind() {
         ErrorKind::NotFound => "git is not installed".to_string(),
         _ => format!("cannot run git: {e}"),
     })?;

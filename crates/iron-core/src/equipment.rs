@@ -291,30 +291,75 @@ fn flatten(member: &Member, prefix: String, out: &mut BTreeMap<String, String>) 
     }
 }
 
-fn decides(kind: Kind, field: &FieldChange) -> bool {
+const TOGETHER: [&[&str]; 6] = [
+    &["target", "source", "host", "port", "unit", "type", "derived"],
+    &["limits", "max_step", "cooldown", "requires_confirm", "requires_role"],
+    &["feedback_tag", "feedback_timeout", "feedback_tolerance"],
+    &["protection"],
+    &[
+        "order",
+        "cpu",
+        "rack",
+        "slot",
+        "path",
+        "serial",
+        "baud",
+        "parity",
+        "stop_bits",
+        "framing",
+        "security",
+        "server_certificate",
+        "user",
+        "client_id",
+    ],
+    &["scan_rate", "deadband", "range", "signal", "scaling", "max_age", "timeout", "retries"],
+];
+
+const BETWEEN_FIELDS: &str = " · ";
+const ONLY_PACING_READS: [&str; 3] = ["max_block", "max_gap", "concurrency"];
+const WIDGETS_THAT_ONLY_SHOW_VALUES: [&str; 3] = ["{ type: numeric,", "{ type: trend,", "{ type: alarm_panel"];
+
+fn cannot_matter(kind: Kind, field: &FieldChange) -> bool {
     let name = field.field.as_str();
     match kind {
-        Kind::Command => {
-            let named = ["target", "limits", "max_step", "requires_role", "requires_confirm", "feedback_tag", "protection"];
-            named.contains(&name) || name.starts_with("rules.")
+        Kind::Command => name == "description" || name.split('.').next() == Some(EVIDENCE.name),
+        Kind::Tag => false,
+        Kind::Connection => ONLY_PACING_READS.contains(&name),
+        Kind::Button => name == "drawing",
+        Kind::Dashboard => {
+            let only_shows = |text: &str| WIDGETS_THAT_ONLY_SHOW_VALUES.iter().any(|widget| text.starts_with(widget));
+            name.split('.').count() == 2 && field.after.as_deref().is_some_and(only_shows)
         }
-        Kind::Tag => ["source", "derived"].contains(&name) || name.starts_with("scaling"),
-        Kind::Connection => ["host", "port", "unit", "security"].contains(&name),
-        Kind::Button => name == "buttons",
-        Kind::Dashboard => field.after.as_deref().is_some_and(|widget| widget.contains("command:")),
-        Kind::Program => false,
-        Kind::Package => true,
+        Kind::Program => true,
+        Kind::Package => false,
     }
 }
 
+fn line_of(field: &str) -> (usize, usize, &str) {
+    let mut parts = field.split('.');
+    let first = parts.next().unwrap_or_default();
+    let place = |line: &&[&str]| line.iter().position(|name| *name == first);
+    let found = TOGETHER.iter().enumerate().find_map(|(at, line)| place(line).map(|within| (at, within, "")));
+    let entry = field.match_indices('.').nth(1).map_or(field, |(end, _)| &field[..end]);
+    found.unwrap_or((TOGETHER.len(), 0, entry))
+}
+
 fn what_a_new_one_does(change: &Change) -> String {
-    let (told, rest): (Vec<_>, Vec<_>) = change.fields.iter().partition(|f| decides(change.kind, f));
-    let mut out = String::new();
+    let (rest, told): (Vec<_>, Vec<_>) = change.fields.iter().partition(|f| cannot_matter(change.kind, f));
+    let mut lines: BTreeMap<_, BTreeMap<_, String>> = BTreeMap::new();
     for f in told {
-        let _ = writeln!(out, "    {}: {}", f.field, f.after.as_deref().unwrap_or_default());
+        let (line, within, entry) = line_of(&f.field);
+        let value = one_line(f.after.as_deref().unwrap_or_default());
+        let value = if value.contains(BETWEEN_FIELDS.trim()) { format!("{value:?}") } else { value };
+        let said = format!("{}: {value}", one_line(&f.field));
+        lines.entry((line, entry)).or_default().insert((within, f.field.as_str()), said);
+    }
+    let mut out = String::new();
+    for line in lines.into_values() {
+        let _ = writeln!(out, "    {}", line.into_values().collect::<Vec<_>>().join(BETWEEN_FIELDS));
     }
     if !rest.is_empty() && change.kind != Kind::Program {
-        let names = rest.iter().map(|f| f.field.as_str()).collect::<Vec<_>>().join(", ");
+        let names = one_line(&rest.iter().map(|f| f.field.as_str()).collect::<Vec<_>>().join(", "));
         let _ = writeln!(out, "    also sets {names} (--json shows the values)");
     }
     out

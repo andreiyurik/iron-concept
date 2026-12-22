@@ -5,7 +5,7 @@ use crate::schema::POLICIES;
 use crate::yaml::{Member, Value};
 use iron_domain::alarm::NamedAlarm;
 use iron_domain::auth::Role;
-use iron_domain::command::CommandDef;
+use iron_domain::command::{grace, CommandDef};
 use iron_domain::expr::Expr;
 use iron_domain::history::{in_force_for, InForce, Retention};
 use iron_domain::path::{Alias, AreaName, CommandPath, Leaf, TagPath};
@@ -13,7 +13,7 @@ use iron_domain::rule::NamedRule;
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::Generator;
 use iron_domain::time::Millis;
-use iron_domain::transport::Ownership;
+use iron_domain::transport::{Ownership, DEFAULT_HEARTBEAT_INTERVAL};
 use iron_domain::TagType;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -389,6 +389,15 @@ impl Project {
             Some((alias, connection)) => (alias.clone(), connection.clone()),
             None => (Alias::of_host(address.host()), address.protocol().literal(address.host())),
         }
+    }
+
+    #[must_use]
+    pub fn grace_of(&self, command: &Command) -> Millis {
+        let (timeout, retries) = command.target.device().map_or((DEFAULT_TIMEOUT, DEFAULT_RETRIES), |target| {
+            let (_, connection) = self.connection_of(target);
+            (connection.timeout, connection.retries)
+        });
+        grace(DEFAULT_HEARTBEAT_INTERVAL, timeout, retries)
     }
 
     #[must_use]

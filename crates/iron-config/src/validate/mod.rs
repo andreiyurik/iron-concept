@@ -23,6 +23,7 @@ use crate::schema::{self, FileKind, Kind, CONFIG_DIR, FILES, TYPES};
 use crate::yaml::{self, Lines, Node, Span};
 use iron_domain::alarm::NamedAlarm;
 use iron_domain::expr::{Expr, Type};
+use iron_domain::path::CommandPath;
 use iron_domain::TagType;
 use origin::Origins;
 use std::collections::{BTreeMap, BTreeSet};
@@ -52,6 +53,7 @@ struct Validator<'a> {
     feedback: Vec<FeedbackRef>,
     rule_writes: BTreeMap<String, Vec<rule_reach::RuleWrite>>,
     max_step_spans: BTreeMap<String, Span>,
+    waits: Vec<Wait>,
     commands: BTreeSet<String>,
     connections: BTreeMap<String, Connection>,
     uses: Vec<ConnectionUse>,
@@ -72,6 +74,13 @@ struct FeedbackRef {
     ty: Option<TagType>,
     unit: Option<String>,
     target: Option<Address>,
+}
+
+struct Wait {
+    file: String,
+    command: CommandPath,
+    target: Span,
+    feedback_timeout: Option<Span>,
 }
 
 struct ConnectionUse {
@@ -121,6 +130,7 @@ pub fn check(files: &Files) -> Checked {
     v.order_derived();
     v.check_processes();
     v.check_feedback();
+    v.check_waits();
     v.check_rule_reach();
     v.check_connections();
     v.mimics();
@@ -143,6 +153,7 @@ impl<'a> Validator<'a> {
             feedback: Vec::new(),
             rule_writes: BTreeMap::new(),
             max_step_spans: BTreeMap::new(),
+            waits: Vec::new(),
             commands: BTreeSet::new(),
             connections: BTreeMap::new(),
             uses: Vec::new(),
