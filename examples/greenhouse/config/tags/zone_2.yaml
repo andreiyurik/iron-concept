@@ -3,6 +3,7 @@ instances:
   zone_2:
     type: greenhouse_zone
     plc: gh_node_2
+    base: 0x0000
     frost: 5
     hot: 32
     dry: 35

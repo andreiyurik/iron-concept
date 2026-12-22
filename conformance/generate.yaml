@@ -589,6 +589,59 @@ cases:
             - at: 16s
               expect: { pump.fault.trip: active }
 
+  - name: a scenario named after an area and a condition takes the alarm that fits both
+    requirement: REQ-CLI-036
+    files:
+      config/tags/site.yaml: |
+        zone_1:
+          temp: { source: "modbus://plc/holding/0", type: float32, unit: "°C", range: [0, 50], alarms: { high: { limit: 40, priority: 2, message: High } } }
+        zone_3:
+          co2: { source: "modbus://plc/holding/2", type: float32, unit: ppm, range: [0, 100], alarms: { low: { limit: 10, priority: 1, message: Low } } }
+          temp: { source: "modbus://plc/holding/4", type: float32, unit: "°C", range: [0, 50], alarms: { low: { limit: 10, priority: 1, message: Low }, high: { limit: 40, priority: 2, message: High } } }
+    generate: { what: scenario, name: zone_3_hot }
+    expect:
+      notes: 0
+      files:
+        test/sim/scenarios/zone_3_hot.yaml: |
+          # `set` gives tags the values their devices would measure from time `t` on; `expect` checks
+          # an alarm as active or normal, or a tag's value. Run it with `iron test --sim`.
+          name: zone_3_hot
+          timeline:
+            - t: 0s
+              set: { zone_3.temp: 35 }
+            - t: 10s
+              set: { zone_3.temp: 45 }
+          assertions:
+            - at: 5s
+              expect: { zone_3.temp.high: normal }
+            - at: 16s
+              expect: { zone_3.temp.high: active }
+
+  - name: a scenario named after an area without alarms checks a tag of that area
+    requirement: REQ-CLI-036
+    files:
+      config/tags/site.yaml: |
+        zone_1:
+          fault: { source: "modbus://plc/coil/0", type: bool, alarms: { trip: { state: true, priority: 1, message: Fault } } }
+        zone_10:
+          fault: { source: "modbus://plc/coil/1", type: bool, alarms: { trip: { state: true, priority: 1, message: Fault } } }
+        zone_3:
+          level: { source: "modbus://plc/holding/2", type: float32, unit: "%", range: [0, 100] }
+    generate: { what: scenario, name: zone_3_hot }
+    expect:
+      notes: 0
+      files:
+        test/sim/scenarios/zone_3_hot.yaml: |
+          # `set` gives tags the values their devices would measure from time `t` on; `expect` checks
+          # an alarm as active or normal, or a tag's value. Run it with `iron test --sim`.
+          name: zone_3_hot
+          timeline:
+            - t: 0s
+              set: { zone_3.level: 50 }
+          assertions:
+            - at: 5s
+              expect: { zone_3.level: 50 }
+
   - name: a scenario of a project without alarms checks one tag
     requirement: REQ-CLI-036
     files:

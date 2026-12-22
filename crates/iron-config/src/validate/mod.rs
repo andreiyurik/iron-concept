@@ -131,6 +131,7 @@ pub fn check(files: &Files) -> Checked {
     v.check_processes();
     v.check_feedback();
     v.check_waits();
+    v.warn_of_one_device_twice();
     v.check_rule_reach();
     v.check_connections();
     v.mimics();

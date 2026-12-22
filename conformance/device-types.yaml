@@ -548,6 +548,34 @@ cases:
       - { code: IRON-E016, at: "config/types/v.yaml:8", path: "v_1.open.target", message: "a tag cannot have a writable target (instance v_1)" }
       - { code: IRON-E160, at: "config/types/v.yaml:9", path: "v_1.dashboard", message: "needs a list of widgets" }
 
+  - name: two instances that read the same registers are one device shown twice
+    requirement: REQ-TYP-028
+    files:
+      config/types/zone.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer, default: 0 }
+          hot: { default: 30 }
+        tags:
+          temp: { source: "modbus://{plc}/holding/{base}", type: float32, unit: "°C", range: [0, 50] }
+          fan: { source: "modbus://{plc}/coil/{base}", type: bool }
+      config/types/header.yaml: |
+        params:
+          offset: {}
+        tags:
+          pressure: { source: "modbus://plc_01/holding/100", type: float32, unit: bar, range: [0, 10] }
+          above: { derived: "{instance}.pressure - {offset}", type: float32, unit: bar, range: [-10, 10] }
+      config/tags/zones.yaml: |
+        instances:
+          zone_1: { type: zone, plc: plc_01 }
+          zone_2: { type: zone, plc: plc_01, hot: 32 }
+          zone_3: { type: zone, plc: plc_01, base: 8 }
+          zone_4: { type: zone, plc: plc_02 }
+          one_shared_sensor_a: { type: header, offset: 1 }
+          one_shared_sensor_b: { type: header, offset: 2 }
+    expect:
+      - { code: IRON-W101, at: "config/tags/zones.yaml:3", path: "instances.zone_2", message: "same addresses as 'zone_1'" }
+
   - name: a type without instances is a warning, a type others extend is not
     requirement: REQ-TYP-007
     files:

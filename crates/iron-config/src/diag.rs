@@ -175,6 +175,7 @@ rules! {
     NO_PROTECTION    = "IRON-W004", Some("REQ-CMD-022"), "specs/command-path.md";
     RULE_MAY_BE_REFUSED = "IRON-W090", Some("REQ-CMD-030"), "specs/command-path.md";
     TYPE_UNUSED      = "IRON-W100", None, "specs/device-types.md";
+    SAME_DEVICE      = "IRON-W101", Some("REQ-TYP-028"), "specs/device-types.md";
     OPEN_CONNECTION  = "IRON-W120", Some("REQ-DRV-045"), "specs/protocol-drivers.md";
     UNPINNED_CERTIFICATE = "IRON-W121", Some("REQ-DRV-044"), "specs/protocol-drivers.md";
     PLC_UNBOUND      = "IRON-W150", Some("REQ-PLC-006"), "specs/plc-logic.md";

@@ -4,6 +4,7 @@ instances:
   zone_1:
     type: greenhouse_zone
     plc: gh_node_1
+    base: 0x0000
     tags:
       air_temperature:
         # Where the address comes from, so a reviewer can check it against the

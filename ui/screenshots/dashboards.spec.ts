@@ -1,6 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { copyFileSync, mkdirSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { copyExample, runDev } from '../e2e/devsite';
 import { bothThemes } from './themes';
 
@@ -9,7 +8,7 @@ const warmupMs = Number(process.env.IRON_SHELL_WARMUP_S ?? '40') * 1000;
 
 const SITES = [
   { example: 'pump_station', screens: ['dashboard/pump_station', 'area/pump_1'] },
-  { example: 'boiler', screens: ['area/boiler'] },
+  { example: 'boiler', screens: ['dashboard/boiler_house'] },
   { example: 'greenhouse', screens: ['dashboard/greenhouse'] },
 ];
 const WIDTHS = [
@@ -21,10 +20,6 @@ for (const { example, screens } of SITES) {
   test(`the ${example} dashboard at desktop and tablet width in both themes`, async ({ page }) => {
     test.setTimeout(warmupMs + 120_000);
     const project = copyExample(example);
-    if (example !== 'pump_station') {
-      mkdirSync(join(project, 'config/dashboards'));
-      copyFileSync(resolve(`e2e/fixtures/dashboards/${example}.yaml`), join(project, `config/dashboards/${example}.yaml`));
-    }
     const site = await runDev(project);
     try {
       await page.goto(`${site.base}/#/${screens[0]}`);
