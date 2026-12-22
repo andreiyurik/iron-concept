@@ -375,7 +375,7 @@ const PACKAGE: Operation = Operation {
     name: "package",
     group: Group::Describe,
     title: "Install, update, or remove a package of device types",
-    summary: "add SOURCE (a Git address or a directory), update NAME, remove NAME, or list: packages of device types with their screens, PLC blocks, and tests",
+    summary: "add, update, remove, or list ready device types with their screens, PLC blocks, and tests",
     description: "A package is a finished solution for a piece of equipment: device types with tags, alarms, commands, and a screen, the \
                   PLC blocks in Structured Text, and the scenarios that prove them. `action` add copies one from a Git address or a \
                   directory into packages/NAME/ and records the commit and a hash in packages/lock.yaml; nothing of it runs or changes \
@@ -947,10 +947,20 @@ fn generate_entry(call: &Call, request: &generate::Request, dry_run: bool) -> Re
     let generated = match generate::generate(call.files, request) {
         Ok(generated) => generated,
         Err(mut report) => {
-            for missing in report.diagnostics.iter_mut().filter(|d| d.code == diag::MISSING_PARAM.code) {
-                missing.hint = complete_command(call, request).unwrap_or_else(|| missing.hint.clone());
+            let lacking = report.diagnostics.iter_mut().filter(|d| d.code == diag::MISSING_PARAM.code);
+            let complete = lacking.zip(complete_command(call, request)).map(|(missing, complete)| {
+                missing.hint = "Put your values in place of the capitals and run the command below.".into();
+                complete
+            });
+            let complete = complete.last();
+            let mut outcome = Caused::by_change(call.files, report).refusal();
+            if let Some((command, values)) = complete {
+                let _ = writeln!(outcome.text, "\n{}", one_line(&command));
+                values.iter().for_each(|value| _ = writeln!(outcome.text, "  {}", one_line(value)));
+                outcome.json["run"] = json!(command);
+                outcome.json["values"] = json!(values);
             }
-            return Ok(Caused::by_change(call.files, report).refusal());
+            return Ok(outcome);
         }
     };
     let caused = Caused::by_change(call.files, generated.report);
@@ -972,7 +982,7 @@ fn generate_entry(call: &Call, request: &generate::Request, dry_run: bool) -> Re
     Ok(Outcome { json, text, ok: true })
 }
 
-fn complete_command(call: &Call, request: &generate::Request) -> Option<String> {
+fn complete_command(call: &Call, request: &generate::Request) -> Option<(String, Vec<String>)> {
     let project = iron_config::check(call.files).project;
     let of = project.types.get(call.args.get("type")?.as_str()?)?;
     let given: Vec<&str> = request.fields.iter().map(|field| field.key.as_str()).collect();
@@ -985,9 +995,9 @@ fn complete_command(call: &Call, request: &generate::Request) -> Option<String> 
     let meaning = missing.iter().map(|(name, p)| {
         let kind = p.kind.map_or("value", ParamKind::name);
         let about = p.description.as_ref().map(|d| format!(" — {d}")).unwrap_or_default();
-        format!("\n     {}: {kind}{about}", name.to_uppercase())
+        format!("{}: {kind}{about}", name.to_uppercase())
     });
-    Some(format!("Put your values in place of the capitals and run:\n   {}{}", command_line(call.op, &args), meaning.collect::<String>()))
+    Some((command_line(call.op, &args), meaning.collect()))
 }
 
 fn edit_requests(args: &Map<String, Json>) -> Result<Vec<Json>, String> {

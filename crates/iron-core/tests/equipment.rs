@@ -135,10 +135,12 @@ fn req_agt_025_035_no_value_of_a_new_entry_forges_a_line_or_a_field() {
     let (before, _) = pump_station_with(&[]);
     let mut after = before.clone();
     let command = r#"{ target: modbus://ps_plc/coil/99, type: bool, protection: "Valve\n    limits: [0, 1] · requires_confirm: true" }"#;
-    after.insert("config/commands/forged.yaml".into(), format!("pump_2:\n  press: {command}\n"));
+    let plain = "{ target: modbus://ps_plc/coil/98, type: bool, protection: Valve · requires_confirm }";
+    after.insert("config/commands/forged.yaml".into(), format!("pump_2:\n  press: {command}\n  push: {plain}\n"));
     let told = text(&changes(&before, &after));
     let line = told.lines().find(|line| line.contains("protection:")).unwrap_or_else(|| panic!("{told}"));
     assert!(line.trim_start().starts_with("protection: \"Valve") && line.ends_with('"'), "{told}");
+    assert!(told.contains("protection: \"Valve · requires_confirm\"\n"), "{told}");
     assert!(!told.lines().any(|line| line.trim_start().starts_with("limits:")), "{told}");
 }
 

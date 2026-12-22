@@ -463,7 +463,7 @@ iron generate scenario pressure_high
 
 ### Warnings
 
-- The answer of `iron generate` and `iron edit` MUST show every error and
+- The answer of `iron generate`, `iron edit`, and `iron package` MUST show every error and
   the warnings the change caused, and only count the ones the project had
   before; `iron validate` shows them all. `REQ-CLI-035 integration`
 
