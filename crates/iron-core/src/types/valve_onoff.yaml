@@ -1,0 +1,35 @@
+description: On/off valve with open and closed limit switches
+params:
+  plc: { type: text, description: "Connection of the controller, from config/connections.yaml" }
+  base: { type: integer, description: "First address of the valve's block; the offsets below are this file's convention" }
+  travel_time: { type: text, default: 15s, description: "Longest normal stroke" }
+
+tags:
+  opened:
+    source: modbus://{plc}/discrete/{base}
+    simulate: "step:false:false:0s"
+    type: bool
+
+  closed:
+    source: modbus://{plc}/discrete/{base + 1}
+    simulate: "calc:!{instance}.opened"
+    type: bool
+
+  in_travel:
+    derived: "{instance}.opened == {instance}.closed"
+    type: bool
+    description: "Neither limit switch made, or both"
+    alarms:
+      stuck:
+        state: true
+        priority: 2
+        on_delay: "{travel_time}"
+        message: "{instance}: not at a limit switch — stuck, or a switch failed"
+
+commands:
+  open:
+    target: modbus://{plc}/coil/{base}
+    type: bool
+    description: "true opens, false closes"
+    feedback_tag: "{instance}.opened"
+    feedback_timeout: "{travel_time}"

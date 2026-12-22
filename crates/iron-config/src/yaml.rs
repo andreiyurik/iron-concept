@@ -299,13 +299,29 @@ fn node(src: &str, n: &YamlNode, path: &str, problems: &mut Vec<Problem>) -> Nod
 
 #[must_use]
 pub fn line_col(src: &str, offset: usize) -> (usize, usize) {
-    let mut end = offset.min(src.len());
-    while !src.is_char_boundary(end) {
-        end -= 1;
+    Lines::of(src).line_col(offset)
+}
+
+pub struct Lines<'a> {
+    src: &'a str,
+    starts: Vec<usize>,
+}
+
+impl<'a> Lines<'a> {
+    #[must_use]
+    pub fn of(src: &'a str) -> Lines<'a> {
+        Lines { src, starts: std::iter::once(0).chain(src.match_indices('\n').map(|(i, _)| i + 1)).collect() }
     }
-    let before = &src[..end];
-    let line_start = before.rfind('\n').map_or(0, |i| i + 1);
-    (before.matches('\n').count() + 1, before[line_start..].chars().count() + 1)
+
+    #[must_use]
+    pub fn line_col(&self, offset: usize) -> (usize, usize) {
+        let mut end = offset.min(self.src.len());
+        while !self.src.is_char_boundary(end) {
+            end -= 1;
+        }
+        let line = self.starts.partition_point(|start| *start <= end);
+        (line, self.src[self.starts[line - 1]..end].chars().count() + 1)
+    }
 }
 
 #[cfg(test)]

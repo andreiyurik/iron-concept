@@ -3,7 +3,7 @@ mod wire;
 
 use iron_config::diag::{self, Diagnostic, Location, Report, Rule};
 use iron_config::mimic::MimicName;
-use iron_config::schema::{self, FileKind, FILES};
+use iron_config::schema::{self, FileKind, FILES, INSTANCES};
 use iron_config::yaml::{self, Entry, Kind, Node, Span};
 use iron_config::{validate, Files};
 
@@ -71,7 +71,7 @@ fn yaml_text(file: &str, src: &str, edit: &Edit) -> Result<String, Report> {
 
 pub type Refusal = (Span, String, String);
 
-fn refused(file: &str, src: &str, span: Span, path: &str, message: &str) -> Report {
+pub(crate) fn refused(file: &str, src: &str, span: Span, path: &str, message: &str) -> Report {
     report(diag::EDIT, file, src, span, path, message, "Nothing was written. Check the path against the file.")
 }
 
@@ -277,7 +277,8 @@ fn insert(src: &str, root: Option<&Node>, map: Option<&Node>, key: &str, value: 
     let last = entries.last().unwrap_or(first);
     let end = line_end(src, last.value.span);
     let sep = if end == src.len() && !src.ends_with('\n') { nl } else { "" };
-    Ok(splice(src, Span { start: end, end }, &format!("{sep}{}", block(key, value, indent, step(src, root), nl))))
+    let text = if parent == INSTANCES { line_of(key, value, indent, nl) } else { block(key, value, indent, step(src, root), nl) };
+    Ok(splice(src, Span { start: end, end }, &format!("{sep}{text}")))
 }
 
 fn remove(src: &str, map: &Node, owner: Option<Span>, i: usize, path: &str) -> Result<String, Refusal> {
@@ -327,11 +328,23 @@ fn step(src: &str, root: &Node) -> usize {
 fn block(key: &str, value: &Value, indent: usize, step: usize, nl: &str) -> String {
     match value {
         Value::Map(entries) if !entries.is_empty() => {
-            let body: String = entries.iter().map(|m| block(&m.key, &m.value, indent + step, step, nl)).collect();
+            let one_per_line = key == INSTANCES;
+            let entry = |m: &Member| {
+                if one_per_line {
+                    line_of(&m.key, &m.value, indent + step, nl)
+                } else {
+                    block(&m.key, &m.value, indent + step, step, nl)
+                }
+            };
+            let body: String = entries.iter().map(entry).collect();
             format!("{:indent$}{key}:{nl}{body}", "")
         }
-        _ => format!("{:indent$}{key}: {}{nl}", "", inline(value)),
+        _ => line_of(key, value, indent, nl),
     }
+}
+
+fn line_of(key: &str, value: &Value, indent: usize, nl: &str) -> String {
+    format!("{:indent$}{key}: {}{nl}", "", inline(value))
 }
 
 #[must_use]

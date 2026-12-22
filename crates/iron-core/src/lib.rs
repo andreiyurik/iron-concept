@@ -9,5 +9,6 @@ pub mod probe;
 pub mod project;
 pub mod scaffold;
 pub mod sim;
+pub mod starters;
 
 pub use iron_config::{check, missing_secrets, validate, Checked, Diagnostic, Files, Report, Severity, TELEGRAM_TOKEN_VARIABLE};

@@ -285,7 +285,7 @@ cases:
     query: manifest
     expect:
       json:
-        not_implemented: [device_types, dashboards, mimics, plugins, historian, adjustments, edge_targets, command_journal]
+        not_implemented: [dashboards, mimics, plugins, historian, adjustments, edge_targets, command_journal]
       absent: [a_overview, widgets]
 
   - name: a reference that names no tag or command is not found
@@ -623,3 +623,72 @@ cases:
       json: { evidence_omitted: 4 }
       present: ["Entries citing a source document: 4."]
       absent: ["evidence:", "\"evidence\"", "Насос", "ТМ-101", "io.xlsx", "PLC-01 Modbus map"]
+
+  - name: the manifest lists types and instances, and names the instance on what it expands to
+    requirement: REQ-TYP-018
+    files: &types
+      config/types/pump.yaml: |
+        description: A pump
+        params:
+          base: { type: integer, description: First address }
+          rated: { default: 12.0 }
+        tags:
+          running: { source: "modbus://plc/coil/{base}", type: bool }
+          current: { source: "modbus://plc/holding/{base}", type: float32, unit: A, range: [0, "{rated * 2}"] }
+        commands:
+          run: { target: "modbus://plc/coil/{base + 1}", type: bool }
+      config/tags/line.yaml: |
+        instances:
+          pump_01: { type: pump, base: 0x10 }
+          pump_02: { type: pump, base: 0x20, tags: { current: { unit: mA } } }
+    query: manifest
+    expect:
+      json:
+        types:
+          pump:
+            file: config/types/pump.yaml
+            params:
+              base: { type: integer, required: true, description: First address }
+              rated: { type: number, required: false, default: 12 }
+            tags: [running, current]
+            commands: [run]
+            instances: [pump_01, pump_02]
+        instances:
+          pump_02:
+            type: pump
+            file: config/tags/line.yaml
+            line: 3
+            params: { base: 32, rated: 12 }
+            defaults: [rated]
+            overrides: [tags.current.unit]
+            tags: [pump_02.running, pump_02.current]
+            commands: [pump_02.run]
+        tags:
+          pump_01.running: { instance: pump_01, file: config/types/pump.yaml, line: 6, config: { source: modbus://plc/coil/16 } }
+        commands:
+          pump_01.run: { instance: pump_01, area: pump_01 }
+
+  - name: a type answers with its parameters and instances
+    requirement: REQ-TYP-018
+    files: *types
+    query: { ref: pump }
+    expect:
+      json: { types: { pump: { instances: [pump_01, pump_02] } }, tags: {}, instances: {} }
+      present: ["base: integer, required — First address", "rated: number, default 12.0", "2: pump_01, pump_02"]
+
+  - name: an instance answers with its parameter values and overrides
+    requirement: REQ-TYP-018
+    files: *types
+    query: { ref: pump_02 }
+    expect:
+      json: { instances: { pump_02: { type: pump } }, types: {} }
+      present: ["base = 0x20, rated = 12.0 (default)", tags.current.unit, "config/tags/line.yaml:3"]
+
+  - name: the pack of an instance's area says what it is an instance of
+    requirement: REQ-TYP-018
+    files: *types
+    query: { area: pump_01 }
+    expect:
+      json: { instance: { type: pump }, area: pump_01 }
+      present: ["Instance of device type `pump`"]
+      absent: [pump_02]

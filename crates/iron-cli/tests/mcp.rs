@@ -148,7 +148,7 @@ fn req_cli_012_the_generate_tool_takes_the_schema_fields_and_answers_as_the_cli(
     assert!(["alarms", "scaling", "rules"].iter().all(|f| properties.get(f).is_none()), "{properties:#}");
     assert_eq!(
         generate["inputSchema"]["properties"]["what"]["enum"],
-        json!(["tag", "alarm", "command", "rule", "connection", "from-io-list"])
+        json!(["tag", "alarm", "command", "rule", "connection", "type", "instance", "from-io-list"])
     );
     let twin = scratch("generate-tag-twin");
     let args =

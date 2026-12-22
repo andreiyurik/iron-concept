@@ -1,0 +1,4 @@
+# One line per pump of config/types/pump.yaml. The controller runs the interlocks;
+# the `run` command asks, it does not override.
+instances:
+  pump_1: { type: pump, title: Pump 1, plc: ps_plc, contacts: 0x0000, current: 0x0006, start: 0x0000 }

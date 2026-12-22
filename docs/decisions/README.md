@@ -55,6 +55,7 @@ support are in [../specs/](../specs/).
 | [0046](0046-a-mimic-change-is-applied-in-place.md) | A change of mimics alone is applied in place, and the editor applies its own write | Proposed |
 | [0047](0047-own-components-on-the-ix-visual-language-with-a-carbon-accent.md) | Own Svelte components on iX's open visual language, with a Carbon accent | Proposed |
 | [0048](0048-a-rule-that-fails-raises-an-alarm.md) | A rule that fails raises an alarm; it still does not retry | Proposed |
+| [0049](0049-device-types-expand-in-the-configuration-model.md) | Device types expand in the configuration model, and an error points at the line to fix | Proposed |
 
 ## Proposing a decision
 

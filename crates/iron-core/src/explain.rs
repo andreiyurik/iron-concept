@@ -1,10 +1,11 @@
 use crate::edit::{inline, render, Value};
 use crate::manifest::{self, Declared, Manifest, TagEntry, NOT_IMPLEMENTED, OWNER};
 use iron_config::diag::Report;
+use iron_config::model::{self, DeviceType, Instance, ParamKind};
 use iron_config::schema::{FieldSpec, COMMAND_FIELDS, EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT, EVIDENCE_QUOTE, NOTIFICATIONS, TAG_FIELDS};
 use iron_config::system_alarms::rule_alarm;
 use iron_config::yaml::{member, Member};
-use iron_config::{model, Files};
+use iron_config::Files;
 use iron_domain::time::Millis;
 use serde_json::{json, Map, Value as Json};
 use std::cell::RefCell;
@@ -49,9 +50,13 @@ enum Wanted {
 
 fn not_found(m: &Manifest, name: &str, wanted: Wanted) -> Answer {
     let known = |n: &str| m.tags.contains_key(n) || m.commands.contains_key(n);
+    const ENTRY: &str = "a tag, a command, a device type, or an instance";
     let (what, hint) = match wanted {
-        Wanted::Entry if m.areas().contains(name) => ("a tag or a command", format!("'{name}' is an area; use --area {name}")),
-        Wanted::Entry => ("a tag or a command", "Name a tag or a command by its full path, for example zone_1.air_temperature.".into()),
+        Wanted::Entry if m.areas().contains(name) => (ENTRY, format!("'{name}' is an area; use --area {name}")),
+        Wanted::Entry => (
+            ENTRY,
+            "Name a tag or a command by its full path, for example zone_1.air_temperature, or a type or instance by its name.".into(),
+        ),
         Wanted::Area if known(name) => ("an area", format!("'{name}' is a tag or a command; use iron explain {name}")),
         Wanted::Area => ("an area", format!("Areas in this project: {}.", m.areas().into_iter().collect::<Vec<_>>().join(", "))),
         Wanted::Scope => ("an area, a tag, or a command", "Name an area, or a tag or a command by its full path.".into()),
@@ -63,7 +68,9 @@ fn not_found(m: &Manifest, name: &str, wanted: Wanted) -> Answer {
 fn reference(m: &Manifest, name: &str) -> Answer {
     let tag = m.tags.get(name);
     let command = m.commands.get(name);
-    if tag.is_none() && command.is_none() {
+    let device_type = m.types.get(name);
+    let instance = m.instances.get(name);
+    if tag.is_none() && command.is_none() && device_type.is_none() && instance.is_none() {
         return not_found(m, name, Wanted::Entry);
     }
     let one = |entry: Option<Json>| entry.map(|e| Map::from_iter([(name.to_string(), e)])).unwrap_or_default();
@@ -72,6 +79,8 @@ fn reference(m: &Manifest, name: &str) -> Answer {
         "manifest": manifest::FORMAT,
         "tags": one(tag.map(TagEntry::to_json)),
         "commands": one(command.map(Declared::to_json)),
+        "types": one(device_type.map(|t| m.type_json(name, t))),
+        "instances": one(instance.map(|i| manifest::instance_json(name, i))),
         "not_implemented": NOT_IMPLEMENTED,
     });
     let mut text = String::new();
@@ -80,6 +89,12 @@ fn reference(m: &Manifest, name: &str) -> Answer {
     }
     if let Some(c) = command {
         text.push_str(&command_text(name, c));
+    }
+    if let Some(t) = device_type {
+        text.push_str(&type_text(m, name, t));
+    }
+    if let Some(i) = instance {
+        text.push_str(&instance_text(name, i));
     }
     Answer { found: true, json, text }
 }
@@ -130,6 +145,7 @@ fn pack(m: &Manifest, area: &str) -> Answer {
         "manifest": manifest::FORMAT,
         "area": area,
         "owner": OWNER,
+        "instance": m.instances.get(area).map(|i| manifest::instance_json(area, i)),
         "tags": tags.iter().map(|(p, t)| ((*p).clone(), t.to_json())).collect::<Map<_, _>>(),
         "commands": commands.iter().map(|(p, c)| ((*p).clone(), c.to_json())).collect::<Map<_, _>>(),
         "connections": connections.iter().map(|(n, _, c)| ((*n).clone(), c.clone())).collect::<Map<_, _>>(),
@@ -140,6 +156,16 @@ fn pack(m: &Manifest, area: &str) -> Answer {
     });
 
     let mut md = format!("# Area `{area}`\n\nOwner: {OWNER}. {} · {}.\n", count(tags.len(), "tag"), count(commands.len(), "command"));
+    if let Some(i) = m.instances.get(area) {
+        let _ = writeln!(
+            md,
+            "\nInstance of device type `{}` ({}:{}): {}. Change the type to change every instance; override here what differs.",
+            i.of,
+            i.at.file,
+            i.at.line,
+            arguments_text(i)
+        );
+    }
     let tree = |entries: Vec<Member>| format!("```yaml\n{}```\n", render(&[Member::new(area, Value::Map(entries))]));
     md.push_str("\n## Tags — READ path\n\n");
     if tags.is_empty() {
@@ -304,7 +330,7 @@ fn tag_text(name: &str, t: &TagEntry) -> String {
     if !t.feedback_for.is_empty() {
         line(&mut out, "feedback of", &t.feedback_for.join(", "));
     }
-    line(&mut out, "declared", &format!("{}:{}", t.at.file, t.at.line));
+    line(&mut out, "declared", &declared_text(&t.at));
     line(&mut out, "not built", &not_built());
     out
 }
@@ -366,7 +392,7 @@ fn command_text(name: &str, d: &Declared) -> String {
     }
     line(&mut out, "served", COMMANDS_SERVED);
     line(&mut out, "owned by", &format!("{} (area {})", d.owner, d.area));
-    line(&mut out, "declared", &format!("{}:{}", d.file, d.line));
+    line(&mut out, "declared", &declared_text(d));
     line(&mut out, "not built", &not_built());
     out
 }
@@ -375,6 +401,56 @@ fn rule_alarms(command: &str, config: &[Member]) -> Vec<String> {
     let Some(Value::Map(rules)) = member(config, "rules") else { return Vec::new() };
     let alarms = rules.iter().filter_map(|rule| rule_alarm(&format!("{command}.{}", rule.key)));
     alarms.map(|key| format!("{}.alarms.{}", key.tag, key.alarm)).collect()
+}
+
+fn declared_text(d: &Declared) -> String {
+    let instance = d.instance.as_ref().map(|i| format!(", expanded for instance {i}")).unwrap_or_default();
+    format!("{}:{}{instance}", d.file, d.line)
+}
+
+fn arguments_text(i: &Instance) -> String {
+    let given = i.given.iter().map(|(name, value)| format!("{name} = {}", shown(value)));
+    let defaulted = i.defaulted.iter().map(|(name, value)| format!("{name} = {} (default)", shown(value)));
+    given.chain(defaulted).collect::<Vec<_>>().join(", ")
+}
+
+fn instance_text(name: &str, i: &Instance) -> String {
+    let mut out = format!("{name}  instance of {}\n", i.of);
+    line(&mut out, "params", &arguments_text(i));
+    if !i.overrides.is_empty() {
+        line(&mut out, "overrides", &i.overrides.join(", "));
+    }
+    line(&mut out, "tags", &i.tags.join(", "));
+    if !i.commands.is_empty() {
+        line(&mut out, "commands", &i.commands.join(", "));
+    }
+    line(&mut out, "declared", &format!("{}:{}", i.at.file, i.at.line));
+    line(&mut out, "in full", &format!("iron explain --effective {name}"));
+    out
+}
+
+fn type_text(m: &Manifest, name: &str, t: &DeviceType) -> String {
+    let mut out = format!("{name}  device type\n");
+    if let Some(d) = &t.description {
+        line(&mut out, "description", d);
+    }
+    if let Some(parent) = &t.extends {
+        line(&mut out, "extends", parent);
+    }
+    for (param, p) in &t.params {
+        let kind = p.kind.map_or("any", ParamKind::name);
+        let need = p.default.as_ref().map_or_else(|| "required".to_string(), |d| format!("default {}", shown(d)));
+        let about = p.description.as_ref().map(|d| format!(" — {d}")).unwrap_or_default();
+        line(&mut out, "param", &format!("{param}: {kind}, {need}{about}"));
+    }
+    line(&mut out, "tags", &t.tags.join(", "));
+    if !t.commands.is_empty() {
+        line(&mut out, "commands", &t.commands.join(", "));
+    }
+    let instances = m.instances_of(name);
+    line(&mut out, "instances", &format!("{}: {}", instances.len(), instances.join(", ")));
+    line(&mut out, "declared", &t.at.file);
+    out
 }
 
 fn has_schedule(config: &[Member]) -> bool {

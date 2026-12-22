@@ -3,6 +3,8 @@ mod common;
 use common::{expected_refusals, files, refusals};
 use iron_config::yaml::Node;
 use iron_core::generate::{diff, generate, Primitive, Request, PRIMITIVES};
+use iron_core::starters::STARTERS;
+use iron_core::{check, Files};
 use iron_testkit::repo;
 use std::collections::BTreeMap;
 
@@ -14,7 +16,27 @@ fn arguments(n: &Node) -> (String, String, BTreeMap<String, String>) {
 }
 
 #[test]
-fn req_cli_012_to_017_generate_vectors() {
+fn req_typ_017_every_starter_validates_with_one_instance_and_simulates_every_tag() {
+    let arguments = |starter: &str| match starter {
+        "motor" => ", rated_current: 12.0",
+        "centrifugal_pump" => ", rated_current: 12.0, rated_pressure: 4.0",
+        "tank" => ", capacity: 20",
+        _ => "",
+    };
+    for (starter, text) in STARTERS {
+        let instances = format!("instances:\n  unit_1: {{ type: {starter}, plc: plc_01, base: 0{} }}\n", arguments(starter));
+        let files = Files::from([
+            (format!("config/types/{starter}.yaml"), text.to_string()),
+            ("config/tags/instances.yaml".to_string(), instances),
+        ]);
+        let checked = check(&files);
+        assert_eq!(checked.report.diagnostics, [], "{starter}");
+        assert!(checked.project.tags.values().all(|t| t.derived.is_some() || t.simulate.is_some()), "{starter}");
+    }
+}
+
+#[test]
+fn req_cli_012_to_017_019_020_generate_vectors() {
     let src = std::fs::read_to_string(repo::path("conformance/generate.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");

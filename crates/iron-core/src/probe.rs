@@ -1,6 +1,7 @@
 use crate::edit::{self, Edit, Value};
 use crate::ops::Outcome;
 use iron_config::model::{Connection, Source, DEFAULT_ORDER, DEFAULT_PORT};
+use iron_config::schema::TYPES;
 use iron_config::yaml::member;
 use iron_config::{Files, Project};
 use iron_domain::decode::{decode, ByteOrder};
@@ -63,6 +64,12 @@ pub fn run(project: Result<Files, String>, args: &Args, device: Device) -> Resul
     let checked = project.as_ref().ok().map(iron_config::check);
     let model = checked.as_ref().map(|c| &c.project);
     let plan = plan(model, args)?;
+    if let Some(tag) = plan.tag.as_ref().filter(|t| args.write && TYPES.location.holds(&t.file)) {
+        return Err(format!(
+            "--write: {} comes from a device type; run without --write and put the order into {}, or override `source` under the instance",
+            tag.path, tag.file
+        ));
+    }
     if args.write && plan.tag.is_none() {
         return Err("--write needs --expect TAG=VALUE: it corrects the order of a configured tag; for a new tag, paste the snippet \
                     the probe prints into config/tags/"

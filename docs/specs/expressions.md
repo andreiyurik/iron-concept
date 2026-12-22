@@ -18,7 +18,7 @@ this one.
 
 | Context | Field | Evaluated | Operands | Result |
 |---|---|---|---|---|
-| Expansion | `{…}` inside a device type ([device-types.md](device-types.md)) | Once, by `iron-core`, when instances are expanded | Type parameters, literals | number, or text substituted into the surrounding string |
+| Expansion | `{…}` inside a device type ([device-types.md](device-types.md)) | Once, by `iron-config`, when instances are expanded | Type parameters, `instance`, literals | number, bool, or text substituted into the surrounding string |
 | Derived tag | `derived:` on a tag ([tag-model.md](tag-model.md)) | At runtime, whenever an input changes | Tags, literals | number or bool — becomes the tag's value |
 | Alarm suppression | `suppressed_when:` on an alarm ([alarm-engine.md](alarm-engine.md)) | At runtime, by the server | Tags, literals | bool |
 | Rule condition | `when:` and `until:` on a rule ([command-path.md](command-path.md#rules-the-automatic-operator)) | At runtime, by the automatic operator on the READ side; the Command Service evaluates none | Tags, literals | bool |
@@ -97,8 +97,8 @@ access to time, history, or I/O.
 
 ### Expansion context
 
-Inside a device type, `{…}` is evaluated once at expansion time with type
-parameters as the only names. The result replaces the braces. Two phases,
+Inside a device type, `{…}` is evaluated once at expansion time with the
+type's parameters and `instance`, the instance's name, as the only names. The result replaces the braces. Two phases,
 never mixed:
 
 ```yaml
@@ -107,6 +107,11 @@ derived: "{instance}.current / {rated_current} * 100"
 # after expansion for pump_03 (rated_current: 18.0)
 derived: "pump_03.current / 18.0 * 100"      # now a runtime expression over tags
 ```
+
+A value that is one `{…}` and nothing else becomes the number, bool, or text
+itself. A computed number that is not a whole-number result is rounded to 12
+significant digits, so `12.0 * 1.1` is `13.2`, and a negative number is
+parenthesized only where it follows a minus sign.
 
 Where an expanded value is used as an address or a count, it MUST be an
 integer; `iron validate` rejects `{base + 0.5}` in a register address. `REQ-EXP-004 unit`

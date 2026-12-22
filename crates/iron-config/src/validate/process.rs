@@ -5,6 +5,7 @@ use crate::yaml::{Node, Span};
 use iron_domain::expr::{ErrorKind, Type};
 use iron_domain::path::TagPath;
 use iron_domain::sim::{ranks, Generator};
+use std::collections::BTreeMap;
 
 pub(super) struct ProcessSite {
     file: String,
@@ -95,11 +96,12 @@ impl Validator<'_> {
 
     fn cycle_findings(&self) -> Vec<Finding> {
         let names: Vec<&str> = self.processes.iter().map(|s| s.tag.as_str()).collect();
+        let site_of: BTreeMap<&str, usize> = names.iter().enumerate().map(|(site, name)| (*name, site)).collect();
         let dependencies: Vec<Vec<usize>> = names
             .iter()
             .map(|name| {
                 let refs = self.project.tags.get(*name).and_then(Tag::simulation).map(Generator::refs).unwrap_or_default();
-                refs.iter().filter_map(|read| names.iter().position(|n| n == read)).collect()
+                refs.iter().filter_map(|read| site_of.get(*read).copied()).collect()
             })
             .collect();
         let message = "this process generator is part of a cycle of process generators, or reads one";

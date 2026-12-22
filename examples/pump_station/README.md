@@ -11,8 +11,9 @@ own register map.
 ```
 config/
   tags/station.yaml       tank level (4 alarms) · discharge pressure · flow
-  tags/pump_1.yaml        running · fault (trip alarm) · motor current
-  commands/pump_1.yaml    pump_1.run — start/stop, confirmed, 10 s cooldown, feedback pump_1.running
+  types/pump.yaml         a pump: running · fault (trip alarm) · motor current · the run command
+                          (start/stop, confirmed, 10 s cooldown, feedback running)
+  tags/pumps.yaml         pump_1, one line; a second pump is a second line
   connections.yaml        the controller
 test/sim/scenarios/
   tank_draining.yaml      level falls, the pump trips, both recover

@@ -65,6 +65,6 @@ Four things the example makes concrete:
 
 Note what the project does **not** contain — and still works, by the
 [complexity budget](../../docs/specs/cli.md): no dashboards (the
-auto-dashboard renders every tag), no device types (15 tags don't need
-templating yet), no mimics, no plugins. Each of those is a layer this site
+auto-dashboard renders every tag), no device types (its two zones
+carry different sensors), no mimics, no plugins. Each of those is a layer this site
 adds only when it grows.

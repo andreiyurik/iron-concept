@@ -1,9 +1,9 @@
 use iron_config::diag::Report;
 use iron_config::model::{
-    channel_variable, delivery_alarm_tag, notify_health_tags, policy_name, Declaration, Field, Notifications, Project, Source, Step,
-    DELIVERY_ALARM, PING_URL_VARIABLE,
+    channel_variable, delivery_alarm_tag, notify_health_tags, policy_name, Declaration, DeviceType, Field, Instance, Notifications,
+    Project, Source, Step, DELIVERY_ALARM, PING_URL_VARIABLE,
 };
-use iron_config::schema::{self, FieldSpec, Shape, COMMAND_FIELDS, CONNECTION_FIELDS, NOTIFICATIONS, TAG_FIELDS};
+use iron_config::schema::{self, FieldSpec, Shape, COMMAND_FIELDS, CONNECTION_FIELDS, NOTIFICATIONS, TAG_FIELDS, TYPES};
 use iron_config::yaml::{self, Member, Value};
 use iron_config::{check, Files};
 use iron_domain::path::TagPath;
@@ -12,8 +12,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const FORMAT: u32 = 1;
 pub const OWNER: &str = "single-process";
-pub const NOT_IMPLEMENTED: [&str; 8] =
-    ["device_types", "dashboards", "mimics", "plugins", "historian", "adjustments", "edge_targets", "command_journal"];
+pub const NOT_IMPLEMENTED: [&str; 7] = ["dashboards", "mimics", "plugins", "historian", "adjustments", "edge_targets", "command_journal"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Evaluated {
@@ -34,6 +33,7 @@ impl Evaluated {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Declared {
     pub area: String,
+    pub instance: Option<String>,
     pub owner: &'static str,
     pub file: String,
     pub line: usize,
@@ -67,6 +67,8 @@ pub struct Manifest {
     pub commands: BTreeMap<String, Declared>,
     pub connections: BTreeMap<String, Connection>,
     pub notifications: Option<Notifications>,
+    pub types: BTreeMap<String, DeviceType>,
+    pub instances: BTreeMap<String, Instance>,
 }
 
 #[must_use]
@@ -112,7 +114,12 @@ pub fn build(files: &Files) -> Result<Manifest, Report> {
 #[must_use]
 pub fn derive(project: &Project) -> Manifest {
     let evaluated_on_edge = project.derived_evaluated_by(&project.areas());
-    let mut m = Manifest { notifications: project.notifications.clone(), ..Manifest::default() };
+    let mut m = Manifest {
+        notifications: project.notifications.clone(),
+        types: project.types.clone(),
+        instances: project.instances.clone(),
+        ..Manifest::default()
+    };
     for (path, tag) in &project.tags {
         let Some(declaration) = project.declared.tags.get(path) else { continue };
         let inputs: Vec<String> = tag.derived.iter().flat_map(|e| e.refs()).map(str::to_string).collect();
@@ -157,6 +164,7 @@ pub fn derive(project: &Project) -> Manifest {
 fn declared(area: &str, declaration: &Declaration) -> Declared {
     Declared {
         area: area.to_string(),
+        instance: TYPES.location.holds(&declaration.at().file).then(|| area.to_string()),
         owner: OWNER,
         file: declaration.at().file.clone(),
         line: declaration.at().line,
@@ -222,6 +230,37 @@ impl Manifest {
     }
 
     #[must_use]
+    pub fn instances_of(&self, name: &str) -> Vec<&str> {
+        self.instances.iter().filter(|(_, i)| i.of == name).map(|(n, _)| n.as_str()).collect()
+    }
+
+    #[must_use]
+    pub fn type_json(&self, name: &str, t: &DeviceType) -> Json {
+        let params = t.params.iter().map(|(name, p)| {
+            let mut doc = json!({ "required": p.default.is_none() });
+            if let Some(kind) = p.kind {
+                doc["type"] = json!(kind.name());
+            }
+            if let Some(default) = &p.default {
+                doc["default"] = argument_json(default);
+            }
+            if let Some(description) = &p.description {
+                doc["description"] = json!(description);
+            }
+            (name.clone(), doc)
+        });
+        json!({
+            "file": t.at.file,
+            "extends": t.extends,
+            "description": t.description,
+            "params": params.collect::<Map<_, _>>(),
+            "tags": t.tags,
+            "commands": t.commands,
+            "instances": self.instances_of(name),
+        })
+    }
+
+    #[must_use]
     pub fn to_json(&self) -> Json {
         let mut areas = Map::new();
         for area in self.areas() {
@@ -236,9 +275,31 @@ impl Manifest {
             "commands": self.commands.iter().map(|(p, c)| (p.clone(), c.to_json())).collect::<Map<_, _>>(),
             "connections": self.connections.iter().map(|(n, c)| (n.clone(), c.to_json())).collect::<Map<_, _>>(),
             "notifications": self.notifications.as_ref().map(notifications_json),
+            "types": self.types.iter().map(|(n, t)| (n.clone(), self.type_json(n, t))).collect::<Map<_, _>>(),
+            "instances": self.instances.iter().map(|(n, i)| (n.clone(), instance_json(n, i))).collect::<Map<_, _>>(),
             "not_implemented": NOT_IMPLEMENTED,
         })
     }
+}
+
+#[must_use]
+pub fn instance_json(name: &str, instance: &Instance) -> Json {
+    let arguments = instance.given.iter().chain(&instance.defaulted);
+    let paths = |names: &[String]| names.iter().map(|n| format!("{name}.{n}")).collect::<Vec<_>>();
+    json!({
+        "type": instance.of,
+        "file": instance.at.file,
+        "line": instance.at.line,
+        "params": arguments.map(|(n, v)| (n.clone(), argument_json(v))).collect::<Map<_, _>>(),
+        "defaults": instance.defaulted.keys().collect::<Vec<_>>(),
+        "overrides": instance.overrides,
+        "tags": paths(&instance.tags),
+        "commands": paths(&instance.commands),
+    })
+}
+
+fn argument_json(value: &Value) -> Json {
+    typed_json(value, Some(Shape::Literal))
 }
 
 impl Declared {
@@ -248,7 +309,12 @@ impl Declared {
     }
 
     fn json_with(&self, fields: &'static [FieldSpec]) -> Json {
-        json!({ "area": self.area, "owner": self.owner, "file": self.file, "line": self.line, "config": typed_map(&self.config, fields) })
+        let config = typed_map(&self.config, fields);
+        let mut doc = json!({ "area": self.area, "owner": self.owner, "file": self.file, "line": self.line, "config": config });
+        if let Some(instance) = &self.instance {
+            doc["instance"] = json!(instance);
+        }
+        doc
     }
 }
 

@@ -11,6 +11,7 @@ pub enum Kind {
     Connections,
     Historian,
     Notifications,
+    Types,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -171,6 +172,19 @@ pub const NOTIFICATION_FIELDS: [FieldSpec; 4] = [
     field("link", Text),
 ];
 
+pub const PARAM_FIELDS: [FieldSpec; 3] = [field("type", Text), field("default", Literal), field("description", Text)];
+pub const TYPE_FIELDS: [FieldSpec; 5] = [
+    field("extends", Text),
+    field("description", Text),
+    field("params", Named(&PARAM_FIELDS)),
+    field("tags", Named(&TAG_FIELDS)),
+    field("commands", Named(&COMMAND_FIELDS)),
+];
+
+pub const INSTANCES: &str = "instances";
+pub const INSTANCE_FIELDS: [FieldSpec; 3] =
+    [field("type", Text), field("tags", Named(&TAG_FIELDS)), field("commands", Named(&COMMAND_FIELDS))];
+
 pub const TAGS: FileKind =
     FileKind { kind: Kind::Tags, location: Location::Directory("config/tags/"), what: "tags", editable: true, fields: &TAG_FIELDS };
 pub const COMMANDS: FileKind = FileKind {
@@ -202,7 +216,15 @@ pub const NOTIFICATIONS: FileKind = FileKind {
     fields: &NOTIFICATION_FIELDS,
 };
 
-pub static FILES: [FileKind; 5] = [TAGS, COMMANDS, CONNECTIONS, HISTORIAN, NOTIFICATIONS];
+pub const TYPES: FileKind = FileKind {
+    kind: Kind::Types,
+    location: Location::Directory("config/types/"),
+    what: "device types",
+    editable: true,
+    fields: &TYPE_FIELDS,
+};
+
+pub static FILES: [FileKind; 6] = [TAGS, COMMANDS, CONNECTIONS, HISTORIAN, NOTIFICATIONS, TYPES];
 
 impl FileKind {
     #[must_use]

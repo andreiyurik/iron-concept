@@ -1,0 +1,39 @@
+description: Storage tank with a level transmitter and a calculated volume
+params:
+  plc: { type: text, description: "Connection of the controller, from config/connections.yaml" }
+  base: { type: integer, description: "Input register of the level transmitter" }
+  capacity: { type: number, description: "Volume at 100 %, m³" }
+  low: { type: number, default: 20, description: "Low level alarm, %" }
+  high: { type: number, default: 85, description: "High level alarm, %" }
+
+tags:
+  level:
+    source: modbus://{plc}/input/{base}
+    simulate: "walk:50:1:5:95"
+    type: float32
+    unit: "%"
+    deadband: 0.5
+    range: [0, 100]
+    alarms:
+      low_low:
+        limit: "{low / 2}"
+        priority: 1
+        message: "{instance}: nearly empty — pump dry-run risk"
+      low:
+        limit: "{low}"
+        priority: 3
+        message: "{instance}: level low"
+      high:
+        limit: "{high}"
+        priority: 2
+        message: "{instance}: level high"
+      high_high:
+        limit: "{high + (100 - high) * 2 / 3}"
+        priority: 1
+        message: "{instance}: about to overflow"
+
+  volume:
+    derived: "{instance}.level / 100 * {capacity}"
+    type: float32
+    unit: "m³"
+    range: [0, "{capacity}"]

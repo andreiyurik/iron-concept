@@ -93,6 +93,7 @@ fn req_exp_004_expressions_expansion() {
         let params = |p: &str| match case["params"].get(p)? {
             J::String(s) => Some(Param::Text(s.clone())),
             J::Number(n) => Some(Param::Number { value: n.as_f64().unwrap(), int: n.is_i64() || n.is_u64() }),
+            J::Bool(b) => Some(Param::Bool(*b)),
             other => panic!("{name}: bad param {other}"),
         };
         let got = expand(case["template"].as_str().unwrap(), &params);
@@ -101,6 +102,7 @@ fn req_exp_004_expressions_expansion() {
                 Err(_) => true,
                 Ok(Param::Text(uri)) => parse_modbus(uri).is_err(),
                 Ok(Param::Number { int, .. }) => !int,
+                Ok(Param::Bool(_)) => false,
             };
             assert!(rejected, "{name}: expected a rejection, got {got:?}");
             continue;
@@ -110,6 +112,7 @@ fn req_exp_004_expressions_expansion() {
             (J::Number(want), Param::Number { value, .. }) => {
                 close(case, value, want.as_f64().unwrap(), &name);
             }
+            (J::Bool(want), Param::Bool(got)) => assert_eq!(got, *want, "{name}"),
             (want, got) => panic!("{name}: want {want}, got {got:?}"),
         }
     }

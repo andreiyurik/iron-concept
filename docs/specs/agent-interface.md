@@ -152,7 +152,7 @@ iron explain --area reactor_01
 # → tags (effective, after device-type expansion)
 #   alarms, commands (READ and WRITE specs, clearly separated)
 #   dashboards and mimics that reference these tags
-#   device types in use
+#   the device type and parameters, when the area is an instance
 #   plugins reading these tags
 #   who each alarm notifies, and after how long
 #   nothing about line_2
@@ -269,13 +269,14 @@ what exists now:
 - Until edge targets are read from `config/deploy.yml`, the one process owns
   every area ([transport.md](transport.md)), and the manifest names that
   owner `single-process`.
-- A part of the manifest whose subsystem is not built — device types,
+- A part of the manifest whose subsystem is not built —
   dashboards, mimics, plugins, historian retention, adjustments, edge
   targets, the command journal — MUST NOT be guessed: the manifest lists it
   under `not_implemented` and carries no data for it. `REQ-AGT-008 integration`
-- `iron explain <ref>` answers for a tag or a command path: with `--json`,
-  the manifest with only that entry in `tags` or `commands`. A reference
-  that names neither exits 1.
+- `iron explain <ref>` answers for a tag or a command path, a device type,
+  or an instance: with `--json`, the manifest with only that entry in
+  `tags`, `commands`, `types`, or `instances`. A reference that names none
+  exits 1.
 - `iron explain --effective [scope]` prints the effective tags and
   commands — after expansion, with defaults applied — for the whole project,
   one area, or one tag or command. The text form is two parts, each headed by

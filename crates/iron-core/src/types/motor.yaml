@@ -1,0 +1,44 @@
+description: Direct-on-line motor with running and trip contacts and a measured current
+params:
+  plc: { type: text, description: "Connection of the controller, from config/connections.yaml" }
+  base: { type: integer, description: "First address of the motor's block; the offsets below are this file's convention" }
+  rated_current: { type: number, description: "Nameplate current, A" }
+
+tags:
+  running:
+    source: modbus://{plc}/discrete/{base}
+    simulate: "step:false:true:10s"
+    type: bool
+
+  fault:
+    source: modbus://{plc}/discrete/{base + 1}
+    simulate: "step:false:false:0s"
+    type: bool
+    alarms:
+      trip:
+        state: true
+        priority: 1
+        message: "{instance}: tripped — motor protection or overload"
+
+  current:
+    source: modbus://{plc}/input/{base}
+    simulate: "follow:if({instance}.running, {rated_current * 0.8}, 0):2s"
+    type: float32
+    unit: "A"
+    deadband: "{rated_current * 0.01}"
+    range: [0, "{rated_current * 8}"]
+    alarms:
+      high:
+        limit: "{rated_current * 1.1}"
+        priority: 2
+        on_delay: 10s
+        message: "{instance}: motor current above rated"
+
+commands:
+  run:
+    target: modbus://{plc}/coil/{base}
+    type: bool
+    requires_confirm: true
+    cooldown: 10s
+    feedback_tag: "{instance}.running"
+    feedback_timeout: 10s

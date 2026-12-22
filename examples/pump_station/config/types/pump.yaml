@@ -1,0 +1,44 @@
+description: Pump with a motor starter
+params:
+  title: { type: text, description: "The pump's name in alarm messages" }
+  plc: { type: text, description: "The connection that holds the starter's signals" }
+  contacts: { type: integer, description: "First of two discrete inputs: running, tripped" }
+  current: { type: integer, description: "Input register of the motor current" }
+  start: { type: integer, description: "Coil that runs the motor" }
+
+tags:
+  running:
+    source: modbus://{plc}/discrete/{contacts}
+    simulate: "step:false:false:0s"
+    type: bool
+    scan_rate: 1s
+
+  fault:
+    source: modbus://{plc}/discrete/{contacts + 1}
+    simulate: "calc:{instance}.running && station.tank_level < 5"
+    type: bool
+    scan_rate: 1s
+    alarms:
+      trip:
+        state: true
+        priority: 1
+        message: "{title} tripped — motor protection or overload"
+
+  motor_current:
+    source: modbus://{plc}/input/{current}
+    simulate: "follow:if({instance}.running, 6 + station.flow * 0.1, 0):2s"
+    type: float32
+    unit: "A"
+    scan_rate: 2s
+    deadband: 0.2
+    range: [0, 40]
+
+commands:
+  run:
+    target: modbus://{plc}/coil/{start}
+    type: bool
+    requires_role: operator
+    requires_confirm: true
+    cooldown: 10s               # protects the motor from rapid restarts
+    feedback_tag: "{instance}.running"
+    feedback_timeout: 10s

@@ -165,6 +165,67 @@ impl Notifications {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ParamKind {
+    Number,
+    Integer,
+    Bool,
+    Text,
+}
+
+impl ParamKind {
+    pub const NAMES: &str = "number, integer, bool, or text";
+
+    #[must_use]
+    pub fn parse(name: &str) -> Option<ParamKind> {
+        Some(match name {
+            "number" => ParamKind::Number,
+            "integer" => ParamKind::Integer,
+            "bool" => ParamKind::Bool,
+            "text" => ParamKind::Text,
+            _ => return None,
+        })
+    }
+
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            ParamKind::Number => "number",
+            ParamKind::Integer => "integer",
+            ParamKind::Bool => "bool",
+            ParamKind::Text => "text",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TypeParam {
+    pub kind: Option<ParamKind>,
+    pub default: Option<Value>,
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DeviceType {
+    pub at: Position,
+    pub extends: Option<String>,
+    pub description: Option<String>,
+    pub params: BTreeMap<String, TypeParam>,
+    pub tags: Vec<String>,
+    pub commands: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Instance {
+    pub at: Position,
+    pub of: String,
+    pub given: BTreeMap<String, Value>,
+    pub defaulted: BTreeMap<String, Value>,
+    pub overrides: Vec<String>,
+    pub tags: Vec<String>,
+    pub commands: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Project {
     pub tags: BTreeMap<TagPath, Tag>,
@@ -174,6 +235,8 @@ pub struct Project {
     pub historian: Retention,
     pub notifications: Option<Notifications>,
     pub mimics: BTreeMap<String, Mimic>,
+    pub types: BTreeMap<String, DeviceType>,
+    pub instances: BTreeMap<String, Instance>,
     pub declared: Declarations,
 }
 
@@ -301,7 +364,7 @@ pub struct Declarations {
 impl Project {
     #[must_use]
     pub fn only_mimics_differ(&self, other: &Project) -> bool {
-        let Project { tags, commands, derived_order, connections, historian, notifications, mimics, declared } = self;
+        let Project { tags, commands, derived_order, connections, historian, notifications, mimics, types, instances, declared } = self;
         *mimics != other.mimics
             && *tags == other.tags
             && *commands == other.commands
@@ -309,6 +372,8 @@ impl Project {
             && *connections == other.connections
             && *historian == other.historian
             && *notifications == other.notifications
+            && *types == other.types
+            && *instances == other.instances
             && *declared == other.declared
     }
 

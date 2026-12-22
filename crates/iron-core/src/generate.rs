@@ -1,8 +1,11 @@
 use crate::edit::{self, Edit, Member, Value};
+use crate::starters;
 use iron_config::diag::Report;
-use iron_config::schema::{self, FieldSpec, Location, Shape, ALARM_FIELDS, COMMANDS, CONNECTIONS, RULE_FIELDS, TAGS};
-use iron_config::yaml::{self, Node};
-use iron_config::{validate, Files};
+use iron_config::schema::{
+    self, FieldSpec, Location, Shape, ALARM_FIELDS, COMMANDS, CONNECTIONS, INSTANCES, INSTANCE_FIELDS, RULE_FIELDS, TAGS, TYPES,
+};
+use iron_config::yaml::{self, Node, Span};
+use iron_config::{check, validate, Files};
 use iron_domain::path::{is_path_segment, PathError};
 use iron_domain::source::{from_datasheet, parse_modbus, Table};
 use std::collections::BTreeMap;
@@ -12,6 +15,8 @@ pub enum Place {
     Area(Location),
     Under { location: Location, field: &'static str },
     TopLevel(Location),
+    OwnFile(Location),
+    Instance,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -22,7 +27,7 @@ pub struct Primitive {
     pub place: Place,
 }
 
-pub const PRIMITIVES: [Primitive; 5] = [
+pub const PRIMITIVES: [Primitive; 7] = [
     Primitive { name: "tag", form: "AREA.TAG", fields: TAGS.fields, place: Place::Area(TAGS.location) },
     Primitive {
         name: "alarm",
@@ -38,9 +43,13 @@ pub const PRIMITIVES: [Primitive; 5] = [
         place: Place::Under { location: COMMANDS.location, field: "rules" },
     },
     Primitive { name: "connection", form: "NAME", fields: CONNECTIONS.fields, place: Place::TopLevel(CONNECTIONS.location) },
+    Primitive { name: "type", form: "NAME", fields: TYPES.fields, place: Place::OwnFile(TYPES.location) },
+    Primitive { name: "instance", form: "NAME", fields: &INSTANCE_FIELDS, place: Place::Instance },
 ];
 
 const HOST_ARGUMENT: &str = "connection";
+const STARTER_ARGUMENT: &str = "starter";
+const PARAMS_ARGUMENT: &str = "params";
 const DIFF_CONTEXT: usize = 3;
 
 impl Primitive {
@@ -69,6 +78,7 @@ pub struct Request {
     pub path: Vec<String>,
     pub fields: Vec<Member>,
     pub notes: Vec<String>,
+    starter: Option<&'static str>,
 }
 
 impl Request {
@@ -82,6 +92,8 @@ impl Request {
         }
         let mut given = given.clone();
         let host = given.remove(HOST_ARGUMENT);
+        let starter = given.remove(STARTER_ARGUMENT);
+        let params = given.remove(PARAMS_ARGUMENT);
         if let Some(unknown) = given.keys().find(|k| !primitive.arguments().any(|a| a == k.as_str())) {
             let known: Vec<String> = primitive.arguments().map(flag).collect();
             return Err(format!("{}: {} is not a {} field; fields: {}", primitive.name, flag(unknown), primitive.name, known.join(" ")));
@@ -93,13 +105,41 @@ impl Request {
         } else if host.is_some() {
             return Err(format!("{}: --{HOST_ARGUMENT} is only for a tag's datasheet --source", primitive.name));
         }
-        let fields = primitive
+        if starter.is_some() && !matches!(primitive.place, Place::OwnFile(_)) {
+            return Err(format!("{}: --{STARTER_ARGUMENT} copies a starter device type; it is only for type", primitive.name));
+        }
+        if params.is_some() && primitive.place != Place::Instance {
+            return Err(format!("{}: --{PARAMS_ARGUMENT} fills in a device type's parameters; it is only for instance", primitive.name));
+        }
+        let starter = match (primitive.place, starter, given.contains_key("extends")) {
+            (Place::OwnFile(_), Some(name), _) => Some(starters::find(&name).ok_or_else(|| unknown_starter(&name))?),
+            (Place::OwnFile(_), None, false) => Some(starters::BLANK),
+            _ => None,
+        };
+        let mut fields: Vec<Member> = primitive
             .fields
             .iter()
             .filter_map(|f| given.get(f.name).map(|text| value(f, text).map(|v| Member::new(f.name, v))))
             .collect::<Result<_, _>>()?;
-        Ok(Request { primitive, path, fields, notes })
+        if let Some(params) = params {
+            fields.extend(parameters(&params)?);
+        }
+        Ok(Request { primitive, path, fields, notes, starter })
     }
+}
+
+fn unknown_starter(name: &str) -> String {
+    format!("type: no starter type '{name}'; starters: {}", starters::NAMES.join(", "))
+}
+
+fn parameters(text: &str) -> Result<Vec<Member>, String> {
+    let wrong = || format!("--{PARAMS_ARGUMENT} '{text}' is not a list of NAME: VALUE; hint: write \"plc: plc_01, base: 0x0100\"");
+    let (root, problems) = yaml::parse(&format!("k: {{ {text} }}\n"));
+    let entries = root.as_ref().and_then(|r| r.get("k")).and_then(Node::entries).filter(|_| problems.is_empty()).ok_or_else(wrong)?;
+    if entries.iter().any(|e| e.value.span.start == e.value.span.end || INSTANCE_FIELDS.iter().any(|f| f.name == e.key)) {
+        return Err(wrong());
+    }
+    Ok(entries.iter().map(|e| Member::new(e.key.clone(), e.value.to_value())).collect())
 }
 
 fn convert_datasheet_source(given: &mut BTreeMap<String, String>, host: Option<String>, notes: &mut Vec<String>) -> Result<(), String> {
@@ -171,13 +211,67 @@ pub fn generate(files: &Files, request: &Request) -> Result<Generated, Report> {
     let (area, key) = (&request.path[0], request.path[request.path.len() - 1].clone());
     let edit = match request.primitive.place {
         Place::Area(location) => add_to_area(&mut homes(files, location), location, area, &key, entry),
-        Place::Under { location, field } => add_under(files, location, field, &request.path, entry),
+        Place::Under { location, field } => {
+            refuse_expanded(files, request.primitive.name, &request.path)?;
+            add_under(files, location, field, &request.path, entry)
+        }
+        Place::OwnFile(location) => return new_type(files, request, format!("{}{key}.yaml", location.path())),
+        Place::Instance => add_instance(files, key, entry),
         Place::TopLevel(location) => Edit::Add { file: location.path().into(), path: vec![], key, value: entry },
     };
     let changed = edit::apply(files, std::slice::from_ref(&edit))?;
     let mut after = files.clone();
     after.extend(changed.clone());
     Ok(Generated { file: edit.file().to_string(), changed, report: validate(&after) })
+}
+
+fn new_type(files: &Files, request: &Request, file: String) -> Result<Generated, Report> {
+    if let Some(src) = files.get(&file) {
+        let name = &request.path[0];
+        return Err(edit::refused(&file, src, Span::default(), name, &format!("type '{name}' already exists")));
+    }
+    let set = |m: &Member| Edit::Set { file: file.clone(), path: vec![m.key.clone()], value: m.value.clone() };
+    let edits: Vec<Edit> = request.fields.iter().map(set).collect();
+    let mut after = files.clone();
+    after.insert(file.clone(), request.starter.unwrap_or_default().to_string());
+    after.extend(edit::apply(&after, &edits)?);
+    let changed = Files::from([(file.clone(), after[&file].clone())]);
+    Ok(Generated { file, changed, report: validate(&after) })
+}
+
+fn add_instance(files: &Files, name: String, entry: Value) -> Edit {
+    let project = check(files).project;
+    let of = match &entry {
+        Value::Map(fields) => yaml::member(fields, "type").cloned(),
+        _ => None,
+    };
+    let same_type = project.instances.values().find(|i| Some(Value::Text(i.of.clone())) == of);
+    match same_type.or(project.instances.values().next()) {
+        Some(sibling) => Edit::Add { file: sibling.at.file.clone(), path: vec![INSTANCES.into()], key: name, value: entry },
+        None => {
+            let file = format!("{}{INSTANCES}.yaml", TAGS.location.path());
+            Edit::Add { file, path: vec![], key: INSTANCES.into(), value: Value::Map(vec![Member::new(name, entry)]) }
+        }
+    }
+}
+
+fn refuse_expanded(files: &Files, what: &str, path: &[String]) -> Result<(), Report> {
+    let project = check(files).project;
+    let Some(instance) = project.instances.get(&path[0]) else { return Ok(()) };
+    let section = if what == "rule" { "commands" } else { "tags" };
+    let expanded = if what == "rule" { &instance.commands } else { &instance.tags };
+    if !expanded.contains(&path[1]) {
+        return Ok(());
+    }
+    let (file, of) = (&instance.at.file, &instance.of);
+    let owner = format!("{INSTANCES}.{}.{section}.{}", path[0], path[1]);
+    let message = format!(
+        "{}.{} comes from device type '{of}': write the {what} in {}{of}.yaml for every instance, or under {owner} in {file} for this one",
+        path[0],
+        path[1],
+        TYPES.location.path()
+    );
+    Err(edit::refused(file, files.get(file).map_or("", String::as_str), Span::default(), &owner, &message))
 }
 
 fn add_under(files: &Files, location: Location, field: &str, path: &[String], entry: Value) -> Edit {
