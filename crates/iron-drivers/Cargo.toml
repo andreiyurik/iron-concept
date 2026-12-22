@@ -1,6 +1,6 @@
 [package]
 name = "iron-drivers"
-description = "IRON's protocol drivers: Modbus TCP, Siemens S7, OPC UA, and MQTT, the command executor's write handles with read-back, supervision with backoff, connection health, and the simulator."
+description = "IRON's protocol drivers: Modbus TCP and RTU, Siemens S7, OPC UA, and MQTT, the command executor's write handles with read-back, supervision with backoff, connection health, and the simulator."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -20,6 +20,8 @@ opcua-types = { package = "async-opcua-types", version = "0.20.1" }
 rumqttc = { version = "0.25.1", default-features = false }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = { version = "0.10.9", default-features = false }
+serial2 = "0.2.41"
+serial2-tokio = "0.1.28"
 tokio = { version = "1.54.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
 webpki-roots = "1"

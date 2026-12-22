@@ -7,6 +7,7 @@ use iron_config::schema::TYPES;
 use iron_config::yaml::member;
 use iron_config::{Files, Project};
 use iron_domain::decode::{decode, ByteOrder};
+use iron_domain::link::{Link, SerialLine};
 use iron_domain::path::TagPath;
 use iron_domain::probe::{
     best, candidates, exception_meaning, rank, shown, Answer, Candidate, Cell, Job, Range, Ranked, Request, Scan, Target, DEFAULT_RANGE,
@@ -92,18 +93,24 @@ fn plan(project: Option<&Project>, args: &Args) -> Result<Plan, String> {
     let mut target = match connection {
         Some(c) => {
             let device = modbus(&args.host, c)?;
-            Target { host: device.host.clone(), port: device.port, unit: device.unit, interval: Millis::ZERO, timeout: c.timeout }
+            Target { link: device.link.clone(), unit: device.unit, interval: Millis::ZERO, timeout: c.timeout }
         }
         None => literal(&args.host)?,
     };
     if let Some(unit) = &args.unit_id {
         target.unit = unit.parse().map_err(|_| format!("--unit-id {unit}: write a unit identifier from 0 to 255, such as 1"))?;
     }
+    if target.unit == 0 && !matches!(target.link, Link::Tcp { .. }) {
+        return Err("--unit-id 0 is the broadcast address of an RTU line, which no device answers; name one unit from 1 to 255".into());
+    }
     if let Some(ms) = &args.interval {
         let ms: i64 = ms.parse().ok().filter(|ms| *ms >= 0).ok_or_else(|| format!("--interval {ms}: write milliseconds, such as 250"))?;
         target.interval = Millis::from_ms(ms);
     }
-    let uri_host = if connection.is_some() { args.host.clone() } else { target.host.clone() };
+    let uri_host = match &target.link {
+        Link::Tcp { host, .. } if connection.is_none() => host.clone(),
+        _ => args.host.clone(),
+    };
     let ranges = args.ranges.iter().map(|(table, text)| Range::parse(*table, text)).collect::<Result<Vec<_>, _>>()?;
     let (tag_text, expected) = match args.expect.as_deref().map(|e| e.rsplit_once('=').map_or((None, e), |(t, v)| (Some(t), v))) {
         Some((tag, value)) => (tag, Some(expected(value)?)),
@@ -124,10 +131,27 @@ fn plan(project: Option<&Project>, args: &Args) -> Result<Plan, String> {
 }
 
 fn modbus<'a>(host: &str, connection: &'a Connection) -> Result<&'a Settings, String> {
-    connection.settings.modbus().ok_or_else(|| format!("{host} is not a Modbus connection; probe reads Modbus TCP devices"))
+    connection.settings.modbus().ok_or_else(|| format!("{host} is not a Modbus connection; probe reads Modbus devices"))
+}
+
+fn target_json(target: &Target) -> Json {
+    let mut shown = match &target.link {
+        Link::Tcp { host, port } => json!({ "host": host, "port": port }),
+        Link::RtuOverTcp { host, port } => json!({ "host": host, "port": port, "framing": "rtu" }),
+        Link::Serial(SerialLine { path, baud, parity, stop_bits }) => {
+            json!({ "serial": path, "baud": baud, "parity": parity.name(), "stop_bits": stop_bits })
+        }
+    };
+    shown["unit"] = json!(target.unit);
+    shown
 }
 
 fn literal(host: &str) -> Result<Target, String> {
+    if host.starts_with('/') {
+        return Err(format!(
+            "{host} is a serial port: name the device in config/connections.yaml, such as `meter_1: {{ serial: {host}, baud: 9600, unit: 1 }}`, and probe meter_1"
+        ));
+    }
     let fallback = Protocol::Modbus.literal(host);
     let (name, port) = match host.split_once(':') {
         Some((name, port)) => {
@@ -139,7 +163,7 @@ fn literal(host: &str) -> Result<Target, String> {
     if name.is_empty() {
         return Err("give the device's host, such as 192.168.1.50, or a connection name from config/connections.yaml".into());
     }
-    Ok(Target { host: name.to_string(), port, unit: DEFAULT_UNIT, interval: Millis::ZERO, timeout: fallback.timeout })
+    Ok(Target { link: Link::Tcp { host: name.to_string(), port }, unit: DEFAULT_UNIT, interval: Millis::ZERO, timeout: fallback.timeout })
 }
 
 fn expected(text: &str) -> Result<f64, String> {
@@ -285,14 +309,19 @@ fn answer(plan: &Plan, scan: &Scan, pair: Option<&Pair>) -> Outcome {
     if let Some(why) = &scan.stopped {
         let _ = writeln!(
             text,
-            "❌ stopped: {why}\n   hint: check the host and port, that the device answers unit {}, and that nothing else holds its only connection",
+            "❌ stopped: {why}\n   hint: check {}, that the device answers unit {}, and that nothing else holds its only connection",
+            match target.link {
+                Link::Tcp { .. } => "the host and port",
+                Link::RtuOverTcp { .. } => "the gateway's host and port and the baud and parity set in it",
+                Link::Serial(_) => "baud, parity, and stop_bits, the A and B wires",
+            },
             target.unit
         );
     }
     let json = json!({
         "status": if scan.stopped.is_some() { "stopped" } else { "ok" },
         "notice": target.notice(),
-        "target": { "host": target.host, "port": target.port, "unit": target.unit },
+        "target": target_json(target),
         "requests": scan.requests.len(),
         "capped": scan.capped,
         "stopped": scan.stopped,
@@ -356,8 +385,11 @@ fn pair_text(plan: &Plan, pair: &Pair, text: &mut String) {
         (Some(_), Some(best)) => {
             let _ = writeln!(text, "best: {} with order {} — as a tag:", best.candidate.ty.name(), best.candidate.order.name());
             pair.snippet.iter().flat_map(|s| s.lines()).for_each(|l| _ = writeln!(text, "  {l}"));
-            if plan.tag.is_none() && plan.target.port != DEFAULT_PORT {
-                let _ = writeln!(text, "  port {} is not the default: name the device in config/connections.yaml", plan.target.port);
+            match plan.target.link {
+                Link::Tcp { port, .. } if plan.tag.is_none() && port != DEFAULT_PORT => {
+                    let _ = writeln!(text, "  port {port} is not the default: name the device in config/connections.yaml");
+                }
+                _ => {}
             }
         }
         (Some(expected), None) => {

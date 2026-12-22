@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use iron_domain::source::Table;
-use iron_drivers::modbus::client::Client;
-use iron_drivers::modbus::frame::Reply;
+use iron_drivers::modbus::client::{Client, Mbap};
+use iron_drivers::modbus::pdu::Reply;
 use iron_fuzz::device::{runtime, Device};
 use iron_fuzz::Input;
 use libfuzzer_sys::fuzz_target;
@@ -17,7 +17,7 @@ fuzz_target!(|data: &[u8]| {
     let chunk = usize::from(input.byte()).max(1);
     let reads: Vec<(Table, u16, u16)> = (0..2).map(|_| (TABLES[usize::from(input.byte() % 4)], input.u16(), input.u16())).collect();
     let device = Device { replies: input.rest(), chunk };
-    let mut client = Client::new(device, unit, Duration::from_secs(1), 0);
+    let mut client = Client::new(Mbap::new(device, unit, Duration::from_secs(1)), 0);
     runtime().block_on(async {
         for (table, start, count) in reads {
             match client.read(table, start, count).await {

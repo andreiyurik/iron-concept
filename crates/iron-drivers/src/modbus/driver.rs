@@ -10,22 +10,23 @@ use iron_domain::{TagType, Value};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::frame::Reply;
-use super::{spawn_writable, write_channel, ConnectionConfig, Connector, PointConfig, WriteData, WriteOutcome, Writer, Writes};
+use super::client::Medium;
+use super::pdu::Reply;
+use super::{spawn_writable, write_channel, ConnectionConfig, PointConfig, WriteData, WriteOutcome, Writer, Writes};
 use crate::backoff::Backoff;
 use crate::driver::{refusal, Connection, Driver, Event, Executing, Point, Target, WriteHandle};
 
-pub struct ModbusDriver<C> {
+pub struct ModbusDriver<M> {
     config: ConnectionConfig,
     points: Vec<Point>,
-    connector: C,
+    medium: M,
     writer: Writer,
     writes: Writes,
 }
 
-impl<C: Connector + Clone> ModbusDriver<C> {
+impl<M: Medium + Clone> ModbusDriver<M> {
     #[must_use]
-    pub fn new(alias: &Alias, connection: &Declared, settings: &Settings, points: &[Point], connector: C) -> ModbusDriver<C> {
+    pub fn new(alias: &Alias, connection: &Declared, settings: &Settings, points: &[Point], medium: M) -> ModbusDriver<M> {
         let config = ConnectionConfig {
             alias: alias.clone(),
             unit: settings.unit,
@@ -35,7 +36,7 @@ impl<C: Connector + Clone> ModbusDriver<C> {
             limits: Limits { max_block: settings.max_block, max_gap: settings.max_gap },
         };
         let (writer, writes) = write_channel();
-        ModbusDriver { config, points: points.to_vec(), connector, writer, writes }
+        ModbusDriver { config, points: points.to_vec(), medium, writer, writes }
     }
 }
 
@@ -44,11 +45,11 @@ fn point(p: &Point) -> Result<PointConfig, String> {
     Ok(PointConfig { table: m.table, address: m.address, bit: m.bit, ty: p.ty, order: m.order, scan_rate: p.scan_rate })
 }
 
-impl<C: Connector + Clone> Driver for ModbusDriver<C> {
+impl<M: Medium + Clone> Driver for ModbusDriver<M> {
     fn start(&self, events: mpsc::Sender<Event>) -> Result<Connection, String> {
         let points = self.points.iter().map(point).collect::<Result<Vec<_>, _>>()?;
         let backoff = Backoff::for_connection(&self.config.alias);
-        spawn_writable(self.config.clone(), points, self.connector.clone(), events, backoff, self.writes.clone()).map_err(refusal)
+        spawn_writable(self.config.clone(), points, self.medium.clone(), events, backoff, self.writes.clone()).map_err(refusal)
     }
 
     fn write_handle(&self) -> Box<dyn WriteHandle> {

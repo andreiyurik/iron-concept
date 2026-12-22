@@ -8,6 +8,7 @@ use std::time::Duration;
 use iron_config::model::Connection as Declared;
 use iron_config::protocol::{Address, Settings};
 use iron_domain::command::Execution;
+use iron_domain::link::Link;
 use iron_domain::path::Alias;
 use iron_domain::poll::Outcome;
 use iron_domain::{TagType, Value};
@@ -16,6 +17,8 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::health::Health;
+use crate::modbus::bus::OnBus;
+use crate::modbus::port::{shared_bus, Port};
 use crate::modbus::{ModbusDriver, Tcp};
 use crate::mqtt::MqttDriver;
 use crate::opcua::OpcuaDriver;
@@ -92,8 +95,14 @@ pub trait Target: Send + Sync {
 pub fn open(alias: &Alias, connection: &Declared, points: &[Point], site: &Site) -> Box<dyn Driver> {
     match &connection.settings {
         Settings::Modbus(settings) => {
-            let tcp = Tcp { host: settings.host.clone(), port: settings.port };
-            Box::new(ModbusDriver::new(alias, connection, settings, points, tcp))
+            let on = |port: Port| OnBus(shared_bus(port));
+            match settings.link.clone() {
+                Link::Tcp { host, port } => Box::new(ModbusDriver::new(alias, connection, settings, points, Tcp { host, port })),
+                Link::RtuOverTcp { host, port } => {
+                    Box::new(ModbusDriver::new(alias, connection, settings, points, on(Port::Gateway(Tcp { host, port }))))
+                }
+                Link::Serial(line) => Box::new(ModbusDriver::new(alias, connection, settings, points, on(Port::Serial(line)))),
+            }
         }
         Settings::S7(settings) => Box::new(S7Driver::new(alias, connection, settings, points)),
         Settings::Opcua(settings) => Box::new(OpcuaDriver::new(alias, connection, settings, points, site)),

@@ -321,6 +321,56 @@ cases:
     expect:
       - { severity: error, path: plc_01.timeout, requirement: REQ-DRV-025 }
 
+  - name: devices on one serial line, and one behind an RTU gateway
+    requirement: REQ-DRV-075
+    files:
+      config/connections.yaml: |
+        soil_1: { serial: /dev/ttyUSB0, baud: 19200, parity: even }
+        soil_2: { serial: /dev/ttyUSB0, baud: 19200, parity: even, unit: 2 }
+        other_line: { serial: /dev/ttyUSB1, parity: odd, stop_bits: 2 }
+        meter: { host: 10.0.0.5, port: 4001, framing: rtu, unit: 5 }
+        meter_2: { host: 10.0.0.5, port: 4001, framing: rtu, unit: 6 }
+        direct: { host: 10.0.0.6, framing: tcp }
+        direct_again: { host: 10.0.0.6 }
+      config/tags/a.yaml: |
+        a:
+          x: { source: "modbus://soil_2/holding/0", type: int16, range: [0, 1] }
+    expect: []
+
+  - name: devices on one line that disagree about it, or share a unit
+    files:
+      config/connections.yaml: |
+        a_first: { serial: /dev/ttyUSB0 }
+        b_baud: { serial: /dev/ttyUSB0, baud: 19200, unit: 2 }
+        c_parity: { serial: /dev/ttyUSB0, parity: even, unit: 3 }
+        d_stop_bits: { serial: /dev/ttyUSB0, stop_bits: 2, unit: 4 }
+        e_unit: { serial: /dev/ttyUSB0 }
+        f_gateway: { host: 10.0.0.5, port: 4001, framing: rtu }
+        g_unit: { host: 10.0.0.5, port: 4001, framing: rtu, unit: 1 }
+        h_framing: { host: 10.0.0.5, port: 4001, unit: 2 }
+    expect:
+      - { severity: error, path: b_baud.baud, requirement: REQ-DRV-075 }
+      - { severity: error, path: c_parity.parity, requirement: REQ-DRV-075 }
+      - { severity: error, path: d_stop_bits.stop_bits, requirement: REQ-DRV-075 }
+      - { severity: error, path: e_unit.unit, requirement: REQ-DRV-075 }
+      - { severity: error, path: g_unit.unit, requirement: REQ-DRV-075 }
+      - { severity: error, path: h_framing.framing, requirement: REQ-DRV-075 }
+
+  - name: fields that do not fit how a device is wired
+    files:
+      config/connections.yaml: |
+        both: { serial: /dev/ttyUSB0, host: 10.0.0.5, port: 502, framing: rtu }
+        no_port: { baud: 9600, parity: even, stop_bits: 1 }
+        gateway: { host: 10.0.0.5, framing: rtu }
+    expect:
+      - { severity: error, path: both.host, requirement: REQ-DRV-075 }
+      - { severity: error, path: both.port, requirement: REQ-DRV-075 }
+      - { severity: error, path: both.framing, requirement: REQ-DRV-075 }
+      - { severity: error, path: no_port.baud, requirement: REQ-DRV-075 }
+      - { severity: error, path: no_port.parity, requirement: REQ-DRV-075 }
+      - { severity: error, path: no_port.stop_bits, requirement: REQ-DRV-075 }
+      - { severity: error, path: gateway.framing, requirement: REQ-DRV-075 }
+
   - name: a connection alias that is not a path segment
     files:
       config/connections.yaml: |

@@ -4,6 +4,7 @@ use iron_config::{check, Files};
 use iron_core::manifest::{self, Evaluated, Manifest};
 use iron_domain::alarm::Condition;
 use iron_domain::decode::ByteOrder;
+use iron_domain::link::Link;
 use iron_domain::time::Millis;
 use iron_testkit::repo;
 use serde_json::Value as Json;
@@ -86,8 +87,6 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
         let Some(entry) = m.connections.get(name.as_str()) else { continue };
         let config = &entry.to_json()["config"];
         let shown = (
-            config["host"].as_str(),
-            number(&config["port"]),
             number(&config["unit"]),
             config["order"].as_str().and_then(ByteOrder::parse),
             config["timeout"].as_str().and_then(Millis::parse),
@@ -95,9 +94,20 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
             number(&config["max_block"]),
             number(&config["max_gap"]),
         );
+        let wired_as_shown = match &modbus.link {
+            Link::Tcp { host, port } | Link::RtuOverTcp { host, port } => {
+                let rtu = matches!(modbus.link, Link::RtuOverTcp { .. });
+                config["host"] == **host && number(&config["port"]) == f64::from(*port) && (config["framing"] == "rtu") == rtu
+            }
+            Link::Serial(line) => {
+                let shown = (number(&config["baud"]), &config["parity"], number(&config["stop_bits"]));
+                config["serial"] == *line.path && shown == (f64::from(line.baud), &line.parity.name().into(), f64::from(line.stop_bits))
+            }
+        };
+        if !wired_as_shown {
+            differ(format!("connection {name}: shown {config}, run {:?}", modbus.link));
+        }
         let run = (
-            Some(modbus.host.as_str()),
-            f64::from(modbus.port),
             f64::from(modbus.unit),
             Some(modbus.order),
             Some(connection.timeout),

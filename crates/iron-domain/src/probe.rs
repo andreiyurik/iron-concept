@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use crate::decode::{decode, ByteOrder};
+use crate::link::Link;
 use crate::source::{parse_address, SourceError, Table};
 use crate::time::Millis;
 use crate::{TagType, Value};
@@ -18,8 +19,7 @@ pub const ILLEGAL_FUNCTION: u8 = 1;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Target {
-    pub host: String,
-    pub port: u16,
+    pub link: Link,
     pub unit: u8,
     pub interval: Millis,
     pub timeout: Millis,
@@ -34,10 +34,9 @@ impl Target {
     #[must_use]
     pub fn notice(&self) -> String {
         format!(
-            "reading from a live device at {}:{}, unit {}: read function codes 1–4 only, at most {MAX_REQUESTS} requests, {} ms apart, \
+            "reading from a live device at {}, unit {}: read function codes 1–4 only, at most {MAX_REQUESTS} requests, {} ms apart, \
              at most {MAX_SPAN} addresses per range",
-            self.host,
-            self.port,
+            self.link,
             self.unit,
             self.spacing().as_ms()
         )

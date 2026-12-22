@@ -741,6 +741,18 @@ cases:
         commands:
           pump_01.run: { instance: pump_01, area: pump_01 }
 
+  - name: a device on a serial line shows its port and the defaults in force
+    requirement: REQ-DRV-075
+    files:
+      config/connections.yaml: |
+        soil_2: { serial: /dev/ttyUSB0, parity: even, unit: 2 }
+      config/tags/a.yaml: |
+        a:
+          x: { source: "modbus://soil_2/holding/0", type: int16, range: [0, 1] }
+    query: manifest
+    expect:
+      json: { connections: { soil_2: { config: { serial: /dev/ttyUSB0, baud: 9600, parity: even, stop_bits: 1, unit: 2 } } } }
+
   - name: a type answers with its parameters and instances
     requirement: REQ-TYP-018
     files: *types

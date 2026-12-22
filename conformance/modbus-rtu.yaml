@@ -1,0 +1,23 @@
+# Modbus RTU framing: docs/specs/protocol-drivers.md#modbus-rtu.
+# Bytes are hexadecimal. `requests`: the unit and the PDU of a request, and the frame on
+# the wire. `answers`: one request, what arrives, and the PDU the driver takes as its
+# answer, or none when nothing that arrived answers this request.
+requests:
+  - { unit: 1, pdu: "03 00 00 00 0A", frame: "01 03 00 00 00 0A C5 CD" }
+  - { unit: 17, pdu: "03 00 6B 00 03", frame: "11 03 00 6B 00 03 76 87" }
+  - { unit: 17, pdu: "05 00 AC FF 00", frame: "11 05 00 AC FF 00 4E 8B" }
+  - { unit: 17, pdu: "06 00 01 00 03", frame: "11 06 00 01 00 03 9A 9B" }
+  - { unit: 17, pdu: "10 00 01 00 02 04 00 0A 01 02", frame: "11 10 00 01 00 02 04 00 0A 01 02 C6 F0" }
+answers:
+  - { name: a whole answer, unit: 17, pdu: "03 00 6B 00 01", arrives: "11 03 02 00 07 38 45", answer: "03 02 00 07" }
+  - { name: an exception, unit: 1, pdu: "03 00 00 00 0A", arrives: "01 83 02 C0 F1", answer: "83 02" }
+  - { name: a write's echo, unit: 17, pdu: "06 00 01 00 03", arrives: "11 06 00 01 00 03 9A 9B", answer: "06 00 01 00 03" }
+  - { name: a multi-register write's answer, unit: 17, pdu: "10 00 01 00 02 04 00 0A 01 02", arrives: "11 10 00 01 00 02 12 98", answer: "10 00 01 00 02" }
+  - { name: an answer from another unit, unit: 17, pdu: "03 00 6B 00 01", arrives: "12 03 02 00 63 7D AE", answer: none }
+  - { name: a late answer from another unit before the right one, unit: 17, pdu: "03 00 6B 00 01", arrives: "12 03 02 00 63 7D AE 11 03 02 00 07 38 45", answer: "03 02 00 07" }
+  - { name: a wrong CRC, unit: 17, pdu: "03 00 6B 00 01", arrives: "11 03 02 00 07 38 46", answer: none }
+  - { name: a frame cut short, unit: 17, pdu: "03 00 6B 00 01", arrives: "11 03 02 00 07 38", answer: none }
+  - { name: another function code, unit: 17, pdu: "03 00 6B 00 01", arrives: "11 04 02 00 07 39 31", answer: none }
+  - { name: an answer of another length, unit: 17, pdu: "03 00 6B 00 01", arrives: "11 03 04 00 07 00 08 5B F5", answer: none }
+  - { name: noise before the answer, unit: 17, pdu: "03 00 6B 00 01", arrives: "00 FF 11 03 02 00 07 38 45", answer: "03 02 00 07" }
+  - { name: an adapter that echoes the request, unit: 17, pdu: "03 00 6B 00 03", arrives: "11 03 00 6B 00 03 76 87", answer: none }

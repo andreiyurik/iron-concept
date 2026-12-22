@@ -138,7 +138,8 @@ ahead today is in the [honest comparison](docs/vision/honest-comparison.md).
 | Siemens S7 driver: DB, M, I, Q addresses, commands with read-back | Built; tested against a Snap7 server, not yet against a PLC ([spec](docs/specs/protocol-drivers.md#siemens-s7)) |
 | OPC UA client: subscriptions, commands, encryption with a pinned certificate | Built; tested against two software servers, not yet against a PLC ([spec](docs/specs/protocol-drivers.md#opc-ua)) |
 | MQTT client: sensors and gateways through the site's broker, silent devices found out, commands confirmed by feedback | Built; tested against Mosquitto, not yet with a real device ([spec](docs/specs/protocol-drivers.md#mqtt)) |
-| Modbus RTU, EtherNet/IP drivers | Not built |
+| Modbus RTU: many devices on one RS-485 port, or RTU over TCP | Built; tested on pseudo-terminals and against diagslave, not yet on a real RS-485 bus ([spec](docs/specs/protocol-drivers.md#modbus-rtu)) |
+| EtherNet/IP driver | Not built |
 | `iron deploy`, `iron field`, `iron diff` | Specified, not built |
 | Plant tier (remote edges, NATS JetStream, TimescaleDB) and cloud instance | Not built — [deferred](docs/business/deferred.md) with the trigger that brings each back |
 | PLC logic in Structured Text | Checked with the tags and executed in `iron test --sim`; never run on a real PLC — [plc-logic.md](docs/specs/plc-logic.md) |

@@ -7,7 +7,7 @@ use crate::yaml::{Entry, Member, Node};
 use iron_domain::TagType;
 
 const SIMULATOR: &str = "sim";
-const WITHOUT_A_DRIVER: [&str; 5] = ["modbus+rtu", "i2c", "gpio", "1wire", "spi"];
+const WITHOUT_A_DRIVER: [&str; 4] = ["i2c", "gpio", "1wire", "spi"];
 
 fn known_schemes() -> Vec<&'static str> {
     let mut schemes: Vec<&str> = Protocol::ALL.iter().map(|p| p.scheme()).collect();
@@ -155,7 +155,11 @@ impl Validator<'_> {
         let uri = node.as_str().unwrap_or_default();
         let scheme = uri.split_once("://").map(|(s, _)| s).filter(|s| known_schemes().contains(s));
         let Some(scheme) = scheme else {
-            let hint = format!("Write a URI such as modbus://plc_01/holding/0x1000. Known schemes: {}.", known_schemes().join(", "));
+            let hint = if uri.starts_with("modbus+rtu://") {
+                "Write modbus://<connection>/<table>/<address> and put `serial: /dev/ttyUSB0`, `baud`, and `unit` on the connection in config/connections.yaml.".to_string()
+            } else {
+                format!("Write a URI such as modbus://plc_01/holding/0x1000. Known schemes: {}.", known_schemes().join(", "))
+            };
             self.report(rule, file, path, node.span, &format!("unknown {what} scheme"), &hint);
             return None;
         };

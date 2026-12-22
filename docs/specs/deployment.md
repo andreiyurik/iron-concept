@@ -196,10 +196,12 @@ record. How to read the log on a site:
   migrated with both schema versions (`REQ-DEP-007`); an edge buffer
   store quarantined or unavailable (`warn`, `error`); each device
   connection coming up, and going down (`warn`) with its cause
-  (`unreachable`: no TCP connection, or no S7, OPC UA, or MQTT session;
-  `no-answer`: connected, no reply);
+  (`unreachable`: no TCP connection, no open serial port, or no S7, OPC UA,
+  or MQTT session; `no-answer`: connected, no reply);
   a device exception, a refused S7 connection or address, an OPC UA status
-  other than good, an MQTT device that is silent, offline, or not understood, an undecodable value, and a unit id mismatch
+  other than good, an MQTT device that is silent, offline, or not understood,
+  a serial port that does not open, an unreadable RTU answer, an undecodable
+  value, and a unit id mismatch
   (`warn`); each `iron dev` reload applied or not applied; a shutdown
   request with its signal, and the completed stop; a panic, as one `error`
   line with the thread and the source location; and for a subsystem that
@@ -235,7 +237,7 @@ file, so an air-gapped site copies it like any other.
 |---|---|---|
 | `/usr/bin/iron` | the binary — `iron server`, the CLI, `iron agent mcp` | package |
 | `/usr/lib/systemd/system/iron.service` | the unit; change it with `systemctl edit iron` | package |
-| `/usr/lib/sysusers.d/iron.conf` | the `iron` system user | package |
+| `/usr/lib/sysusers.d/iron.conf` | the `iron` system user, a member of `dialout` for serial ports | package |
 | `/etc/iron/project` | the project: a link to (or the) directory holding `config/` | operator |
 | `/var/lib/iron` | the data directory: every store, `auth.db`, `tls/` | `iron`, `0700` |
 | `/var/backups/iron` | the copy taken before the last upgrade | root, `0700` |

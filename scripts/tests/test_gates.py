@@ -453,6 +453,10 @@ class TestPackageDeb(unittest.TestCase):
         self.assertIsNone(package_deb.glibc_floor("statically linked"))
         self.assertEqual(package_deb.depends("2.34"), "libc6 (>= 2.34), libgcc-s1, systemd")
 
+    def test_the_package_user_may_open_a_serial_port(self):
+        with open(os.path.join(package_deb.PACKAGING, "sysusers.conf"), encoding="utf-8") as sysusers:
+            self.assertIn("m iron dialout\n", sysusers.readlines())
+
     def test_staging_lays_out_the_files_and_bakes_the_version_into_preinst(self):
         with tempfile.TemporaryDirectory(prefix="iron-deb-test-") as root:
             binary = os.path.join(root, "iron")

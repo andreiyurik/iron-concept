@@ -141,6 +141,9 @@ rules! {
     MQTT_ENDLESS     = "IRON-E128", Some("REQ-DRV-069"), "specs/protocol-drivers.md";
     MQTT_FEEDBACK    = "IRON-E129", Some("REQ-DRV-072"), "specs/protocol-drivers.md";
     MQTT_CERTIFICATE = "IRON-E130", Some("REQ-DRV-073"), "specs/protocol-drivers.md";
+    LINE_SETTINGS    = "IRON-E131", Some("REQ-DRV-075"), "specs/protocol-drivers.md";
+    DUPLICATE_UNIT   = "IRON-E132", Some("REQ-DRV-075"), "specs/protocol-drivers.md";
+    TRANSPORT_FIELD  = "IRON-E133", Some("REQ-DRV-075"), "specs/protocol-drivers.md";
     PLC_SOURCE       = "IRON-E150", Some("REQ-PLC-003"), "specs/plc-logic.md";
     PLC_DIRECTORY    = "IRON-E151", Some("REQ-PLC-001"), "specs/plc-logic.md";
     PLC_VARIABLE     = "IRON-E152", Some("REQ-PLC-005"), "specs/plc-logic.md";

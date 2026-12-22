@@ -1,8 +1,8 @@
 use super::{ConnectionUse, Validator};
 use crate::diag::{self, Diagnostic};
 use crate::files::Files;
-use crate::model::Project;
-use crate::protocol::{Access, Problem, Protocol, Section};
+use crate::model::{Connection, Project};
+use crate::protocol::{Access, Clash, Problem, Protocol, Section};
 use crate::schema::{self, CONNECTIONS, CONNECTION_FIELDS};
 use crate::yaml::{self, Node};
 use iron_domain::path::{is_path_segment, Alias};
@@ -27,6 +27,7 @@ pub fn missing_passwords(files: &Files, project: &Project, is_set: impl Fn(&str)
 
 impl Validator<'_> {
     pub(super) fn connections(&mut self, file: &str, root: &Node) {
+        let mut sound: Vec<(&str, Connection)> = Vec::new();
         for c in root.entries().unwrap_or_default() {
             if !is_path_segment(&c.key) {
                 let message = format!("connection alias `{}` is not a path segment", c.key);
@@ -54,6 +55,15 @@ impl Validator<'_> {
             let connection = protocol.read(&mut section);
             let Section { defaults, problems, .. } = section;
             let concerns = if problems.is_empty() { connection.settings.concerns(&c.key) } else { Vec::new() };
+            if problems.is_empty() {
+                let clash = sound.iter().find_map(|(name, other)| connection.settings.clash(&other.settings, name));
+                if let Some(Clash { field, problem: p }) = clash {
+                    let span = c.value.get(field).map_or(c.key_span, |node| node.span);
+                    self.report(p.rule, file, &format!("{}.{field}", c.key), span, &p.message, &p.hint);
+                } else {
+                    sound.push((&c.key, connection.clone()));
+                }
+            }
             for (field, span, p) in problems {
                 self.report(p.rule, file, &format!("{}.{field}", c.key), span, &p.message, &p.hint);
             }

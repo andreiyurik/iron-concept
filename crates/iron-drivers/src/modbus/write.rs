@@ -1,15 +1,15 @@
 use iron_domain::source::Table;
-use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
-use super::client::{Client, ReadError};
-use super::frame::{Frame, Reply, EXCEPTION_FLAG, MBAP_LEN};
+use super::client::{Client, Line, WriteError};
+use super::pdu::{Reply, EXCEPTION_FLAG};
 use crate::writes::{self, NotWritten, Refusable};
 
 pub const WRITE_COIL: u8 = 0x05;
 pub const WRITE_REGISTER: u8 = 0x06;
 pub const WRITE_REGISTERS: u8 = 0x10;
+pub const WRITE_ANSWER_LEN: usize = 5;
 pub const MAX_WRITE_REGISTERS: usize = 123;
 const COIL_ON: u16 = 0xFF00;
 
@@ -45,7 +45,8 @@ impl WriteData {
         }
     }
 
-    fn pdu(&self, address: u16) -> Vec<u8> {
+    #[must_use]
+    pub fn request(&self, address: u16) -> Vec<u8> {
         let mut pdu = vec![self.function()];
         pdu.extend(address.to_be_bytes());
         match self {
@@ -63,21 +64,8 @@ impl WriteData {
     }
 }
 
-#[must_use]
-pub fn write_request(transaction: u16, unit: u8, address: u16, data: &WriteData) -> Vec<u8> {
-    let pdu = data.pdu(address);
-    let mut frame = Vec::with_capacity(MBAP_LEN + pdu.len());
-    frame.extend(transaction.to_be_bytes());
-    frame.extend([0, 0]);
-    frame.extend(u16::try_from(pdu.len() + 1).unwrap_or(u16::MAX).to_be_bytes());
-    frame.push(unit);
-    frame.extend(pdu);
-    frame
-}
-
-pub fn parse_write_reply(frame: &Frame, address: u16, data: &WriteData) -> Result<Option<u8>, String> {
+pub fn parse_write_reply(pdu: &[u8], address: u16, data: &WriteData) -> Result<Option<u8>, String> {
     let function = data.function();
-    let pdu = &frame.pdu;
     if pdu[0] == function | EXCEPTION_FLAG {
         return match pdu[1..] {
             [code] => Ok(Some(code)),
@@ -87,9 +75,9 @@ pub fn parse_write_reply(frame: &Frame, address: u16, data: &WriteData) -> Resul
     if pdu[0] != function {
         return Err(format!("function code {} answered a write with function code {function}", pdu[0]));
     }
-    let request = data.pdu(address);
-    let expected = if function == WRITE_REGISTERS { &request[..5] } else { &request[..] };
-    if pdu.as_slice() != expected {
+    let request = data.request(address);
+    let expected = if function == WRITE_REGISTERS { &request[..WRITE_ANSWER_LEN] } else { &request[..] };
+    if pdu != expected {
         return Err(format!("the write response {pdu:02x?} does not echo the request {expected:02x?}"));
     }
     Ok(None)
@@ -108,6 +96,7 @@ pub enum WriteOutcome {
 pub struct WriteRequest {
     address: u16,
     data: WriteData,
+    until: Instant,
     answer: oneshot::Sender<WriteOutcome>,
 }
 
@@ -133,34 +122,48 @@ pub fn write_channel() -> (Writer, Writes) {
 impl Writer {
     pub async fn write(&self, address: u16, data: WriteData, until: Instant) -> WriteOutcome {
         let (answer, answered) = oneshot::channel();
-        if !self.requests.send(WriteRequest { address, data, answer }, until) {
+        if !self.requests.send(WriteRequest { address, data, until, answer }, until) {
             return WriteOutcome::NotWritten(NotWritten::Down);
         }
         answered.await.unwrap_or(WriteOutcome::Unknown)
     }
 }
 
-pub(crate) async fn serve_write<S: AsyncRead + AsyncWrite + Unpin>(client: &mut Client<S>, request: WriteRequest) -> bool {
-    let WriteRequest { address, data, answer } = request;
-    let outcome = match client.write(address, &data).await {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Served {
+    Answered,
+    NotSent,
+    Unanswered,
+}
+
+pub(crate) async fn serve_write<L: Line>(client: &mut Client<L>, request: WriteRequest) -> Served {
+    let WriteRequest { address, data, until, answer } = request;
+    let outcome = match client.write(address, &data, until).await {
         Ok(Some(code)) => WriteOutcome::Exception(code),
         Ok(None) => match client.read(data.table(), address, data.count()).await {
             Ok(Reply::Exception(_)) | Err(_) => WriteOutcome::ReadBackFailed,
             Ok(reply) => WriteOutcome::ReadBack(reply),
         },
-        Err(ReadError::Timeout | ReadError::Io(_) | ReadError::Invalid(_)) => WriteOutcome::Unknown,
+        Err(WriteError::TooLate) => WriteOutcome::NotWritten(NotWritten::Expired),
+        Err(WriteError::Unanswered(_)) => WriteOutcome::Unknown,
     };
-    let usable = matches!(outcome, WriteOutcome::ReadBack(_) | WriteOutcome::Exception(_));
+    let served = match outcome {
+        WriteOutcome::ReadBack(_) | WriteOutcome::Exception(_) => Served::Answered,
+        WriteOutcome::NotWritten(_) => Served::NotSent,
+        WriteOutcome::Unknown | WriteOutcome::ReadBackFailed => Served::Unanswered,
+    };
     let _ = answer.send(outcome);
-    usable
+    served
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn frame(pdu: &[u8]) -> Frame {
-        Frame { transaction: 1, unit: 1, pdu: pdu.to_vec() }
+    use crate::modbus::mbap::wrap;
+
+    fn write_request(transaction: u16, unit: u8, address: u16, data: &WriteData) -> Vec<u8> {
+        wrap(transaction, unit, &data.request(address))
     }
 
     #[test]
@@ -180,12 +183,12 @@ mod tests {
     #[test]
     fn req_drv_032_a_write_reply_must_echo_the_request_or_be_an_exception() {
         let coil = WriteData::Coil(true);
-        assert_eq!(parse_write_reply(&frame(&[5, 0, 0xAC, 0xFF, 0]), 0xAC, &coil), Ok(None));
-        assert!(parse_write_reply(&frame(&[5, 0, 0xAC, 0, 0]), 0xAC, &coil).is_err());
-        assert_eq!(parse_write_reply(&frame(&[0x85, 2]), 0xAC, &coil), Ok(Some(2)));
+        assert_eq!(parse_write_reply(&[5, 0, 0xAC, 0xFF, 0], 0xAC, &coil), Ok(None));
+        assert!(parse_write_reply(&[5, 0, 0xAC, 0, 0], 0xAC, &coil).is_err());
+        assert_eq!(parse_write_reply(&[0x85, 2], 0xAC, &coil), Ok(Some(2)));
         let words = WriteData::Registers(vec![1, 2]);
-        assert_eq!(parse_write_reply(&frame(&[0x10, 0, 1, 0, 2]), 1, &words), Ok(None));
-        assert!(parse_write_reply(&frame(&[0x10, 0, 1, 0, 1]), 1, &words).is_err());
-        assert!(parse_write_reply(&frame(&[0x06, 0, 1, 0, 1]), 1, &words).is_err());
+        assert_eq!(parse_write_reply(&[0x10, 0, 1, 0, 2], 1, &words), Ok(None));
+        assert!(parse_write_reply(&[0x10, 0, 1, 0, 1], 1, &words).is_err());
+        assert!(parse_write_reply(&[0x06, 0, 1, 0, 1], 1, &words).is_err());
     }
 }

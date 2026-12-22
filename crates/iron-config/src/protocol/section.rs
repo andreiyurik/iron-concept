@@ -45,6 +45,11 @@ impl<'a> Section<'a> {
         parsed
     }
 
+    #[must_use]
+    pub fn has(&self, field: &str) -> bool {
+        self.entry.value.get(field).is_some()
+    }
+
     pub fn host(&mut self) -> String {
         if self.entry.value.get("host").is_none() {
             self.default("host", self.name().to_string());

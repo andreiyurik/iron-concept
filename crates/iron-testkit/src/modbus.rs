@@ -96,7 +96,7 @@ fn mbap(transaction: u16, unit: u8, pdu: &[u8]) -> Vec<u8> {
     frame
 }
 
-fn answer(device: &Device, function: u8, start: u16, count: u16) -> Vec<u8> {
+pub(crate) fn answer(device: &Device, function: u8, start: u16, count: u16) -> Vec<u8> {
     let exception = |code: u8| vec![function | 0x80, code];
     let (table, limit) = match function {
         1 => (Table::Coil, 2000),
@@ -145,7 +145,7 @@ pub fn writes(device: &Shared) -> Vec<(u8, u16, Vec<u16>)> {
     device.lock().unwrap().writes.iter().map(|w| (w.function, w.start, w.values.clone())).collect()
 }
 
-fn write(device: &mut Device, pdu: &[u8]) -> Vec<u8> {
+pub(crate) fn write(device: &mut Device, pdu: &[u8]) -> Vec<u8> {
     let function = pdu[0];
     let exception = |code: u8| vec![function | 0x80, code];
     let start = u16::from_be_bytes([pdu[1], pdu[2]]);

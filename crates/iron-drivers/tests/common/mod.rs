@@ -1,6 +1,7 @@
 #![allow(dead_code)]
 
 use std::io;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -8,6 +9,7 @@ use iron_domain::poll::Outcome;
 use iron_domain::source::Table;
 use iron_domain::{TagType, Value};
 use iron_drivers::modbus::{Connector, Event, PointConfig};
+use iron_drivers::Site;
 pub use iron_testkit::modbus::*;
 use tokio::io::DuplexStream;
 use tokio::sync::mpsc;
@@ -21,6 +23,10 @@ impl Connector for InMemory {
     async fn connect(&self) -> io::Result<DuplexStream> {
         connect_in_memory(&self.0).await
     }
+}
+
+pub fn nowhere() -> Site {
+    Site { data_dir: PathBuf::new(), secret: |_| None }
 }
 
 pub fn point(table: Table, address: u16, ty: TagType) -> PointConfig {

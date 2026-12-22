@@ -6,24 +6,27 @@ use std::time::Duration;
 use iron_domain::decode::{decode, ByteOrder};
 use iron_domain::path::Alias;
 use iron_domain::poll::{exception_effect, plan, Block, Isolation, Limits, Outcome, PlanError, Point};
+use iron_domain::report::quoted;
 use iron_domain::source::Table;
 use iron_domain::{TagType, Value};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::client::Client;
-use super::frame::Reply;
-use super::write::{serve_write, WriteRequest, Writes};
+use super::client::{Client, Line, Medium, OpenError, Priority, ReadError};
+use super::pdu::Reply;
+use super::write::{serve_write, Served, WriteRequest, Writes};
 use crate::backoff::Backoff;
 use crate::driver::{Connection, Event};
 use crate::health::Health;
 use crate::schedule::{groups_by_rate, Group, Schedule};
 use crate::supervise::{supervise, End, Link, Session};
-use crate::tcp::Connector;
 use crate::writes::Inbox;
 
 pub const DEVICE_EXCEPTION: &str = "device exception";
 pub const UNIT_MISMATCH: &str = "unit id mismatch";
+pub const PORT_NOT_OPENED: &str = "serial port not opened";
+pub const UNREADABLE_ANSWER: &str = "unreadable answer";
+const UNREADABLE_HINT: &str = "Check baud, parity, and stop_bits against the device, that no other device has this unit id, then the A and B wires and the termination.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConnectionConfig {
@@ -84,9 +87,9 @@ pub enum ConfigError {
     ZeroTimeout,
 }
 
-struct Shared<C> {
+struct Shared<M> {
     link: Link,
-    connector: C,
+    medium: M,
     config: ConnectionConfig,
     points: Vec<PointConfig>,
     groups: Vec<Group>,
@@ -94,20 +97,20 @@ struct Shared<C> {
     unit_reported: AtomicBool,
 }
 
-pub fn spawn<C: Connector>(
+pub fn spawn<M: Medium>(
     config: ConnectionConfig,
     points: Vec<PointConfig>,
-    connector: C,
+    medium: M,
     events: mpsc::Sender<Event>,
     backoff: Backoff,
 ) -> Result<Connection, Vec<ConfigError>> {
-    spawn_writable(config, points, connector, events, backoff, Writes::none())
+    spawn_writable(config, points, medium, events, backoff, Writes::none())
 }
 
-pub fn spawn_writable<C: Connector>(
+pub fn spawn_writable<M: Medium>(
     config: ConnectionConfig,
     points: Vec<PointConfig>,
-    connector: C,
+    medium: M,
     events: mpsc::Sender<Event>,
     backoff: Backoff,
     writes: Writes,
@@ -117,7 +120,7 @@ pub fn spawn_writable<C: Connector>(
     let link = Link { alias: Arc::from(config.alias.as_str()), points: points.len(), health: Arc::clone(&health), events };
     let shared = Shared {
         link,
-        connector,
+        medium,
         isolation: Mutex::new(vec![Isolation::default(); points.len()]),
         unit_reported: AtomicBool::new(false),
         config,
@@ -171,7 +174,7 @@ pub fn point_outcome(point: &PointConfig, order: ByteOrder, start: u16, reply: &
     value.map_or(Outcome::Undecodable, Outcome::Value)
 }
 
-impl<C: Connector> Shared<C> {
+impl<M: Medium> Shared<M> {
     fn isolation(&self) -> std::sync::MutexGuard<'_, Vec<Isolation>> {
         self.isolation.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -237,27 +240,64 @@ impl<C: Connector> Shared<C> {
     }
 }
 
-impl<C: Connector> Session for Shared<C> {
+impl<M: Medium> Session for Shared<M> {
     type Write = WriteRequest;
-    type Open = C::Stream;
+    type Open = M::Line;
     const HOLDS_VALUES: bool = false;
 
     fn link(&self) -> &Link {
         &self.link
     }
 
-    async fn connect(&self) -> Option<C::Stream> {
-        tokio::time::timeout(self.config.timeout, self.connector.connect()).await.ok()?.ok()
+    async fn connect(&self) -> Option<M::Line> {
+        match self.medium.open(self.config.unit, self.config.timeout).await {
+            Ok(line) => Some(line),
+            Err(OpenError(reason)) => {
+                if let Some(detail) = reason {
+                    self.link.notice(PORT_NOT_OPENED, detail).await;
+                }
+                None
+            }
+        }
     }
 
-    async fn serve(&self, stream: C::Stream, writes: &mut Inbox<WriteRequest>) -> End {
-        session(self, stream, writes).await
+    async fn serve(&self, line: M::Line, writes: &mut Inbox<WriteRequest>) -> End {
+        session(self, line, writes).await
     }
 }
 
-async fn session<C: Connector>(shared: &Shared<C>, stream: C::Stream, inbox: &mut Inbox<WriteRequest>) -> End {
+enum Interrupted {
+    ByAWrite,
+    ByTheRead(ReadError),
+}
+
+async fn read_between_writes<L: Line>(
+    client: &mut Client<L>,
+    inbox: &mut Inbox<WriteRequest>,
+    block: &Block,
+) -> Result<Reply, Interrupted> {
+    let mut attempt = 0;
+    loop {
+        let turn = tokio::select! {
+            biased;
+            turn = client.turn(Priority::Poll) => turn,
+            Some(request) = inbox.next() => {
+                if serve_write(client, request).await == Served::Unanswered {
+                    return Err(Interrupted::ByAWrite);
+                }
+                continue;
+            }
+        };
+        match client.read_once(turn, block.table, block.start, block.count).await {
+            Err(e) if e.may_be_asked_again() && attempt < client.retries() => attempt += 1,
+            result => return result.map_err(Interrupted::ByTheRead),
+        }
+    }
+}
+
+async fn session<M: Medium>(shared: &Shared<M>, line: M::Line, inbox: &mut Inbox<WriteRequest>) -> End {
     let config = &shared.config;
-    let mut client = Client::new(stream, config.unit, config.timeout, config.retries);
+    let mut client = Client::new(line, config.retries);
     let mut schedule = Schedule::starting_now(&shared.groups);
     let mut read = vec![false; shared.points.len()];
     loop {
@@ -266,10 +306,11 @@ async fn session<C: Connector>(shared: &Shared<C>, stream: C::Stream, inbox: &mu
             tokio::select! {
                 biased;
                 Some(request) = inbox.next() => {
-                    if !serve_write(&mut client, request).await {
-                        return End::Failed;
+                    match serve_write(&mut client, request).await {
+                        Served::Answered => shared.link.health.answered(),
+                        Served::NotSent => {}
+                        Served::Unanswered => return End::Failed,
                     }
-                    shared.link.health.answered();
                 }
                 () = tokio::time::sleep_until(due) => break,
             }
@@ -277,22 +318,32 @@ async fn session<C: Connector>(shared: &Shared<C>, stream: C::Stream, inbox: &mu
         let mut queue: VecDeque<Block> = shared.plan(group).into();
         while let Some(block) = queue.pop_front() {
             while let Some(request) = inbox.waiting() {
-                if !serve_write(&mut client, request).await {
+                if serve_write(&mut client, request).await == Served::Unanswered {
                     return End::Failed;
                 }
             }
             let block = &block;
-            let Ok(reply) = client.read(block.table, block.start, block.count).await else {
-                for unread in queue.iter().chain(std::iter::once(block)) {
-                    for &i in &unread.points {
-                        read[i] = false;
+            let reply = match read_between_writes(&mut client, inbox, block).await {
+                Ok(reply) => reply,
+                Err(Interrupted::ByAWrite) => return End::Failed,
+                Err(Interrupted::ByTheRead(error)) => {
+                    if matches!(error, ReadError::Unreadable) {
+                        let detail = format!("unit={} hint={}", config.unit, quoted(UNREADABLE_HINT));
+                        if !shared.link.notice(UNREADABLE_ANSWER, detail).await {
+                            return End::Closed;
+                        }
                     }
+                    for unread in queue.iter().chain(std::iter::once(block)) {
+                        for &i in &unread.points {
+                            read[i] = false;
+                        }
+                    }
+                    let outcomes = (0..read.len()).filter(|&i| !read[i]).map(|i| (i, Outcome::Timeout)).collect();
+                    if !shared.link.reading(Instant::now(), outcomes).await {
+                        return End::Closed;
+                    }
+                    return End::Failed;
                 }
-                let outcomes = (0..read.len()).filter(|&i| !read[i]).map(|i| (i, Outcome::Timeout)).collect();
-                if !shared.link.reading(Instant::now(), outcomes).await {
-                    return End::Closed;
-                }
-                return End::Failed;
             };
             let at = Instant::now();
             shared.link.health.answered();
