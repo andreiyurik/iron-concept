@@ -385,6 +385,9 @@ gateway that speaks Modbus TCP needs no `framing`.
 - A request MUST be the unit, the PDU, and the CRC, and only a frame with
   the unit, function code, length, and CRC the request calls for MUST be
   taken as its answer, however it is split and whatever noise precedes it.
+  An adapter that echoes what is sent is recognised by itself, and the echo is never
+  taken as an answer; a command is not sent until an answer on the open port
+  has shown whether it echoes.
   Bytes that form no valid frame are a timeout and are reported with what
   to check. Frames are pinned in
   [`conformance/modbus-rtu.yaml`](../../conformance/modbus-rtu.yaml). `REQ-DRV-076 integration`
@@ -392,15 +395,20 @@ gateway that speaks Modbus TCP needs no `framing`.
   on it at a time, sent after at least 3.5 characters of silence (1.75 ms
   above 19200 baud and behind a gateway). They take turns attempt by attempt,
   so a device that does not answer delays the others by at most one attempt
-  per turn. The time the characters need at `baud` is added to `timeout`. A
+  per turn. The time the characters need at `baud` is added to `timeout`. On
+  a line that never falls silent nothing is sent. A
   port on which nothing has answered for 10 s is closed and opened again.
   `REQ-DRV-077 integration`
-- An answer MUST never be taken for one from another unit, and a unit that
-  missed its `timeout` MUST not be asked again until one more `timeout` has
-  passed; what arrives meanwhile is discarded, as is everything that arrives
-  within one `timeout` of opening the port. An answer from the same unit later
-  than that cannot be told apart: set `timeout` above the slowest answer.
-  `REQ-DRV-078 integration`
+- An answer MUST be used only when no earlier unanswered request to that
+  unit could have the same answer, for polls, commands, and read-backs
+  alike. RTU answers name no request, so after a missed answer, and when the
+  port opens, the driver first asks the unit a question whose answer cannot
+  be mistaken: normally the same registers, one fewer. A unit answers in
+  order, so that answer proves the earlier ones are past. Until then its
+  tags get no value. A unit that missed its `timeout` is not asked again for
+  one more `timeout`. A unit that answers after its `timeout` never gives a
+  value and is reported as `answer after the timeout` with the time it took:
+  raise `timeout`. `REQ-DRV-078 integration`
 - A serial port that does not open MUST be reported with its path, the
   system's error, and the usual cure: the `dialout` group for a refused
   permission, a missing adapter, or another program that holds the port. IRON
@@ -409,6 +417,8 @@ gateway that speaks Modbus TCP needs no `framing`.
 - A command MUST go ahead of the waiting polls of every device on the line,
   waiting for at most two of their exchanges, and MUST NOT be sent once its
   `ttl` has passed while it waited for the line: it then ends as `EXPIRED`.
+  One that could not be sent, because the port is gone or the unit does not
+  answer the question above, was not written: `connection_down`.
   `REQ-DRV-080 integration`
 
 ## Siemens S7

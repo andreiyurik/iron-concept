@@ -1,6 +1,8 @@
+use std::collections::HashMap;
 use std::io;
 use std::os::fd::AsRawFd;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -26,6 +28,7 @@ pub struct Faults {
     pub cut_short: usize,
     pub echo_requests: bool,
     pub deaf: bool,
+    pub babble: bool,
 }
 
 #[derive(Default)]
@@ -34,6 +37,9 @@ pub struct RtuLine {
     pub faults: Mutex<Faults>,
     pub heard: Mutex<Vec<(Instant, Heard)>>,
     pub opened: Mutex<Vec<Instant>>,
+    pub unplugged: AtomicBool,
+    busy_until: Mutex<HashMap<u8, Instant>>,
+    cables: Mutex<Vec<JoinHandle<()>>>,
 }
 
 impl RtuLine {
@@ -54,8 +60,21 @@ impl RtuLine {
     pub fn connect_in_memory(self: &Arc<Self>) -> DuplexStream {
         self.opened.lock().unwrap().push(Instant::now());
         let (client, server) = tokio::io::duplex(8192);
-        tokio::spawn(serve_rtu(server, Arc::clone(self)));
+        self.cables.lock().unwrap().push(tokio::spawn(serve_rtu(server, Arc::clone(self))));
         client
+    }
+
+    pub fn unplug(&self) {
+        self.unplugged.store(true, Ordering::SeqCst);
+        self.cables.lock().unwrap().drain(..).for_each(|cable| cable.abort());
+    }
+
+    fn answers_at(&self, unit: u8, delay: Duration) -> Instant {
+        let mut busy_until = self.busy_until.lock().unwrap();
+        let soonest = busy_until.get(&unit).map_or(Instant::now(), |until| *until + Duration::from_millis(1));
+        let at = (Instant::now() + delay).max(soonest);
+        busy_until.insert(unit, at);
+        at
     }
 }
 
@@ -79,6 +98,14 @@ fn request_len(received: &[u8]) -> Option<usize> {
 pub async fn serve_rtu<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, line: Arc<RtuLine>) {
     let (mut requests, answers) = tokio::io::split(stream);
     let answers = Arc::new(tokio::sync::Mutex::new(answers));
+    if line.faults.lock().unwrap().babble {
+        let answers = Arc::clone(&answers);
+        tokio::spawn(async move {
+            while answers.lock().await.write_all(&[0x55]).await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        });
+    }
     let mut received = Vec::new();
     let mut chunk = [0u8; 256];
     while let Ok(n @ 1..) = requests.read(&mut chunk).await {
@@ -95,11 +122,12 @@ pub async fn serve_rtu<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, li
             let echo = if faults.echo_requests { frame.clone() } else { Vec::new() };
             drop(faults);
             let reply = line.units.iter().find(|d| d.lock().unwrap().unit == body[0]).and_then(|d| respond(d, &body[1..]));
+            let reply = reply.map(|(delay, pdu)| (line.answers_at(body[0], delay), pdu));
             let (line, answers) = (Arc::clone(&line), Arc::clone(&answers));
             tokio::spawn(async move {
                 let _ = answers.lock().await.write_all(&echo).await;
-                if let Some((delay, pdu)) = reply {
-                    tokio::time::sleep(delay).await;
+                if let Some((at, pdu)) = reply {
+                    tokio::time::sleep_until(at).await;
                     let _ = send(&line, &answers, frame[0], &pdu).await;
                 }
             });

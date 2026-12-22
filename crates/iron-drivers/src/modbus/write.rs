@@ -145,12 +145,13 @@ pub(crate) async fn serve_write<L: Line>(client: &mut Client<L>, request: WriteR
             Ok(reply) => WriteOutcome::ReadBack(reply),
         },
         Err(WriteError::TooLate) => WriteOutcome::NotWritten(NotWritten::Expired),
+        Err(WriteError::NotAsked) => WriteOutcome::NotWritten(NotWritten::Down),
         Err(WriteError::Unanswered(_)) => WriteOutcome::Unknown,
     };
     let served = match outcome {
         WriteOutcome::ReadBack(_) | WriteOutcome::Exception(_) => Served::Answered,
-        WriteOutcome::NotWritten(_) => Served::NotSent,
-        WriteOutcome::Unknown | WriteOutcome::ReadBackFailed => Served::Unanswered,
+        WriteOutcome::NotWritten(NotWritten::Expired) => Served::NotSent,
+        WriteOutcome::NotWritten(_) | WriteOutcome::Unknown | WriteOutcome::ReadBackFailed => Served::Unanswered,
     };
     let _ = answer.send(outcome);
     served

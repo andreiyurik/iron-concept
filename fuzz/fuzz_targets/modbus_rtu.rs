@@ -1,7 +1,8 @@
 #![no_main]
 
 use iron_domain::source::Table;
-use iron_drivers::modbus::pdu::{parse_reply, read_answer_len};
+use iron_drivers::modbus::ledger::Request;
+use iron_drivers::modbus::pdu::{parse_reply, read_answer_len, read_request};
 use iron_drivers::modbus::rtu::{crc, find_answer, wrap};
 use iron_fuzz::Input;
 use libfuzzer_sys::fuzz_target;
@@ -18,10 +19,11 @@ fuzz_target!(|data: &[u8]| {
     let received = &received[..received.len().min(LONGEST_KEPT)];
     let function = table.read_function();
     let len = read_answer_len(table, count);
-    let Some(answer) = find_answer(received, unit, function, len) else { return };
+    let request = Request { pdu: read_request(table, 0, count).to_vec(), answer_len: len };
+    let Some((at, answer)) = find_answer(received, unit, &request) else { return };
     assert!(answer.len() == len && answer[0] == function || answer.len() == 2 && answer[0] == function | 0x80);
     let frame = wrap(unit, &answer);
     assert_eq!(crc(&frame), 0);
-    assert!(received.windows(frame.len()).any(|w| w == frame), "an answer that did not arrive");
-    let _ = parse_reply(&answer, table, count);
+    assert!(received[at..].starts_with(&frame), "an answer that did not arrive");
+    assert!(parse_reply(&answer, table, count).is_ok(), "an accepted answer that does not fit the request");
 });

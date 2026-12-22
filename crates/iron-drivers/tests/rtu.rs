@@ -3,6 +3,7 @@ mod common;
 use std::collections::BTreeSet;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,12 +20,14 @@ use iron_domain::{TagType, Value};
 use iron_drivers::backoff::Backoff;
 use iron_drivers::modbus::bus::{Bus, OnBus, SILENT_PORT_REOPENED_AFTER};
 use iron_drivers::modbus::client::ReadError;
+use iron_drivers::modbus::ledger::Request;
 use iron_drivers::modbus::pdu::Reply;
 use iron_drivers::modbus::rtu::{find_answer, wrap, Pace};
 use iron_drivers::modbus::{spawn_writable, write_channel, ConnectionConfig, Connector, PointConfig, WriteData, WriteOutcome, Writer};
-use iron_drivers::modbus::{PORT_NOT_OPENED, UNREADABLE_ANSWER};
+use iron_drivers::modbus::{ANSWER_AFTER_THE_TIMEOUT, PORT_NOT_OPENED, UNREADABLE_ANSWER};
 use iron_drivers::writes::NotWritten;
 use iron_drivers::{Connection, Event, Point};
+use iron_testkit::dir::TempDir;
 use iron_testkit::modbus_rtu::{Faults, Heard, Pty, RtuLine};
 use tokio::io::DuplexStream;
 use tokio::sync::mpsc;
@@ -33,12 +36,17 @@ use tokio::time::Instant;
 const TIMEOUT: Duration = Duration::from_millis(200);
 const SCAN: Duration = Duration::from_secs(1);
 
+static ONE_TEST_AT_A_TIME_USES_PORTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 struct Cable(Arc<RtuLine>);
 
 impl Connector for Cable {
     type Stream = DuplexStream;
 
     async fn connect(&self) -> io::Result<DuplexStream> {
+        if self.0.unplugged.load(Ordering::SeqCst) {
+            return Err(io::ErrorKind::NotFound.into());
+        }
         Ok(self.0.connect_in_memory())
     }
 }
@@ -130,7 +138,12 @@ fn req_drv_076_rtu_frames_and_answers_match_the_vectors() {
             _ => 5,
         };
         let want = (case["answer"] != "none").then(|| hex(&case["answer"]));
-        assert_eq!(find_answer(&hex(&case["arrives"]), number(&case["unit"]), request[0], answer_len), want, "{}", case["name"]);
+        assert_eq!(
+            find_answer(&hex(&case["arrives"]), number(&case["unit"]), &Request { pdu: request, answer_len }).map(|(_, answer)| answer),
+            want,
+            "{}",
+            case["name"]
+        );
     }
 }
 
@@ -370,6 +383,7 @@ async fn refusal(path: &str) -> String {
 
 #[tokio::test]
 async fn req_drv_077_two_units_share_one_serial_port_and_losing_it_makes_both_unreachable() {
+    let _alone = ONE_TEST_AT_A_TIME_USES_PORTS.lock().await;
     let line = RtuLine::of(vec![unit(1, 0), unit(2, 0)]);
     let pty = Pty::wired_to(line.connect_in_memory());
     let path = pty.path.to_str().unwrap().to_string();
@@ -380,24 +394,23 @@ async fn req_drv_077_two_units_share_one_serial_port_and_losing_it_makes_both_un
     let setpoint = Protocol::Modbus.parse("modbus://meter_1/holding/100").unwrap();
     let written = writes.target(&setpoint, TagType::Float32).unwrap().write(Value::Number(21.5), soon()).await;
     assert_eq!(written, iron_domain::command::Execution::ReadBack { observed: Value::Number(21.5), matches: true });
-    let in_use = refusal_with_other_settings(&path).await;
+    let in_use = refusal_by_another_name(&path).await;
     assert!(in_use.contains("Another program holds the port"), "{in_use}");
     drop(pty);
     until(&mut first, |o| *o == Outcome::Unreachable).await;
     until(&mut second, |o| *o == Outcome::Unreachable).await;
 }
 
-async fn refusal_with_other_settings(path: &str) -> String {
-    let mut other = on_port(path, 3);
-    let protocol::Settings::Modbus(modbus::Settings { link: Link::Serial(line), .. }) = &mut other.settings else { panic!("not serial") };
-    line.baud = 9600;
-    let (_connection, mut events, _) = started("meter_3", &other);
-    let Event::Notice { detail, .. } = next_event(&mut events).await else { panic!("no notice first") };
-    detail
+async fn refusal_by_another_name(path: &str) -> String {
+    let dir = TempDir::new("by-id");
+    let by_id = dir.path().join("adapter");
+    std::os::unix::fs::symlink(path, &by_id).unwrap();
+    refusal(by_id.to_str().unwrap()).await
 }
 
 #[tokio::test]
 async fn req_drv_079_a_port_that_does_not_open_says_why() {
+    let _alone = ONE_TEST_AT_A_TIME_USES_PORTS.lock().await;
     let missing = refusal("/dev/pts/no-such-port").await;
     assert!(missing.contains("/dev/serial/by-id/"), "{missing}");
     let line = RtuLine::of(vec![unit(1, 0)]);
@@ -411,6 +424,7 @@ async fn req_drv_079_a_port_that_does_not_open_says_why() {
 
 #[tokio::test]
 async fn req_fld_001_a_probe_of_a_serial_line_reads_only_the_unit_it_is_given() {
+    let _alone = ONE_TEST_AT_A_TIME_USES_PORTS.lock().await;
     let line = RtuLine::of(vec![unit(1, 0), unit(2, 0)]);
     let pty = Pty::wired_to(line.connect_in_memory());
     let serial = SerialLine { path: pty.path.to_str().unwrap().into(), baud: 9600, parity: Parity::None, stop_bits: 1 };
@@ -428,4 +442,160 @@ async fn req_fld_001_a_probe_of_a_serial_line_reads_only_the_unit_it_is_given() 
 fn an_unreadable_answer_may_be_asked_again_and_an_invalid_one_not() {
     assert!(ReadError::Unreadable.may_be_asked_again() && ReadError::Timeout.may_be_asked_again());
     assert!(!ReadError::Invalid(String::new()).may_be_asked_again());
+}
+
+fn delay(line: &RtuLine, at: usize, ms: u64) {
+    line.units[at].lock().unwrap().delay = Duration::from_millis(ms);
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_078_a_unit_slower_than_its_timeout_never_gives_a_value_and_is_reported() {
+    for (slow, retries, echo_requests) in
+        [560, 250, 390, 1000, 2600, 7000, 70_000].into_iter().flat_map(|d| (0..=2).flat_map(move |r| [(d, r, r == 1)]))
+    {
+        let line = RtuLine::of(vec![unit(1, slow), unit(2, 20)]);
+        line.faults.lock().unwrap().echo_requests = echo_requests;
+        let bus = bus(&line);
+        let name = format!("{slow} ms, {retries} retries, echo {echo_requests}");
+        let mut one = poll(&bus, 1, &[1, 2, 3], retries);
+        let mut healthy = poll(&bus, 2, &[1, 2, 3], retries);
+        tokio::time::sleep(Duration::from_secs(120)).await;
+        let mut late = Vec::new();
+        while let Ok(event) = one.events.try_recv() {
+            match event {
+                Event::Notice { what: ANSWER_AFTER_THE_TIMEOUT, detail, .. } => late.push(detail),
+                Event::Reading { outcomes, .. } => {
+                    assert!(!outcomes.iter().any(|(_, o)| matches!(o, Outcome::Value(_))), "{name}: {outcomes:?}")
+                }
+                _ => {}
+            }
+        }
+        assert!(!one.connection.health().online(), "{name}");
+        assert!(late.iter().any(|d| d.contains("timeout=200ms") && d.contains("Raise `timeout`")) || slow > 60_000, "{name}: {late:?}");
+        assert!(healthy.own_values().len() >= 3 * 110, "{name}");
+        delay(&line, 0, 20);
+        tokio::time::sleep(Duration::from_secs(150)).await;
+        assert!(one.own_values().len() >= 60, "{name}: it answers in time again");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_078_req_drv_032_no_order_of_slow_lost_and_echoed_answers_gives_a_wrong_value_or_read_back() {
+    let (mut values, mut confirmed) = (0, 0);
+    for seed in 1..=40_u64 {
+        let line = RtuLine::of(vec![unit(1, 20), unit(2, 20)]);
+        line.faults.lock().unwrap().echo_requests = seed % 3 == 0;
+        let bus = bus(&line);
+        let mut units: Vec<Polled> = [1, 2].map(|u| poll(&bus, u, &[1, 2, 3], u32::try_from(seed % 4).unwrap())).into();
+        let mut random = seed * 7919;
+        for step in 0..150_u16 {
+            random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            let pick = usize::try_from(random >> 33).unwrap();
+            delay(&line, 0, [5, 20, 20, 190, 230, 390, 410, 560, 900, 2100][pick % 10]);
+            line.units[0].lock().unwrap().hang = pick / 10 % 9 == 0;
+            tokio::time::sleep(Duration::from_millis(37 * (1 + u64::try_from(pick / 100 % 23).unwrap()))).await;
+            if step % 5 == 0 {
+                let words = WriteData::Registers(vec![step; 1 + pick % 2]);
+                if let WriteOutcome::ReadBack(read) = units[0].writer.write(100, words, soon()).await {
+                    assert_eq!(read, Reply::Registers(vec![step; 1 + pick % 2]), "seed {seed} step {step}");
+                    confirmed += 1;
+                }
+            }
+        }
+        let good = units[0].own_values().len();
+        values += good;
+        assert!(units[1].own_values().len() > 100, "seed {seed}");
+    }
+    assert!(values > 1000 && confirmed > 100, "{values} values, {confirmed} confirmed writes");
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_076_the_echo_of_a_request_is_never_its_answer() {
+    let line = RtuLine::of(vec![unit(1, 20)]);
+    line.faults.lock().unwrap().echo_requests = true;
+    line.units[0].lock().unwrap().exceptions.push((Table::Holding, 200));
+    let bus = bus(&line);
+    let mut config = ConnectionConfig::new(&Alias::parse("dead").unwrap());
+    (config.unit, config.timeout) = (9, TIMEOUT);
+    let coils = (768..792).map(|a| PointConfig { scan_rate: SCAN, ..point(Table::Coil, a, TagType::Bool) }).collect();
+    let (tx, mut dead) = mpsc::channel(4096);
+    let (to_the_dead, writes) = write_channel();
+    let backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(1), 9);
+    let _connection = spawn_writable(config, coils, OnBus(Arc::clone(&bus)), tx, backoff, writes).unwrap();
+    let mut live = poll(&bus, 1, &[1], 0);
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    let mut acknowledged = 0;
+    for i in 0..200 {
+        let data = if i % 2 == 0 { WriteData::Coil(true) } else { WriteData::Registers(vec![7]) };
+        let outcome = to_the_dead.write(100, data, soon()).await;
+        acknowledged += usize::from(outcome != WriteOutcome::NotWritten(NotWritten::Down));
+        tokio::time::sleep(Duration::from_millis(130)).await;
+    }
+    assert_eq!(acknowledged, 0);
+    while let Ok(event) = dead.try_recv() {
+        if let Event::Reading { outcomes, .. } = event {
+            assert!(!outcomes.iter().any(|(_, o)| matches!(o, Outcome::Value(_))), "{outcomes:?}");
+        }
+    }
+    assert!(live.own_values().len() > 20);
+    assert_eq!(live.writer.write(200, WriteData::Registers(vec![7]), soon()).await, WriteOutcome::Exception(2));
+    assert_eq!(live.writer.write(100, WriteData::Registers(vec![7]), soon()).await, WriteOutcome::ReadBack(Reply::Registers(vec![7])));
+    assert_eq!(live.writer.write(100, WriteData::Coil(true), soon()).await, WriteOutcome::ReadBack(Reply::Bits(vec![true])));
+    line.units[0].lock().unwrap().hang = true;
+    assert_eq!(live.writer.write(100, WriteData::Coil(true), soon()).await, WriteOutcome::Unknown, "sent, echoed, not answered");
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_076_no_command_is_sent_while_noise_hides_whether_the_line_echoes() {
+    let line = RtuLine::of(vec![unit(1, 20)]);
+    line.faults.lock().unwrap().noise_before_answer = vec![0x55; 6];
+    let mut one = poll(&bus(&line), 1, &[1], 0);
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    assert!(one.own_values().len() >= 3);
+    assert_eq!(one.writer.write(100, WriteData::Coil(true), soon()).await, WriteOutcome::NotWritten(NotWritten::Down));
+    assert!(line.units[0].lock().unwrap().writes.is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_080_a_command_for_a_port_that_is_gone_was_not_written() {
+    let line = RtuLine::of(vec![unit(1, 20)]);
+    let mut one = poll(&bus(&line), 1, &[1], 0);
+    next_reading(&mut one.events).await;
+    tokio::time::sleep(SCAN / 2).await;
+    line.unplug();
+    assert_eq!(one.writer.write(100, WriteData::Coil(true), soon()).await, WriteOutcome::NotWritten(NotWritten::Down));
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_077_nothing_is_sent_on_a_line_that_is_never_silent() {
+    let line = RtuLine::of(vec![unit(1, 20)]);
+    line.faults.lock().unwrap().babble = true;
+    let mut one = poll(&bus(&line), 1, &[1], 1);
+    let Event::Notice { what, .. } = next_event(&mut one.events).await else { panic!("no notice first") };
+    assert_eq!(what, UNREADABLE_ANSWER);
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    assert!(line.heard().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_drv_079_a_reload_with_other_line_settings_takes_the_port_over() {
+    let _alone = ONE_TEST_AT_A_TIME_USES_PORTS.lock().await;
+    let line = RtuLine::of(vec![unit(1, 0)]);
+    let pty = Pty::wired_to(line.connect_in_memory());
+    let mut declared = on_port(pty.path.to_str().unwrap(), 1);
+    for baud in [19_200, 9600, 38_400, 9600] {
+        let protocol::Settings::Modbus(modbus::Settings { link: Link::Serial(line), .. }) = &mut declared.settings else {
+            panic!("not serial")
+        };
+        line.baud = baud;
+        let (connection, mut events, _) = started("meter", &declared);
+        loop {
+            match next_event(&mut events).await {
+                Event::Reading { outcomes, .. } if matches!(outcomes[..], [(0, Outcome::Value(_))]) => break,
+                Event::Reading { .. } => {}
+                other => panic!("{baud}: {other:?}"),
+            }
+        }
+        connection.stop();
+    }
 }

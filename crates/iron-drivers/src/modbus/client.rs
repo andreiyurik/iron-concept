@@ -18,12 +18,29 @@ pub enum ReadError {
     Unreadable,
     Io(io::Error),
     Invalid(String),
+    NeverSilent,
+    OutOfStep,
+    AskAgain,
+    NotAsked(Box<ReadError>),
 }
 
 impl ReadError {
     #[must_use]
     pub fn may_be_asked_again(&self) -> bool {
-        matches!(self, ReadError::Timeout | ReadError::Unreadable)
+        match self {
+            ReadError::Timeout | ReadError::Unreadable | ReadError::NeverSilent | ReadError::OutOfStep => true,
+            ReadError::NotAsked(why) => why.may_be_asked_again(),
+            ReadError::Io(_) | ReadError::Invalid(_) | ReadError::AskAgain => false,
+        }
+    }
+
+    #[must_use]
+    pub fn is_unreadable(&self) -> bool {
+        match self {
+            ReadError::Unreadable | ReadError::NeverSilent => true,
+            ReadError::NotAsked(why) => why.is_unreadable(),
+            _ => false,
+        }
     }
 }
 
@@ -34,6 +51,10 @@ impl std::fmt::Display for ReadError {
             ReadError::Unreadable => write!(f, "bytes arrived, but no whole frame from this unit"),
             ReadError::Io(e) => write!(f, "connection error: {e}"),
             ReadError::Invalid(m) => write!(f, "invalid response: {m}"),
+            ReadError::NeverSilent => write!(f, "the line is never silent"),
+            ReadError::OutOfStep => write!(f, "the unit's answers cannot be told apart from answers to earlier requests"),
+            ReadError::AskAgain => write!(f, "the unit is back in step, the request was not sent yet"),
+            ReadError::NotAsked(why) => write!(f, "{why}"),
         }
     }
 }
@@ -42,6 +63,12 @@ impl std::error::Error for ReadError {}
 
 pub type Awaited<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Late {
+    pub after: Duration,
+    pub timeout: Duration,
+}
+
 pub trait Line: Send {
     type PlaceAmongPolls: Send + 'static;
     type Turn: Send + 'static;
@@ -49,6 +76,9 @@ pub trait Line: Send {
     fn turn(&mut self, place: Option<Self::PlaceAmongPolls>) -> impl Future<Output = Self::Turn> + Send;
     fn exchange(&mut self, turn: Self::Turn, request: &[u8], answer_len: usize) -> impl Future<Output = Result<Vec<u8>, ReadError>> + Send;
     fn take_unit_mismatch(&mut self) -> Option<u8> {
+        None
+    }
+    fn take_late(&mut self) -> Option<Late> {
         None
     }
 }
@@ -130,6 +160,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Line for Mbap<S> {
 #[derive(Debug)]
 pub enum WriteError {
     TooLate,
+    NotAsked,
     Unanswered(ReadError),
 }
 
@@ -155,6 +186,10 @@ impl<L: Line> Client<L> {
         self.line.place_among_polls()
     }
 
+    pub fn take_late(&mut self) -> Option<Late> {
+        self.line.take_late()
+    }
+
     pub async fn turn(&mut self, place: Option<L::PlaceAmongPolls>) -> L::Turn {
         self.line.turn(place).await
     }
@@ -169,6 +204,7 @@ impl<L: Line> Client<L> {
         loop {
             let turn = self.turn(None).await;
             match self.read_once(turn, table, start, count).await {
+                Err(ReadError::AskAgain) => {}
                 Err(e) if e.may_be_asked_again() && attempt < self.retries => attempt += 1,
                 result => return result,
             }
@@ -176,11 +212,17 @@ impl<L: Line> Client<L> {
     }
 
     pub async fn write(&mut self, address: u16, data: &WriteData, until: Instant) -> Result<Option<u8>, WriteError> {
-        let turn = timeout_at(until, self.turn(None)).await.map_err(|_| WriteError::TooLate)?;
-        if Instant::now() >= until {
-            return Err(WriteError::TooLate);
+        loop {
+            let turn = timeout_at(until, self.turn(None)).await.map_err(|_| WriteError::TooLate)?;
+            if Instant::now() >= until {
+                return Err(WriteError::TooLate);
+            }
+            return match self.line.exchange(turn, &data.request(address), WRITE_ANSWER_LEN).await {
+                Err(ReadError::AskAgain) => continue,
+                Err(ReadError::NotAsked(_)) => Err(WriteError::NotAsked),
+                Err(e) => Err(WriteError::Unanswered(e)),
+                Ok(answer) => parse_write_reply(&answer, address, data).map_err(|m| WriteError::Unanswered(ReadError::Invalid(m))),
+            };
         }
-        let answer = self.line.exchange(turn, &data.request(address), WRITE_ANSWER_LEN).await.map_err(WriteError::Unanswered)?;
-        parse_write_reply(&answer, address, data).map_err(|m| WriteError::Unanswered(ReadError::Invalid(m)))
     }
 }
