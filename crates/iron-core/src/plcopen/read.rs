@@ -4,7 +4,7 @@ use iron_config::diag::{Diagnostic, Rule, PLC_EXCHANGE, PLC_NOT_CARRIED};
 use iron_logic::outline::{self, Content, Initial, Instance, Kind, Scope, Section, Storage, Task, Type, Variable};
 use iron_logic::SOURCE_BYTES;
 use roxmltree::{Document, Node, ParsingOptions};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub const MAX_BYTES: usize = 16 << 20;
 const MAX_NODES: u32 = 1_000_000;
@@ -33,7 +33,7 @@ struct Reader<'a> {
     arrived: Arrived,
     left_behind: BTreeMap<String, (usize, usize)>,
     source_bytes: usize,
-    pragmas_kept: bool,
+    attributes_kept: BTreeSet<String>,
 }
 
 fn too_much(text: &str) -> Option<(usize, String)> {
@@ -88,8 +88,15 @@ fn too_much(text: &str) -> Option<(usize, String)> {
 
 pub fn read(file: &str, text: &str) -> Arrived {
     let arrived = Arrived { objects: Vec::new(), tasks: Vec::new(), globals: Vec::new(), application: None, diagnostics: Vec::new() };
-    let mut reader =
-        Reader { refusals: Vec::new(), file, text, arrived, left_behind: BTreeMap::new(), source_bytes: 0, pragmas_kept: false };
+    let mut reader = Reader {
+        refusals: Vec::new(),
+        file,
+        text,
+        arrived,
+        left_behind: BTreeMap::new(),
+        source_bytes: 0,
+        attributes_kept: BTreeSet::new(),
+    };
     if let Some((at, said)) = too_much(text) {
         reader.refuse_at(at, said, TAKE_THE_ORIGINAL);
         return reader.named();
@@ -280,10 +287,12 @@ impl Reader<'_> {
                 kind if data.attribute("handleUnknown") == Some("discard") => {
                     self.leave(data, format!("{kind}, which the PLC tool marks as safe to discard"));
                 }
-                "attributes" if self.pragmas_kept => {}
                 "attributes" => {
-                    let names: Vec<&str> = data.descendants().filter_map(|n| n.attribute("Name")).collect();
-                    self.leave(data, format!("the pragma {} of {owner}", names.join(", ")));
+                    let names = data.descendants().filter_map(|n| n.attribute("Name"));
+                    let lost: Vec<&str> = names.filter(|name| !self.attributes_kept.contains(&name.to_ascii_lowercase())).collect();
+                    if !lost.is_empty() {
+                        self.leave(data, format!("the pragma {} of {owner}", lost.join(", ")));
+                    }
                 }
                 "method" | "property" => {
                     let member = elements(data).next().and_then(|n| n.attribute("Name").or(n.attribute("name"))).unwrap_or_default();
@@ -342,7 +351,7 @@ impl Reader<'_> {
         let known = ["baseType", "initialValue", "addData", "documentation"];
         elements(node).filter(|n| !known.contains(&n.tag_name().name())).for_each(|n| self.unknown(n, &owner));
         let plain = plain_text(node);
-        self.pragmas_kept = plain.as_ref().is_some_and(|text| text.contains('{'));
+        self.attributes_kept = plain.as_deref().map(outline::attributes).unwrap_or_default();
         let refused = self.refusals.len();
         self.part_additions(node, &owner);
         let initial = child(node, "initialValue").and_then(|value| self.initial(value, &owner));
@@ -367,7 +376,7 @@ impl Reader<'_> {
         let owner = format!("{} {name}", kind.keyword());
         let refused = self.refusals.len();
         let plain = plain_text(node);
-        self.pragmas_kept = plain.as_ref().is_some_and(|text| text.contains('{'));
+        self.attributes_kept = plain.as_deref().map(outline::attributes).unwrap_or_default();
         self.part_additions(node, &owner);
         let mut interface = None;
         let mut body = None;

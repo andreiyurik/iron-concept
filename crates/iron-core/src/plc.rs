@@ -1,6 +1,7 @@
 use iron_config::diag::{Diagnostic, Location, Report, Rule};
 use iron_config::diag::{
-    PLC_AMBIGUOUS, PLC_DIRECTION, PLC_DIRECTORY, PLC_PROGRAM, PLC_SOURCE, PLC_TYPE, PLC_UNASSIGNED, PLC_UNBOUND, PLC_UNREAD, PLC_VARIABLE,
+    PLC_AMBIGUOUS, PLC_DIRECTION, PLC_DIRECTORY, PLC_PROGRAM, PLC_SOURCE, PLC_TYPE, PLC_UNASSIGNED, PLC_UNBOUND, PLC_UNREAD,
+    PLC_UNSIMULATED, PLC_VARIABLE,
 };
 use iron_config::model::{Declaration, Project, Source};
 use iron_config::yaml::line_col;
@@ -129,6 +130,7 @@ pub fn check(files: &Files) -> Checked {
         let commands = binding.commands(&project, connection);
         let tags = binding.tags(&project, connection, &commands);
         binding.unbound_inputs(&sources);
+        binding.unsimulated(&sources);
         binding.wrong_way(&sources, &tags, &commands);
         report.diagnostics.append(&mut binding.diagnostics);
         logic.push(Logic { connection: connection.to_string(), program, tags, commands });
@@ -300,6 +302,18 @@ impl Binding<'_> {
             return None;
         }
         Some(variable.clone())
+    }
+
+    fn unsimulated(&mut self, sources: &[(&str, &str)]) {
+        for (name, site) in self.program.unsimulated() {
+            let text = sources.iter().find(|(file, _)| *file == site.file).map_or("", |(_, text)| text);
+            self.diagnostics.push(diagnostic(
+                PLC_UNSIMULATED,
+                span(&site.file, text, "", site.start, site.end),
+                format!("IRON does not simulate what the attribute {name} does"),
+                "Check in the PLC tool what it changes there: a scenario passes or fails as if it were absent.".to_string(),
+            ));
+        }
     }
 
     fn unbound_inputs(&mut self, sources: &[(&str, &str)]) {

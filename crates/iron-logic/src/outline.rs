@@ -2,6 +2,7 @@ use crate::{limits, options, Problem};
 use ironplc_dsl::core::FileId;
 use ironplc_parser::token::{Token, TokenType};
 use ironplc_parser::tokenize_program;
+use std::collections::BTreeSet;
 use std::ops::Range;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -150,6 +151,7 @@ pub struct Outline {
     pub comments_outside: Vec<Range<usize>>,
 }
 
+const ATTRIBUTE: &str = "attribute";
 const CUT_BY_THE_COMPILER: &str = "(*@KEY@:";
 
 const ELEMENTARY: [&str; 19] = [
@@ -230,6 +232,45 @@ fn is_remark(token: &Token) -> bool {
 
 fn is_blank(token: &Token) -> bool {
     matches!(token.token_type, TokenType::Whitespace | TokenType::Newline)
+}
+
+pub(crate) fn attribute(token: &Token) -> Option<&str> {
+    let inner = token.text.strip_prefix('{').filter(|_| token.token_type == TokenType::Pragma)?.trim_start();
+    let (_, rest) = inner.split_at_checked(ATTRIBUTE.len()).filter(|(word, _)| word.eq_ignore_ascii_case(ATTRIBUTE))?;
+    let rest = rest.trim_start();
+    match rest.strip_prefix('\'') {
+        Some(quoted) => quoted.split('\'').next(),
+        None => rest.split(|c: char| c.is_whitespace() || "}:".contains(c)).next(),
+    }
+}
+
+#[must_use]
+pub fn attributes(text: &str) -> BTreeSet<String> {
+    let tokens = tokenize_program(text, &FileId::default(), &options(), 0, 0).0;
+    tokens.iter().filter_map(attribute).map(str::to_ascii_lowercase).collect()
+}
+
+#[must_use]
+pub fn words_of_a_comment(text: &str) -> String {
+    text.trim_matches(|c: char| c.is_whitespace() || "()*/".contains(c)).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+#[must_use]
+pub fn comments(text: &str) -> BTreeSet<String> {
+    let tokens = tokenize_program(text, &FileId::default(), &options(), 0, 0).0;
+    let mut found = BTreeSet::new();
+    let mut together: Vec<String> = Vec::new();
+    for token in tokens.iter().filter(|t| !is_blank(t)) {
+        if token.token_type == TokenType::Comment {
+            let words = words_of_a_comment(&token.text);
+            found.insert(words.clone());
+            together.push(words);
+        } else {
+            found.insert(std::mem::take(&mut together).join(" "));
+        }
+    }
+    found.insert(together.join(" "));
+    found
 }
 
 #[must_use]

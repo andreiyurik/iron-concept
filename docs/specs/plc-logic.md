@@ -50,6 +50,8 @@ plc/
   refused: it can change what is compiled. A problem the compiler reports MUST
   appear in `iron validate` at its file, line, and column, with the compiler's
   own code, and never name an option of the compiler that `iron` lacks.
+  An attribute not documented as leaving the logic alone (`hide`, `symbol`,
+  and the like do) MUST be named: IRON does not simulate what it does.
   `REQ-PLC-003 unit`
 - A directory MUST declare exactly one program instance, in a task whose
   `INTERVAL` is a whole number of milliseconds. IRON assumes no cycle time:

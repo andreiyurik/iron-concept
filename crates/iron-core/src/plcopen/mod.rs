@@ -311,7 +311,9 @@ fn joined(sections: impl Iterator<Item = Section>) -> Vec<Section> {
 
 fn difference(one: &Content, other: &Content) -> Option<String> {
     let whole = |content: &Content| match content {
-        Content::Type { ty: Type::Structure(members), .. } => members.iter().map(|m| plain_variable(m).to_string()).collect(),
+        Content::Type { ty: Type::Structure(members), .. } => {
+            members.iter().map(|m| plain_variable(m).to_string().trim_end_matches(";\n").to_string()).collect()
+        }
         Content::Type { ty, initial } => {
             let ty = plain_type(ty);
             vec![initial.as_ref().map_or_else(|| ty.to_string(), |initial| format!("{ty} := {}", plain_initial(initial)))]
@@ -321,7 +323,7 @@ fn difference(one: &Content, other: &Content) -> Option<String> {
                 let place = section
                     .storage
                     .map_or_else(|| section.scope.keyword().to_string(), |s| format!("{} {}", section.scope.keyword(), s.keyword()));
-                section.variables.into_iter().map(move |variable| format!("{variable} in {place}"))
+                section.variables.into_iter().map(move |variable| format!("{} in {place}", variable.to_string().trim_end_matches(";\n")))
             });
             returns.iter().map(|ty| plain_type(ty).to_string()).chain(of_sections).collect()
         }
@@ -401,8 +403,9 @@ impl Merge<'_> {
     }
 
     fn comments_not_carried(&mut self, incoming: &Incoming, file: &str, ours: &str, what: &str) {
-        let ours = ours.split_whitespace().collect::<Vec<_>>().join(" ");
-        let missing: Vec<&str> = incoming.comments.iter().map(String::as_str).filter(|comment| !ours.contains(comment)).collect();
+        let ours = outline::comments(ours);
+        let is_missing = |comment: &&str| !ours.contains(&outline::words_of_a_comment(comment));
+        let missing: Vec<&str> = incoming.comments.iter().map(String::as_str).filter(is_missing).collect();
         if let Some(first) = missing.first() {
             let short: String = first.chars().take(MAX_QUOTED).collect();
             let more = if missing.len() > 1 { format!(" and {} more", missing.len() - 1) } else { String::new() };
@@ -432,7 +435,7 @@ impl Merge<'_> {
             self.imported.added.push(what);
             return;
         };
-        self.comments_not_carried(incoming, &file, &whole[ours.span.clone()], &what);
+        self.comments_not_carried(incoming, &file, &whole[ours.declaration.clone()], &what);
         if incoming.comment_outside {
             self.imported.diagnostics.push(not_carried(
                 start_of(&file),
@@ -565,6 +568,7 @@ impl Exported {
         let mut out = match scheme {
             "opcua" => "Publish these variables over OPC UA: in CODESYS add a symbol configuration and tick them there. IRON reads and writes the nodes:\n",
             "s7" => "TIA Portal does not import PLCopen XML: copy the code from plc/ as SCL sources. IRON reads and writes these addresses:\n",
+            "mqtt" => "Send and receive these topics in the PLC program, with the MQTT library of your PLC tool; IRON reads and publishes them, and the code in plc/ does not do it:\n",
             _ => "Map these variables to the PLC's registers in the PLC tool; IRON reads and writes the addresses:\n",
         }
         .to_string();

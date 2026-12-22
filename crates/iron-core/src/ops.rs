@@ -924,7 +924,12 @@ fn import_program(call: &Call, connection: &str, file: &str, dry_run: bool) -> R
     let landed = call.land(&imported.files, dry_run)?;
     let mut json = json!({ "file": file, "connection": connection, "diff": diff, "program": imported });
     let mut text = format!("{diff}{}", imported.text());
-    imported.diagnostics.iter().for_each(|d| _ = writeln!(text, "⚠️  {}:{} {}", d.location.file, d.location.line, d.message));
+    let in_what_came = report.diagnostics.iter().filter(|d| imported.files.contains_key(&d.location.file));
+    imported
+        .diagnostics
+        .iter()
+        .chain(in_what_came)
+        .for_each(|d| _ = writeln!(text, "⚠️  {}:{} {}", d.location.file, d.location.line, d.message));
     report.diagnostics.extend(imported.diagnostics);
     json["diagnostics"] = json!(report.diagnostics);
     landed.describe(&mut json, &mut text);
