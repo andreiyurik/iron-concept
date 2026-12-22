@@ -110,6 +110,10 @@ fn topic(text: &str) -> Result<String, Problem> {
         let hint = "Name the one topic the value is on, exactly as the device publishes it: + and # would mix several devices into one tag.";
         return Err(Problem::new(diag::BAD_ADDRESS, &format!("topic '{text}' has a wildcard"), hint));
     }
+    if text.starts_with("$share/") {
+        let hint = "Write the topic after `$share/<group>/`: in a shared subscription the broker would give each message to only one client of the group.";
+        return Err(Problem::new(diag::BAD_ADDRESS, "a shared subscription is not a topic", hint));
+    }
     if text.contains('\0') || text.len() > LONGEST_TOPIC {
         return Err(malformed("the topic is not one MQTT allows"));
     }

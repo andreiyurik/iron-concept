@@ -12,7 +12,7 @@ use rumqttc::mqttbytes::v4::{ConnAck, Connect, ConnectReturnCode, Packet, Publis
 use rumqttc::mqttbytes::QoS;
 use tokio::net::TcpStream;
 use tokio::sync::oneshot;
-use tokio::time::{timeout, Instant};
+use tokio::time::{timeout, timeout_at, Instant};
 
 use super::tls::{Failed, Tls};
 use super::watch::{Notice, Reader, Topics, Watch};
@@ -189,8 +189,8 @@ impl MqttSession {
 
     async fn hand_over(&self, live: &mut Live<'_>) -> bool {
         let (outcomes, notices) = live.watch.take_changes();
-        for (what, detail) in notices {
-            if !self.link.notice(what, detail).await {
+        for ((what, detail), payload) in notices {
+            if !self.link.notice_payload(what, detail, payload).await {
                 return false;
             }
         }
@@ -201,41 +201,41 @@ impl MqttSession {
         outcomes.is_empty() || self.link.reading(now, outcomes).await
     }
 
-    async fn doubt_what_confirms(&self, live: &mut Live<'_>, confirmed_by: &[Address]) -> bool {
-        live.watch.asked_to_change(confirmed_by);
+    async fn taken_in(&self, by: Instant) -> bool {
         let seen = Seen::default();
-        let doubted = async {
-            self.hand_over(live).await && self.link.emit(Event::Checkpoint(seen.clone())).await && {
+        let marked = async {
+            self.link.emit(Event::Checkpoint(seen.clone())).await && {
                 seen.wait().await;
                 true
             }
         };
-        timeout(self.timeout, doubted).await == Ok(true)
+        timeout_at(by, marked).await == Ok(true)
     }
 
     async fn publish(&self, live: &mut Live<'_>, request: WriteRequest) -> Result<(), Lost> {
-        if !request.confirmed_by.is_empty() && !self.doubt_what_confirms(live, &request.confirmed_by).await {
-            let _ = request.answer.send(Execution::Down);
-            return Ok(());
-        }
-        if Instant::now() > request.until {
+        if !request.confirmed_by.is_empty() {
+            let doubted = live.watch.asked_to_change(&request.confirmed_by);
+            let ready = self.hand_over(live).await && self.taken_in(request.until.min(Instant::now() + self.timeout)).await;
+            let late = Instant::now() > request.until;
+            if !ready || late {
+                live.watch.not_asked_after_all(&doubted);
+                let _ = request.answer.send(if late { Execution::Expired } else { Execution::Down });
+                return Ok(());
+            }
+        } else if Instant::now() > request.until {
             let _ = request.answer.send(Execution::Expired);
             return Ok(());
         }
+        let until = request.until.min(Instant::now() + self.timeout);
         let publish = Publish::new(request.topic, QoS::AtMostOnce, request.payload);
-        let sent = timeout(self.timeout, live.wire.send(&[Packet::Publish(publish), Packet::PingReq])).await;
+        let sent = timeout_at(until, live.wire.send(&[Packet::Publish(publish), Packet::PingReq])).await;
         let failed = sent.unwrap_or_else(|_| Err(Lost::Broken("a command could not be sent".to_string())));
         if failed.is_err() {
             let _ = request.answer.send(Execution::Unknown);
             return failed;
         }
         live.pings.sent += 1;
-        live.awaiting = Some(Awaiting {
-            answer: request.answer,
-            pong: live.pings.sent,
-            confirmed_by: request.confirmed_by,
-            until: Instant::now() + self.timeout,
-        });
+        live.awaiting = Some(Awaiting { answer: request.answer, pong: live.pings.sent, confirmed_by: request.confirmed_by, until });
         Ok(())
     }
 

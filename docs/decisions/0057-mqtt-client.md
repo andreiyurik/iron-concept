@@ -38,7 +38,10 @@ age, and reports the broker's health, not the device's.
    minutes old and still `GOOD`; a command for the state the device last
    reported would be confirmed by the past. So the feedback becomes
    `UNCERTAIN` first, and the driver waits (`Event::Checkpoint`) until the
-   edge has taken that in before it publishes.
+   edge has taken that in before it publishes. Only on the command's own
+   connection is the order of messages known, so the validator refuses MQTT
+   feedback from any other, for a command of any protocol. If the command
+   never goes out, the doubt is lifted.
 8. **A password without TLS is a warning, not the error it is for OPC UA**:
    most sensors at these sites cannot do TLS, and a password on the farm's
    network is better than none.
@@ -61,7 +64,9 @@ age, and reports the broker's health, not the device's.
   until its next message.
 - A command that repeats the state a device already has stays unknown when
   the device does not report it again.
-- The doubt reaches feedback read through the same connection only.
+- A Modbus, S7, or OPC UA command cannot be confirmed by an MQTT sensor.
+- After a command, a device that reports only changes and changes nothing
+  leaves its feedback `UNCERTAIN` until its next message.
 - Messages that arrive in one read collapse to the newest, so a pulse of
   milliseconds can be missed, as with any polled device.
 - A private certificate authority is not supported: pin the broker's

@@ -2,7 +2,7 @@ mod section;
 
 pub use section::Section;
 
-use crate::diag::Rule;
+use crate::diag::{self, Rule};
 use crate::model::Connection;
 use crate::schema::{self, FieldSpec};
 use iron_domain::TagType;
@@ -65,6 +65,7 @@ macro_rules! protocols {
             }
 
             pub fn parse(self, uri: &str) -> Result<Address, Problem> {
+                self.only_a_name_as_host(uri)?;
                 match self {
                     $(Protocol::$name => $module::parse(uri).map(Address::$name),)+
                 }
@@ -166,6 +167,19 @@ impl Protocol {
         Protocol::ALL.iter().copied().find(|p| p.scheme() == scheme)
     }
 
+    fn only_a_name_as_host(self, uri: &str) -> Result<(), Problem> {
+        let host = uri.split_once("://").map_or(uri, |(_, rest)| rest).split('/').next().unwrap_or_default();
+        if !host.contains([':', '@']) {
+            return Ok(());
+        }
+        let login = self.password_prefix().map(|prefix| format!(", a user in `user:`, its password in {prefix}<NAME>")).unwrap_or_default();
+        let hint = format!(
+            "Name the connection in config/connections.yaml: the address in `host:`, a port in `port:`{login}. Then write {}://<name>/ and the rest.",
+            self.scheme()
+        );
+        Err(Problem::new(diag::BAD_ADDRESS, "the host in an address is only a name: it takes no port, user, or password", &hint))
+    }
+
     #[must_use]
     pub fn password_prefix(self) -> Option<&'static str> {
         match self {
@@ -214,8 +228,23 @@ impl Address {
     }
 
     #[must_use]
-    pub fn hears_itself_on(&self, read: &Address) -> bool {
-        matches!((self, read), (Address::Mqtt(target), Address::Mqtt(source)) if target.topic == source.topic)
+    pub fn unconfirmed_by(&self, feedback: &Address) -> Option<Problem> {
+        let Address::Mqtt(source) = feedback else { return None };
+        let target = self.mqtt();
+        if target.is_some_and(|target| target.topic == source.topic) {
+            let message =
+                "the feedback tag reads the topic this command is published on, so IRON would hear itself and call the command done";
+            return Some(Problem::new(diag::MQTT_FEEDBACK, message, "Name a tag on the topic where the device reports its state."));
+        }
+        if target.is_some_and(|target| target.host == source.host) {
+            return None;
+        }
+        let message = format!(
+            "the feedback tag reads `mqtt://{}`, which is not the connection this command goes out on: a value said before the command would confirm it",
+            source.host
+        );
+        let hint = "MQTT does not say when a value was measured, and only on the command's own connection does IRON know which messages came after it. Name a feedback tag that is read through the same connection as `target`, or one that is not read over MQTT.";
+        Some(Problem::new(diag::MQTT_FEEDBACK, &message, hint))
     }
 }
 

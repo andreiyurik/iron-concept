@@ -33,7 +33,11 @@ impl Link {
     }
 
     pub async fn notice(&self, what: &'static str, detail: String) -> bool {
-        self.emit(Event::Notice { connection: Arc::clone(&self.alias), what, detail }).await
+        self.notice_payload(what, detail, None).await
+    }
+
+    pub async fn notice_payload(&self, what: &'static str, detail: String, payload: Option<String>) -> bool {
+        self.emit(Event::Notice { connection: Arc::clone(&self.alias), what, detail, payload }).await
     }
 }
 

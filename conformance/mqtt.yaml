@@ -8,6 +8,9 @@ addresses:
   - { text: "mqtt://broker", valid: false }
   - { text: "mqtt://broker/", valid: false }
   - { text: "mqtt:///sensors", valid: false }
+  - { text: "mqtt://broker/node@home/a:b", valid: true }
+  - { text: "mqtt://broker/$share/group/sensors", valid: false }
+  - { text: "mqtt://broker/a?availability=$share/group/a", valid: false }
   - { text: "mqtt://broker/sensors/+/temp", valid: false }
   - { text: "mqtt://broker/sensors/#", valid: false }
   - { text: "mqtt://broker/a?availability=tele/+/LWT", valid: false }

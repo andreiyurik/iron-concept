@@ -80,7 +80,11 @@ struct Watched {
 
 impl Watched {
     fn over(driver: &MqttDriver) -> Watched {
-        let (sender, events) = mpsc::channel(64);
+        Watched::with_room_for(64, driver)
+    }
+
+    fn with_room_for(events: usize, driver: &MqttDriver) -> Watched {
+        let (sender, events) = mpsc::channel(events);
         Watched { connection: driver.start(sender).unwrap(), events }
     }
 
@@ -119,7 +123,9 @@ impl Watched {
 
     async fn notice(&mut self, wanted: &'static str) -> String {
         self.until(wanted, |e| match e {
-            Event::Notice { what, detail, .. } if *what == wanted => Some(detail.clone()),
+            Event::Notice { what, detail, payload, .. } if *what == wanted => {
+                Some(payload.as_ref().map_or_else(|| detail.clone(), |payload| format!("{detail} payload={payload}")))
+            }
             _ => None,
         })
         .await
@@ -301,6 +307,40 @@ async fn req_drv_072_a_state_that_comes_before_the_broker_took_the_command_stays
 }
 
 #[tokio::test]
+async fn req_drv_072_a_reader_that_is_slow_to_take_the_doubt_loses_nothing_and_the_command_waits_for_it() {
+    let broker = Broker::start().await;
+    let driver = Plant { scan_rate: Duration::from_secs(3600), ..Plant::on(broker.port) }.driver(&[(STATE, TagType::Bool)]);
+    let state = address(STATE);
+    let target = driver.write_handle().target_confirmed_by(&address(COMMAND), TagType::Bool, &[&state]).unwrap();
+    let mut watched = Watched::with_room_for(1, &driver);
+    watched.outcome(0, Outcome::Silent).await;
+    Device::connect(broker.port, "pump", None).await.says("plant/pump/state", "ON").await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let writing = tokio::spawn(async move { target.write(ON, soon()).await });
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(broker.published_on("plant/pump/set").is_empty(), "the edge does not know of the doubt yet");
+    watched.outcome(0, Outcome::Value(ON)).await;
+    watched.outcome(0, Outcome::Uncertain(ON)).await;
+    assert!(matches!(watched.event().await, Event::Checkpoint(_)));
+    assert_eq!(writing.await.unwrap(), Execution::ReadBackFailed);
+}
+
+#[tokio::test]
+async fn req_drv_071_nothing_of_a_command_is_left_to_leave_after_its_deadline() {
+    let broker = Broker::start().await;
+    let driver = Plant { timeout: Millis::from_secs(8), ..Plant::on(broker.port) }.driver(&[(STATE, TagType::Bool)]);
+    let target = driver.write_handle().target(&address(COMMAND), TagType::Bool).unwrap();
+    let mut watched = Watched::over(&driver);
+    watched.outcome(0, Outcome::Silent).await;
+    broker.answers_pings(false);
+    let sent = Instant::now();
+    let (execution, seen) = watched.while_writing(&*target, ON, sent + Duration::from_millis(500)).await;
+    assert_eq!(execution, Execution::Unknown);
+    watched.outcome_after(&seen, 0, Outcome::Unreachable).await;
+    assert!(sent.elapsed() < Duration::from_secs(3), "the connection lived on for {:?}", sent.elapsed());
+}
+
+#[tokio::test]
 async fn req_drv_071_the_answer_to_an_earlier_ping_does_not_prove_that_a_command_arrived() {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -351,15 +391,13 @@ async fn req_drv_071_a_command_that_waits_past_its_deadline_is_not_published() {
     let target = driver.write_handle().target_confirmed_by(&address(COMMAND), TagType::Bool, &[&state]).unwrap();
     let mut watched = Watched::over(&driver);
     watched.outcome(0, Outcome::Silent).await;
+    Device::connect(broker.port, "pump", None).await.says("plant/pump/state", "ON").await;
+    watched.outcome(0, Outcome::Value(ON)).await;
     let writing = tokio::spawn(async move { target.write(ON, Instant::now() + Duration::from_millis(300)).await });
     tokio::time::sleep(Duration::from_millis(600)).await;
-    let marking = tokio::time::timeout(Duration::from_secs(2), async {
-        loop {
-            watched.event().await;
-        }
-    });
-    let (_, execution) = tokio::join!(marking, writing);
-    assert_eq!(execution.unwrap(), Execution::Expired);
+    watched.outcome(0, Outcome::Uncertain(ON)).await;
+    watched.outcome(0, Outcome::Value(ON)).await;
+    assert_eq!(writing.await.unwrap(), Execution::Expired);
     assert!(broker.published_on("plant/pump/set").is_empty());
 }
 

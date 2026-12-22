@@ -604,3 +604,24 @@ fn req_drv_069_072_073_mqtt_mistakes_have_their_own_codes_and_an_open_broker_is_
     let pinned = format!(", {PINNED}");
     assert_eq!(site(&pinned, "x", confirmed), ["IRON-E130 broker.server_certificate"]);
 }
+
+#[test]
+fn req_drv_046_067_a_host_is_only_a_name_for_every_protocol_and_a_password_in_it_is_not_repeated() {
+    let rests = [("modbus", "holding/0x10"), ("s7", "DB1.DBW2"), ("opcua", "ns=2;s=X"), ("mqtt", "t")];
+    assert_eq!(rests.len(), iron_config::protocol::Protocol::ALL.len());
+    for (scheme, rest) in rests {
+        let protocol = iron_config::protocol::Protocol::of_scheme(scheme).unwrap();
+        assert!(protocol.parse(&format!("{scheme}://plc/{rest}")).is_ok(), "{scheme}");
+        for host in ["iron:hunter2@plc", "hunter2@plc", "plc:1883", "iron:hunter2/x@plc"] {
+            let problem = protocol.parse(&format!("{scheme}://{host}/{rest}")).expect_err(host);
+            assert!(problem.message.contains("only a name") && problem.hint.contains("`port:`"), "{scheme} {host}: {problem:?}");
+            assert!(!format!("{problem:?}").contains("hunter2"), "{problem:?}");
+            assert_eq!(problem.hint.contains("`user:`"), protocol.password_prefix().is_some(), "{scheme}");
+        }
+    }
+    let connections = "broker: { host: \"iron:hunter2@10.0.0.5\", security: tls, user: iron }\n";
+    let tags = "a:\n  x: { source: \"mqtt://broker/x\", type: bool }\n";
+    let files = [("config/connections.yaml", connections), ("config/tags/a.yaml", tags)];
+    let report = iron_config::validate(&files.into_iter().map(|(file, text)| (file.to_string(), text.to_string())).collect());
+    assert!(!hint_at(&report, "broker.host").is_empty() && !format!("{report:?}").contains("hunter2"), "{report:?}");
+}
