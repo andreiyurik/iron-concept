@@ -1,0 +1,14 @@
+name: overcurrent_latches
+timeline:
+  - { t: 1s, command: { station.run: true } }
+  - { t: 5s, set: { pump_1.motor_current: 18 } }
+  - { t: 6s, set: { pump_1.motor_current: 8 } }
+  - { t: 10s, set: { pump_1.motor_current: 18 } }
+  - { t: 13s, set: { pump_1.motor_current: 0 } }
+  - { t: 20s, command: { station.reset: true } }
+assertions:
+  - { at: 9s, expect: { pump_1.running: true, pump_1.fault.trip: normal } }
+  - { at: 11900ms, expect: { pump_1.fault: false } }
+  - { at: 12500ms, expect: { pump_1.fault.trip: active, pump_1.running: false, pump_2.running: true } }
+  - { at: 19s, expect: { pump_1.fault.trip: active } }
+  - { at: 21s, expect: { pump_1.fault.trip: normal, pump_2.running: true } }

@@ -1,0 +1,21 @@
+[package]
+name = "iron-logic"
+description = "Compiles and executes a PLC program in Structured Text off the hardware, one cycle at a time, on the IronPLC compiler and virtual machine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+iron-domain = { path = "../iron-domain" }
+ironplc-codegen = { git = "https://github.com/ironplc/ironplc", tag = "v0.262.0" }
+ironplc-container = { git = "https://github.com/ironplc/ironplc", tag = "v0.262.0" }
+ironplc-dsl = { git = "https://github.com/ironplc/ironplc", tag = "v0.262.0" }
+ironplc-parser = { git = "https://github.com/ironplc/ironplc", tag = "v0.262.0" }
+ironplc-project = { git = "https://github.com/ironplc/ironplc", tag = "v0.262.0" }
+ironplc-vm = { git = "https://github.com/ironplc/ironplc", tag = "v0.262.0" }
+ironplc-vm-variables = { git = "https://github.com/ironplc/ironplc", tag = "v0.262.0" }

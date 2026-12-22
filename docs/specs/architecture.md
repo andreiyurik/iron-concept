@@ -7,6 +7,9 @@ depends-on: [read-write-separation, edge-agent, tag-model, transport]
 # System Architecture
 
 IRON has a two-layer architecture with a clear boundary between runtime and interface.
+A project may also hold its PLC's program in Structured Text
+([plc-logic.md](plc-logic.md)). That program is checked and simulated before
+commissioning and executed by the PLC, never by a component below.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐

@@ -5,6 +5,10 @@ type: decision
 
 # ADR 0007 — Integrate CODESYS Today, Explore Our Own Runtime Later
 
+> Position 3 is narrowed by [ADR 0053](0053-plc-logic-in-structured-text.md):
+> the simulation toolchain is part of the project and is built on IronPLC, not
+> on `plc-lang/rusty`. The runtime stays exploration.
+
 ## Context
 
 IRON's vision document criticizes CODESYS sharply (closed C runtime,

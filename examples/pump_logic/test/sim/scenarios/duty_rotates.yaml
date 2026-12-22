@@ -1,0 +1,10 @@
+name: duty_rotates
+timeline:
+  - { t: 1s, command: { station.run: true } }
+  - { t: 10s, command: { station.run: false } }
+  - { t: 12s, command: { station.run: true } }
+assertions:
+  - { at: 0s, expect: { station.running: false } }
+  - { at: 2s, expect: { pump_1.running: true, pump_2.running: false, station.running: true } }
+  - { at: 11s, expect: { pump_1.contactor: false, pump_2.contactor: false, station.running: false } }
+  - { at: 13s, expect: { pump_1.running: false, pump_2.running: true } }

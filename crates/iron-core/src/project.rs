@@ -1,10 +1,34 @@
+use crate::plc::{decode, is_source, PLC_DIR};
 use iron_config::schema::CONFIG_DIR;
 use iron_config::staged::Staged;
 use iron_config::Files;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
-pub use iron_config::load;
+pub fn load(root: &Path) -> io::Result<Files> {
+    let mut files = iron_config::load(root)?;
+    let programs = root.join(PLC_DIR);
+    if programs.is_dir() {
+        add_programs(root, &programs, &mut files)?;
+    }
+    Ok(files)
+}
+
+fn add_programs(root: &Path, dir: &Path, files: &mut Files) -> io::Result<()> {
+    for entry in std::fs::read_dir(dir).map_err(|e| at(dir, e))? {
+        let path = entry?.path();
+        if path.is_dir() {
+            add_programs(root, &path, files)?;
+            continue;
+        }
+        let relative = path.strip_prefix(root).unwrap_or(&path).components().map(|c| c.as_os_str().to_string_lossy());
+        let relative = relative.collect::<Vec<_>>().join("/");
+        if is_source(&relative) {
+            files.insert(relative, decode(&std::fs::read(&path).map_err(|e| at(&path, e))?));
+        }
+    }
+    Ok(())
+}
 
 pub fn create(root: &Path, files: &Files) -> io::Result<()> {
     if root.as_os_str().is_empty() {

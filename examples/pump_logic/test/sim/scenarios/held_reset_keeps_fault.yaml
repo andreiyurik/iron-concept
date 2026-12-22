@@ -1,0 +1,10 @@
+name: held_reset_keeps_fault
+timeline:
+  - { t: 0s, set: { pump_1.contactor_closed: false } }
+  - { t: 0s, command: { station.reset: true } }
+  - { t: 1s, command: { station.run: true } }
+  - { t: 10s, command: { station.reset: false } }
+  - { t: 11s, command: { station.reset: true } }
+assertions:
+  - { at: 9s, expect: { pump_1.fault.trip: active, pump_1.contactor: false, pump_2.running: true } }
+  - { at: 12s, expect: { pump_1.fault.trip: normal } }

@@ -137,6 +137,14 @@ rules! {
     OPCUA_SECURITY   = "IRON-E122", Some("REQ-DRV-045"), "specs/protocol-drivers.md";
     OPCUA_PASSWORD   = "IRON-E123", Some("REQ-DRV-046"), "specs/protocol-drivers.md";
     PASSWORD_FIELD   = "IRON-E124", Some("REQ-DRV-046"), "specs/protocol-drivers.md";
+    PLC_SOURCE       = "IRON-E150", Some("REQ-PLC-003"), "specs/plc-logic.md";
+    PLC_DIRECTORY    = "IRON-E151", Some("REQ-PLC-001"), "specs/plc-logic.md";
+    PLC_VARIABLE     = "IRON-E152", Some("REQ-PLC-005"), "specs/plc-logic.md";
+    PLC_TYPE         = "IRON-E153", Some("REQ-PLC-005"), "specs/plc-logic.md";
+    PLC_DIRECTION    = "IRON-E154", Some("REQ-PLC-005"), "specs/plc-logic.md";
+    PLC_PROGRAM      = "IRON-E155", Some("REQ-PLC-004"), "specs/plc-logic.md";
+    PLC_AMBIGUOUS    = "IRON-E156", Some("REQ-PLC-005"), "specs/plc-logic.md";
+    PLC_UNASSIGNED   = "IRON-E157", Some("REQ-PLC-015"), "specs/plc-logic.md";
     NOT_IMPLEMENTED  = "IRON-E900", None, "business/roadmap.md";
     MISSING_UNIT     = "IRON-W001", None, "specs/tag-model.md";
     RETENTION_ORDER  = "IRON-W002", Some("REQ-HIS-014"), "specs/historian.md";
@@ -146,6 +154,8 @@ rules! {
     TYPE_UNUSED      = "IRON-W100", None, "specs/device-types.md";
     OPEN_CONNECTION  = "IRON-W120", Some("REQ-DRV-045"), "specs/protocol-drivers.md";
     UNPINNED_CERTIFICATE = "IRON-W121", Some("REQ-DRV-044"), "specs/protocol-drivers.md";
+    PLC_UNBOUND      = "IRON-W150", Some("REQ-PLC-006"), "specs/plc-logic.md";
+    PLC_UNREAD       = "IRON-W151", Some("REQ-PLC-006"), "specs/plc-logic.md";
     NOT_VALIDATED    = "IRON-W900", None, "business/roadmap.md";
 }
 

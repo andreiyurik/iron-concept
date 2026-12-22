@@ -23,7 +23,7 @@ r:
 fn run(scenario: &str) -> sim::Outcome {
     let checked = check(&Files::from([("config/tags/r.yaml".to_string(), TAGS.to_string())]));
     assert!(checked.report.is_valid(), "{:#?}", checked.report.diagnostics);
-    sim::run("test/sim/scenarios/s.yaml", scenario, &checked.project)
+    sim::run("test/sim/scenarios/s.yaml", scenario, &checked.project, &[])
 }
 
 #[test]

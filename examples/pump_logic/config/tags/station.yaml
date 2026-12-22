@@ -1,0 +1,5 @@
+station:
+  running:
+    source: modbus://ps_plc/discrete/0x0000
+    simulate: "step:false:false:0s"
+    type: bool

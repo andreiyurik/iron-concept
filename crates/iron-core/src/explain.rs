@@ -1,5 +1,6 @@
 use crate::edit::{inline, render, Value};
 use crate::manifest::{self, Declared, Manifest, TagEntry, NOT_IMPLEMENTED, OWNER};
+use crate::plc::{Flow, Logic};
 use iron_config::diag::Report;
 use iron_config::model::{self, DeviceType, Instance, ParamKind};
 use iron_config::schema::{FieldSpec, COMMAND_FIELDS, EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT, EVIDENCE_QUOTE, NOTIFICATIONS, TAG_FIELDS};
@@ -30,7 +31,11 @@ pub struct Answer {
 }
 
 pub fn explain(files: &Files, query: &Query) -> Result<Answer, Report> {
-    let m = manifest::build(files)?;
+    let checked = crate::plc::check(files);
+    if !checked.report.is_valid() {
+        return Err(checked.report);
+    }
+    let m = manifest::derive(&checked.project);
     Ok(match query {
         Query::Overview => overview(&m),
         Query::Mimic(name) => mimic(&m, name),
@@ -39,7 +44,7 @@ pub fn explain(files: &Files, query: &Query) -> Result<Answer, Report> {
             doc["status"] = json!("ok");
             Answer { found: true, text: format!("{doc:#}\n"), json: doc }
         }
-        Query::Ref(name) => reference(&m, name),
+        Query::Ref(name) => in_program(reference(&m, name), &checked.logic, name),
         Query::Area(area) => pack(&m, area),
         Query::Effective(scope) => effective(&m, scope.as_deref()),
     })
@@ -152,6 +157,17 @@ fn reference(m: &Manifest, name: &str) -> Answer {
         text.push_str(&instance_text(name, i));
     }
     Answer { found: true, json, text }
+}
+
+fn in_program(mut answer: Answer, logic: &[Logic], name: &str) -> Answer {
+    let tag = |l: &Logic| l.tags.iter().find(|t| t.path.as_str() == name).map(|t| (l.directory(), t.variable.clone(), t.flow));
+    let command =
+        |l: &Logic| l.commands.iter().find(|c| c.path.as_str() == name).map(|c| (l.directory(), c.variable.clone(), Flow::FieldToPlc));
+    let Some((program, variable, flow)) = logic.iter().find_map(|l| tag(l).or_else(|| command(l))) else { return answer };
+    let (name, ty, flow) = (variable.name(), variable.type_name(), flow.describe());
+    answer.json["plc"] = json!({ "program": program, "variable": name, "type": ty, "flow": flow });
+    let _ = writeln!(answer.text, "PLC: {program} variable {name} : {ty}, {flow}");
+    answer
 }
 
 fn pack(m: &Manifest, area: &str) -> Answer {

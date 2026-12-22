@@ -1,0 +1,39 @@
+params:
+  number: { type: integer }
+  base: { type: integer }
+tags:
+  contactor:
+    source: modbus://ps_plc/discrete/{base}
+    simulate: "step:false:false:0s"
+    type: bool
+    description: "The PLC's output to the motor starter"
+
+  contactor_closed:
+    source: modbus://ps_plc/discrete/{base + 1}
+    simulate: "calc:{instance}.contactor"
+    type: bool
+    description: "Auxiliary contact of the motor starter"
+
+  running:
+    source: modbus://ps_plc/discrete/{base + 2}
+    simulate: "calc:{instance}.contactor_closed"
+    type: bool
+
+  fault:
+    source: modbus://ps_plc/discrete/{base + 3}
+    simulate: "step:false:false:0s"
+    type: bool
+    description: "Latched in the PLC until station.reset"
+    alarms:
+      trip:
+        state: true
+        priority: 1
+        message: "Pump {number} tripped: no contactor feedback or motor overcurrent"
+
+  motor_current:
+    source: modbus://ps_plc/input/{base}
+    simulate: "follow:if({instance}.contactor_closed, 8, 0):500ms"
+    type: float32
+    unit: "A"
+    deadband: 0.2
+    range: [0, 40]

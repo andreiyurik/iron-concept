@@ -190,9 +190,10 @@ regular contributors, first revenue signal, 2,000+ stars.
   community drivers prove themselves as plugins, then graduate into core
 - Enterprise tier launch: SSO, multi-site, compliance reporting — boundary
   per [model.md](model.md), defined publicly before the first sale
-- PLC runtime exploration begins, strictly per
-  [specs/plc-runtime.md](../specs/plc-runtime.md): WASM target upstreamed to
-  `plc-lang/rusty`, `iron test --sim` proof of concept
+- PLC runtime exploration, strictly per
+  [specs/plc-runtime.md](../specs/plc-runtime.md). PLC logic in Structured
+  Text did not wait for this phase (owner's decision, 2026-12-22):
+  [specs/plc-logic.md](../specs/plc-logic.md)
 - Community milestones: first community-contributed protocol driver, first
   integrator publicly building on IRON, monthly community call
 - Non-cash sponsorships: Hetzner OSS program (CI + demo infra), hardware

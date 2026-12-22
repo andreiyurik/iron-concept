@@ -8,6 +8,8 @@ pub mod io_list;
 pub mod manifest;
 pub mod mcp;
 pub mod ops;
+mod plant;
+pub mod plc;
 pub mod probe;
 pub mod project;
 pub mod scaffold;
@@ -15,4 +17,5 @@ pub mod sim;
 pub mod site;
 pub mod starters;
 
-pub use iron_config::{check, missing_secrets, validate, Checked, Diagnostic, Files, Report, Severity, TELEGRAM_TOKEN_VARIABLE};
+pub use iron_config::{check, missing_secrets, Checked, Diagnostic, Files, Report, Severity, TELEGRAM_TOKEN_VARIABLE};
+pub use plc::validate;

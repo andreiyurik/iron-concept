@@ -13,7 +13,10 @@ these are the rules everything else follows.
    may not.
 2. **Honest by policy.** Every performance number is either a cited external
    benchmark or explicitly labeled a **target**. IRON has no measurements of
-   itself. Committed scope is supervisory SCADA only; the PLC runtime is
+   itself. Committed scope is supervisory SCADA and PLC logic in Structured
+   Text, checked and simulated off the hardware
+   ([docs/specs/plc-logic.md](docs/specs/plc-logic.md); owner's decision,
+   2026-12-22) and never run on a real PLC so far. A PLC runtime of our own is
    exploration and must always be visibly gated as such. If a sentence reads
    as marketing where engineering should be, it is a bug.
 
@@ -106,6 +109,10 @@ these are the rules everything else follows.
   supervision, connection health, the read-only `probe`); `iron-core`
   reaches the probe only through the `Device` function the CLI injects
   ([ADR 0037](docs/decisions/0037-commissioning-probe.md)).
+  `crates/iron-logic` compiles and steps a PLC program on IronPLC, an
+  independent MIT project despite the similar name; no other crate names it,
+  and only `iron-core` depends on it
+  ([ADR 0053](docs/decisions/0053-plc-logic-in-structured-text.md)).
   `crates/iron-historian` is the storage contract, its SQLite engine, and
   the consumer that stores transport data before acknowledging it; the
   pure query semantics live in `iron-domain::history`.

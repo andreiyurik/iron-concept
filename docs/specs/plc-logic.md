@@ -1,0 +1,176 @@
+---
+status: draft
+type: spec
+depends-on: [architecture, testing, command-path, protocol-drivers]
+---
+
+# PLC logic in the project
+
+A PLC program in Structured Text (IEC 61131-3) lives beside the tags,
+alarms, and commands it serves. `iron validate` compiles it and checks both
+sides agree; `iron test --sim` executes it against the process simulator.
+Then the same text goes into the engineer's own tool. Why, and on what
+evidence: [ADR 0053](../decisions/0053-plc-logic-in-structured-text.md).
+
+**Status:** checked and executed off the hardware. **Nothing here has run on
+a real PLC**, and IRON has no PLC runtime
+([plc-runtime.md](plc-runtime.md) stays exploration). A passing scenario
+says the logic does what the scenario asks; it says nothing about the target's
+timing, I/O wiring, or compiler. Protection stays in the PLC and in
+hard-wired circuits, and is proven on site.
+
+## Where it lives
+
+```
+plc/
+  ps_plc/          the program of the PLC behind the connection ps_plc
+    pump.st        FUNCTION_BLOCK FB_Pump
+    station.st     PROGRAM Station: its VAR_INPUT and VAR_OUTPUT are the interface
+    task.st        CONFIGURATION: the cycle time
+```
+
+- Every `.st` file in `plc/<connection>/` and below it forms one program,
+  and the directory MUST be named after an entry of
+  `config/connections.yaml`. A project without `plc/` is
+  unchanged in every respect. `REQ-PLC-001 unit`
+- Only `iron validate`, `iron test`, and `iron explain` read `plc/`. The
+  server and the edge MUST NOT load it, and it MUST NOT change the
+  [config hash](config-lifecycle.md#config-hash): IRON never executes this
+  logic on a site. `REQ-PLC-002 unit`
+- IRON MUST NOT offer an operation that writes a program into a PLC, starts
+  it, or stops it. The engineer's tool does that. `REQ-PLC-014 review`
+
+## The program
+
+- The language is strict IEC 61131-3 Edition 2 Structured Text, the subset
+  the common tools share. A problem the compiler reports MUST appear in
+  `iron validate` at its file, line, and column, with the compiler's own
+  code. `REQ-PLC-003 unit`
+- A directory MUST declare exactly one program instance, in a task whose
+  `INTERVAL` is a whole number of milliseconds. IRON assumes no cycle time:
+  every timer in the program depends on it. `REQ-PLC-004 unit`
+- `iron validate` MUST refuse, at its line and before compiling, code the
+  compiler cannot survive: more than 256 levels of blocks, parentheses, and
+  operators of one expression together, a variable reached through more than 8
+  members and subscripts, an `IF` with more than 1000 `ELSIF` branches, and a
+  declaration that holds more than 65 536 array elements and variables,
+  types it uses included. A compiler that stops without a diagnostic MUST be
+  an error, never the end of the process that asked. `REQ-PLC-016 unit`
+- An address in the program (`AT %IX0.0`, `%QX0.1`) MUST be refused: the
+  tag owns it, and nothing would drive it in a scenario. So MUST `VAR_IN_OUT`
+  of a program or function block, which IronPLC does not execute; a
+  function may have one. `REQ-PLC-017 unit`
+- A UTF-8 byte order mark and CRLF line ends are accepted. A file that is not
+  UTF-8 (an older Windows tool writes the system's code page) MUST be an
+  error at its first such byte, beside the rest of the project's diagnostics.
+  A file whose name starts with a dot, such as an editor's lock
+  `.#pump.st`, is not a source. `REQ-PLC-018 unit`
+
+## Binding: the address is written once
+
+The tag's `source` or the command's `target` owns the address. The program
+contains no addresses; it declares a variable with the same name, a dot
+written as an underscore:
+
+| IRON | Program | Direction |
+|---|---|---|
+| command `station.run` | `VAR_INPUT station_run : BOOL;` | the Command Service asks |
+| tag `pump_1.motor_current` | `VAR_INPUT pump_1_motor_current : REAL;` | the field drives it, the PLC reads it and publishes it |
+| tag `pump_1.fault` | `VAR_OUTPUT pump_1_fault : BOOL;` | the program computes it |
+
+- Every tag and command on the connection MUST have its variable in the
+  program's `VAR_INPUT` or `VAR_OUTPUT`, with the matching type, and a
+  command's variable MUST be a `VAR_INPUT`. Names compare without case, and
+  two paths that give one name are an error. `REQ-PLC-005 unit`
+- A `VAR_INPUT` that no tag or command names MUST be reported as a warning:
+  nothing drives it in a scenario. So MUST one that a tag or command names
+  and the program never reads. `REQ-PLC-006 unit`
+- The section says who drives a tag, and the program's body MUST confirm it:
+  a tag's `VAR_OUTPUT` that the program never assigns, and a tag's
+  `VAR_INPUT` that it does assign, are errors. Otherwise a scenario would
+  test a value that nobody computes, or one its generator overwrites. A
+  command's variable may be assigned: a program clears the request it has
+  served. `REQ-PLC-015 unit`
+
+| Tag type | Structured Text |
+|---|---|
+| `bool` | `BOOL` |
+| `int16`, `uint16` | `INT`; `UINT` or `WORD` |
+| `int32`, `uint32` | `DINT`; `UDINT` or `DWORD` |
+| `float32`, `float64` | `REAL`, `LREAL` |
+
+A tag's `simulate:` does not say which way it points: a computed tag has one
+too, for `iron dev`, and for the generators that read it. What stays
+undetected is a field signal that the program also assigns in `VAR_OUTPUT`.
+
+A tag with `scaling` exchanges its raw value with the program. A tag and a
+command with the same path are one variable: the command writes it and the
+tag reads it back. Assigning the variables to the PLC's own registers is
+still done by hand in the engineer's tool, from the addresses in `config/`.
+
+## Executing it in a scenario
+
+`iron test --sim` ([testing.md](testing.md#level-3--simulation-scenarios))
+runs the program one cycle at a time in simulated time:
+
+- Each cycle MUST take the field's values, run the program once at that
+  instant, and publish what it computed, then evaluate derived tags and
+  alarms. The field's values come from the tags' `simulate:` generators,
+  stepped once per cycle and reading the previous cycle's outputs. The same
+  project and scenario MUST give the same result. `REQ-PLC-007 unit`
+- `set` drives a tag the program reads, and holds it from then on in place of
+  its generator. `command` writes a command's value after checking its type
+  and `limits`. Setting a tag the program computes MUST fail the scenario, as
+  MUST a command no program receives. `REQ-PLC-008 unit`
+- `expect` MUST accept a tag path with a value beside an alarm with a state,
+  and a failure MUST name both the expected and the actual value. Numbers
+  are equal within 1e-6. `REQ-PLC-009 unit`
+- A program that stops with a fault, or does not finish a cycle within its
+  budget, MUST fail the scenario with the reason instead of hanging it.
+  `REQ-PLC-010 unit`
+
+```yaml
+timeline:
+  - { t: 0s, set: { pump_1.contactor_closed: false } }   # the starter never closes
+  - { t: 1s, command: { station.run: true } }
+assertions:
+  - { at: 4500ms, expect: { pump_1.fault.trip: active, pump_2.running: true } }
+```
+
+A scenario's `command` stands for a write the Command Service has already
+accepted: roles, confirmation, cooldown, and `max_step` are not exercised
+here. Polling and transport delays are not simulated either: a tag changes in
+the cycle that computes it. Without `plc/`, generators do not feed scenarios.
+`iron dev` does not execute the program; its tags move by `simulate:`.
+
+## Into the engineer's tool
+
+- Today: the `.st` files are plain text. `FUNCTION_BLOCK` and `PROGRAM`
+  bodies are pasted into CODESYS or TwinCAT, and the task is set up there.
+- `iron plc export` MUST write PLCopen TC6 XML, which CODESYS and TwinCAT
+  import, together with the list of variables and addresses taken from
+  `config/`. `REQ-PLC-013 integration pending`
+
+The text in Git stays the source: a change made in the engineer's tool comes
+back as an edit to the `.st` file, by hand for now.
+
+## What an agent sees
+
+- `iron explain` on a bound tag or command MUST name the program, the
+  variable, its type, and its direction. `REQ-PLC-011 unit`
+- `iron validate` (also over MCP) answers with the diagnostics above. IRON's
+  MCP tools do not write `.st` files.
+- A change under `plc/` can move equipment, so the review operation MUST list
+  every one and require a person's approval, as it does for commands and
+  rules. `REQ-PLC-012 unit`
+
+## With device types
+
+A [device type](device-types.md) expands to ordinary tags and commands before
+the binding above, so an instance's tags bind like any others and an error
+points at the type's line. `examples/pump_logic` describes its pump once this
+way.
+
+Not built: a type that names the function block implementing it, with the
+block's call for each instance generated into the `PROGRAM`. Until then the
+program writes one call per pump by hand.

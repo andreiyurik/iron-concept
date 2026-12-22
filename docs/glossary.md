@@ -41,7 +41,7 @@ document contradicts the glossary, the document is wrong — fix one of them.
 | **PLC** | Programmable logic controller — the device executing control logic in a deterministic scan cycle |
 | **Scan cycle** | The PLC's read-inputs → execute-logic → write-outputs loop, typically 1–10ms |
 | **IEC 61131-3** | The PLC programming language standard (Structured Text, Ladder, FBD…) |
-| **Structured Text (ST)** | The textual IEC 61131-3 language; Git-friendly, the focus of [specs/plc-runtime.md](specs/plc-runtime.md) |
+| **Structured Text (ST)** | The textual IEC 61131-3 language; Git-friendly, the language of [PLC logic in a project](specs/plc-logic.md) |
 | **Online change** | Modifying a running PLC program without stopping the process — the hardest unsolved problem for open runtimes |
 | **Commissioning** | On-site verification that every physical signal matches configuration; IRON's [`iron field`](specs/field-verification.md) workflow |
 | **Drift** | Divergence between the configuration in Git and what actually runs; detected by `iron diff`, which separates attributed adjustments from unexplained drift |
