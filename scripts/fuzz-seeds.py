@@ -118,7 +118,7 @@ def main():
         with open(p, encoding="utf-8") as f:
             greenhouse[rel] = f.read()
 
-    seeds = {name: set() for name in ["expression", "source", "yaml", "project", "modbus_frame", "modbus_client", "s7_client", "domain", "command_request", "structured_text"]}
+    seeds = {name: set() for name in ["expression", "source", "yaml", "project", "modbus_frame", "modbus_client", "s7_client", "domain", "command_request", "structured_text", "plcopen"]}
     all_projects = [greenhouse] + [files for data in vectors.values() for files in projects(data)]
     parsed_files = [load_text(text) for files in all_projects for text in files.values()]
 
@@ -184,6 +184,13 @@ def main():
             sources.append(f.read())
     seeds["structured_text"].update(sources)
     seeds["structured_text"].add(b"\n".join(sources))
+
+    for p in glob.glob(os.path.join(ROOT, "crates", "iron-core", "tests", "fixtures", "*.xml")):
+        with open(p, "rb") as f:
+            whole = f.read()
+        seeds["plcopen"].add(whole)
+        seeds["plcopen"].add(whole.replace(b"interfaceasplaintext", b"attributes"))
+        seeds["plcopen"].add(whole.replace(b"<ST>", b"<LD>").replace(b"</ST>", b"</LD>"))
 
     for name, items in seeds.items():
         directory = os.path.join(CORPUS, name)

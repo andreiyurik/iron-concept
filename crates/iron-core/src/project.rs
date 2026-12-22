@@ -133,9 +133,9 @@ fn stage(targets: &[(&String, PathBuf)], loaded: &Files, files: &Files, made: &m
             io::Error::new(e.kind(), why)
         })?);
     }
-    for (rel, path) in targets.iter().filter(|(rel, _)| rel.starts_with(CONFIG_DIR)) {
-        let on_disk = match std::fs::read_to_string(path) {
-            Ok(text) => Some(text),
+    for (rel, path) in targets.iter().filter(|(rel, _)| rel.starts_with(CONFIG_DIR) || is_source(rel)) {
+        let on_disk = match std::fs::read(path) {
+            Ok(bytes) => Some(decode(&bytes)),
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => return Err(at(path, e)),
         };

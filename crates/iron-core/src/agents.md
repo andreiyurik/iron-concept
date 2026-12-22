@@ -45,7 +45,8 @@ config/
   types/         device types: one file per kind of equipment (optional)
   dashboards/    screens: one file per screen (optional)
   connections.yaml  host aliases and protocol parameters (optional)
-plc/             PLC programs in Structured Text, one directory per connection (optional)
+plc/             PLC programs in Structured Text, one directory per connection (optional);
+                 `iron plc export` and `import` exchange them with CODESYS or TwinCAT
 test/
   sim/scenarios/ simulation timelines; run them with `iron test --sim`
 ```

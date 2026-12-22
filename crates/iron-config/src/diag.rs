@@ -149,6 +149,7 @@ rules! {
     PLC_PROGRAM      = "IRON-E155", Some("REQ-PLC-004"), "specs/plc-logic.md";
     PLC_AMBIGUOUS    = "IRON-E156", Some("REQ-PLC-005"), "specs/plc-logic.md";
     PLC_UNASSIGNED   = "IRON-E157", Some("REQ-PLC-015"), "specs/plc-logic.md";
+    PLC_EXCHANGE     = "IRON-E158", Some("REQ-PLC-020"), "specs/plc-logic.md";
     DASHBOARD        = "IRON-E160", Some("REQ-VIS-033"), "specs/visual-system.md";
     DASHBOARD_TAG    = "IRON-E161", Some("REQ-VIS-034"), "specs/visual-system.md";
     DASHBOARD_COMMAND = "IRON-E162", Some("REQ-VIS-003"), "specs/visual-system.md";
@@ -164,6 +165,7 @@ rules! {
     UNPINNED_CERTIFICATE = "IRON-W121", Some("REQ-DRV-044"), "specs/protocol-drivers.md";
     PLC_UNBOUND      = "IRON-W150", Some("REQ-PLC-006"), "specs/plc-logic.md";
     PLC_UNREAD       = "IRON-W151", Some("REQ-PLC-006"), "specs/plc-logic.md";
+    PLC_NOT_CARRIED  = "IRON-W152", Some("REQ-PLC-020"), "specs/plc-logic.md";
     NOT_VALIDATED    = "IRON-W900", None, "business/roadmap.md";
 }
 

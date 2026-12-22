@@ -4,7 +4,10 @@ timeline:
   - { t: 5s, command: { station.run: false } }
   - { t: 6s, command: { station.run: true } }
   - { t: 10s, set: { pump_2.motor_current: 18 } }
+  - { t: 14s, set: { pump_2.motor_current: 0 } }
+  - { t: 15s, command: { station.reset: true } }
 assertions:
-  - { at: 9s, expect: { pump_2.running: true, pump_1.running: false } }
+  - { at: 9s, expect: { pump_2.running: true, pump_1.running: false, station.running: true } }
   - { at: 11900ms, expect: { pump_2.fault: false } }
   - { at: 13s, expect: { pump_2.fault.trip: active, pump_2.running: false, pump_1.running: true, station.running: true } }
+  - { at: 16s, expect: { pump_2.fault: false, pump_1.running: true } }

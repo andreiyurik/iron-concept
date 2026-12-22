@@ -10,6 +10,7 @@ pub mod mcp;
 pub mod ops;
 mod plant;
 pub mod plc;
+pub mod plcopen;
 pub mod probe;
 pub mod project;
 pub mod scaffold;

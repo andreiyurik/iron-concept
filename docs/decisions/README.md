@@ -63,6 +63,7 @@ support are in [../specs/](../specs/).
 | [0054](0054-a-dashboard-is-a-list-of-widgets.md) | A dashboard is a list of widgets with widths in words, and an area is its own faceplate | Proposed |
 | [0056](0056-own-s7-client.md) | Our own S7 client: many addresses per request, a bit written as a bit | Proposed |
 | [0057](0057-mqtt-client.md) | MQTT: an adopted codec, our own session, and what a broker does not prove | Proposed |
+| [0061](0061-the-codesys-exchange.md) | PLC programs go to CODESYS and back as PLCopen XML; Git stays the source | Proposed |
 
 ## Proposing a decision
 

@@ -122,6 +122,18 @@ fn req_plc_007_a_scenario_runs_the_program_cycle_by_cycle_and_fails_when_the_log
         (PUMP, "ELSIF reset_pressed.Q THEN", "ELSIF reset THEN", "held_reset_keeps_fault"),
         (
             STATION,
+            "reset := station_reset,\n         contactor_closed := pump_2",
+            "reset := FALSE,\n         contactor_closed := pump_2",
+            "standby_overcurrent_returns_duty",
+        ),
+        (
+            STATION,
+            "station_running := pump_1.running OR pump_2.running",
+            "station_running := pump_1.running",
+            "standby_overcurrent_returns_duty",
+        ),
+        (
+            STATION,
             PUMP_2_LIMIT,
             "motor_current := pump_2_motor_current,\n         current_limit := 999.0",
             "standby_overcurrent_returns_duty",
@@ -365,4 +377,14 @@ fn req_plc_018_files_as_windows_tools_write_them() {
 fn req_plc_017_in_out_variables_of_a_block_are_refused() {
     let files = changed(STATION, "END_VAR\nVAR_OUTPUT", "END_VAR\nVAR_IN_OUT\n  shared : INT;\nEND_VAR\nVAR_OUTPUT");
     refused(&files, "shared : INT", "VAR_IN_OUT");
+}
+
+#[test]
+fn req_plc_003_notation_the_common_tools_write_is_accepted() {
+    let mut files =
+        changed(PUMP, "  running := contactor AND contactor_closed;", "  // both\n  running := contactor AND contactor_closed;");
+    let text = files.get_mut(PUMP).unwrap();
+    *text = text.replacen("\nVAR\n", "\nVAR\nEND_VAR\nVAR\n", 1);
+    assert!(text.contains("// both") && text.contains("VAR\nEND_VAR"));
+    assert_eq!(iron_core::validate(&files).diagnostics, []);
 }

@@ -22,7 +22,7 @@ iron field      field verification workflow (commissioning)
 iron diff       show drift between Git config and what is running
 ```
 
-Ten you reach for less often:
+Eleven you reach for less often:
 
 ```
 iron probe      read an unknown Modbus device: which addresses answer, which byte order (read-only)
@@ -30,6 +30,7 @@ iron generate   add a tag · alarm · command · rule · connection, or import a
 iron edit       set · add · remove one entry of the configuration by its dotted path
 iron review     show which changes can move equipment (uncommitted, or a Git range)
 iron explain    answer "where does this go and why" (--effective · --area · --mimic · --manifest)
+iron plc        carry a PLC program to CODESYS or TwinCAT and back (export · import)
 iron site       read a running site: values · alarms · history · commands (read-only)
 iron console    a live REPL against a running site (READ; WRITE only through the Command Path)
 iron server     run the IRON process — what a container or a Pi runs (--role all|edge|server)
@@ -468,6 +469,18 @@ iron review origin/main...HEAD --check     # a branch, in CI
   warn when a version does not validate. `REQ-CLI-022 integration`
 - With `--check` it MUST exit 1 when there is such a change or a version
   does not validate. `REQ-CLI-023 integration`
+
+## iron plc
+
+```bash
+iron plc export                            # ps_plc.xml, for Project > Import PLCopenXML
+iron plc import ps_plc.xml --dry-run       # what the engineer changed there, as a diff
+iron plc import ps_plc.xml                 # write it into plc/
+```
+
+`--connection NAME` picks the program when the project has several. What is
+carried, refused, and named is in
+[plc-logic.md](plc-logic.md#into-the-engineers-tool-and-back).
 
 ## iron explain
 
