@@ -131,10 +131,8 @@ async fn req_dep_004_an_existing_data_directory_is_checked_never_changed() {
         match started {
             Ok(site) => {
                 assert!(starts, "{existing:o} should have been refused");
-                assert_eq!(!site.warnings.is_empty(), warns, "{existing:o}: {:?}", site.warnings);
-                if warns {
-                    assert!(site.warnings[0].contains("readable by group or others"), "{:?}", site.warnings);
-                }
+                let warned = site.warnings.iter().any(|w| w.contains("readable by group or others"));
+                assert_eq!(warned, warns, "{existing:o}: {:?}", site.warnings);
                 site.shutdown().await.unwrap();
                 assert_eq!(mode(&f.data.join("historian.db")), 0o600, "a database file the server creates is its owner's only");
             }
@@ -196,4 +194,23 @@ async fn req_drv_073_an_mqtt_user_without_a_password_refuses_to_start_naming_its
     o.sim = false;
     let report = iron_runtime::start(o).await.err().expect("started without the password").to_string();
     assert!(report.contains("IRON-E123") && report.contains("IRON_MQTT_PASSWORD_BROKER is not set"), "{report}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cli_037_the_start_names_the_tags_nothing_simulates_and_how_to_give_them_a_value() {
+    let silent = "a:\n  hot: { source: \"modbus://plc_01/holding/0\", type: float32, unit: K, range: [0, 50] }\n  on: { source: \"modbus://plc_01/coil/0\", type: bool, simulate: \"step:true:true:0s\" }\n";
+    let f = fixture("unsimulated", &[("config/tags/a.yaml", silent)]);
+    for (sets, warned) in [(vec![], true), (vec!["a.hot=sine:0:50:60s".to_string()], false)] {
+        let mut o = options(&f);
+        (o.sim, o.sets) = (true, sets);
+        let site = iron_runtime::start(o).await.unwrap();
+        let said = site.warnings.iter().filter(|w| w.contains("1 tag reads a device and has no `simulate:`")).count();
+        assert_eq!(said, usize::from(warned), "{:?}", site.warnings);
+        assert!(
+            !warned || site.warnings.iter().any(|w| w.contains("iron edit set a.hot.simulate \"sine:0:50:60s\"")),
+            "{:?}",
+            site.warnings
+        );
+        site.shutdown().await.unwrap();
+    }
 }

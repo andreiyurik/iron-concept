@@ -213,22 +213,7 @@ impl Report {
 
     #[must_use]
     pub fn text(&self) -> String {
-        let mut out = String::new();
-        for d in &self.diagnostics {
-            let mark = if d.severity == Severity::Error { "❌" } else { "⚠️ " };
-            let l = &d.location;
-            let subject = if l.path.is_empty() { String::new() } else { format!("  {}", one_line(&l.path)) };
-            let rule = d.requirement.map_or_else(|| d.code.to_string(), |r| format!("{} · {r}", d.code));
-            let _ = write!(
-                out,
-                "{mark} {}:{}:{}{subject}\n   {}  [{rule}]\n   hint: {}\n",
-                one_line(&l.file),
-                l.line,
-                l.col,
-                one_line(&d.message),
-                one_line(&d.hint)
-            );
-        }
+        let mut out = self.problems();
         let errors = self.errors();
         let warnings = self.diagnostics.len() - errors;
         let counts = format!("{}, {}", plural(self.tags, "tag"), plural(self.commands, "command"));
@@ -237,6 +222,20 @@ impl Report {
             (0, w) => writeln!(out, "✅ {counts} — valid, {}", plural(w, "warning")),
             (e, w) => writeln!(out, "{counts} — {}, {}", plural(e, "error"), plural(w, "warning")),
         };
+        out
+    }
+
+    #[must_use]
+    pub fn problems(&self) -> String {
+        let mut out = String::new();
+        for d in &self.diagnostics {
+            let mark = if d.severity == Severity::Error { "❌" } else { "⚠️ " };
+            let l = &d.location;
+            let subject = if l.path.is_empty() { String::new() } else { format!("  {}", one_line(&l.path)) };
+            let rule = d.requirement.map_or_else(|| d.code.to_string(), |r| format!("{} · {r}", d.code));
+            let (file, message, hint) = (one_line(&l.file), one_line(&d.message), one_line(&d.hint));
+            let _ = write!(out, "{mark} {file}:{}:{}{subject}\n   {message}  [{rule}]\n   hint: {hint}\n", l.line, l.col);
+        }
         out
     }
 }

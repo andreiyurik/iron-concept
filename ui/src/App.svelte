@@ -131,6 +131,9 @@
           <CommandPanel states={live.states} tags={live.byPath} />
         {:else}
           <Overview {areas} states={live.states} {alarms} />
+          {#if areas.length === 1 && live.dashboards.length === 0}
+            <AreaScreen area={areas[0]} states={live.states} series={live.series} {alarms} now={live.now} {selected} onselect={(path) => (selected = path)} />
+          {/if}
         {/if}
       </main>
       {#if faceplateTag}

@@ -123,7 +123,14 @@ impl Validator<'_> {
                 let kind = if whole { "a whole number" } else { "a number" };
                 let range = if max.is_finite() { format!("from {min} to {max}") } else { format!("{min} or greater") };
                 let message = format!("`{key}` must be {kind}, {range}");
-                self.report(rule, file, &format!("{base}.{key}"), n.span, &message, "Correct the value.");
+                self.report(
+                    rule,
+                    file,
+                    &format!("{base}.{key}"),
+                    n.span,
+                    &message,
+                    &format!("Write {kind} {range}, with no letters or unit."),
+                );
             }
         }
     }

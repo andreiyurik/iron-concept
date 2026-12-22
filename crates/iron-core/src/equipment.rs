@@ -291,6 +291,35 @@ fn flatten(member: &Member, prefix: String, out: &mut BTreeMap<String, String>) 
     }
 }
 
+fn decides(kind: Kind, field: &FieldChange) -> bool {
+    let name = field.field.as_str();
+    match kind {
+        Kind::Command => {
+            let named = ["target", "limits", "max_step", "requires_role", "requires_confirm", "feedback_tag", "protection"];
+            named.contains(&name) || name.starts_with("rules.")
+        }
+        Kind::Tag => ["source", "derived"].contains(&name) || name.starts_with("scaling"),
+        Kind::Connection => ["host", "port", "unit", "security"].contains(&name),
+        Kind::Button => name == "buttons",
+        Kind::Dashboard => field.after.as_deref().is_some_and(|widget| widget.contains("command:")),
+        Kind::Program => false,
+        Kind::Package => true,
+    }
+}
+
+fn what_a_new_one_does(change: &Change) -> String {
+    let (told, rest): (Vec<_>, Vec<_>) = change.fields.iter().partition(|f| decides(change.kind, f));
+    let mut out = String::new();
+    for f in told {
+        let _ = writeln!(out, "    {}: {}", f.field, f.after.as_deref().unwrap_or_default());
+    }
+    if !rest.is_empty() && change.kind != Kind::Program {
+        let names = rest.iter().map(|f| f.field.as_str()).collect::<Vec<_>>().join(", ");
+        let _ = writeln!(out, "    also sets {names} (--json shows the values)");
+    }
+    out
+}
+
 #[must_use]
 pub fn text(changes: &[Change]) -> String {
     let mut out = String::new();
@@ -316,6 +345,10 @@ pub fn text(changes: &[Change]) -> String {
         let commands = c.commands.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
         let why = if c.kind == Kind::Command || c.commands.is_empty() { String::new() } else { format!(" — reaches {commands}") };
         let _ = writeln!(out, "  {kind} {} {how}  {}:{}{}", one_line(&c.name), one_line(&c.file), c.line, one_line(&why));
+        if c.change == How::Added {
+            out.push_str(&what_a_new_one_does(c));
+            continue;
+        }
         for f in &c.fields {
             let side = |v: &Option<String>| one_line(v.as_deref().unwrap_or("(none)"));
             let _ = writeln!(out, "    {}: {} → {}", one_line(&f.field), side(&f.before), side(&f.after));

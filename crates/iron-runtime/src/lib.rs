@@ -7,8 +7,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use iron_auth::{first_user_hint, Auth, Store, AUTH_FILE};
-use iron_config::diag::Report;
-use iron_config::model::{Project, Source};
+use iron_config::diag::{plural, Report};
+use iron_config::model::{Project, Source, Tag};
 use iron_config::Files;
 use iron_domain::alarm::{AlarmKey, Detector};
 use iron_domain::path::{EdgeId, Segment};
@@ -18,6 +18,7 @@ use iron_domain::sim::Generator;
 use iron_domain::source::SourceError;
 use iron_domain::time::Millis;
 use iron_domain::transport::Ownership;
+use iron_domain::TagType;
 use iron_edge::{EdgeConfig, Plan, Stopped};
 use iron_historian::{SqliteHistorian, Storage};
 use iron_server::api::{self, Access, Api, DevLink, History, ServedScreens};
@@ -205,6 +206,32 @@ pub fn declared_simulations(project: &mut Project) {
         if let (Some(Source::Device(_) | Source::Unsupported(_)), Some(generator)) = (&tag.source, &tag.simulate) {
             tag.source = Some(Source::Sim(generator.clone()));
         }
+    }
+}
+
+const UNSIMULATED_NAMED: usize = 3;
+
+#[must_use]
+pub fn unsimulated(project: &Project) -> Option<String> {
+    let silent: Vec<_> =
+        project.tags.iter().filter(|(_, tag)| matches!(tag.source, Some(Source::Device(_) | Source::Unsupported(_)))).collect();
+    let (first, tag) = silent.first()?;
+    let named: Vec<&str> = silent.iter().take(UNSIMULATED_NAMED).map(|(path, _)| path.as_str()).collect();
+    let more = if silent.len() > named.len() { format!(", and {} more", silent.len() - named.len()) } else { String::new() };
+    let (verb, generator) = (if silent.len() == 1 { "reads" } else { "read" }, example_generator(tag));
+    Some(format!(
+        "{} {verb} a device and {} no `simulate:`, so nothing gives a value here: {}{more}. Give each one, such as: iron edit set {first}.simulate \"{generator}\"",
+        plural(silent.len(), "tag"),
+        if silent.len() == 1 { "has" } else { "have" },
+        named.join(", "),
+    ))
+}
+
+fn example_generator(tag: &Tag) -> String {
+    match (tag.ty, tag.range) {
+        (TagType::Bool, _) => "cycle:30s:false:true".to_string(),
+        (_, Some((lowest, highest))) => format!("sine:{lowest}:{highest}:60s"),
+        _ => "sine:0:100:60s".to_string(),
     }
 }
 
@@ -423,6 +450,7 @@ async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::Tcp
     let stores = open_stores(&dir, &project)?;
     let (access, fingerprint) = access(options, address, &dir, stores.auth.clone())?;
     let summary = counts(&project);
+    let unsimulated = if options.sim { unsimulated(&project) } else { None };
     let checked = Arc::new(CheckedClock::default());
     clock::keep_checking(&checked, options.clock_check, clock::CHECK_EVERY).await;
     let clock: Arc<dyn Clock> = checked;
@@ -480,6 +508,7 @@ async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::Tcp
     let started = Started { site: &site, hash, address, data_dir: &dir, sim: options.sim, notifying: notifying.as_deref() };
     log_started(&started, &summary);
     log_store_warnings(&warnings, &buffer);
+    warnings.extend(unsimulated);
     Ok(Site {
         address,
         data_dir: dir,

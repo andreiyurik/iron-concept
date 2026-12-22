@@ -11,7 +11,8 @@ in [agent-interface.md](../specs/agent-interface.md).
 
 ## Before you start
 
-1. Put the project in Git: `git init && git add . && git commit -m "start"`.
+1. Commit the project: `git add . && git commit -m "start"`. `iron new` has
+   already made the repository.
 2. Protect the main branch on your hosting service, so a change needs your
    review.
 3. In `.github/CODEOWNERS`, put your account in place of the placeholder,
