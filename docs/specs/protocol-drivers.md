@@ -703,7 +703,9 @@ Each connection runs as an independent supervised task.
   task is restarted with the same backoff, and the agent keeps running. `REQ-DRV-007 integration`
 - Writes share the connection but not the queue: a command write MUST NOT
   wait behind a full scan cycle. The command executor's request is sent
-  ahead of pending reads. `REQ-DRV-008 integration`
+  ahead of pending reads, but between two reads that are due at most two
+  commands MUST go first, so a nonstop stream of commands never stops
+  polling. `REQ-DRV-008 integration`
 - A write that times out or is cut off by a closed connection may have
   executed, and a write sent again after a timeout may execute twice. A
   command write MUST therefore be sent once and never again, whatever
@@ -713,7 +715,8 @@ Each connection runs as an independent supervised task.
   is a read and is retried like one. A write to a connection that is not
   open, a connection attempt included, fails at once and is never held for
   the reconnect; one still waiting behind a read when its TTL ends is not
-  sent. The supervisor owns the queue of writes, so this holds for every
+  sent. A write that finds 16 already waiting on an open connection fails at
+  once with reason `write_queue_full`, not `connection_down`. The supervisor owns the queue of writes, so this holds for every
   driver. `REQ-DRV-033 integration`
 
 ## Writes

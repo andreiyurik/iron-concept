@@ -1,5 +1,7 @@
 mod s7_common;
 
+use std::time::Duration;
+
 use iron_config::protocol::s7;
 use iron_domain::command::Execution;
 use iron_domain::poll::Outcome;
@@ -11,6 +13,7 @@ use iron_drivers::s7::{ADDRESS_REFUSED, CONNECTION_REFUSED};
 use iron_testkit::repo;
 use iron_testkit::s7::{block, listen, plc, Shared, DOES_NOT_EXIST, MARKERS, OUTPUTS, OUT_OF_RANGE};
 use s7_common::{address, good, item, start, Running};
+use tokio::time::Instant;
 
 async fn run(plc: &Shared, points: &[(&str, TagType)]) -> Running {
     start(listen(plc.clone()).await, points)
@@ -172,4 +175,23 @@ async fn req_drv_066_a_refused_write_is_refused_and_an_unanswered_one_is_unknown
     assert_eq!(running.write("M0.0", TagType::Bool, on).await, Execution::Unknown);
     assert_eq!(running.write("M0.0", TagType::Bool, on).await, Execution::Down, "nothing is held for the reconnect");
     assert_eq!(plc.lock().unwrap().writes.len(), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_drv_008_a_nonstop_stream_of_commands_leaves_s7_polling_its_share() {
+    let plc = plc([(block(10), vec![0; 40])]);
+    let mut running = run(&plc, &[("DB10.DBW0", TagType::Int16)]).await;
+    running.latest(1).await;
+    let handle = running.driver.write_handle();
+    for i in 1..=8 {
+        let target = handle.target(&address(&format!("DB10.DBW{}", 2 * i)), TagType::Int16).unwrap();
+        tokio::spawn(async move {
+            while target.write(Value::Number(1.0), Instant::now() + Duration::from_secs(60)).await != Execution::Down {}
+        });
+    }
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    for _ in 0..3 {
+        tokio::time::timeout(Duration::from_secs(5), running.latest(1)).await.expect("commands stopped the polling");
+    }
+    assert!(plc.lock().unwrap().writes.len() > 100);
 }

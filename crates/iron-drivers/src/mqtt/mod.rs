@@ -141,8 +141,8 @@ impl Target for MqttTarget {
             let Some(payload) = payload::write(&self.address, self.ty, value) else { return Execution::Unencodable };
             let (answer, answered) = oneshot::channel();
             let (topic, confirmed_by) = (self.address.topic.clone(), self.confirmed_by.clone());
-            if !self.requests.send(WriteRequest { topic, payload, confirmed_by, until, answer }, until) {
-                return Execution::Down;
+            if let Err(why) = self.requests.send(WriteRequest { topic, payload, confirmed_by, until, answer }, until) {
+                return why.into();
             }
             answered.await.unwrap_or(Execution::Unknown)
         })

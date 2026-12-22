@@ -57,8 +57,8 @@ impl Target for S7Target {
         Box::pin(async move {
             let Some(bytes) = encode(self.to.item.size, self.to.ty, value) else { return Execution::Unencodable };
             let (answer, answered) = oneshot::channel();
-            if !self.requests.send(WriteRequest { to: self.to, bytes, answer }, until) {
-                return Execution::Down;
+            if let Err(why) = self.requests.send(WriteRequest { to: self.to, bytes, answer }, until) {
+                return why.into();
             }
             answered.await.unwrap_or(Execution::Unknown)
         })

@@ -225,7 +225,7 @@ mod tests {
         let (_seen, requests, _task) = scripted::<true>(&[Attempt::ServesAfter(12 * SECOND)], true);
         tokio::time::sleep(SECOND).await;
         let (answers, mut answered) = mpsc::unbounded_channel();
-        assert!(requests.send(Request(answers), Instant::now() + 60 * SECOND));
+        requests.send(Request(answers), Instant::now() + 60 * SECOND).unwrap();
         let answer = tokio::time::timeout(SECOND, answered.recv()).await.expect("the write is held for the connection");
         assert_eq!(answer, Some(Err(NotWritten::Down)));
     }
@@ -235,8 +235,8 @@ mod tests {
         let (_seen, requests, _task) = scripted::<true>(&[Attempt::ServesAfter(Duration::ZERO)], true);
         tokio::time::sleep(SECOND / 10).await;
         let (answers, mut answered) = mpsc::unbounded_channel();
-        assert!(requests.send(Request(answers.clone()), Instant::now() + SECOND / 10));
-        assert!(requests.send(Request(answers), Instant::now() + 5 * SECOND));
+        requests.send(Request(answers.clone()), Instant::now() + SECOND / 10).unwrap();
+        requests.send(Request(answers), Instant::now() + 5 * SECOND).unwrap();
         assert_eq!(answered.recv().await, Some(Err(NotWritten::Expired)));
         assert!(matches!(answered.recv().await, Some(Ok(_))), "the one still in time is written");
     }

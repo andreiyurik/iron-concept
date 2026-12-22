@@ -34,21 +34,21 @@ async fn req_edg_013_a_modbus_tcp_device_feeds_the_server_over_a_real_socket() {
     let dial = move |m: &ConnectionPlan| modbus_over(m, Tcp { host: "127.0.0.1".to_string(), port });
     let before = clock.now();
     let _edge = iron_edge::start(plan, config, clock.clone(), dial, edges, None).unwrap();
-    let mut online = false;
     let sample = tokio::time::timeout(Duration::from_secs(10), async {
-        loop {
+        let (mut online, mut count) = (false, None);
+        while !online || count.is_none() {
             let delivery = data.recv().await.expect("the bus is open");
             delivery.ack();
             match delivery.message {
-                DataMessage::Sample(s) if s.tag == "a.count" => return s,
-                DataMessage::Sample(s) if s.tag == "_iron.edge_01.connections.plc_01.online" => online = true,
+                DataMessage::Sample(s) if s.tag == "a.count" => count = count.or(Some(s)),
+                DataMessage::Sample(s) if s.tag == "_iron.edge_01.connections.plc_01.online" => online = s.value == Some(Value::Bool(true)),
                 _ => {}
             }
         }
+        count.unwrap()
     })
     .await
-    .expect("a sample within 10 s");
+    .expect("the value and the connection's system tag, in either order, within 10 s");
     assert_eq!((sample.value, sample.quality), (Some(Value::Number(4242.0)), Quality::Good));
     assert!(sample.ts >= before && sample.ts <= clock.now());
-    assert!(online, "the connection's system tag is published");
 }

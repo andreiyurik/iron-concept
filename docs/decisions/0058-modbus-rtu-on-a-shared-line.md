@@ -26,6 +26,8 @@ late answer looks like an answer to the next request.
   `Bus`), and the port. Modbus TCP keeps its behaviour and its vectors.
 - **The bus is two fair locks, not a scheduler.** Polls queue on the first
   and commands skip it, so a dead unit costs the others one attempt at a time.
+  A poll keeps its place while its own unit's commands go first, so no
+  stream of commands can push it back.
 - **Late answers are kept out by unit id, then by time.** A foreign unit id
   never matches. For the same unit nothing but time can tell, so a unit that
   missed its timeout is not asked again for one more `timeout`, and a port
@@ -42,9 +44,10 @@ late answer looks like an answer to the next request.
   line, each at most the longest `timeout` on the line plus the characters
   and the silence: by calculation 1.2 s at worst with `timeout: 300ms`, 9600
   baud, and full 125-register blocks. Added to that are commands sent earlier
-  to other units; up to one more `timeout` if this unit has just missed an
-  answer; and up to two if the port must be reopened. A `ttl` below the sum
-  can expire because of another unit alone.
+  to this or other units, and one poll after every two of this unit's; up to
+  one more `timeout` if this unit has just missed an answer; and up to two if
+  the port must be reopened. A `ttl` below the sum can expire because of
+  another unit alone.
 
 ## Alternatives
 
