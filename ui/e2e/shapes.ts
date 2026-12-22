@@ -114,7 +114,7 @@ function span(d: Doc, p: number[]): [number, number] {
 
 export const TAGS: TagInfo[] = [
   { path: 'pump_1.running', area: 'pump_1', type: 'bool', unit: null, description: null, range: null, decimals: null, origin: 'source', alarms: [] },
-  { path: 'station.discharge_pressure', area: 'station', type: 'float32', unit: 'bar', description: null, range: [0, 10], decimals: 2, origin: 'source', alarms: [] },
+  { path: 'station.discharge_pressure', area: 'station', type: 'float32', unit: 'bar', description: null, range: [0, 10], decimals: 1, origin: 'source', alarms: [] },
   { path: 'station.flow', area: 'station', type: 'uint16', unit: 'm³/h', description: null, range: [0, 120], decimals: 0, origin: 'source', alarms: [] },
 ];
 

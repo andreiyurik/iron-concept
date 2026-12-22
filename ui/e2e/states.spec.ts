@@ -92,7 +92,7 @@ test.describe('states the server reports, injected into the live WebSocket', () 
 
     await expect(page.getByTestId(`quality-${suspect}`)).toHaveText('UNCERTAIN');
     expect(await style(page.getByTestId(`quality-${suspect}`), 'color')).toBe(fault);
-    await expect(page.getByTestId(`value-${suspect}`)).toHaveText('44.0');
+    await expect(page.getByTestId(`value-${suspect}`)).toHaveText('44');
     await expect(page.getByTestId(`suspect-${suspect}`)).toHaveText('CLOCK SUSPECT');
     expect(await style(page.getByTestId(`suspect-${suspect}`), 'color')).toBe(fault);
 

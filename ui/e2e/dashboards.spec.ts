@@ -205,7 +205,12 @@ test('the legend of a trend keeps its heading over its numbers, and the tag besi
   await open(page, 'trends/station.tank_level,station.flow');
   const legend = page.getByTestId('trend-legend');
   await expect(legend.getByTestId('pen-value-station.flow')).toHaveText(/\d/, { timeout: 20_000 });
-  const right = async (cell: Locator) => cell.evaluate((e) => e.getBoundingClientRect().right - parseFloat(getComputedStyle(e).paddingRight));
+  const right = (cell: Locator) =>
+    cell.evaluate((e) => {
+      const text = document.createRange();
+      text.selectNodeContents(e);
+      return text.getBoundingClientRect().right;
+    });
   const heading = await right(legend.getByRole('columnheader', { name: 'Latest' }));
   for (const cell of await legend.locator('td.num').all()) expect(Math.abs((await right(cell)) - heading)).toBeLessThan(1);
   const row = legend.getByTestId('pen-station.flow');
