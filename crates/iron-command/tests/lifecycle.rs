@@ -15,8 +15,9 @@ use iron_domain::path::{AreaName, CommandPath, EdgeId};
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{CommandResult, CommandState, Hello, Ownership, PROTOCOL_VERSION};
 use iron_domain::{TagType, Value};
-use iron_drivers::modbus::Connector;
-use iron_edge::{Commands, EdgeConfig, ModbusPlan, Plan};
+use iron_drivers::modbus::{Connector, ModbusDriver};
+use iron_drivers::Driver;
+use iron_edge::{Commands, ConnectionPlan, EdgeConfig, Plan};
 use iron_testkit::dir::TempDir;
 use iron_testkit::modbus::{connect_in_memory, device, writes, Shared};
 use iron_testkit::repo::vector;
@@ -238,7 +239,10 @@ impl Site {
             let plan = Plan::new(&project, &config).unwrap();
             let commands = Commands::from_project(&project, &config, false);
             let shared = device.clone();
-            let dial = move |_: &ModbusPlan| InMemory(shared.clone());
+            let dial = move |c: &ConnectionPlan| -> Box<dyn Driver> {
+                let settings = c.connection.settings.modbus().expect("a Modbus connection");
+                Box::new(ModbusDriver::new(&c.alias, &c.connection, settings, &c.points, InMemory(shared.clone())))
+            };
             let running = iron_edge::start_commanding(plan, config, &project, &commands, clock.clone(), dial, edges.clone()).unwrap();
             tokio::time::sleep(Duration::from_millis(1_500)).await;
             Edge::Real { device, _running: running }

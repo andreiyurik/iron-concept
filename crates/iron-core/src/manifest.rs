@@ -184,7 +184,7 @@ fn suppressions(tag: &iron_config::model::Tag) -> impl Iterator<Item = (&String,
 
 fn source_host(source: &Source) -> Option<String> {
     match source {
-        Source::Modbus(m) => Some(m.host.clone()),
+        Source::Device(address) => Some(address.host().to_string()),
         Source::Unsupported(uri) => host(uri),
         Source::Sim(_) => None,
     }

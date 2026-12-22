@@ -3,12 +3,12 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use common::{areas, edge_id, project};
+use common::{areas, edge_id, modbus_over, project};
 use iron_domain::transport::DataMessage;
 use iron_domain::transport::Ownership;
 use iron_domain::{Quality, Value};
 use iron_drivers::modbus::Tcp;
-use iron_edge::{EdgeConfig, ModbusPlan, Plan};
+use iron_edge::{ConnectionPlan, EdgeConfig, Plan};
 use iron_testkit::modbus::{device, listen};
 use iron_transport::{in_process, Bus, Clock, Config, SystemClock};
 
@@ -31,7 +31,7 @@ async fn req_edg_013_a_modbus_tcp_device_feeds_the_server_over_a_real_socket() {
     let config = EdgeConfig::new(&edge_id(), areas(&["a".to_string()]), "h");
     let plan = Plan::new(&project(&files), &config).unwrap();
     let port = address.port();
-    let dial = move |m: &ModbusPlan| Tcp { host: m.host.clone(), port };
+    let dial = move |m: &ConnectionPlan| modbus_over(m, Tcp { host: m.connection.host.clone(), port });
     let before = clock.now();
     let _edge = iron_edge::start(plan, config, clock.clone(), dial, edges, None).unwrap();
     let mut online = false;

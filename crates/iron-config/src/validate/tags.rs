@@ -1,13 +1,14 @@
 use super::{Alarms, Pending, Validator};
 use crate::diag;
 use crate::model::{Field, Setting, Source, Tag, BOOL_DEADBAND, DEFAULT_DEADBAND, DEFAULT_SCAN_RATE};
+use crate::protocol::Access;
 use crate::schema::{INSTANCES, TAG_FIELDS};
 use crate::yaml::{Entry, Node, Value};
 use iron_domain::expr::Type;
 use iron_domain::path::TagPath;
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::{parse_sim, Generator, GRAMMAR as SIM_GRAMMAR};
-use iron_domain::source::{parse_modbus, SourceError};
+use iron_domain::source::SourceError;
 use iron_domain::time::Millis;
 use iron_domain::TagType;
 
@@ -46,6 +47,7 @@ impl<'a> Validator<'a> {
         }
         let numeric = ty.is_some_and(|t| t != TagType::Bool);
         let mut derived = None;
+        let mut address = None;
         match (node.get("source"), node.get("derived")) {
             (Some(_), Some(_)) => {
                 let hint = "Keep one: `source` for a signal read from a device, `derived` for a value computed from other tags.";
@@ -56,7 +58,7 @@ impl<'a> Validator<'a> {
                 self.report(diag::SOURCE_XOR, file, path, entry.key_span, "a tag needs `source` or `derived`", hint);
             }
             (Some(source), None) => {
-                self.source(file, &at("source"), source, ty, false);
+                address = self.source(file, &at("source"), source, ty, Access::Read);
                 self.durations(file, path, node, &["scan_rate"]);
                 if let Some(rate) = node.get("scan_rate").filter(|r| r.as_millis() == Some(Millis::ZERO)) {
                     let hint =
@@ -113,10 +115,10 @@ impl<'a> Validator<'a> {
         let (alarms, alarm_info, mut defaults) = node.get("alarms").map_or_else(Alarms::default, |a| self.alarms(file, path, a, ty, range));
         if let Some(ty) = ty {
             let source = node.get("source").and_then(Node::as_str).map(|uri| {
-                parse_modbus(uri)
-                    .map(Source::Modbus)
-                    .or_else(|_| parse_sim(uri).map(Source::Sim))
-                    .unwrap_or_else(|_| Source::Unsupported(uri.to_string()))
+                address
+                    .map(Source::Device)
+                    .or_else(|| parse_sim(uri).ok().map(Source::Sim))
+                    .unwrap_or_else(|| Source::Unsupported(uri.to_string()))
             });
             let scan_rate = node.get("source").map(|_| node.get("scan_rate").and_then(Node::as_millis).unwrap_or(DEFAULT_SCAN_RATE));
             if let (Some(rate), None) = (scan_rate, node.get("scan_rate")) {

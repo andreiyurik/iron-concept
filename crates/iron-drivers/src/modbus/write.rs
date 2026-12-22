@@ -1,11 +1,10 @@
-use std::sync::Arc;
-
 use iron_domain::source::Table;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{mpsc, oneshot, Mutex as AsyncMutex};
+use tokio::sync::{mpsc, oneshot};
 
 use super::client::{Client, ReadError};
 use super::frame::{Frame, Reply, EXCEPTION_FLAG, MBAP_LEN};
+use crate::writes::{self, Refusable};
 
 pub const WRITE_COIL: u8 = 0x05;
 pub const WRITE_REGISTER: u8 = 0x06;
@@ -105,7 +104,7 @@ pub enum WriteOutcome {
 }
 
 #[derive(Debug)]
-pub(crate) struct WriteRequest {
+pub struct WriteRequest {
     address: u16,
     data: WriteData,
     answer: oneshot::Sender<WriteOutcome>,
@@ -116,17 +115,18 @@ pub struct Writer {
     requests: mpsc::Sender<WriteRequest>,
 }
 
-#[derive(Debug, Clone)]
-pub struct Writes {
-    pub(crate) requests: Arc<AsyncMutex<mpsc::Receiver<WriteRequest>>>,
-}
+pub type Writes = writes::Writes<WriteRequest>;
 
-pub const WRITE_QUEUE: usize = 16;
+impl Refusable for WriteRequest {
+    fn refuse(self) {
+        let _ = self.answer.send(WriteOutcome::Down);
+    }
+}
 
 #[must_use]
 pub fn write_channel() -> (Writer, Writes) {
-    let (requests, inbox) = mpsc::channel(WRITE_QUEUE);
-    (Writer { requests }, Writes { requests: Arc::new(AsyncMutex::new(inbox)) })
+    let (requests, inbox) = writes::queue();
+    (Writer { requests }, inbox)
 }
 
 impl Writer {
@@ -136,25 +136,6 @@ impl Writer {
             return WriteOutcome::Down;
         }
         answered.await.unwrap_or(WriteOutcome::Unknown)
-    }
-}
-
-impl Writes {
-    pub(crate) fn none() -> Writes {
-        write_channel().1
-    }
-}
-
-pub(crate) async fn refuse_while_down(inbox: &mut mpsc::Receiver<WriteRequest>) {
-    while let Some(request) = inbox.recv().await {
-        let _ = request.answer.send(WriteOutcome::Down);
-    }
-    std::future::pending::<()>().await;
-}
-
-pub(crate) fn refuse_queued(inbox: &mut mpsc::Receiver<WriteRequest>) {
-    while let Ok(request) = inbox.try_recv() {
-        let _ = request.answer.send(WriteOutcome::Down);
     }
 }
 

@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use iron_command::{Commander, Definition, Journal, Settings};
-use iron_config::model::{Connection, Project, Source};
+use iron_config::model::{Project, DEFAULT_RETRIES, DEFAULT_TIMEOUT};
 use iron_config::system_alarms::correction_alarm;
 use iron_domain::command::grace;
 use iron_domain::path::CommandPath;
@@ -12,8 +12,7 @@ use iron_domain::time::Millis;
 use iron_domain::transport::DEFAULT_HEARTBEAT_INTERVAL;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
 use iron_domain::Sample;
-use iron_drivers::modbus::Tcp;
-use iron_edge::{Commands, EdgeConfig, ModbusPlan, Plan};
+use iron_edge::{Commands, ConnectionPlan, EdgeConfig, Plan};
 use iron_server::Server;
 use iron_transport::{Clock, CommandSender, EdgeConnector};
 use tokio::task::JoinHandle;
@@ -47,21 +46,17 @@ pub struct Wired {
     pub recovered: Vec<String>,
 }
 
-fn connection_of(project: &Project, source: &Source) -> Connection {
-    match source {
-        Source::Modbus(m) => project.connections.get(m.host.as_str()).cloned().unwrap_or_else(|| Connection::literal(&m.host)),
-        Source::Sim(_) | Source::Unsupported(_) => Connection::literal("localhost"),
-    }
-}
-
 #[must_use]
 pub fn definitions(project: &Project) -> BTreeMap<CommandPath, Definition> {
     project
         .commands
         .iter()
         .map(|(path, c)| {
-            let connection = connection_of(project, &c.target);
-            let grace = grace(DEFAULT_HEARTBEAT_INTERVAL, connection.timeout, connection.retries);
+            let (timeout, retries) = c.target.device().map_or((DEFAULT_TIMEOUT, DEFAULT_RETRIES), |target| {
+                let (_, connection) = project.connection_of(target);
+                (connection.timeout, connection.retries)
+            });
+            let grace = grace(DEFAULT_HEARTBEAT_INTERVAL, timeout, retries);
             (
                 path.clone(),
                 Definition {
@@ -110,13 +105,12 @@ pub struct Wiring<'a> {
 
 pub fn wire(wiring: &Wiring<'_>, plan: Plan, config: EdgeConfig, edges: EdgeConnector, sender: CommandSender) -> Result<Wired, Error> {
     let definitions = definitions(wiring.project);
-    let dial = |m: &ModbusPlan| Tcp { host: m.host.clone(), port: m.port };
     let refused = |e: &dyn std::fmt::Display| Error::Refused(e.to_string());
     let path = wiring.dir.join(COMMAND_JOURNAL_FILE);
     let journal = Journal::open(&path).map_err(|e| Error::Refused(format!("cannot open {}: {e}", path.display())))?;
     let commands = Commands::from_project(wiring.project, &config, wiring.simulated);
-    let edge =
-        iron_edge::start_commanding(plan, config, wiring.project, &commands, wiring.clock.clone(), dial, edges).map_err(|e| refused(&e))?;
+    let edge = iron_edge::start_commanding(plan, config, wiring.project, &commands, wiring.clock.clone(), ConnectionPlan::open, edges)
+        .map_err(|e| refused(&e))?;
     let server = Arc::downgrade(wiring.server);
     let current: iron_command::FeedbackSource = Arc::new(move |tag: &str| {
         let state = server.upgrade()?.current(tag)?;

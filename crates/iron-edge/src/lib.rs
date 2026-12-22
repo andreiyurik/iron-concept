@@ -12,4 +12,4 @@ pub use buffer::Buffer;
 pub use config::EdgeConfig;
 pub use executor::{CommandSpec, Commands, Feedback};
 pub use pipeline::{Pipeline, TagResult};
-pub use plan::{ModbusPlan, Plan, PlanError, TagSpec};
+pub use plan::{ConnectionPlan, Plan, PlanError, TagSpec};

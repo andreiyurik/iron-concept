@@ -31,7 +31,7 @@ pub async fn next_reading(events: &mut mpsc::Receiver<Event>) -> (Instant, Vec<(
     loop {
         match tokio::time::timeout(Duration::from_secs(300), events.recv()).await.expect("no event within 300s").expect("channel closed") {
             Event::Reading { at, outcomes, .. } => return (at, outcomes),
-            Event::Exception { .. } | Event::Undecodable { .. } | Event::UnitMismatch { .. } => {}
+            Event::Undecodable { .. } | Event::Notice { .. } => {}
         }
     }
 }

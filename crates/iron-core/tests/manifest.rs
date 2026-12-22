@@ -42,7 +42,7 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
                 differ(format!("{path}: range differs"));
             }
         }
-        if matches!(tag.source, Some(Source::Modbus(_))) != config["source"].as_str().is_some_and(|s| s.starts_with("modbus://")) {
+        if matches!(tag.source, Some(Source::Device(_))) != config["source"].as_str().is_some_and(|s| s.starts_with("modbus://")) {
             differ(format!("{path}: source differs"));
         }
         for alarm in &tag.alarms {
@@ -79,6 +79,7 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
         differ("the manifest lists other connections than the project".into());
     }
     for (name, connection) in &project.connections {
+        let Some(modbus) = connection.settings.modbus() else { continue };
         let Some(entry) = m.connections.get(name.as_str()) else { continue };
         let config = &entry.to_json()["config"];
         let shown = (
@@ -94,19 +95,19 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
         let run = (
             Some(connection.host.as_str()),
             f64::from(connection.port),
-            f64::from(connection.unit),
-            Some(connection.order),
+            f64::from(modbus.unit),
+            Some(modbus.order),
             Some(connection.timeout),
             f64::from(connection.retries),
-            f64::from(connection.max_block),
-            f64::from(connection.max_gap),
+            f64::from(modbus.max_block),
+            f64::from(modbus.max_gap),
         );
         if shown != run {
             differ(format!("connection {name}: shown {shown:?}, run {run:?}"));
         }
     }
     for (path, tag) in &project.tags {
-        if let Some(Source::Modbus(source)) = &tag.source {
+        if let Some(source) = tag.source.as_ref().and_then(|s| s.device()?.modbus()) {
             if let Some(c) = m.connections.get(&source.host) {
                 if !c.tags.iter().any(|t| t == path.as_str()) {
                     differ(format!("{path}: polled through {} but not listed as its user", source.host));

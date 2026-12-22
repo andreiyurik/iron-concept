@@ -30,11 +30,22 @@ Everything after acquisition is identical for both: conversion, quality,
 derived tags, deadband, alarms. For a subscribed point:
 
 - `scan_rate` is the sampling interval requested from the device, not a
-  polling period; the timestamp is the device's when the protocol provides
-  one, with the agent's also kept ([edge-agent.md](edge-agent.md)).
+  polling period.
+- While the subscription is known to be alive, the driver MUST hand every
+  point's last outcome to the agent again each `scan_rate`, stamped with the
+  agent's clock, so alarm delays, heartbeats, and derived tags behave as
+  they do for a polled tag; a point that has never reported is a missed
+  scan. `REQ-DRV-040 unit`
+- A pushed value MUST be stamped with the agent's clock less the value's
+  age: the device's time of sending minus its time of sampling, both read
+  from the device's own clock, so a wrong device clock cannot shift
+  history. The age counts for at most one `scan_rate` — an older value is
+  unchanged, not late — and a stamp never precedes the point's previous
+  one. Without device times the age is zero. `REQ-DRV-042 unit`
 - The driver MUST detect a dead subscription through the protocol's own
   keep-alive and report it; silence alone is not evidence that a value is
-  unchanged. Quality then follows the same transitions as a failed poll. `REQ-DRV-012 integration pending`
+  unchanged. The connection is then closed and reopened, and its points
+  have a timeout as their outcome, as after a failed poll. `REQ-DRV-012 integration pending`
 - The polling rules below do not apply; the supervision rules do.
 
 - A driver exposes two separate capabilities: a **read handle** used by the
@@ -48,6 +59,11 @@ derived tags, deadband, alarms. For a subscribed point:
   `iron-domain` logic applied by the agent, not by the driver — so every
   driver gets identical semantics.
 - The simulator is a driver (`sim://`) behind the same contract.
+
+A protocol is one module in `iron-config` (address grammar, connection
+fields, their checks) and one in `iron-drivers` (reading, and the write
+handle), each registered in one line; nothing else names a protocol
+([ADR 0050](../decisions/0050-industrial-protocols-and-the-driver-seam.md)).
 
 ## Connections
 
@@ -77,6 +93,11 @@ plc_01:
 - `iron validate` MUST reject an alias that is used but not defined when a
   `connections.yaml` exists and the name is not a syntactically valid
   hostname or IP address (`IRON-E066`). `REQ-DRV-001 unit`
+- A connection speaks the protocol of the addresses that name it, so no
+  field repeats it. `iron validate` MUST reject a host or alias used by the
+  addresses of two protocols (`IRON-E120`), and a field that does not apply
+  to the connection's protocol (`IRON-E121`). A connection nothing uses is
+  checked as the first protocol its fields fit. `REQ-DRV-041 unit pending`
 - An alias MUST be one path segment — a lowercase ASCII letter followed by
   lowercase letters, digits, or `_` (`plc_01`) — because it names the
   connection in system tag paths, which expressions reference by name;
@@ -385,8 +406,8 @@ without one has no way to write.
   target's `?order=`). A reply MUST echo the request (FC05, FC06) or its
   address and count (FC16), or be an exception; anything else is an
   invalid reply. After an acknowledged write the driver reads the target
-  back and hands the executor the raw registers or bit, which the executor
-  compares with what it wrote. A target with `?bit=` is not written: one
+  back, compares the raw registers or bit with what it wrote, and hands the
+  executor the observed value and whether they match. A target with `?bit=` is not written: one
   bit of a register would need a read-modify-write that the device can
   race (`IRON-E051`). `REQ-DRV-032 integration`
 

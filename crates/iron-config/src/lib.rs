@@ -4,6 +4,7 @@ pub mod diag;
 pub mod files;
 pub mod mimic;
 pub mod model;
+pub mod protocol;
 pub mod schema;
 pub mod system_alarms;
 pub mod validate;

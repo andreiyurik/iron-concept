@@ -12,7 +12,6 @@ use iron_domain::transport::{DataMessage, GapMarker, Hello, PROTOCOL_VERSION};
 use iron_domain::{TagValue, Value};
 use iron_drivers::backoff::Backoff;
 use iron_drivers::health::{system_tags, Health};
-use iron_drivers::modbus::{self, Connector, Writes};
 use iron_drivers::sim::Actuations;
 use iron_drivers::{sim, Connection, Event};
 use iron_transport::{Clock, EdgeCommands, EdgeConnector, EdgeData, EdgeSession, Heartbeat, Lane, SendError, SessionError};
@@ -34,7 +33,7 @@ const BUFFER_QUARANTINED: Leaf = Leaf::new("buffer.quarantined");
 const BUFFER_UNAVAILABLE: Leaf = Leaf::new("buffer.unavailable");
 const CLOCK_TRUSTED: Leaf = Leaf::new("clock.trusted");
 use crate::pipeline::Pipeline;
-use crate::plan::{ModbusPlan, Plan};
+use crate::plan::{ConnectionPlan, Plan};
 use crate::report::Report;
 use crate::store::{Batch, Recovered, Store, StoreError};
 
@@ -50,7 +49,7 @@ impl Uplink for EdgeConnector {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum StartError {
-    Modbus { connection: Alias, errors: Vec<modbus::ConfigError> },
+    Connection { connection: Alias, reason: String },
     Sim { errors: Vec<sim::ZeroScanRate> },
     Commands { errors: Vec<CommandError> },
 }
@@ -58,7 +57,7 @@ pub enum StartError {
 impl fmt::Display for StartError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StartError::Modbus { connection, errors } => write!(f, "connection '{connection}' cannot start: {errors:?}"),
+            StartError::Connection { connection, reason } => write!(f, "connection '{connection}' cannot start: {reason}"),
             StartError::Sim { errors } => write!(f, "the simulator cannot start: {errors:?}"),
             StartError::Commands { errors } => {
                 write!(f, "the command executor cannot start: {}", errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("; "))
@@ -192,17 +191,8 @@ impl Drop for Running {
     }
 }
 
-fn modbus_start<C: Connector + Clone>(plan: &ModbusPlan, connector: C, writes: Option<Writes>) -> Start {
-    let config = plan.config.clone();
-    let points = plan.points.clone();
-    Box::new(move |events| {
-        let backoff = Backoff::for_connection(&config.alias);
-        let started = match &writes {
-            Some(writes) => modbus::spawn_writable(config.clone(), points.clone(), connector.clone(), events, backoff, writes.clone()),
-            None => modbus::spawn(config.clone(), points.clone(), connector.clone(), events, backoff),
-        };
-        started.map_err(|errors| StartError::Modbus { connection: config.alias.clone(), errors })
-    })
+fn device_start(alias: Alias, driver: Box<dyn iron_drivers::Driver>) -> Start {
+    Box::new(move |events| driver.start(events).map_err(|reason| StartError::Connection { connection: alias.clone(), reason }))
 }
 
 fn sim_start(points: Vec<sim::SimPoint>, actuations: Option<Actuations>) -> Start {
@@ -216,7 +206,6 @@ fn sim_start(points: Vec<sim::SimPoint>, actuations: Option<Actuations>) -> Star
 }
 
 struct Hooks {
-    writes: HashMap<Alias, Writes>,
     actuations: Option<Actuations>,
     feedback: Option<Watched>,
 }
@@ -226,7 +215,7 @@ struct Watched {
     sender: watch::Sender<Feedback>,
 }
 
-pub fn start_commanding<C, D, U>(
+pub fn start_commanding<D, U>(
     plan: Plan,
     config: EdgeConfig,
     project: &Project,
@@ -236,17 +225,14 @@ pub fn start_commanding<C, D, U>(
     uplink: U,
 ) -> Result<Running, StartError>
 where
-    C: Connector + Clone,
-    D: Fn(&ModbusPlan) -> C,
+    D: Fn(&ConnectionPlan) -> Box<dyn iron_drivers::Driver>,
     U: Uplink,
 {
+    let mut devices: Vec<_> = plan.connections.iter().map(&dial).collect();
     let mut writers = HashMap::new();
-    let mut writes = HashMap::new();
     if !commands.simulated {
-        for m in &plan.modbus {
-            let (writer, inbox) = modbus::write_channel();
-            writers.insert(m.config.alias.clone(), writer);
-            writes.insert(m.config.alias.clone(), inbox);
+        for (connection, device) in plan.connections.iter().zip(&mut devices) {
+            writers.insert(connection.alias.clone(), device.write_handle());
         }
     }
     let (actuator, actuations) = if commands.simulated {
@@ -262,14 +248,14 @@ where
     let executor = plan_executor(commands, project, &plan, &wiring, &config, clock.clone(), feedback)
         .map_err(|errors| StartError::Commands { errors })?;
     let (sink, sessions) = mpsc::unbounded_channel();
-    let hooks = Hooks { writes, actuations: actuations.clone(), feedback: Some(Watched { tags, sender }) };
-    let mut running = launch(plan, config, clock, dial, uplink, Some(sink), hooks)?;
+    let hooks = Hooks { actuations: actuations.clone(), feedback: Some(Watched { tags, sender }) };
+    let mut running = launch(plan, config, clock, devices, uplink, Some(sink), hooks)?;
     running.executor = Task(Some(tokio::spawn(executor.run(sessions))));
     running._actuations = actuations;
     Ok(running)
 }
 
-pub fn start<C, D, U>(
+pub fn start<D, U>(
     plan: Plan,
     config: EdgeConfig,
     clock: Arc<dyn Clock>,
@@ -278,34 +264,32 @@ pub fn start<C, D, U>(
     commands: Option<mpsc::UnboundedSender<EdgeCommands>>,
 ) -> Result<Running, StartError>
 where
-    C: Connector + Clone,
-    D: Fn(&ModbusPlan) -> C,
+    D: Fn(&ConnectionPlan) -> Box<dyn iron_drivers::Driver>,
     U: Uplink,
 {
-    launch(plan, config, clock, dial, uplink, commands, Hooks { writes: HashMap::new(), actuations: None, feedback: None })
+    let devices = plan.connections.iter().map(dial).collect();
+    launch(plan, config, clock, devices, uplink, commands, Hooks { actuations: None, feedback: None })
 }
 
-fn launch<C, D, U>(
+fn launch<U>(
     plan: Plan,
     config: EdgeConfig,
     clock: Arc<dyn Clock>,
-    dial: D,
+    devices: Vec<Box<dyn iron_drivers::Driver>>,
     uplink: U,
     commands: Option<mpsc::UnboundedSender<EdgeCommands>>,
     mut hooks: Hooks,
 ) -> Result<Running, StartError>
 where
-    C: Connector + Clone,
-    D: Fn(&ModbusPlan) -> C,
     U: Uplink,
 {
     let (buffer, persistence, buffer_store) = open_buffer(&config, clock.as_ref());
     let (events_tx, events) = mpsc::channel(config.event_capacity.max(1));
     let mut drivers = Vec::new();
-    for m in &plan.modbus {
-        let start = modbus_start(m, dial(m), hooks.writes.remove(&m.config.alias));
+    for (planned, device) in plan.connections.iter().zip(devices) {
+        let start = device_start(planned.alias.clone(), device);
         let connection = start(events_tx.clone())?;
-        drivers.push(Driver { alias: Some(m.config.alias.clone()), tags: m.tags.clone(), start, connection, restarts: 0 });
+        drivers.push(Driver { alias: Some(planned.alias.clone()), tags: planned.tags.clone(), start, connection, restarts: 0 });
     }
     if !plan.sim.is_empty() {
         let start = sim_start(plan.sim.clone(), hooks.actuations.take());
@@ -313,7 +297,7 @@ where
         drivers.push(Driver { alias: None, tags: plan.sim_tags.clone(), start, connection, restarts: 0 });
     }
     let (shutdown, shutdown_rx) = mpsc::channel(1);
-    let report = Report::new(&plan.modbus);
+    let report = Report::new(&plan.connections);
     let agent = Agent {
         buffer,
         persistence,

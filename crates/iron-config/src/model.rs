@@ -1,18 +1,16 @@
 use crate::mimic::Mimic;
+use crate::protocol::{Address, Settings};
 use crate::schema::POLICIES;
 use crate::yaml::{Member, Value};
 use iron_domain::alarm::NamedAlarm;
 use iron_domain::auth::Role;
 use iron_domain::command::CommandDef;
-use iron_domain::decode::ByteOrder;
 use iron_domain::expr::Expr;
 use iron_domain::history::{in_force_for, InForce, Retention};
 use iron_domain::path::{Alias, AreaName, CommandPath, Leaf, TagPath};
-use iron_domain::poll::MAX_REGISTERS;
 use iron_domain::rule::NamedRule;
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::Generator;
-use iron_domain::source::ModbusSource;
 use iron_domain::time::Millis;
 use iron_domain::transport::Ownership;
 use iron_domain::TagType;
@@ -25,14 +23,10 @@ pub const DEFAULT_ADJUSTABLE: bool = true;
 pub const DEFAULT_ON_DELAY: Millis = Millis::ZERO;
 pub const DEFAULT_OFF_DELAY: Millis = Millis::ZERO;
 pub const DEFAULT_ALARM_DEADBAND: f64 = 0.0;
-pub const DEFAULT_PORT: u16 = 502;
 pub const MAX_PORT: u16 = u16::MAX;
-pub const DEFAULT_UNIT: u8 = 1;
-pub const DEFAULT_ORDER: ByteOrder = ByteOrder::Abcd;
 pub const DEFAULT_TIMEOUT: Millis = Millis::from_secs(1);
 pub const DEFAULT_RETRIES: u32 = 1;
-pub const DEFAULT_MAX_BLOCK: u16 = MAX_REGISTERS;
-pub const DEFAULT_MAX_GAP: u16 = 0;
+pub const MAX_RETRIES: u32 = 100;
 pub const DEFAULT_REQUIRES_ROLE: Role = iron_domain::command::DEFAULT_ROLE;
 pub const DEFAULT_REQUIRES_CONFIRM: bool = iron_domain::command::DEFAULT_REQUIRES_CONFIRM;
 pub const DEFAULT_FEEDBACK_TIMEOUT: Millis = iron_domain::command::DEFAULT_FEEDBACK_TIMEOUT;
@@ -41,9 +35,19 @@ pub const COMMAND_TTL: Millis = iron_domain::command::DEFAULT_TTL;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Source {
-    Modbus(ModbusSource),
+    Device(Address),
     Sim(Generator),
     Unsupported(String),
+}
+
+impl Source {
+    #[must_use]
+    pub fn device(&self) -> Option<&Address> {
+        match self {
+            Source::Device(address) => Some(address),
+            Source::Sim(_) | Source::Unsupported(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -98,27 +102,15 @@ pub struct AlarmInfo {
 pub struct Connection {
     pub host: String,
     pub port: u16,
-    pub unit: u8,
-    pub order: ByteOrder,
     pub timeout: Millis,
     pub retries: u32,
-    pub max_block: u16,
-    pub max_gap: u16,
+    pub settings: Settings,
 }
 
 impl Connection {
     #[must_use]
-    pub fn literal(host: &str) -> Connection {
-        Connection {
-            host: host.to_string(),
-            port: DEFAULT_PORT,
-            unit: DEFAULT_UNIT,
-            order: DEFAULT_ORDER,
-            timeout: DEFAULT_TIMEOUT,
-            retries: DEFAULT_RETRIES,
-            max_block: DEFAULT_MAX_BLOCK,
-            max_gap: DEFAULT_MAX_GAP,
-        }
+    pub fn endpoint(&self) -> String {
+        format!("{}:{}", self.host, self.port)
     }
 }
 
@@ -362,6 +354,14 @@ pub struct Declarations {
 }
 
 impl Project {
+    #[must_use]
+    pub fn connection_of(&self, address: &Address) -> (Alias, Connection) {
+        match self.connections.get_key_value(address.host()) {
+            Some((alias, connection)) => (alias.clone(), connection.clone()),
+            None => (Alias::of_host(address.host()), address.protocol().literal(address.host())),
+        }
+    }
+
     #[must_use]
     pub fn only_mimics_differ(&self, other: &Project) -> bool {
         let Project { tags, commands, derived_order, connections, historian, notifications, mimics, types, instances, declared } = self;

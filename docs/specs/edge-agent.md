@@ -440,5 +440,6 @@ are plugins — separate programs with their own credentials
   booted behind — leaves a stretch in which nothing was published, which
   the historian shows as values that lapsed (`REQ-HIS-009`), never as a
   value held across it.
-- Where the protocol provides device timestamps (OPC-UA), both device and
-  agent timestamps are preserved.
+- Where the protocol provides device timestamps (OPC-UA), they decide a
+  sample's age, never its clock (`REQ-DRV-042`); the device's own
+  timestamp is not stored.

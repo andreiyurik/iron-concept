@@ -16,7 +16,8 @@ mod types;
 
 use crate::diag::{self, Diagnostic, Location, Report, Rule};
 use crate::files::Files;
-use crate::model::{AlarmInfo, Position, Project, Setting};
+use crate::model::{AlarmInfo, Connection, Position, Project, Setting};
+use crate::protocol::{Access, Address};
 use crate::schema::{self, FileKind, Kind, CONFIG_DIR, FILES, TYPES};
 use crate::yaml::{self, Lines, Node, Span};
 use iron_domain::alarm::NamedAlarm;
@@ -25,6 +26,8 @@ use iron_domain::TagType;
 use origin::Origins;
 use std::collections::{BTreeMap, BTreeSet};
 use types::{TypeFile, QUOTE_BRACES};
+
+pub(crate) use shared::DURATION_HINT;
 
 pub use notifications::{missing_secrets, TELEGRAM_TOKEN_VARIABLE};
 
@@ -48,8 +51,8 @@ struct Validator<'a> {
     rule_writes: BTreeMap<String, Vec<rule_reach::RuleWrite>>,
     max_step_spans: BTreeMap<String, Span>,
     commands: BTreeSet<String>,
-    max_blocks: BTreeMap<String, Option<Option<f64>>>,
-    modbus: Vec<ModbusUse>,
+    connections: BTreeMap<String, Connection>,
+    uses: Vec<ConnectionUse>,
     types: BTreeMap<String, TypeFile<'a>>,
     instances: Vec<instances::Written<'a>>,
     instance_by_name: BTreeMap<String, usize>,
@@ -66,12 +69,13 @@ struct FeedbackRef {
     unit: Option<String>,
 }
 
-struct ModbusUse {
+struct ConnectionUse {
     file: String,
     path: String,
     span: Span,
-    host: String,
-    width: Option<usize>,
+    address: Address,
+    ty: Option<TagType>,
+    access: Access,
 }
 
 type Alarms = (Vec<NamedAlarm>, BTreeMap<String, AlarmInfo>, Vec<Setting>);
@@ -89,10 +93,14 @@ pub fn validate(files: &Files) -> Report {
 #[must_use]
 pub fn check(files: &Files) -> Checked {
     let mut v = Validator::new(files);
+    let mut connections = None;
     for (file, src) in files.iter().filter(|(f, _)| schema::is_yaml(f)) {
         match FileKind::of(file) {
             Some(kind) => {
-                if let Some(root) = v.read(file, src) {
+                let Some(root) = v.read(file, src) else { continue };
+                if kind.kind == Kind::Connections {
+                    connections = Some((file, root));
+                } else {
                     v.file(kind.kind, file, &root);
                 }
             }
@@ -101,12 +109,15 @@ pub fn check(files: &Files) -> Checked {
         }
     }
     v.expand_instances();
+    if let Some((file, root)) = &connections {
+        v.file(Kind::Connections, file, root);
+    }
     v.check_expressions();
     v.order_derived();
     v.check_processes();
     v.check_feedback();
     v.check_rule_reach();
-    v.check_modbus_connections();
+    v.check_connections();
     v.mimics();
     v.report_expanded();
     v.diags.sort_by_key(|d| (d.location.file.clone(), d.location.line, d.location.col));
@@ -127,8 +138,8 @@ impl<'a> Validator<'a> {
             rule_writes: BTreeMap::new(),
             max_step_spans: BTreeMap::new(),
             commands: BTreeSet::new(),
-            max_blocks: BTreeMap::new(),
-            modbus: Vec::new(),
+            connections: BTreeMap::new(),
+            uses: Vec::new(),
             types: BTreeMap::new(),
             instances: Vec::new(),
             instance_by_name: BTreeMap::new(),
