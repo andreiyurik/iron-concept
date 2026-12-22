@@ -227,6 +227,10 @@ quality:
     requirement: REQ-EDG-013
     outcomes: [value, refused, timeout, uncertain]
     expect: [GOOD, BAD, BAD, UNCERTAIN]
+  - name: a device behind a broker that fell silent is bad at once
+    requirement: REQ-EDG-013
+    outcomes: [value, silent, timeout, value]
+    expect: [GOOD, BAD, BAD, GOOD]
   - name: an undecodable answer is bad at once
     requirement: REQ-EDG-013
     outcomes: [value, undecodable, timeout, value]

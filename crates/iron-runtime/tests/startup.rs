@@ -185,3 +185,15 @@ async fn req_drv_046_an_opc_ua_user_without_a_password_refuses_to_start_unless_s
     assert!(f.data.join("opcua/client.der").is_file());
     site.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_drv_073_an_mqtt_user_without_a_password_refuses_to_start_naming_its_variable() {
+    let connections = "broker: { host: 127.0.0.1, port: 9, security: tls, user: iron }\n";
+    let tags = "plant:\n  run: { source: \"mqtt://broker/run\", type: bool }\n";
+    let f = fixture("mqtt-password", &[("config/tags/plant.yaml", tags), ("config/connections.yaml", connections)]);
+    let mut o = options(&f);
+    o.secret = |_| None;
+    o.sim = false;
+    let report = iron_runtime::start(o).await.err().expect("started without the password").to_string();
+    assert!(report.contains("IRON-E123") && report.contains("IRON_MQTT_PASSWORD_BROKER is not set"), "{report}");
+}

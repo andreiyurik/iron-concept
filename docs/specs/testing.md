@@ -366,7 +366,7 @@ Physical signals          —          —            —          ✅
 ```
 
 Protocol drivers test against software simulators (diagslave for Modbus,
-asyncua for OPC UA, snap7 for S7) — core drivers in `cargo test`,
+asyncua for OPC UA, snap7 for S7, Mosquitto for MQTT) — core drivers in `cargo test`,
 community plugin drivers through `iron test --driver`
 ([extensions.md](extensions.md)). Phase 3 adds hardware-in-the-loop:
 a physical PLC bench wired to CI, exercised on every driver change.

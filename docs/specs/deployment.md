@@ -196,10 +196,10 @@ record. How to read the log on a site:
   migrated with both schema versions (`REQ-DEP-007`); an edge buffer
   store quarantined or unavailable (`warn`, `error`); each device
   connection coming up, and going down (`warn`) with its cause
-  (`unreachable`: no TCP connection, or no S7 or OPC UA session;
+  (`unreachable`: no TCP connection, or no S7, OPC UA, or MQTT session;
   `no-answer`: connected, no reply);
   a device exception, a refused S7 connection or address, an OPC UA status
-  other than good, an undecodable value, and a unit id mismatch
+  other than good, an MQTT device that is silent, offline, or not understood, an undecodable value, and a unit id mismatch
   (`warn`); each `iron dev` reload applied or not applied; a shutdown
   request with its signal, and the completed stop; a panic, as one `error`
   line with the thread and the source location; and for a subsystem that
@@ -445,6 +445,7 @@ Guidance:
 | `IRON_BUFFER_PATH` | The edge buffer (default `buffer.db` in the data directory) |
 | `IRON_BUFFER_SYNC` | Edge buffer sync interval (default `1s`) — see [Storage wear](#storage-wear) |
 | `IRON_OPCUA_PASSWORD_<ALIAS>` | Password of an OPC UA connection's `user` ([protocol-drivers.md](protocol-drivers.md#opc-ua)); a secret, never in configuration |
+| `IRON_MQTT_PASSWORD_<ALIAS>` | Password of an MQTT connection's `user` ([protocol-drivers.md](protocol-drivers.md#mqtt)); a secret, never in configuration |
 | `IRON_TELEGRAM_TOKEN` | Alarm notification bot token ([notifications.md](notifications.md)); a secret, never in configuration |
 | `IRON_PING_URL` | Dead-man's-switch URL pinged while IRON runs ([notifications.md](notifications.md#liveness-silence-is-not-all-clear)); a secret |
 | `IRON_LOG` | Process log level when `--log` is not given: `off`/`error`/`warn`/`info`/`debug`/`trace` ([The process log](#the-process-log)) |

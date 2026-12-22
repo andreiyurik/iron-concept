@@ -86,12 +86,13 @@ fn edge_differs(project: &Project, m: &Manifest) -> Option<Vec<String>> {
         let c = connection.to_json()["config"].clone();
         let endpoint = c["host"].as_str().zip(number(&c["port"])).map(|(host, port)| format!("{host}:{port}"));
         let retries = number(&c["retries"]).unwrap_or(0.0);
-        let shown = (endpoint, number(&c["unit"]), c["security"].as_str(), duration(&c["timeout"]), retries);
+        let shown = (endpoint, number(&c["unit"]), c["security"].as_str(), duration(&c["max_age"]), duration(&c["timeout"]), retries);
         let settings = &planned.connection.settings;
         let run = (
             Some(settings.endpoint()),
             settings.modbus().map(|m| f64::from(m.unit)),
-            settings.opcua().map(|o| o.security.name()),
+            settings.opcua().map(|o| o.security.name()).or(settings.mqtt().map(|m| m.security.name())),
+            settings.mqtt().map(|m| m.max_age.to_duration()),
             Some(planned.connection.timeout.to_duration()),
             f64::from(planned.connection.retries),
         );

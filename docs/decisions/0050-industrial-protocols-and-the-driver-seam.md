@@ -28,7 +28,7 @@ the published sources (size and `unsafe` are counts over `src/`).
 | OPC UA | `async-opcua-client` 0.20.1 (2026-12-21) | MPL-2.0, pure Rust on tokio, no `unsafe` in client, core, or types; subscribe, read, write, browse, certificates; one lead maintainer and several contributors; uses `rsa` 0.10, which has the fix for RUSTSEC-2023-0071 | **Adopt**, with a per-crate MPL-2.0 exception |
 | | `open62541` 0.12.1 | MPL-2.0, wraps the C library | Rejected: C dependency |
 | | `opcua` 0.12.0 | Last release 2024-01 | Rejected: succeeded by `async-opcua` |
-| MQTT 3.1.1 and 5 | `rumqttc` 0.25.1 (2025-11-21) | Apache-2.0, no `unsafe`, tokio, optional rustls; repository quiet since 2026-05 | **Adopt**; `rumqttc-next` 0.35.0, an active fork, is the fallback |
+| MQTT 3.1.1 and 5 | `rumqttc` 0.25.1 (2025-11-21) | Apache-2.0, no `unsafe`, tokio, optional rustls; repository quiet since 2026-05 | **Adopt** its packet codec only, for 3.1.1 ([ADR 0057](0057-mqtt-client.md)); `rumqttc-next` 0.35.0, an active fork, is the fallback |
 | Sparkplug B | `srad` 0.7.0 | MIT or Apache-2.0, small user base | **Later**, on top of MQTT |
 | Siemens S7 | `rust7` 0.1.2 (2025-08-15) | MIT, no dependencies, 986 lines, blocking sockets, one area per request | **Write our own** on tokio with multi-variable reads; `rust7` is a reference |
 | | Snap7 bindings | The library is C++ under LGPL | Rejected |

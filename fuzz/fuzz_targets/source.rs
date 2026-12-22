@@ -1,6 +1,6 @@
 #![no_main]
 
-use iron_config::protocol::s7;
+use iron_config::protocol::{mqtt, s7};
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::Type;
 use iron_domain::path::{is_path_segment, Alias};
@@ -59,6 +59,8 @@ fuzz_target!(|data: &[u8]| {
         let canonical = format!("s7://{}/{}", address.host, address.item);
         assert_eq!(s7::parse(&canonical).as_ref(), Ok(&address), "{canonical} reads differently from {src:?}");
     }
+
+    let _ = mqtt::parse(&src);
 
     if let Ok(generator) = parse_sim(&src) {
         let expected = generator.kind();

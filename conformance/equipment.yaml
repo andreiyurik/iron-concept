@@ -7,9 +7,11 @@ files:
     plc_01: { host: 10.0.0.1 }
     meter: { host: 10.0.0.2 }
     logger: { host: 10.0.0.3 }
+    broker: { host: 10.0.0.6 }
     vessel: { host: 10.0.0.5, security: Basic256Sha256, server_certificate: "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff" }
   config/tags/a.yaml: |
     a:
+      lamp_state: { source: "mqtt://broker/stat/lamp/POWER?true=ON&false=OFF", type: bool }
       raw: { source: "modbus://meter/holding/0", type: float32, unit: "°C", range: [0, 100], alarms: { high: { limit: 80, priority: 2, message: Hot } } }
       mean: { derived: "a.raw * 1", type: float32, unit: "°C", range: [0, 100] }
       valve_state: { source: "modbus://plc_01/coil/1", type: bool }
@@ -17,6 +19,7 @@ files:
       idle: { source: "modbus://logger/holding/0", type: float32, unit: m, range: [0, 10] }
   config/commands/a.yaml: |
     a:
+      lamp: { target: "mqtt://broker/cmnd/lamp/POWER?true=ON&false=OFF", type: bool, feedback_tag: a.lamp_state }
       drain: { target: "opcua://vessel/ns=2;s=Drain", type: bool }
       valve:
         target: modbus://plc_01/coil/0
@@ -146,6 +149,12 @@ cases:
       - { op: set, ref: plc_01.host, value: 10.0.0.9 }
       - { op: set, ref: meter.port, value: 503 }
     expect: [[connection, meter, changed, [port]], [connection, plc_01, changed, [host]]]
+  - name: the topic an MQTT command is published on, the broker, and what its feedback means
+    edits:
+      - { op: set, ref: a.lamp.target, value: "mqtt://broker/cmnd/lamp/POWER?true=OFF&false=ON" }
+      - { op: set, ref: broker.max_age, value: 1h }
+      - { op: set, ref: a.lamp_state.source, value: "mqtt://broker/stat/lamp2/POWER?true=ON&false=OFF" }
+    expect: [[command, a.lamp, changed, [target]], [tag, a.lamp_state, changed, [source]], [connection, broker, changed, [max_age]]]
   - name: which OPC UA server a command trusts, and how it is protected
     edits:
       - { op: set, ref: vessel.security, value: Aes256_Sha256_RsaPss }

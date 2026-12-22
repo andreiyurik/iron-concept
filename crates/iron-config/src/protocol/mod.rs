@@ -157,12 +157,31 @@ protocols! {
     Modbus => modbus;
     S7 => s7;
     Opcua => opcua;
+    Mqtt => mqtt;
 }
 
 impl Protocol {
     #[must_use]
     pub fn of_scheme(scheme: &str) -> Option<Protocol> {
         Protocol::ALL.iter().copied().find(|p| p.scheme() == scheme)
+    }
+
+    #[must_use]
+    pub fn password_prefix(self) -> Option<&'static str> {
+        match self {
+            Protocol::Opcua => Some(opcua::PASSWORD_VARIABLE_PREFIX),
+            Protocol::Mqtt => Some(mqtt::PASSWORD_VARIABLE_PREFIX),
+            Protocol::Modbus | Protocol::S7 => None,
+        }
+    }
+
+    #[must_use]
+    pub fn password_variable(self, alias: &str) -> Option<String> {
+        match self {
+            Protocol::Opcua => Some(opcua::password_variable(alias)),
+            Protocol::Mqtt => Some(mqtt::password_variable(alias)),
+            Protocol::Modbus | Protocol::S7 => None,
+        }
     }
 
     #[must_use]
@@ -174,6 +193,29 @@ impl Protocol {
     #[must_use]
     pub fn schemes() -> String {
         Protocol::ALL.iter().map(|p| format!("{}://", p.scheme())).collect::<Vec<_>>().join(", ")
+    }
+}
+
+impl Settings {
+    #[must_use]
+    pub fn login(&self, alias: &str) -> Option<(&str, String)> {
+        match self {
+            Settings::Opcua(settings) => Some((settings.user.as_deref()?, opcua::password_variable(alias))),
+            Settings::Mqtt(settings) => Some((settings.user.as_deref()?, mqtt::password_variable(alias))),
+            Settings::Modbus(_) | Settings::S7(_) => None,
+        }
+    }
+}
+
+impl Address {
+    #[must_use]
+    pub fn needs_feedback(&self) -> bool {
+        matches!(self, Address::Mqtt(_))
+    }
+
+    #[must_use]
+    pub fn hears_itself_on(&self, read: &Address) -> bool {
+        matches!((self, read), (Address::Mqtt(target), Address::Mqtt(source)) if target.topic == source.topic)
     }
 }
 

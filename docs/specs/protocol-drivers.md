@@ -9,7 +9,7 @@ depends-on: [tag-model, edge-agent, read-write-separation]
 How the edge agent talks to field devices: connection parameters, protocol
 addressing, how polls are grouped, and what happens when a device misbehaves.
 
-> **Scope.** Modbus TCP, Siemens S7, OPC UA, and the built-in simulator. The driver
+> **Scope.** Modbus TCP, Siemens S7, OPC UA, MQTT, and the built-in simulator. The driver
 > contract and supervision rules apply to every driver; the section for
 > another protocol is added when its driver is implemented, not ahead of it.
 
@@ -33,7 +33,7 @@ derived tags, deadband, alarms. For a subscribed point:
   point's last outcome to the agent again each `scan_rate`, stamped with the
   agent's clock, so alarm delays, heartbeats, and derived tags behave as
   they do for a polled tag; a point that has never reported is a missed
-  scan. When the subscription is dead or its session ends, no held value
+  scan (over MQTT it is silent, `REQ-DRV-069`). When the subscription is dead or its session ends, no held value
   is handed over again. `REQ-DRV-040 unit`
 - A pushed value MUST be stamped with the agent's clock less the value's
   age: the device's time of sending minus its time of sampling, both read
@@ -52,8 +52,8 @@ derived tags, deadband, alarms. For a subscribed point:
   The polling engine never holds a write handle
   ([read-write-separation.md](read-write-separation.md)).
 - A driver returns raw values and a per-point outcome: a value
-  (which the device may mark uncertain), a protocol exception or refusal, a timeout (no valid answer), unreachable (no connection), or
-  undecodable (an answer that cannot be decoded as the tag `type`).
+  (which the device may mark uncertain), a protocol exception or refusal, a timeout (no valid answer), unreachable (no connection), silent (a device
+  behind a broker says nothing), or undecodable (an answer that cannot be decoded as the tag `type`).
   Conversion to engineering units, quality assignment, and deadband are
   `iron-domain` logic applied by the agent, not by the driver — so every
   driver gets identical semantics.
@@ -181,6 +181,113 @@ plc_02:
 
 Not supported: arrays and structures, namespace URIs in addresses, events,
 history, discovery, certificates as a user's login, and browsing through
+`iron probe`.
+
+## MQTT
+
+IRON is a client (MQTT 3.1.1) of the site's own broker, for sensors and
+gateways that publish: Tasmota, Shelly, ESPHome, Zigbee2MQTT, LoRaWAN
+gateways. **Tested against Mosquitto and a broker in the tests, not yet with
+a real device.** The choices are in
+[ADR 0057](../decisions/0057-mqtt-client.md).
+
+```
+mqtt://<host>/<topic>[?<parameter>=<value>[&…]]
+```
+
+The topic is taken verbatim up to the first `?`, a parameter's value up to
+the next `&`; nothing is percent-decoded.
+
+| Parameter | Meaning |
+|---|---|
+| `field=ENERGY.Power` | The value inside a JSON payload: keys separated by `.`, a number for an element of an array |
+| `true=ON&false=OFF` | The payloads that mean true and false, for a `bool`, exactly as sent; without them only `true` and `false` |
+| `availability=<topic>` | Where the device, or its last will, says whether it is online |
+| `max_age=15m` | How long a value counts without a new message; default the connection's. `none` only together with `availability` |
+
+| Device | Example |
+|---|---|
+| Tasmota | `mqtt://broker/tele/node/SENSOR?field=DS18B20.Temperature&availability=tele/node/LWT` |
+| Zigbee2MQTT | `mqtt://broker/zigbee2mqtt/tank?field=temperature&max_age=2h` |
+| ESPHome | `mqtt://broker/node/sensor/temperature/state?availability=node/status` |
+| Shelly (Gen2) | `mqtt://broker/shelly-1/status/switch:0?field=output&availability=shelly-1/online` |
+| ChirpStack | `mqtt://broker/application/1/device/0102030405060708/event/up?field=object.level&max_age=3h` |
+
+```yaml
+# config/connections.yaml
+broker:
+  host: 10.0.0.5
+  security: tls              # default none
+  port: 8883                 # default 8883 with tls, 1883 without
+  server_certificate: "9F:86:…"   # SHA-256 of the one certificate to trust; without it, a public authority's
+  user: iron                 # the password is in IRON_MQTT_PASSWORD_BROKER
+  client_id: iron-farm       # default a unique one; set it only when the broker's rules need it
+  max_age: 10m               # default 10m
+  timeout: 5s                # default 5s
+```
+
+- `iron validate` MUST reject an address outside this grammar
+  (`IRON-E012`), a wildcard included: one tag reads one topic. It MUST reject
+  `true` and `false` on a number, `availability` or `max_age` on a command's
+  target, and an array element as a target (`IRON-E127`). The texts are
+  pinned in [`conformance/mqtt.yaml`](../../conformance/mqtt.yaml).
+  `REQ-DRV-067 unit`
+- A payload MUST be read by one rule: its text — the whole payload, or the
+  `field`'s — is a decimal number for a numeric tag, and one of the two words
+  for a `bool`; a number the `type` cannot hold is refused as for OPC UA.
+  Anything else, a missing field and `null` included, is undecodable and
+  logged with the topic, the cause, and the payload's beginning. Tags on one topic MUST share one subscription.
+  The cases are pinned in the same file. `REQ-DRV-068 integration`
+- **A connected broker proves nothing about a device.** A tag MUST be `BAD`
+  at once when no message came for `max_age`, whatever its `scan_rate`; while
+  its availability topic last said offline or something unknown; and until its topic has said
+  something. The device is then silent; the connection is not down. While
+  the availability topic has said nothing, a value is `UNCERTAIN`; a value
+  from before the device was offline is too. The words are `online`, `Online`, `true` and
+  `offline`, `Offline`, `false`, plain or as `{"state": …}`. `max_age=none`
+  without `availability` MUST be rejected (`IRON-E128`): nothing would show
+  that the device died. `REQ-DRV-069 integration`
+- A retained message MUST give a value of `UNCERTAIN` quality until a live
+  one comes: the broker does not say how old it is. It shows the last known
+  state after a start, and confirms no command and moves no rule. A retained
+  availability message counts in full, because the broker replaces it with
+  the last will. `REQ-DRV-070 unit`
+- A command MUST be published once, with QoS 0 and never retained, so no
+  broker keeps it for a device that is away or sends it again. A ping sent
+  behind it proves that the broker took it, and nothing more: the outcome is
+  then `readback_failed`, which the feedback tag decides. Without an answer
+  to that ping within `timeout` it is `outcome_unknown`, and the connection
+  is closed so that nothing unsent leaves later. `field` on a target
+  publishes an object with that one field. `REQ-DRV-071 integration`
+- A command with an `mqtt://` target MUST have a `feedback_tag`, and one
+  that does not read, directly or through a derived tag, the topic the
+  command is published on, where IRON would hear itself (`IRON-E129`). When
+  the feedback is read through the same connection, its earlier value MUST
+  be `UNCERTAIN` before the command is published, and stay so until the
+  broker has taken it, so only what the device says afterwards confirms. `REQ-DRV-072 integration`
+- With `security: tls` the driver MUST connect only to a broker whose
+  certificate is `server_certificate`, or, without one, is valid for `host`
+  under a public authority; any other is logged with its fingerprint before a
+  password is sent. The password is handled as for OPC UA (`REQ-DRV-046`),
+  in `IRON_MQTT_PASSWORD_<ALIAS>`. A connection without TLS or without a
+  `user` MUST be a warning (`IRON-W120`), and `server_certificate` without
+  TLS an error (`IRON-E130`). `REQ-DRV-073 integration`
+- The driver MUST start a new clean session each time, subscribe again, and
+  close a connection on which the broker answered nothing for 10 s plus
+  `timeout`. When the broker ends a session within 30 s of its start, as it
+  does when another client uses the same `client_id`, each next attempt MUST
+  wait longer, up to a minute. A topic the broker refuses is `BAD` and
+  logged. A flood MUST take bounded memory: of messages that arrive
+  together, a tag gets the newest. A packet over 1 MiB ends the connection.
+  `REQ-DRV-074 integration`
+
+A device that publishes only on change needs `availability` with
+`max_age=none`, or a periodic report switched on in the device. Repeat the
+parameters of one kind of device once, in a [device type](device-types.md).
+
+Not supported: MQTT 5, wildcards, JSON keys that contain a dot, client
+certificates, a private certificate authority, WebSocket, Sparkplug B
+([deferred](../business/deferred.md)), and listing a broker's topics through
 `iron probe`.
 
 ## Modbus addressing

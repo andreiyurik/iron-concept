@@ -1292,3 +1292,76 @@ cases:
           tank_01: { type: tank, plc: plc }
     expect:
       - { severity: error, path: tank_01.full.source, requirement: REQ-DRV-041 }
+
+  - name: MQTT sources and a command with its feedback, through a sealed broker
+    files:
+      config/connections.yaml: |
+        broker: { host: 10.0.0.5, security: tls, server_certificate: "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff", user: iron, client_id: farm, max_age: 15m, timeout: 3s }
+      config/tags/a.yaml: |
+        a:
+          level: { source: "mqtt://broker/application/1/device/0a/event/up?field=object.level&max_age=2h", type: float32, unit: m, range: [0, 5] }
+          pump: { source: "mqtt://broker/stat/pump/POWER?true=ON&false=OFF&availability=tele/pump/LWT&max_age=none", type: bool }
+      config/commands/a.yaml: |
+        a:
+          pump: { target: "mqtt://broker/cmnd/pump/POWER?true=ON&false=OFF", type: bool, feedback_tag: a.pump }
+    expect: []
+    warnings: []
+
+  - name: MQTT parameters that do not fit the tag or the command
+    requirement: REQ-DRV-067
+    files:
+      config/tags/a.yaml: |
+        a:
+          state: { source: "mqtt://broker/state", type: bool }
+          words: { source: "mqtt://broker/a?true=ON&false=OFF", type: int16, range: [0, 1] }
+          wild: { source: "mqtt://broker/+/a", type: bool }
+      config/commands/a.yaml: |
+        a:
+          aged: { target: "mqtt://broker/set?max_age=5m", type: bool, feedback_tag: a.state }
+          element: { target: "mqtt://broker/set?field=relays.0", type: bool, feedback_tag: a.state }
+    expect:
+      - { severity: error, path: a.words.source, requirement: REQ-DRV-067 }
+      - { severity: error, path: a.wild.source, requirement: REQ-TAG-005 }
+      - { severity: error, path: a.aged.target, requirement: REQ-DRV-067 }
+      - { severity: error, path: a.element.target, requirement: REQ-DRV-067 }
+
+  - name: an MQTT value nothing would ever call old
+    requirement: REQ-DRV-069
+    files:
+      config/tags/a.yaml: |
+        a:
+          state: { source: "mqtt://broker/state?max_age=none", type: bool }
+    expect:
+      - { severity: error, path: a.state.source, requirement: REQ-DRV-069 }
+
+  - name: MQTT commands without a feedback tag, or with one that hears the command itself
+    requirement: REQ-DRV-072
+    files:
+      config/tags/a.yaml: |
+        a:
+          own: { source: "mqtt://broker/pump/set?true=ON&false=OFF", type: bool }
+          through: { derived: "!a.own", type: bool }
+      config/commands/a.yaml: |
+        a:
+          blind: { target: "mqtt://broker/pump/set", type: bool }
+          echo: { target: "mqtt://broker/pump/set", type: bool, feedback_tag: a.own }
+          derived: { target: "mqtt://broker/pump/set", type: bool, feedback_tag: a.through }
+    expect:
+      - { severity: error, path: a.blind, requirement: REQ-DRV-072 }
+      - { severity: error, path: a.echo.feedback_tag, requirement: REQ-DRV-072 }
+      - { severity: error, path: a.derived.feedback_tag, requirement: REQ-DRV-072 }
+
+  - name: an MQTT certificate without TLS, a password in configuration, and an unknown security
+    requirement: REQ-DRV-073
+    files:
+      config/connections.yaml: |
+        broker: { host: 10.0.0.5, server_certificate: "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff", password: hunter2 }
+        other: { host: 10.0.0.6, security: Basic256Sha256 }
+      config/tags/a.yaml: |
+        a:
+          x: { source: "mqtt://broker/x", type: bool }
+          y: { source: "mqtt://other/y", type: bool }
+    expect:
+      - { severity: error, path: broker.server_certificate, requirement: REQ-DRV-073 }
+      - { severity: error, path: broker.password, requirement: REQ-DRV-046 }
+      - { severity: error, path: other.security }

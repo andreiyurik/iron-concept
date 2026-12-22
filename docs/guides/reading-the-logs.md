@@ -86,6 +86,12 @@ warn edge: connection down alias=gh_node_2 target=127.0.0.1:15020 cause=unreacha
 | `opc ua server offers no matching endpoint … offered=…` | Choose a `security` the server offers, or enable the wanted one on the server |
 | `opc ua subscription is dead …` | The server stopped sending while its connection stayed open; the tags go stale and IRON connects again |
 | `opc ua node status … status=…` | The server reports a node as not good. `BadNodeIdUnknown`: the node id in the tag's `source` is wrong, or the PLC program is not loaded |
+| `mqtt topic silent … max_age=10m` | The broker is fine, but nothing came on this topic for that long: the device is dead, the topic is misspelled, or the broker's access list hides it (Mosquitto does not say so). If the device is simply slow, raise `max_age` |
+| `mqtt payload not understood … cause=… payload=…` | The topic carries something else than the tag expects. Add `field=` for JSON, or `true=` and `false=` with the device's own words |
+| `mqtt device offline … topic=…` | The device's last will says it left: power or Wi-Fi |
+| `mqtt availability topic has said nothing …` | The `availability` topic in the tag's `source` is wrong, or the device does not retain it |
+| `mqtt connection refused … step=…` | `tcp`: address, port, or firewall. `tls`: the broker's listener is not TLS. `login`: user, password, or `client_id` |
+| `mqtt connection closed by the broker … client_id=…` | If it repeats, another client uses the same `client_id`: remove the field to get a unique one |
 | `device exception … code=2 suppressed=599` | The device refuses an address (code 2, illegal data address) — the tag's register is wrong for this device. Logged once a minute while it repeats. |
 | `s7 connection refused … rack=0 slot=2 hint=…` | The PLC is reachable but gave no session: usually the wrong `cpu` or `slot` in `config/connections.yaml`. |
 | `s7 address refused … address=DB10.DBD4 code=0x05 points=3 hint=…` | The CPU refuses this address, and `points` tags of that area in the same answer. The hint names the usual cause: PUT/GET not permitted, `Optimized block access` still set, or a block that is missing or shorter. |

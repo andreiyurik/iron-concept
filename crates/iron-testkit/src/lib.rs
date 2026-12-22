@@ -2,6 +2,7 @@ pub mod dir;
 pub mod http;
 pub mod json;
 pub mod modbus;
+pub mod mqtt;
 pub mod repo;
 pub mod s7;
 pub mod store;

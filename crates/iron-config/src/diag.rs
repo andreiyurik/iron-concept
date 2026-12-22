@@ -135,8 +135,12 @@ rules! {
     MIXED_PROTOCOLS  = "IRON-E120", Some("REQ-DRV-041"), "specs/protocol-drivers.md";
     CONNECTION_FIELD = "IRON-E121", Some("REQ-DRV-041"), "specs/protocol-drivers.md";
     OPCUA_SECURITY   = "IRON-E122", Some("REQ-DRV-045"), "specs/protocol-drivers.md";
-    OPCUA_PASSWORD   = "IRON-E123", Some("REQ-DRV-046"), "specs/protocol-drivers.md";
+    MISSING_PASSWORD = "IRON-E123", Some("REQ-DRV-046"), "specs/protocol-drivers.md";
     PASSWORD_FIELD   = "IRON-E124", Some("REQ-DRV-046"), "specs/protocol-drivers.md";
+    MQTT_PARAMETER   = "IRON-E127", Some("REQ-DRV-067"), "specs/protocol-drivers.md";
+    MQTT_ENDLESS     = "IRON-E128", Some("REQ-DRV-069"), "specs/protocol-drivers.md";
+    MQTT_FEEDBACK    = "IRON-E129", Some("REQ-DRV-072"), "specs/protocol-drivers.md";
+    MQTT_CERTIFICATE = "IRON-E130", Some("REQ-DRV-073"), "specs/protocol-drivers.md";
     PLC_SOURCE       = "IRON-E150", Some("REQ-PLC-003"), "specs/plc-logic.md";
     PLC_DIRECTORY    = "IRON-E151", Some("REQ-PLC-001"), "specs/plc-logic.md";
     PLC_VARIABLE     = "IRON-E152", Some("REQ-PLC-005"), "specs/plc-logic.md";

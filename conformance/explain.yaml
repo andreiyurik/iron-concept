@@ -831,3 +831,17 @@ cases:
     expect:
       json: { dashboard: null }
       present: ["iron generate dashboard tank"]
+
+  - name: an MQTT broker shows the age limit and the port it runs with
+    requirement: REQ-DRV-069
+    files:
+      config/connections.yaml: |
+        broker: { host: 10.0.0.5, security: tls }
+      config/tags/a.yaml: |
+        a:
+          x: { source: "mqtt://broker/x", type: bool }
+    query: manifest
+    expect:
+      json:
+        connections:
+          broker: { config: { host: 10.0.0.5, port: 8883, security: tls, max_age: 10m, timeout: 5s }, used_by: { tags: [a.x], commands: [] } }

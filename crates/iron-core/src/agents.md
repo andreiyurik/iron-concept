@@ -115,12 +115,20 @@ zone_1:
 - An OPC UA node is `opcua://plc_02/ns=3;s=Reactor.Temp`. Its connection takes
   `security`, `server_certificate`, and `user`; the password is only ever in
   the environment, as `IRON_OPCUA_PASSWORD_PLC_02`.
+- An MQTT topic is `mqtt://broker/tele/node/SENSOR?field=DS18B20.Temperature`;
+  a bool names the device's own words: `…/POWER?true=ON&false=OFF`. Copy the
+  topic from the device, never guess it. The broker being up says nothing
+  about the device: a tag is `BAD` after `max_age` (default `10m`) without a
+  message, so set it above the device's reporting interval, and add
+  `&availability=<its last-will topic>` when it has one. A command needs a
+  `feedback_tag` on the topic where the device reports its state, not on the
+  command's own. The password is `IRON_MQTT_PASSWORD_BROKER`.
 - A Siemens S7 address is written as in TIA Portal without the `%`:
   `s7://plc_03/DB10.DBD4` (float32), `DB10.DBW2` (int16), `DB10.DBX0.1`
   (bool), `M0.1`, `IW64`. Its connection takes `cpu: s7-300` (or `s7-400`
   with `slot`, `s7-1200`, `s7-1500`). Take offsets from the PLC project,
   never by counting; an optimized block has none.
-- A tag has exactly one of `source` (a URI: `modbus://`, `opcua://`, `s7://`, `sim://`, …) or
+- A tag has exactly one of `source` (a URI: `modbus://`, `opcua://`, `s7://`, `mqtt://`, `sim://`, …) or
   `derived` (an expression over other tags).
 - Fields: `source`, `simulate`, `derived`, `type`, `unit`, `description`,
   `scan_rate`, `deadband`, `range`, `scaling`, `signal`, `alarms`,

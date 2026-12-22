@@ -135,6 +135,7 @@ pub enum Outcome {
     Timeout,
     Unreachable,
     Undecodable,
+    Silent,
 }
 
 pub const ILLEGAL_DATA_ADDRESS: u8 = 0x02;
@@ -238,7 +239,7 @@ impl QualityTracker {
                     Quality::Uncertain
                 }
             }
-            Outcome::Refused | Outcome::Exception(_) | Outcome::Unreachable | Outcome::Undecodable => {
+            Outcome::Refused | Outcome::Exception(_) | Outcome::Unreachable | Outcome::Undecodable | Outcome::Silent => {
                 self.missed = self.bad_after;
                 Quality::Bad
             }

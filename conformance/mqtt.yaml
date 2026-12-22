@@ -1,0 +1,80 @@
+# MQTT addresses and payloads. Spec: docs/specs/protocol-drivers.md, "MQTT".
+addresses:
+  - { text: "mqtt://broker/sensors/gh1/temp", valid: true }
+  - { text: "mqtt://broker//leading/slash", valid: true }
+  - { text: "mqtt://broker/zigbee2mqtt/tank 1?field=temperature", valid: true }
+  - { text: "mqtt://broker/tele/node/SENSOR?field=DS18B20.Temperature&availability=tele/node/LWT&max_age=15m", valid: true }
+  - { text: "mqtt://broker/stat/node/POWER?true=ON&false=OFF&max_age=none&availability=tele/node/LWT", valid: true }
+  - { text: "mqtt://broker", valid: false }
+  - { text: "mqtt://broker/", valid: false }
+  - { text: "mqtt:///sensors", valid: false }
+  - { text: "mqtt://broker/sensors/+/temp", valid: false }
+  - { text: "mqtt://broker/sensors/#", valid: false }
+  - { text: "mqtt://broker/a?availability=tele/+/LWT", valid: false }
+  - { text: "mqtt://broker/a?", valid: false }
+  - { text: "mqtt://broker/a?field=", valid: false }
+  - { text: "mqtt://broker/a?field=a..b", valid: false }
+  - { text: "mqtt://broker/a?field=a&field=b", valid: false }
+  - { text: "mqtt://broker/a?true=ON", valid: false }
+  - { text: "mqtt://broker/a?true=ON&false=ON", valid: false }
+  - { text: "mqtt://broker/a?max_age=0s", valid: false }
+  - { text: "mqtt://broker/a?max_age=soon", valid: false }
+  - { text: "mqtt://broker/a?qos=1", valid: false }
+
+# `value` is absent when the payload cannot be read as the tag's type.
+payloads:
+  - { address: "mqtt://b/t", type: float32, payload: "21.5", value: 21.5 }
+  - { address: "mqtt://b/t", type: float32, payload: " 21.5\n", value: 21.5 }
+  - { address: "mqtt://b/t", type: float64, payload: "-1.2e3", value: -1200 }
+  - { address: "mqtt://b/t", type: int16, payload: "21.0", value: 21 }
+  - { address: "mqtt://b/t", type: int16, payload: "21.5" }
+  - { address: "mqtt://b/t", type: int16, payload: "40000" }
+  - { address: "mqtt://b/t", type: float32, payload: "21.5 °C" }
+  - { address: "mqtt://b/t", type: float32, payload: "21,5" }
+  - { address: "mqtt://b/t", type: float32, payload: "nan" }
+  - { address: "mqtt://b/t", type: float32, payload: "inf" }
+  - { address: "mqtt://b/t", type: float32, payload: "unavailable" }
+  - { address: "mqtt://b/t", type: float32, payload: "" }
+  - { address: "mqtt://b/t", type: float32, payload: "true" }
+  - { address: "mqtt://b/t", type: float32, payload: '{"temperature":21.5}' }
+  - { address: "mqtt://b/t", type: bool, payload: "true", value: true }
+  - { address: "mqtt://b/t", type: bool, payload: "false", value: false }
+  - { address: "mqtt://b/t", type: bool, payload: "ON" }
+  - { address: "mqtt://b/t", type: bool, payload: "1" }
+  - { address: "mqtt://b/t?true=ON&false=OFF", type: bool, payload: "ON", value: true }
+  - { address: "mqtt://b/t?true=ON&false=OFF", type: bool, payload: "OFF", value: false }
+  - { address: "mqtt://b/t?true=ON&false=OFF", type: bool, payload: "on" }
+  - { address: "mqtt://b/t?true=0&false=1", type: bool, payload: "0", value: true }
+  - { address: "mqtt://b/t?field=temperature", type: float32, payload: '{"temperature":21.5,"battery":90}', value: 21.5 }
+  - { address: "mqtt://b/t?field=DS18B20.Temperature", type: float32, payload: '{"DS18B20":{"Temperature":"21.5"}}', value: 21.5 }
+  - { address: "mqtt://b/t?field=channels.1.value", type: float32, payload: '{"channels":[{"value":1},{"value":2}]}', value: 2 }
+  - { address: "mqtt://b/t?field=state&true=ON&false=OFF", type: bool, payload: '{"state":"ON"}', value: true }
+  - { address: "mqtt://b/t?field=output", type: bool, payload: '{"output":false}', value: false }
+  - { address: "mqtt://b/t?field=temperature", type: float32, payload: '{"humidity":40}' }
+  - { address: "mqtt://b/t?field=temperature", type: float32, payload: '{"temperature":null}' }
+  - { address: "mqtt://b/t?field=temperature", type: float32, payload: '{"temperature":{"value":1}}' }
+  - { address: "mqtt://b/t?field=temperature", type: float32, payload: '{"temperature":21.5' }
+  - { address: "mqtt://b/t?field=temperature", type: float32, payload: "21.5" }
+
+availability:
+  - { payload: online, online: true }
+  - { payload: Online, online: true }
+  - { payload: "true", online: true }
+  - { payload: '{"state":"online"}', online: true }
+  - { payload: offline, online: false }
+  - { payload: Offline, online: false }
+  - { payload: "false", online: false }
+  - { payload: '{"state":"offline"}', online: false }
+  - { payload: "1" }
+  - { payload: "" }
+  - { payload: '{"state":"asleep"}' }
+
+commands:
+  - { address: "mqtt://b/t", type: bool, value: true, payload: "true" }
+  - { address: "mqtt://b/t?true=ON&false=OFF", type: bool, value: false, payload: "OFF" }
+  - { address: "mqtt://b/t", type: float32, value: 40.1, payload: "40.1" }
+  - { address: "mqtt://b/t", type: int16, value: -3, payload: "-3" }
+  - { address: "mqtt://b/t", type: uint16, value: -1 }
+  - { address: "mqtt://b/t?field=state&true=ON&false=OFF", type: bool, value: true, payload: '{"state":"ON"}' }
+  - { address: "mqtt://b/t?field=valve.position", type: float32, value: 12.5, payload: '{"valve":{"position":12.5}}' }
+  - { address: "mqtt://b/t?field=open", type: bool, value: true, payload: '{"open":true}' }

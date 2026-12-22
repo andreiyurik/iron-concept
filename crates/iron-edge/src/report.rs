@@ -117,7 +117,7 @@ impl Report {
         match event {
             Event::Notice { connection, what, detail } => self.notice(connection, what, detail, now),
             Event::Undecodable { connection, .. } => self.undecodable(connection, tag, now),
-            Event::Reading { .. } => {}
+            Event::Reading { .. } | Event::Checkpoint(_) => {}
         }
     }
 

@@ -4,7 +4,7 @@ use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use iron_config::protocol::opcua::PASSWORD_VARIABLE_PREFIX;
+use iron_config::protocol::Protocol;
 pub use log::LevelFilter;
 use log::{Level, Log, Metadata, Record};
 
@@ -85,12 +85,16 @@ pub fn redact(text: &str, secrets: &[String]) -> String {
     secrets.iter().filter(|s| s.len() >= SHORTEST_SECRET).fold(text.to_string(), |text, secret| text.replace(secret.as_str(), REDACTED))
 }
 
+fn is_password_variable(name: &str) -> bool {
+    Protocol::ALL.iter().filter_map(|p| p.password_prefix()).any(|prefix| name.starts_with(prefix))
+}
+
 #[must_use]
 pub fn secrets_from_env() -> Vec<String> {
     [iron_config::TELEGRAM_TOKEN_VARIABLE, iron_config::model::PING_URL_VARIABLE]
         .iter()
         .map(ToString::to_string)
-        .chain(std::env::vars_os().filter_map(|(name, _)| name.into_string().ok()).filter(|n| n.starts_with(PASSWORD_VARIABLE_PREFIX)))
+        .chain(std::env::vars_os().filter_map(|(name, _)| name.into_string().ok()).filter(|n| is_password_variable(n)))
         .filter_map(|name| std::env::var(name).ok())
         .map(|value| value.trim().to_string())
         .filter(|value| value.len() >= SHORTEST_SECRET)
@@ -331,6 +335,12 @@ mod tests {
     fn req_dep_017_a_configured_secret_is_redacted_from_any_line_and_a_short_one_is_ignored() {
         let secrets = vec!["123456789:AAHsecret".to_string(), "abc".to_string()];
         assert_eq!(redact("panic message=\"bad token 123456789:AAHsecret\" abc", &secrets), "panic message=\"bad token <secret>\" abc");
+    }
+
+    #[test]
+    fn req_drv_046_073_the_password_variable_of_every_protocol_is_a_secret() {
+        assert!(is_password_variable("IRON_OPCUA_PASSWORD_PLC") && is_password_variable("IRON_MQTT_PASSWORD_BROKER"));
+        assert!(!is_password_variable("IRON_LOG"));
     }
 
     #[test]

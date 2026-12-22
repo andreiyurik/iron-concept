@@ -69,7 +69,7 @@ reactor_01:
 | `modbus+rtu://` | `modbus+rtu://vfd_01/holding/0x1000` | Modbus RTU over RS-485 |
 | `opcua://` | `opcua://plc_02/ns=3;s=Reactor.Temp` | OPC UA client ([addressing](protocol-drivers.md#opc-ua)) |
 | `s7://` | `s7://plc_03/DB10.DBD4` | Siemens S7 ([addressing](protocol-drivers.md#siemens-s7)) |
-| `mqtt://` | `mqtt://broker/sensors/gh1/temp` | MQTT subscribe |
+| `mqtt://` | `mqtt://broker/sensors/gh1/temp` | MQTT topic on the site's broker ([addressing](protocol-drivers.md#mqtt)) |
 | `i2c://`, `gpio://`, `1wire://`, `spi://` | `i2c://1/0x44/sht31` | Direct Linux I/O (Level 1 hardware) |
 | `sim://` | `sim://sine:20:180:60s` | Built-in simulator ([generators](protocol-drivers.md#simulator-addressing)) |
 

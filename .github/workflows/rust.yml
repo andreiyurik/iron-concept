@@ -85,6 +85,26 @@ jobs:
             echo "::error::the Snap7 test did not run and pass"
             exit 1
           fi
+  mosquitto:
+    # The MQTT driver against an independent broker, run as a separate process on loopback.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - name: Driver against Mosquitto
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends mosquitto
+          sudo systemctl stop mosquitto
+          export IRON_MOSQUITTO=/usr/sbin/mosquitto
+          test=req_drv_068_069_070_071_072_074_interoperate_with_mosquitto
+          cargo test --locked -p iron-drivers --test mqtt "$test" -- --nocapture 2>&1 | tee "$RUNNER_TEMP/mosquitto.log"
+          if grep -q "skipped:" "$RUNNER_TEMP/mosquitto.log" || ! grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/mosquitto.log"; then
+            echo "::error::the Mosquitto test did not run and pass"
+            exit 1
+          fi
   asyncua:
     # The OPC UA driver against an independent implementation, run as a separate process.
     runs-on: ubuntu-latest

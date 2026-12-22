@@ -531,6 +531,7 @@ fn req_edg_013_acquisition_quality() {
                     "value" => Outcome::Value(Value::Number(1.0)),
                     "uncertain" => Outcome::Uncertain(Value::Number(1.0)),
                     "refused" => Outcome::Refused,
+                    "silent" => Outcome::Silent,
                     "exception" => Outcome::Exception(2),
                     "timeout" => Outcome::Timeout,
                     "unreachable" => Outcome::Unreachable,

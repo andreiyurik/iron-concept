@@ -610,6 +610,10 @@ impl Agent {
 
     fn event(&mut self, event: Event, names: &HashMap<String, usize>) {
         let now = std::time::Instant::now();
+        if let Event::Checkpoint(seen) = &event {
+            seen.mark();
+            return;
+        }
         let Event::Reading { connection, at, outcomes } = event else {
             let tag = match &event {
                 Event::Undecodable { connection, point } => {

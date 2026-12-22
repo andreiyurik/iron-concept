@@ -11,20 +11,41 @@ use iron_domain::command::Execution;
 use iron_domain::path::Alias;
 use iron_domain::poll::Outcome;
 use iron_domain::{TagType, Value};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, Notify};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::health::Health;
 use crate::modbus::{ModbusDriver, Tcp};
+use crate::mqtt::MqttDriver;
 use crate::opcua::OpcuaDriver;
 use crate::s7::S7Driver;
+
+#[derive(Debug, Clone, Default)]
+pub struct Seen(Arc<Notify>);
+
+impl Seen {
+    pub fn mark(&self) {
+        self.0.notify_one();
+    }
+
+    pub(crate) async fn wait(&self) {
+        self.0.notified().await;
+    }
+}
+
+impl PartialEq for Seen {
+    fn eq(&self, other: &Seen) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Reading { connection: Arc<str>, at: Instant, outcomes: Vec<(usize, Outcome)> },
     Undecodable { connection: Arc<str>, point: usize },
     Notice { connection: Arc<str>, what: &'static str, detail: String },
+    Checkpoint(Seen),
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +61,14 @@ pub struct Site {
     pub secret: fn(&str) -> Option<String>,
 }
 
+impl Site {
+    pub(crate) fn login(&self, user: Option<&str>, variable: &str) -> Result<Option<(String, String)>, String> {
+        let Some(user) = user else { return Ok(None) };
+        let password = (self.secret)(variable).ok_or_else(|| format!("{variable} is not set"))?;
+        Ok(Some((user.to_string(), password)))
+    }
+}
+
 pub trait Driver: Send {
     fn start(&self, events: mpsc::Sender<Event>) -> Result<Connection, String>;
     fn write_handle(&self) -> Box<dyn WriteHandle>;
@@ -47,6 +76,10 @@ pub trait Driver: Send {
 
 pub trait WriteHandle: Send + Sync {
     fn target(&self, address: &Address, ty: TagType) -> Result<Box<dyn Target>, String>;
+
+    fn target_confirmed_by(&self, address: &Address, ty: TagType, _feedback: &[&Address]) -> Result<Box<dyn Target>, String> {
+        self.target(address, ty)
+    }
 }
 
 pub type Executing<'a> = Pin<Box<dyn Future<Output = Execution> + Send + 'a>>;
@@ -64,6 +97,7 @@ pub fn open(alias: &Alias, connection: &Declared, points: &[Point], site: &Site)
         }
         Settings::S7(settings) => Box::new(S7Driver::new(alias, connection, settings, points)),
         Settings::Opcua(settings) => Box::new(OpcuaDriver::new(alias, connection, settings, points, site)),
+        Settings::Mqtt(settings) => Box::new(MqttDriver::new(alias, connection, settings, points, site)),
     }
 }
 
