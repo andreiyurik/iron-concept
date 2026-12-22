@@ -4,6 +4,7 @@ pub use section::Section;
 
 use crate::diag::Rule;
 use crate::model::Connection;
+use crate::schema::{self, FieldSpec};
 use iron_domain::TagType;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,6 +48,7 @@ macro_rules! protocols {
 
         impl Protocol {
             pub const ALL: &'static [Protocol] = &[$(Protocol::$name,)+];
+            pub(crate) const CONNECTION_FIELDS: &'static [&'static [FieldSpec]] = &[$($module::CONNECTION_FIELDS,)+];
 
             #[must_use]
             pub fn scheme(self) -> &'static str {
@@ -56,7 +58,7 @@ macro_rules! protocols {
             }
 
             #[must_use]
-            pub fn connection_fields(self) -> &'static [&'static str] {
+            pub fn connection_fields(self) -> &'static [FieldSpec] {
                 match self {
                     $(Protocol::$name => $module::CONNECTION_FIELDS,)+
                 }
@@ -126,6 +128,13 @@ macro_rules! protocols {
         }
 
         impl Settings {
+            #[must_use]
+            pub fn endpoint(&self) -> String {
+                match self {
+                    $(Settings::$name(settings) => $module::endpoint(settings),)+
+                }
+            }
+
             $(
                 #[must_use]
                 pub fn $module(&self) -> Option<&$module::Settings> {
@@ -152,7 +161,7 @@ impl Protocol {
 
     #[must_use]
     pub fn covering(fields: &[&str]) -> Protocol {
-        let covers = |p: &Protocol| fields.iter().all(|f| p.connection_fields().contains(f));
+        let covers = |p: &Protocol| fields.iter().all(|f| schema::find(p.connection_fields(), f).is_some());
         Protocol::ALL.iter().copied().find(covers).unwrap_or(Protocol::ALL[0])
     }
 
@@ -165,17 +174,15 @@ impl Protocol {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::schema::{self, CONNECTION_FIELDS};
+    use crate::schema::CONNECTION_FIELDS;
 
     #[test]
-    fn every_connection_field_belongs_to_a_protocol_and_every_protocol_field_is_in_the_schema() {
-        for protocol in Protocol::ALL {
-            for name in protocol.connection_fields() {
-                assert!(schema::find(&CONNECTION_FIELDS, name).is_some(), "{name} of {} is not in the schema", protocol.scheme());
-            }
+    fn the_schema_of_a_connection_is_the_fields_of_every_protocol_each_once() {
+        for field in Protocol::ALL.iter().flat_map(|p| p.connection_fields()) {
+            assert_eq!(CONNECTION_FIELDS.iter().filter(|f| *f == field).count(), 1, "{} means two things, or is missing", field.name);
         }
-        for field in CONNECTION_FIELDS {
-            assert!(Protocol::ALL.iter().any(|p| p.connection_fields().contains(&field.name)), "{} belongs to no protocol", field.name);
+        for (i, field) in CONNECTION_FIELDS.iter().enumerate() {
+            assert!(!CONNECTION_FIELDS[..i].iter().any(|f| f.name == field.name), "{} is listed twice", field.name);
         }
     }
 }

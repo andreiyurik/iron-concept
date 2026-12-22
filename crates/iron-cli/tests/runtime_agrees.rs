@@ -85,10 +85,11 @@ fn edge_differs(project: &Project, m: &Manifest) -> Option<Vec<String>> {
         let Some(connection) = m.connections.get(planned.alias.as_str()) else { continue };
         let c = connection.to_json()["config"].clone();
         let shown = (c["host"].as_str(), number(&c["port"]), number(&c["unit"]), duration(&c["timeout"]), number(&c["retries"]));
+        let device = planned.connection.settings.modbus();
         let run = (
-            Some(planned.connection.host.as_str()),
-            Some(f64::from(planned.connection.port)),
-            planned.connection.settings.modbus().map(|m| f64::from(m.unit)),
+            device.map(|m| m.host.as_str()),
+            device.map(|m| f64::from(m.port)),
+            device.map(|m| f64::from(m.unit)),
             Some(planned.connection.timeout.to_duration()),
             Some(f64::from(planned.connection.retries)),
         );

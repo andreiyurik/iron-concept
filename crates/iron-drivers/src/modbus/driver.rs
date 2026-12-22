@@ -16,8 +16,9 @@ use crate::driver::{refusal, Connection, Driver, Event, Executing, Point, Target
 
 pub struct ModbusDriver<C> {
     config: ConnectionConfig,
-    points: Vec<PointConfig>,
+    points: Vec<Point>,
     connector: C,
+    writer: Writer,
     writes: Writes,
 }
 
@@ -32,28 +33,25 @@ impl<C: Connector + Clone> ModbusDriver<C> {
             retries: connection.retries,
             limits: Limits { max_block: settings.max_block, max_gap: settings.max_gap },
         };
-        let points = points
-            .iter()
-            .filter_map(|p| {
-                let m = p.address.modbus()?;
-                Some(PointConfig { table: m.table, address: m.address, bit: m.bit, ty: p.ty, order: m.order, scan_rate: p.scan_rate })
-            })
-            .collect();
-        ModbusDriver { config, points, connector, writes: Writes::none() }
+        let (writer, writes) = write_channel();
+        ModbusDriver { config, points: points.to_vec(), connector, writer, writes }
     }
+}
+
+fn point(p: &Point) -> Result<PointConfig, String> {
+    let m = p.address.modbus().ok_or_else(|| format!("{:?} is not a modbus:// address", p.address))?;
+    Ok(PointConfig { table: m.table, address: m.address, bit: m.bit, ty: p.ty, order: m.order, scan_rate: p.scan_rate })
 }
 
 impl<C: Connector + Clone> Driver for ModbusDriver<C> {
     fn start(&self, events: mpsc::Sender<Event>) -> Result<Connection, String> {
+        let points = self.points.iter().map(point).collect::<Result<Vec<_>, _>>()?;
         let backoff = Backoff::for_connection(&self.config.alias);
-        spawn_writable(self.config.clone(), self.points.clone(), self.connector.clone(), events, backoff, self.writes.clone())
-            .map_err(refusal)
+        spawn_writable(self.config.clone(), points, self.connector.clone(), events, backoff, self.writes.clone()).map_err(refusal)
     }
 
-    fn write_handle(&mut self) -> Box<dyn WriteHandle> {
-        let (writer, writes) = write_channel();
-        self.writes = writes;
-        Box::new(ModbusWrites { writer, order: self.config.order })
+    fn write_handle(&self) -> Box<dyn WriteHandle> {
+        Box::new(ModbusWrites { writer: self.writer.clone(), order: self.config.order })
     }
 }
 

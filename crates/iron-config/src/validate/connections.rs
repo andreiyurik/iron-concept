@@ -18,13 +18,13 @@ impl Validator<'_> {
             let fields = self.section(file, &c.key, c, "a connection");
             let used_by = self.uses.iter().find(|u| u.address.host() == c.key).map(|u| u.address.protocol());
             let written: Vec<&str> =
-                fields.iter().map(|f| f.key.as_str()).filter(|f| schema::find(&CONNECTION_FIELDS, f).is_some()).collect();
+                fields.iter().map(|f| f.key.as_str()).filter(|f| schema::find(CONNECTION_FIELDS, f).is_some()).collect();
             let protocol = used_by.unwrap_or_else(|| Protocol::covering(&written));
-            self.fields(file, &c.key, fields, &CONNECTION_FIELDS, None);
+            self.fields(file, &c.key, fields, CONNECTION_FIELDS, None);
             let known = protocol.connection_fields();
-            for f in fields.iter().filter(|f| written.contains(&f.key.as_str()) && !known.contains(&f.key.as_str())) {
+            for f in fields.iter().filter(|f| written.contains(&f.key.as_str()) && schema::find(known, &f.key).is_none()) {
                 let message = format!("`{}` does not apply to a {}:// connection", f.key, protocol.scheme());
-                let hint = format!("Remove it. A {}:// connection takes: {}.", protocol.scheme(), known.join(", "));
+                let hint = format!("Remove it. A {}:// connection takes: {}.", protocol.scheme(), schema::known_fields(known));
                 self.report(diag::CONNECTION_FIELD, file, &format!("{}.{}", c.key, f.key), f.key_span, &message, &hint);
             }
             let mut section = Section::new(c);

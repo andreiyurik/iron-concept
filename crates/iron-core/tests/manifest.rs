@@ -93,8 +93,8 @@ fn disagreements(project: &Project, m: &Manifest) -> Vec<String> {
             number(&config["max_gap"]),
         );
         let run = (
-            Some(connection.host.as_str()),
-            f64::from(connection.port),
+            Some(modbus.host.as_str()),
+            f64::from(modbus.port),
             f64::from(modbus.unit),
             Some(modbus.order),
             Some(connection.timeout),

@@ -46,6 +46,9 @@ impl Held {
     }
 
     pub fn due(&mut self, now: Instant) -> Vec<(usize, Outcome)> {
+        if self.dead(now) {
+            return (0..self.points.len()).map(|i| (i, Outcome::Timeout)).collect();
+        }
         let mut outcomes = Vec::new();
         for (i, p) in self.points.iter_mut().enumerate().filter(|(_, p)| p.due <= now) {
             let outcome = p.last.map_or(Outcome::Timeout, |(_, outcome)| outcome);
@@ -56,11 +59,6 @@ impl Held {
             outcomes.push((i, outcome));
         }
         outcomes
-    }
-
-    #[must_use]
-    pub fn lost(&self) -> Vec<(usize, Outcome)> {
-        (0..self.points.len()).map(|i| (i, Outcome::Timeout)).collect()
     }
 }
 
@@ -85,9 +83,9 @@ mod tests {
         assert_eq!(held.due(start + SECOND), [(0, seven())], "only the point whose scan rate has passed");
         assert!(!held.dead(start + 2 * SECOND));
         assert!(held.dead(start + 3 * SECOND), "nothing was heard for the whole silence bound");
+        assert_eq!(held.due(start + 3 * SECOND), [(0, Outcome::Timeout), (1, Outcome::Timeout)], "every point, due or not");
         held.heard(start + 2 * SECOND);
-        assert!(!held.dead(start + 3 * SECOND));
-        assert_eq!(held.lost(), [(0, Outcome::Timeout), (1, Outcome::Timeout)]);
+        assert_eq!(held.due(start + 3 * SECOND), [(0, seven())]);
     }
 
     #[test]

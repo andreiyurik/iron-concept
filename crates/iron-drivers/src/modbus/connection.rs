@@ -278,6 +278,7 @@ impl<C: Connector> Shared<C> {
 
 impl<C: Connector> Session for Shared<C> {
     type Write = WriteRequest;
+    const HOLDS_VALUES: bool = false;
 
     fn link(&self) -> &Link<WriteRequest> {
         &self.link

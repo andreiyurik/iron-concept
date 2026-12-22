@@ -100,8 +100,6 @@ pub struct AlarmInfo {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Connection {
-    pub host: String,
-    pub port: u16,
     pub timeout: Millis,
     pub retries: u32,
     pub settings: Settings,
@@ -110,7 +108,7 @@ pub struct Connection {
 impl Connection {
     #[must_use]
     pub fn endpoint(&self) -> String {
-        format!("{}:{}", self.host, self.port)
+        self.settings.endpoint()
     }
 }
 

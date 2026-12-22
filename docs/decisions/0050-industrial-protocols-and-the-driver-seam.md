@@ -58,9 +58,19 @@ not yet in `Cargo.lock`; each driver checks its own.
 - **Supervision, backoff, and the write queue are shared**; a protocol
   supplies one session. A subscribed protocol also uses `Held`, which turns
   pushes into the same regular outcomes polling gives
+  and the supervisor marks its points unreachable whenever a session ends
   (`REQ-DRV-012`, `REQ-DRV-040`, `REQ-DRV-042`).
 - **The protocol of a connection follows from the addresses that use it**
   (`REQ-DRV-041`).
+
+- **What a connection has in common is its timeout and retries.** Host,
+  port, or a serial port are the protocol's own settings, and its field
+  specs stand in its module; the schema of `connections.yaml` is their
+  union. An address always begins with the connection's name.
+
+What the seam does not solve, left to the Modbus RTU driver: frames are
+MBAP only, and one connection has one `unit`, so several devices on one
+RS-485 port need that driver to share the port between them.
 
 ## Alternatives
 

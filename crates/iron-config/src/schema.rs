@@ -1,3 +1,4 @@
+use crate::protocol::Protocol;
 use iron_domain::history::Retention;
 use Shape::{Bool, Literal, Mapping, Named, Number, Steps, Text, Texts};
 
@@ -55,7 +56,7 @@ pub struct FieldSpec {
     pub shape: Shape,
 }
 
-const fn field(name: &'static str, shape: Shape) -> FieldSpec {
+pub(crate) const fn field(name: &'static str, shape: Shape) -> FieldSpec {
     FieldSpec { name, shape }
 }
 
@@ -140,19 +141,38 @@ pub const COMMAND_FIELDS: [FieldSpec; 15] = [
     EVIDENCE,
 ];
 
-pub const CONNECTION_FIELDS: [FieldSpec; 11] = [
-    field("host", Text),
-    field("port", Number),
-    field("unit", Number),
-    field("order", Text),
-    field("timeout", Text),
-    field("retries", Number),
-    field("max_block", Number),
-    field("max_gap", Number),
-    field("concurrency", Number),
-    field("serial", Text),
-    EVIDENCE,
-];
+const fn same(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    let mut i = 0;
+    while i < a.len() && i < b.len() && a[i] == b[i] {
+        i += 1;
+    }
+    i == a.len() && i == b.len()
+}
+
+const fn joined<const N: usize>(lists: &[&[FieldSpec]]) -> ([FieldSpec; N], usize) {
+    let mut fields = [EVIDENCE; N];
+    let (mut len, mut list) = (0, 0);
+    while list < lists.len() {
+        let mut i = 0;
+        while i < lists[list].len() {
+            let mut known = 0;
+            while known < len && !same(fields[known].name, lists[list][i].name) {
+                known += 1;
+            }
+            if known == len {
+                fields[len] = lists[list][i];
+                len += 1;
+            }
+            i += 1;
+        }
+        list += 1;
+    }
+    (fields, len)
+}
+
+const JOINED_CONNECTION_FIELDS: ([FieldSpec; 64], usize) = joined(Protocol::CONNECTION_FIELDS);
+pub const CONNECTION_FIELDS: &[FieldSpec] = JOINED_CONNECTION_FIELDS.0.split_at(JOINED_CONNECTION_FIELDS.1).0;
 
 pub const HISTORIAN_FIELDS: [FieldSpec; 1] = [field("retention", Texts(&Retention::KEYS))];
 
@@ -199,7 +219,7 @@ pub const CONNECTIONS: FileKind = FileKind {
     location: Location::File("config/connections.yaml"),
     what: "connections",
     editable: true,
-    fields: &CONNECTION_FIELDS,
+    fields: CONNECTION_FIELDS,
 };
 pub const HISTORIAN: FileKind = FileKind {
     kind: Kind::Historian,

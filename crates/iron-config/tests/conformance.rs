@@ -269,8 +269,8 @@ fn req_agt_006_a_declaration_carries_its_position_its_fields_as_written_and_the_
     assert_eq!(shown, want);
     let c = &project.connections["h"];
     assert_eq!(
-        (c.host.as_str(), c.port, c.settings.modbus().map(|m| m.unit), c.timeout, c.retries),
-        ("10.0.0.5", 502, Some(1), Millis::from_secs(2), 1)
+        (c.settings.endpoint().as_str(), c.settings.modbus().map(|m| m.unit), c.timeout, c.retries),
+        ("10.0.0.5:502", Some(1), Millis::from_secs(2), 1)
     );
 }
 

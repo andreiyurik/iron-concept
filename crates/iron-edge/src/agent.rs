@@ -228,10 +228,10 @@ where
     D: Fn(&ConnectionPlan) -> Box<dyn iron_drivers::Driver>,
     U: Uplink,
 {
-    let mut devices: Vec<_> = plan.connections.iter().map(&dial).collect();
+    let devices: Vec<_> = plan.connections.iter().map(&dial).collect();
     let mut writers = HashMap::new();
     if !commands.simulated {
-        for (connection, device) in plan.connections.iter().zip(&mut devices) {
+        for (connection, device) in plan.connections.iter().zip(&devices) {
             writers.insert(connection.alias.clone(), device.write_handle());
         }
     }
