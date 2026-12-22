@@ -23,7 +23,9 @@ eight public exports tried first were refused.
   documented**, each switched on by name and tested. IronPLC defines an empty
   argument (`PT := ,`) as one left out, so the input keeps its value.
 - **Addresses stay in the text.** IronPLC gives each variable its own memory,
-  so variables that may overlap are refused.
+  so variables that may overlap are refused. Where neighbours such as `%MW0` and
+  `%MW1` are apart only when counted in words, IRON assumes words for the whole
+  program and warns once: refusing would reject the most common layout.
 - **One file is one variable list**, named after the file, as the tools do.
 - **Part of a project may come in, by reachability.** What no task's program and
   nothing in Git uses is left out by name. Anything reached refuses the import:
@@ -71,7 +73,9 @@ the same constructs.
   actions, or run several programs.
 - An unreachable block that is left out must be kept in the PLC tool.
 - The overlap check refuses some layouts that are fine on one device, because
-  the text does not say how it counts addresses.
+  the text does not say how it counts addresses. It also accepts one that is
+  wrong on another: with neighbours at `%MW0` and `%MW1` on a PLC that counts
+  bytes, a scenario passes on variables that overwrite each other there.
 
 ## Revisit when
 

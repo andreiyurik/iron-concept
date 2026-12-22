@@ -34,7 +34,7 @@ fn sections(content: &Content) -> &[Section] {
     }
 }
 
-pub fn refused(outlines: &[File]) -> Vec<Problem> {
+pub fn assumed(outlines: &[File]) -> Result<Option<Problem>, Vec<Problem>> {
     let types: BTreeMap<String, &Type> = outlines
         .iter()
         .flat_map(|(_, _, outline)| &outline.objects)
@@ -80,8 +80,13 @@ pub fn refused(outlines: &[File]) -> Vec<Problem> {
             }
         }
     }
-    found.extend(shared(&placed));
-    found
+    let (shared, assumption) = shared(&placed);
+    found.extend(shared);
+    if found.is_empty() {
+        Ok(assumption)
+    } else {
+        Err(found)
+    }
 }
 
 fn at((file, text, object): (&str, &str, &Range<usize>), address: &str, message: String, help: &str) -> Problem {
@@ -89,15 +94,27 @@ fn at((file, text, object): (&str, &str, &Range<usize>), address: &str, message:
     Problem { code: None, file: file.to_string(), start, end: start + address.len(), message, help: help.to_string() }
 }
 
-fn shared(placed: &[Placed]) -> Vec<Problem> {
+fn shared(placed: &[Placed]) -> (Vec<Problem>, Option<Problem>) {
     let units = overlaps(placed, |p| &p.counted_in_units);
     let bytes = overlaps(placed, |p| &p.counted_in_bytes);
     let apart = |one: &Range<u64>, other: &Range<u64>| one.end <= other.start || other.end <= one.start;
-    let counts_units = bytes.iter().any(|(one, other)| {
+    let neighbours = bytes.iter().find(|(one, other)| {
         let (one, other) = (&placed[*one], &placed[*other]);
         one.unit == other.unit && apart(&one.counted_in_units, &other.counted_in_units)
     });
-    let pairs = if counts_units { units } else { units.into_iter().chain(bytes).collect() };
+    let assumption = neighbours.map(|(one, other)| {
+        let (one, other) = (&placed[*one], &placed[*other]);
+        at(
+            (other.file, other.text, &other.object),
+            other.address,
+            format!(
+                "{} at {} and {} at {} are apart only if the PLC counts addresses in whole elements, which IRON assumes for this program",
+                one.name, one.address, other.name, other.address
+            ),
+            "Check how the PLC counts: %MW1 is bytes 2 and 3 here. Where it is bytes 1 and 2, these variables overwrite each other and a scenario does not show it.",
+        )
+    });
+    let pairs = if assumption.is_some() { units } else { units.into_iter().chain(bytes).collect() };
     let named: BTreeMap<usize, usize> = pairs.into_iter().map(|(one, other)| (other, one)).collect();
     let problem = |(other, one): (usize, usize)| {
         let (one, other) = (&placed[one], &placed[other]);
@@ -111,7 +128,7 @@ fn shared(placed: &[Placed]) -> Vec<Problem> {
             "Give each its own address, and take the parts of one word with word.0 or word.1.",
         )
     };
-    named.into_iter().map(problem).collect()
+    (named.into_iter().map(problem).collect(), assumption)
 }
 
 fn overlaps(placed: &[Placed], range: for<'a> fn(&'a Placed) -> &'a Range<u64>) -> Vec<(usize, usize)> {

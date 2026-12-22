@@ -68,6 +68,8 @@ pub struct Point {
     pub variable: String,
     #[serde(rename = "type")]
     pub ty: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub placed_at: Option<String>,
     pub kind: &'static str,
     pub path: String,
     pub address: String,
@@ -169,6 +171,7 @@ fn point(kind: &'static str, path: &str, declaration: Option<&Declaration>, vari
     Point {
         variable: variable.name().to_string(),
         ty: variable.type_name().to_string(),
+        placed_at: variable.address().map(str::to_string),
         kind,
         path: path.to_string(),
         address: address.unwrap_or_default(),
@@ -608,10 +611,11 @@ impl Exported {
             _ => "Map these variables to the PLC's registers in the PLC tool; IRON reads and writes the addresses:\n",
         }
         .to_string();
-        let width = |of: fn(&Point) -> &str| self.points.iter().map(|p| of(p).len()).max().unwrap_or(0);
-        let (names, types) = (width(|p| &p.variable), width(|p| &p.ty));
+        let name = |p: &Point| p.placed_at.as_ref().map_or_else(|| p.variable.clone(), |at| format!("{} AT {at}", p.variable));
+        let names = self.points.iter().map(|p| name(p).len()).max().unwrap_or(0);
+        let types = self.points.iter().map(|p| p.ty.len()).max().unwrap_or(0);
         for p in &self.points {
-            out.push_str(&format!("  {:names$}  {:types$}  {}  {} {}, {}\n", p.variable, p.ty, p.address, p.kind, p.path, p.flow));
+            out.push_str(&format!("  {:names$}  {:types$}  {}  {} {}, {}\n", name(p), p.ty, p.address, p.kind, p.path, p.flow));
         }
         for c in &self.cycles {
             let Cycle { task, interval, priority, program } = c;

@@ -75,10 +75,14 @@ plc/
 - A variable of the program or of a list may keep its address
   (`AT %MW4 : INT`); a scenario treats it as any variable. What a scenario
   would compute wrongly MUST be refused: an address used without a name, one
-  inside a function block, and two variables that may share memory, whether
-  the PLC counts `%MW1` in words or in bytes. So MUST `VAR_IN_OUT` of a
-  program or function block, which IronPLC does not execute; a function may
-  have one. `REQ-PLC-017 unit`
+  inside a function block, and two variables that may share memory. The text
+  does not say whether the PLC counts `%MW1` in words (bytes 2 and 3) or in
+  bytes (bytes 1 and 2), so both are checked, unless neighbours such as `%MW0`
+  and `%MW1`, both `INT`, are apart only in words. Then IRON assumes words for
+  the whole program and MUST say so once: on a PLC that counts bytes those
+  variables overwrite each other, and a scenario does not show it.
+  `VAR_IN_OUT` of a program or function block MUST be refused too: IronPLC
+  does not execute it. A function may have one. `REQ-PLC-017 unit`
 - A file may hold one list of global variables: `VAR_GLOBAL` blocks outside a
   `CONFIGURATION`, named after the file, so `GVL.st` is the list `GVL` and
   `GVL.count` its variable. A name that would mean two variables, in two lists
@@ -111,7 +115,8 @@ written as an underscore:
   Outside `VAR_INPUT` and `VAR_OUTPUT` the code says the direction: the program
   computes what it assigns. An unknown tag or variable, a structure or array,
   and a driven variable the compiler holds constant are errors at the line in
-  that file, which is reviewed like the program. `REQ-PLC-024 unit`
+  that file, which is reviewed like the program. Any other YAML file under
+  `plc/` MUST be an error: its names would be lost. `REQ-PLC-024 unit`
 
   ```yaml
   pump_1.fault: xP1_Flt
@@ -190,7 +195,7 @@ opened an exported file yet.**
 - `iron plc export` MUST write the program's types, functions, function
   blocks, programs, global variables, and task as PLCopen TC6 XML, the same
   bytes for the same input, and list every bound variable with the address
-  from `config/`. Mapping the variables to registers stays a manual step.
+  from `config/` and its own `AT` address. Mapping the variables to registers stays a manual step.
   `REQ-PLC-013 integration`
 - Importing an unchanged export MUST change nothing, and an edit made in the
   tool MUST change only the declaration or body that differs, in the file that
@@ -200,8 +205,8 @@ opened an exported file yet.**
   change a [package's](packages.md) file MUST be refused. `REQ-PLC-019 unit`
 - Nothing may be dropped silently. What changes the meaning of the program and
   cannot be carried MUST be refused at its line, with nothing written: bodies in
-  LD, FBD, SFC, or IL, actions, methods, properties, pointers, tasks without a fixed interval, and any element IRON
-  does not know. So MUST a declaration whose structure and plain text
+  LD, FBD, SFC, or IL, actions, methods, properties, pointers, tasks without a
+  fixed interval, and any element IRON does not know. So MUST a declaration whose structure and plain text
   disagree. What stays in the tool MUST be named once: libraries, pragmas
   the plain text does not have, a watchdog, metadata, and comments the export
   lost or holds only in its structure. `REQ-PLC-020 unit`
@@ -210,6 +215,8 @@ opened an exported file yet.**
   through other objects; what uses it is left out and named too. Otherwise the
   import MUST be refused, as MUST one that would bring nothing.
   `REQ-PLC-026 unit`
+  How far that goes today: none of eight public exports imports untouched
+  ([ADR 0062](../decisions/0062-bringing-in-an-existing-program.md)).
 - An imported file is hostile input: a document type or entity, more than 64
   nested elements, a tag over 8 KB or with more than 64 attributes, more than 16
   namespace prefixes, or a file over 16 MB MUST be refused before the document

@@ -227,6 +227,7 @@ pub struct Program {
     variables: Vec<Variable>,
     cycle: Millis,
     unsimulated: BTreeMap<String, Site>,
+    counting: Option<Problem>,
 }
 
 pub struct Memory(VmBuffers);
@@ -271,10 +272,7 @@ impl Program {
             return Err(Refused::Source(vec![problem.clone()]));
         }
         let outlines: Vec<_> = outlines.iter().filter_map(|(file, text, o)| Some((*file, *text, o.as_ref().ok()?))).collect();
-        let shared_memory = addresses::refused(&outlines);
-        if !shared_memory.is_empty() {
-            return Err(Refused::Source(shared_memory));
-        }
+        let counting = addresses::assumed(&outlines).map_err(Refused::Source)?;
         let located = addresses::located(&outlines);
         let unqualified = lists::unqualified(&outlines).map_err(|problem| Refused::Source(vec![problem]))?;
         let declares = |name: &str| outlines.iter().flat_map(|(_, _, o)| &o.objects).any(|o| o.name.eq_ignore_ascii_case(name));
@@ -316,12 +314,17 @@ impl Program {
         let variables = Variables::new(&container)
             .map(|v| v.iter().filter(|v| v.read_only_reason() != Some(ReadOnlyReason::MaintainedByVm)).map(used).collect())
             .unwrap_or_default();
-        Ok(Program { container, variables, cycle, unsimulated })
+        Ok(Program { container, variables, cycle, unsimulated, counting })
     }
 
     #[must_use]
     pub fn variables(&self) -> &[Variable] {
         &self.variables
+    }
+
+    #[must_use]
+    pub fn counting_assumed(&self) -> Option<&Problem> {
+        self.counting.as_ref()
     }
 
     #[must_use]

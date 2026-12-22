@@ -68,6 +68,13 @@ If the export has no task, write `plc/filler/task.st` first, as in
 IRON checks and executes one program written in Structured Text. A program
 that needs a vendor library, methods, pointers, actions, or ladder is refused,
 with each reason at its line. Blocks that no task uses are left out and named.
+Expect to change something first: none of the eight public exports we tried
+imports untouched ([what blocked them](../decisions/0062-bringing-in-an-existing-program.md)).
+
+Check how your PLC counts addresses. When a program has neighbours such as `%MW0`
+and `%MW1`, IRON assumes words (`%MW1` is bytes 2 and 3) and warns once. If your
+tool counts bytes (`%MW1` is bytes 1 and 2), those variables overwrite each other
+in the PLC and a scenario does not show it: move them apart.
 
 ## In one click
 

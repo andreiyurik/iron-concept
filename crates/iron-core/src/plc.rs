@@ -1,11 +1,11 @@
 use crate::package;
 use iron_config::diag::{Diagnostic, Location, Report, Rule};
 use iron_config::diag::{
-    PLC_AMBIGUOUS, PLC_DIRECTION, PLC_DIRECTORY, PLC_NAMES, PLC_PROGRAM, PLC_SOURCE, PLC_TYPE, PLC_UNASSIGNED, PLC_UNBOUND, PLC_UNREAD,
-    PLC_UNSIMULATED, PLC_VARIABLE,
+    PLC_AMBIGUOUS, PLC_COUNTING, PLC_DIRECTION, PLC_DIRECTORY, PLC_NAMES, PLC_PROGRAM, PLC_SOURCE, PLC_TYPE, PLC_UNASSIGNED, PLC_UNBOUND,
+    PLC_UNREAD, PLC_UNSIMULATED, PLC_VARIABLE,
 };
 use iron_config::model::{Declaration, Project, Source};
-use iron_config::schema::in_package;
+use iron_config::schema::{self, in_package};
 use iron_config::yaml::{self, line_col};
 use iron_config::Files;
 use iron_domain::path::{CommandPath, TagPath};
@@ -38,7 +38,12 @@ pub(crate) fn is_compiled_with(file: &str, connection: &str) -> bool {
 
 #[must_use]
 pub fn is_part_of_a_program(file: &str) -> bool {
-    is_source(file) || names_of(file).is_some()
+    is_source(file) || is_yaml_beside_a_program(file)
+}
+
+fn is_yaml_beside_a_program(file: &str) -> bool {
+    let hidden = file.rsplit('/').next().is_some_and(|name| name.starts_with('.'));
+    file.starts_with(PLC_DIR) && !hidden && schema::is_yaml(&file.to_ascii_lowercase())
 }
 
 #[must_use]
@@ -138,6 +143,15 @@ pub fn check(files: &Files) -> Checked {
             report.diagnostics.push(diagnostic(PLC_NAMES, start_of(file), message, "Add the program, or delete this file.".to_string()));
         }
     }
+    for file in files.keys().filter(|file| is_yaml_beside_a_program(file) && names_of(file).is_none()) {
+        let hint = format!("Rename or move it to {PLC_DIR}<connection>{NAMES}, or delete it.");
+        report.diagnostics.push(diagnostic(
+            PLC_NAMES,
+            start_of(file),
+            format!("{file} is not read: a program has one file of names"),
+            hint,
+        ));
+    }
     let mut logic = Vec::new();
     for (connection, mut sources) in directories {
         sources.extend(&shared);
@@ -172,6 +186,7 @@ pub fn check(files: &Files) -> Checked {
         binding.names_without_a_tag();
         binding.unbound_inputs(&sources);
         binding.unsimulated(&sources);
+        binding.counting_assumed(&sources);
         binding.wrong_way(&sources, &tags, &commands);
         report.diagnostics.append(&mut binding.diagnostics);
         logic.push(Logic { connection: connection.to_string(), program, tags, commands });
@@ -474,6 +489,17 @@ impl<'a> Binding<'a> {
             return false;
         }
         true
+    }
+
+    fn counting_assumed(&mut self, sources: &[(&str, &str)]) {
+        if let Some(assumed) = self.program.counting_assumed() {
+            self.diagnostics.push(Diagnostic {
+                code: PLC_COUNTING.code,
+                severity: PLC_COUNTING.severity(),
+                requirement: PLC_COUNTING.requirement,
+                ..problem(sources, assumed)
+            });
+        }
     }
 
     fn unsimulated(&mut self, sources: &[(&str, &str)]) {
