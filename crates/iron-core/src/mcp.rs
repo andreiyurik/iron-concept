@@ -240,7 +240,8 @@ fn place_to_cut(value: &Json) -> Option<String> {
         Json::Object(entries) => entries.iter().map(|(key, entry)| (key.replace('~', "~0").replace('/', "~1"), entry)).collect(),
         _ => Vec::new(),
     };
-    let dominant = children.into_iter().find(|(_, child)| size(child) > size(value) / 2);
+    let half = size(value) / 2;
+    let dominant = children.into_iter().find(|(_, child)| size(child) > half);
     let within = dominant.and_then(|(key, child)| Some(format!("/{key}{}", place_to_cut(child)?)));
     within.or_else(|| (length(value) > 1).then(String::new))
 }
