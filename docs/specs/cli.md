@@ -591,7 +591,7 @@ Run where `iron user` is run. What a token may do is in
 iron site values --area zone_1
 iron site alarms
 iron site history --tag zone_1.air_temperature --last 6h
-iron site commands
+iron site commands                      # the 50 latest
 ```
 
 Reads a running site over its API and changes nothing. The address and the

@@ -11,6 +11,11 @@ const COMMANDS: &str = "plant:\n  valve: { target: \"modbus://plc_01/coil/1\", t
 
 const ECHO: &str = "  echo: { source: \"modbus://plc_01/coil/1\", simulate: \"cycle:10s:false:true\", type: bool }\n";
 
+fn log() -> &'static Captured {
+    static LOG: std::sync::OnceLock<Captured> = std::sync::OnceLock::new();
+    LOG.get_or_init(|| Captured::install(Vec::new()))
+}
+
 fn plant(what: &str) -> Fixture {
     let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let (tags, connections) = (format!("{NOTIFY_TAGS}{ECHO}"), common::connections(closed));
@@ -45,7 +50,7 @@ fn code(answer: &Answer) -> (u16, String) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn req_sec_023_a_read_token_reads_and_changes_nothing_on_any_route_even_where_everyone_else_is_admin() {
-    let log = Captured::install(Vec::new());
+    let log = log();
     for sim in [true, false] {
         let f = plant(&format!("token-routes-{sim}"));
         let bearer = issue(&f, "reader");
@@ -100,6 +105,7 @@ async fn req_sec_023_a_read_token_reads_and_changes_nothing_on_any_route_even_wh
 
 #[tokio::test(flavor = "multi_thread")]
 async fn req_sec_022_024_a_token_is_stored_hashed_audited_throttled_and_gone_when_revoked() {
+    let log = log();
     let f = plant("token-life");
     let bearer = issue(&f, "reader");
     let db = f.data.join(AUTH_FILE);
@@ -121,15 +127,43 @@ async fn req_sec_022_024_a_token_is_stored_hashed_audited_throttled_and_gone_whe
     assert!(store(&f).add_read_token("reader", now()).is_err(), "a name is never used twice");
     assert!(store(&f).read_tokens().unwrap()[0].revoked.is_some(), "a revoked token stays listed");
     let good = issue(&f, "second");
-    for wrong in ["Bearer nonsense", "Basic YTpi", "Bearer iron_read_00000000000000000000000000000000", "Bearer"] {
+    for wrong in
+        ["Bearer iron_read_", "bearer iron_read_nonsense", "Bearer iron_read_00000000000000000000000000000000", "Bearer  iron_read_x"]
+    {
         assert_eq!(code(&with(a, wrong, "GET", "/api/v1/health", &[]).await), (401, "bad_token".into()), "{wrong}");
     }
-    let throttled = with(a, "Bearer nonsense", "GET", "/api/v1/tags", &[]).await;
+    let throttled = with(a, "Bearer iron_read_nonsense", "GET", "/api/v1/tags", &[]).await;
     assert_eq!(code(&throttled), (429, "token_throttled".into()));
     assert!(throttled.header("retry-after").is_some());
+    assert!(log.text().contains("throttled source=127.0.0.1"), "a throttled refusal is in the log");
     assert_eq!(with(a, &good, "GET", "/api/v1/tags", &[]).await.status, 200, "a valid token is not held up by another's failures");
     assert_eq!(single_i64(&db, "SELECT count(*) FROM login_failures"), 1);
     let two = request(a, "GET", "/api/v1/tags", &[("Authorization", &good), ("Authorization", &good)], None).await;
-    assert_eq!(two.status, 429, "two Authorization headers are no token");
+    assert_eq!(two.status, 429, "two read tokens are none");
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_sec_023_a_foreign_authorization_header_leaves_logins_and_the_ui_alone_and_a_cookie_lends_a_token_nothing() {
+    let f = plant("token-foreign");
+    let bearer = issue(&f, "reader");
+    let mut o = options(&f);
+    o.sim = false;
+    let site = iron_runtime::start(o).await.unwrap();
+    let a = site.address;
+    let cookie = common::login(a, "anna").await;
+    for foreign in ["Basic YTpi", "Bearer eyJhbGciOiJIUzI1NiJ9.e30.x", "Negotiate abc", "Bearer"] {
+        for _ in 0..8 {
+            assert_eq!(with(a, foreign, "GET", "/", &[]).await.status, 200, "{foreign}: static files");
+            let session = with(a, foreign, "GET", "/api/v1/session", &[("Cookie", &cookie)]).await;
+            assert_eq!(session.json()["identity"], "anna", "{foreign}: {}", session.body);
+        }
+        assert_eq!(code(&with(a, foreign, "GET", "/api/v1/tags", &[]).await), (401, "unauthenticated".into()), "{foreign}");
+    }
+    let headers = [("Authorization", "Basic YTpi"), ("Authorization", bearer.as_str())];
+    assert_eq!(request(a, "GET", "/api/v1/session", &headers, None).await.json()["identity"], "token:reader");
+    let write = with(a, &bearer, "POST", "/api/v1/commands", &[("Cookie", &cookie)]).await;
+    assert_eq!(code(&write), (403, "read_only_token".into()), "an admin's cookie does not turn a token into a login");
+    assert_eq!(with(a, &bearer, "GET", "/api/v1/session", &[("Cookie", &cookie)]).await.json()["role"], "viewer");
     site.shutdown().await.unwrap();
 }

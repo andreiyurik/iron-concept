@@ -88,7 +88,13 @@ async fn req_agt_020_023_a_running_site_is_read_with_a_token_from_a_file_and_nev
     })
     .await;
     assert_eq!(history["width"], "raw");
-    assert_eq!(read(&["commands"])["commands"], json!([]));
+    let commands = read(&["commands"]);
+    assert!(commands["commands"] == json!([]) && commands["covers"].as_str().unwrap().contains("50 latest"), "{commands:#}");
+    for (args, why) in [(["commands", "--tag", "plant.level"], "commands"), (["values", "--last", "1h"], "history")] {
+        let refused = iron(&project, &[&["site"][..], &args].concat(), &env);
+        let error = String::from_utf8(refused.stderr).unwrap();
+        assert!(refused.status.code() == Some(2) && error.contains(why) && error.contains(args[1]), "{error}");
+    }
     let unknown = iron(&project, &["site", "history", "--tag", "plant.none"], &env);
     assert!(String::from_utf8(unknown.stderr).unwrap().contains("what=values"));
     let over_mcp = mcp_site(&project, &json!({ "what": "values", "tag": "plant.level", "limit": 5 }), &env);
@@ -177,4 +183,39 @@ async fn req_agt_023_a_self_signed_site_is_trusted_only_by_the_certificate_a_per
     let known = String::from_utf8(iron(root.path(), &["site", "values"], &env).stderr).unwrap();
     assert!(known.contains("reached the site"), "{known}");
     serving.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_agt_020_every_entry_is_reached_by_following_next_offset_when_a_page_would_not_fit() {
+    let root = TempDir::new("cli-site-pages");
+    let project = root.join("project");
+    std::fs::create_dir_all(project.join("config/tags")).unwrap();
+    let name = |i: usize| format!("t{i:03}_{}", "x".repeat(56));
+    let unit = "u".repeat(120);
+    let tag = |i: usize| format!("  {}: {{ source: \"sim://step:1:1:1s\", type: float64, unit: {unit}, range: [0, 10] }}\n", name(i));
+    std::fs::write(project.join("config/tags/plant.yaml"), format!("plant:\n{}", (0..300).map(tag).collect::<String>())).unwrap();
+    let mut options = Options::new(&project);
+    options.listen = "127.0.0.1:0".parse().unwrap();
+    options.data_dir = Some(root.join("data"));
+    options.sim = true;
+    let site = iron_runtime::start(options).await.unwrap();
+    let url = format!("http://{}", site.address);
+    let mut seen = Vec::new();
+    let mut offset = 0;
+    loop {
+        let answer = mcp_site(&project, &json!({ "what": "values", "limit": 200, "offset": offset }), &[("IRON_SITE_URL", &url)]);
+        let doc = &answer["structuredContent"];
+        assert!(doc["truncated"].is_null() && doc.to_string().chars().count() <= iron_core::mcp::MAX_ANSWER_CHARS, "{answer:#}");
+        let page: Vec<String> = doc["values"].as_array().unwrap().iter().map(|v| v["tag"].as_str().unwrap().to_string()).collect();
+        assert_eq!(doc["page"]["shown"], page.len());
+        assert!(page.len() < 200, "the page is cut by its size, not by the limit");
+        seen.extend(page);
+        match doc["page"]["next_offset"].as_u64() {
+            Some(next) => offset = next,
+            None => break,
+        }
+    }
+    let all: Vec<String> = (0..300).map(|i| format!("plant.{}", name(i))).collect();
+    assert_eq!(seen, all);
+    site.shutdown().await.unwrap();
 }
