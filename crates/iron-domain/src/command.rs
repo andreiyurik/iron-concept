@@ -9,6 +9,7 @@ use crate::{Quality, Sample, TagType, Value};
 
 pub const DEFAULT_TTL: Millis = Millis::from_secs(10);
 pub const DEFAULT_FEEDBACK_TIMEOUT: Millis = Millis::from_secs(10);
+pub const RESULT_RETENTION: Millis = Millis::from_mins(10);
 pub const DEFAULT_REQUIRES_CONFIRM: bool = false;
 pub const DEFAULT_ROLE: Role = Role::Operator;
 pub const DEFAULT_TOLERANCE_SHARE_OF_LIMITS: f64 = 0.01;

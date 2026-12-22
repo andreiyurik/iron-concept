@@ -257,6 +257,15 @@ fn req_cli_033_039_new_starts_a_repository_and_review_outside_one_says_so_in_a_l
     assert!(!head.status.success(), "iron new made a commit");
     let (_, out, _) = iron_in(&tmp.join("alone"), &["new", "nested"]);
     assert!(out.contains("inside an existing Git repository") && !tmp.join("alone/nested/.git").exists(), "{out}");
+    let elsewhere = Command::new(env!("CARGO_BIN_EXE_iron"))
+        .current_dir(tmp.path())
+        .env("GIT_DIR", tmp.join("alone/.git"))
+        .env("GIT_WORK_TREE", tmp.join("alone"))
+        .args(["new", "beside"])
+        .output()
+        .unwrap();
+    let out = String::from_utf8_lossy(&elsewhere.stdout);
+    assert!(out.contains("a Git repository was started") && tmp.join("beside/.git").is_dir(), "{out}");
     let without_git =
         Command::new(env!("CARGO_BIN_EXE_iron")).current_dir(tmp.path()).env("PATH", "").args(["new", "bare"]).output().unwrap();
     let out = String::from_utf8_lossy(&without_git.stdout);

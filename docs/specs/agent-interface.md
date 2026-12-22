@@ -197,11 +197,11 @@ valve opens is found. The vectors are
   answer of every operation that writes, with the file, the fields before
   and after, and the commands it reaches. `REQ-AGT-018 unit`
 - The text for a person MUST show a changed or removed entry field by field.
-  An added one it MAY shorten to what decides — a command's target, limits,
-  role, confirmation, feedback, protection, and rules; a tag's source; a
-  connection's address; the buttons of a screen — with every command it
-  reaches and the names of the fields it left out. The JSON holds every
-  field. `REQ-AGT-035 unit`
+  Of an added one it MUST show every value, and the commands it reaches,
+  except what cannot change what is written, how far, how often, or what
+  counts as confirmed: a command's `description` and `evidence`, how a
+  connection groups its reads, a drawing's hash, and widgets that only show
+  values. Those it names, and the JSON holds them. `REQ-AGT-035 unit`
 - Over MCP an operation whose change can move equipment MUST NOT write
   anything: it answers `needs_person` with the diff, and `apply`, the CLI
   command by which a person makes exactly that change. A person lifts this

@@ -1,4 +1,4 @@
-use super::{FeedbackRef, Validator};
+use super::{FeedbackRef, Validator, Wait};
 use crate::diag;
 use crate::model::{
     Command, Field, Setting, Source, COMMAND_TTL, DEFAULT_FEEDBACK_TIMEOUT, DEFAULT_REQUIRES_CONFIRM, DEFAULT_REQUIRES_ROLE,
@@ -7,7 +7,7 @@ use crate::protocol::{Access, Address};
 use crate::schema::COMMAND_FIELDS;
 use crate::yaml::{Node, Value};
 use iron_domain::auth::Role;
-use iron_domain::command::{hold_value, CommandDef};
+use iron_domain::command::{hold_value, CommandDef, RESULT_RETENTION};
 use iron_domain::path::{CommandPath, TagPath};
 use iron_domain::time::Millis;
 use iron_domain::{TagType, Value as DomainValue};
@@ -113,6 +113,10 @@ impl Validator<'_> {
                     self.project.declared.commands.insert(command_path.clone(), declaration);
                 }
                 let (Some(def), Some(target)) = (def, target.map(Source::Device)) else { continue };
+                if let Some(target) = get("target").map(|n| n.span) {
+                    let feedback_timeout = get("feedback_timeout").map(|n| n.span);
+                    self.waits.push(Wait { file: file.into(), command: command_path.clone(), target, feedback_timeout });
+                }
                 let command = Command { def, target, unit: text("unit"), description: text("description"), protection, rules };
                 self.project.commands.insert(command_path, command);
             }
@@ -158,6 +162,44 @@ impl Validator<'_> {
         if let Some(n) = node.get("feedback_timeout").filter(|n| n.as_millis() == Some(Millis::ZERO)) {
             let hint = "Give the time the process needs to reach the new state, such as 30s.";
             self.report(diag::COMMAND_FEEDBACK, file, &at("feedback_timeout"), n.span, "`feedback_timeout` must be longer than zero", hint);
+        }
+    }
+
+    pub(super) fn check_waits(&mut self) {
+        for Wait { file, command: path, target, feedback_timeout } in std::mem::take(&mut self.waits) {
+            let Some(command) = self.project.commands.get(&path) else { continue };
+            let window = command.def.window(self.project.grace_of(command));
+            if window <= RESULT_RETENTION {
+                continue;
+            }
+            let kept = RESULT_RETENTION.text();
+            let without_feedback =
+                window.saturating_sub(if command.def.awaits_feedback() { command.def.feedback_timeout } else { Millis::ZERO });
+            let longest = Millis::from_secs(RESULT_RETENTION.saturating_sub(without_feedback).as_ms().div_euclid(1000));
+            let (field, span, message, hint) = match feedback_timeout.filter(|_| longest.is_positive() && command.def.awaits_feedback()) {
+                Some(span) => (
+                    "feedback_timeout",
+                    span,
+                    format!(
+                        "`feedback_timeout` {} is too long: a command's outcome is awaited for {kept} in all",
+                        command.def.feedback_timeout.text()
+                    ),
+                    format!(
+                        "Write at most {}. For a slower process, name a feedback_tag that shows sooner that the command was taken.",
+                        longest.text()
+                    ),
+                ),
+                None => (
+                    "target",
+                    target,
+                    format!(
+                        "a write over this connection may take {}, longer than the {kept} a command's outcome is awaited",
+                        window.text()
+                    ),
+                    "Lower `timeout` or `retries` of the connection in config/connections.yaml.".to_string(),
+                ),
+            };
+            self.report(diag::COMMAND_FEEDBACK, &file, &format!("{path}.{field}"), span, &message, &hint);
         }
     }
 

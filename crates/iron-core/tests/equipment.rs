@@ -79,9 +79,67 @@ fn req_agt_035_a_new_entry_is_told_by_what_decides_and_names_what_it_leaves_out(
     ] {
         assert!(told.contains(line), "{line}: {told}");
     }
-    assert!(told.contains("reaches pump_2.run") && told.contains("also sets cooldown") && !told.contains("(none)"), "{told}");
+    assert!(told.contains("reaches pump_2.run") && !told.contains("(none)"), "{told}");
     let told = text(&changes(&after, &before));
     assert!(told.contains("cooldown: 10s → (none)"), "a removed entry is told whole: {told}");
+}
+
+#[test]
+fn req_agt_035_a_new_entry_shows_every_value_that_decides_what_is_written_and_what_counts_as_confirmed() {
+    let command =
+        "{ target: modbus://far/holding/1, type: float32, unit: bar, description: Quiet, limits: [0, 90], max_step: 40, cooldown: 0s, \
+                   feedback_tag: pump_2.back, feedback_timeout: 9m, feedback_tolerance: 100, protection: Relief valve, \
+                   rules: { low: { when: pump_2.back < 3, value: 80 } } }";
+    let source = "{ source: modbus://far/holding/1, type: float32, unit: bar, range: [0, 100], scan_rate: 7m, deadband: 42 }";
+    let far = "{ host: 10.9.8.7, port: 1502, unit: 17, order: CDAB, timeout: 3s, retries: 2, max_gap: 5 }";
+    let (before, _) = pump_station_with(&[]);
+    let mut after = before.clone();
+    after.entry("config/connections.yaml".into()).and_modify(|text| text.push_str(&format!("\nfar: {far}\n")));
+    after.insert("config/tags/far.yaml".into(), format!("pump_2:\n  back: {source}\n"));
+    after.insert("config/commands/far.yaml".into(), format!("pump_2:\n  press: {command}\n"));
+    let report = iron_core::validate(&after);
+    assert!(report.is_valid(), "{:#?}", report.diagnostics);
+    let told = text(&changes(&before, &after));
+    for value in [
+        "target: modbus://far/holding/1",
+        "type: float32",
+        "unit: bar",
+        "limits: [0, 90]",
+        "max_step: 40",
+        "cooldown: 0s",
+        "requires_confirm: false",
+        "requires_role: operator",
+        "feedback_tag: pump_2.back",
+        "feedback_timeout: 9m",
+        "feedback_tolerance: 100",
+        "protection: Relief valve",
+        "rules.low.when: pump_2.back < 3",
+        "rules.low.value: 80",
+        "scan_rate: 7m",
+        "deadband: 42",
+        "host: 10.9.8.7",
+        "port: 1502",
+        "unit: 17",
+        "order: CDAB",
+        "timeout: 3s",
+        "retries: 2",
+    ] {
+        assert!(told.contains(value), "{value}: {told}");
+    }
+    assert!(told.contains("also sets description (--json") && !told.contains("Quiet"), "{told}");
+    assert!(told.lines().count() <= 16, "{told}");
+}
+
+#[test]
+fn req_agt_025_035_no_value_of_a_new_entry_forges_a_line_or_a_field() {
+    let (before, _) = pump_station_with(&[]);
+    let mut after = before.clone();
+    let command = r#"{ target: modbus://ps_plc/coil/99, type: bool, protection: "Valve\n    limits: [0, 1] · requires_confirm: true" }"#;
+    after.insert("config/commands/forged.yaml".into(), format!("pump_2:\n  press: {command}\n"));
+    let told = text(&changes(&before, &after));
+    let line = told.lines().find(|line| line.contains("protection:")).unwrap_or_else(|| panic!("{told}"));
+    assert!(line.trim_start().starts_with("protection: \"Valve") && line.ends_with('"'), "{told}");
+    assert!(!told.lines().any(|line| line.trim_start().starts_with("limits:")), "{told}");
 }
 
 #[test]

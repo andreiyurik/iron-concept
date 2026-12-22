@@ -67,7 +67,9 @@ not carry out as written, each with a code, the file and line, and a hint:
 a target that no driver writes or that is one bit of a register
 (`IRON-E051`); `max_step` or `feedback_tolerance` without `feedback_tag`, a
 feedback tag whose type is bool where the command writes a number or the
-reverse, and a zero `feedback_timeout` (`IRON-E052`); `limits`, `max_step`,
+reverse, a zero `feedback_timeout`, and a command whose TTL, grace window,
+and `feedback_timeout` add up to more than the result retention of 10
+minutes ([transport.md](transport.md)) (`IRON-E052`); `limits`, `max_step`,
 or `feedback_tolerance` on a bool command, and limits the command's type
 cannot hold exactly (`IRON-E053`); a numeric command whose feedback tag has
 a `scaling`, or a `unit` other than the command's, since nothing converts

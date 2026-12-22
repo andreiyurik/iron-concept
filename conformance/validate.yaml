@@ -878,6 +878,25 @@ cases:
     expect:
       - { severity: error, path: site.setpoint.feedback_timeout, requirement: REQ-CMD-012 }
 
+  - name: a command that may stay without a result longer than its result is remembered
+    files:
+      config/tags/t.yaml: |
+        site:
+          position: { source: "modbus://plc/holding/0x000E", type: float32, unit: "%", range: [0, 100] }
+      config/connections.yaml: |
+        plc: { host: 192.168.1.10 }
+        slow: { host: 192.168.1.11, timeout: 60s, retries: 3 }
+      config/commands/c.yaml: |
+        site:
+          an_hour: { target: "modbus://plc/holding/0x0010", type: float32, unit: "%", feedback_tag: site.position, feedback_timeout: 1h }
+          longest: { target: "modbus://plc/holding/0x0012", type: float32, unit: "%", feedback_tag: site.position, feedback_timeout: 578s }
+          too_long: { target: "modbus://plc/holding/0x0014", type: float32, unit: "%", feedback_tag: site.position, feedback_timeout: 579s }
+          behind_a_slow_line: { target: "modbus://slow/coil/0x0001", type: bool }
+    expect:
+      - { severity: error, path: site.an_hour.feedback_timeout, requirement: REQ-CMD-012 }
+      - { severity: error, path: site.too_long.feedback_timeout, requirement: REQ-CMD-012 }
+      - { severity: error, path: site.behind_a_slow_line.target, requirement: REQ-CMD-012 }
+
   - name: a feedback tag in another unit, or scaled, is never converted implicitly
     files:
       config/tags/t.yaml: |
