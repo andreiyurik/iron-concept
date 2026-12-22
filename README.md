@@ -109,7 +109,10 @@ instances:
   pump_2: { type: pump, title: Pump 2, plc: ps_plc, base: 0x0020, rated_current: 20 }
 ```
 
-Each line brings its tags, alarms, start command, and operator screen. The
+Each line brings its tags, alarms, start command, and operator screen. A proven
+pump comes from someone else's repository with
+[`iron package add`](docs/guides/packages.md): text you can read, nothing that
+runs on install. The
 Structured Text behind them lives in the same repository, and one command,
 `iron test --sim`, runs all of it on your laptop, with no PLC:
 
@@ -188,7 +191,8 @@ and it is never sent twice "just in case".
 
 ## Ironed, and still wrinkled
 
-**This is a prototype. It has not yet run on a real PLC or a real site.**
+**This is a prototype. It has not yet run on a real PLC or a real site.** The
+short version; every feature and its limits are in [status](docs/status.md).
 
 | Ironed: built, tested in CI on simulators and software servers | |
 |---|---|
@@ -203,8 +207,8 @@ and it is never sent twice "just in case".
 | Real hardware | No PLC, no RS-485 bus, no Raspberry Pi has been tried. **Got one? You are the most useful person on this page** |
 | CODESYS | Nobody has opened our export in the real thing, and none of eight public programs imported without a change |
 | PLC download | IRON simulates your logic; your PLC tool still loads it into the controller |
-| Speed and scale | Not measured. 100,000 tags is a **target**, not a result |
-| Not built | EtherNet/IP, several servers, `iron deploy`, a PLC runtime of our own ([deferred, and why](docs/business/deferred.md)) |
+| Speed and endurance | Not measured. 100,000 tags is a **target**, and no 72-hour run has passed yet |
+| Not built | Installing with one command, EtherNet/IP, several servers, `iron deploy`, a PLC runtime of our own ([deferred, and why](docs/business/deferred.md)) |
 
 <details>
 <summary><b>Care label</b></summary>
