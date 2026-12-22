@@ -120,6 +120,12 @@ async fn req_cmd_001_a_command_that_waits_for_the_device_past_its_ttl_expires_an
     let plc = device();
     plc.lock().unwrap().delay = Duration::from_millis(400);
     let Site { mut sender, _edge, .. } = site(&plc).await;
+    let device_is_answering_a_poll = async {
+        while plc.lock().unwrap().requests.is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), device_is_answering_a_poll).await.expect("the connection opens");
     let brief = Command { ttl: Millis::from_ms(100), ..command("late", "site.plain", START, false) };
     sender.send(brief).unwrap();
     let last = results(&mut sender, "late", CommandState::Expired).await.pop().unwrap();
