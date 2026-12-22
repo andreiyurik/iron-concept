@@ -92,7 +92,7 @@ fn req_exp_004_expressions_expansion() {
         let name = label(case);
         let params = |p: &str| match case["params"].get(p)? {
             J::String(s) => Some(Param::Text(s.clone())),
-            J::Number(n) => Some(Param::Number { value: n.as_f64().unwrap(), int: n.is_i64() || n.is_u64() }),
+            J::Number(n) => Some(Param::Number { value: n.as_f64().unwrap(), int: n.is_i64() || n.is_u64(), written: None }),
             J::Bool(b) => Some(Param::Bool(*b)),
             other => panic!("{name}: bad param {other}"),
         };

@@ -50,7 +50,7 @@ cases:
             range: [0, 18.0]
             alarms:
               high: { limit: 13.2, priority: 2, message: "pump_01 overcurrent" }
-          running: { source: modbus://plc_01/coil/256, type: bool }
+          running: { source: modbus://plc_01/coil/0x0100, type: bool }
         pump_02:
           current:
             source: modbus://plc_01/holding/528
@@ -59,7 +59,7 @@ cases:
             range: [0, 27.0]
             alarms:
               high: { limit: 21.0, priority: 2, message: "pump_02 overcurrent" }
-          running: { source: modbus://plc_01/coil/512, type: bool }
+          running: { source: modbus://plc_01/coil/0x0200, type: bool }
       config/commands/a.yaml: |
         pump_01:
           start: { target: modbus://plc_01/coil/288, type: bool, feedback_tag: "pump_01.running" }
@@ -103,7 +103,7 @@ cases:
     equals:
       config/tags/a.yaml: |
         pump_01:
-          running: { source: "modbus://plc_01/discrete/256", type: bool }
+          running: { source: "modbus://plc_01/discrete/0x0100", type: bool }
 
   - name: a child type overrides, adds, and removes, and inherits the rest
     requirement: REQ-TYP-008
@@ -578,3 +578,56 @@ cases:
         a: {}
     expect:
       - { code: IRON-W100, at: "config/types/big.yaml:1", path: "big", message: "no instance uses this type" }
+
+  - name: a parameter alone in braces keeps the text the instance wrote
+    requirement: REQ-TYP-010
+    files:
+      config/types/v.yaml: |
+        params: { n: {}, i: { type: integer }, k: { default: 1.50 } }
+        tags:
+          open: { source: "modbus://plc_{n}/coil/{i}", type: bool, description: "{n} {k}" }
+      config/tags/line.yaml: |
+        instances:
+          v_1: { type: v, n: 01, i: 0x1A }
+          v_2: { type: v, n: 007, i: 08, k: 1e3 }
+          v_3: { type: v, n: 0x1A, i: 3, k: null }
+    equals:
+      config/tags/a.yaml: |
+        v_1:
+          open: { source: "modbus://plc_01/coil/0x1A", type: bool, description: "01 1.50" }
+        v_2:
+          open: { source: "modbus://plc_007/coil/08", type: bool, description: "007 1e3" }
+        v_3:
+          open: { source: "modbus://plc_0x1A/coil/3", type: bool, description: "0x1A 1.50" }
+
+  - name: null is a missing parameter, not text
+    requirement: REQ-TYP-009
+    files:
+      config/types/v.yaml: |
+        params: { plc: {}, n: { type: text } }
+        tags:
+          open: { source: "modbus://{plc}/coil/0", type: bool, description: "{n}" }
+      config/tags/line.yaml: |
+        instances:
+          v_1: { type: v, plc: null, n: ~ }
+    expect:
+      - { code: IRON-E105, at: "config/tags/line.yaml:2", path: "instances.v_1", message: "needs n, plc" }
+
+  - name: an inherited default is checked against the child's own parameter type
+    requirement: REQ-TYP-009
+    files:
+      config/types/v.yaml: |
+        params: { host: { default: plc_01 } }
+        tags:
+          open: { source: "modbus://{host}/coil/0", type: bool }
+      config/types/w.yaml: |
+        extends: v
+        params:
+          host: { type: integer }
+      config/tags/line.yaml: |
+        instances:
+          v_1: { type: v }
+          w_1: { type: w, host: 5 }
+          w_2: { type: w }
+    expect:
+      - { code: IRON-E106, at: "config/types/w.yaml:3", path: "w.params.host.default", message: "expected integer, found 'plc_01' as the inherited default" }

@@ -90,6 +90,9 @@ impl Request {
         if !path.iter().all(|segment| is_path_segment(segment)) {
             return Err(format!("{}: '{name}' is not {}; hint: {}", primitive.name, primitive.form, PathError::NotASegment));
         }
+        if primitive.takes_host() && path[0] == INSTANCES {
+            return Err(format!("tag: '{INSTANCES}' is reserved for instances of device types; hint: iron generate instance NAME"));
+        }
         let mut given = given.clone();
         let host = given.remove(HOST_ARGUMENT);
         let starter = given.remove(STARTER_ARGUMENT);
@@ -246,8 +249,8 @@ fn add_instance(files: &Files, name: String, entry: Value) -> Edit {
         _ => None,
     };
     let same_type = project.instances.values().find(|i| Some(Value::Text(i.of.clone())) == of);
-    match same_type.or(project.instances.values().next()) {
-        Some(sibling) => Edit::Add { file: sibling.at.file.clone(), path: vec![INSTANCES.into()], key: name, value: entry },
+    match same_type.map(|i| i.at.file.clone()).or_else(|| homes(files, TAGS.location).remove(INSTANCES)) {
+        Some(file) => Edit::Add { file, path: vec![INSTANCES.into()], key: name, value: entry },
         None => {
             let file = format!("{}{INSTANCES}.yaml", TAGS.location.path());
             Edit::Add { file, path: vec![], key: INSTANCES.into(), value: Value::Map(vec![Member::new(name, entry)]) }

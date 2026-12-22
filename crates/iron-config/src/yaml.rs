@@ -113,6 +113,11 @@ impl Node {
     }
 
     #[must_use]
+    pub fn is_null(&self) -> bool {
+        matches!(self.plain(), Some("null" | "~"))
+    }
+
+    #[must_use]
     pub fn as_millis(&self) -> Option<Millis> {
         Millis::parse(self.as_str()?)
     }
