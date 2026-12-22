@@ -12,6 +12,7 @@ files:
       raw: { source: "modbus://meter/holding/0", type: float32, unit: "°C", range: [0, 100], alarms: { high: { limit: 80, priority: 2, message: Hot } } }
       mean: { derived: "a.raw * 1", type: float32, unit: "°C", range: [0, 100] }
       valve_state: { source: "modbus://plc_01/coil/1", type: bool }
+      position: { source: "modbus://plc_01/holding/1", type: float32, unit: "%", range: [0, 100] }
       idle: { source: "modbus://logger/holding/0", type: float32, unit: m, range: [0, 10] }
   config/commands/a.yaml: |
     a:
@@ -22,6 +23,16 @@ files:
         protection: "spring return"
         rules:
           hot: { when: "a.mean > 50", until: "a.mean < 40", value: true, release: false }
+      damper:
+        target: modbus://plc_01/holding/9
+        type: float32
+        unit: "%"
+        limits: [0, 100]
+        max_step: 20
+        feedback_tag: a.position
+        protection: "end stops"
+        rules:
+          warm: { when: "a.mean > 50", until: "a.mean < 40", value: 10, release: 0 }
   config/mimics/plant.svg: |
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text id="t" data-iron-tag="a.mean" data-iron-format="%.0f">0</text><text id="caption" x="10">OPEN</text><g id="open" data-iron-command="a.valve" data-iron-command-value="true"><text>OPEN</text></g></svg>
   config/mimics/screen.svg: |
@@ -45,6 +56,11 @@ cases:
   - name: the feedback tag
     edits: [{ op: set, ref: a.valve_state.source, value: "modbus://plc_01/coil/2" }]
     expect: [[tag, a.valve_state, changed, [source]]]
+  - name: the feedback tag of a numeric command, whose range and scan rate decide when max_step lets a rule's first send go
+    edits:
+      - { op: set, ref: a.position.range, value: "[0, 90]" }
+      - { op: set, ref: a.position.scan_rate, value: 10s }
+    expect: [[tag, a.position, changed, [range, scan_rate]]]
   - name: the connection a command writes through, and the one a rule's tag is read through
     edits:
       - { op: set, ref: plc_01.host, value: 10.0.0.9 }
