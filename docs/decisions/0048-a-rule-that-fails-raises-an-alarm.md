@@ -22,7 +22,11 @@ unattended greenhouse that loses the crop.
   rules are in
   [command-path.md](../specs/command-path.md#when-a-rules-command-does-not-take-effect).
 - **The alarm's time is the outcome's time**, so the alarm journal's own
-  identity (`REQ-ALM-010`) makes a repeated reading announce nothing.
+  identity (`REQ-ALM-010`) makes a repeated reading announce nothing. After
+  the clock steps back an outcome is dated just past the last one instead,
+  so that it is not lost; a restart may then announce it once more.
+- **Only the rule's newest command is judged.** A failing one that a newer
+  one replaced says nothing about where the equipment should be now.
 - **One list of the server's system alarms**, derived from the project and
   read by the alarm journal and the notifier. Before it the `correction`
   alarm was in the journal only and reached nobody's phone.
