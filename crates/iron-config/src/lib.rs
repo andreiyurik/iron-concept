@@ -1,5 +1,6 @@
 pub mod binding;
 pub mod canonical;
+pub mod dashboard;
 pub mod diag;
 pub mod files;
 pub mod mimic;

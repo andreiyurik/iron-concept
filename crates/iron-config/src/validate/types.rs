@@ -2,7 +2,7 @@ use super::origin::Place;
 use super::Validator;
 use crate::diag;
 use crate::model::{DeviceType, ParamKind, TypeParam};
-use crate::schema::{self, FieldSpec, INSTANCE_FIELDS, PARAM_FIELDS, TYPES, TYPE_FIELDS};
+use crate::schema::{self, FieldSpec, DASHBOARD, INSTANCE_FIELDS, PARAM_FIELDS, TYPES, TYPE_FIELDS};
 use crate::yaml::{self, Entry, Kind, Node, Value};
 use iron_domain::expr::{template_names, Param};
 use iron_domain::path::is_path_segment;
@@ -54,6 +54,7 @@ pub(super) struct Resolved<'a> {
     pub defaults: BTreeMap<String, Param>,
     pub tags: Vec<Field<'a>>,
     pub commands: Vec<Field<'a>>,
+    pub dashboard: Vec<Field<'a>>,
 }
 
 impl Resolved<'_> {
@@ -124,13 +125,7 @@ impl<'a> Validator<'a> {
             self.report(diag::TYPE_FILE, file, stem, root.span, &message, hint);
             return;
         }
-        let dashboard = (
-            "dashboard",
-            diag::NOT_IMPLEMENTED,
-            "dashboards from device types are not implemented yet",
-            "Remove the section; the auto-dashboard shows every tag of every instance.",
-        );
-        self.fields(file, stem, root.entries().unwrap_or_default(), &TYPE_FIELDS, Some(dashboard));
+        self.fields(file, stem, root.entries().unwrap_or_default(), &TYPE_FIELDS, None);
         self.types.insert(stem.to_string(), TypeFile { file, root: root.clone() });
     }
 
@@ -207,6 +202,9 @@ impl<'a> Validator<'a> {
             let lifted = self.lift_fields(file, &path, &written, &names);
             self.merge(fields, lifted, Layer::ChildType, &path);
         }
+        let screen: Vec<Entry> = root.entries().unwrap_or_default().iter().filter(|e| e.key == DASHBOARD).cloned().collect();
+        let lifted = self.lift_fields(file, name, &screen, &names);
+        self.merge(&mut base.dashboard, lifted, Layer::ChildType, name);
         let text = |key: &str| root.get(key).and_then(Node::as_str).map(str::to_string);
         let known = DeviceType {
             at: self.position(file, root.span),
@@ -215,6 +213,7 @@ impl<'a> Validator<'a> {
             params: base.params.clone(),
             tags: keys(&base.tags),
             commands: keys(&base.commands),
+            dashboard: !base.dashboard.is_empty(),
         };
         self.project.types.insert(name.to_string(), known);
         base

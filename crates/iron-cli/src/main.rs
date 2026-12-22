@@ -63,8 +63,8 @@ What it does:
   which read other tags, so a running pump can draw a tank down.
   It watches config/ and test/sim/scenarios/. A saved file that validates is applied
   live: the dashboard reconnects and shows the change, history and alarm state are kept;
-  a change of mimics alone (config/mimics/, or the editor at /#/edit/<name>) is swapped
-  in place, with nothing restarted and no reconnect.
+  a change of screens alone (config/dashboards/, config/mimics/, or the editor at
+  /#/edit/<name>) is swapped in place, with nothing restarted and no reconnect.
   A file with errors is not applied: the site keeps the last good configuration and the
   diagnostics (code, file:line, hint) appear in the browser and here.
   Commands from config/commands/ can be sent from the dashboard: the simulator holds the
@@ -444,7 +444,7 @@ fn dev(args: &Args) -> ExitCode {
             println!("↻ applied configuration {generation} in {} ms", took.as_millis());
         }
         iron_runtime::dev::Event::Swapped { generation } => {
-            println!("↻ applied configuration {generation} in place: only mimics changed, nothing restarted");
+            println!("↻ applied configuration {generation} in place: only mimics or dashboards changed, nothing restarted");
         }
         iron_runtime::dev::Event::Restored => println!("✅ the files match the running configuration again"),
         iron_runtime::dev::Event::Unchanged => println!("= saved, but the configuration is unchanged; nothing reloaded"),

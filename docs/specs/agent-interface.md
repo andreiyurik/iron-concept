@@ -164,7 +164,11 @@ A change *can move equipment* when it adds, removes, or alters:
 - a PLC program: any `.st` file under `plc/` ([plc-logic.md](plc-logic.md));
 - a mimic that has a command button before or after the change: anything
   drawn in it, because a caption moved or a shape hidden changes which
-  button an operator believes to press.
+  button an operator believes to press;
+- a dashboard that reaches a command before or after the change, by its own
+  widget, a faceplate, or a mimic on it: any widget, title, or width of it.
+  A type's `dashboard:` counts for every instance that shows it. The
+  automatic cards inside a faceplate hold no command and are not compared.
 
 Both versions of the project are compared after validation has resolved
 them, not by file path, so a change in `config/tags/` that alters when a
@@ -356,9 +360,10 @@ what exists now:
 - Every mimic entry MUST record its file and title, how many elements it
   has, its text labels, each bound element with its `data-iron-` attributes,
   the tags and commands it shows, and the tags of those tags' areas that it
-  does not show; a tag and a command name the mimics that show them.
+  does not show; a tag and a command name the mimics (`shown_on`) and
+  the `dashboards` that show them.
   `iron explain --mimic NAME` gives one, and `iron explain` without
-  arguments gives the areas, connections, and mimics by name. `REQ-AGT-021 unit`
+  arguments gives the areas, connections, mimics, and dashboards by name. `REQ-AGT-021 unit`
 - Field values keep the type the schema gives them: numbers and booleans
   only in numeric and boolean fields; every other field — `unit`,
   `description`, `message`, … — is text exactly as written.
@@ -366,12 +371,12 @@ what exists now:
   every area ([transport.md](transport.md)), and the manifest names that
   owner `single-process`.
 - A part of the manifest whose subsystem is not built —
-  dashboards, plugins, historian retention, adjustments, edge
+  plugins, historian retention, adjustments, edge
   targets, the command journal — MUST NOT be guessed: the manifest lists it
   under `not_implemented` and carries no data for it. `REQ-AGT-008 integration`
 - `iron explain <ref>` answers for a tag or a command path, a device type,
-  or an instance: with `--json`, the manifest with only that entry in
-  `tags`, `commands`, `types`, or `instances`. A reference that names none
+  an instance, or a dashboard: with `--json`, the manifest with only that entry in
+  `tags`, `commands`, `types`, `instances`, or `dashboards`. A reference that names none
   exits 1.
 - `iron explain --effective [scope]` prints the effective tags and
   commands — after expansion, with defaults applied — for the whole project,

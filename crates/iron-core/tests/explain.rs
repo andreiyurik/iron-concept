@@ -32,7 +32,7 @@ fn query(j: &Json) -> Query {
 }
 
 #[test]
-fn req_agt_002_005_to_009_014_021_typ_018_explain_vectors() {
+fn req_agt_002_005_to_009_014_021_cli_029_typ_018_explain_vectors() {
     let doc = vector("explain.yaml");
     let cases = doc["cases"].as_array().unwrap();
     assert!(cases.len() >= 10, "expected at least 10 cases, found {}", cases.len());

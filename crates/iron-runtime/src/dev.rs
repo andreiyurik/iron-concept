@@ -222,7 +222,7 @@ fn written(request: &ApplyRequest, scanned: &Scanned, applied: &Files, options: 
     let Ok(prepared) = prepare(options, &candidate) else { return Written::Not(Applied::NotApplied) };
     if prepared.hash == good.hash {
         Written::Unchanged(candidate)
-    } else if good.project.only_mimics_differ(&prepared.project) {
+    } else if good.project.only_screens_differ(&prepared.project) {
         Written::Swap(Box::new(prepared), candidate)
     } else {
         Written::Not(Applied::NotApplied)
@@ -255,9 +255,9 @@ fn swapped(state: &DevState, config: &str, on_disk: OnDisk) -> DevState {
 fn swap(site: &Site, status: &watch::Sender<DevState>, events: &Events, prepared: &Prepared, on_disk: OnDisk) -> Served {
     let next = swapped(&status.borrow(), &prepared.hash, on_disk);
     let generation = next.generation;
-    site.mimics.replace(prepared.project.mimics.clone());
+    site.screens.replace(&prepared.project);
     status.send_replace(next);
-    log::info!("configuration applied in place generation={generation} changed=mimics");
+    log::info!("configuration applied in place generation={generation} changed=screens");
     events(&Event::Swapped { generation });
     Served { generation, config: prepared.hash.clone() }
 }
@@ -341,7 +341,7 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
             }
             continue;
         }
-        if good.project.only_mimics_differ(&prepared.project) {
+        if good.project.only_screens_differ(&prepared.project) {
             swap(&site, &status, &events, &prepared, OnDisk::AllApplied);
             (good, applied) = (prepared, files);
             continue;

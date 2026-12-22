@@ -1,3 +1,4 @@
+use crate::dashboard::Width;
 use crate::protocol::Protocol;
 use iron_domain::history::Retention;
 use Shape::{Bool, Literal, Mapping, Named, Number, Steps, Text, Texts};
@@ -13,6 +14,7 @@ pub enum Kind {
     Historian,
     Notifications,
     Types,
+    Dashboards,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -193,12 +195,50 @@ pub const NOTIFICATION_FIELDS: [FieldSpec; 4] = [
 ];
 
 pub const PARAM_FIELDS: [FieldSpec; 3] = [field("type", Text), field("default", Literal), field("description", Text)];
-pub const TYPE_FIELDS: [FieldSpec; 5] = [
+const WIDGET_TYPE: FieldSpec = field("type", Text);
+const WIDGET_TITLE: FieldSpec = field("title", Text);
+const WIDGET_WIDTH: FieldSpec = field("width", Text);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct WidgetSpec {
+    pub name: &'static str,
+    pub width: Width,
+    pub fields: &'static [FieldSpec],
+}
+
+macro_rules! widgets {
+    ($($name:literal, $width:ident, [$($field:expr),*];)*) => {
+        pub const WIDGETS: &[WidgetSpec] = &[
+            $(WidgetSpec { name: $name, width: Width::$width, fields: &[WIDGET_TYPE, $($field),*] }),*
+        ];
+        const JOINED_WIDGET_FIELDS: ([FieldSpec; 64], usize) = joined(&[$(&[WIDGET_TYPE, $($field),*]),*]);
+    };
+}
+
+widgets! {
+    "numeric", Quarter, [field("tag", Text), WIDGET_TITLE, WIDGET_WIDTH];
+    "status", Quarter, [field("tag", Text), field("when_true", Text), field("when_false", Text), WIDGET_TITLE, WIDGET_WIDTH];
+    "trend", Half, [field("tags", Text), field("span", Text), WIDGET_TITLE, WIDGET_WIDTH];
+    "alarm_panel", Full, [field("areas", Text), WIDGET_TITLE, WIDGET_WIDTH];
+    "mimic", Full, [field("mimic", Text), WIDGET_TITLE, WIDGET_WIDTH];
+    "faceplate", Half, [field("area", Text), WIDGET_TITLE, WIDGET_WIDTH];
+    "command_button", Quarter, [field("command", Text), field("value", Literal), field("label", Text), WIDGET_TITLE, WIDGET_WIDTH];
+    "setpoint", Half, [field("command", Text), WIDGET_TITLE, WIDGET_WIDTH];
+    "heading", Full, [field("text", Text)];
+    "text", Full, [field("text", Text), WIDGET_WIDTH];
+}
+
+pub const DASHBOARD_FIELDS: [FieldSpec; 2] =
+    [field("title", Text), field("widgets", Steps(JOINED_WIDGET_FIELDS.0.split_at(JOINED_WIDGET_FIELDS.1).0))];
+pub const DASHBOARD: &str = "dashboard";
+
+pub const TYPE_FIELDS: [FieldSpec; 6] = [
     field("extends", Text),
     field("description", Text),
     field("params", Named(&PARAM_FIELDS)),
     field("tags", Named(&TAG_FIELDS)),
     field("commands", Named(&COMMAND_FIELDS)),
+    field(DASHBOARD, Mapping(&DASHBOARD_FIELDS)),
 ];
 
 pub const INSTANCES: &str = "instances";
@@ -244,7 +284,15 @@ pub const TYPES: FileKind = FileKind {
     fields: &TYPE_FIELDS,
 };
 
-pub static FILES: [FileKind; 6] = [TAGS, COMMANDS, CONNECTIONS, HISTORIAN, NOTIFICATIONS, TYPES];
+pub const DASHBOARDS: FileKind = FileKind {
+    kind: Kind::Dashboards,
+    location: Location::Directory("config/dashboards/"),
+    what: "dashboards",
+    editable: true,
+    fields: &DASHBOARD_FIELDS,
+};
+
+pub static FILES: [FileKind; 7] = [TAGS, COMMANDS, CONNECTIONS, HISTORIAN, NOTIFICATIONS, TYPES, DASHBOARDS];
 
 impl FileKind {
     #[must_use]

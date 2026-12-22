@@ -26,7 +26,7 @@ fn edit(n: &Node) -> Edit {
 }
 
 #[test]
-fn req_cfg_006_007_008_edit_vectors() {
+fn req_cfg_006_007_008_vis_041_edit_vectors() {
     let src = std::fs::read_to_string(repo::path("conformance/edits.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");

@@ -7,6 +7,7 @@ const TAGS: &str = "plant:\n  level: { source: \"modbus://plc_01/holding/0\", ty
 const COMMANDS: &str = "plant:\n  start: { target: \"modbus://plc_01/coil/0\", type: bool }\n";
 const CONNECTIONS: &str = "plc_01:\n  host: 127.0.0.1\n";
 const NOTIFICATIONS: &str = "recipients:\n  op:\n    telegram: 42\npolicies:\n  critical:\n    - notify: [op]\n";
+const DASHBOARD: &str = "widgets: [{ type: numeric, tag: plant.level }]\n";
 const MIMIC: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\"><title>Plant</title></svg>";
 
 fn running() -> Project {
@@ -16,6 +17,7 @@ fn running() -> Project {
         ("config/connections.yaml", CONNECTIONS),
         ("config/notifications.yaml", NOTIFICATIONS),
         ("config/mimics/plant.svg", MIMIC),
+        ("config/dashboards/plant.yaml", DASHBOARD),
     ]
     .into_iter()
     .map(|(file, text)| (file.to_string(), text.to_string()))
@@ -34,10 +36,13 @@ fn with_new_mimic(project: &Project) -> Project {
 }
 
 #[test]
-fn req_cli_018_only_mimics_differ_is_false_when_any_other_part_of_the_project_changes_with_them() {
+fn req_cli_018_only_screens_differ_is_false_when_any_other_part_of_the_project_changes_with_them() {
     let before = running();
-    assert!(before.only_mimics_differ(&with_new_mimic(&before)), "a change of mimics alone is swapped in place");
-    assert!(!before.only_mimics_differ(&before.clone()), "no change is no apply");
+    assert!(before.only_screens_differ(&with_new_mimic(&before)), "a change of mimics alone is swapped in place");
+    let mut retitled = before.clone();
+    retitled.dashboards.values_mut().for_each(|d| d.title = Some("Plant".into()));
+    assert!(before.only_screens_differ(&retitled), "so is a change of dashboards alone");
+    assert!(!before.only_screens_differ(&before.clone()), "no change is no apply");
     let changes: [(&str, Change); 7] = [
         ("tags", |p| p.tags.values_mut().for_each(|t| t.unit = Some("bar".into()))),
         ("commands", |p| p.commands.clear()),
@@ -50,6 +55,6 @@ fn req_cli_018_only_mimics_differ_is_false_when_any_other_part_of_the_project_ch
     for (part, change) in changes {
         let mut after = with_new_mimic(&before);
         change(&mut after);
-        assert!(!before.only_mimics_differ(&after), "a change of {part} with a mimic restarts");
+        assert!(!before.only_screens_differ(&after), "a change of {part} with a mimic restarts");
     }
 }

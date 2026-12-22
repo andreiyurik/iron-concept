@@ -1,12 +1,14 @@
 <script lang="ts">
   import { Live } from './lib/live.svelte';
   import { areasOf } from './lib/areas';
+  import { humanize } from './lib/display';
   import { router } from './lib/route.svelte';
   import { navigation } from './lib/screens';
   import AlarmBanner from './lib/AlarmBanner.svelte';
   import AlarmScreen from './lib/AlarmScreen.svelte';
   import AreaScreen from './lib/AreaScreen.svelte';
   import CommandPanel from './lib/CommandPanel.svelte';
+  import DashboardScreen from './lib/DashboardScreen.svelte';
   import DevOverlay from './lib/DevOverlay.svelte';
   import Editor from './lib/editor/Editor.svelte';
   import EditorStart from './lib/editor/EditorStart.svelte';
@@ -43,13 +45,17 @@
 
   let areas = $derived(areasOf(live.tags));
   let route = $derived(router.current);
-  let area = $derived(route.screen === 'area' ? areas.find((a) => a.name === route.param) : undefined);
+  let [shownName, allTags] = $derived(route.param.split('/'));
+  let area = $derived(route.screen === 'area' ? areas.find((a) => a.name === shownName) : undefined);
+  let dashboard = $derived(
+    route.screen === 'area' || route.screen === 'dashboard' ? live.dashboards.find((d) => d.name === shownName) : undefined,
+  );
   let faceplateTag = $derived(selected ? live.byPath.get(selected) : undefined);
   let suspectSamples = $derived(Object.values(live.states).filter((s) => s?.clock_suspect).length);
   let alarms = $derived(Object.values(live.alarms));
   let gate = $derived(editorGate(session?.role ?? '', live.dev !== null, live.connection));
 
-  let shownScreen = $derived(route.screen === 'area' ? `area/${route.param}` : route.screen);
+  let shownScreen = $derived(route.screen === 'area' || route.screen === 'dashboard' ? `${route.screen}/${route.param}` : route.screen);
   let previousScreen = '';
   $effect(() => {
     if (shownScreen === previousScreen) return;
@@ -91,14 +97,18 @@
       {/if}
     {:else}
     <div class="body">
-      <Nav items={navigation(areas)} {route} />
+      <Nav items={navigation(areas, live.dashboards)} {route} />
       <main data-testid="screen-{route.screen}">
         {#if live.problem}
           <p class="banner fault-text" role="alert">{live.problem}</p>
         {/if}
 
-        {#if route.screen === 'area' && area}
-          <AreaScreen {area} states={live.states} series={live.series} {alarms} now={live.now} {selected} onselect={(path) => (selected = path)} />
+        {#if dashboard && !(area && allTags === 'all')}
+          <DashboardScreen {dashboard} {live} {alarms} tagCount={area?.tags.length ?? 0} {selected} onselect={(path) => (selected = path)} />
+        {:else if route.screen === 'dashboard'}
+          <p class="banner" data-testid="no-dashboard">This project has no dashboard named {shownName}.</p>
+        {:else if route.screen === 'area' && area}
+          <AreaScreen {area} states={live.states} series={live.series} {alarms} now={live.now} {selected} screen={dashboard ? (dashboard.title ?? humanize(dashboard.name)) : undefined} onselect={(path) => (selected = path)} />
         {:else if route.screen === 'trends'}
           <TrendScreen {areas} byPath={live.byPath} param={route.param} />
         {:else if route.screen === 'alarms'}

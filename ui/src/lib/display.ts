@@ -65,6 +65,26 @@ export function outstanding(alarms: AlarmView[]): AlarmView[] {
   return alarms.filter((a) => a.state !== 'NORMAL' && a.annunciated);
 }
 
+export function alarmKey(a: { tag: string; alarm: string }): string {
+  return `${a.tag}/${a.alarm}`;
+}
+
+export function areaOfTag(path: string): string {
+  return path.split('.')[0];
+}
+
+export function listedAlarms(alarms: AlarmView[]): AlarmView[] {
+  return alarms
+    .filter((a) => a.state !== 'NORMAL' || !a.annunciated)
+    .sort(
+      (a, b) =>
+        Number(b.unacknowledged) - Number(a.unacknowledged) ||
+        a.priority - b.priority ||
+        (b.since ?? 0) - (a.since ?? 0) ||
+        alarmKey(a).localeCompare(alarmKey(b)),
+    );
+}
+
 export interface PriorityCount {
   priority: number;
   total: number;

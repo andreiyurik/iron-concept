@@ -47,10 +47,42 @@ files:
     instances:
       p1: { type: pump, base: 20 }
       p2: { type: pump, base: 30 }
+      f1: { type: fan, base: 60 }
+      f2: { type: fan, base: 70 }
   config/mimics/plant.svg: |
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text id="t" data-iron-tag="a.mean" data-iron-format="%.0f">0</text><text id="caption" x="10">OPEN</text><g id="open" data-iron-command="a.valve" data-iron-command-value="true"><text>OPEN</text></g></svg>
   config/mimics/screen.svg: |
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text id="t" x="1" data-iron-tag="a.mean" data-iron-format="%.0f">0</text></svg>
+  config/dashboards/site.yaml: |
+    title: Site
+    widgets:
+      - { type: text, text: Close the valve before a wash }
+      - { type: command_button, command: a.valve, value: true, label: Open }
+      - { type: numeric, tag: a.mean }
+      - { type: faceplate, area: a }
+  config/dashboards/drawn.yaml: |
+    widgets:
+      - { type: mimic, mimic: plant }
+      - { type: numeric, tag: a.mean }
+  config/dashboards/values.yaml: |
+    widgets:
+      - { type: numeric, tag: a.mean }
+      - { type: faceplate, area: a }
+  config/types/fan.yaml: |
+    params:
+      base: { type: integer }
+    tags:
+      running: { source: "modbus://logger/discrete/{base}", type: bool }
+    commands:
+      run: { target: "modbus://plc_01/coil/{base}", type: bool }
+    dashboard:
+      title: "{instance}"
+      widgets:
+        - { type: status, tag: "{instance}.running" }
+        - { type: command_button, command: "{instance}.run", value: true, label: Start }
+  config/dashboards/fans.yaml: |
+    widgets:
+      - { type: faceplate, area: f1 }
 cases:
   - name: a command's own fields and its rules
     edits:
@@ -119,4 +151,37 @@ cases:
     edits:
       - { op: set, ref: a.idle.source, value: "modbus://logger/holding/4" }
       - { op: set, ref: logger.host, value: 10.0.0.4 }
+    expect: []
+  - name: the value a dashboard's button sends
+    edits: [{ op: set, ref: "widgets[1].value", value: false, file: config/dashboards/site.yaml }]
+    expect: [[dashboard, site, changed, [widgets.1]]]
+  - name: a text above a dashboard's button
+    edits: [{ op: set, ref: widgets.0.text, value: Open the valve before a wash, file: config/dashboards/site.yaml }]
+    expect: [[dashboard, site, changed, [widgets.0]]]
+  - name: a setpoint on a dashboard that had none, and a dashboard without its button
+    edits:
+      - { op: add, ref: widgets.0, value: "{ type: setpoint, command: a.damper }", file: config/dashboards/values.yaml }
+      - { op: remove, ref: widgets.1, file: config/dashboards/site.yaml }
+    expect:
+      - [dashboard, site, changed, [widgets.1, widgets.2, widgets.3]]
+      - [dashboard, values, changed, [widgets.0, widgets.1, widgets.2]]
+  - name: a dashboard whose only button is inside its mimic
+    edits: [{ op: set, ref: title, value: Drawn, file: config/dashboards/drawn.yaml }]
+    expect: [[dashboard, drawn, changed, [title]]]
+  - name: a new dashboard with a button
+    edits: [{ op: add, ref: widgets, value: "[{ type: command_button, command: a.valve, value: true }]", file: config/dashboards/new.yaml }]
+    expect: [[dashboard, new, added, [widgets.0]]]
+  - name: a type's button, on every instance's screen and on the dashboard that places one
+    edits: [{ op: set, ref: dashboard.widgets.1.label, value: Stop, file: config/types/fan.yaml }]
+    expect:
+      - [dashboard, f1, changed, [widgets.1]]
+      - [dashboard, f2, changed, [widgets.1]]
+      - [dashboard, fans, changed, [widgets.0.f1]]
+  - name: a type's screen loses its buttons
+    edits: [{ op: remove, ref: dashboard, file: config/types/fan.yaml }]
+    expect: [[dashboard, f1, removed, [title, widgets.0, widgets.1]], [dashboard, f2, removed, [title, widgets.0, widgets.1]], [dashboard, fans, changed, [widgets.0.f1]]]
+  - name: a dashboard without a control, and a tag that joins an area's automatic cards beside a button
+    edits:
+      - { op: set, ref: title, value: Values, file: config/dashboards/values.yaml }
+      - { op: add, ref: a.level, value: "{ source: \"modbus://logger/holding/8\", type: float32, unit: m, range: [0, 10] }", file: config/tags/a.yaml }
     expect: []

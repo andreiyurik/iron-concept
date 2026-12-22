@@ -515,3 +515,80 @@ cases:
     generate: { what: tag, name: instances.foo, source: "modbus://plc/coil/0" }
     expect:
       error: "reserved for instances of device types"
+
+  - name: a dashboard of an area starts from everything the area shows, without commands
+    requirement: REQ-CLI-028
+    files:
+      config/tags/tank.yaml: |
+        tank:
+          level: { source: "modbus://plc/input/0", type: float32, unit: "%", range: [0, 100], alarms: { high: { limit: 90, priority: 2, message: High } } }
+          flow: { source: "modbus://plc/input/2", type: float32, unit: l/s, range: [0, 9] }
+          pressure: { source: "modbus://plc/input/4", type: float32, unit: bar, range: [0, 9] }
+          pump: { source: "modbus://plc/coil/0", type: bool }
+      config/commands/tank.yaml: |
+        tank:
+          run: { target: "modbus://plc/coil/1", type: bool }
+    generate: { what: dashboard, name: tank, title: "Tank #1" }
+    expect:
+      notes: 0
+      files:
+        config/dashboards/tank.yaml: |
+          title: "Tank #1"
+          widgets:
+            - { type: numeric, tag: tank.flow }
+            - { type: numeric, tag: tank.level }
+            - { type: numeric, tag: tank.pressure }
+            - { type: status, tag: tank.pump }
+            - { type: trend, tags: [tank.flow, tank.level], span: 1h, width: full }
+            - { type: alarm_panel, areas: [tank] }
+
+  - name: a dashboard under another name shows the whole site, a faceplate per area
+    requirement: REQ-CLI-028
+    files:
+      config/tags/site.yaml: |
+        tank: { pump: { source: "modbus://plc/coil/0", type: bool } }
+        well: { pump: { source: "modbus://plc/coil/1", type: bool } }
+    generate: { what: dashboard, name: plant }
+    expect:
+      notes: 0
+      files:
+        config/dashboards/plant.yaml: |
+          widgets:
+            - { type: alarm_panel }
+            - { type: faceplate, area: tank }
+            - { type: faceplate, area: well }
+
+  - name: a dashboard of an instance starts from its type's screen
+    requirement: REQ-CLI-028
+    files:
+      config/types/pump.yaml: |
+        params: { n: { type: integer } }
+        tags: { running: { source: "modbus://plc/coil/{n}", type: bool } }
+        commands: { run: { target: "modbus://plc/coil/{n + 10}", type: bool } }
+        dashboard:
+          title: "Pump {n}"
+          widgets:
+            - { type: status, tag: "{instance}.running", when_true: "Yes: on", width: third }
+            - { type: command_button, command: "{instance}.run", value: true, label: Start }
+      config/tags/a.yaml: |
+        instances: { pump_1: { type: pump, n: 1 } }
+    generate: { what: dashboard, name: pump_1 }
+    expect:
+      notes: 0
+      files:
+        config/dashboards/pump_1.yaml: |
+          title: Pump 1
+          widgets:
+            - { type: status, tag: pump_1.running, when_true: "Yes: on", width: third }
+            - { type: command_button, command: pump_1.run, value: true, label: Start }
+
+  - name: a dashboard that exists is never overwritten
+    requirement: REQ-CLI-028
+    files:
+      config/tags/a.yaml: |
+        tank: { pump: { source: "modbus://plc/coil/0", type: bool } }
+      config/dashboards/tank.yml: |
+        widgets: [{ type: status, tag: tank.pump }]
+    generate: { what: dashboard, name: tank }
+    expect:
+      diagnostics: [{ path: tank, requirement: "-" }]

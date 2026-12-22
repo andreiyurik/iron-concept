@@ -5,12 +5,13 @@
   let { items, route }: { items: NavItem[]; route: Route } = $props();
 
   function current(item: NavItem): boolean {
-    return item.screen === route.screen && item.param === (item.screen === 'area' ? route.param : '');
+    return item.screen === route.screen && item.param === (item.screen === 'area' || item.screen === 'dashboard' ? route.param.split('/')[0] : '');
   }
 
   function startsGroup(index: number): string {
     const item = items[index];
     const before = items[index - 1];
+    if (item.screen === 'dashboard' && before?.screen !== 'dashboard') return 'Dashboards';
     if (item.screen === 'area' && before?.screen !== 'area') return 'Areas';
     if (item.screen !== 'area' && item.screen !== 'overview' && before?.screen === 'area') return 'Screens';
     return '';

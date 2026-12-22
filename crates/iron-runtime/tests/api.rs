@@ -316,6 +316,33 @@ async fn req_api_023_a_project_without_mimics_lists_none() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn req_api_031_dashboards_are_served_whole_with_defaults_and_faceplates_filled() {
+    let dashboard = "title: Plant\nwidgets:\n  - { type: heading, text: All }\n  - { type: faceplate, area: plant }\n";
+    let own = "widgets: [{ type: trend, tags: [plant.level] }]\n";
+    let f = common::fixture(
+        "dashboards",
+        &[
+            ("config/tags/plant.yaml", common::TAGS),
+            ("config/connections.yaml", &common::connections(9)),
+            ("config/dashboards/overall.yaml", dashboard),
+            ("config/dashboards/plant.yaml", own),
+        ],
+    );
+    let site = start(&f).await;
+    let trend = json!({ "type": "trend", "tags": ["plant.level"], "span": "1h", "title": null, "width": "half" });
+    let widgets = json!([
+        { "type": "heading", "text": "All", "title": null, "width": "full" },
+        { "type": "faceplate", "area": "plant", "widgets": [trend], "title": null, "width": "half" },
+    ]);
+    let want = json!({ "dashboards": [
+        { "name": "overall", "title": "Plant", "widgets": widgets },
+        { "name": "plant", "title": null, "widgets": [trend] },
+    ] });
+    assert_eq!(get(site.address, "/api/v1/dashboards").await.json(), want);
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn req_vis_009_a_mimic_with_script_handler_or_external_reference_never_reaches_a_browser() {
     for (name, hostile) in [
         ("script", "<script>alert(1)</script>"),

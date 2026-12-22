@@ -20,7 +20,7 @@ use iron_domain::time::Millis;
 use iron_domain::transport::Ownership;
 use iron_edge::{EdgeConfig, Plan, Stopped};
 use iron_historian::{SqliteHistorian, Storage};
-use iron_server::api::{self, Access, Api, DevLink, History, ServedMimics};
+use iron_server::api::{self, Access, Api, DevLink, History, ServedScreens};
 
 pub use iron_edge::agent::BufferStore;
 pub use iron_server::api::has_ui;
@@ -376,7 +376,7 @@ pub struct Site {
     pub warnings: Vec<String>,
     pub notifying: Option<String>,
     pub fingerprint: Option<String>,
-    mimics: ServedMimics,
+    screens: ServedScreens,
     stop: watch::Sender<Option<u16>>,
     alive: watch::Receiver<bool>,
     task: JoinHandle<Result<(), Error>>,
@@ -467,7 +467,7 @@ async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::Tcp
     }
     let buffer = edge.buffer_store().clone();
     let (api, closer) = Api::new(server.clone(), project, &site, stores.reader.clone(), access, clock.clone(), address.port());
-    let mimics = api.served_mimics();
+    let screens = api.served_screens();
     let (status, apply) = dev.map(|link| (link.status, link.apply)).unzip();
     let editor = options.edit_files.zip(apply).map(|(edit, apply)| api::Editor::new(&options.project, edit, apply));
     let api = Arc::new(api.with_dev(status, editor));
@@ -489,7 +489,7 @@ async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::Tcp
         warnings,
         notifying,
         fingerprint,
-        mimics,
+        screens,
         stop,
         alive,
         task,

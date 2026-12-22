@@ -1,6 +1,7 @@
+import { alarmKey } from './display';
 import { fetchPoints } from './history';
 import { getInBackground, SESSION_ENDED, sessionEnded } from './session';
-import type { AlarmView, DevStatus, Point, ServerMessage, TagInfo, TagState } from './types';
+import type { AlarmView, Dashboard, DevStatus, Point, ServerMessage, TagInfo, TagState } from './types';
 
 export const WINDOW_MS = 10 * 60 * 1000;
 const PROTOCOL = 1;
@@ -11,10 +12,6 @@ const EXPECTED_RESTART_MS = 10_000;
 
 export type Connection = 'connecting' | 'live' | 'applying' | 'reconnecting' | 'incompatible';
 
-export function alarmKey(a: { tag: string; alarm: string }): string {
-  return `${a.tag}/${a.alarm}`;
-}
-
 function numeric(state: TagState | null): number | null {
   if (!state || state.quality === 'BAD' || state.value === null) return null;
   return typeof state.value === 'boolean' ? (state.value ? 1 : 0) : state.value;
@@ -24,6 +21,7 @@ export class Live {
   site = $state('');
   tags = $state<TagInfo[]>([]);
   byPath = $derived(new Map(this.tags.map((t) => [t.path, t])));
+  dashboards = $state<Dashboard[]>([]);
   states = $state<Record<string, TagState | null>>({});
   series = $state<Record<string, Point[]>>({});
   alarms = $state<Record<string, AlarmView>>({});
@@ -57,14 +55,31 @@ export class Live {
         }
         if (!answer.ok) throw new Error(`tags: HTTP ${answer.status}`);
         const body = (await answer.json()) as { site: string; tags: TagInfo[] };
+        const dashboards = await this.readDashboards(get);
         this.site = body.site;
         this.tags = body.tags;
+        this.dashboards = dashboards;
         this.problem = '';
         return;
       } catch (e) {
         this.problem = `Cannot reach the server (${String(e)}); retrying.`;
         await new Promise((r) => setTimeout(r, 2000));
       }
+    }
+  }
+
+  private async readDashboards(get: (path: string) => Promise<Response>): Promise<Dashboard[]> {
+    const answer = await get('/api/v1/dashboards');
+    if (!answer.ok) throw new Error(`dashboards: HTTP ${answer.status}`);
+    return ((await answer.json()) as { dashboards: Dashboard[] }).dashboards;
+  }
+
+  private async reloadDashboards(generation: number): Promise<void> {
+    try {
+      const dashboards = await this.readDashboards(getInBackground);
+      if (this.dev?.generation === generation) this.dashboards = dashboards;
+    } catch (e) {
+      this.problem = `Cannot read the dashboards (${String(e)}).`;
     }
   }
 
@@ -96,7 +111,9 @@ export class Live {
     switch (message.type) {
       case 'dev': {
         const { type: _, ...status } = message;
+        const swapped = this.dev !== null && this.dev.generation !== status.generation;
         this.dev = status;
+        if (swapped) void this.reloadDashboards(status.generation);
         return;
       }
       case 'hello':

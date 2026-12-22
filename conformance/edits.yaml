@@ -270,3 +270,60 @@ cases:
               evidence:
                 document: ИО лист.xlsx
                 at: "sheet 'Насосная', row 12"
+
+  - name: widgets of a dashboard are set, inserted, appended, and removed by position
+    requirement: REQ-VIS-041
+    files:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: "°C", range: [0, 200] }
+          level: { source: "modbus://h/holding/2", type: float32, unit: m, range: [0, 5] }
+      config/dashboards/plant.yaml: |
+        # Hall 2.
+        title: Plant
+        widgets:
+          - { type: heading, text: Tank }   # agreed with the shift
+          - { type: numeric, tag: a.temp }
+
+          # Asked for by the lab.
+          - type: trend
+            tags: [a.temp]
+          - { type: alarm_panel }
+    edits:
+      - { op: set, file: config/dashboards/plant.yaml, path: widgets.0.text, value: "Tank 2" }
+      - { op: set, file: config/dashboards/plant.yaml, path: widgets.1, value: { type: numeric, tag: a.level } }
+      - { op: add, file: config/dashboards/plant.yaml, path: widgets.2, key: span, value: 8h }
+      - { op: add, file: config/dashboards/plant.yaml, path: widgets.2.tags, key: "1", value: a.level }
+      - { op: add, file: config/dashboards/plant.yaml, path: widgets, key: "4", value: { type: text, text: "Call: 112" } }
+      - { op: add, file: config/dashboards/plant.yaml, path: widgets, key: "1", value: { type: numeric, tag: a.temp } }
+      - { op: remove, file: config/dashboards/plant.yaml, path: widgets.4 }
+    expect:
+      files:
+        config/dashboards/plant.yaml: |
+          # Hall 2.
+          title: Plant
+          widgets:
+            - { type: heading, text: Tank 2 }   # agreed with the shift
+            - { type: numeric, tag: a.temp }
+            - { type: numeric, tag: a.level }
+
+            # Asked for by the lab.
+            - type: trend
+              tags: [a.temp, a.level]
+              span: 8h
+            - { type: text, text: "Call: 112" }
+
+  - name: a widget at a position the list does not have
+    requirement: REQ-VIS-041
+    files:
+      config/tags/a.yaml: |
+        a:
+          temp: { source: "modbus://h/holding/0", type: float32, unit: "°C", range: [0, 200] }
+      config/dashboards/plant.yaml: |
+        widgets:
+          - { type: numeric, tag: a.temp }
+    edits:
+      - { op: add, file: config/dashboards/plant.yaml, path: widgets, key: "3", value: { type: alarm_panel } }
+    expect:
+      diagnostics:
+        - { severity: error, path: widgets.3 }

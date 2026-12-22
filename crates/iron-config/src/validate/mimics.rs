@@ -2,6 +2,7 @@ use super::Validator;
 use crate::binding::{self, Need};
 use crate::diag::{self, Rule};
 use crate::mimic::{self, CommandUse, Mimic, TagUse};
+use crate::model::Command;
 use crate::yaml::Span;
 use iron_domain::path::is_path_segment;
 use iron_domain::TagType;
@@ -24,7 +25,8 @@ impl Validator<'_> {
             self.mimic_tags(file, &reading.tags);
             self.mimic_commands(file, &reading.commands);
             if self.diags.len() == before {
-                self.project.mimics.insert(name.to_string(), Mimic { title: reading.title, svg: reading.svg });
+                let commands = reading.commands.into_iter().map(|c| c.command).collect();
+                self.project.mimics.insert(name.to_string(), Mimic { title: reading.title, svg: reading.svg, commands });
             }
         }
     }
@@ -73,17 +75,19 @@ impl Validator<'_> {
                 self.at(diag::MIMIC_COMMAND, file, *at, command, &format!("no command named '{command}'"), hint);
                 continue;
             };
-            let numeric = known.def.ty != TagType::Bool;
-            let Some(sent) = binding::command_value(value, numeric) else {
-                let expected = if numeric { "a number" } else { "true or false" };
-                let message = format!("'{command}' takes {expected}, not '{value}'");
-                self.at(diag::MIMIC_COMMAND, file, *at, command, &message, "Set data-iron-command-value to a value of the command's type.");
-                continue;
-            };
-            if let Some((low, high)) = known.def.limits.filter(|(low, high)| sent < *low || sent > *high) {
-                let message = format!("'{command}' accepts {low} to {high}; the button would send {value}");
-                self.at(diag::MIMIC_COMMAND, file, *at, command, &message, "Send a value inside the command's limits.");
+            if let Some((message, hint)) = refused_value(command, known, value) {
+                self.at(diag::MIMIC_COMMAND, file, *at, command, &message, hint);
             }
         }
     }
+}
+
+pub(super) fn refused_value(command: &str, known: &Command, value: &str) -> Option<(String, &'static str)> {
+    let numeric = known.def.ty != TagType::Bool;
+    let Some(sent) = binding::command_value(value, numeric) else {
+        let expected = if numeric { "a number" } else { "true or false" };
+        return Some((format!("'{command}' takes {expected}, not '{value}'"), "Give the button a value of the command's type."));
+    };
+    let (low, high) = known.def.limits.filter(|(low, high)| sent < *low || sent > *high)?;
+    Some((format!("'{command}' accepts {low} to {high}; the button would send {value}"), "Send a value inside the command's limits."))
 }

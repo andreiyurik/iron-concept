@@ -9,12 +9,21 @@ fn files(node: &Node) -> Files {
 
 #[test]
 fn req_typ_007_to_013_014_015_device_type_vectors() {
-    let src = std::fs::read_to_string(repo::path("conformance/device-types.yaml")).unwrap();
+    run_vectors("conformance/device-types.yaml", 18);
+}
+
+#[test]
+fn req_vis_003_033_034_035_typ_025_026_dashboard_vectors() {
+    run_vectors("conformance/dashboards.yaml", 9);
+}
+
+fn run_vectors(file: &str, at_least: usize) {
+    let src = std::fs::read_to_string(repo::path(file)).unwrap();
     let (root, problems) = yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");
     let root = root.unwrap();
     let cases = root.get("cases").unwrap().items().unwrap();
-    assert!(cases.len() >= 18, "expected at least 18 cases, found {}", cases.len());
+    assert!(cases.len() >= at_least, "expected at least {at_least} cases, found {}", cases.len());
     for case in cases {
         let text = |node: &Node, key: &str| node.get(key).and_then(Node::as_str).unwrap_or_default().to_string();
         let name = text(case, "name");

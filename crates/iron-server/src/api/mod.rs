@@ -2,8 +2,8 @@ mod assets;
 mod dev;
 mod editor;
 mod json;
-mod mimics;
 mod replace;
+mod screens;
 mod serve;
 mod session;
 mod ws;
@@ -39,7 +39,7 @@ use crate::journal::ActError;
 pub use assets::has_ui;
 pub use dev::{Applied, ApplyNow, ApplyRequest, DevLink, DevState, Problem, Served};
 pub use editor::{EditFiles, Editor, MAX_EDITS};
-pub use mimics::ServedMimics;
+pub use screens::ServedScreens;
 pub use serve::{Peer, CLOSE_GRACE, HEADER_READ_TIMEOUT, MAX_CONNECTIONS};
 pub use session::{Access, MAX_HASHING, SESSION_CHECK};
 pub use ws::{GOING_AWAY, MAX_MESSAGE_BYTES, MAX_SOCKETS, SERVICE_RESTART, SESSION_ENDED};
@@ -63,7 +63,7 @@ pub struct Api {
     pub clock: Arc<dyn Clock>,
     pub port: u16,
     pub dev: Option<watch::Receiver<DevState>>,
-    mimics: ServedMimics,
+    screens: ServedScreens,
     editor: Option<Editor>,
     closing: watch::Receiver<Option<u16>>,
     live: mpsc::Sender<()>,
@@ -110,7 +110,9 @@ impl Api {
         let (closing_tx, closing) = watch::channel(None);
         let (live, live_rx) = mpsc::channel(1);
         let sockets = Arc::new(Semaphore::new(MAX_SOCKETS));
-        let mimics = ServedMimics::new(std::mem::take(&mut project.mimics));
+        let screens = ServedScreens::new(&project);
+        project.mimics.clear();
+        project.dashboards.clear();
         let api = Api {
             server,
             project: Arc::new(project),
@@ -120,7 +122,7 @@ impl Api {
             clock,
             port,
             dev: None,
-            mimics,
+            screens,
             editor: None,
             closing,
             live,
@@ -135,8 +137,8 @@ impl Api {
     }
 
     #[must_use]
-    pub fn served_mimics(&self) -> ServedMimics {
-        self.mimics.clone()
+    pub fn served_screens(&self) -> ServedScreens {
+        self.screens.clone()
     }
 
     fn knows(&self, tag: &str) -> bool {
@@ -185,8 +187,9 @@ pub fn router_with(api: Arc<Api>, beside: Router) -> Router {
         .route("/api/v1/alarms/{tag}/{alarm}/{action}", post(act))
         .route("/api/v1/ws", get(ws::upgrade))
         .route("/api/v1/dev", get(dev::state))
-        .route("/api/v1/mimics", get(mimics::list))
-        .route("/api/v1/mimics/{name}", get(mimics::one))
+        .route("/api/v1/mimics", get(screens::mimics))
+        .route("/api/v1/mimics/{name}", get(screens::mimic))
+        .route("/api/v1/dashboards", get(screens::dashboards))
         .route("/api/v1/dev/mimics/{name}", get(editor::mimic))
         .route("/api/v1/dev/edits", post(editor::edits))
         .fallback(assets::serve)

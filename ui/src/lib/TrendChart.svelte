@@ -25,10 +25,9 @@
   import { untrack } from 'svelte';
   import type { Columns } from './trend';
 
-  const HEIGHT = 340;
   const NO_UNIT = 'value';
 
-  let { pens, data, from, to }: { pens: Pen[]; data: Columns; from: number; to: number } = $props();
+  let { pens, data, from, to, height = 340 }: { pens: Pen[]; data: Columns; from: number; to: number; height?: number } = $props();
 
   let host: HTMLDivElement;
   let chart: uPlot | undefined;
@@ -69,7 +68,7 @@
     const scales = [...new Set(pens.map(scaleOf))];
     const options: uPlot.Options = {
       width: host.clientWidth,
-      height: HEIGHT,
+      height,
       legend: { show: false },
       cursor: { drag: { x: false, y: false } },
       scales: { x: { time: true, range: () => [bounds.from / 1000, bounds.to / 1000] } },
@@ -106,7 +105,7 @@
     void theme;
     void pens;
     chart = build();
-    const resize = new ResizeObserver(() => chart?.setSize({ width: host.clientWidth, height: HEIGHT }));
+    const resize = new ResizeObserver(() => chart?.setSize({ width: host.clientWidth, height }));
     resize.observe(host);
     return () => {
       resize.disconnect();
@@ -131,7 +130,7 @@
 </script>
 
 <div class="trend" data-testid="trend-chart" data-series={pens.length} data-points={data[0]?.length ?? 0}>
-  <div class="plot" bind:this={host}></div>
+  <div class="plot" style:height="{height}px" bind:this={host}></div>
   <table class="legend k-table" data-testid="trend-legend">
     <thead>
       <tr><th scope="col">Pen</th><th scope="col">Tag</th><th scope="col">{cursor === null ? 'Latest' : 'At cursor'}</th></tr>
@@ -155,7 +154,6 @@
 <style>
   .plot {
     width: 100%;
-    height: 340px;
   }
   .plot :global(.u-over) {
     cursor: crosshair;

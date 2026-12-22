@@ -139,12 +139,12 @@ pub const OPERATIONS: [Operation; 8] = [
     Operation {
         name: "explain",
         title: "Explain from the derived manifest",
-        summary: "nothing for an overview; REF (a tag, a command, a device type, or an instance), --area AREA (a context pack), --mimic NAME (a drawing's bindings), \
+        summary: "nothing for an overview; REF (a tag, a command, a device type, an instance, or a dashboard), --area AREA (a context pack), --mimic NAME (a drawing's bindings), \
                   --effective [REF] (YAML with defaults), or --manifest",
         description: "Answer from the plant manifest derived from the spec files. Without arguments: the areas, \
-                      connections, and mimics; start there. Otherwise give exactly one of: `ref` (a tag or command path: \
+                      connections, mimics, and dashboards; start there. Otherwise give exactly one of: `ref` (a tag or command path: \
                       where it comes from, what reads it, who owns it; or a device type: its parameters and instances; or an \
-                      instance: its parameters and overrides), `area` (a context pack for one area; neighbours appear by name \
+                      instance: its parameters and overrides; or a dashboard: its widgets, tags, and commands), `area` (a context pack for one area; neighbours appear by name \
                       only), `mimic` (one drawing: its elements, bindings, buttons, labels, and the tags it does not show), `effective` (tags and commands with defaults applied; `ref` may narrow it to an area, tag, or command), or \
                       `manifest` (the whole manifest).",
         params: &[
@@ -153,7 +153,7 @@ pub const OPERATIONS: [Operation; 8] = [
                 Cli::Positional,
                 Kind::Text,
                 "REF",
-                "A tag or command path such as zone_1.air_temperature, a device type, or an instance; with `effective`, a scope.",
+                "A tag or command path such as zone_1.air_temperature, a device type, an instance, or a dashboard; with `effective`, a scope.",
             ),
             param("area", Cli::Named("--area"), Kind::Text, "AREA", "An area name: return its context pack."),
             param("mimic", Cli::Named("--mimic"), Kind::Text, "NAME", "A mimic's name: return what the drawing shows and commands."),
@@ -168,7 +168,7 @@ pub const OPERATIONS: [Operation; 8] = [
     Operation {
         name: "generate",
         title: "Generate a config entry, a device type, or tag specs from an IO list",
-        summary: "add one tag, alarm, command, rule, connection, device type, or instance with its fields as flags; from-io-list imports an IO list \
+        summary: "add one tag, alarm, command, rule, connection, device type, instance, or dashboard with its fields as flags; from-io-list imports an IO list \
                   (columns confirmed interactively unless --map is given)",
         description: "Add one new entry through IRON's edit operations where the conventions put it: a tag or command into the \
                       file that holds its area (else config/tags/AREA.yaml or config/commands/AREA.yaml), an alarm under its tag, a rule \
@@ -176,7 +176,8 @@ pub const OPERATIONS: [Operation; 8] = [
                       a connection into config/connections.yaml. Its fields are the flags listed below, one value each; a list is \
                       written [0, 100]. A `type` becomes config/types/NAME.yaml: a copy of the `starter`, a child \
                       `extends` names, or a minimal type to fill in; an `instance` of `type`, with `params`, becomes one line under \
-                      `instances:` in config/tags/. Nothing is written when the entry exists or the project would not validate: the answer is \
+                      `instances:` in config/tags/. A `dashboard` becomes config/dashboards/NAME.yaml, a screen to edit: the one an area \
+                      shows now when NAME is an area, else a site screen of every area. Nothing is written when the entry exists or the project would not validate: the answer is \
                       then the diagnostics. `dry_run` shows the change as a diff and writes nothing. `from-io-list` imports an IO \
                       list (.xlsx, .xls, .ods) into config/tags/ instead: without `map` nothing is written and the answer is the \
                       proposed mapping of the sheet's columns, to be confirmed and passed back as `map`; existing tags are never \
@@ -187,9 +188,9 @@ pub const OPERATIONS: [Operation; 8] = [
                 cli: Cli::Positional,
                 kind: Kind::Text,
                 required: true,
-                choices: &["tag", "alarm", "command", "rule", "connection", "type", "instance", "from-io-list"],
+                choices: &["tag", "alarm", "command", "rule", "connection", "type", "instance", "dashboard", "from-io-list"],
                 placeholder: "WHAT",
-                description: "What to generate: tag, alarm, command, rule, connection, type, instance, or from-io-list.",
+                description: "What to generate: tag, alarm, command, rule, connection, type, instance, dashboard, or from-io-list.",
             },
             Param {
                 name: "name",
@@ -198,7 +199,7 @@ pub const OPERATIONS: [Operation; 8] = [
                 required: true,
                 choices: &[],
                 placeholder: "NAME",
-                description: "The new entry: AREA.TAG, AREA.TAG.ALARM, AREA.COMMAND, AREA.COMMAND.RULE, or the NAME of a connection, type, or instance; for from-io-list, \
+                description: "The new entry: AREA.TAG, AREA.TAG.ALARM, AREA.COMMAND, AREA.COMMAND.RULE, or the NAME of a connection, type, instance, or dashboard; for from-io-list, \
                               the IO list file, relative to the project directory.",
             },
             param("connection", Cli::Named("--connection"), Kind::Text, "HOST", "The host for datasheet addresses such as 40012."),
@@ -233,6 +234,7 @@ pub const OPERATIONS: [Operation; 8] = [
             "iron generate rule site.pump_speed.night_stop --at 02:00 --days mon-fri --value 0",
             "iron generate type pump --starter centrifugal_pump",
             "iron generate instance pump_01 --type pump --params \"plc: plc_01, base: 0x0100, rated_current: 12.0, rated_pressure: 4.0\"",
+            "iron generate dashboard pump_01",
             "iron generate from-io-list IO_List.xlsx --area boiler --connection plc_01",
         ],
         effects: Effects::WRITES_PROJECT,
@@ -306,7 +308,7 @@ const EDIT: Operation = Operation {
             placeholder: "OP",
             description: "set, add, or remove.",
         },
-        param("ref", Cli::Positional, Kind::Text, "REF", "The dotted path, such as zone_1.air_temperature.alarms.high.limit."),
+        param("ref", Cli::Positional, Kind::Text, "REF", "The dotted path, such as zone_1.air_temperature.alarms.high.limit; an item of a list by its position from 0, such as widgets.2.tag."),
         param(
             "value",
             Cli::Positional,
@@ -387,7 +389,8 @@ const REVIEW: Operation = Operation {
     title: "Show which changes can move equipment",
     summary: "of the uncommitted changes, or of COMMIT or FROM..TO, show those that can move equipment",
     description: "Compare two versions of the project and list the changes that can move equipment: a command or its rules, the \
-                  tags its rules and feedback read, the connections those use, a mimic's command buttons, and PLC programs. Without `range`: the \
+                  tags its rules and feedback read, the connections those use, the command buttons of mimics and dashboards, and PLC \
+                  programs. Without `range`: the \
                   files as they are against the last commit.",
     params: &[
         param("range", Cli::Positional, Kind::Text, "COMMIT|FROM..TO", "A commit to compare the files with, or a Git range."),

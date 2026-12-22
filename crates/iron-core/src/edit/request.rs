@@ -17,7 +17,7 @@ pub fn parse(files: &Files, edit: &Json) -> Result<Edit, String> {
         return Err(format!("edit: unknown key '{unknown}'; an edit has {}", KEYS.join(", ")));
     }
     let target = text("ref").ok_or("edit: missing 'ref', the dotted path to change, such as zone_1.air_temperature.alarms.high.limit")?;
-    let full = path(target);
+    let full = path(&target.replace('[', ".").replace(']', ""));
     let (key, parent) = full.split_last().ok_or("edit: 'ref' is empty")?;
     let given = text("file");
     let value = |file: &str| -> Result<Value, String> {
@@ -52,7 +52,10 @@ fn locate(files: &Files, wanted: &[String]) -> Result<String, String> {
         if depth == wanted.len() {
             holders.push(file.as_str());
         } else if depth > nearest.as_ref().map_or(0, |(d, _, _)| *d) {
-            let keys = node.entries().unwrap_or_default().iter().map(|e| e.key.clone()).collect();
+            let keys = match node.items() {
+                Some(items) => vec![format!("{} items, counted from 0", items.len())],
+                None => node.entries().unwrap_or_default().iter().map(|e| e.key.clone()).collect(),
+            };
             nearest = Some((depth, file, keys));
         }
     }
@@ -70,7 +73,7 @@ fn locate(files: &Files, wanted: &[String]) -> Result<String, String> {
 fn deepest<'n>(root: &'n Node, wanted: &[String]) -> (usize, &'n Node) {
     let mut node = root;
     for (depth, key) in wanted.iter().enumerate() {
-        match node.get(key) {
+        match node.child(key) {
             Some(next) => node = next,
             None => return (depth, node),
         }
@@ -81,7 +84,7 @@ fn deepest<'n>(root: &'n Node, wanted: &[String]) -> (usize, &'n Node) {
 fn shape_at(file: &str, path: &[String]) -> Option<Shape> {
     let kind = FileKind::of(file)?;
     let (entry_depth, fields) = match kind.location {
-        _ if kind.kind == Kind::Types => (0, kind.fields),
+        _ if matches!(kind.kind, Kind::Types | Kind::Dashboards) => (0, kind.fields),
         _ if path.first().is_some_and(|first| first == INSTANCES) => (2, INSTANCE_FIELDS.as_slice()),
         Location::Directory(_) => (2, kind.fields),
         Location::File(_) => (1, kind.fields),
@@ -90,6 +93,7 @@ fn shape_at(file: &str, path: &[String]) -> Option<Shape> {
         Shape::Mapping(fields) => schema::find(fields, key).map(|f| f.shape),
         Shape::Named(fields) => Some(Shape::Mapping(fields)),
         Shape::Texts(_) => Some(Shape::Text),
+        Shape::Steps(fields) => key.parse::<usize>().ok().map(|_| Shape::Mapping(fields)),
         _ => None,
     })
 }

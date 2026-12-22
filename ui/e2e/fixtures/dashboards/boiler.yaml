@@ -1,0 +1,9 @@
+title: Boiler house
+widgets:
+  - { type: numeric, tag: boiler.water_temperature, title: Flow temperature }
+  - { type: numeric, tag: boiler.pressure }
+  - { type: status, tag: boiler.burner_on, title: Burner, when_true: Firing, when_false: "Off" }
+  - { type: status, tag: boiler.burner_fault, title: Burner lockout, when_true: Locked out, when_false: Clear }
+  - { type: trend, tags: [boiler.water_temperature, boiler.temperature_setpoint, boiler.flue_temperature], title: Temperatures, span: 10m }
+  - { type: setpoint, command: boiler.setpoint, title: Flow temperature setpoint }
+  - { type: alarm_panel, areas: [boiler] }

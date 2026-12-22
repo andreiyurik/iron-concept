@@ -1,0 +1,13 @@
+title: Greenhouse
+widgets:
+  - { type: heading, text: Climate }
+  - { type: numeric, tag: zone_1.air_temperature }
+  - { type: numeric, tag: zone_1.humidity }
+  - { type: numeric, tag: zone_2.air_temperature }
+  - { type: numeric, tag: site.outdoor_temperature }
+  - { type: trend, tags: [zone_1.air_temperature, zone_2.air_temperature, site.outdoor_temperature], title: Temperatures, span: 1h, width: full }
+  - { type: heading, text: Vent and lights }
+  - { type: setpoint, command: site.vent_setpoint, title: Vent opening }
+  - { type: setpoint, command: site.grow_lights, title: Grow lights }
+  - { type: text, text: "Below 5 °C outdoors keep the vent under 20 %." }
+  - { type: alarm_panel }

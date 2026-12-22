@@ -214,7 +214,7 @@ implementation.
   such as a comment or a scenario, is not reloaded; the terminal says so.
   `REQ-CLI-008 integration`
 - A change whose validated configuration differs from the running one in
-  its mimics alone MUST be applied in place, without that restart: the
+  its mimics and dashboards alone MUST be applied in place, without that restart: the
   served mimics, the config hash, and the generation of the dev status
   change together, the mimics first; every WebSocket stays open and
   receives the new dev status; the edge, the transport, the intake, the
@@ -336,10 +336,9 @@ replaces "I hope nobody touched it since March".
 Adds configuration the way a person would write it, through the edit
 operations, so an integrator or an agent adds a primitive in one command.
 
-> **Status:** one entry (below), a device type, an instance, and `from-io-list` exist. Artifacts
-> derived from specs — `tests`, `scenarios`, `dashboard`, and `object
-> --template` — are not built; a dashboard generator waits for a
-> declarative dashboard file, which the UI does not have yet.
+> **Status:** one entry (below), a device type, an instance, a dashboard, and `from-io-list` exist. Artifacts
+> derived from specs — `tests`, `scenarios`, and `object --template` — are
+> not built.
 
 ### One entry: tag, alarm, command, rule, connection
 
@@ -416,6 +415,18 @@ Alarm `priority` and `message`, a command's `limits`, and a tag's
 `simulate` have no generated default: each is a decision about the plant,
 and the validator names the one missing.
 
+### A dashboard
+
+```bash
+iron generate dashboard pump_01
+```
+
+- `generate dashboard NAME` MUST write `config/dashboards/NAME.yaml` as the
+  screen NAME has now — an instance's from its type, an area's a widget per
+  tag, any other name a faceplate per area — and never overwrite one. It
+  adds no control widget the operator does not already have there.
+  `REQ-CLI-028 integration`
+
 ### From an IO list
 
 `from-io-list` turns the project IO list into validated tag specs. Column
@@ -469,7 +480,7 @@ iron explain reactor_01.temperature
 # owned by    edge_01 (area reactor_01)
 # alarms      high 178 (p2, adjusted from 180) · high_high 195 (p1)
 # feeds       reactor_01.delta_t (derived, evaluated on edge_01)
-# shown on    dashboards/reactor_01.yaml (gauge, trend) · mimics/reactor.svg
+# shown on    dashboard reactor_01
 # consumed by plugin vibration-ml
 # historian   raw 30d → 1m aggregates 730d
 iron explain --effective            # the whole config after device-type expansion
@@ -481,10 +492,16 @@ iron explain --manifest > plant.json
 > `--effective`, and `--manifest`. A command's answer shows its target,
 > who may issue it (role and confirmation), its limits and `max_step`, its
 > feedback tag and tolerance, and which defaults were applied; the feedback
-> tag's answer names the commands it confirms. The example above also shows dashboards,
+> tag's answer names the commands it confirms. The example above also shows
 > plugins, historian retention, and adjustments; none of those is
 > built, so the current output lists them as not implemented instead
 > ([agent-interface.md](agent-interface.md), REQ-AGT-008).
+
+- `iron explain` MUST answer for a dashboard — its file, widgets, and every
+  tag and command it reaches, those of its faceplates and mimics included —
+  name on each tag the dashboards that show it, and give `--area` the area's
+  screen; the manifest MUST list them under `dashboards`.
+  `REQ-CLI-029 integration`
 
 ## iron console
 

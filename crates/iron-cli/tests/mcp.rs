@@ -154,7 +154,7 @@ fn req_cli_012_the_generate_tool_takes_the_schema_fields_and_answers_as_the_cli(
     assert!(["alarms", "scaling", "rules"].iter().all(|f| properties.get(f).is_none()), "{properties:#}");
     assert_eq!(
         generate["inputSchema"]["properties"]["what"]["enum"],
-        json!(["tag", "alarm", "command", "rule", "connection", "type", "instance", "from-io-list"])
+        json!(["tag", "alarm", "command", "rule", "connection", "type", "instance", "dashboard", "from-io-list"])
     );
     let twin = scratch("generate-tag-twin");
     let args =
@@ -389,6 +389,21 @@ fn req_agt_019_a_button_that_only_looks_different_is_left_to_a_person() {
     let edit = json!({ "edits": [{ "op": "set", "file": "config/mimics/pump_station.svg", "element": button, "attribute": "opacity", "value": "0" }] });
     let answer = tool_results(&dir, &[("edit", edit)])[0]["structuredContent"].clone();
     assert_eq!((&answer["status"], &answer["equipment"][0]["kind"]), (&json!("needs_person"), &json!("button")), "{answer:#}");
+    let of_type = json!({ "op": "set", "ref": "dashboard.widgets.2.label", "value": "Stop", "file": "config/types/pump.yaml" });
+    let of_site = json!({ "op": "set", "ref": "title", "value": "Station", "file": "config/dashboards/pump_station.yaml" });
+    let results = tool_results(&dir, &[("edit", of_type), ("edit", of_site)]);
+    for (result, name, file) in
+        [(&results[0], "pump_1", "config/types/pump.yaml"), (&results[1], "pump_station", "config/dashboards/pump_station.yaml")]
+    {
+        let answer = &result["structuredContent"];
+        let first = &answer["equipment"][0];
+        assert_eq!((&answer["status"], &first["kind"]), (&json!("needs_person"), &json!("dashboard")), "{answer:#}");
+        assert_eq!(
+            (&first["name"], &first["file"], &first["commands"]),
+            (&json!(name), &json!(file), &json!(["pump_1.run"])),
+            "{answer:#}"
+        );
+    }
     assert_eq!(tree(&dir), before);
 }
 

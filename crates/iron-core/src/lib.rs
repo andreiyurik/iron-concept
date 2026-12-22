@@ -13,6 +13,7 @@ pub mod plc;
 pub mod probe;
 pub mod project;
 pub mod scaffold;
+pub mod screen;
 pub mod sim;
 pub mod site;
 pub mod starters;

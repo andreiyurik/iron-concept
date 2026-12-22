@@ -737,6 +737,29 @@ async fn req_cli_018_req_cfg_003_a_mimic_only_save_is_swapped_in_place_and_the_s
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn req_vis_040_a_saved_dashboard_is_swapped_in_place_and_an_invalid_one_keeps_the_last() {
+    let screen = |title: &str, tag: &str| format!("title: {title}\nwidgets: [{{ type: trend, tags: [{tag}] }}]\n");
+    let file = "config/dashboards/overall.yaml";
+    let files = [("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))];
+    let f = fixture("dev-dashboard", &[files[0], files[1], (file, &screen("First", "plant.temperature"))]);
+    let (dev, seen) = start(&f).await;
+    let a = dev.address;
+    let title = |a: SocketAddr| async move { get(a, "/api/v1/dashboards").await.json()["dashboards"][0]["title"].clone() };
+    assert_eq!(title(a).await, "First");
+
+    std::fs::write(f.project.join(file), screen("Second", "plant.temperature")).unwrap();
+    status_until(a, "generation 2", |s| s["generation"] == 2).await;
+    assert_eq!(title(a).await, "Second");
+    assert_eq!((swapped(&seen), applied(&seen)), (vec![2], 0), "{:?}", seen.lock().unwrap());
+
+    std::fs::write(f.project.join(file), screen("Third", "plant.nothing")).unwrap();
+    let now = status_until(a, "the invalid dashboard reported", |s| s["status"] == "invalid").await;
+    assert_eq!(now["diagnostics"][0]["code"], "IRON-E161");
+    assert_eq!(title(a).await, "Second");
+    dev.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn req_cli_018_a_tag_file_and_a_mimic_saved_together_restart_the_site() {
     let f = fixture("dev-both", &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))]);
     write_mimic(&f, &drawing("First"));

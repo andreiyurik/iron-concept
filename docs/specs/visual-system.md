@@ -27,7 +27,7 @@ Layer 2 — SVG Mimics (one Svelte Mimic component)    RUNTIME · Phase 2
   Static SVG drawn in Inkscape/Figma/AI + reactive data binding
 
 Layer 1 — Widget Dashboards (Svelte components)      RUNTIME · Phase 1
-  Grid of ready-made components, YAML or mouse
+  Ready-made components listed in YAML
   Intended to cover most real-world screens
 ```
 
@@ -40,9 +40,8 @@ rendering the UI any more: [ADR 0009](../decisions/0009-rust-for-the-server.md).
 ### Zero-config first: the auto-dashboard
 
 A project with no `config/dashboards/` still has dashboards. IRON renders a
-default screen per plant area from the tag specs alone: numeric tags get a
-gauge and a sparkline, booleans a status widget, tags with alarms an alarm
-panel, grouped by the plant hierarchy. Convention over configuration, applied
+default screen per plant area from the tag specs alone: a card per tag,
+grouped by the plant hierarchy. Convention over configuration, applied
 to the screen itself:
 
 - The auto-dashboard MUST require zero configuration and MUST render every
@@ -63,9 +62,8 @@ to the screen itself:
 > clock-suspect marker, and a sparkline of the last ten minutes drawn as
 > steps; the alarm summary; the faceplate; uPlot trends; and the command
 > panel whose rules show `AUTO` or an inverted `MANUAL`. Light and dark
-> follow the browser's color scheme. Gauges, status widgets, mimics,
-> dashboard files, an event screen, trend zoom and a marker for `UNCERTAIN`
-> trend samples are not built. The sparkline is hand-drawn SVG, not uPlot:
+> follow the browser's color scheme. An event screen, trend zoom and a
+> marker for `UNCERTAIN` trend samples are not built. The sparkline is hand-drawn SVG, not uPlot:
 > it has no axes. The operator's screens are built on the same design
 > kit as the editor ([the design system](../vision/editor-ux.md#the-design-system)):
 > its tokens, spacing, control heights, tables, buttons, fields, tabs and
@@ -89,8 +87,8 @@ dependency.
   higher priority, then the newer, and MUST link to the alarm summary.
   `REQ-VIS-015 integration`
 - Navigation MUST reach the overview, one screen per area, the trends,
-  the alarm summary, and the commands. The area screen MUST render every
-  tag of its area. `REQ-VIS-021 integration`
+  the alarm summary, and the commands. The automatic area screen MUST
+  render every tag of its area. `REQ-VIS-021 integration`
 - The alarm summary MUST show for each alarm its time (`since`,
   [api.md](api.md#alarms)), priority, area and tag, description, the
   tag's value beside the alarm's limit, and its state in an operator's
@@ -131,46 +129,75 @@ running and stays visible beneath it.
 
 ### Custom dashboards
 
+One file is one screen, `config/dashboards/<name>.yaml`; no project needs
+one ([cli.md](cli.md)).
+
 ```yaml
-# config/dashboards/reactor_01.yaml
-title: "Reactor 01 — Overview"
-layout: grid
-columns: 4
-
+title: Pump station
 widgets:
-  - type: gauge
-    tag: reactor_01.temperature
-    position: [0, 0]
-    config:
-      min: 0
-      max: 200
-      zones: { green: [0, 150], yellow: [150, 180], red: [180, 200] }
-
-  - type: trend
-    tags: [reactor_01.temperature, reactor_01.pressure]
-    position: [1, 0]
-    size: [2, 2]
-    config: { timerange: 1h }
-
-  - type: command_button          # WRITE path — see command-path.md
-    command: reactor_01.pump_start
-    position: [3, 0]
-
-  - type: alarm_panel
-    filter: "reactor_01.*"
-    position: [0, 2]
-    size: [4, 1]
+  - { type: numeric, tag: station.tank_level }
+  - { type: status, tag: pump_1.running, when_true: Running, when_false: Stopped }
+  - { type: trend, tags: [station.tank_level, station.flow], span: 8h }
+  - { type: faceplate, area: pump_1 }
+  - { type: command_button, command: pump_1.run, value: true, label: Start }
+  - { type: alarm_panel, areas: [station], width: full }
 ```
 
-Widget library:
+| Widget | Fields (**required**) | Shows | Width |
+|---|---|---|---|
+| `numeric` | **`tag`** | a number's card: value, unit, quality, sparkline | `quarter` |
+| `status` | **`tag`**, `when_true`, `when_false` | a bool's card, in words if given | `quarter` |
+| `trend` | **`tags`** (1 to 6), `span`: `10m`, `1h` (default), `8h`, `24h` | the tags' history, following the clock | `half` |
+| `alarm_panel` | `areas` | outstanding alarms of those areas, else of the site, with acknowledge | `full` |
+| `mimic` | **`mimic`** | a drawing of `config/mimics/`, its buttons included | `full` |
+| `faceplate` | **`area`** | that area's own screen, inside a panel | `half` |
+| `command_button` | **`command`**, **`value`**, `label` | a button that asks to send that one value | `quarter` |
+| `setpoint` | **`command`** | the command's control: its value field, limits, feedback, rules | `half` |
+| `heading`, `text` | **`text`** | a section title; a note | `full` |
 
-```
-Display (READ):  gauge · numeric · status · trend · sparkline · bar
-                 tank_level · alarm_panel · table
-Control (WRITE): command_button · setpoint · selector · slider
-                 (all reference config/commands/ entries, never tags)
-Layout:          group · mimic_embed · nav_link
-```
+Every widget but `heading` takes `width`, and every one but `heading` and
+`text` takes `title`.
+
+- A dashboard MUST hold only `title` and `widgets`, a list of at least one
+  widget of the table with the fields and values of its row; anything else
+  MUST be an error at its line (IRON-E160, an unknown field IRON-E003).
+  `REQ-VIS-033 unit`
+- A tag a widget shows MUST exist and fit it — a `status` takes a bool tag,
+  a `numeric` any other (IRON-E161). `REQ-VIS-034 unit`
+- An `area` and a `mimic` a widget names MUST exist, and a faceplate MUST
+  NOT hold another faceplate (IRON-E163). `REQ-VIS-035 unit`
+- Widgets flow in the order written; `width` is `quarter`, `third`, `half`,
+  `two_thirds`, or `full`, never a pixel or a position. The grid MUST follow
+  the width it has, not the window's: narrower than 56rem, `quarter` and
+  `third` take half a row and the rest a whole one; narrower than 26rem,
+  every widget takes a row. `REQ-VIS-036 integration`
+- A dashboard named like an area MUST be that area's screen in place of the
+  automatic one, with one link to every tag of the area; any other is a
+  screen of its own in the navigation. `REQ-VIS-037 integration`
+- A faceplate MUST show the area's dashboard, or its automatic cards when it
+  has none, and link to the area's screen. `REQ-VIS-038 integration`
+- A control widget MUST open the command confirm step and send nothing
+  before it is confirmed, and MUST be disabled, saying why, for a user the
+  command does not allow and where commands are off.
+  `REQ-VIS-039 integration`
+- Under `iron dev` a saved dashboard MUST show without a page reload and
+  without a site restart; one that does not validate MUST leave the last
+  valid one shown. `REQ-VIS-040 integration`
+
+- `iron edit` MUST change one widget by its position, counted from 0, and
+  leave every other line of the list as it was: `set widgets.2.tag`,
+  `add widgets.0` (in front of the first), `remove widgets.2`, with
+  `--file`. A widget written over several lines is changed by its fields.
+  `REQ-VIS-041 integration`
+
+A device type's `dashboard:` gives each instance its screen
+([device-types.md](device-types.md#a-screen-for-every-instance)). Why the
+layout is words and a faceplate is an area:
+[ADR 0054](../decisions/0054-a-dashboard-is-a-list-of-widgets.md).
+
+> **Status:** built as above. Gauge, bar, sparkline, tank level, table,
+> selector, slider, group, and navigation widgets are not; neither are
+> per-widget subscriptions — the page subscribes to every tag of the site.
 
 Normative:
 
@@ -188,9 +215,8 @@ Normative:
   fault color; an unacknowledged alarm's priority mark MUST be filled and
   an acknowledged one outlined. `REQ-VIS-007 integration`
 - Control widgets MUST reference a command definition; binding a control
-  widget to a tag is a validation error. `REQ-VIS-003 unit pending`
-- Each widget subscribes over the typed WebSocket to exactly its own tags —
-  an open screen receives updates for visible tags only.
+  widget to a tag, or a button to a value the command would refuse, is a
+  validation error (IRON-E162). `REQ-VIS-003 unit`
 - The WebSocket is read-only. A control widget does not send anything on it:
   it submits a command request to the Command Service endpoint, and renders
   the command's lifecycle as it comes back

@@ -1,0 +1,9 @@
+title: Pump station
+widgets:
+  - { type: numeric, tag: station.tank_level, width: third }
+  - { type: numeric, tag: station.flow, width: third }
+  - { type: numeric, tag: station.discharge_pressure, width: third }
+  - { type: mimic, mimic: pump_station, title: Process, width: half }
+  - { type: trend, tags: [station.tank_level, station.flow], title: Level and flow, span: 10m }
+  - { type: faceplate, area: pump_1, width: full }
+  - { type: alarm_panel }

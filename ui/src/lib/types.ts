@@ -162,6 +162,27 @@ export interface CommandsView {
   manual_allowed: boolean;
 }
 
+export type WidgetWidth = 'quarter' | 'third' | 'half' | 'two_thirds' | 'full';
+
+export type Widget = { title: string | null; width: WidgetWidth } & (
+  | { type: 'numeric'; tag: string }
+  | { type: 'status'; tag: string; when_true: string | null; when_false: string | null }
+  | { type: 'trend'; tags: string[]; span: string }
+  | { type: 'alarm_panel'; areas: string[] }
+  | { type: 'mimic'; mimic: string }
+  | { type: 'faceplate'; area: string; widgets: Widget[] }
+  | { type: 'command_button'; command: string; value: number | boolean; label: string | null }
+  | { type: 'setpoint'; command: string }
+  | { type: 'heading'; text: string }
+  | { type: 'text'; text: string }
+);
+
+export interface Dashboard {
+  name: string;
+  title: string | null;
+  widgets: Widget[];
+}
+
 export type ServerMessage =
   | { type: 'hello'; protocol: number; now: number }
   | ({ type: 'dev' } & DevStatus)

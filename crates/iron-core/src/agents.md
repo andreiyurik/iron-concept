@@ -30,7 +30,8 @@ MCP server, which `.mcp.json` declares.
 
 A change can move equipment when it touches a command or its rules, a tag
 that a rule or a command's feedback reads, the connection behind either,
-anything in a mimic that has a command button, or a program under `plc/`. The MCP tools do not write such a change: they
+anything in a mimic or a dashboard that has a command button, or a program
+under `plc/`. The MCP tools do not write such a change: they
 answer `needs_person` with the diff and the command to `apply` it. Show it
 and stop. Do not apply it through the CLI or by editing the file unless the
 person asked for that change; a review still has to approve it.
@@ -42,6 +43,7 @@ config/
   tags/          READ: what the plant measures — the only required directory
   commands/      WRITE: what an operator may change — always separate from tags/
   types/         device types: one file per kind of equipment (optional)
+  dashboards/    screens: one file per screen (optional)
   connections.yaml  host aliases and protocol parameters (optional)
 plc/             PLC programs in Structured Text, one directory per connection (optional)
 test/
@@ -53,7 +55,7 @@ only when the site needs them; never add a file nothing requires.
 
 ## Adding an entry: `iron generate`
 
-Add a new tag, alarm, command, rule, connection, device type, or instance with `iron generate` (the MCP
+Add a new tag, alarm, command, rule, connection, device type, instance, or dashboard with `iron generate` (the MCP
 `generate` tool) rather than by writing YAML: it puts the entry where it
 belongs, keeps every comment, and writes nothing unless the project still
 validates. Each field is a flag; `iron generate --help` lists them.
@@ -67,6 +69,7 @@ iron generate rule site.pump_speed.pressure_high --when "site.pressure > 8" --va
 iron generate rule site.pump_speed.night_stop --at 02:00 --days mon-fri --value 0
 iron generate type pump --starter centrifugal_pump
 iron generate instance pump_01 --type pump --params "plc: plc_01, base: 0x0100, rated_current: 12.0, rated_pressure: 4.0"
+iron generate dashboard pump_01
 ```
 
 `--dry-run` shows the diff first. Read the notes it prints (a converted
@@ -344,6 +347,34 @@ A nearly full data disk raises the priority-1 alarm `full` on
 `_iron.server.historian.full`, notified like any priority-1 alarm: history
 pauses, alarms and notifications do not.
 
+## Dashboards (`config/dashboards/*.yaml`, optional)
+
+Every area already has a screen with a card per tag; write a file only to
+choose what is on it. A file named like an area replaces that area's screen,
+any other name is a new screen. Widgets flow in the order written.
+
+```yaml
+title: Pump station
+widgets:
+  - { type: numeric, tag: station.tank_level }
+  - { type: status, tag: pump_1.running, when_true: Running, when_false: Stopped }
+  - { type: trend, tags: [station.tank_level, station.flow], span: 8h }   # 10m, 1h, 8h, 24h
+  - { type: faceplate, area: pump_1 }                                    # that area's screen, in a panel
+  - { type: mimic, mimic: pump_station }                                 # config/mimics/pump_station.svg
+  - { type: command_button, command: pump_1.run, value: true, label: Start }
+  - { type: setpoint, command: boiler.setpoint }                         # any value within the limits
+  - { type: alarm_panel, areas: [station] }                              # without areas: the whole site
+  - { type: heading, text: Notes }
+  - { type: text, text: "Call the shift lead before draining." }
+```
+
+`title` renames a widget; `width` is `quarter`, `third`, `half`,
+`two_thirds`, or `full`. A type's `dashboard:` section, with `{instance}`,
+gives every instance its screen. A button only asks: the operator confirms
+and the Command Service writes. `iron generate dashboard NAME` writes the
+screen NAME has now as a file to edit; `iron edit` changes a widget by its
+position: `iron edit set widgets.0.tag site.level --file config/dashboards/NAME.yaml`.
+
 ## Mimics (`config/mimics/*.svg`, optional)
 
 A process picture the operator sees live. Draw plain SVG, then bind elements
@@ -388,14 +419,15 @@ iron dev                 run the site on the simulator with a live dashboard on
                          applied without a restart, errors show in the browser
 iron validate [--json]   check every spec against its invariants
 iron test --sim          run every simulation scenario
-iron explain             the areas, connections, and mimics: start here
+iron explain             the areas, connections, mimics, and dashboards: start here
 iron explain TAG         where a tag comes from, what reads it, who owns it
 iron explain TYPE|INSTANCE   a device type's parameters and instances; an instance's values and overrides
+iron explain DASHBOARD   its widgets, and every tag and command it reaches
 iron explain --area AREA everything about one area, and only names from others
 iron explain --mimic NAME a drawing's bindings, buttons, and labels
 iron explain --effective [REF]   tags and commands with every default filled in,
                          read from the same validated model the site runs
-iron generate tag|alarm|command|rule|connection|type|instance NAME --FIELD VALUE…   add one entry
+iron generate tag|alarm|command|rule|connection|type|instance|dashboard NAME --FIELD VALUE…   add one entry
 iron generate from-io-list FILE --map "…"   import an IO list into config/tags/
 iron edit set|add|remove REF VALUE   change an existing entry
 iron site values|alarms|history|commands   read the running site; it changes nothing

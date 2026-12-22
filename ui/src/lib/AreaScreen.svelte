@@ -2,6 +2,7 @@
   import type { Area } from './areas';
   import type { AlarmView, Point, TagState } from './types';
   import { humanize, outstanding } from './display';
+  import { href } from './route.svelte';
   import Panel from './kit/Panel.svelte';
   import TagCard from './TagCard.svelte';
 
@@ -12,17 +13,18 @@
     alarms: AlarmView[];
     now: number;
     selected: string | null;
+    screen?: string;
     onselect: (path: string) => void;
   }
 
-  let { area, states, series, alarms, now, selected, onselect }: Props = $props();
+  let { area, states, series, alarms, now, selected, screen, onselect }: Props = $props();
 
   let active = $derived(outstanding(alarms));
 </script>
 
 <div data-testid="area-{area.name}">
   <Panel title={humanize(area.name)}>
-    {#snippet actions()}<span class="muted">{area.tags.length} {area.tags.length === 1 ? 'tag' : 'tags'}</span>{/snippet}
+    {#snippet actions()}<span class="muted">{area.tags.length} {area.tags.length === 1 ? 'tag' : 'tags'}</span>{#if screen}<a class="k-link" href={href('area', area.name)} data-testid="area-dashboard">{screen} ›</a>{/if}{/snippet}
     {#each area.groups as group (group.name)}
       {#if group.name}<h3 class="subheading">{group.name}</h3>{/if}
       <div class="grid">

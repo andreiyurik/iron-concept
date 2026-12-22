@@ -1,3 +1,4 @@
+use super::dashboards::Removed;
 use super::origin::{Origin, Place, EXPANDED};
 use super::types::{argument, keys, Body, Field, Layer, Part, Resolved, INSTANCE_NAME};
 use super::Validator;
@@ -126,6 +127,7 @@ impl<'a> Validator<'a> {
             let lifted = self.lift_fields(instance.file, &path, &written, &names);
             self.merge(fields, lifted, Layer::Instance, &path);
         }
+        let removed = Removed::between(resolved, &effective);
         self.keep_hand_written(instance, "tag", &mut effective.tags);
         self.keep_hand_written(instance, "command", &mut effective.commands);
 
@@ -134,6 +136,9 @@ impl<'a> Validator<'a> {
         self.tag_file(EXPANDED, &tags);
         let commands = self.expanded_file(instance, &effective.commands, &mut expansion);
         self.command_file(EXPANDED, &commands);
+        for screen in self.build_fields(&effective.dashboard, &mut expansion) {
+            self.instance_dashboard(&instance.name, screen, removed.clone());
+        }
 
         let given: BTreeMap<_, _> =
             instance.arguments().filter(|e| !e.value.is_null()).map(|e| (e.key.clone(), e.value.to_value())).collect();
