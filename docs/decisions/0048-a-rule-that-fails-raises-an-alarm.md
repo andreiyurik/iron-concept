@@ -40,6 +40,14 @@ unattended greenhouse that loses the crop.
   would work only with a person in between. Anything that depends on where
   the equipment stands is a warning.
 
+- **A rule that cannot see is a second alarm, `blind`, one for the site.**
+  It has no command to judge. One dead connection blinds many rules, so
+  per-rule alarms would bury the cause; the log names the rules. Five
+  minutes outlast a device's reboot.
+- **The first send waits for its feedback** instead of being refused. Nothing
+  is retried: the rule has not acted yet, and it looks at its condition only
+  once it can.
+
 ## Alternatives
 
 - **One alarm per command** — two rules on a command would clear each other.

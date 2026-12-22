@@ -67,6 +67,14 @@ impl RuleDef {
             Trigger::At(_) => None,
         }
     }
+
+    #[must_use]
+    pub fn can_judge(&self, active: bool, now: Now, inputs: &dyn Fn(&str) -> Option<Sample>) -> bool {
+        match &self.trigger {
+            Trigger::At(_) => now.local.is_some(),
+            _ => self.wanted(active, now, inputs).is_some(),
+        }
+    }
 }
 
 fn wanted_by_condition(active: bool, when: &Condition, until: Option<&Condition>, inputs: &dyn Fn(&str) -> Option<Sample>) -> Option<bool> {

@@ -32,6 +32,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 mod automation;
+mod blindness;
 pub mod clock;
 pub mod commands;
 pub mod dev;

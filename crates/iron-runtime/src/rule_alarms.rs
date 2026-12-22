@@ -1,9 +1,8 @@
 use std::sync::{Arc, Weak};
 
 use iron_command::Entry;
-use iron_config::system_alarms::rule_alarm;
+use iron_domain::alarm::AlarmKey;
 use iron_domain::report::quoted;
-use iron_domain::rule::RulePath;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
 use iron_server::Server;
@@ -42,16 +41,17 @@ impl RuleAlarms {
         RuleAlarms { server: Arc::downgrade(server) }
     }
 
-    pub async fn catch_up(&self, rule: &RulePath, verdict: Verdict) {
-        self.apply(rule, verdict, |verdict, _| verdict).await;
+    pub async fn catch_up(&self, alarm: Option<AlarmKey>, verdict: Verdict) {
+        self.apply(alarm, verdict, |verdict, _| verdict).await;
     }
 
-    pub async fn report(&self, rule: &RulePath, verdict: Verdict) {
-        self.apply(rule, verdict, Verdict::newer_than).await;
+    pub async fn report(&self, alarm: Option<AlarmKey>, verdict: Verdict) {
+        self.apply(alarm, verdict, Verdict::newer_than).await;
     }
 
-    async fn apply(&self, rule: &RulePath, verdict: Verdict, timed: fn(Verdict, Option<Timestamp>) -> Verdict) {
-        let (Some(server), Some(key)) = (self.server.upgrade(), rule_alarm(&rule.to_string())) else { return };
+    async fn apply(&self, alarm: Option<AlarmKey>, verdict: Verdict, timed: fn(Verdict, Option<Timestamp>) -> Verdict) {
+        let (Some(server), Some(key)) = (self.server.upgrade(), alarm) else { return };
+        let tag = key.tag.to_string();
         let told = tokio::task::spawn_blocking(move || {
             let Some(state) = server.journal().alarm(&key.tag, &key.alarm).map(|view| view.state) else { return Ok(()) };
             if verdict.transition == AlarmTransition::Rtn && !state.active {
@@ -62,8 +62,8 @@ impl RuleAlarms {
         });
         match told.await {
             Ok(Ok(())) => {}
-            Ok(Err(e)) => log::error!("rule's alarm not journaled rule={rule} error={}", quoted(&e.to_string())),
-            Err(e) => log::error!("rule's alarm not journaled rule={rule} error={}", quoted(&e.to_string())),
+            Ok(Err(e)) => log::error!("rule's alarm not journaled tag={tag} error={}", quoted(&e.to_string())),
+            Err(e) => log::error!("rule's alarm not journaled tag={tag} error={}", quoted(&e.to_string())),
         }
     }
 }

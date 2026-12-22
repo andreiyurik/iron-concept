@@ -6,6 +6,7 @@ use iron_domain::rule::RulePath;
 pub const CORRECTION_ALARM: &str = "correction";
 pub const CORRECTION_TAG_PREFIX: &str = "_iron.server.commands";
 pub const RULE_ALARM: &str = "failed";
+pub const BLIND_ALARM: &str = "blind";
 pub const RULE_TAG_PREFIX: &str = "_iron.server.rules";
 
 #[must_use]
@@ -16,6 +17,11 @@ pub fn correction_alarm(command: &str) -> Option<AlarmKey> {
 #[must_use]
 pub fn rule_alarm(rule: &str) -> Option<AlarmKey> {
     key(RULE_TAG_PREFIX, rule, RULE_ALARM)
+}
+
+#[must_use]
+pub fn blind_alarm() -> Option<AlarmKey> {
+    Some(AlarmKey { tag: TagPath::parse(RULE_TAG_PREFIX).ok()?, alarm: BLIND_ALARM.to_string() })
 }
 
 fn key(prefix: &str, of: &str, alarm: &str) -> Option<AlarmKey> {
@@ -33,7 +39,9 @@ pub fn system_alarms(project: &Project) -> Vec<(AlarmKey, AlarmInfo)> {
         });
         correction.into_iter().chain(rules)
     });
-    std::iter::once((full, historian_full_alarm())).chain(of_command).collect()
+    let has_rules = project.commands.values().any(|command| !command.rules.is_empty());
+    let blind = blind_alarm().filter(|_| has_rules).map(|key| (key, blind_info()));
+    std::iter::once((full, historian_full_alarm())).chain(blind).chain(of_command).collect()
 }
 
 fn correction_info(command: &CommandPath) -> AlarmInfo {
@@ -56,6 +64,18 @@ fn rule_info(rule: &RulePath) -> AlarmInfo {
         cause: Some("The command was refused by a check, expired, failed, or ended with its outcome unknown; its record in the command journal names the reason.".to_string()),
         consequence: Some("The equipment may not be where the rule wants it. The rule does not retry: it acts again only at its next change.".to_string()),
         operator_action: Some(format!("Check the equipment and move it by hand if needed: put the rule in manual, then send {}.", rule.command)),
+        adjustable: false,
+    }
+}
+
+fn blind_info() -> AlarmInfo {
+    AlarmInfo {
+        priority: SYSTEM_ALARM_PRIORITY,
+        message: "Rules cannot act: what they need to decide has been unreadable for minutes".to_string(),
+        suppressed_when: None,
+        cause: Some("A tag in a rule's condition, or the feedback a rule waits for after a start, is not GOOD: a failed sensor, device, or link. For a schedule: the server's clock is not trusted or its time zone is unknown. The server's log names the rules.".to_string()),
+        consequence: Some("These rules send nothing until they can see again, whatever happens in the process.".to_string()),
+        operator_action: Some("Look for tags that are not GOOD, watch the process by hand, and put the rules in manual while repairing.".to_string()),
         adjustable: false,
     }
 }

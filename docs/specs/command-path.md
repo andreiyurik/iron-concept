@@ -348,6 +348,13 @@ A rule's path is its command's path and its name
   when a value is refused from some readable positions only: a person may
   have left the equipment there. `REQ-CMD-030 unit`
 
+- At start a rule on a condition or a window, on a command with `max_step`,
+  MUST stay released until the feedback tag is `GOOD` for the first time:
+  only then can the check be judged. What it wants is evaluated at that
+  moment, so a condition or a window that has passed sends nothing. An `at`
+  does not wait. Feedback lost later refuses the command
+  (`feedback_unknown`) and raises the alarm below. `REQ-CMD-032 unit`
+
 ### When a rule's command does not take effect
 
 A rule has nobody at a screen to see a refusal, so the site is told through
@@ -372,6 +379,16 @@ are in [ADR 0048](../decisions/0048-a-rule-that-fails-raises-an-alarm.md).
   was.
   A late result that corrects an unknown outcome (`REQ-CMD-010`) raises
   the `correction` alarm and leaves this one. `REQ-CMD-029 integration`
+- A rule is **blind** while it cannot decide: a tag in its condition is not
+  `GOOD`, it still waits for its first feedback (`REQ-CMD-032`), or, for a
+  schedule, the site's local time is not known (`REQ-CMD-025`,
+  `REQ-CMD-026`). When a rule has been blind for 5 minutes without a break
+  the server MUST raise the system alarm `blind`, priority 1, on the system
+  tag `_iron.server.rules`, and name the rule in its log. It is one alarm
+  for the site, judged once a minute: rules blinded together are one
+  activation, a rule that goes blind later is a new one. It MUST return to
+  normal when no rule is blind. A rule in manual is not counted. The times
+  start over at a restart, so a rule still blind after it is announced again. `REQ-CMD-031 unit`
 
 ### Schedules
 
