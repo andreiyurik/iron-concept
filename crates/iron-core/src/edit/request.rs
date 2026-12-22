@@ -1,3 +1,4 @@
+use super::inherited::{set_with_parents, Inherited};
 use super::{inline, path, wire, Edit, Value};
 use iron_config::mimic::is_mimic_file;
 use iron_config::schema::{self, in_package, FileKind, Kind, Location, Shape, INSTANCES, INSTANCE_FIELDS};
@@ -6,6 +7,7 @@ use iron_config::{file_hash, Files};
 use serde_json::{Map, Value as Json};
 
 const KEYS: [&str; 4] = ["op", "ref", "value", "file"];
+const NO_SUCH_OP: &str = "edit: 'op' is set, add, or remove";
 
 pub fn parse(files: &Files, edit: &Json) -> Result<Edit, String> {
     let object = edit.as_object().ok_or("an edit is an object such as {\"op\": \"set\", \"ref\": \"AREA.TAG.FIELD\", \"value\": \"…\"}")?;
@@ -20,22 +22,41 @@ pub fn parse(files: &Files, edit: &Json) -> Result<Edit, String> {
     let full = path(&target.replace('[', ".").replace(']', ""));
     let (key, parent) = full.split_last().ok_or("edit: 'ref' is empty")?;
     let given = text("file");
-    let value = |file: &str| -> Result<Value, String> {
+    let value = |file: &str, at: &[String]| -> Result<Value, String> {
         let raw = object.get("value").ok_or("edit: missing 'value'; use op remove to delete an entry")?;
-        value_of(raw, shape_at(file, &full)).map_err(|e| format!("{target}: {e}"))
+        value_of(raw, shape_at(file, at), key).map_err(|e| format!("{target}: {e}"))
     };
+    if object.contains_key("value") && text("op") == Some("remove") {
+        return Err("edit: remove takes no 'value'".into());
+    }
+    if let Some(inherited) = given.map_or_else(|| Inherited::find(files, &full), |_| None) {
+        return match text("op") {
+            Some("add") if inherited.exists(files) => Err(format!(
+                "'{target}' already exists: it comes from device type '{}'; use set to change it on this instance",
+                inherited.of
+            )),
+            Some("set" | "add") => value(&inherited.file, &inherited.path).map(|value| inherited.set(files, value)),
+            Some("remove") => Ok(inherited.remove(files)),
+            _ => Err(NO_SUCH_OP.into()),
+        };
+    }
+    let of_instance = full.len() > 2 && full[0] == INSTANCES;
     match text("op") {
+        Some("set") if of_instance => {
+            let file = given.map_or_else(|| locate(files, &full).or_else(|_| locate(files, &full[..2])), |f| Ok(f.to_string()))?;
+            let value = value(&file, &full)?;
+            Ok(set_with_parents(files, file, full, value))
+        }
         Some("set") => {
             let file = given.map_or_else(|| locate(files, &full).or_else(|_| locate(files, parent)), |f| Ok(f.to_string()))?;
-            Ok(Edit::Set { value: value(&file)?, file, path: full })
+            Ok(Edit::Set { value: value(&file, &full)?, file, path: full })
         }
         Some("add") => {
             let file = given.map_or_else(|| locate(files, parent), |f| Ok(f.to_string()))?;
-            Ok(Edit::Add { value: value(&file)?, file, path: parent.to_vec(), key: key.clone() })
+            Ok(Edit::Add { value: value(&file, &full)?, file, path: parent.to_vec(), key: key.clone() })
         }
-        Some("remove") if object.contains_key("value") => Err("edit: remove takes no 'value'".into()),
         Some("remove") => Ok(Edit::Remove { file: given.map_or_else(|| locate(files, &full), |f| Ok(f.to_string()))?, path: full }),
-        _ => Err("edit: 'op' is set, add, or remove".into()),
+        _ => Err(NO_SUCH_OP.into()),
     }
 }
 
@@ -99,9 +120,17 @@ fn shape_at(file: &str, path: &[String]) -> Option<Shape> {
     })
 }
 
-fn value_of(raw: &Json, shape: Option<Shape>) -> Result<Value, String> {
+#[must_use]
+pub fn priority_number<'t>(field: &str, text: &'t str) -> &'t str {
+    match text.strip_prefix(['P', 'p']) {
+        Some(number @ ("1" | "2" | "3" | "4")) if field == "priority" => number,
+        _ => text,
+    }
+}
+
+fn value_of(raw: &Json, shape: Option<Shape>, field: &str) -> Result<Value, String> {
     let text = match raw {
-        Json::String(text) => text.clone(),
+        Json::String(text) => priority_number(field, text).to_string(),
         other => flow(other)?,
     };
     if shape == Some(Shape::Text) {

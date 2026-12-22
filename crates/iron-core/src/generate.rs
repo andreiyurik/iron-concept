@@ -1,11 +1,11 @@
-use crate::edit::{self, Edit, Member, Value};
-use crate::{screen, starters};
+use crate::edit::{self, priority_number, Edit, Inherited, Member, Value};
+use crate::{first_scenario, screen, starters};
 use iron_config::dashboard::starting_point;
 use iron_config::diag::Report;
 use iron_config::protocol::{mqtt, s7};
 use iron_config::schema::{
     self, in_package, FieldSpec, Location, Shape, ALARM_FIELDS, COMMANDS, CONNECTIONS, DASHBOARDS, INSTANCES, INSTANCE_FIELDS, RULE_FIELDS,
-    TAGS, TYPES,
+    SCENARIOS_DIR, TAGS, TYPES,
 };
 use iron_config::yaml::{self, Node, Span};
 use iron_config::{check, validate, Files};
@@ -21,6 +21,7 @@ pub enum Place {
     OwnFile(Location),
     Screen(Location),
     Instance,
+    Scenario,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -31,7 +32,7 @@ pub struct Primitive {
     pub place: Place,
 }
 
-pub const PRIMITIVES: [Primitive; 8] = [
+pub const PRIMITIVES: [Primitive; 9] = [
     Primitive { name: "tag", form: "AREA.TAG", fields: TAGS.fields, place: Place::Area(TAGS.location) },
     Primitive {
         name: "alarm",
@@ -50,6 +51,7 @@ pub const PRIMITIVES: [Primitive; 8] = [
     Primitive { name: "type", form: "NAME", fields: TYPES.fields, place: Place::OwnFile(TYPES.location) },
     Primitive { name: "instance", form: "NAME", fields: &INSTANCE_FIELDS, place: Place::Instance },
     Primitive { name: "dashboard", form: "NAME", fields: DASHBOARDS.fields, place: Place::Screen(DASHBOARDS.location) },
+    Primitive { name: "scenario", form: "NAME", fields: &[], place: Place::Scenario },
 ];
 
 const HOST_ARGUMENT: &str = "connection";
@@ -105,6 +107,7 @@ impl Request {
         let params = given.remove(PARAMS_ARGUMENT);
         if let Some(unknown) = given.keys().find(|k| !primitive.arguments().any(|a| a == k.as_str())) {
             let known: Vec<String> = primitive.arguments().map(flag).collect();
+            let known = if known.is_empty() { vec!["none".to_string()] } else { known };
             return Err(format!("{}: {} is not a {} field; fields: {}", primitive.name, flag(unknown), primitive.name, known.join(" ")));
         }
         let mut notes = Vec::new();
@@ -191,13 +194,18 @@ pub fn default_type(source: &str) -> Option<&'static str> {
 }
 
 fn value(field: &FieldSpec, text: &str) -> Result<Value, String> {
+    let text = priority_number(field.name, text);
     let (root, problems) = yaml::parse(&format!("k: {text}\n"));
     let node = root.as_ref().and_then(|r| r.get("k")).filter(|_| problems.is_empty());
     let (fits, expected) = match field.shape {
-        Shape::Number => (node.is_some_and(is_number_or_numbers), "is not a number or a list of numbers; hint: write 8 or \"[0, 100]\""),
-        Shape::Bool => (node.and_then(Node::as_bool).is_some(), "is not true or false; hint: write true or false"),
+        Shape::Number => {
+            let (kind, fits, hint) = number(field.name);
+            (node.is_some_and(fits), format!("is not {kind}; hint: write {hint}"))
+        }
+        Shape::Bool => (node.and_then(Node::as_bool).is_some(), "is not true or false; hint: write true or false".to_string()),
         Shape::Literal => {
-            (node.is_some_and(|n| n.as_bool().is_some() || n.as_f64().is_some()), "is not a number, true, or false; hint: write 50 or true")
+            let fits = node.is_some_and(|n| n.as_bool().is_some() || n.as_f64().is_some());
+            (fits, "is not a number, true, or false; hint: write 50 or true".to_string())
         }
         _ => return Ok(Value::Text(text.into())),
     };
@@ -207,11 +215,19 @@ fn value(field: &FieldSpec, text: &str) -> Result<Value, String> {
     }
 }
 
-fn is_number_or_numbers(node: &Node) -> bool {
-    match node.items() {
-        Some(items) => items.iter().all(|item| item.as_f64().is_some()),
-        None => node.as_f64().is_some(),
+fn number(field: &str) -> (&'static str, fn(&Node) -> bool, &'static str) {
+    let one: fn(&Node) -> bool = |node| node.as_f64().is_some();
+    match field {
+        "range" | "limits" => {
+            ("a list of two numbers", |node| node.items().is_some_and(is_two_numbers), "\"[0, 100]\", the lowest and the highest")
+        }
+        "priority" => ("a priority", one, "1 (critical), 2 (high), 3 (medium), or 4 (low); P1 to P4 work too"),
+        _ => ("a number", one, "a number such as 8, without its unit"),
     }
+}
+
+fn is_two_numbers(items: &[Node]) -> bool {
+    items.len() == 2 && items.iter().all(|item| item.as_f64().is_some())
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -227,9 +243,13 @@ pub fn generate(files: &Files, request: &Request) -> Result<Generated, Report> {
     let edit = match request.primitive.place {
         Place::Area(location) => add_to_area(&mut homes(files, location), location, area, &key, entry),
         Place::Under { location, field } => {
-            refuse_expanded(files, request.primitive.name, &request.path)?;
-            add_under(files, location, field, &request.path, entry)
+            let entry_path = [&request.path[..2], &[field.to_string(), key]].concat();
+            match Inherited::find(files, &entry_path) {
+                Some(inherited) => add_to_instance(files, inherited, field, &request.path, entry)?,
+                None => add_under(files, location, field, &request.path, entry)?,
+            }
         }
+        Place::Scenario => return new_scenario(files, request),
         Place::OwnFile(location) => return new_type(files, request, format!("{}{key}.yaml", location.path())),
         Place::Screen(location) => return new_dashboard(files, request, location),
         Place::Instance => add_instance(files, key, entry),
@@ -279,6 +299,23 @@ fn new_dashboard(files: &Files, request: &Request, location: Location) -> Result
     }
 }
 
+fn new_scenario(files: &Files, request: &Request) -> Result<Generated, Report> {
+    let name = &request.path[0];
+    let file = format!("{SCENARIOS_DIR}{name}.yaml");
+    if let Some(src) = files.get(&file) {
+        return Err(edit::refused(&file, src, Span::default(), name, &format!("scenario '{name}' already exists")));
+    }
+    let report = validate(files);
+    if !report.is_valid() {
+        return Err(report);
+    }
+    let text = first_scenario::passing(files, &file, name).ok_or_else(|| {
+        let hint = "Give the project one tag with a source, then run it again.";
+        edit::refused_with(&file, "", Span::default(), name, "no tag here can be set by a scenario", hint)
+    })?;
+    Ok(Generated { file: file.clone(), changed: Files::from([(file, text)]), report })
+}
+
 fn add_instance(files: &Files, name: String, entry: Value) -> Edit {
     let project = check(files).project;
     let of = match &entry {
@@ -295,42 +332,46 @@ fn add_instance(files: &Files, name: String, entry: Value) -> Edit {
     }
 }
 
-fn refuse_expanded(files: &Files, what: &str, path: &[String]) -> Result<(), Report> {
-    let project = check(files).project;
-    let Some(instance) = project.instances.get(&path[0]) else { return Ok(()) };
-    let section = if what == "rule" { "commands" } else { "tags" };
-    let expanded = if what == "rule" { &instance.commands } else { &instance.tags };
-    if !expanded.contains(&path[1]) {
-        return Ok(());
+fn add_to_instance(files: &Files, inherited: Inherited, field: &str, path: &[String], entry: Value) -> Result<Edit, Report> {
+    if !inherited.exists(files) {
+        return Ok(inherited.set(files, entry));
     }
-    let (file, of) = (&instance.at.file, &instance.of);
-    let owner = format!("{INSTANCES}.{}.{section}.{}", path[0], path[1]);
-    let entry = format!("{}.{}", path[0], path[1]);
-    let of_file = project.types.get(of).map_or("", |ty| ty.at.file.as_str());
-    let message = match in_package(of_file) {
-        Some((package, _)) => {
-            format!("{entry} comes from device type '{of}' of package '{package}', which is not edited here: write the {what} under {owner} in {file}")
-        }
-        None => format!(
-            "{entry} comes from device type '{of}': write the {what} in {of_file} for every instance, or under {owner} in {file} for this one"
-        ),
+    let owner = path[..2].join(".");
+    let message = format!("{owner} already has '{}' from device type '{}'", path[2], inherited.of);
+    let for_all = match in_package(&inherited.type_file) {
+        Some((package, _)) => format!("The type is in package '{package}', which is not edited here."),
+        None => format!("For every instance: change it in {}.", inherited.type_file),
     };
-    Err(edit::refused(file, files.get(file).map_or("", String::as_str), Span::default(), &owner, &message))
+    let hint = format!("For this instance: iron edit set {owner}.{field}.{}.FIELD VALUE. {for_all}", path[2]);
+    let src = files.get(&inherited.type_file).map_or("", String::as_str);
+    Err(edit::refused_with(&inherited.type_file, src, Span::default(), &path.join("."), &message, &hint))
 }
 
-fn add_under(files: &Files, location: Location, field: &str, path: &[String], entry: Value) -> Edit {
+fn add_under(files: &Files, location: Location, field: &str, path: &[String], entry: Value) -> Result<Edit, Report> {
     let (owner, key) = (&path[..2], path[2].clone());
     let under: Vec<String> = owner.iter().cloned().chain([field.into()]).collect();
     match holder(files, location, owner) {
         Some((file, node)) if node.get(field).is_none() => {
-            Edit::Add { file, path: owner.to_vec(), key: field.into(), value: Value::Map(vec![Member::new(key, entry)]) }
+            Ok(Edit::Add { file, path: owner.to_vec(), key: field.into(), value: Value::Map(vec![Member::new(key, entry)]) })
         }
-        Some((file, _)) => Edit::Add { file, path: under, key, value: entry },
-        None => {
-            let file = homes(files, location).remove(&owner[0]).unwrap_or_else(|| format!("{}{}.yaml", location.path(), owner[0]));
-            Edit::Add { file, path: under, key, value: entry }
-        }
+        Some((file, _)) => Ok(Edit::Add { file, path: under, key, value: entry }),
+        None => Err(no_owner(files, location, owner)),
     }
+}
+
+fn no_owner(files: &Files, location: Location, owner: &[String]) -> Report {
+    let project = check(files).project;
+    let (what, in_area): (&str, Vec<String>) = if location == COMMANDS.location {
+        ("command", project.commands.keys().filter(|path| path.area().as_str() == owner[0]).map(ToString::to_string).collect())
+    } else {
+        ("tag", project.tags.keys().filter(|path| path.area().as_str() == owner[0]).map(ToString::to_string).collect())
+    };
+    let known = if in_area.is_empty() { "none".to_string() } else { in_area.join(", ") };
+    let file = homes(files, location).remove(&owner[0]).unwrap_or_else(|| format!("{}{}.yaml", location.path(), owner[0]));
+    let src = files.get(&file).map_or("", String::as_str);
+    let name = owner.join(".");
+    let hint = format!("The {what}s of {}: {known}. A new one: iron generate {what} {name}, its fields in iron help generate.", owner[0]);
+    edit::refused_with(&file, src, Span::default(), &name, &format!("there is no {what} '{name}'"), &hint)
 }
 
 fn holder(files: &Files, location: Location, path: &[String]) -> Option<(String, Node)> {

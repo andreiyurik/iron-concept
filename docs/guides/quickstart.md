@@ -38,7 +38,7 @@ build the binary has no dashboard.
 ```bash
 iron new greenhouse --template greenhouse
 cd greenhouse
-iron validate        # ✅ 15 tags, 1 command — valid
+iron validate        # ✅ 15 tags, 2 commands — valid
 iron test --sim      # ✅ frost_night
 ```
 

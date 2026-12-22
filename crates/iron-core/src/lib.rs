@@ -2,6 +2,7 @@ pub mod drawing;
 pub mod edit;
 pub mod equipment;
 pub mod explain;
+mod first_scenario;
 pub mod generate;
 pub mod git;
 pub mod io_list;

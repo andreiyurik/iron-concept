@@ -12,7 +12,8 @@ use crate::project;
 use crate::sim;
 use crate::site::{self, Site};
 use crate::starters;
-use iron_config::diag::{plural, Diagnostic, Report, Severity};
+use iron_config::diag::{self, plural, Diagnostic, Report, Severity};
+use iron_config::model::ParamKind;
 use iron_config::schema::{in_package, listed};
 use iron_config::visible::{first_invisible, make_visible, one_line, visible};
 use iron_config::Files;
@@ -46,9 +47,21 @@ pub struct Param {
     pub description: &'static str,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Group {
+    Start,
+    Describe,
+    Check,
+    Run,
+    Operate,
+    Agents,
+    Itself,
+}
+
 #[derive(Debug)]
 pub struct Operation {
     pub name: &'static str,
+    pub group: Group,
     pub title: &'static str,
     pub summary: &'static str,
     pub description: &'static str,
@@ -140,8 +153,9 @@ const fn param(name: &'static str, cli: Cli, kind: Kind, placeholder: &'static s
 pub const OPERATIONS: [Operation; 10] = [
     Operation {
         name: "validate",
+        group: Group::Check,
         title: "Validate the project",
-        summary: "check every spec against its invariants",
+        summary: "check every file; each problem comes with its line and a hint",
         description: "Check every spec file of the project against IRON's invariants. Returns every diagnostic with a stable code, \
                       the file, the YAML path, a line/column range, what is wrong, and a hint for the fix. Run it after every change.",
         params: &[],
@@ -152,9 +166,9 @@ pub const OPERATIONS: [Operation; 10] = [
     },
     Operation {
         name: "explain",
+        group: Group::Describe,
         title: "Explain from the derived manifest",
-        summary: "nothing for an overview; REF (a tag, a command, a device type, an instance, or a dashboard), --area AREA (a context pack), --mimic NAME (a drawing's bindings), \
-                  --effective [REF] (YAML with defaults), or --manifest",
+        summary: "show what a tag, command, type, area, or screen is, and what depends on it",
         description: "Answer from the plant manifest derived from the spec files. Without arguments: the areas, \
                       connections, mimics, and dashboards; start there. Otherwise give exactly one of: `ref` (a tag or command path: \
                       where it comes from, what reads it, who owns it; or a device type: its parameters and instances; or an \
@@ -181,9 +195,9 @@ pub const OPERATIONS: [Operation; 10] = [
     },
     Operation {
         name: "generate",
+        group: Group::Describe,
         title: "Generate a config entry, a device type, or tag specs from an IO list",
-        summary: "add one tag, alarm, command, rule, connection, device type, instance, or dashboard with its fields as flags; from-io-list imports an IO list \
-                  (columns confirmed interactively unless --map is given)",
+        summary: "add a tag, alarm, command, connection, device type, dashboard, or scenario; import an IO list",
         description: "Add one new entry through IRON's edit operations where the conventions put it: a tag or command into the \
                       file that holds its area (else config/tags/AREA.yaml or config/commands/AREA.yaml), an alarm under its tag, a rule \
                       under its command, \
@@ -191,7 +205,7 @@ pub const OPERATIONS: [Operation; 10] = [
                       written [0, 100]. A `type` becomes config/types/NAME.yaml: a copy of the `starter`, a child \
                       `extends` names, or a minimal type to fill in; an `instance` of `type`, with `params`, becomes one line under \
                       `instances:` in config/tags/. A `dashboard` becomes config/dashboards/NAME.yaml, a screen to edit: the one an area \
-                      shows now when NAME is an area, else a site screen of every area. Nothing is written when the entry exists or the project would not validate: the answer is \
+                      shows now when NAME is an area, else a site screen of every area. A `scenario` becomes test/sim/scenarios/NAME.yaml, a small test that passes, to edit. Nothing is written when the entry exists or the project would not validate: the answer is \
                       then the diagnostics. `dry_run` shows the change as a diff and writes nothing. `from-io-list` imports an IO \
                       list (.xlsx, .xls, .ods) into config/tags/ instead: without `map` nothing is written and the answer is the \
                       proposed mapping of the sheet's columns, to be confirmed and passed back as `map`; existing tags are never \
@@ -202,9 +216,9 @@ pub const OPERATIONS: [Operation; 10] = [
                 cli: Cli::Positional,
                 kind: Kind::Text,
                 required: true,
-                choices: &["tag", "alarm", "command", "rule", "connection", "type", "instance", "dashboard", "from-io-list"],
+                choices: &["tag", "alarm", "command", "rule", "connection", "type", "instance", "dashboard", "scenario", "from-io-list"],
                 placeholder: "WHAT",
-                description: "What to generate: tag, alarm, command, rule, connection, type, instance, dashboard, or from-io-list.",
+                description: "What to generate: tag, alarm, command, rule, connection, type, instance, dashboard, scenario, or from-io-list.",
             },
             Param {
                 name: "name",
@@ -213,7 +227,7 @@ pub const OPERATIONS: [Operation; 10] = [
                 required: true,
                 choices: &[],
                 placeholder: "NAME",
-                description: "The new entry: AREA.TAG, AREA.TAG.ALARM, AREA.COMMAND, AREA.COMMAND.RULE, or the NAME of a connection, type, instance, or dashboard; for from-io-list, \
+                description: "The new entry: AREA.TAG, AREA.TAG.ALARM, AREA.COMMAND, AREA.COMMAND.RULE, or the NAME of a connection, type, instance, dashboard, or scenario; for from-io-list, \
                               the IO list file, relative to the project directory.",
             },
             param("connection", Cli::Named("--connection"), Kind::Text, "HOST", "The host for datasheet addresses such as 40012."),
@@ -249,6 +263,7 @@ pub const OPERATIONS: [Operation; 10] = [
             "iron generate type pump --starter centrifugal_pump",
             "iron generate instance pump_01 --type pump --params \"plc: plc_01, base: 0x0100, rated_current: 12.0, rated_pressure: 4.0\"",
             "iron generate dashboard pump_01",
+            "iron generate scenario pressure_high",
             "iron generate from-io-list IO_List.xlsx --area boiler --connection plc_01",
         ],
         effects: Effects::WRITES_PROJECT,
@@ -262,9 +277,9 @@ pub const OPERATIONS: [Operation; 10] = [
     PLC,
     Operation {
         name: "probe",
+        group: Group::Describe,
         title: "Probe an unknown Modbus TCP device",
-        summary: "read a live device, read function codes only: which addresses answer (default holding 0-15), and with --at or \
-                  --expect TAG=VALUE, which byte order gives the value its display shows; --write corrects a configured tag's order",
+        summary: "read an unknown Modbus device: which addresses answer, in which byte order",
         description: "Read a Modbus TCP device with read function codes 1-4 only, inside fixed caps (64 requests, 256 addresses per \
                       range, 100 ms apart). `host` is HOST, HOST:PORT, or a connection name from config/connections.yaml. Ranges \
                       report each address's value or Modbus exception. `at` reads one register pair and decodes it as float32 and \
@@ -306,8 +321,9 @@ pub const OPERATIONS: [Operation; 10] = [
 
 const EDIT: Operation = Operation {
     name: "edit",
+    group: Group::Describe,
     title: "Change, add, or remove configuration",
-    summary: "set, add, or remove one entry or field by its dotted path, keeping every comment; --dry-run shows the diff",
+    summary: "change, add, or remove one entry by its dotted path; every comment stays",
     description: "Change existing configuration by its dotted path; every other byte of the file, comments included, stays. \
                   `op` set changes a field or adds it, add creates an entry, remove deletes one. Example: op=set, \
                   ref=zone_1.air_temperature.alarms.high.limit, value=34. The answer has the diff, the diagnostics, and `base`. \
@@ -357,6 +373,7 @@ const EDIT: Operation = Operation {
 
 const PACKAGE: Operation = Operation {
     name: "package",
+    group: Group::Describe,
     title: "Install, update, or remove a package of device types",
     summary: "add SOURCE (a Git address or a directory), update NAME, remove NAME, or list: packages of device types with their screens, PLC blocks, and tests",
     description: "A package is a finished solution for a piece of equipment: device types with tags, alarms, commands, and a screen, the \
@@ -414,8 +431,9 @@ const PACKAGE: Operation = Operation {
 
 const TEST: Operation = Operation {
     name: "test",
+    group: Group::Check,
     title: "Run the simulation scenarios",
-    summary: "run every scenario of test/sim/scenarios/ on the simulated project, then those of each installed package",
+    summary: "run the scenarios of test/sim/scenarios/ on the simulated plant, then those of each installed package",
     description: "Run every scenario in test/sim/scenarios/ against the project's tags and alarms, with no device and no waiting: \
                   scenario time is computed. An installed package's scenarios run too, in the package's own test project. Stops after 30 seconds. Each failure names the time, the alarm, what was expected, \
                   and the tag's value then. Run it after validate.",
@@ -428,8 +446,9 @@ const TEST: Operation = Operation {
 
 const SITE: Operation = Operation {
     name: "site",
+    group: Group::Operate,
     title: "Read a running site",
-    summary: "read values, alarms, history, or the command journal of a running site; it changes nothing",
+    summary: "read values, alarms, history, or the command journal; it changes nothing",
     description: "Read the running site: `what` = values (now, with quality and age), alarms (active or unacknowledged), history (one \
                   `tag`, over `last`), or commands (the journal, newest first). Read-only: it cannot send a command or acknowledge an \
                   alarm. The site's address and token come from the environment, set by a person; never ask for the token. A value \
@@ -459,8 +478,9 @@ const SITE: Operation = Operation {
 
 const PLC: Operation = Operation {
     name: "plc",
+    group: Group::Describe,
     title: "Exchange the PLC program with CODESYS or TwinCAT",
-    summary: "export the program in plc/ as PLCopen XML for CODESYS or TwinCAT, or import the file exported there back into plc/",
+    summary: "carry the PLC program of plc/ to CODESYS or TwinCAT and back",
     description: "The Structured Text in plc/CONNECTION/ is the source; PLCopen XML carries it to the engineer's tool and back. `export` \
                   writes FILE (CONNECTION.xml by default) and lists each variable with its register address and the task to check. \
                   `import` reads a FILE exported by the tool and changes only the declarations and bodies that differ; everything \
@@ -496,8 +516,9 @@ const PLC: Operation = Operation {
 
 const REVIEW: Operation = Operation {
     name: "review",
+    group: Group::Check,
     title: "Show which changes can move equipment",
-    summary: "of the uncommitted changes, or of COMMIT or FROM..TO, show those that can move equipment",
+    summary: "show which changes can move equipment: the uncommitted ones, or a Git range",
     description: "Compare two versions of the project and list the changes that can move equipment: a command or its rules, the \
                   tags its rules and feedback read, the connections those use, the command buttons of mimics and dashboards, PLC \
                   programs, and packages. Without `range`: the \
@@ -696,6 +717,43 @@ struct Call<'a> {
     files: &'a Files,
 }
 
+struct Caused {
+    report: Report,
+    earlier_warnings: usize,
+}
+
+impl Caused {
+    fn by_change(before: &Files, mut report: Report) -> Caused {
+        let known = crate::validate(before).diagnostics;
+        let same = |a: &Diagnostic, b: &Diagnostic| {
+            (a.code, &a.location.file, &a.location.path, &a.message) == (b.code, &b.location.file, &b.location.path, &b.message)
+        };
+        let all = report.diagnostics.len();
+        report.diagnostics.retain(|d| d.severity == Severity::Error || !known.iter().any(|k| same(k, d)));
+        Caused { earlier_warnings: all - report.diagnostics.len(), report }
+    }
+
+    fn text(&self) -> String {
+        let mut text = self.report.text();
+        if self.earlier_warnings > 0 {
+            let _ = writeln!(text, "   {} from before this change: iron validate", plural(self.earlier_warnings, "warning"));
+        }
+        text
+    }
+
+    fn refusal(&self) -> Outcome {
+        let mut json = self.report.to_json();
+        json["written"] = json!([]);
+        json["earlier_warnings"] = json!(self.earlier_warnings);
+        Outcome { json, text: format!("{}nothing written\n", self.report.problems()), ok: false }
+    }
+
+    fn describe(&self, json: &mut Json) {
+        json["diagnostics"] = json!(self.report.diagnostics);
+        json["earlier_warnings"] = json!(self.earlier_warnings);
+    }
+}
+
 struct Landed {
     status: &'static str,
     written: Vec<String>,
@@ -888,8 +946,14 @@ fn answer(op: &Operation, context: &Context, args: &Map<String, Json>) -> Result
 fn generate_entry(call: &Call, request: &generate::Request, dry_run: bool) -> Result<Outcome, String> {
     let generated = match generate::generate(call.files, request) {
         Ok(generated) => generated,
-        Err(report) => return Ok(Outcome { json: report.to_json(), text: format!("{}nothing written\n", report.text()), ok: false }),
+        Err(mut report) => {
+            for missing in report.diagnostics.iter_mut().filter(|d| d.code == diag::MISSING_PARAM.code) {
+                missing.hint = complete_command(call, request).unwrap_or_else(|| missing.hint.clone());
+            }
+            return Ok(Caused::by_change(call.files, report).refusal());
+        }
     };
+    let caused = Caused::by_change(call.files, generated.report);
     let diff = diff_of(call.files, &generated.changed);
     let landed = call.land(&generated.changed, dry_run)?;
     let (what, name) = (request.primitive.name, request.path.join("."));
@@ -899,13 +963,31 @@ fn generate_entry(call: &Call, request: &generate::Request, dry_run: bool) -> Re
         "file": generated.file,
         "notes": request.notes,
         "diff": diff,
-        "diagnostics": generated.report.diagnostics,
     });
+    caused.describe(&mut json);
     let mut text = if landed.written.is_empty() { diff } else { format!("✅ {what} {name} added to {}\n", generated.file) };
     request.notes.iter().for_each(|note| _ = writeln!(text, "⚠️  {}", one_line(note)));
-    text.push_str(&generated.report.text());
+    text.push_str(&caused.text());
     landed.describe(&mut json, &mut text);
     Ok(Outcome { json, text, ok: true })
+}
+
+fn complete_command(call: &Call, request: &generate::Request) -> Option<String> {
+    let project = iron_config::check(call.files).project;
+    let of = project.types.get(call.args.get("type")?.as_str()?)?;
+    let given: Vec<&str> = request.fields.iter().map(|field| field.key.as_str()).collect();
+    let missing: Vec<_> = of.params.iter().filter(|(name, p)| p.default.is_none() && !given.contains(&name.as_str())).collect();
+    let written = request.fields.iter().filter(|field| of.params.contains_key(&field.key));
+    let written = written.map(|field| format!("{}: {}", field.key, edit::inline(&field.value)));
+    let placeholders = missing.iter().map(|(name, _)| format!("{name}: {}", name.to_uppercase()));
+    let mut args = call.args.clone();
+    args.insert("params".into(), json!(written.chain(placeholders).collect::<Vec<_>>().join(", ")));
+    let meaning = missing.iter().map(|(name, p)| {
+        let kind = p.kind.map_or("value", ParamKind::name);
+        let about = p.description.as_ref().map(|d| format!(" — {d}")).unwrap_or_default();
+        format!("\n     {}: {kind}{about}", name.to_uppercase())
+    });
+    Some(format!("Put your values in place of the capitals and run:\n   {}{}", command_line(call.op, &args), meaning.collect::<String>()))
 }
 
 fn edit_requests(args: &Map<String, Json>) -> Result<Vec<Json>, String> {
@@ -937,11 +1019,7 @@ fn edit_config(call: &Call, dry_run: bool) -> Result<Outcome, String> {
     }
     let changed = match edit::apply(call.files, &edits) {
         Ok(changed) => changed,
-        Err(report) => {
-            let mut json = report.to_json();
-            json["written"] = json!([]);
-            return Ok(Outcome { json, text: format!("{}nothing written\n", report.text()), ok: false });
-        }
+        Err(report) => return Ok(Caused::by_change(call.files, report).refusal()),
     };
     let base = edit::base(call.files, changed.keys());
     if call.args.get("base").and_then(Json::as_str).is_some_and(|given| given != base) {
@@ -952,9 +1030,10 @@ fn edit_config(call: &Call, dry_run: bool) -> Result<Outcome, String> {
     args.insert("base".into(), json!(base));
     let landed = Call { args: &args, ..*call }.land(&changed, dry_run)?;
     now.extend(changed);
-    let report = crate::validate(&now);
-    let mut json = json!({ "base": base, "diff": diff, "diagnostics": report.diagnostics });
-    let mut text = format!("{diff}{}", report.text());
+    let caused = Caused::by_change(call.files, crate::validate(&now));
+    let mut json = json!({ "base": base, "diff": diff });
+    caused.describe(&mut json);
+    let mut text = format!("{diff}{}", caused.text());
     landed.describe(&mut json, &mut text);
     Ok(Outcome { json, text, ok: true })
 }
@@ -1096,21 +1175,23 @@ fn packages(call: &Call) -> Result<Outcome, String> {
     let mut args = call.args.clone();
     args.extend(hash.map(|hash| ("hash".to_string(), json!(hash))));
     let landed = Call { args: &args, ..*call }.land_replacing(&changed, &removed, flag("dry_run"))?;
+    let valid = report.is_valid();
+    let caused = Caused::by_change(files, report);
     json["diff"] = json!(diff);
-    json["diagnostics"] = json!(report.diagnostics);
+    caused.describe(&mut json);
     let mut text = if landed.written.is_empty() { diff } else { done };
-    text.push_str(&report.text());
+    text.push_str(&caused.text());
     let next = json["next"].as_str().map(str::to_string);
     landed.describe(&mut json, &mut text);
     if !landed.written.is_empty() {
         next.iter().for_each(|next| _ = writeln!(text, "{next}"));
-        if !report.is_valid() {
+        if !valid {
             json["status"] = json!("written_with_errors");
             let done = if action == "remove" { "The package is removed" } else { "The package is written" };
             let _ = writeln!(text, "{done} and the project does not validate: fix the errors above, or take the files back with Git.");
         }
     }
-    Ok(Outcome { json, text, ok: report.is_valid() })
+    Ok(Outcome { json, text, ok: valid })
 }
 
 fn not_written(report: &Report) -> Outcome {
@@ -1136,7 +1217,7 @@ fn simulate(files: &Files) -> Outcome {
         o.failures.iter().for_each(|f| _ = writeln!(text, "   {}", one_line(f)));
     }
     let summary = match (passed, failed) {
-        (0, 0) => "no scenarios in test/sim/scenarios/; nothing was tested".to_string(),
+        (0, 0) => "nothing was tested: test/sim/scenarios/ holds no scenario; write the first with iron generate scenario NAME".to_string(),
         (n, 0) => format!("{n} passed"),
         (n, f) => format!("{n} passed, {f} failed"),
     };

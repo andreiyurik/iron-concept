@@ -1,5 +1,8 @@
+mod help;
+
 use iron_config::diag::plural;
 use iron_config::visible::{one_line, visible};
+use iron_core::git::{self, NewRepository};
 use iron_core::ops::{self, Cli, EquipmentChanges, Kind, Operation};
 use iron_core::{io_list, scaffold};
 use iron_runtime::process_log;
@@ -7,99 +10,6 @@ use serde_json::{Map, Value as Json};
 use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-
-const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse|pump_station|boiler]
-      scaffold a project in a new directory NAME: blank (the default) is one simulated tag;
-      greenhouse, pump_station, and boiler are small sites with simulated tags, alarms,
-      one command, and a test scenario, live under `iron dev` with no device attached
-  iron dev [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--set TAG=GENERATOR]... [--log LEVEL]
-      run the site on the simulator with a live dashboard, and apply every saved
-      change to config/ without a restart; `iron dev --help` for more
-  iron server [--role all] [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--tls-cert FILE --tls-key FILE] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...] [--log LEVEL]
-      run the site in one process: acquisition, history, alarms, commands, and the dashboard
-      on http://127.0.0.1:4000; every request needs a login (make users with `iron user`),
-      except under --sim on loopback, where a request without one acts as `local`, admin;
-      --listen 0.0.0.0:4000 serves the LAN over HTTPS only: with --tls-cert/--tls-key, else a
-      self-signed certificate made once in DIR/tls/, its fingerprint printed at every start;
-      --sim reads only the simulator (sim:// sources and each tag's `simulate:`) and sends
-      commands to it, --set TAG=GENERATOR simulates one more tag;
-      data goes to --data-dir, else $IRON_DATA_DIR, else /var/iron; stop with Ctrl-C;
-      with config/notifications.yaml, alarms also go to Telegram (iron dev too): export
-      the bot's token as IRON_TELEGRAM_TOKEN first (and IRON_PING_URL for a dead-man's switch);
-      the process log goes to stderr, one line per event (journalctl -u iron under systemd):
-      --log off|error|warn|info|debug|trace, else $IRON_LOG, else info (warn for iron dev)
-  iron user add NAME --role viewer|operator|engineer|admin | passwd NAME | role NAME ROLE | remove NAME | list [--data-dir DIR] [--password-stdin]
-      manage who may log in, in auth.db in the data directory (as `iron server` finds it);
-      run it on the server's host as the service's user: the first user is
-      `iron user add NAME --role admin`; a password is typed twice without echo, or read
-      once from standard input with --password-stdin; a running server sees a change
-      at its next request
-  iron token add NAME | revoke NAME | list [--data-dir DIR]
-      manage read tokens for programs, on the server's host; a token reads the site as a viewer
-      and can do nothing else; it is printed once, when it is made; `iron site` and
-      `iron agent mcp` take it from $IRON_SITE_TOKEN or the file $IRON_SITE_TOKEN_FILE names,
-      the address from $IRON_SITE_URL, and a self-signed certificate from $IRON_SITE_CERT
-  iron agent mcp [DIR] [--allow-equipment-changes]
-      serve the commands from validate to probe, above, as MCP tools over stdio; a change that can
-      move equipment is not written but answered as a proposal, unless a person starts
-      the server with --allow-equipment-changes
-  iron agent skill
-      print the conventions the scaffold ships as AGENTS.md
-  iron version
-  iron help
-
-DIR defaults to the current directory; explain and generate work in the
-current directory. Other commands in docs/specs/cli.md are not implemented yet.";
-
-const DEV_HELP: &str = "iron dev — the development loop: the site on the simulator, a live dashboard, hot reload
-
-Usage:
-  iron dev [--project DIR] [--port PORT | --listen ADDR:PORT] [--tls-cert FILE --tls-key FILE] [--data-dir DIR] [--set TAG=GENERATOR]... [--log LEVEL]
-
-What it does:
-  Runs what `iron server --role all --sim` runs — acquisition, history, alarms, and the
-  dashboard on http://127.0.0.1:4000 — with the simulator as the only source: no device
-  connection is ever opened. A tag reads its `simulate:` generator (or its sim:// source);
-  a tag with neither shows as unknown. A `simulate:` may also be follow, integrate, or calc,
-  which read other tags, so a running pump can draw a tank down.
-  It watches config/ and test/sim/scenarios/. A saved file that validates is applied
-  live: the dashboard reconnects and shows the change, history and alarm state are kept;
-  a change of screens alone (config/dashboards/, config/mimics/, or the editor at
-  /#/edit/<name>) is swapped in place, with nothing restarted and no reconnect.
-  A file with errors is not applied: the site keeps the last good configuration and the
-  diagnostics (code, file:line, hint) appear in the browser and here.
-  Commands from config/commands/ can be sent from the dashboard: the simulator holds the
-  written value and the command's feedback tag moves to it, so you see the whole loop —
-  sent, executed, confirmed or failed — and every request in the command journal
-  (GET /api/v1/commands). No device is ever written. A command's rules act on the
-  simulated values as they would on the real ones, and its schedules on this machine's
-  local time; take one in manual from the dashboard.
-
-Options:
-  --project DIR          the project (default: the current directory)
-  --port PORT            listen on 127.0.0.1:PORT (default 4000)
-  --listen ADDR:PORT     listen on ADDR; off loopback the site is served over HTTPS and every
-                         request needs a login, as under `iron server`; the warning at
-                         start prints the `iron user add` that writes this data directory
-  --tls-cert FILE        with --tls-key FILE: the certificate for a listener off loopback
-                         (default: a self-signed one made once in the data directory's tls/)
-  --data-dir DIR         history and alarm state (default: DIR/.iron, ignored by Git)
-  --set TAG=GENERATOR    simulate TAG with GENERATOR for this run, such as
-                         --set zone_1.air_temperature=sine:30:42:60s
-                         generators: sine:<min>:<max>:<period>, walk:<start>:<step>[:<min>:<max>],
-                         step:<before>:<after>:<at>, cycle:<dwell>:<v1>:<v2>[:<v>…]
-  --log LEVEL            the process log on stderr: off, error, warn, info, debug, trace
-                         (default: $IRON_LOG, else warn — this terminal already narrates
-                         what info would say; `iron server` defaults to info)
-  --scenario NAME        not implemented yet; run scenarios with `iron test --sim`
-  --plant                not implemented yet
-
-Exit codes: 0 stopped cleanly, 1 the project has errors at start, 2 environment error.";
-
-fn usage() -> String {
-    let ops: String = ops::OPERATIONS.iter().map(|op| format!("  {}\n      {}\n", op.usage(), op.summary)).collect();
-    format!("iron — industrial automation as text in Git\n\nUsage:\n{ops}{OTHER_USAGE}")
-}
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -113,10 +23,13 @@ fn main() -> ExitCode {
     let run = |command: fn(&Args) -> Result<bool, String>, flags: &[&str], valued: &[&str]| {
         exit(Args::parse(&args[1..], flags, valued).and_then(|a| command(&a)))
     };
+    let asks_help = args.iter().skip(1).any(|a| a == "--help" || a == "-h");
+    if let Some(text) = args.first().filter(|_| asks_help).and_then(|name| help::of(name)) {
+        print!("{text}");
+        return ExitCode::SUCCESS;
+    }
     match args.first().map(String::as_str) {
-        Some("test") if !args.iter().any(|a| ["--sim", "--help", "-h"].contains(&a.as_str())) => {
-            exit(Err("only `iron test --sim` is implemented".into()))
-        }
+        Some("test") if !args.iter().any(|a| a == "--sim") => exit(Err("only `iron test --sim` is implemented".into())),
         Some(name) if ops::find(name).is_some() => exit(operation(ops::find(name).unwrap_or(&ops::OPERATIONS[0]), &args[1..])),
         Some("new") => run(new, &[], &["--template"]),
         Some("agent") => run(agent, &["--allow-equipment-changes"], &[]),
@@ -129,10 +42,6 @@ fn main() -> ExitCode {
                 Err(message) => exit(Err(message)),
             }
         }
-        Some("dev") if args[1..].iter().any(|a| a == "--help" || a == "-h") => {
-            println!("{DEV_HELP}");
-            ExitCode::SUCCESS
-        }
         Some("dev") => {
             let valued = ["--project", "--listen", "--port", "--data-dir", "--set", "--scenario", "--log", "--tls-cert", "--tls-key"];
             match Args::parse(&args[1..], &["--plant"], &valued) {
@@ -144,22 +53,30 @@ fn main() -> ExitCode {
             println!("iron {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
-        Some("help" | "--help" | "-h") => {
-            println!("{}", usage());
-            ExitCode::SUCCESS
-        }
-        other => {
-            eprintln!("iron: {}\n\n{}", other.map_or("no command given".into(), |c| format!("unknown command '{c}'")), usage());
+        Some("help" | "--help" | "-h") => match args.get(1).map(|name| (name, help::of(name))) {
+            None => {
+                print!("{}", help::overview());
+                ExitCode::SUCCESS
+            }
+            Some((_, Some(text))) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            Some((name, None)) => exit(Err(unknown(name))),
+        },
+        Some(name) => exit(Err(unknown(name))),
+        None => {
+            eprint!("iron: no command given\n\n{}", help::overview());
             ExitCode::from(2)
         }
     }
 }
 
+fn unknown(name: &str) -> String {
+    format!("unknown command '{name}'; iron help lists the commands")
+}
+
 fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
-    if argv.iter().any(|a| a == "--help" || a == "-h") {
-        print!("{}", op.help());
-        return Ok(true);
-    }
     let mut args = Map::new();
     let mut positional = Vec::new();
     let mut json = false;
@@ -256,6 +173,13 @@ fn new(args: &Args) -> Result<bool, String> {
     };
     iron_core::project::create(Path::new(name), &files).map_err(|e| e.to_string())?;
     println!("✅ {name}: {} from the '{}' template", plural(files.len(), "file"), template.name());
+    match git::start(Path::new(name)) {
+        NewRepository::Started => println!("✅ a Git repository was started in it; nothing is committed yet"),
+        NewRepository::AlreadyInside => println!("   it is inside an existing Git repository"),
+        NewRepository::NotStarted(why) => {
+            println!("⚠️  no Git repository: {why}. `iron review` and the history of changes need one: run git init in {name}");
+        }
+    }
     println!("next: cd \"{name}\" && iron dev");
     Ok(true)
 }

@@ -136,7 +136,7 @@ impl<'a> Validator<'a> {
             .map(|(n, t)| (n.clone(), t.at.file.clone()))
             .collect();
         for (name, file) in unused {
-            let hint = format!("Add one under `instances:` in config/tags/, or run iron generate instance {name} NAME.");
+            let hint = format!("Add one under `instances:` in config/tags/, or run iron generate instance NAME --type {name}.");
             let message = "no instance uses this type, so its tags and commands were not checked";
             self.report(diag::TYPE_UNUSED, &file, &name, Span::default(), message, &hint);
         }

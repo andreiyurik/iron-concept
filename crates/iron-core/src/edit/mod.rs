@@ -1,3 +1,4 @@
+mod inherited;
 mod mimic;
 mod request;
 mod wire;
@@ -8,10 +9,11 @@ use iron_config::schema::{self, in_package, FileKind, FILES, INSTANCES};
 use iron_config::yaml::{self, Entry, Kind, Node, Span};
 use iron_config::{validate, Files};
 
+pub use inherited::Inherited;
 pub use iron_config::mimic::Address;
 pub use iron_config::yaml::{Member, Value};
 pub use mimic::{Exact, MimicEdit, Page};
-pub use request::{base, parse as parse_request};
+pub use request::{base, parse as parse_request, priority_number};
 pub use wire::apply_json;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -82,7 +84,11 @@ fn yaml_text(file: &str, src: &str, edit: &Edit) -> Result<String, Report> {
 pub type Refusal = (Span, String, String);
 
 pub(crate) fn refused(file: &str, src: &str, span: Span, path: &str, message: &str) -> Report {
-    report(diag::EDIT, file, src, span, path, message, "Nothing was written. Check the path against the file.")
+    refused_with(file, src, span, path, message, "Nothing was written. Check the path against the file.")
+}
+
+pub(crate) fn refused_with(file: &str, src: &str, span: Span, path: &str, message: &str, hint: &str) -> Report {
+    report(diag::EDIT, file, src, span, path, message, hint)
 }
 
 fn report(rule: Rule, file: &str, src: &str, span: Span, path: &str, message: &str, hint: &str) -> Report {

@@ -73,6 +73,7 @@ iron generate rule site.pump_speed.night_stop --at 02:00 --days mon-fri --value 
 iron generate type pump --starter centrifugal_pump
 iron generate instance pump_01 --type pump --params "plc: plc_01, base: 0x0100, rated_current: 12.0, rated_pressure: 4.0"
 iron generate dashboard pump_01
+iron generate scenario pressure_high
 ```
 
 `--dry-run` shows the diff first. Read the notes it prints (a converted
@@ -471,7 +472,7 @@ iron explain --area AREA everything about one area, and only names from others
 iron explain --mimic NAME a drawing's bindings, buttons, and labels
 iron explain --effective [REF]   tags and commands with every default filled in,
                          read from the same validated model the site runs
-iron generate tag|alarm|command|rule|connection|type|instance|dashboard NAME --FIELD VALUE…   add one entry
+iron generate tag|alarm|command|rule|connection|type|instance|dashboard|scenario NAME --FIELD VALUE…   add one entry
 iron generate from-io-list FILE --map "…"   import an IO list into config/tags/
 iron edit set|add|remove REF VALUE   change an existing entry
 iron site values|alarms|history|commands   read the running site; it changes nothing

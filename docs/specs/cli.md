@@ -51,6 +51,10 @@ iron token      make, list, and revoke read tokens for programs (host only, neve
 iron user       add, list, change, and remove the site's users (host only, never MCP)
 ```
 
+- `iron help` MUST list every command in one line, grouped by what a person
+  is doing; `iron help COMMAND` and `iron COMMAND --help` MUST print the same
+  details, for every command. `REQ-CLI-038 integration`
+
 That is the whole surface. `iron` is one binary — CLI, server, simulator, and
 MCP server share one core ([ADR 0009](../decisions/0009-rust-for-the-server.md));
 the agent interface exposes a deliberate subset of the commands as MCP tools
@@ -108,6 +112,10 @@ template is the configuration and scenarios of its example, byte for byte:
 - The `blank` template MUST contain only files under `config/tags/` and
   `AGENTS.md`, `.mcp.json`, and `.github/CODEOWNERS`, which nothing requires
   ([agent-interface.md](agent-interface.md#what-iron-new-puts-in-the-project-for-agents)) — the complexity budget below, applied to the scaffold. `REQ-CLI-004 integration`
+- `iron new` MUST start a Git repository in the new directory, unless it is
+  already inside one or Git cannot be run, and say which of the three
+  happened; it commits nothing, because a commit carries a person's name.
+  `REQ-CLI-033 integration`
 - Configuration written by `iron new` passes through the edit operations
   ([config-lifecycle.md](config-lifecycle.md), REQ-CFG-010): `blank` creates
   its tag with `add`; a template's own files are copied byte-for-byte — the
@@ -234,6 +242,13 @@ implementation.
   `file:line`, and `hint` — are shown in the terminal and published to the
   browser ([api.md](api.md#iron-dev-status)). Saving files that validate
   again clears them. `REQ-CLI-009 integration`
+- When a tag with a device source has no `simulate:` and no `--set`, the
+  start MUST say once how many such tags there are, name the first ones, and
+  give the command that adds a generator: they show no value until then.
+  `REQ-CLI-037 integration`
+- The first screen of a project with one area and no dashboard MUST show that
+  area's live values under the overview, so that `iron new` and `iron dev`
+  end on a moving number. `REQ-CLI-040 integration`
 - `--scenario` and `--plant` MUST be refused — exit 2, nothing started —
   with a message that says they are not implemented and what to use
   instead. `REQ-CLI-010 integration`
@@ -339,9 +354,8 @@ replaces "I hope nobody touched it since March".
 Adds configuration the way a person would write it, through the edit
 operations, so an integrator or an agent adds a primitive in one command.
 
-> **Status:** one entry (below), a device type, an instance, a dashboard, and `from-io-list` exist. Artifacts
-> derived from specs — `tests`, `scenarios`, and `object --template` — are
-> not built.
+> **Status:** one entry (below), a device type, an instance, a dashboard, a
+> scenario, and `from-io-list` exist. `object --template` is not built.
 
 ### One entry: tag, alarm, command, rule, connection
 
@@ -363,8 +377,9 @@ lists the fields of each kind and these examples. The vectors are in
   ([ADR 0036](../decisions/0036-one-schema-for-config-files.md)), as
   `--scan-rate` for `scan_rate`, and the MCP `generate` tool MUST take the
   same fields by name; a field the kind does not have is refused (exit 2),
-  and so is a value of the wrong shape: a number field takes a number or a
-  list of numbers written `[0, 100]`, a bool field `true` or `false`, and
+  and so is a value of the wrong shape, with a hint for that field: a number
+  field takes a number, `range` and `limits` two numbers written `[0, 100]`,
+  an alarm's `priority` also `P1` to `P4` as the screens write it, a bool field `true` or `false`, and
   a rule's `value` or `release` a number, `true`, or `false`.
   `REQ-CLI-012 integration`
 - Every part of the name MUST be one path segment, as a connection alias
@@ -411,8 +426,12 @@ The rules above hold for both ([device-types.md](device-types.md)).
   file that holds instances of the same type, else of any type, else
   `config/tags/instances.yaml` — with `--params` holding the parameters as
   they are written in YAML. An alarm or rule for a tag or command that comes
-  from a type MUST be refused, naming the type's file and the instance's
-  override as the two places for it. `REQ-CLI-020 integration`
+  from a type MUST be written as that instance's override; when the type
+  already has one of that name, it is refused with the `iron edit` command
+  that changes it here and the type's file. `REQ-CLI-020 integration`
+- An instance that lacks parameters MUST be answered with the complete
+  command to run, every missing parameter in it as a placeholder that does
+  not validate and explained by its description. `REQ-CLI-034 integration`
 
 Alarm `priority` and `message`, a command's `limits`, and a tag's
 `simulate` have no generated default: each is a decision about the plant,
@@ -429,6 +448,24 @@ iron generate dashboard pump_01
   tag, any other name a faceplate per area — and never overwrite one. It
   adds no control widget the operator does not already have there.
   `REQ-CLI-028 integration`
+
+### A test scenario
+
+```bash
+iron generate scenario pressure_high
+```
+
+- `generate scenario NAME` MUST write `test/sim/scenarios/NAME.yaml`, a small
+  scenario that passes on the project as it is — an alarm normal, then
+  active, or without alarms one tag's value — and never overwrite one.
+  `iron test --sim` without scenarios MUST name this command.
+  `REQ-CLI-036 integration`
+
+### Warnings
+
+- The answer of `iron generate` and `iron edit` MUST show every error and
+  the warnings the change caused, and only count the ones the project had
+  before; `iron validate` shows them all. `REQ-CLI-035 integration`
 
 ### From an IO list
 
@@ -472,6 +509,8 @@ iron review origin/main...HEAD --check     # a branch, in CI
 - With `--check` it MUST exit 1 when there is such a change or a version
   does not validate. `REQ-CLI-023 integration`
 - It also lists changed packages ([packages.md](packages.md#a-package-is-untrusted)).
+- Outside a Git repository it MUST say so in one line, with what to do, and
+  exit 2. `REQ-CLI-039 integration`
 
 ## iron plc
 

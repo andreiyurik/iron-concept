@@ -250,7 +250,7 @@ cases:
     generate: { what: rule, name: site.drain_open.tank_high, when: "site.tank_level > 80", value: "true" }
     expect:
       diagnostics:
-        - { path: site.drain_open.rules }
+        - { path: site.drain_open }
 
   - name: an alarm on a tag that does not exist is refused
     requirement: REQ-CLI-014
@@ -309,12 +309,12 @@ cases:
     expect:
       error: "--limit is not a tag field"
 
-  - name: a number field takes a number or a list, nothing else
+  - name: a range takes a list of two numbers, nothing else
     requirement: REQ-CLI-012
     files: {}
     generate: { what: tag, name: site.pressure, source: "sim://sine:0:10:60s", range: "{ lo: 0 }" }
     expect:
-      error: "--range '{ lo: 0 }' is not a number"
+      error: "--range '{ lo: 0 }' is not a list of two numbers"
 
   - name: a datasheet address needs its host
     requirement: REQ-CLI-016
@@ -363,14 +363,14 @@ cases:
     files: {}
     generate: { what: alarm, name: site.pressure.high, limit: abc, priority: "2", message: High }
     expect:
-      error: "--limit 'abc' is not a number or a list of numbers; hint:"
+      error: "--limit 'abc' is not a number; hint: write a number such as 8, without its unit"
 
   - name: a number list refuses a word inside it
     requirement: REQ-CLI-012
     files: {}
     generate: { what: tag, name: site.pressure, source: "sim://sine:0:10:60s", range: "[0, ten]" }
     expect:
-      error: "--range '[0, ten]' is not a number or a list of numbers"
+      error: "--range '[0, ten]' is not a list of two numbers"
 
   - name: a bool field takes true or false, nothing else
     requirement: REQ-CLI-012
@@ -441,7 +441,7 @@ cases:
       diagnostics:
         - { path: instances.pump_01, requirement: REQ-TYP-009 }
 
-  - name: an alarm on a tag that comes from a type is refused with the two places for it
+  - name: an alarm on a tag that comes from a type goes under its instance
     requirement: REQ-CLI-020
     files:
       config/types/pump.yaml: |
@@ -449,11 +449,134 @@ cases:
           running: { source: "modbus://plc/coil/0", type: bool }
       config/tags/pumps.yaml: |
         instances:
+          pump_01: { type: pump }   # pit 1
+    generate: { what: alarm, name: pump_01.running.stopped, state: "false", priority: "P2", message: Stopped }
+    expect:
+      notes: 0
+      files:
+        config/tags/pumps.yaml: |
+          instances:
+            pump_01: { type: pump, tags: { running: { alarms: { stopped: { state: false, priority: 2, message: Stopped } } } } }   # pit 1
+
+  - name: a rule on a command that comes from a type joins the overrides its instance has
+    requirement: REQ-CLI-020
+    files:
+      config/types/pump.yaml: |
+        tags:
+          running: { source: "modbus://plc/coil/0", type: bool }
+        commands:
+          run: { target: "modbus://plc/coil/1", type: bool }
+      config/tags/pumps.yaml: |
+        instances:
+          pump_01:
+            type: pump
+            commands:
+              run: { protection: overload relay }
+    generate: { what: rule, name: pump_01.run.night, from: "22:00", to: "06:00", value: "true", release: "false" }
+    expect:
+      notes: 0
+      files:
+        config/tags/pumps.yaml: |
+          instances:
+            pump_01:
+              type: pump
+              commands:
+                run: { protection: overload relay, rules: { night: { from: "22:00", to: "06:00", value: true, release: false } } }
+
+  - name: an alarm the type already has is refused, never merged into
+    requirement: REQ-CLI-020
+    files:
+      config/types/pump.yaml: |
+        tags:
+          fault: { source: "modbus://plc/coil/0", type: bool, alarms: { trip: { state: true, priority: 1, message: Trip } } }
+      config/tags/pumps.yaml: |
+        instances:
           pump_01: { type: pump }
-    generate: { what: alarm, name: pump_01.running.stopped, state: "false", priority: "2", message: Stopped }
+    generate: { what: alarm, name: pump_01.fault.trip, state: "false", priority: "2", message: Other }
     expect:
       diagnostics:
-        - { path: instances.pump_01.tags.running }
+        - { path: pump_01.fault.trip }
+
+  - name: a priority the screens do not have is refused with those they have
+    requirement: REQ-CLI-012
+    files: {}
+    generate: { what: alarm, name: site.pressure.high, limit: "8", priority: P9 }
+    expect:
+      error: "write 1 (critical), 2 (high), 3 (medium), or 4 (low)"
+
+  - name: a limit with its unit is refused with a hint for one number
+    requirement: REQ-CLI-012
+    files: {}
+    generate: { what: alarm, name: site.pressure.high, limit: 8 bar }
+    expect:
+      error: "write a number such as 8, without its unit"
+
+  - name: a range of one number is refused with a hint for two
+    requirement: REQ-CLI-012
+    files: {}
+    generate: { what: tag, name: site.pressure, source: "sim://sine:0:10:60s", range: "8" }
+    expect:
+      error: "write \"[0, 100]\""
+
+  - name: a scenario takes an alarm from normal to active
+    requirement: REQ-CLI-036
+    files:
+      config/tags/site.yaml: |
+        site:
+          level: { source: "sim://sine:0:100:60s", type: float32, unit: "%", range: [0, 100] }
+          pressure: { source: "sim://sine:0:10:60s", type: float32, unit: bar, range: [0, 10], alarms: { high: { limit: 8, priority: 2, on_delay: 10s, message: High } } }
+    generate: { what: scenario, name: too_high }
+    expect:
+      notes: 0
+      files:
+        test/sim/scenarios/too_high.yaml: |
+          # `set` gives tags the values their devices would measure from time `t` on; `expect` checks
+          # an alarm as active or normal, or a tag's value. Run it with `iron test --sim`.
+          name: too_high
+          timeline:
+            - t: 0s
+              set: { site.pressure: 7 }
+            - t: 10s
+              set: { site.pressure: 9 }
+          assertions:
+            - at: 5s
+              expect: { site.pressure.high: normal }
+            - at: 26s
+              expect: { site.pressure.high: active }
+
+  - name: a scenario of a project without alarms checks one tag
+    requirement: REQ-CLI-036
+    files:
+      config/tags/site.yaml: |
+        site:
+          level: { source: "sim://sine:0:100:60s", type: float32, unit: "%", range: [0, 100] }
+    generate: { what: scenario, name: first }
+    expect:
+      notes: 0
+      files:
+        test/sim/scenarios/first.yaml: |
+          # `set` gives tags the values their devices would measure from time `t` on; `expect` checks
+          # an alarm as active or normal, or a tag's value. Run it with `iron test --sim`.
+          name: first
+          timeline:
+            - t: 0s
+              set: { site.level: 50 }
+          assertions:
+            - at: 5s
+              expect: { site.level: 50 }
+
+  - name: a scenario that exists is never overwritten
+    requirement: REQ-CLI-036
+    files:
+      config/tags/site.yaml: |
+        site:
+          level: { source: "sim://sine:0:100:60s", type: float32, unit: "%", range: [0, 100] }
+      test/sim/scenarios/first.yaml: |
+        name: first
+    generate: { what: scenario, name: first }
+    expect:
+      diagnostics:
+        - { path: first }
 
   - name: a child type
     requirement: REQ-CLI-019

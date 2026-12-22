@@ -134,6 +134,10 @@ The exchanges are pinned in
   changed; only then is each put in place by a rename. `REQ-AGT-016 integration`
   Renames are one per file: a crash or a disk failure between two leaves
   each file whole, some new and some old. `git status` shows which.
+- A path to what an instance has from its device type, such as
+  `pump_1.current.alarms.high.limit`, MUST be edited as that instance's
+  override, and the type left as it is: `set` and `add` write it under
+  `instances.`, `remove` takes the entry away from this instance alone. `REQ-AGT-036 unit`
 - `edit` answers with `base`, a hash of the files it touches as they were. A
   call that passes a `base` MUST be refused when those files have changed
   since. Every tool that writes also refuses when a file changed between its
@@ -192,6 +196,12 @@ valve opens is found. The vectors are
 - Every such change MUST be found, and listed under `equipment` in the
   answer of every operation that writes, with the file, the fields before
   and after, and the commands it reaches. `REQ-AGT-018 unit`
+- The text for a person MUST show a changed or removed entry field by field.
+  An added one it MAY shorten to what decides — a command's target, limits,
+  role, confirmation, feedback, protection, and rules; a tag's source; a
+  connection's address; the buttons of a screen — with every command it
+  reaches and the names of the fields it left out. The JSON holds every
+  field. `REQ-AGT-035 unit`
 - Over MCP an operation whose change can move equipment MUST NOT write
   anything: it answers `needs_person` with the diff, and `apply`, the CLI
   command by which a person makes exactly that change. A person lifts this

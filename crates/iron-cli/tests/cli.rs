@@ -111,11 +111,12 @@ fn req_typ_002_003_005_imports_an_io_list() {
 }
 
 fn words(line: &str) -> Vec<String> {
-    let (mut out, mut word, mut quoted) = (Vec::new(), String::new(), false);
+    let (mut out, mut word, mut quoted) = (Vec::new(), String::new(), None);
     for c in line.chars() {
         match c {
-            '"' => quoted = !quoted,
-            ' ' if !quoted => out.extend((!word.is_empty()).then(|| std::mem::take(&mut word))),
+            '"' | '\'' if quoted.is_none() => quoted = Some(c),
+            c if quoted == Some(c) => quoted = None,
+            ' ' if quoted.is_none() => out.extend((!word.is_empty()).then(|| std::mem::take(&mut word))),
             c => word.push(c),
         }
     }
@@ -141,7 +142,7 @@ fn req_cli_013_014_every_help_example_runs_on_a_new_project_once_and_it_validate
     let (_, help, _) = iron(&["generate", "--help"]);
     let agents = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
     let examples = generator_examples();
-    assert_eq!(examples.len(), 9);
+    assert_eq!(examples.len(), 10);
     for example in &examples {
         let args: Vec<&str> = example[1..].iter().map(String::as_str).collect();
         let line = example.join(" ");
@@ -186,7 +187,7 @@ fn req_cli_012_017_a_field_value_or_name_of_the_wrong_kind_is_an_argument_error(
     assert_eq!(code, 2);
     assert!(err.contains("--limit is not a tag field"), "{err}");
     let (code, _, err) = iron_in(&dir, &["generate", "alarm", "site.temp.high", "--limit", "abc"]);
-    assert!(code == 2 && err.contains("hint: write 8"), "{err}");
+    assert!(code == 2 && err.contains("hint: write a number such as 8"), "{err}");
     let (code, _, err) = iron_in(&dir, &["generate", "tag", "a/b.level", "--source", "sim://sine:0:5:60s", "--range", "[0, 5]"]);
     assert!(code == 2 && err.contains("hint: a name is one segment"), "{err}");
     assert!(!dir.join("config/tags/a").exists());
@@ -232,7 +233,7 @@ fn req_cli_004_req_agt_024_new_defaults_to_blank_with_tags_and_the_collaboration
     let agents = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
     assert_eq!(code, 0, "{err}");
     top.sort();
-    assert_eq!(top, [".github", ".mcp.json", "AGENTS.md", "config"]);
+    assert_eq!(top, [".git", ".github", ".mcp.json", "AGENTS.md", "config"]);
     assert_eq!(config, vec!["tags"]);
     assert_eq!(agents, iron(&["agent", "skill"]).1);
 }
@@ -248,8 +249,106 @@ fn new_refuses_templates_that_do_not_exist_yet() {
 }
 
 #[test]
+fn req_cli_033_039_new_starts_a_repository_and_review_outside_one_says_so_in_a_line() {
+    let tmp = TempDir::new("cli-new-git");
+    let (_, out, _) = iron_in(&tmp, &["new", "alone"]);
+    assert!(out.contains("a Git repository was started") && out.contains("nothing is committed"), "{out}");
+    let head = Command::new("git").arg("-C").arg(tmp.join("alone")).args(["rev-parse", "--verify", "HEAD"]).output().unwrap();
+    assert!(!head.status.success(), "iron new made a commit");
+    let (_, out, _) = iron_in(&tmp.join("alone"), &["new", "nested"]);
+    assert!(out.contains("inside an existing Git repository") && !tmp.join("alone/nested/.git").exists(), "{out}");
+    let without_git =
+        Command::new(env!("CARGO_BIN_EXE_iron")).current_dir(tmp.path()).env("PATH", "").args(["new", "bare"]).output().unwrap();
+    let out = String::from_utf8_lossy(&without_git.stdout);
+    assert!(without_git.status.success() && out.contains("no Git repository: git is not installed"), "{out}");
+    let (code, _, err) = iron_in(&tmp.join("bare"), &["review"]);
+    assert_eq!((code, err.lines().count()), (2, 1), "{err}");
+    assert!(err.contains("git init") && !err.contains("fatal"), "{err}");
+}
+
+fn project_with_a_pump(label: &str) -> (TempDir, PathBuf) {
+    let (tmp, dir) = new_blank(label);
+    for args in [
+        &["generate", "connection", "plc_01", "--host", "192.168.1.10"][..],
+        &["generate", "type", "pump", "--starter", "motor"],
+        &["generate", "instance", "pump_1", "--type", "pump", "--params", "plc: plc_01, base: 0, rated_current: 12"],
+    ] {
+        let (code, out, err) = iron_in(&dir, args);
+        assert_eq!(code, 0, "{out}{err}");
+    }
+    (tmp, dir)
+}
+
+#[test]
+fn req_cli_034_an_instance_without_parameters_is_answered_with_the_whole_command() {
+    let (_tmp, dir) = project_with_a_pump("cli-missing-params");
+    let (code, out, _) = iron_in(&dir, &["generate", "instance", "pump_2", "--type", "pump", "--params", "base: 0x10"]);
+    assert_eq!(code, 1, "{out}");
+    let command = out.lines().find(|l| l.trim_start().starts_with("iron generate instance pump_2")).unwrap_or_else(|| panic!("{out}"));
+    assert!(out.contains("RATED_CURRENT: number — "), "{out}");
+    let args = words(command);
+    let args: Vec<&str> = args[1..].iter().map(String::as_str).collect();
+    let (code, unedited, _) = iron_in(&dir, &args);
+    assert_eq!(code, 1, "placeholders must not validate: {unedited}");
+    let filled: Vec<String> = args.iter().map(|a| a.replace("PLC", "plc_01").replace("RATED_CURRENT", "9")).collect();
+    let (code, out, err) = iron_in(&dir, &filled.iter().map(String::as_str).collect::<Vec<_>>());
+    assert_eq!(code, 0, "{out}{err}");
+}
+
+#[test]
+fn req_cli_035_a_change_shows_its_own_warnings_and_counts_the_earlier_ones() {
+    let (_tmp, dir) = new_blank("cli-own-warnings");
+    let (_, out, _) = iron_in(&dir, &["generate", "type", "pump"]);
+    assert!(out.contains("IRON-W100"), "{out}");
+    let (_, out, _) = iron_in(&dir, &["edit", "set", "site.temperature.deadband", "0.5"]);
+    assert!(!out.contains("IRON-W100") && out.contains("1 warning from before this change: iron validate"), "{out}");
+    let (code, out, _) =
+        iron_in(&dir, &["generate", "alarm", "site.temperature.high", "--limit", "99", "--priority", "P2", "--message", "Hot"]);
+    assert!(code == 1 && out.contains("IRON-E042") && !out.contains("IRON-W100"), "{out}");
+    let (_, out, _) = iron_in(&dir, &["edit", "remove", "site.temperature.unit", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!((doc["earlier_warnings"].as_u64(), doc["diagnostics"][0]["code"].as_str()), (Some(1), Some("IRON-W001")), "{out}");
+    assert!(iron_in(&dir, &["validate"]).1.contains("IRON-W100"));
+}
+
+#[test]
+fn req_cli_036_a_project_without_scenarios_names_the_command_and_the_scenario_it_writes_passes() {
+    for template in Template::NAMES {
+        let tmp = TempDir::new("cli-first-scenario");
+        let dir = tmp.join("site");
+        assert_eq!(iron(&["new", dir.to_str().unwrap(), "--template", template]).0, 0);
+        if template == "blank" {
+            let (_, out, _) = iron_in(&dir, &["test", "--sim"]);
+            assert!(out.contains("iron generate scenario NAME"), "{out}");
+        }
+        let (code, out, err) = iron_in(&dir, &["generate", "scenario", "first"]);
+        assert_eq!(code, 0, "{template}: {out}{err}");
+        let (code, out, _) = iron_in(&dir, &["test", "--sim"]);
+        assert!(code == 0 && out.contains("✅ first"), "{template}: {out}");
+    }
+}
+
+#[test]
+fn req_cli_038_help_lists_every_command_in_a_line_and_explains_each() {
+    let (code, overview, _) = iron(&["help"]);
+    assert_eq!(code, 0);
+    let listed: Vec<&str> = overview.lines().filter_map(|l| l.strip_prefix("  iron ")?.split_whitespace().next()).collect();
+    for name in iron_core::ops::OPERATIONS.iter().map(|op| op.name).chain(["new", "dev", "server", "user", "token", "agent", "version"]) {
+        assert_eq!(listed.iter().filter(|l| **l == name).count(), 1, "{name}: {overview}");
+    }
+    assert!(overview.lines().all(|l| l.chars().count() <= 120), "{overview}");
+    for name in listed {
+        let (code, by_help, _) = iron(&["help", name]);
+        assert!(code == 0 && by_help.contains(&format!("iron {name}")), "{name}: {by_help}");
+        assert_eq!(iron(&[name, "--help"]), (0, by_help, String::new()), "{name}");
+    }
+    let (code, _, err) = iron(&["help", "deploy"]);
+    assert!(code == 2 && err.contains("unknown command 'deploy'"), "{err}");
+}
+
+#[test]
 fn help_names_every_template() {
-    let (code, out, _) = iron(&["help"]);
+    let (code, out, _) = iron(&["help", "new"]);
     assert_eq!(code, 0);
     assert!(out.contains(&format!("--template {}]", Template::NAMES.join("|"))), "{out}");
 }
@@ -306,14 +405,12 @@ fn req_cli_022_023_review_shows_what_can_move_equipment_in_the_files_and_in_a_ra
     let tmp = TempDir::new("cli-review");
     let dir = tmp.join("repo/site");
     std::fs::create_dir_all(tmp.join("repo")).unwrap();
+    git(&tmp.join("repo"), &["init", "-q", "-b", "main"]);
     assert_eq!(iron(&["new", dir.to_str().unwrap(), "--template", "greenhouse"]).0, 0);
     let review = |args: &[&str]| {
         let (code, out, err) = iron_in(&dir, &[&["review", "--json"], args].concat());
         (code, serde_json::from_str::<serde_json::Value>(&out).unwrap_or_default(), err)
     };
-    let (code, _, err) = review(&[]);
-    assert!(code == 2 && err.contains("git"), "{err}");
-    git(&tmp.join("repo"), &["init", "-q", "-b", "main"]);
     assert!(!review(&[]).1["equipment"].as_array().unwrap().is_empty(), "before the first commit everything is new");
     git(&tmp.join("repo"), &["add", "."]);
     git(&tmp.join("repo"), &["commit", "-qm", "one"]);

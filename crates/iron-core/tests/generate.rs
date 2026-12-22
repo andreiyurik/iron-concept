@@ -36,7 +36,7 @@ fn req_typ_017_every_starter_validates_with_one_instance_and_simulates_every_tag
 }
 
 #[test]
-fn req_cli_012_to_017_019_020_028_generate_vectors() {
+fn req_cli_012_to_017_019_020_028_036_generate_vectors() {
     let src = std::fs::read_to_string(repo::path("conformance/generate.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
     assert!(problems.iter().all(|p| !p.syntax), "{problems:?}");

@@ -3,6 +3,7 @@ use crate::plc::{decode, is_part_of_a_program, PLC_DIR};
 use iron_config::mimic::is_mimic_file;
 use iron_config::schema::{in_package, is_yaml, CONFIG_DIR, PACKAGES_DIR};
 use iron_config::Files;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
@@ -14,9 +15,26 @@ pub struct Range {
     pub to: Option<String>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NewRepository {
+    Started,
+    AlreadyInside,
+    NotStarted(String),
+}
+
+#[must_use]
+pub fn start(root: &Path) -> NewRepository {
+    if git(root, &["rev-parse", "--git-dir"]).is_ok() {
+        return NewRepository::AlreadyInside;
+    }
+    git(root, &["init", "--quiet"]).map_or_else(NewRepository::NotStarted, |_| NewRepository::Started)
+}
+
 pub fn parse(root: &Path, range: Option<&str>) -> Result<Range, String> {
-    git(root, &["rev-parse", "--git-dir"])
-        .map_err(|e| format!("review compares versions kept in Git: run `git init` and commit the project first ({e})"))?;
+    if git(root, &["rev-parse", "--git-dir"]).is_err() {
+        git(root, &["--version"])?;
+        return Err("review compares versions kept in Git, and this directory is not in a repository: run `git init`, then commit".into());
+    }
     let Some(range) = range else {
         let from = resolve(root, HEAD).ok();
         return Ok(Range { from, to: None });
@@ -63,7 +81,10 @@ fn resolve(root: &Path, revision: &str) -> Result<String, String> {
 }
 
 fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
-    let out = Command::new("git").arg("-C").arg(root).args(args).output().map_err(|e| format!("cannot run git: {e}"))?;
+    let out = Command::new("git").arg("-C").arg(root).args(args).output().map_err(|e| match e.kind() {
+        ErrorKind::NotFound => "git is not installed".to_string(),
+        _ => format!("cannot run git: {e}"),
+    })?;
     if out.status.success() {
         Ok(out.stdout)
     } else {
