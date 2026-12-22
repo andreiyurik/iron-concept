@@ -71,8 +71,7 @@ pub(crate) async fn supervise<S: Session>(session: Arc<S>, mut backoff: Backoff)
             Err(ref e) if e.is_panic() => link.health.restarted(),
             Err(_) => return,
         }
-        let unreachable = S::HOLDS_VALUES || matches!(end, Ok(End::ConnectFailed));
-        if unreachable && !outage_reported {
+        if S::HOLDS_VALUES || (matches!(end, Ok(End::ConnectFailed)) && !outage_reported) {
             outage_reported = true;
             let outcomes = (0..link.points).map(|i| (i, Outcome::Unreachable)).collect();
             if !link.reading(Instant::now(), outcomes).await {
@@ -105,6 +104,7 @@ mod tests {
     struct Scripted<const HOLDS: bool> {
         link: Link<NoWrite>,
         runs: AtomicUsize,
+        answers: bool,
     }
 
     impl<const HOLDS: bool> Session for Scripted<HOLDS> {
@@ -116,7 +116,9 @@ mod tests {
         }
 
         async fn run(self: Arc<Self>) -> End {
-            self.link.health.answered();
+            if self.answers {
+                self.link.health.answered();
+            }
             match self.runs.fetch_add(1, Ordering::SeqCst) {
                 0 => End::Failed,
                 1 => panic!("a driver's bug"),
@@ -125,11 +127,11 @@ mod tests {
         }
     }
 
-    async fn readings<const HOLDS: bool>() -> Vec<Vec<(usize, Outcome)>> {
+    async fn readings<const HOLDS: bool>(answers: bool) -> Vec<Vec<(usize, Outcome)>> {
         let (events, mut seen) = mpsc::channel(16);
         let health = Arc::new(Health::default());
         let link = Link { alias: Arc::from("plc"), points: 2, health, events, writes: Writes::none() };
-        let session = Arc::new(Scripted::<HOLDS> { link, runs: AtomicUsize::new(0) });
+        let session = Arc::new(Scripted::<HOLDS> { link, runs: AtomicUsize::new(0), answers });
         supervise(session, Backoff::new(Duration::from_millis(1), Duration::from_millis(1), 1)).await;
         let mut readings = Vec::new();
         while let Ok(Event::Reading { outcomes, .. }) = seen.try_recv() {
@@ -141,7 +143,9 @@ mod tests {
     #[tokio::test]
     async fn req_drv_040_a_session_that_holds_values_leaves_none_behind_when_it_fails_or_panics() {
         let lost = vec![(0, Outcome::Unreachable), (1, Outcome::Unreachable)];
-        assert_eq!(readings::<true>().await, [lost.clone(), lost]);
-        assert!(readings::<false>().await.is_empty(), "a polled point is reported by the scan that failed");
+        for answers in [true, false] {
+            assert_eq!(readings::<true>(answers).await, [lost.clone(), lost.clone()], "both outages, answered or not");
+        }
+        assert!(readings::<false>(true).await.is_empty(), "a polled point is reported by the scan that failed");
     }
 }
