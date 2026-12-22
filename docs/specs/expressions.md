@@ -109,7 +109,8 @@ derived: "pump_03.current / 18.0 * 100"      # now a runtime expression over tag
 ```
 
 A value that is one `{…}` and nothing else becomes the number, bool, or text
-itself. A computed number that is not a whole-number result is rounded to 12
+itself. A parameter's name alone in braces inserts the value exactly as it was
+written: `plc_{n}` with `n: 01` is `plc_01`. A computed number that is not a whole-number result is rounded to 12
 significant digits, so `12.0 * 1.1` is `13.2`, and a negative number is
 parenthesized only where it follows a minus sign.
 

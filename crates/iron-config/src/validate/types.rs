@@ -3,7 +3,7 @@ use super::Validator;
 use crate::diag;
 use crate::model::{DeviceType, ParamKind, TypeParam};
 use crate::schema::{self, FieldSpec, INSTANCE_FIELDS, PARAM_FIELDS, TYPES, TYPE_FIELDS};
-use crate::yaml::{Entry, Kind, Node};
+use crate::yaml::{self, Entry, Kind, Node, Value};
 use iron_domain::expr::{template_names, Param};
 use iron_domain::path::is_path_segment;
 use std::collections::{BTreeMap, BTreeSet};
@@ -68,19 +68,18 @@ pub(super) fn keys(fields: &[Field]) -> Vec<String> {
     fields.iter().map(|f| f.key.clone()).collect()
 }
 
-pub(super) fn argument(kind: Option<ParamKind>, node: &Node) -> Result<Param, String> {
-    let Kind::Scalar { text, quoted } = &node.kind else { return Err("a parameter takes one value".into()) };
+pub(super) fn argument(kind: Option<ParamKind>, value: &Value) -> Result<Param, String> {
+    let (text, plain) = match value {
+        Value::Text(text) => (text, Param::Text(text.clone())),
+        Value::Raw(text) => (text, plain_argument(text)),
+        Value::Seq(_) | Value::Map(_) => return Err("a parameter takes one value".into()),
+    };
     if text.contains('{') {
         return Err("a parameter's value is written out, without {…}".into());
     }
-    if text.is_empty() && !quoted {
+    if *value == Value::Raw(String::new()) {
         return Err("no value is written".into());
     }
-    let plain = match (node.as_f64(), node.as_bool()) {
-        (Some(value), _) => Param::Number { value, int: text.starts_with("0x") || !text.contains(['.', 'e', 'E']) },
-        (_, Some(value)) => Param::Bool(value),
-        _ => Param::Text(text.clone()),
-    };
     let fits = match kind {
         None | Some(ParamKind::Text) => true,
         Some(ParamKind::Number) => matches!(plain, Param::Number { .. }),
@@ -91,6 +90,25 @@ pub(super) fn argument(kind: Option<ParamKind>, node: &Node) -> Result<Param, St
         Some(ParamKind::Text) => Ok(Param::Text(text.clone())),
         Some(kind) if !fits => Err(format!("expected {}, found '{text}'", kind.name())),
         _ => Ok(plain),
+    }
+}
+
+fn kind_of(value: &Param) -> ParamKind {
+    match value {
+        Param::Number { .. } => ParamKind::Number,
+        Param::Bool(_) => ParamKind::Bool,
+        Param::Text(_) => ParamKind::Text,
+    }
+}
+
+fn plain_argument(text: &str) -> Param {
+    match (yaml::number(text), text) {
+        (Some(value), _) => {
+            let int = text.starts_with("0x") || !text.contains(['.', 'e', 'E']);
+            Param::Number { value, int, written: Some(text.into()) }
+        }
+        (None, "true" | "false") => Param::Bool(text == "true"),
+        _ => Param::Text(text.into()),
     }
 }
 
@@ -234,22 +252,21 @@ impl<'a> Validator<'a> {
         if let Some(text) = entry.value.get("description").and_then(Node::as_str) {
             param.description = Some(text.to_string());
         }
-        if let Some(default) = entry.value.get("default") {
-            if param.kind.is_none() {
-                param.kind = argument(None, default).ok().map(|value| match value {
-                    Param::Number { .. } => ParamKind::Number,
-                    Param::Bool(_) => ParamKind::Bool,
-                    Param::Text(_) => ParamKind::Text,
-                });
-            }
-            match argument(param.kind, default) {
-                Ok(value) => {
-                    param.default = Some(default.to_value());
-                    resolved.defaults.insert(name.clone(), value);
-                }
+        let written = entry.value.get("default");
+        if let Some(default) = written {
+            param.default = (!default.is_null()).then_some(default.to_value());
+        }
+        resolved.defaults.remove(name);
+        if let Some(default) = param.default.clone() {
+            param.kind = param.kind.or_else(|| argument(None, &default).ok().map(|value| kind_of(&value)));
+            match argument(param.kind, &default) {
+                Ok(value) => drop(resolved.defaults.insert(name.clone(), value)),
                 Err(message) => {
-                    let hint = "Give a default of the parameter's own type, or remove `default` to make it required.";
-                    self.report(diag::PARAM_VALUE, file, &format!("{path}.default"), default.span, &message, hint);
+                    let (at, whose) = written
+                        .or(entry.value.get("type"))
+                        .map_or((entry.key_span, ""), |n| (n.span, if written.is_some() { "" } else { " as the inherited default" }));
+                    let hint = "Give a default of the parameter's own type, or `default: null` to make it required.";
+                    self.report(diag::PARAM_VALUE, file, &format!("{path}.default"), at, &format!("{message}{whose}"), hint);
                 }
             }
         }
@@ -265,8 +282,7 @@ impl<'a> Validator<'a> {
                 self.report(diag::SUBSTITUTION, file, &path, e.key_span, "a name cannot hold {…}", hint);
                 continue;
             }
-            let removed = matches!(&e.value.kind, Kind::Scalar { text, quoted: false } if text == "null");
-            let value = if removed {
+            let value = if e.value.is_null() {
                 Part { at: Place::new(file, e.value.span), body: Body::Removed }
             } else {
                 self.lift(file, &path, &e.value, names)

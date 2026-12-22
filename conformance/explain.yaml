@@ -664,7 +664,7 @@ cases:
             tags: [pump_02.running, pump_02.current]
             commands: [pump_02.run]
         tags:
-          pump_01.running: { instance: pump_01, file: config/types/pump.yaml, line: 6, config: { source: modbus://plc/coil/16 } }
+          pump_01.running: { instance: pump_01, file: config/types/pump.yaml, line: 6, config: { source: modbus://plc/coil/0x10 } }
         commands:
           pump_01.run: { instance: pump_01, area: pump_01 }
 

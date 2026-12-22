@@ -57,8 +57,8 @@ fuzz_target!(|data: &[u8]| {
     let expanded = expand(&src, &|name| match slot(name, &choices) % 4 {
         0 => None,
         1 => Some(Param::Text(name.to_uppercase())),
-        2 => Some(Param::Number { value: f64::from(slot(name, &choices)), int: true }),
-        _ => Some(Param::Number { value: f64::from(slot(name, &choices)) / 7.0, int: false }),
+        2 => Some(Param::Number { value: f64::from(slot(name, &choices)), int: true, written: None }),
+        _ => Some(Param::Number { value: f64::from(slot(name, &choices)) / 7.0, int: false, written: None }),
     });
     if let Ok(Param::Number { value, .. }) = expanded {
         assert!(value.is_finite(), "a non-finite expansion {value}");

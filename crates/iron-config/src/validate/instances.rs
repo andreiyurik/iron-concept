@@ -135,7 +135,8 @@ impl<'a> Validator<'a> {
         let commands = self.expanded_file(instance, &effective.commands, &mut expansion);
         self.command_file(EXPANDED, &commands);
 
-        let given: BTreeMap<_, _> = instance.arguments().map(|e| (e.key.clone(), e.value.to_value())).collect();
+        let given: BTreeMap<_, _> =
+            instance.arguments().filter(|e| !e.value.is_null()).map(|e| (e.key.clone(), e.value.to_value())).collect();
         let defaults = resolved.params.iter().filter(|(name, _)| !given.contains_key(*name));
         let known = Instance {
             at: self.position(instance.file, instance.key.span()),
@@ -167,7 +168,10 @@ impl<'a> Validator<'a> {
                 );
                 continue;
             };
-            match argument(param.kind, &e.value) {
+            if e.value.is_null() {
+                continue;
+            }
+            match argument(param.kind, &e.value.to_value()) {
                 Ok(value) => drop(arguments.insert(e.key.clone(), value)),
                 Err(message) => {
                     arguments.remove(&e.key);
@@ -179,7 +183,7 @@ impl<'a> Validator<'a> {
         let missing: Vec<&str> = resolved
             .params
             .iter()
-            .filter(|(name, p)| p.default.is_none() && instance.node.get(name).is_none())
+            .filter(|(name, p)| p.default.is_none() && instance.node.get(name).is_none_or(Node::is_null))
             .map(|(n, _)| n.as_str())
             .collect();
         if !missing.is_empty() {

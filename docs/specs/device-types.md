@@ -89,9 +89,11 @@ centrifugal_pump` the parameters and the instances.
 - **Parameters.** A parameter has an optional `type` (`number`, `integer`,
   `bool`, `text`), `default`, and `description`; without a default it is
   required. A default without a `type` gives the parameter the type
-  `number`, `bool`, or `text`. A missing parameter (IRON-E105), one the type
-  lacks (IRON-E104), and a value of another type (IRON-E106) MUST be errors
-  at the instance. `REQ-TYP-009 unit`
+  `number`, `bool`, or `text`. `null` is no value and no
+  default. A default a child type inherits is checked against the type the
+  child gives. A missing parameter (IRON-E105), one the type lacks
+  (IRON-E104), and a value of another type (IRON-E106) MUST be errors at
+  the instance. `REQ-TYP-009 unit`
 - **Substitution.** `{…}` in any value of a type or an override is replaced
   once, at expansion, by the expansion context of the one expression
   language ([expressions.md](expressions.md#expansion-context)); the names

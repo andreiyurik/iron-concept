@@ -544,7 +544,7 @@ pub struct Evaluated {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Param {
-    Number { value: f64, int: bool },
+    Number { value: f64, int: bool, written: Option<String> },
     Bool(bool),
     Text(String),
 }
@@ -566,7 +566,8 @@ impl Param {
 impl fmt::Display for Param {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Param::Number { value, int: false } if value.fract() == 0.0 => write!(f, "{value}.0"),
+            Param::Number { written: Some(text), .. } => f.write_str(text),
+            Param::Number { value, int: false, .. } if value.fract() == 0.0 => write!(f, "{value}.0"),
             Param::Number { value, .. } => write!(f, "{value}"),
             Param::Bool(b) => write!(f, "{b}"),
             Param::Text(text) => f.write_str(text),
@@ -650,7 +651,7 @@ fn substitute(group: &Group, params: &dyn Fn(&str) -> Option<Param>) -> Result<P
         Some(Value::Bool(b)) => Ok(Param::Bool(b)),
         Some(Value::Number(value)) => {
             let int = expr.is_int(&|name| matches!(params(name), Some(Param::Number { int: true, .. }))) && value.fract() == 0.0;
-            Ok(Param::Number { value: if int { value } else { without_float_noise(value) }, int })
+            Ok(Param::Number { value: if int { value } else { without_float_noise(value) }, int, written: None })
         }
         None => Err(fail(ErrorKind::NoValue, "the expansion has no finite numeric value".into())),
     }

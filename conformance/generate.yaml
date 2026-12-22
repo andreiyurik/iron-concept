@@ -474,3 +474,27 @@ cases:
     generate: { what: tag, name: a.b, params: "x: 1" }
     expect:
       error: "only for instance"
+
+  - name: the first instance goes under an empty instances map
+    requirement: REQ-CLI-020
+    files:
+      config/types/pump.yaml: |
+        tags:
+          running: { source: "modbus://plc/coil/0", type: bool }
+      config/tags/instances.yaml: |
+        instances: {}
+    generate: { what: instance, name: pump_01, type: pump }
+    expect:
+      notes: 0
+      files:
+        config/tags/instances.yaml: |
+          instances: { pump_01: { type: pump } }
+
+  - name: instances is not an area for a tag
+    requirement: REQ-CLI-017
+    files:
+      config/tags/a.yaml: |
+        a: {}
+    generate: { what: tag, name: instances.foo, source: "modbus://plc/coil/0" }
+    expect:
+      error: "reserved for instances of device types"
