@@ -2,6 +2,7 @@ use crate::edit::{inline, render, Value};
 use crate::manifest::{self, Declared, Manifest, TagEntry, NOT_IMPLEMENTED, OWNER};
 use iron_config::diag::Report;
 use iron_config::schema::{FieldSpec, COMMAND_FIELDS, EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT, EVIDENCE_QUOTE, NOTIFICATIONS, TAG_FIELDS};
+use iron_config::system_alarms::rule_alarm;
 use iron_config::yaml::{member, Member};
 use iron_config::{model, Files};
 use iron_domain::time::Millis;
@@ -357,6 +358,9 @@ fn command_text(name: &str, d: &Declared) -> String {
     for (_, evidence) in evidence {
         line(&mut out, EVIDENCE.name, &evidence);
     }
+    for alarm in rule_alarms(name, &d.config) {
+        line(&mut out, "on failure", &format!("priority-1 alarm {alarm}"));
+    }
     if has_schedule(&d.config) {
         line(&mut out, "schedules", SCHEDULE_TIME);
     }
@@ -365,6 +369,12 @@ fn command_text(name: &str, d: &Declared) -> String {
     line(&mut out, "declared", &format!("{}:{}", d.file, d.line));
     line(&mut out, "not built", &not_built());
     out
+}
+
+fn rule_alarms(command: &str, config: &[Member]) -> Vec<String> {
+    let Some(Value::Map(rules)) = member(config, "rules") else { return Vec::new() };
+    let alarms = rules.iter().filter_map(|rule| rule_alarm(&format!("{command}.{}", rule.key)));
+    alarms.map(|key| format!("{}.alarms.{}", key.tag, key.alarm)).collect()
 }
 
 fn has_schedule(config: &[Member]) -> bool {

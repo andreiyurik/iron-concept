@@ -4,9 +4,10 @@ use std::sync::Arc;
 
 use axum::Router;
 use iron_command::{Commander, Definition, Journal, Settings};
-use iron_config::model::{AlarmInfo, Connection, Project, Source};
+use iron_config::model::{Connection, Project, Source};
+use iron_config::system_alarms::correction_alarm;
 use iron_domain::command::grace;
-use iron_domain::path::{CommandPath, TagPath};
+use iron_domain::path::CommandPath;
 use iron_domain::time::Millis;
 use iron_domain::transport::DEFAULT_HEARTBEAT_INTERVAL;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
@@ -18,14 +19,12 @@ use iron_transport::{Clock, CommandSender, EdgeConnector};
 use tokio::task::JoinHandle;
 
 use crate::automation::Automation;
+use crate::rule_alarms::RuleAlarms;
 use crate::subsystem::Subsystem;
 use crate::{Error, CLOSE_GRACE};
 
 pub const COMMAND_JOURNAL_FILE: &str = "commands.db";
 pub const RESULT_RETENTION: Millis = Millis::from_mins(10);
-pub const CORRECTION_ALARM: &str = "correction";
-pub const CORRECTION_PRIORITY: u8 = 1;
-pub const CORRECTION_TAG_PREFIX: &str = "_iron.server.commands";
 
 fn command_service(mut task: JoinHandle<()>, inbox_held_open: Commander, automation: Automation) -> Subsystem {
     Subsystem::spawn("commands", CLOSE_GRACE, move |stop| async move {
@@ -82,45 +81,17 @@ pub fn longest_window(definitions: &BTreeMap<CommandPath, Definition>) -> Millis
     definitions.values().map(|d| d.def.window(d.grace)).max().unwrap_or(Millis::ZERO)
 }
 
-#[must_use]
-pub fn correction_alarm_tag(command: &str) -> Option<TagPath> {
-    TagPath::parse(&format!("{CORRECTION_TAG_PREFIX}.{command}")).ok()
-}
-
-fn correction_alarm_info(command: &CommandPath) -> AlarmInfo {
-    AlarmInfo {
-        priority: CORRECTION_PRIORITY,
-        message: format!("A result for {command} arrived after its outcome was recorded; the command journal was corrected"),
-        suppressed_when: None,
-        cause: Some("The edge reported a result after the Command Service had recorded the command as outcome unknown, or contradicted an authoritative EXPIRED: the link or the edge was slow or failed while the command was in flight.".to_string()),
-        consequence: Some("What the operator was told about this command was incomplete: the write may have happened when the screen said its outcome was unknown.".to_string()),
-        operator_action: Some(format!("Read the command's record in the command journal, check the process, and decide whether {command} needs to be issued again.")),
-        adjustable: false,
-    }
-}
-
-fn register_correction_alarms(server: &Arc<Server>, project: &Project) -> Result<(), Error> {
-    let mut journal = server.journal();
-    for path in project.commands.keys() {
-        let Some(tag) = correction_alarm_tag(path.as_str()) else { continue };
-        journal
-            .add_system_alarm(&tag, CORRECTION_ALARM, correction_alarm_info(path))
-            .map_err(|e| Error::Refused(format!("cannot register the correction alarm of {path}: {e}")))?;
-    }
-    Ok(())
-}
-
 fn correction_notice(server: &Arc<Server>, clock: Arc<dyn Clock>) -> iron_command::CorrectionNotice {
     let server = Arc::downgrade(server);
     Arc::new(move |entry: &iron_command::Entry| {
-        let (Some(server), Some(tag)) = (server.upgrade(), correction_alarm_tag(&entry.request.command)) else { return };
+        let (Some(server), Some(key)) = (server.upgrade(), correction_alarm(&entry.request.command)) else { return };
         let now = clock.now();
         let raised = [AlarmTransition::Active, AlarmTransition::Rtn]
             .into_iter()
             .enumerate()
             .map(|(i, transition)| {
                 let ts = now.saturating_add(Millis::from_ms(i64::try_from(i).unwrap_or(0)));
-                DataMessage::Alarm(AlarmEvent { tag: tag.clone(), alarm: CORRECTION_ALARM.to_string(), transition, ts })
+                DataMessage::Alarm(AlarmEvent { tag: key.tag.clone(), alarm: key.alarm.clone(), transition, ts })
             })
             .collect::<Vec<_>>();
         drop(tokio::task::spawn_blocking(move || server.ingest_own(&raised)));
@@ -152,11 +123,11 @@ pub fn wire(wiring: &Wiring<'_>, plan: Plan, config: EdgeConfig, edges: EdgeConn
         state.value.map(|value| Sample { value, quality: state.quality })
     });
     let settings = Settings { config_hash: wiring.hash.to_string(), retention: RESULT_RETENTION };
-    register_correction_alarms(wiring.server, wiring.project)?;
     let notice = correction_notice(wiring.server, wiring.clock.clone());
     let running = iron_command::start(definitions, journal, sender, wiring.clock.clone(), current.clone(), notice, settings)
         .map_err(|e| Error::Refused(format!("cannot start the Command Service: {e}")))?;
-    let automation = Automation::new(running.commander.clone(), current, wiring.clock.clone(), wiring.site_zone);
+    let automation =
+        Automation::new(running.commander.clone(), current, wiring.clock.clone(), wiring.site_zone, RuleAlarms::new(wiring.server));
     let service = command_service(running.task, running.commander.clone(), automation);
     let beside = iron_command::router(running.commander);
     Ok(Wired { edge, beside, service, recovered: running.recovered })
@@ -188,7 +159,7 @@ mod tests {
             settings,
         )
         .unwrap();
-        let automation = Automation::new(running.commander.clone(), feedback, clock, || None);
+        let automation = Automation::new(running.commander.clone(), feedback, clock, || None, RuleAlarms::default());
         let mut subsystems = Subsystems::default();
         subsystems.register(command_service(running.task, running.commander.clone(), automation));
         drop(running.commander);

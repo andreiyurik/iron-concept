@@ -94,6 +94,7 @@ rules! {
     RULE             = "IRON-E056", Some("REQ-CMD-022"), "specs/command-path.md";
     RULE_AUTHORITY   = "IRON-E057", Some("REQ-CMD-022"), "specs/command-path.md";
     RULE_SCHEDULE    = "IRON-E058", Some("REQ-CMD-027"), "specs/command-path.md";
+    RULE_STUCK       = "IRON-E059", Some("REQ-CMD-030"), "specs/command-path.md";
     CONNECTION       = "IRON-E060", None, "specs/protocol-drivers.md";
     CONNECTION_BLOCK = "IRON-E061", Some("REQ-DRV-020"), "specs/protocol-drivers.md";
     HOST_SEGMENT     = "IRON-E062", Some("REQ-DRV-019"), "specs/protocol-drivers.md";
@@ -127,6 +128,7 @@ rules! {
     RETENTION_ORDER  = "IRON-W002", Some("REQ-HIS-014"), "specs/historian.md";
     BOOL_DEADBAND    = "IRON-W003", None, "specs/tag-model.md";
     NO_PROTECTION    = "IRON-W004", Some("REQ-CMD-022"), "specs/command-path.md";
+    RULE_MAY_BE_REFUSED = "IRON-W090", Some("REQ-CMD-030"), "specs/command-path.md";
     NOT_VALIDATED    = "IRON-W900", None, "business/roadmap.md";
 }
 

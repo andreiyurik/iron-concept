@@ -404,6 +404,14 @@ impl Journal {
         self.entry_where("request_id", request_id)
     }
 
+    pub fn latest_of(&self, identity: &str) -> Result<Option<Entry>, JournalError> {
+        let latest: Option<String> = self
+            .conn
+            .query_row("SELECT id FROM commands WHERE identity = ?1 ORDER BY seq DESC LIMIT 1", [identity], |r| r.get(0))
+            .optional()?;
+        latest.map_or(Ok(None), |id| self.entry(&id))
+    }
+
     pub fn last_issued_at(&self, command: &str) -> Result<Option<Timestamp>, JournalError> {
         Ok(self
             .conn

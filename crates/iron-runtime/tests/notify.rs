@@ -246,3 +246,44 @@ async fn req_ntf_029_a_failed_delivery_thread_raises_the_delivery_alarm_and_mark
     common::known(a, "plant.level").await;
     site.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_028_the_alarm_of_a_refused_rule_reaches_the_bot() {
+    let command = r#"
+plant:
+  valve:
+    target: modbus://plc_01/holding/0x0010
+    type: float32
+    unit: "%"
+    limits: [0, 100]
+    max_step: 10
+    feedback_tag: plant.valve_position
+    protection: "end-stops"
+    rules:
+      open: { when: "plant.valve_position < 50", value: 90 }
+"#;
+    let position = r#"
+plant:
+  valve_position:
+    source: modbus://plc_01/holding/0x0040
+    simulate: "step:0:0:1s"
+    type: float32
+    unit: "%"
+    range: [0, 100]
+"#;
+    let connections = common::connections(9);
+    let files = [
+        ("config/tags/valve.yaml", position),
+        ("config/commands/valve.yaml", command),
+        ("config/connections.yaml", &connections),
+        ("config/notifications.yaml", NOTIFICATIONS),
+    ];
+    let f = fixture("notify-rule", &files);
+    let bot = FakeTelegram::start();
+    let site = iron_runtime::start(options(&f, &bot)).await.unwrap();
+    eventually("the rule's alarm at the bot", || async {
+        bot.take().into_iter().find(|r| r.text().contains("The rule plant.valve.open acted") && r.text().contains("P1 ACTIVE"))
+    })
+    .await;
+    site.shutdown().await.unwrap();
+}

@@ -5,6 +5,7 @@ pub mod files;
 pub mod mimic;
 pub mod model;
 pub mod schema;
+pub mod system_alarms;
 pub mod validate;
 pub mod yaml;
 

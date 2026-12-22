@@ -4,7 +4,9 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use common::{add_user, eventually, fixture, get, get_as, login, options, post, post_as, Fixture};
+use iron_command::journal::NewCommand;
 use iron_domain::auth::Role;
+use iron_domain::time::{Millis, Timestamp};
 use serde_json::Value;
 
 const TAGS: &str = r#"
@@ -169,4 +171,104 @@ async fn req_cmd_021_023_025_api_022_a_schedule_reasserts_its_window_once_at_sta
     tokio::time::sleep(Duration::from_millis(1500)).await;
     assert_eq!(sent_by_rules(second.address).await.len(), 1, "a schedule in manual sends nothing at start");
     second.shutdown().await.unwrap();
+}
+
+const FAR_ALARM: &str = "/api/v1/alarms/_iron.server.rules.site.vent_far.hot/failed";
+
+async fn rule_alarm(address: SocketAddr, rule: &str) -> Value {
+    let tag = format!("_iron.server.rules.{rule}");
+    let listed = get(address, "/api/v1/alarms").await.json();
+    listed["alarms"].as_array().unwrap().iter().find(|a| a["tag"] == tag && a["alarm"] == "failed").cloned().unwrap()
+}
+
+async fn rule_alarm_becomes(address: SocketAddr, rule: &str, state: &str) -> Value {
+    eventually(&format!("{rule} {state}"), || async { Some(rule_alarm(address, rule).await).filter(|a| a["state"] == state) }).await
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_028_029_a_refused_rule_raises_its_alarm_which_outlives_a_restart_and_clears_when_the_rule_succeeds() {
+    let f = site("automation-alarm", "0s");
+    let first = iron_runtime::start(options(&f)).await.unwrap();
+    let a = first.address;
+    let raised = rule_alarm_becomes(a, "site.vent_far.hot", "UNACK_ACTIVE").await;
+    assert_eq!(raised["priority"], 1, "{raised:#}");
+    let ack = post(a, &format!("{FAR_ALARM}/acknowledge"), "{}").await;
+    assert_eq!(ack.status, 200, "{}", ack.body);
+    eventually("the other rule confirmed", || async {
+        sent_by_rules(a).await.iter().any(|r| r["command"] == "site.vent_setpoint" && r["state"] == "CONFIRMED").then_some(())
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(rule_alarm(a, "site.vent_setpoint.hot").await["state"], "NORMAL", "a rule that succeeded has no alarm");
+    assert_eq!(rule_alarm(a, "site.vent_far.hot").await["state"], "ACK_ACTIVE", "one refusal is announced once");
+    first.shutdown().await.unwrap();
+
+    let commands_file = f.project.join("config/commands/vent.yaml");
+    std::fs::write(&commands_file, commands("1h")).unwrap();
+    let second = iron_runtime::start(options(&f)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    assert_eq!(rule_alarm(second.address, "site.vent_far.hot").await["state"], "ACK_ACTIVE", "a restart announces nothing again");
+    second.shutdown().await.unwrap();
+
+    std::fs::write(&commands_file, commands("0s").replace("max_step: 50", "max_step: 100").replace("value: 40", "value: 100")).unwrap();
+    let third = iron_runtime::start(options(&f)).await.unwrap();
+    rule_alarm_becomes(third.address, "site.vent_far.hot", "NORMAL").await;
+    third.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_029_putting_a_rule_in_manual_clears_its_alarm() {
+    let f = site("automation-alarm-manual", "0s");
+    let site = iron_runtime::start(options(&f)).await.unwrap();
+    let a = site.address;
+    rule_alarm_becomes(a, "site.vent_far.hot", "UNACK_ACTIVE").await;
+    assert_eq!(post(a, "/api/v1/manual", &manual("site", true)).await.status, 200);
+    rule_alarm_becomes(a, "site.vent_far.hot", "UNACK_RTN").await;
+    assert_eq!(post(a, "/api/v1/manual", &manual("site", false)).await.status, 200);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(rule_alarm(a, "site.vent_far.hot").await["state"], "UNACK_RTN", "leaving manual raises nothing");
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_028_a_command_whose_feedback_never_comes_raises_the_alarm_of_its_rule() {
+    let tags =
+        format!("{TAGS}  stuck:\n    derived: \"site.vent_position * 0\"\n    type: float32\n    unit: \"%\"\n    range: [0, 100]\n");
+    let command = vent_setpoint(r#"hot: { when: "site.temperature > 28", value: 40 }"#)
+        .replace("feedback_tag: site.vent_position", "feedback_tag: site.stuck");
+    let connections = common::connections(9);
+    let files =
+        [("config/tags/site.yaml", tags.as_str()), ("config/commands/vent.yaml", &command), ("config/connections.yaml", &connections)];
+    let f = fixture("automation-alarm-feedback", &files);
+    let site = iron_runtime::start(options(&f)).await.unwrap();
+    rule_alarm_becomes(site.address, "site.vent_setpoint.hot", "UNACK_ACTIVE").await;
+    let sent = sent_by_rules(site.address).await;
+    assert_eq!((sent[0]["state"].as_str(), sent[0]["reason"].as_str()), (Some("FAILED"), Some("feedback_timeout")), "{sent:#?}");
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_028_a_rules_command_cut_off_by_a_crash_raises_the_alarm_at_the_next_start() {
+    let f = site("automation-alarm-crash", "1h");
+    std::fs::create_dir_all(&f.data).unwrap();
+    let now = common::now_ms();
+    let in_flight = NewCommand {
+        request_id: "before-crash".into(),
+        command: "site.vent_far".into(),
+        value: iron_domain::Value::Number(40.0),
+        previous: None,
+        issued_at: Timestamp::from_epoch_ms(now),
+        ttl: Millis::from_secs(10),
+        deadline: Timestamp::from_epoch_ms(now + 60_000),
+        awaits_feedback: true,
+        config_hash: "old".into(),
+        identity: "rule:site.vent_far.hot".into(),
+        role: "operator".into(),
+        confirmed: false,
+    };
+    iron_command::Journal::open(&f.data.join(iron_runtime::commands::COMMAND_JOURNAL_FILE)).unwrap().issue(&in_flight).unwrap();
+    let site = iron_runtime::start(options(&f)).await.unwrap();
+    rule_alarm_becomes(site.address, "site.vent_far.hot", "UNACK_ACTIVE").await;
+    assert_eq!(rule_alarm(site.address, "site.vent_setpoint.hot").await["state"], "NORMAL");
+    site.shutdown().await.unwrap();
 }
