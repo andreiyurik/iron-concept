@@ -1,5 +1,6 @@
 #![no_main]
 
+use iron_config::protocol::s7;
 use iron_domain::decode::ByteOrder;
 use iron_domain::expr::Type;
 use iron_domain::path::{is_path_segment, Alias};
@@ -53,6 +54,11 @@ fuzz_target!(|data: &[u8]| {
     }
     assert!(is_path_segment(Alias::of_host(&src).as_str()), "{:?} is not a path segment", Alias::of_host(&src));
     let _ = from_datasheet(&src);
+
+    if let Ok(address) = s7::parse(&src) {
+        let canonical = format!("s7://{}/{}", address.host, address.item);
+        assert_eq!(s7::parse(&canonical).as_ref(), Ok(&address), "{canonical} reads differently from {src:?}");
+    }
 
     if let Ok(generator) = parse_sim(&src) {
         let expected = generator.kind();

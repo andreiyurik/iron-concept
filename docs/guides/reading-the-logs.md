@@ -82,6 +82,8 @@ warn edge: connection down alias=gh_node_2 target=127.0.0.1:15020 cause=unreacha
 | `connection down … cause=no-answer` | Connected, but no reply within the connection's `timeout`: wrong `unit`, a gateway with nothing behind it, or a timeout too short for the link. |
 | `connection up … changes=14` | The connection is flapping: 14 changes since the last line. Check cabling or Wi-Fi; the `online` system tag in history has every change. |
 | `device exception … code=2 suppressed=599` | The device refuses an address (code 2, illegal data address) — the tag's register is wrong for this device. Logged once a minute while it repeats. |
+| `s7 connection refused … rack=0 slot=2 hint=…` | The PLC is reachable but gave no session: usually the wrong `cpu` or `slot` in `config/connections.yaml`. |
+| `s7 address refused … address=DB10.DBD4 code=0x05 points=3 hint=…` | The CPU refuses this address, and `points` tags of that area in the same answer. The hint names the usual cause: PUT/GET not permitted, `Optimized block access` still set, or a block that is missing or shorter. |
 | `edge buffer store was unreadable and was quarantined moved_to=…` | The buffer file was damaged and set aside; acquisition goes on. Look at the disk. |
 | `store migrated … from=1 to=2` | A new binary upgraded a store; rolling back needs the copy from before ([deployment.md](../specs/deployment.md#upgrades-and-rollback)). |
 | `historian maintenance failed …`, `notifications: …` | A subsystem fails while the site keeps running; a line follows when it works again. |

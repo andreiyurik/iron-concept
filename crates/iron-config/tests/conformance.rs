@@ -446,3 +446,80 @@ fn req_cfg_014_a_mimic_edit_changes_the_config_hash() {
     assert_ne!(hash("<rect id=\"a\"/>"), hash("<rect id=\"b\"/>"));
     assert_eq!(hash("<rect id=\"a\"/>"), hash("<rect id=\"a\"/>"));
 }
+
+fn s7_site(connections: &str, area: &str, commands: &str) -> iron_config::Checked {
+    let files = [("config/tags/a.yaml", area), ("config/connections.yaml", connections), ("config/commands/a.yaml", commands)];
+    iron_config::check(&files.into_iter().filter(|(_, text)| !text.is_empty()).map(|(f, t)| (f.to_string(), t.to_string())).collect())
+}
+
+fn hint_at(report: &iron_config::Report, path: &str) -> String {
+    let hints = report.diagnostics.iter().filter(|d| d.location.path == path && d.severity == Severity::Error);
+    hints.map(|d| format!("{} {}", d.code, d.hint)).collect::<Vec<_>>().join("\n")
+}
+
+#[test]
+fn req_drv_060_s7_addresses_are_read_as_an_engineer_writes_them_and_refused_with_the_correction() {
+    let vector = repo::vector("s7.yaml");
+    let s7 = iron_config::protocol::Protocol::of_scheme("s7").unwrap();
+    for case in vector["addresses"].as_array().unwrap() {
+        let text = case["text"].as_str().unwrap();
+        let parsed = s7.parse(&format!("s7://plc/{text}"));
+        match case["types"].as_array() {
+            Some(types) => {
+                let item = parsed.unwrap_or_else(|p| panic!("{text}: {p:?}")).s7().unwrap().item;
+                assert_eq!(item.to_string(), text);
+                let got: Vec<&str> = item.size.types().iter().map(|t| t.name()).collect();
+                assert_eq!(got, types.iter().map(|t| t.as_str().unwrap()).collect::<Vec<_>>(), "{text}");
+            }
+            None => {
+                let hint = parsed.expect_err(text).hint;
+                assert!(hint.contains(case["hint"].as_str().unwrap()), "{text}: {hint}");
+            }
+        }
+    }
+}
+
+#[test]
+fn req_drv_061_a_type_the_address_cannot_hold_and_a_command_to_an_input_are_refused() {
+    let tags = "a:\n  narrow: { source: \"s7://plc/DB1.DBW4\", type: float32, unit: C, range: [0, 9] }\n  long: { source: \"s7://plc/DB1.DBD8\", type: float64, unit: C, range: [0, 9] }\n  flag: { source: \"s7://plc/DB1.DBB2\", type: bool }\n  good: { source: \"s7://plc/DB1.DBD0\", type: float32, unit: C, range: [0, 9] }\n";
+    let commands = "a:\n  into_input: { target: \"s7://plc/I0.1\", type: bool }\n  bit: { target: \"s7://plc/DB1.DBX0.1\", type: bool }\n";
+    let report = s7_site("", tags, commands).report;
+    assert!(hint_at(&report, "a.narrow.source").contains("s7://plc/DB1.DBD4"), "{:#?}", report.diagnostics);
+    assert!(hint_at(&report, "a.long.source").contains("64 bits"));
+    assert!(hint_at(&report, "a.flag.source").contains("s7://plc/DB1.DBX2.0"));
+    assert!(hint_at(&report, "a.into_input.target").contains("output (Q)"));
+    assert_eq!(report.diagnostics.iter().filter(|d| d.severity == Severity::Error).count(), 4, "{:#?}", report.diagnostics);
+}
+
+#[test]
+fn req_drv_062_the_cpu_family_gives_the_slot_and_an_s7_400_must_state_it() {
+    let tag = "a:\n  x: { source: \"s7://plc/M0.0\", type: bool }\n";
+    let place = |connections: &str| {
+        let checked = s7_site(connections, tag, "");
+        let project = checked.project;
+        assert!(checked.report.is_valid(), "{:#?}", checked.report.diagnostics);
+        let settings = project.connections["plc"].settings.s7().unwrap().clone();
+        (settings.port, settings.rack, settings.slot)
+    };
+    assert_eq!(place("plc: { host: 10.0.0.8 }"), (102, 0, 1));
+    assert_eq!(place("plc: { host: 10.0.0.8, cpu: s7-1200 }"), (102, 0, 1));
+    assert_eq!(place("plc: { host: 10.0.0.8, cpu: s7-300 }"), (102, 0, 2));
+    assert_eq!(place("plc: { host: 10.0.0.8, cpu: s7-400, rack: 1, slot: 4, port: 1102 }"), (1102, 1, 4));
+    let refused = |connections: &str, path: &str| hint_at(&s7_site(connections, tag, "").report, path);
+    assert!(refused("plc: { host: 10.0.0.8, cpu: s7-400 }", "plc.cpu").contains("slot: 3"));
+    assert!(refused("plc: { host: 10.0.0.8, cpu: S7-1500T }", "plc.cpu").contains("s7-1500"));
+    assert!(refused("plc: { host: 10.0.0.8, unit: 1 }", "plc.unit").starts_with("IRON-E121"));
+}
+
+#[test]
+fn req_drv_041_one_connection_speaks_one_protocol_and_takes_only_its_fields() {
+    let tags = "a:\n  x: { source: \"s7://plc/M0.0\", type: bool }\n  y: { source: \"modbus://plc/coil/1\", type: bool }\n";
+    let report = s7_site("plc: { host: 10.0.0.8 }", tags, "").report;
+    assert!(hint_at(&report, "a.y.source").starts_with("IRON-E120"), "{:#?}", report.diagnostics);
+    let one = "a:\n  x: { source: \"s7://plc/M0.0\", type: bool }\n";
+    let connections =
+        "plc: { host: 10.0.0.8, unit: 3 }\nspare_s7: { host: 10.0.0.9, slot: 2 }\nspare_modbus: { host: 10.0.0.10, unit: 2 }\n";
+    let report = s7_site(connections, one, "").report;
+    let found: Vec<(&str, &str)> = report.diagnostics.iter().map(|d| (d.code, d.location.path.as_str())).collect();
+    assert_eq!(found, [("IRON-E121", "plc.unit")]);
+}

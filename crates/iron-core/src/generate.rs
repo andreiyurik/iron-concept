@@ -1,6 +1,7 @@
 use crate::edit::{self, Edit, Member, Value};
 use crate::starters;
 use iron_config::diag::Report;
+use iron_config::protocol::s7;
 use iron_config::schema::{
     self, FieldSpec, Location, Shape, ALARM_FIELDS, COMMANDS, CONNECTIONS, INSTANCES, INSTANCE_FIELDS, RULE_FIELDS, TAGS, TYPES,
 };
@@ -174,6 +175,9 @@ fn assume_type(given: &mut BTreeMap<String, String>, notes: &mut Vec<String>) {
 
 #[must_use]
 pub fn default_type(source: &str) -> Option<&'static str> {
+    if let Ok(address) = s7::parse(source) {
+        return address.item.size.types().first().map(|ty| ty.name());
+    }
     let table = parse_modbus(source).ok()?.table;
     Some(if matches!(table, Table::Coil | Table::Discrete) { "bool" } else { "float32" })
 }

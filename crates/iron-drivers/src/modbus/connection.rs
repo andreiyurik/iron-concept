@@ -1,17 +1,14 @@
 use std::collections::VecDeque;
 use std::future::Future;
-use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use iron_domain::decode::{decode, ByteOrder};
 use iron_domain::path::Alias;
-use iron_domain::poll::{exception_effect, next_due, plan, Block, Isolation, Limits, Outcome, PlanError, Point};
+use iron_domain::poll::{exception_effect, plan, Block, Isolation, Limits, Outcome, PlanError, Point};
 use iron_domain::source::Table;
 use iron_domain::{TagType, Value};
-use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::TcpStream;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -21,7 +18,9 @@ use super::write::{serve_write, WriteRequest, Writes};
 use crate::backoff::Backoff;
 use crate::driver::{Connection, Event};
 use crate::health::Health;
+use crate::schedule::{groups_by_rate, Group, Schedule};
 use crate::supervise::{supervise, End, Link, Session};
+use crate::tcp::Connector;
 use crate::writes::{refuse_queued, refuse_while_down};
 
 pub const DEVICE_EXCEPTION: &str = "device exception";
@@ -84,35 +83,6 @@ pub enum ConfigError {
     BitOutOfRange { point: usize, bit: u8 },
     ZeroScanRate { point: usize },
     ZeroTimeout,
-}
-
-pub trait Connector: Send + Sync + 'static {
-    type Stream: AsyncRead + AsyncWrite + Unpin + Send + 'static;
-    fn connect(&self) -> impl Future<Output = io::Result<Self::Stream>> + Send;
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Tcp {
-    pub host: String,
-    pub port: u16,
-}
-
-impl Connector for Tcp {
-    type Stream = TcpStream;
-
-    fn connect(&self) -> impl Future<Output = io::Result<TcpStream>> + Send {
-        let target = (self.host.clone(), self.port);
-        async move {
-            let stream = TcpStream::connect(target).await?;
-            stream.set_nodelay(true)?;
-            Ok(stream)
-        }
-    }
-}
-
-struct Group {
-    period: Duration,
-    members: Vec<usize>,
 }
 
 struct Shared<C> {
@@ -186,15 +156,7 @@ fn check(config: &ConnectionConfig, points: &[PointConfig]) -> Result<Vec<Group>
     if !errors.is_empty() {
         return Err(errors);
     }
-    let mut groups: Vec<Group> = Vec::new();
-    for (i, p) in points.iter().enumerate() {
-        match groups.iter_mut().find(|g| g.period == p.scan_rate) {
-            Some(g) => g.members.push(i),
-            None => groups.push(Group { period: p.scan_rate, members: vec![i] }),
-        }
-    }
-    groups.sort_by_key(|g| g.period);
-    Ok(groups)
+    Ok(groups_by_rate(points.iter().map(|p| p.scan_rate)))
 }
 
 #[must_use]
@@ -301,12 +263,10 @@ async fn session<C: Connector>(shared: Arc<Shared<C>>) -> End {
         () = refuse_while_down(&mut inbox) => return End::ConnectFailed,
     };
     let mut client = Client::new(stream, config.unit, config.timeout, config.retries);
-    let origin = Instant::now();
-    let mut due = vec![Duration::ZERO; shared.groups.len()];
+    let mut schedule = Schedule::starting_now(&shared.groups);
     let mut read = vec![false; shared.points.len()];
     loop {
-        let Some(g) = (0..due.len()).min_by_key(|&g| due[g]) else { return End::Closed };
-        let group = &shared.groups[g];
+        let Some((group, due)) = schedule.next() else { return End::Closed };
         loop {
             tokio::select! {
                 biased;
@@ -316,7 +276,7 @@ async fn session<C: Connector>(shared: Arc<Shared<C>>) -> End {
                     }
                     shared.link.health.answered();
                 }
-                () = tokio::time::sleep_until(origin + due[g]) => break,
+                () = tokio::time::sleep_until(due) => break,
             }
         }
         let mut queue: VecDeque<Block> = shared.plan(group).into();
@@ -367,11 +327,7 @@ async fn session<C: Connector>(shared: Arc<Shared<C>>) -> End {
                 return End::Closed;
             }
         }
-        let next = next_due(due[g], group.period, Instant::now() - origin);
-        if next.skipped > 0 {
-            shared.link.health.overran(next.skipped);
-        }
-        due[g] = next.due;
+        schedule.finished(group, &shared.link.health);
     }
 }
 

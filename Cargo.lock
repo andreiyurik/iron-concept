@@ -750,6 +750,7 @@ dependencies = [
  "iron-config",
  "iron-domain",
  "iron-testkit",
+ "serde_json",
  "tokio",
 ]
 

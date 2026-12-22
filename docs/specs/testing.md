@@ -226,10 +226,10 @@ above test the cases someone thought of; fuzzing tests the rest.
 - Every parser of untrusted input MUST have a fuzz target in `fuzz/`
   (cargo-fuzz with libFuzzer), and a pull request that adds such a parser
   MUST add its target. The targets today: Modbus TCP frame reassembly and
-  reply parsing, and the Modbus client reading a byte stream; the YAML
+  reply parsing, and the Modbus and S7 clients reading a byte stream; the YAML
   subset parser together with the edit operations; validation, manifest
   building, and simulation over arbitrary project files; the expression
-  parser, evaluator, and device-type expansion; `modbus://` and `sim://`
+  parser, evaluator, and device-type expansion; `modbus://`, `s7://`, and `sim://`
   sources, durations, and literal-host segments; register decoding,
   scaling, and the alarm detector. `REQ-TST-001 ci`
 - For every input a target MUST return without a panic within 10 s, with
@@ -240,13 +240,14 @@ above test the cases someone thought of; fuzzing tests the rest.
   assert that property on every input, not only the absence of a crash:
   the frames taken from a Modbus stream do not depend on how the stream
   was split into reads, and a reply that parses carries exactly the
-  requested number of values ([protocol-drivers.md](protocol-drivers.md));
+  requested number of values, and an S7 answer the requested items at their
+  requested length ([protocol-drivers.md](protocol-drivers.md));
   an expression's value is finite and its quality is the worst of its
   inputs, and a non-`GOOD` input never suppresses
   ([expressions.md](expressions.md)); an edit that succeeds leaves the file
   inside the YAML subset, reads back as exactly the value it wrote, and
   leaves every other scalar as it was
-  ([config-lifecycle.md](config-lifecycle.md)); a parsed `modbus://`
+  ([config-lifecycle.md](config-lifecycle.md)); a parsed `modbus://` or `s7://`
   source written back canonically parses to the same source, every literal
   host yields a valid path segment, a generator yields finite values of
   its declared kind, and a duration is never negative; an alarm transition

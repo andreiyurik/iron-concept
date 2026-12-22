@@ -16,6 +16,7 @@ use tokio::time::Instant;
 
 use crate::health::Health;
 use crate::modbus::{ModbusDriver, Tcp};
+use crate::s7::S7Driver;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -53,6 +54,7 @@ pub fn open(alias: &Alias, connection: &Declared, points: &[Point]) -> Box<dyn D
             let tcp = Tcp { host: settings.host.clone(), port: settings.port };
             Box::new(ModbusDriver::new(alias, connection, settings, points, tcp))
         }
+        Settings::S7(settings) => Box::new(S7Driver::new(alias, connection, settings, points)),
     }
 }
 

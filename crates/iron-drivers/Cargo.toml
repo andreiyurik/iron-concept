@@ -1,6 +1,6 @@
 [package]
 name = "iron-drivers"
-description = "IRON's protocol drivers: Modbus TCP polling and block reads, the command executor's write handle (FC05, FC06, FC16 with read-back), supervision with backoff, connection health, and the simulator."
+description = "IRON's protocol drivers: Modbus TCP polling and block reads, the Siemens S7 client, the command executor's write handle (FC05, FC06, FC16 with read-back), supervision with backoff, connection health, and the simulator."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,4 +17,5 @@ tokio = { version = "1.54.1", default-features = false, features = ["io-util", "
 
 [dev-dependencies]
 iron-testkit = { path = "../iron-testkit" }
+serde_json = "1"
 tokio = { version = "1.54.1", default-features = false, features = ["io-util", "net", "rt", "sync", "time", "macros", "test-util", "process"] }

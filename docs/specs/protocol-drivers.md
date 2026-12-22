@@ -9,7 +9,7 @@ depends-on: [tag-model, edge-agent, read-write-separation]
 How the edge agent talks to field devices: connection parameters, protocol
 addressing, how polls are grouped, and what happens when a device misbehaves.
 
-> **Scope.** Modbus TCP and the built-in simulator. The driver contract and
+> **Scope.** Modbus TCP, Siemens S7, and the built-in simulator. The driver contract and
 > supervision rules apply to every driver; the section for another protocol
 > is added when its driver is implemented, not ahead of it.
 
@@ -97,7 +97,7 @@ plc_01:
   field repeats it. `iron validate` MUST reject a host or alias used by the
   addresses of two protocols (`IRON-E120`), and a field that does not apply
   to the connection's protocol (`IRON-E121`). A connection nothing uses is
-  checked as the first protocol its fields fit. `REQ-DRV-041 unit pending`
+  checked as the first protocol its fields fit. `REQ-DRV-041 unit`
 - An alias MUST be one path segment — a lowercase ASCII letter followed by
   lowercase letters, digits, or `_` (`plc_01`) — because it names the
   connection in system tag paths, which expressions reference by name;
@@ -165,6 +165,81 @@ Normative rules:
   requested, as a failed read — never as data. A response whose unit id
   differs from the request's is accepted and reported once per connection
   as a diagnostic. `REQ-DRV-018 integration`
+
+## Siemens S7
+
+S7 communication over ISO-on-TCP (RFC 1006), the protocol behind PUT/GET: an
+S7-300 or S7-400, or an S7-1200 or S7-1500 whose CPU permits PUT/GET. **Not
+yet run against a real PLC**: what the CPU must be set to, and what each
+refusal usually means, comes from documentation and public reports, not from
+IRON's own measurements ([ADR 0056](../decisions/0056-own-s7-client.md)).
+The protocol has no encryption, so keep it inside the control network.
+
+```
+s7://<host>/<address>
+```
+
+| Address | Holds | Tag `type`, the first being what `iron generate` assumes |
+|---|---|---|
+| `DB10.DBX0.1` | one bit | `bool` |
+| `DB10.DBB4` | BYTE, USINT, or SINT | `uint16`, or `int16` for a signed byte |
+| `DB10.DBW4` | INT, WORD, or UINT | `int16`, `uint16` |
+| `DB10.DBD4` | REAL, DINT, DWORD, or UDINT | `float32`, `int32`, `uint32` |
+
+Markers, inputs, and outputs are written the same way without a block:
+`M0.1`, `MB1`, `MW2`, `MD4`, and with `I` or `Q` in place of `M`. Values are
+big-endian by protocol, so there is no `order`. 64-bit values, strings,
+timers, and counters are not read.
+
+```yaml
+# config/connections.yaml
+plc_03:
+  host: 192.168.10.30
+  cpu: s7-300          # s7-300, s7-400, s7-1200, or s7-1500 (default); gives the default slot
+  rack: 0              # default 0
+  slot: 2              # default 2 for s7-300, 1 for s7-1200 and s7-1500
+  port: 102            # default 102; timeout, retries, and evidence as above
+```
+
+An S7-1200 or S7-1500 answers only when PUT/GET is permitted in the CPU's
+protection settings and the data block has `Optimized block access` cleared,
+since an optimized block has no byte offsets.
+
+- `iron validate` MUST reject an address outside this grammar
+  (`IRON-E012`) with a hint that gives the corrected address when the text
+  is a known other notation: lower case, a leading `%`, `E` and `A` for `I`
+  and `Q`, a bit without its number. The accepted and refused texts are pinned
+  in [`conformance/s7.yaml`](../../conformance/s7.yaml). `REQ-DRV-060 unit`
+- `iron validate` MUST reject a tag or command whose `type` is not one its
+  address can hold, naming the address of the same byte that holds it, and
+  a command whose target is an input. A byte MUST be read signed or unsigned
+  by its tag `type`, and never written truncated. `REQ-DRV-061 unit`
+- `rack` and `slot` MUST default as shown above; `iron validate` MUST
+  reject `cpu: s7-400` without `slot`, because that slot depends on the
+  width of the power supply. `REQ-DRV-062 unit`
+- The driver MUST group a scan's reads within the PDU length negotiated with
+  the CPU: neighbouring addresses of one area share a block, a hole of up to
+  16 bytes is read across, up to 20 blocks share a request, and neither a
+  request nor its answer exceeds the PDU. A value is never split between
+  blocks. `REQ-DRV-063 integration`
+- When the CPU refuses one block of a request, the driver MUST read that
+  block's points one by one within the same scan, so only the tags the CPU
+  refuses are `BAD` and no other tag loses its quality. An isolated point
+  rejoins as in `REQ-DRV-023`. `REQ-DRV-064 integration`
+- The driver MUST report a refused connection with the rack and slot it
+  used, and a refused address with the address, the code, and the number of
+  points, each with a hint that names the usual cause: a wrong rack or slot,
+  PUT/GET not permitted, a block that is missing, too short, or optimized.
+  `REQ-DRV-065 integration`
+- A write MUST be one request with one element of the target's own width; a
+  bit is written as a bit, so the CPU changes no neighbouring bit. After an
+  acknowledged write the driver reads the target back as Modbus does
+  (`REQ-DRV-032`). An answer that says access, address, type, or object was
+  refused is `FAILED` with reason `refused_<status>`; any other error code
+  does not say the write did not happen and is `outcome_unknown`.
+  `REQ-DRV-066 integration`
+
+`iron probe` does not read S7 devices yet.
 
 ## Simulator addressing
 

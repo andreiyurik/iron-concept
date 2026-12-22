@@ -151,6 +151,7 @@ macro_rules! protocols {
 
 protocols! {
     Modbus => modbus;
+    S7 => s7;
 }
 
 impl Protocol {

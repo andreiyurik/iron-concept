@@ -239,6 +239,7 @@ pub fn admit(command: &Command, edge: &EdgeCheck<'_>, seen: bool, def: Option<&C
 pub enum Execution {
     ReadBack { observed: Value, matches: bool },
     Exception(u8),
+    Refused(&'static str),
     Down,
     Unknown,
     ReadBackFailed,
@@ -267,6 +268,7 @@ impl Execution {
             Execution::ReadBack { matches: false, .. } => "readback_mismatch".to_string(),
             Execution::Exception(code) if EXCEPTIONS_THAT_MAY_HAVE_EXECUTED.contains(code) => OUTCOME_UNKNOWN.to_string(),
             Execution::Exception(code) => format!("exception_{code:02x}"),
+            Execution::Refused(status) => format!("refused_{status}"),
             Execution::Down => "connection_down".to_string(),
             Execution::Unknown => OUTCOME_UNKNOWN.to_string(),
             Execution::ReadBackFailed => READBACK_FAILED.to_string(),

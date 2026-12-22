@@ -66,3 +66,22 @@ jobs:
               exit 1
             fi
           done
+  snap7:
+    # The S7 driver against an independent implementation: Snap7's server (LGPL), run as
+    # a separate process through python-snap7 and never linked; see ADR 0056.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - name: Driver against Snap7
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/snap7"
+          "$RUNNER_TEMP/snap7/bin/pip" install --quiet python-snap7==2.1.0
+          export IRON_SNAP7_PYTHON="$RUNNER_TEMP/snap7/bin/python"
+          cargo test --locked -p iron-drivers --test snap7 -- --nocapture 2>&1 | tee "$RUNNER_TEMP/snap7.log"
+          if grep -q "skipped:" "$RUNNER_TEMP/snap7.log" || ! grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/snap7.log"; then
+            echo "::error::the Snap7 test did not run and pass"
+            exit 1
+          fi

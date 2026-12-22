@@ -1,54 +1,15 @@
 #![no_main]
 
-use std::io;
-use std::pin::Pin;
-use std::sync::OnceLock;
-use std::task::{Context, Poll};
 use std::time::Duration;
 
 use iron_domain::source::Table;
 use iron_drivers::modbus::client::Client;
 use iron_drivers::modbus::frame::Reply;
+use iron_fuzz::device::{runtime, Device};
 use iron_fuzz::Input;
 use libfuzzer_sys::fuzz_target;
-use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
-use tokio::runtime::{Builder, Runtime};
 
 const TABLES: [Table; 4] = [Table::Coil, Table::Discrete, Table::Holding, Table::Input];
-
-struct Device<'a> {
-    replies: &'a [u8],
-    chunk: usize,
-}
-
-impl AsyncRead for Device<'_> {
-    fn poll_read(self: Pin<&mut Self>, _: &mut Context<'_>, buf: &mut ReadBuf<'_>) -> Poll<io::Result<()>> {
-        let device = self.get_mut();
-        let n = device.chunk.min(device.replies.len()).min(buf.remaining());
-        buf.put_slice(&device.replies[..n]);
-        device.replies = &device.replies[n..];
-        Poll::Ready(Ok(()))
-    }
-}
-
-impl AsyncWrite for Device<'_> {
-    fn poll_write(self: Pin<&mut Self>, _: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
-        Poll::Ready(Ok(buf.len()))
-    }
-
-    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-
-    fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Poll::Ready(Ok(()))
-    }
-}
-
-fn runtime() -> &'static Runtime {
-    static RUNTIME: OnceLock<Runtime> = OnceLock::new();
-    RUNTIME.get_or_init(|| Builder::new_current_thread().enable_time().build().expect("a current-thread runtime"))
-}
 
 fuzz_target!(|data: &[u8]| {
     let mut input = Input::new(data);
