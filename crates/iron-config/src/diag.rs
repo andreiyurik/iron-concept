@@ -166,6 +166,7 @@ rules! {
     PLC_UNBOUND      = "IRON-W150", Some("REQ-PLC-006"), "specs/plc-logic.md";
     PLC_UNREAD       = "IRON-W151", Some("REQ-PLC-006"), "specs/plc-logic.md";
     PLC_NOT_CARRIED  = "IRON-W152", Some("REQ-PLC-020"), "specs/plc-logic.md";
+    PLC_UNSIMULATED  = "IRON-W153", Some("REQ-PLC-003"), "specs/plc-logic.md";
     NOT_VALIDATED    = "IRON-W900", None, "business/roadmap.md";
 }
 

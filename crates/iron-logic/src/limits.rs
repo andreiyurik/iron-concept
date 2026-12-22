@@ -1,4 +1,5 @@
-use crate::Problem;
+use crate::outline::attribute;
+use crate::{Problem, Site};
 use ironplc_dsl::common::{
     ArraySubranges, DataTypeDeclarationKind, FunctionDeclaration, Library, LibraryElementKind, SignedInteger, SignedIntegerRef, Subrange,
     TypeName, VarDecl, VariableType,
@@ -26,7 +27,20 @@ struct Group {
 }
 
 const PRAGMAS_WITHOUT_EFFECT: [&str; 6] = ["attribute", "region", "endregion", "text", "info", "warning"];
+const ATTRIBUTES_WITHOUT_EFFECT: [&str; 8] =
+    ["conditionalshow", "conditionalshow_all_locals", "displaymode", "hide", "hide_all_locals", "obsolete", "qualified_only", "symbol"];
 const LEAVE_OUT_THE_UNUSED: &str = "Leave out the blocks and libraries the program does not use.";
+
+pub fn unsimulated(files: &[Vec<Token>]) -> BTreeMap<String, Site> {
+    let mut found = BTreeMap::new();
+    for token in files.iter().flatten() {
+        let Some(name) = attribute(token).map(|name| name.to_ascii_lowercase()) else { continue };
+        if !ATTRIBUTES_WITHOUT_EFFECT.contains(&name.as_str()) {
+            found.entry(name).or_insert_with(|| Site::of(&token.span));
+        }
+    }
+    found
+}
 
 pub fn too_large(sources: &[(&str, &str)]) -> Option<Problem> {
     let mut left = SOURCE_BYTES;

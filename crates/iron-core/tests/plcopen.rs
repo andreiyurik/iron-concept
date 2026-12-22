@@ -357,6 +357,17 @@ fn req_plc_020_a_pragma_in_the_plain_text_is_kept() {
     );
     assert_eq!(iron_core::validate(&after).errors(), 0, "{:#?}", iron_core::validate(&after).diagnostics);
     assert_eq!(imported(&after, &exported(&after)).files, Files::new());
+    let unsimulated = |files: &Files| {
+        let report = iron_core::validate(files);
+        let found = report.diagnostics.iter().filter(|d| d.code == "IRON-W153").map(|d| (d.message.clone(), d.location.line));
+        found.collect::<Vec<_>>()
+    };
+    assert_eq!(unsimulated(&after), [("IRON does not simulate what the attribute no_copy does".to_string(), 1)]);
+    after.insert(PUMP.into(), after[PUMP].replace("'no_copy'", "'pack_mode' := '1'"));
+    assert!(unsimulated(&after)[0].0.contains("attribute pack_mode does"), "{:?}", unsimulated(&after));
+    let elsewhere = "<data name=\"http://www.3s-software.com/plcopenxml/attributes\" handleUnknown=\"implementation\"><Attributes><Attribute Name=\"noinit\" Value=\"\" /></Attributes></data>";
+    let back = imported(&example(), &replaced(&xml, "<addData>", &format!("<addData>{elsewhere}")));
+    assert!(back.diagnostics.iter().any(|d| d.message.contains("the pragma noinit of")), "{:#?}", back.diagnostics);
     let conditional = replaced(&xml, "{attribute 'hide'}", "{IF defined (test)}");
     assert!(refused(&conditional)[0].message.contains("pragma"), "{:#?}", refused(&conditional));
 }
@@ -374,6 +385,14 @@ fn req_plc_020_a_comment_held_only_by_the_structure_is_named() {
     let mut commented = files.clone();
     commented.insert(PUMP.into(), files[PUMP].replace("  current_limit : REAL;", "  current_limit : REAL; (* amperes at 400 V *)"));
     assert_eq!(named(&commented), 0, "the text in Git has it");
+    let above = "  // amperes\n  // at 400 V\n  current_limit : REAL;";
+    commented.insert(PUMP.into(), files[PUMP].replace("  current_limit : REAL;", above));
+    assert_eq!(named(&commented), 0, "the text in Git has it in two lines");
+    for word in ["reset", "fault", "BOOL"] {
+        let back = imported(&files, &xml.replace("amperes at 400 V", word));
+        let said = format!("the comment \"{word}\"");
+        assert!(back.diagnostics.iter().any(|d| d.message.contains(&said)), "{word}: {:#?}", back.diagnostics);
+    }
 }
 
 #[test]
@@ -385,8 +404,10 @@ fn req_plc_020_a_file_that_contradicts_itself_is_refused() {
     let first = |xml: &str| plcopen::import(&with_everything(), PLC, XML, xml).err().map(|d| d[0].message.clone()).unwrap_or_default();
     let value = first(&replaced(&xml, "<simpleValue value=\"-1.5\" />", "<simpleValue value=\"-2.5\" />"));
     assert!(value.contains("TYPE Sample") && value.contains("value : REAL := -2.5"), "{value}");
+    assert!(!value.contains([';', '\n']), "{value:?}");
     let name = first(&replaced(&xml, "<variable name=\"total\">", "<variable name=\"totals\">"));
     assert!(name.contains("FUNCTION_BLOCK FB_Record") && name.contains("total"), "{name}");
+    assert!(name.contains(" in VAR") && !name.contains([';', '\n']), "{name:?}");
     assert!(first(&replaced(&xml, "<variable name=\"total\">", "<variable name=\"total\" address=\"%MD4\">")).contains("placed at %MD4"));
     assert!(first(&replaced(&xml, "<localVars retain=\"true\">", "<localVars persistent=\"true\">")).contains("PERSISTENT"));
     let twice = replaced(&xml, "<interface>", "<interface /><interface>");
@@ -462,6 +483,8 @@ fn req_plc_013_the_next_step_follows_the_protocol() {
     assert!(steps("modbus").contains("Map these variables"));
     let opcua = steps("opcua");
     assert!(opcua.contains("symbol configuration") && !opcua.contains("Map these"), "{opcua}");
+    let mqtt = steps("mqtt");
+    assert!(mqtt.contains("MQTT library") && !mqtt.contains("Map these"), "{mqtt}");
     let s7 = steps("s7");
     assert!(s7.contains("TIA Portal does not import") && !s7.contains("Project > Import"), "{s7}");
 }

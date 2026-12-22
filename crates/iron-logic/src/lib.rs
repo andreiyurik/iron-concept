@@ -16,6 +16,7 @@ use ironplc_project::project::{MemoryBackedProject, Project};
 use ironplc_vm::error::Trap;
 use ironplc_vm::{Clock, Vm, VmBuffers, VmRunning};
 use ironplc_vm_variables::{Value as StValue, ValueType, VarSection, Variable as StVariable, Variables};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 pub const COMPILER: &str = "IronPLC 0.262.0";
@@ -80,6 +81,12 @@ pub struct Site {
     pub file: String,
     pub start: usize,
     pub end: usize,
+}
+
+impl Site {
+    fn of(span: &SourceSpan) -> Site {
+        Site { file: span.file_id.to_string(), start: span.start, end: span.end }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -163,6 +170,7 @@ pub struct Program {
     container: Container,
     variables: Vec<Variable>,
     cycle: Millis,
+    unsimulated: BTreeMap<String, Site>,
 }
 
 pub struct Memory(VmBuffers);
@@ -196,6 +204,7 @@ impl Program {
         let tokens: Vec<_> = sources.iter().map(|(file, text)| tokenize_program(text, &id(file), &options, 0, 0).0).collect();
         let unreadable = tokens.iter().filter_map(|tokens| limits::unreadable(tokens));
         let unreadable: Vec<Problem> = unreadable.chain(limits::too_long(&tokens)).collect();
+        let unsimulated = limits::unsimulated(&tokens);
         drop(tokens);
         if !unreadable.is_empty() {
             return Err(Refused::Source(unreadable));
@@ -227,16 +236,20 @@ impl Program {
         let usage = project.analyzed_library().map(usage::of_the_program).unwrap_or_default();
         let used = |st: &StVariable| {
             let name = st.name().to_ascii_lowercase();
-            let site = |span: &SourceSpan| Site { file: span.file_id.to_string(), start: span.start, end: span.end };
-            Variable { st: st.clone(), assigned: usage.assigned.get(&name).map(site), read: usage.read.contains(&name) }
+            Variable { st: st.clone(), assigned: usage.assigned.get(&name).map(Site::of), read: usage.read.contains(&name) }
         };
         let variables = Variables::new(&container).map(|v| v.iter().map(used).collect()).unwrap_or_default();
-        Ok(Program { container, variables, cycle })
+        Ok(Program { container, variables, cycle, unsimulated })
     }
 
     #[must_use]
     pub fn variables(&self) -> &[Variable] {
         &self.variables
+    }
+
+    #[must_use]
+    pub fn unsimulated(&self) -> &BTreeMap<String, Site> {
+        &self.unsimulated
     }
 
     #[must_use]
