@@ -196,8 +196,8 @@ record. How to read the log on a site:
   migrated with both schema versions (`REQ-DEP-007`); an edge buffer
   store quarantined or unavailable (`warn`, `error`); each device
   connection coming up, and going down (`warn`) with its cause
-  (`unreachable`: no TCP connection; `no-answer`: connected, no reply);
-  a device exception, an undecodable value, and a unit id mismatch
+  (`unreachable`: no TCP connection, or no S7 session; `no-answer`: connected, no reply);
+  a device exception, a refused S7 connection or address, an undecodable value, and a unit id mismatch
   (`warn`); each `iron dev` reload applied or not applied; a shutdown
   request with its signal, and the completed stop; a panic, as one `error`
   line with the thread and the source location; and for a subsystem that

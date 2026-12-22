@@ -1,0 +1,66 @@
+# Siemens S7: address text, type decoding, and how reads are grouped.
+#
+# addresses: the part of an s7:// URI after the host → the tag types it may
+# have, the first being what a generator assumes; or, for a text that is
+# refused, a fragment of the hint that shows the correction.
+addresses:
+  - { text: DB10.DBD4, types: [float32, int32, uint32] }
+  - { text: DB10.DBW2, types: [int16, uint16] }
+  - { text: DB10.DBB1, types: [uint16, int16] }
+  - { text: DB10.DBX0.1, types: [bool] }
+  - { text: DB65535.DBD65532, types: [float32, int32, uint32] }
+  - { text: M0.7, types: [bool] }
+  - { text: MB1, types: [uint16, int16] }
+  - { text: MW2, types: [int16, uint16] }
+  - { text: MD4, types: [float32, int32, uint32] }
+  - { text: I0.0, types: [bool] }
+  - { text: IW64, types: [int16, uint16] }
+  - { text: Q1.3, types: [bool] }
+  - { text: QD8, types: [float32, int32, uint32] }
+  - { text: "%DB10.DBD4", hint: "s7://plc/DB10.DBD4" }
+  - { text: db10.dbx0.1, hint: "s7://plc/DB10.DBX0.1" }
+  - { text: DB10.DBX4, hint: "s7://plc/DB10.DBX4.0" }
+  - { text: DB10.DBD4.0, hint: "s7://plc/DB10.DBD4 for the whole value" }
+  - { text: E0.1, hint: "s7://plc/I0.1" }
+  - { text: AW2, hint: "s7://plc/QW2" }
+  - { text: MX1.2, hint: "s7://plc/M1.2" }
+  - { text: T5, hint: "Timers and counters are not read" }
+  - { text: DB10.DBX0.8, hint: "a bit 0–7" }
+  - { text: DB0.DBW0, hint: "DB1–DB65535" }
+  - { text: DB10.DBD65533, hint: "a byte is 0–65535" }
+  - { text: DB10.Speed, hint: "DB10.DBD4 in a data block" }
+
+# values: bytes in the CPU's order (big-endian) ↔ a tag's raw value. Each is
+# read and, unless read_only, written back to the same bytes.
+values:
+  - { text: DB1.DBD0, type: float32, bytes: [0x41, 0x48, 0x00, 0x00], value: 12.5 }
+  - { text: DB1.DBD0, type: int32, bytes: [0xFF, 0xFF, 0xFF, 0xFE], value: -2 }
+  - { text: DB1.DBD0, type: uint32, bytes: [0xFF, 0xFF, 0xFF, 0xFE], value: 4294967294 }
+  - { text: DB1.DBW0, type: int16, bytes: [0x6C, 0x00], value: 27648 }
+  - { text: DB1.DBW0, type: uint16, bytes: [0xFF, 0xFE], value: 65534 }
+  - { text: DB1.DBB0, type: uint16, bytes: [0xC8], value: 200 }
+  - { text: DB1.DBB0, type: int16, bytes: [0xC8], value: -56 }
+  - { text: DB1.DBX0.0, type: bool, bytes: [0x01], value: true }
+  - { text: DB1.DBX0.3, type: bool, bytes: [0xF7], value: false, read_only: true }
+
+# grouping: the PDU length and the addresses of one scan group → the requests,
+# each a list of blocks [area, first byte, bytes].
+grouping:
+  - name: neighbours share a block, and a short hole is read across
+    pdu: 240
+    points: [DB1.DBD0, DB1.DBD4, DB1.DBX8.0, DB1.DBX8.5, DB1.DBW24]
+    requests: [[[DB1, 0, 26]]]
+  - name: a long hole and another area are blocks of the same request
+    pdu: 240
+    points: [DB1.DBD0, DB1.DBD100, DB2.DBD0, MW2]
+    requests: [[[M, 2, 2], [DB1, 0, 4], [DB1, 100, 4], [DB2, 0, 4]]]
+  - name: a block ends where its answer would exceed the PDU, never inside a value
+    pdu: 112
+    points: [DB1.DBB0, DB1.DBB16, DB1.DBB32, DB1.DBB48, DB1.DBB64, DB1.DBB80, DB1.DBW92, DB1.DBD93]
+    requests: [[[DB1, 0, 94]], [[DB1, 93, 4]]]
+  - name: a request carries only the items its own length allows
+    pdu: 112
+    points: [M0.0, M100.0, M200.0, M300.0, M400.0, M500.0, M600.0, M700.0, M800.0]
+    requests:
+      - [[M, 0, 1], [M, 100, 1], [M, 200, 1], [M, 300, 1], [M, 400, 1], [M, 500, 1], [M, 600, 1], [M, 700, 1]]
+      - [[M, 800, 1]]

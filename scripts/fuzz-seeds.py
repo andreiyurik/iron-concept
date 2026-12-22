@@ -35,6 +35,11 @@ MODBUS_REPLIES = [
 ]
 
 
+S7_CONFIRM = b"\x03\0\0\x0b\x06\xd0\0\x01\0\x01\0"
+S7_SETUP = b"\x32\x03\0\0\0\x01\0\x08\0\0\0\0\xf0\0\0\x01\0\x01\0\xf0"
+S7_ITEMS = [b"\xff\x04\0\x20\x41\x48\0\0", b"\x05\0\0\0"]
+
+
 def load(path):
     with open(path, encoding="utf-8") as f:
         return yaml.safe_load(f)
@@ -95,7 +100,7 @@ def main():
         with open(p, encoding="utf-8") as f:
             greenhouse[rel] = f.read()
 
-    seeds = {name: set() for name in ["expression", "source", "yaml", "project", "modbus_frame", "modbus_client", "domain", "command_request"]}
+    seeds = {name: set() for name in ["expression", "source", "yaml", "project", "modbus_frame", "modbus_client", "s7_client", "domain", "command_request"]}
     all_projects = [greenhouse] + [files for data in vectors.values() for files in projects(data)]
     parsed_files = [load_text(text) for files in all_projects for text in files.values()]
 
@@ -122,6 +127,14 @@ def main():
         for chunk in [1, 255]:
             reads = bytes([table, 0, 0, count >> 8, count & 0xFF]) * 2
             seeds["modbus_client"].add(bytes([1, chunk]) + reads + stream + stream.replace(b"\0\x01", b"\0\x02", 1))
+
+    for chunk in [1, 255]:
+        for item in S7_ITEMS:
+            read = b"\x32\x03\0\0\0\x02\0\x02" + struct.pack(">H", len(item)) + b"\0\0\x04\x01" + item
+            stream = S7_CONFIRM + b"".join(struct.pack(">BBH", 3, 0, len(m) + 7) + b"\x02\xf0\x80" + m for m in [S7_SETUP, read])
+            seeds["s7_client"].add(bytes([chunk, 0, 0, 0, 3]) + stream)
+    for case in vectors.get("s7.yaml", {}).get("addresses", []):
+        seeds["source"].add(f"s7://plc/{case['text']}".encode("utf-8"))
 
     alarm = struct.pack(">Bd", 0, 180.0) + struct.pack(">HHH", 8, 1000, 0)
     for value in [170.0, 185.0, 190.0, 175.0, 160.0]:

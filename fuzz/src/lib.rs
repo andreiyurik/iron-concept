@@ -1,5 +1,7 @@
 #![forbid(unsafe_code)]
 
+pub mod device;
+
 use std::borrow::Cow;
 
 pub struct Input<'a> {

@@ -108,7 +108,12 @@ zone_1:
         message: "Zone 1 air temperature low"
 ```
 
-- A tag has exactly one of `source` (a URI: `modbus://`, `sim://`, …) or
+- A Siemens S7 address is written as in TIA Portal without the `%`:
+  `s7://plc_03/DB10.DBD4` (float32), `DB10.DBW2` (int16), `DB10.DBX0.1`
+  (bool), `M0.1`, `IW64`. Its connection takes `cpu: s7-300` (or `s7-400`
+  with `slot`, `s7-1200`, `s7-1500`). Take offsets from the PLC project,
+  never by counting; an optimized block has none.
+- A tag has exactly one of `source` (a URI: `modbus://`, `s7://`, `sim://`, …) or
   `derived` (an expression over other tags).
 - Fields: `source`, `simulate`, `derived`, `type`, `unit`, `description`,
   `scan_rate`, `deadband`, `range`, `scaling`, `signal`, `alarms`,

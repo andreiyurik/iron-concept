@@ -61,6 +61,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "s7_client"
+path = "fuzz_targets/s7_client.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "yaml"
 path = "fuzz_targets/yaml.rs"
 test = false

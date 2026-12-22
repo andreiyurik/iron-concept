@@ -36,6 +36,12 @@ impl<'a> Section<'a> {
         self.text("host").unwrap_or(self.name()).to_string()
     }
 
+    pub fn require(&mut self, field: &str, because: &'static str, problem: Problem) {
+        if let (None, Some(reason)) = (self.entry.value.get(field), self.entry.value.get(because)) {
+            self.problems.push((because, reason.span, problem));
+        }
+    }
+
     pub fn whole<T: TryFrom<u32> + Copy + Into<u32>>(&mut self, field: &'static str, (min, max): (T, T), default: T) -> T {
         let (low, high): (u32, u32) = (min.into(), max.into());
         let Some(node) = self.entry.value.get(field) else {

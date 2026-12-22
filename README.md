@@ -134,7 +134,8 @@ ahead today is in the [honest comparison](docs/vision/honest-comparison.md).
 | A real PLC or a real site | Not yet: no run against real hardware |
 | Long unattended run | A soak harness runs the `.deb` in an x86_64 VM ([testing.md](docs/specs/testing.md#soak)); no 72 h run has passed yet |
 | Performance and scale | Not measured; the design target is 100,000 tags ([architecture.md § scaling design](docs/specs/architecture.md#scaling-design)), and every number in the specs is a **target** |
-| OPC-UA, S7, MQTT drivers | Not built |
+| Siemens S7 driver: DB, M, I, Q addresses, commands with read-back | Built; tested against a Snap7 server, not yet against a PLC ([spec](docs/specs/protocol-drivers.md#siemens-s7)) |
+| OPC-UA, MQTT drivers | Not built |
 | `iron deploy`, `iron field`, `iron diff` | Specified, not built |
 | Plant tier (remote edges, NATS JetStream, TimescaleDB) and cloud instance | Not built — [deferred](docs/business/deferred.md) with the trigger that brings each back |
 | PLC runtime | Exploration only, not committed scope — [plc-runtime.md](docs/specs/plc-runtime.md) |

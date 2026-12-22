@@ -27,6 +27,23 @@ cases:
               unit: bar
               range: [0, 10]
 
+  - name: an S7 address assumes the type its width usually holds
+    requirement: REQ-CLI-016
+    files:
+      config/tags/site.yaml: |
+        site: {}
+    generate: { what: tag, name: tank.level, source: "s7://plc_01/DB10.DBD4", unit: m, range: "[0, 10]" }
+    expect:
+      notes: 1
+      files:
+        config/tags/tank.yaml: |
+          tank:
+            level:
+              source: s7://plc_01/DB10.DBD4
+              type: float32
+              unit: m
+              range: [0, 10]
+
   - name: a tag in a new area gets its own file, fields in schema order
     requirement: REQ-CLI-013
     files:
