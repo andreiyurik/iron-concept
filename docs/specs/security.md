@@ -250,7 +250,7 @@ Users are managed on the host with `iron user`, never over HTTP, so
   is (`REQ-SEC-011`). The counts are kept in `auth.db`, so a restart does
   not reset them, at most 10,000 pairs, the least recently failed
   dropped first. `REQ-SEC-014 unit`
-- Without a valid session every endpoint MUST answer 401
+- Without a valid session or [read token](#read-tokens) every endpoint MUST answer 401
   `unauthenticated` and a WebSocket upgrade MUST be refused, except `GET
   /api/v1/health`, `POST /api/v1/login`, and the UI's static files; `GET
   /api/v1/session` answers `{"identity", "role"}` for a valid session.
@@ -259,6 +259,33 @@ Users are managed on the host with `iron user`, never over HTTP, so
   refused — with the origin `https://` and the request's own `Host` on a
   TLS listener. With `SameSite=Lax` this is the defence against
   cross-site request forgery; no CORS is ever granted. `REQ-SEC-016 integration`
+
+### Read tokens
+
+A program that reads the site — an agent, a report — carries a token
+instead of a login. It is made for reading only.
+
+- A read token MUST be made only by `iron token add NAME` on the server's
+  host, which prints it once: `iron_read_` and 128 bits from the operating
+  system's random source, stored only as its SHA-256 in `auth.db`. `iron
+  token revoke NAME` ends it at the next request. A name is never used
+  twice, and a revoked token stays in `iron token list`. `iron token` is no
+  MCP tool. `REQ-SEC-022 integration`
+- A request with an `Authorization` header is judged by its bearer token
+  alone, never as a session or as `local`; anything but one valid token
+  gets 401 `bad_token`. A valid one acts as `token:NAME` with the `viewer`
+  role, and any request with it other than a `GET`, on any route, and any
+  WebSocket upgrade MUST be refused with 403 `read_only_token` before a
+  handler runs. `REQ-SEC-023 integration`
+- For each token `iron token list` MUST show when it was made, when and from
+  where it was last used (recorded at most once a minute), and when it was
+  revoked; a refused token and a refused write are in the process log.
+  Unknown tokens are counted per source address and throttled as failed
+  logins are (`REQ-SEC-014`), with 429 `token_throttled`; a valid token is
+  never held up. `REQ-SEC-024 integration`
+
+A read token has no expiry: it ends when a person revokes it. Whoever holds
+it reads everything a viewer sees.
 
 ### The listener and TLS
 

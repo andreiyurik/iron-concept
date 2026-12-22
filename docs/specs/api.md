@@ -70,6 +70,9 @@ browser attacks are refused at the door:
   another site can therefore neither act on an alarm nor open the live
   feed. `REQ-API-003 integration`
 
+A program reads with a [read token](security.md#read-tokens) in
+`Authorization: Bearer …`.
+
 ## Endpoints
 
 | Method and path | Answers |

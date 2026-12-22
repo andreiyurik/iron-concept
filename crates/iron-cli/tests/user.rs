@@ -38,7 +38,7 @@ fn req_sec_008_users_are_changed_on_the_host_by_iron_user_and_never_over_mcp() {
     refused(&["add", "anna", "--role", "admin", "--password-stdin"], "tractor-silo-47\n", "exists already");
     refused(&["add", "bo", "--role", "viewer", "--password-stdin"], "password\n", "most common");
     refused(&["add", "bo", "--password-stdin"], "tractor-silo-47\n", "--role");
-    refused(&["add", "Bo", "--role", "viewer", "--password-stdin"], "tractor-silo-47\n", "not a user name");
+    refused(&["add", "Bo", "--role", "viewer", "--password-stdin"], "tractor-silo-47\n", "is not a name");
     refused(&["add", "bo", "--role", "viewer"], "", "--password-stdin");
     ok(&["add", "bo", "--role", "viewer", "--password-stdin"], "barn-door-hinge\n", "added bo as viewer");
     ok(&["role", "bo", "operator"], "", "bo is now operator");
