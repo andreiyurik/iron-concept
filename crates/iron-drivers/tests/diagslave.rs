@@ -22,9 +22,13 @@ struct Simulator {
 }
 
 async fn start(binary: &std::ffi::OsStr) -> Simulator {
+    start_as(binary, "tcp", "1").await
+}
+
+async fn start_as(binary: &std::ffi::OsStr, mode: &str, unit: &str) -> Simulator {
     let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
     let process = tokio::process::Command::new(binary)
-        .args(["-m", "tcp", "-a", "1", "-p", &port.to_string()])
+        .args(["-m", mode, "-a", unit, "-p", &port.to_string()])
         .stdout(std::process::Stdio::null())
         .kill_on_drop(true)
         .spawn()
@@ -124,7 +128,7 @@ async fn req_drv_003_010_011_interoperate_with_diagslave() {
 
 #[tokio::test]
 async fn req_drv_032_033_write_and_read_back_against_diagslave() {
-    use iron_drivers::modbus::frame::Reply;
+    use iron_drivers::modbus::pdu::Reply;
     use iron_drivers::modbus::{spawn_writable, write_channel, WriteData, WriteOutcome};
     let Some(binary) = std::env::var_os(SIMULATOR_ENV) else {
         eprintln!("skipped: set {SIMULATOR_ENV} to a diagslave binary to run this test");
@@ -162,4 +166,69 @@ async fn req_drv_032_033_write_and_read_back_against_diagslave() {
     let bytes: Vec<u8> = cdab.iter().flat_map(|w| w.to_be_bytes()).collect();
     assert_eq!(&reply[9..13], bytes.as_slice(), "an independent read sees what IRON wrote");
     connection.stop();
+}
+
+const REAL_TIMEOUT: iron_domain::time::Millis = iron_domain::time::Millis::from_ms(500);
+
+async fn exchange_with_diagslave(link: iron_domain::link::Link) {
+    use iron_config::protocol::{Protocol, Settings};
+    use iron_drivers::Point;
+    let mut declared = Protocol::Modbus.literal("unused");
+    declared.timeout = REAL_TIMEOUT;
+    let Settings::Modbus(settings) = &mut declared.settings else { panic!("not Modbus") };
+    (settings.link, settings.unit) = (link, 17);
+    let address = |text: &str| Protocol::Modbus.parse(&format!("modbus://slave/{text}")).unwrap();
+    let scan_rate = Duration::from_millis(100);
+    let points = [
+        Point { address: address("holding/0x100"), ty: TagType::Float32, scan_rate },
+        Point { address: address("holding/0x110?order=CDAB"), ty: TagType::Int32, scan_rate },
+        Point { address: address("coil/9"), ty: TagType::Bool, scan_rate },
+    ];
+    let writes = [Value::Number(21.5), Value::Number(-123_456.0), Value::Bool(true)];
+    let driver = iron_drivers::open(&iron_domain::path::Alias::parse("slave").unwrap(), &declared, &points, &common::nowhere());
+    let (tx, mut events) = mpsc::channel(256);
+    let _connection = driver.start(tx).unwrap();
+    while !next_reading(&mut events).await.1.iter().all(|(_, o)| matches!(o, Outcome::Value(_))) {}
+    for (point, value) in points.iter().zip(writes) {
+        let done = driver.write_handle().target(&point.address, point.ty).unwrap().write(value, soon()).await;
+        assert_eq!(done, iron_domain::command::Execution::ReadBack { observed: value, matches: true }, "{:?}", point.address);
+    }
+    let mut left: Vec<(usize, Outcome)> = writes.iter().map(|v| Outcome::Value(*v)).enumerate().collect();
+    while !left.is_empty() {
+        let (_, outcomes) = next_reading(&mut events).await;
+        left.retain(|wanted| !outcomes.contains(wanted));
+    }
+}
+
+#[tokio::test]
+async fn req_drv_076_rtu_over_a_pseudo_terminal_interoperates_with_diagslave() {
+    use iron_domain::link::{Link, Parity, SerialLine};
+    use iron_testkit::modbus_rtu::Pty;
+    let Some(binary) = std::env::var_os(SIMULATOR_ENV) else {
+        eprintln!("skipped: set {SIMULATOR_ENV} to a diagslave binary to run this test");
+        return;
+    };
+    let (ours, theirs) = tokio::io::duplex(4096);
+    let (ours, theirs) = (Pty::wired_to(ours), Pty::wired_to(theirs));
+    let _process = tokio::process::Command::new(&binary)
+        .args(["-m", "rtu", "-a", "17", "-b", "19200", "-p", "none"])
+        .arg(&theirs.path)
+        .stdout(std::process::Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    let path = ours.path.to_str().unwrap().to_string();
+    let line = Link::Serial(SerialLine { path, baud: 19_200, parity: Parity::None, stop_bits: 1 });
+    tokio::time::timeout(Duration::from_secs(60), exchange_with_diagslave(line)).await.expect("diagslave answers over the pseudo-terminal");
+}
+
+#[tokio::test]
+async fn req_drv_076_rtu_over_tcp_interoperates_with_diagslave() {
+    let Some(binary) = std::env::var_os(SIMULATOR_ENV) else {
+        eprintln!("skipped: set {SIMULATOR_ENV} to a diagslave binary to run this test");
+        return;
+    };
+    let simulator = start_as(&binary, "enc", "17").await;
+    let link = iron_domain::link::Link::RtuOverTcp { host: simulator.address.ip().to_string(), port: simulator.address.port() };
+    tokio::time::timeout(Duration::from_secs(60), exchange_with_diagslave(link)).await.expect("diagslave answers RTU over TCP");
 }

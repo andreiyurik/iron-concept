@@ -60,7 +60,7 @@ jobs:
             echo "::error::the diagslave test skipped itself; IRON_DIAGSLAVE was not set"
             exit 1
           fi
-          for test in req_drv_003_010_011_interoperate_with_diagslave req_drv_032_033_write_and_read_back_against_diagslave; do
+          for test in req_drv_003_010_011_interoperate_with_diagslave req_drv_032_033_write_and_read_back_against_diagslave req_drv_076_rtu_over_a_pseudo_terminal_interoperates_with_diagslave req_drv_076_rtu_over_tcp_interoperates_with_diagslave; do
             if ! grep -q "$test ... ok" "$RUNNER_TEMP/diagslave.log"; then
               echo "::error::the diagslave test $test did not report ok"
               exit 1

@@ -47,6 +47,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "modbus_rtu"
+path = "fuzz_targets/modbus_rtu.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "project"
 path = "fuzz_targets/project.rs"
 test = false

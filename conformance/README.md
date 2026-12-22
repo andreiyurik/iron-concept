@@ -3,7 +3,7 @@
 The executable form of the specs: inputs and the exact outputs an
 implementation must produce. Language-neutral YAML, so the same vectors test
 the Rust core, a future second implementation, or a plugin author's
-assumptions. **Status:** `validate`, `edits`, `mimic-edits`, `io-list`, `dashboards`, `explain`, `mcp`, `expressions`, `decode`, `s7`, `sim`, `publish`,
+assumptions. **Status:** `validate`, `edits`, `mimic-edits`, `io-list`, `dashboards`, `explain`, `mcp`, `expressions`, `decode`, `modbus-rtu`, `s7`, `sim`, `publish`,
 `polling`, `alarms`, `rules`, `config-hash`, `alarm-journal`, `transport`, and `historian` are run by the test suites of `iron-domain`, `iron-config`, `iron-core`, `iron-historian`, and `iron-server`, `edge` by `iron-edge`, and `notifications` by `iron-notify`;
 `commands` has no implementation behind it yet.
 
@@ -20,6 +20,7 @@ assumptions. **Status:** `validate`, `edits`, `mimic-edits`, `io-list`, `dashboa
 | `expressions.yaml` | Expression + inputs → value and quality | [expressions](../docs/specs/expressions.md) |
 | `decode.yaml` | Registers → values; raw → engineering units | [protocol-drivers](../docs/specs/protocol-drivers.md), [tag-model](../docs/specs/tag-model.md) |
 | `mqtt.yaml` | MQTT address text → valid or not; payload → value; availability words; command value → payload | [protocol-drivers](../docs/specs/protocol-drivers.md#mqtt) |
+| `modbus-rtu.yaml` | Unit + PDU → frame; what arrives → the answer, or none | [protocol-drivers](../docs/specs/protocol-drivers.md#modbus-rtu) |
 | `s7.yaml` | S7 address text → the types it holds, or the correction; bytes ↔ values; points + PDU length → read requests | [protocol-drivers](../docs/specs/protocol-drivers.md#siemens-s7) |
 | `sim.yaml` | `sim://` source → accepted or rejected; generator + tag + time → value; value → what the tag type holds; duration text → milliseconds | [protocol-drivers](../docs/specs/protocol-drivers.md#simulator-addressing), [tag-model](../docs/specs/tag-model.md#durations) |
 | `polling.yaml` | Points + connection limits → read requests; scan timing → next due time and overruns; driver outcomes → acquisition quality; exception code → outcome and isolation; isolation history → rejoin; literal host → system-tag segment | [protocol-drivers](../docs/specs/protocol-drivers.md#polling), [edge-agent](../docs/specs/edge-agent.md#data-quality) |

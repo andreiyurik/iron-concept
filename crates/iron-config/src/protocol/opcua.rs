@@ -1,4 +1,4 @@
-use super::{Access, Problem, Section};
+use super::{Access, Clash, Problem, Section};
 use crate::diag;
 use crate::model::{Connection, MAX_PORT};
 use crate::schema::Shape::{Number, Text};
@@ -146,6 +146,11 @@ pub fn unfit(_: &Address, _: TagType, _: &Settings) -> Option<Problem> {
 #[must_use]
 pub fn endpoint(settings: &Settings) -> String {
     format!("{}:{}", settings.host, settings.port)
+}
+
+#[must_use]
+pub fn clash(_: &Settings, _: &Settings, _: &str) -> Option<Clash> {
+    None
 }
 
 #[must_use]

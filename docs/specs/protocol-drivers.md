@@ -9,7 +9,7 @@ depends-on: [tag-model, edge-agent, read-write-separation]
 How the edge agent talks to field devices: connection parameters, protocol
 addressing, how polls are grouped, and what happens when a device misbehaves.
 
-> **Scope.** Modbus TCP, Siemens S7, OPC UA, MQTT, and the built-in simulator. The driver
+> **Scope.** Modbus TCP and RTU, Siemens S7, OPC UA, MQTT, and the built-in simulator. The driver
 > contract and supervision rules apply to every driver; the section for
 > another protocol is added when its driver is implemented, not ahead of it.
 
@@ -342,6 +342,74 @@ Normative rules:
   requested, as a failed read — never as data. A response whose unit id
   differs from the request's is accepted and reported once per connection
   as a diagnostic. `REQ-DRV-018 integration`
+
+## Modbus RTU
+
+The same tables, types, byte orders, grouping, and commands as above, in RTU
+frames: on a serial port (RS-485 or RS-232), or over TCP through a gateway
+that passes RTU frames on. The addresses stay `modbus://`; the connection says
+how the device is wired. **Not yet tried on a real RS-485 bus**: verified on
+pseudo-terminals and against diagslave, on Linux
+([ADR 0058](../decisions/0058-modbus-rtu-on-a-shared-line.md)).
+
+```yaml
+# config/connections.yaml — two devices on one RS-485 line, one behind a gateway
+soil_1:
+  serial: /dev/serial/by-id/usb-FTDI_FT232R_A50285BI-if00-port0   # or /dev/ttyUSB0
+  baud: 9600           # default 9600
+  parity: none         # none (default), even, or odd
+  stop_bits: 1         # 1 (default) or 2
+  unit: 1              # 1–255, default 1
+  timeout: 300ms       # a dead device costs the line this long per attempt
+soil_2:
+  serial: /dev/serial/by-id/usb-FTDI_FT232R_A50285BI-if00-port0
+  unit: 2
+  timeout: 300ms
+pump_meter:
+  host: 192.168.10.40
+  port: 4001
+  framing: rtu         # RTU frames over TCP; tcp, the default, is Modbus TCP
+  unit: 5
+```
+
+One connection is one device. Connections with the same `serial`, or the
+same `host` and `port` with `framing: rtu`, share one line. Characters have
+8 data bits. The adapter must switch the direction of RS-485 itself. A
+gateway that speaks Modbus TCP needs no `framing`.
+
+- `iron validate` MUST reject devices of one line whose `baud`, `parity`,
+  `stop_bits`, or `framing` differ (`IRON-E131`), two connections with the
+  same unit on one line (`IRON-E132`), a field that does not fit how the
+  device is wired, and `framing: rtu` without `port` (`IRON-E133`), and
+  `unit: 0`, the broadcast address (`IRON-E060`). `REQ-DRV-075 unit`
+- A request MUST be the unit, the PDU, and the CRC, and only a frame with
+  the unit, function code, length, and CRC the request calls for MUST be
+  taken as its answer, however it is split and whatever noise precedes it.
+  Bytes that form no valid frame are a timeout and are reported with what
+  to check. Frames are pinned in
+  [`conformance/modbus-rtu.yaml`](../../conformance/modbus-rtu.yaml). `REQ-DRV-076 integration`
+- The connections of one line MUST share one open port and have one request
+  on it at a time, sent after at least 3.5 characters of silence (1.75 ms
+  above 19200 baud and behind a gateway). They take turns attempt by attempt,
+  so a device that does not answer delays the others by at most one attempt
+  per turn. The time the characters need at `baud` is added to `timeout`. A
+  port on which nothing has answered for 10 s is closed and opened again.
+  `REQ-DRV-077 integration`
+- An answer MUST never be taken for one from another unit, and a unit that
+  missed its `timeout` MUST not be asked again until one more `timeout` has
+  passed; what arrives meanwhile is discarded, as is everything that arrives
+  within one `timeout` of opening the port. An answer from the same unit later
+  than that cannot be told apart: set `timeout` above the slowest answer.
+  `REQ-DRV-078 integration`
+- A serial port that does not open MUST be reported with its path, the
+  system's error, and the usual cure: the `dialout` group for a refused
+  permission, a missing adapter, or another program that holds the port. IRON
+  locks the port it uses, so `iron probe` needs the server stopped. The Debian
+  package puts its `iron` user into `dialout`. `REQ-DRV-079 integration`
+- A command MUST go ahead of the waiting polls of every device on the line,
+  waiting for at most two of their exchanges, and MUST NOT be sent once its
+  `ttl` has passed while it waited for the line: it then ends as `EXPIRED`.
+  `REQ-DRV-080 integration`
 
 ## Siemens S7
 

@@ -93,6 +93,8 @@ warn edge: connection down alias=gh_node_2 target=127.0.0.1:15020 cause=unreacha
 | `mqtt connection refused … step=…` | `tcp`: address, port, or firewall. `tls`: the broker's listener is not TLS. `login`: user, password, or `client_id` |
 | `mqtt connection closed by the broker … client_id=…` | If it repeats, another client uses the same `client_id`: remove the field to get a unique one |
 | `device exception … code=2 suppressed=599` | The device refuses an address (code 2, illegal data address) — the tag's register is wrong for this device. Logged once a minute while it repeats. |
+| `serial port not opened … port=/dev/ttyUSB0 error=… hint=…` | The hint names the cure: the `dialout` group, an adapter that is not plugged in, or another program on the port. |
+| `unreadable answer … unit=3 hint=…` | Bytes arrive but form no valid RTU frame: wrong `baud`, `parity`, or `stop_bits`, two devices with one unit id, or wiring and termination. |
 | `s7 connection refused … rack=0 slot=2 hint=…` | The PLC is reachable but gave no session: usually the wrong `cpu` or `slot` in `config/connections.yaml`. |
 | `s7 address refused … address=DB10.DBD4 code=0x05 points=3 hint=…` | The CPU refuses this address, and `points` tags of that area in the same answer. The hint names the usual cause: PUT/GET not permitted, `Optimized block access` still set, or a block that is missing or shorter. |
 | `edge buffer store was unreadable and was quarantined moved_to=…` | The buffer file was damaged and set aside; acquisition goes on. Look at the disk. |

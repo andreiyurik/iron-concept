@@ -160,6 +160,11 @@ cases:
       - { op: set, ref: vessel.security, value: Aes256_Sha256_RsaPss }
       - { op: set, ref: vessel.server_certificate, value: "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff" }
     expect: [[connection, vessel, changed, [security, server_certificate]]]
+  - name: the serial line and the unit a command is sent to
+    edits:
+      - { op: set, ref: plc_01.unit, value: 2 }
+      - { op: set, ref: logger.unit, value: 3 }
+    expect: [[connection, plc_01, changed, [unit]]]
   - name: the value a mimic's button sends
     edits: [{ op: set, file: config/mimics/plant.svg, element: open, attribute: data-iron-command-value, value: "false" }]
     expect: [[button, plant, changed, [buttons, drawing]]]

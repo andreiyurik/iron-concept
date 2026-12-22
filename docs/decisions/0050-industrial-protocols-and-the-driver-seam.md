@@ -68,9 +68,9 @@ not yet in `Cargo.lock`; each driver checks its own.
   specs stand in its module; the schema of `connections.yaml` is their
   union. An address always begins with the connection's name.
 
-What the seam does not solve, left to the Modbus RTU driver: frames are
-MBAP only, and one connection has one `unit`, so several devices on one
-RS-485 port need that driver to share the port between them.
+What the seam did not solve: frames were MBAP only, and one connection has
+one `unit`, so several devices on one RS-485 port must share it
+([ADR 0058](0058-modbus-rtu-on-a-shared-line.md)).
 
 ## Alternatives
 

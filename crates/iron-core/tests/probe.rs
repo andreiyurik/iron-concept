@@ -80,3 +80,19 @@ fn req_agt_019_a_byte_order_a_rule_depends_on_is_left_to_a_person() {
     assert_eq!(outcome.json["apply"], "iron probe dev --expect tank.level=51.3 --write");
     assert!(!std::fs::read_to_string(dir.join("config/tags/tank.yaml")).unwrap().contains("order="));
 }
+
+#[test]
+fn req_fld_003_a_probe_of_a_serial_device_goes_through_its_connection_and_names_port_and_unit() {
+    let dir = project();
+    std::fs::write(dir.join("config/connections.yaml"), "dev: { serial: /dev/ttyUSB7, parity: even, unit: 4 }\n").unwrap();
+    let outcome = probe(&dir, &json!({ "host": "dev", "at": "holding/7", "expect": "51.3" }), EquipmentChanges::Written);
+    let target = json!({ "serial": "/dev/ttyUSB7", "baud": 9600, "parity": "even", "stop_bits": 1, "unit": 4 });
+    assert_eq!(outcome.json["target"], target);
+    assert!(outcome.json["notice"].as_str().unwrap().contains("/dev/ttyUSB7 (9600 8E1), unit 4"), "{}", outcome.json);
+    let refused = |args: Json| {
+        let context = Context::new(Scope::Project(dir.path()), Some(level_device), EquipmentChanges::Written);
+        ops::run(ops::find("probe").unwrap(), &context, args.as_object().unwrap()).unwrap_err()
+    };
+    assert!(refused(json!({ "host": "/dev/ttyUSB7" })).contains("meter_1: { serial: /dev/ttyUSB7"));
+    assert!(refused(json!({ "host": "dev", "unit_id": "0" })).contains("broadcast"));
+}

@@ -1,7 +1,8 @@
 #![no_main]
 
 use iron_domain::source::Table;
-use iron_drivers::modbus::frame::{parse_reply, take_frame, Frame, Reply, MAX_PDU_LEN};
+use iron_drivers::modbus::mbap::{take_frame, Frame, MAX_PDU_LEN};
+use iron_drivers::modbus::pdu::{parse_reply, Reply};
 use iron_fuzz::Input;
 use libfuzzer_sys::fuzz_target;
 
@@ -43,7 +44,7 @@ fuzz_target!(|data: &[u8]| {
 
     for frame in &at_once {
         assert!((1..=MAX_PDU_LEN).contains(&frame.pdu.len()), "a PDU of {} bytes", frame.pdu.len());
-        match parse_reply(frame, table, count) {
+        match parse_reply(&frame.pdu, table, count) {
             Ok(Reply::Registers(words)) => {
                 assert!(matches!(table, Table::Holding | Table::Input));
                 assert_eq!(words.len(), usize::from(count));

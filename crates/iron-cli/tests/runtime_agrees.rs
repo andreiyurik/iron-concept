@@ -64,6 +64,19 @@ fn alarms_differ(path: &str, shown: &Json, alarms: &[NamedAlarm]) -> Vec<String>
     found
 }
 
+fn shown_endpoint(c: &Json) -> Option<String> {
+    if let Some(serial) = c["serial"].as_str() {
+        let (baud, parity, stop_bits, unit) = (number(&c["baud"])?, c["parity"].as_str()?, number(&c["stop_bits"])?, number(&c["unit"])?);
+        let parity = parity.chars().next()?.to_ascii_uppercase();
+        return Some(format!("{serial} ({baud} 8{parity}{stop_bits}) unit {unit}"));
+    }
+    let tcp = format!("{}:{}", c["host"].as_str()?, number(&c["port"])?);
+    if c["framing"] == "rtu" {
+        return Some(format!("{tcp} (RTU over TCP) unit {}", number(&c["unit"])?));
+    }
+    Some(tcp)
+}
+
 fn edge_differs(project: &Project, m: &Manifest) -> Option<Vec<String>> {
     let plan = Plan::new(project, &EdgeConfig::new(&EdgeId::from(EDGE), project.areas(), "hash")).ok()?;
     let mut found = Vec::new();
@@ -84,7 +97,7 @@ fn edge_differs(project: &Project, m: &Manifest) -> Option<Vec<String>> {
         }
         let Some(connection) = m.connections.get(planned.alias.as_str()) else { continue };
         let c = connection.to_json()["config"].clone();
-        let endpoint = c["host"].as_str().zip(number(&c["port"])).map(|(host, port)| format!("{host}:{port}"));
+        let endpoint = shown_endpoint(&c);
         let retries = number(&c["retries"]).unwrap_or(0.0);
         let shown = (endpoint, number(&c["unit"]), c["security"].as_str(), duration(&c["max_age"]), duration(&c["timeout"]), retries);
         let settings = &planned.connection.settings;

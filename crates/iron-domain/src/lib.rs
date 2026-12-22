@@ -6,6 +6,7 @@ pub mod decode;
 pub mod expr;
 pub mod fnv;
 pub mod history;
+pub mod link;
 pub mod path;
 pub mod poll;
 pub mod probe;

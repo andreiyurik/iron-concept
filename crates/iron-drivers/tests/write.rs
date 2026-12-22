@@ -10,7 +10,7 @@ use iron_domain::path::Alias;
 use iron_domain::source::Table;
 use iron_domain::{TagType, Value};
 use iron_drivers::backoff::Backoff;
-use iron_drivers::modbus::frame::Reply;
+use iron_drivers::modbus::pdu::Reply;
 use iron_drivers::modbus::{spawn_writable, write_channel, ConnectionConfig, PointConfig, Tcp, WriteData, WriteOutcome};
 use iron_drivers::writes::NotWritten;
 use tokio::sync::mpsc;

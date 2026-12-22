@@ -95,7 +95,7 @@ Step 1: IRON will energize DO-005 for 2 seconds.
 
 ## Before the checklist: `iron probe`
 
-The first five minutes with an unknown Modbus TCP device: which addresses
+The first five minutes with an unknown Modbus device: which addresses
 answer, and in which word and byte order a 32-bit value is sent. The
 datasheet is often wrong or missing; the device itself is not.
 
@@ -108,7 +108,9 @@ iron probe gh_node_1 --expect zone_1.air_temperature=23.5 --write   # put the or
 ```
 
 The host is `HOST`, `HOST:PORT`, or a connection name from
-`config/connections.yaml`, whose host, port, and unit are then used. A scan
+`config/connections.yaml`, whose host, port, and unit are then used. A device
+on a serial port or an RTU gateway is probed by its connection name, one unit
+at a time ([protocol-drivers.md](protocol-drivers.md#modbus-rtu)). A scan
 reports, per table and address, the value, a Modbus exception with its
 meaning, or that the address was not scanned because a cap was reached.
 With `--at TABLE/ADDRESS` it reads one register pair and shows it as
@@ -136,7 +138,7 @@ answers for whether that device may be read.
   reported as not scanned, never guessed. Without a range, `--at`, or a
   tag, a probe reads holding registers 0–15 and nothing else. `REQ-FLD-002 integration`
 - A probe MUST say, before it connects, that it reads from a live device,
-  which host, port, and unit, and its caps (on stderr, and as `notice` in
+  which host and port (or serial port) and unit, and its caps (on stderr, and as `notice` in
   the JSON answer). A scan reads blocks of at most
   16 registers or 64 bits, and a block answered with an exception is
   halved until the exception is pinned to its addresses. `REQ-FLD-003 integration`

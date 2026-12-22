@@ -625,3 +625,34 @@ fn req_drv_046_067_a_host_is_only_a_name_for_every_protocol_and_a_password_in_it
     let report = iron_config::validate(&files.into_iter().map(|(file, text)| (file.to_string(), text.to_string())).collect());
     assert!(!hint_at(&report, "broker.host").is_empty() && !format!("{report:?}").contains("hunter2"), "{report:?}");
 }
+
+#[test]
+fn req_drv_075_a_serial_connection_says_what_is_wrong_and_how_to_write_it() {
+    let tag = "a:\n  x: { source: \"modbus://meter/holding/0\", type: int16, unit: C, range: [0, 9] }\n";
+    let settings = |connections: &str| {
+        let checked = s7_site(connections, tag, "");
+        assert!(checked.report.is_valid(), "{:#?}", checked.report.diagnostics);
+        checked.project.connections["meter"].settings.endpoint()
+    };
+    assert_eq!(settings("meter: { serial: /dev/ttyUSB0 }"), "/dev/ttyUSB0 (9600 8N1) unit 1");
+    assert_eq!(
+        settings("meter: { serial: /dev/ttyUSB0, baud: 19200, parity: even, stop_bits: 2, unit: 7 }"),
+        "/dev/ttyUSB0 (19200 8E2) unit 7"
+    );
+    assert_eq!(settings("meter: { host: 10.0.0.5, port: 4001, framing: rtu }"), "10.0.0.5:4001 (RTU over TCP) unit 1");
+    let refused = |connections: &str, path: &str| hint_at(&s7_site(connections, tag, "").report, path);
+    assert!(refused("meter: { serial: ttyUSB0 }", "meter.serial").contains("/dev/ttyUSB0"));
+    assert!(refused("meter: { serial: /dev/ttyUSB0, unit: 0 }", "meter.unit").contains("Correct"));
+    assert!(refused("meter: { serial: /dev/ttyUSB0, parity: N }", "meter.parity").contains("none, even, or odd"));
+    assert!(refused("meter: { serial: /dev/ttyUSB0, stop_bits: 3 }", "meter.stop_bits").contains("Correct"));
+    assert!(refused("meter: { serial: /dev/ttyUSB0, baud: 9600.5 }", "meter.baud").contains("Correct"));
+    let two = "meter: { serial: /dev/ttyUSB0, unit: 2 }\nsoil: { serial: /dev/ttyUSB0, unit: 2 }\n";
+    let duplicate = refused(two, "soil.unit");
+    assert!(duplicate.starts_with("IRON-E132") && duplicate.contains("`meter`"), "{duplicate}");
+    let differs = refused(&two.replace("0, unit: 2 }\nsoil", "0, baud: 19200, unit: 3 }\nsoil"), "soil.baud");
+    assert!(differs.starts_with("IRON-E131") && differs.contains("9600") && differs.contains("19200"), "{differs}");
+    assert!(refused("meter: { host: 10.0.0.5, baud: 9600 }", "meter.baud").starts_with("IRON-E133"));
+    let old_scheme = "a:\n  x: { source: \"modbus+rtu://meter/holding/0\", type: int16, unit: C, range: [0, 9] }\n";
+    let hint = hint_at(&s7_site("meter: { serial: /dev/ttyUSB0 }", old_scheme, "").report, "a.x.source");
+    assert!(hint.contains("modbus://<connection>") && hint.contains("serial:"), "{hint}");
+}

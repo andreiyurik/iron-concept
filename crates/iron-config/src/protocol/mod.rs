@@ -27,6 +27,12 @@ impl Problem {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Clash {
+    pub field: &'static str,
+    pub problem: Problem,
+}
+
 macro_rules! protocols {
     ($($name:ident => $module:ident;)+) => {
         $(pub mod $module;)+
@@ -138,6 +144,15 @@ macro_rules! protocols {
             pub fn concerns(&self, name: &str) -> Vec<Problem> {
                 match self {
                     $(Settings::$name(settings) => $module::concerns(name, settings),)+
+                }
+            }
+
+            #[must_use]
+            pub fn clash(&self, other: &Settings, other_name: &str) -> Option<Clash> {
+                match (self, other) {
+                    $((Settings::$name(settings), Settings::$name(other)) => $module::clash(settings, other, other_name),)+
+                    #[allow(unreachable_patterns)]
+                    _ => None,
                 }
             }
 

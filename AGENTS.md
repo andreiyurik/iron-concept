@@ -104,7 +104,7 @@ these are the rules everything else follows.
   connection fields, checks) plus `crates/iron-drivers/src/<name>/` (the
   `Driver`), registered in the `protocols!` macro and in `driver::open`
   ([ADR 0050](docs/decisions/0050-industrial-protocols-and-the-driver-seam.md)).
-  `crates/iron-drivers` holds the protocol drivers (Modbus TCP polling, Siemens S7,
+  `crates/iron-drivers` holds the protocol drivers (Modbus TCP and RTU polling, Siemens S7,
   the OPC UA client,
   supervision, connection health, the read-only `probe`); `iron-core`
   reaches the probe only through the `Device` function the CLI injects
@@ -153,7 +153,7 @@ these are the rules everything else follows.
   handle that writes.
   `crates/iron-testkit` is test-only: the conformance vectors and repo
   paths, temporary directories, a JSON subset matcher, store schema
-  checks, a Modbus device, and a fake Telegram. A helper two test files
+  checks, Modbus devices, and a fake Telegram. A helper two test files
   need lives there (or in the crate's `tests/common`), never copied —
   `scripts/duplicates.py` fails on a new repeated 8-line window (`REQ-OPS-019`).
 - Diagnostic codes live in `crates/iron-config/src/diag.rs`. A code is

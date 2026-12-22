@@ -118,7 +118,7 @@ def main():
         with open(p, encoding="utf-8") as f:
             greenhouse[rel] = f.read()
 
-    seeds = {name: set() for name in ["expression", "source", "yaml", "project", "modbus_frame", "modbus_client", "s7_client", "domain", "command_request", "structured_text", "plcopen"]}
+    seeds = {name: set() for name in ["expression", "source", "yaml", "project", "modbus_frame", "modbus_client", "modbus_rtu", "s7_client", "domain", "command_request", "structured_text", "plcopen"]}
     all_projects = [greenhouse] + [files for data in vectors.values() for files in projects(data)]
     parsed_files = [load_text(text) for files in all_projects for text in files.values()]
 
@@ -145,6 +145,10 @@ def main():
         for chunk in [1, 255]:
             reads = bytes([table, 0, 0, count >> 8, count & 0xFF]) * 2
             seeds["modbus_client"].add(bytes([1, chunk]) + reads + stream + stream.replace(b"\0\x01", b"\0\x02", 1))
+
+    for case in vectors.get("modbus-rtu.yaml", {}).get("answers", []):
+        request, arrives = bytes.fromhex(case["pdu"]), bytes.fromhex(case["arrives"])
+        seeds["modbus_rtu"].add(bytes([case["unit"], request[0] - 1]) + request[3:5] + arrives)
 
     for chunk in [1, 255]:
         for item in S7_ITEMS:
