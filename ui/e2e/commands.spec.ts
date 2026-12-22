@@ -23,7 +23,7 @@ test('the vent: set to 40 %, confirmed by its feedback, and journaled', async ({
   await expect(page.getByTestId('connection')).toHaveText('live', { timeout: 20_000 });
   const control = page.getByTestId(`command-${vent}`);
   await expect(control).toBeVisible({ timeout: 20_000 });
-  await expect(control.getByTestId('feedback-value')).not.toHaveText('—', { timeout: 20_000 });
+  await expect(control.getByTestId('feedback-value')).toHaveText(/\d/, { timeout: 20_000 });
 
   await test.step('a setpoint passes a confirm step before anything is sent', async () => {
     await control.getByTestId('setpoint-input').fill('40');

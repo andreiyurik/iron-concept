@@ -27,10 +27,6 @@
     return document.querySelector('parsererror') ? null : (document.documentElement as unknown as SVGSVGElement);
   }
 
-  function decimalsOf(path: string): number | null {
-    return tags.get(path)?.decimals ?? null;
-  }
-
   function arm(element: Element, command: NonNullable<Binding['command']>, why: string): void {
     const refused = interactive && why !== '';
     element.classList.toggle('iron-command-refused', refused);
@@ -61,10 +57,10 @@
     commands = new Map(bounds.flatMap((b) => (b.binding.command ? [[b.element, b.binding.command] as const] : [])));
     const index = byTag(bounds);
     const frame = new FrameBatch<string, TagState | null>((changes) => {
-      for (const [path, state] of changes) show(index.get(path) ?? [], state, decimalsOf(path));
+      for (const [path, state] of changes) show(index.get(path) ?? [], state, tags.get(path));
     });
     untrack(() => {
-      for (const [path, list] of index) show(list, states[path] ?? null, decimalsOf(path));
+      for (const [path, list] of index) show(list, states[path] ?? null, tags.get(path));
     });
     const stop = $effect.root(() => {
       for (const path of index.keys()) $effect(() => frame.queue(path, states[path] ?? null));

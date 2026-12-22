@@ -5,7 +5,7 @@ const UNKNOWN_TEXT = 'outcome unknown — the write may or may not have happened
 
 export function shown(value: number | boolean | null | undefined, unit: string | null): string {
   if (value === null || value === undefined) return '—';
-  if (typeof value === 'boolean') return value ? 'true' : 'false';
+  if (typeof value === 'boolean') return value ? 'On' : 'Off';
   const text = formatExact(value);
   return unit ? `${text} ${unit}` : text;
 }
@@ -21,10 +21,12 @@ export function feedbackText(
   words?: Map<string, Words>,
 ): string {
   const path = def.feedback_tag;
-  const state = path ? states[path] : null;
-  const reading = path ? formatValue(state, tags.get(path)) : '—';
-  if (!path || !state || reading === '—') return '—';
-  const text = typeof state.value === 'boolean' ? (words?.get(path)?.[`${state.value}`] ?? reading) : def.unit ? `${reading} ${def.unit}` : reading;
+  if (!path) return '—';
+  const state = states[path];
+  if (state?.quality === 'BAD') return 'BAD';
+  if (!state || state.value === null) return 'UNKNOWN';
+  const reading = formatValue(state, tags.get(path));
+  const text = typeof state.value === 'boolean' ? (words?.get(path)?.[`${state.value}`] ?? shown(state.value, null)) : def.unit ? `${reading} ${def.unit}` : reading;
   return state.quality === 'GOOD' ? text : `${text} ${state.quality}`;
 }
 

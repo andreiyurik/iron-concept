@@ -127,6 +127,7 @@ cases:
           - { type: command_button, command: tank.speed, buttons: [{ value: 120, label: Full }] }
           - { type: command_button, command: tank.run }
           - { type: command_button, command: tank.run, buttons: [{ value: true }, stop] }
+          - { type: command_button, command: tank.speed, buttons: [{ value: 50, label: Half }, { value: 50.0, label: Slow }] }
     expect:
       - { code: IRON-E003, at: "config/dashboards/plant.yaml:2", path: "plant.widgets[0].tag", message: "unknown field" }
       - { code: IRON-E162, at: "config/dashboards/plant.yaml:3", path: "plant.widgets[1].command", message: "'tank.pump' is a tag, not a command" }
@@ -136,6 +137,7 @@ cases:
       - { code: IRON-E160, at: "config/dashboards/plant.yaml:7", path: "plant.widgets[5]", message: "needs `buttons`" }
       - { code: IRON-E160, at: "config/dashboards/plant.yaml:8", path: "plant.widgets[6].buttons[0]", message: "needs `label`" }
       - { code: IRON-E160, at: "config/dashboards/plant.yaml:8", path: "plant.widgets[6].buttons[1]", message: "a button must be a mapping" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:9", path: "plant.widgets[7].buttons[1].value", message: "another button of this card sends 50" }
 
   - name: a mimic, an area, and a faceplate one level deep
     requirement: REQ-VIS-035

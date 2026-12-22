@@ -10,8 +10,8 @@
 
   const BOOL_CHOICES = [
     { id: '', label: 'choose' },
-    { id: 'true', label: 'true' },
-    { id: 'false', label: 'false' },
+    { id: 'true', label: 'On' },
+    { id: 'false', label: 'Off' },
   ];
 
   interface Props {
@@ -50,7 +50,7 @@
   function ask(): void {
     refusal = '';
     if (parsed() === null) {
-      refusal = def.type === 'bool' ? 'Choose true or false.' : 'Enter a number.';
+      refusal = def.type === 'bool' ? 'Choose On or Off.' : 'Enter a number.';
       return;
     }
     requestId = crypto.randomUUID();

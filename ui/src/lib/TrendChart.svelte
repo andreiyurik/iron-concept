@@ -1,10 +1,12 @@
 <script lang="ts" module>
+  import type { TagInfo } from './types';
+
   export interface Pen {
     path: string;
     label: string;
     detail: string | null;
     unit: string | null;
-    decimals: number | null;
+    tag: TagInfo | undefined;
   }
 
   const STYLES = [
@@ -128,7 +130,7 @@
 
   function reading(index: number): string {
     const value = data[index + 1]?.[at];
-    return value === null || value === undefined ? '—' : formatReading(value, pens[index].decimals);
+    return value === null || value === undefined ? '—' : formatReading(value, pens[index].tag);
   }
 </script>
 

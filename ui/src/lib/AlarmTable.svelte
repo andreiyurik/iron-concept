@@ -4,6 +4,7 @@
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
   import PriorityMark from './PriorityMark.svelte';
+  import QualityBadge from './QualityBadge.svelte';
 
   interface Props {
     alarms: AlarmView[];
@@ -27,9 +28,12 @@
   function reading(a: AlarmView): string {
     const tag = tags.get(a.tag);
     const value = formatValue(states[a.tag], tag);
-    const limit = formatLimit(limitOf(tag, a.alarm), tag);
-    const shownValue = tag?.unit && value !== '—' ? `${value} ${tag.unit}` : value;
-    return limit ? `${shownValue} / ${limit}` : shownValue;
+    return tag?.unit && value !== '—' ? `${value} ${tag.unit}` : value;
+  }
+
+  function limit(a: AlarmView): string {
+    const tag = tags.get(a.tag);
+    return formatLimit(limitOf(tag, a.alarm), tag);
   }
 </script>
 
@@ -52,7 +56,7 @@
             <span class="muted">{a.alarm.replaceAll('_', ' ')}</span>
           </td>
           <td>{a.message}{#each flags(a) as f}<span class="flag"><Badge>{f}</Badge></span>{/each}</td>
-          <td class="num">{reading(a)}</td>
+          <td class="num">{reading(a)} <QualityBadge state={states[a.tag] ?? null} />{#if limit(a)} / {limit(a)}{/if}</td>
           <td data-testid="alarm-state-{alarmKey(a)}" data-state={a.state}>{STATE_WORDS[a.state]}</td>
           <td class="action">
             {#if a.unacknowledged}

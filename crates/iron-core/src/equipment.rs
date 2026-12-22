@@ -3,7 +3,7 @@ use crate::edit::{inline, Value};
 use crate::manifest::source_host;
 use crate::plc::{is_source, PLC_DIR};
 use crate::screen::written;
-use iron_config::dashboard::{Dashboard, Show};
+use iron_config::dashboard::{Dashboard, Show, Widget};
 use iron_config::diag::plural;
 use iron_config::model::{Declaration, Project};
 use iron_config::schema::EVIDENCE;
@@ -217,15 +217,27 @@ fn screen(project: &Project, dashboard: &Dashboard) -> BTreeMap<String, String> 
     for (at, widget) in dashboard.widgets.iter().enumerate() {
         let shown = |widget| inline(&Value::Map(written(widget)));
         fields.insert(format!("widgets.{at}"), shown(widget));
+        for area in areas_it_names(widget) {
+            let title = project.dashboards.get(area).and_then(|shown_there| shown_there.title.clone());
+            fields.extend(title.map(|title| (format!("widgets.{at}.{area}.title"), title)));
+        }
         if let Show::Faceplate { area, widgets } = &widget.show {
-            if let Some(shown_there) = project.dashboards.get(area) {
-                let header = shown_there.title.iter().filter(|_| widget.title.is_none());
-                fields.extend(header.map(|title| (format!("widgets.{at}.{area}.title"), title.clone())));
+            if project.dashboards.contains_key(area) {
                 fields.insert(format!("widgets.{at}.{area}"), widgets.iter().map(shown).collect::<Vec<_>>().join(", "));
             }
         }
     }
     fields
+}
+
+fn areas_it_names(widget: &Widget) -> Vec<&str> {
+    let (own, inner) = match &widget.show {
+        Show::Faceplate { area, widgets } => (vec![area.as_str()], widgets.as_slice()),
+        Show::AlarmPanel { areas } => (areas.iter().map(String::as_str).collect(), [].as_slice()),
+        _ => return Vec::new(),
+    };
+    let own = own.into_iter().filter(|_| widget.title.is_none());
+    own.chain(inner.iter().flat_map(areas_it_names)).collect()
 }
 
 fn declared(declaration: &Declaration, without: &[&str]) -> Entry {

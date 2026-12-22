@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { feedbackText, shown } from './command';
+  import { feedbackText } from './command';
   import type { CommandBoard } from './commandboard.svelte';
   import CommandConfirm from './CommandConfirm.svelte';
   import { CommandFlow } from './commandflow.svelte';
@@ -26,8 +26,8 @@
   let def = $derived(board.definition(command));
   let refused = $derived(board.refusal(command));
 
-  function labelOf(value: number | boolean | null): string {
-    return buttons.find((b) => b.value === value)?.label ?? shown(value, def?.unit ?? null);
+  function labelOf(value: number | boolean | null): string | undefined {
+    return buttons.find((b) => b.value === value)?.label;
   }
 </script>
 
@@ -48,7 +48,7 @@
   {:else if def?.feedback_tag}
     <p class="muted">Now: <strong data-testid="now">{feedbackText(def, states, tags, words)}</strong></p>
   {/if}
-  <div><CommandConfirm {flow} name={() => title} {labelOf} /></div>
+  <div><CommandConfirm {flow} name={() => title} unitOf={() => def?.unit ?? null} {labelOf} /></div>
 </article>
 
 <style>

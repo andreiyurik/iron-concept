@@ -22,7 +22,7 @@
   let generation = 0;
 
   let key = $derived(paths.join(','));
-  let pens = $derived(key.split(',').map((path) => ({ path, label: (labelOf ?? tagLabel)(path), detail: labelOf ? null : path, unit: byPath.get(path)?.unit ?? null, decimals: byPath.get(path)?.decimals ?? null })));
+  let pens = $derived(key.split(',').map((path) => ({ path, label: (labelOf ?? tagLabel)(path), detail: labelOf ? null : path, unit: byPath.get(path)?.unit ?? null, tag: byPath.get(path) })));
 
   async function refresh(wanted: string, chosen: TrendRange): Promise<void> {
     const mine = ++generation;

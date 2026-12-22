@@ -5,6 +5,7 @@ const LETTERS_THEN_DIGITS = /^[a-z]{1,3}\d+$/;
 
 const FINEST = 6;
 const UNDECLARED_DECIMALS = 2;
+const MOST_DECIMALS = 20;
 
 const styles = new Map<string, Intl.NumberFormat>();
 
@@ -15,12 +16,16 @@ function written(value: number, least: number, most: number): string {
   return style.format(Number(value.toFixed(most)) || 0);
 }
 
-export function formatReading(value: number, decimals: number | null): string {
-  return written(value, decimals ?? 0, decimals ?? UNDECLARED_DECIMALS);
+export function formatReading(value: number, tag: TagInfo | undefined): string {
+  const limits = (tag?.alarms ?? []).map((a) => a.limit).filter((limit) => limit !== value);
+  let most = tag?.decimals ?? UNDECLARED_DECIMALS;
+  while (most < MOST_DECIMALS && limits.includes(Number(value.toFixed(most)) || 0)) most++;
+  return written(value, tag?.decimals ?? 0, most);
 }
 
 export function formatExact(value: number): string {
-  return written(value, 0, FINEST);
+  const text = written(value, 0, FINEST);
+  return Number(text.replaceAll(',', '')) === value ? text : String(value);
 }
 
 export const STATE_WORDS: Record<Lifecycle, string> = {
@@ -58,7 +63,7 @@ export function tagLabel(path: string): string {
 export function formatValue(state: TagState | null | undefined, tag: TagInfo | undefined): string {
   if (!state || state.quality === 'BAD' || state.value === null) return '—';
   if (typeof state.value === 'boolean') return state.value ? 'true' : 'false';
-  return formatReading(state.value, tag?.decimals ?? null);
+  return formatReading(state.value, tag);
 }
 
 export function formatLimit(limit: number | null, tag: TagInfo | undefined): string {
