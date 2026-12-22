@@ -12,6 +12,13 @@ pub struct ReadToken(Token);
 
 impl ReadToken {
     #[must_use]
+    pub fn claimed(authorization: &[u8]) -> Option<&[u8]> {
+        let (scheme, rest) = authorization.split_at_checked("Bearer ".len())?;
+        let token = rest.trim_ascii();
+        (scheme.eq_ignore_ascii_case(b"Bearer ") && token.starts_with(PREFIX.as_bytes())).then_some(token)
+    }
+
+    #[must_use]
     pub fn parse(text: &str) -> Option<ReadToken> {
         text.strip_prefix(PREFIX).and_then(Token::parse).map(ReadToken)
     }

@@ -221,7 +221,7 @@ impl Server {
     }
 }
 
-fn size(value: &Json) -> usize {
+pub(crate) fn size(value: &Json) -> usize {
     value.to_string().chars().count()
 }
 

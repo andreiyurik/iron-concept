@@ -271,9 +271,11 @@ instead of a login. It is made for reading only.
   token revoke NAME` ends it at the next request. A name is never used
   twice, and a revoked token stays in `iron token list`. `iron token` is no
   MCP tool. `REQ-SEC-022 integration`
-- A request with an `Authorization` header is judged by its bearer token
-  alone, never as a session or as `local`; anything but one valid token
-  gets 401 `bad_token`. A valid one acts as `token:NAME` with the `viewer`
+- A request with `Authorization: Bearer iron_read_…` is judged by that token
+  alone, never as a session or as `local`, whatever cookie comes with it;
+  anything but one valid token gets 401 `bad_token`. Any other
+  `Authorization` header, such as the basic authentication of a proxy, is
+  ignored and lends nothing. A valid one acts as `token:NAME` with the `viewer`
   role, and any request with it other than a `GET`, on any route, and any
   WebSocket upgrade MUST be refused with 403 `read_only_token` before a
   handler runs. `REQ-SEC-023 integration`

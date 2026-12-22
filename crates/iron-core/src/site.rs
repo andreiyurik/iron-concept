@@ -8,6 +8,7 @@ use ureq::http::Uri;
 use ureq::tls::{Certificate, RootCerts, TlsConfig, TlsProvider};
 use ureq::Agent;
 
+use crate::mcp::{size, MAX_ANSWER_CHARS};
 use crate::ops::Outcome;
 
 pub const URL_VARIABLE: &str = "IRON_SITE_URL";
@@ -20,6 +21,8 @@ const TIMEOUT: Duration = Duration::from_secs(10);
 const MAX_RESPONSE_BYTES: u64 = 16 * 1024 * 1024;
 const DEFAULT_PAGE: usize = 50;
 const MAX_PAGE: usize = 200;
+const PAGE_AND_BRACKETS_CHARS: usize = 200;
+const COMMANDS_COVERED: &str = "the 50 latest commands of the site; its journal on the server's host has all";
 const RAW_UP_TO: Millis = Millis::from_mins(10);
 const MINUTES_UP_TO: Millis = Millis::from_hours(6);
 const HOURS_UP_TO: Millis = Millis::from_days(30);
@@ -185,7 +188,31 @@ fn text_of(entry: &Json) -> String {
     fields.map(|(k, v)| format!("{k}={}", v.as_str().map_or_else(|| v.to_string(), str::to_string))).collect::<Vec<_>>().join("  ")
 }
 
+fn page_that_fits(entries: impl Iterator<Item = Json>, room: usize) -> Vec<Json> {
+    let mut used = 0;
+    entries
+        .enumerate()
+        .take_while(|(i, entry)| {
+            used += size(entry) + 1;
+            *i == 0 || used <= room
+        })
+        .map(|(_, entry)| entry)
+        .collect()
+}
+
+fn unused(ask: &Ask) -> Result<(), String> {
+    let history = ask.what == "history";
+    if ask.what == "commands" && ask.tag.is_some() {
+        return Err("site: --tag does not apply to commands, which have no tag; narrow them with area".into());
+    }
+    match [("--last", &ask.last), ("--width", &ask.width)].into_iter().find(|(_, given)| !history && given.is_some()) {
+        Some((flag, _)) => Err(format!("site: {flag} applies to history only")),
+        None => Ok(()),
+    }
+}
+
 pub fn read(site: &Site, ask: &Ask) -> Result<Outcome, String> {
+    unused(ask)?;
     let limit = number(ask.limit.as_ref(), "limit", DEFAULT_PAGE)?.clamp(1, MAX_PAGE);
     let offset = number(ask.offset.as_ref(), "offset", 0)?;
     let current = site.get("/api/v1/current", &ask.tag.iter().map(|t| ("tag", t.as_str())).collect::<Vec<_>>())?;
@@ -241,6 +268,7 @@ pub fn read(site: &Site, ask: &Ask) -> Result<Outcome, String> {
         }
         _ => {
             let doc = site.get("/api/v1/commands", &[])?;
+            answer.insert("covers".into(), json!(COMMANDS_COVERED));
             answer.insert("commands_enabled".into(), doc["enabled"].clone());
             answer.insert("manual".into(), doc["manual"].clone());
             let shown = |entry: Json| {
@@ -254,13 +282,17 @@ pub fn read(site: &Site, ask: &Ask) -> Result<Outcome, String> {
         }
     };
     let of = all.len();
-    let shown: Vec<Json> = all.into_iter().skip(offset).take(limit).collect();
+    let room = MAX_ANSWER_CHARS.saturating_sub(answer.values().map(size).sum::<usize>() + PAGE_AND_BRACKETS_CHARS);
+    let shown = page_that_fits(all.into_iter().skip(offset).take(limit), room);
     let next = offset + shown.len();
     let mut page = json!({ "offset": offset, "shown": shown.len(), "of": of });
     let mut text: String = shown.iter().map(|entry| format!("{}\n", text_of(entry))).collect();
     if next < of && !shown.is_empty() {
         page["next_offset"] = json!(next);
         let _ = writeln!(text, "{} of {of} shown; --offset {next} for more", shown.len());
+    }
+    if ask.what == "commands" {
+        let _ = writeln!(text, "from {COMMANDS_COVERED}");
     }
     if of == 0 {
         text.push_str("nothing to show\n");

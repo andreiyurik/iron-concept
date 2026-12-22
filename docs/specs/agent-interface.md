@@ -135,8 +135,10 @@ The exchanges are pinned in
 
 - `site` MUST answer with current values, their quality and age; the alarms
   that are active or unacknowledged; one tag's history, newest first; or the
-  command journal — each in pages, `page.next_offset` naming the next. It
-  sends only `GET` requests. `REQ-AGT-020 integration`
+  latest 50 commands of the journal — each in pages, `page.next_offset`
+  naming the next. A page MUST hold only as many entries as the size limit
+  allows, so following `next_offset` skips none. An argument that does not
+  apply to `what` is refused. It sends only `GET` requests. `REQ-AGT-020 integration`
 - The address and the credential come from the environment of the process
   and never from an argument, so an agent cannot send the token elsewhere:
   `IRON_SITE_URL` (default `http://127.0.0.1:4000`), `IRON_SITE_TOKEN` or

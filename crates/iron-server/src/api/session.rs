@@ -107,17 +107,10 @@ pub(super) async fn until_ended(auth: Arc<Auth>, clock: Arc<dyn Clock>, token: T
     }
 }
 
-fn read_token(authorization: &HeaderValue) -> Option<ReadToken> {
-    let (scheme, token) = authorization.to_str().ok()?.split_once(' ')?;
-    scheme.eq_ignore_ascii_case("bearer").then(|| ReadToken::parse(token.trim())).flatten()
-}
-
-async fn admit_reader(api: &Api, request: &mut Request) -> Result<(), Response> {
-    let mut given = request.headers().get_all(AUTHORIZATION).iter();
-    let token = given.next().filter(|_| given.next().is_none()).and_then(read_token);
+async fn admit_reader(api: &Api, request: &mut Request, claimed: Option<ReadToken>) -> Result<(), Response> {
     let source = request.extensions().get::<Peer>().map(|peer| source_key(peer.0.ip())).unwrap_or_default();
     let (auth, now, from) = (api.access.auth.clone(), api.clock.now(), source.clone());
-    let reading = blocking(move || auth.read_with(token.as_ref(), &from, now)).await?;
+    let reading = blocking(move || auth.read_with(claimed.as_ref(), &from, now)).await?;
     let actor = match reading.map_err(|e| refuse(StatusCode::SERVICE_UNAVAILABLE, "auth", &e.to_string()))? {
         Reading::Admitted(actor) => actor,
         Reading::Unknown => {
@@ -127,6 +120,7 @@ async fn admit_reader(api: &Api, request: &mut Request) -> Result<(), Response> 
         }
         Reading::Throttled(wait) => {
             let secs = retry_after_secs(wait);
+            log::warn!("a request with an unknown or revoked read token was throttled source={source} retry_after_s={secs}");
             let message = format!("too many unknown tokens from this address; try again in {secs} s");
             return Err(with_retry_after(refuse(StatusCode::TOO_MANY_REQUESTS, "token_throttled", &message), secs));
         }
@@ -141,8 +135,17 @@ async fn admit_reader(api: &Api, request: &mut Request) -> Result<(), Response> 
 }
 
 pub(super) async fn admit(api: &Api, request: &mut Request) -> Result<(), Response> {
-    if request.headers().contains_key(AUTHORIZATION) {
-        return admit_reader(api, request).await;
+    let claimed: Vec<Option<ReadToken>> = request
+        .headers()
+        .get_all(AUTHORIZATION)
+        .iter()
+        .filter_map(|value| ReadToken::claimed(value.as_bytes()))
+        .map(|token| std::str::from_utf8(token).ok().and_then(ReadToken::parse))
+        .collect();
+    match claimed.as_slice() {
+        [] => {}
+        [one] => return admit_reader(api, request, one.clone()).await,
+        _ => return admit_reader(api, request, None).await,
     }
     let token = api.access.token(request.headers());
     let session = match token.clone() {
