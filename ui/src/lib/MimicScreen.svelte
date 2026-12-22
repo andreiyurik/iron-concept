@@ -4,7 +4,7 @@
   import Panel from './kit/Panel.svelte';
   import MimicDrawing from './MimicDrawing.svelte';
   import { getInBackground } from './session';
-  import type { TagState } from './types';
+  import type { TagInfo, TagState } from './types';
 
   interface Listed {
     name: string;
@@ -13,12 +13,13 @@
 
   interface Props {
     states: Record<string, TagState | null>;
+    tags: Map<string, TagInfo>;
     generation: number;
     param: string;
     editable: boolean;
   }
 
-  let { states, generation, param, editable }: Props = $props();
+  let { states, tags, generation, param, editable }: Props = $props();
 
   let listed = $state<Listed[]>([]);
   let problem = $state('');
@@ -54,7 +55,7 @@
 
 {#snippet drawing()}
   {#if problem}<p class="banner fault-text" role="alert">{problem}</p>{/if}
-  {#if current}<MimicDrawing name={current.name} {generation} {states} />{/if}
+  {#key current?.name}{#if current}<MimicDrawing name={current.name} {generation} {states} {tags} />{/if}{/key}
 {/snippet}
 
 {#if listed.length === 0}

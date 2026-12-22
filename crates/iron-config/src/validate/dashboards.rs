@@ -2,16 +2,17 @@ use super::mimics::refused_value;
 use super::origin::EXPANDED;
 use super::types::{keys, Resolved};
 use super::Validator;
-use crate::dashboard::{tag_widgets, Dashboard, Show, Widget, Width, DEFAULT_SPAN, MAX_PENS, SPANS};
+use crate::dashboard::{tag_widgets, Button, Dashboard, Show, Widget, Width, DEFAULT_SPAN, MAX_PENS, SPANS};
 use crate::diag::{self, Rule};
-use crate::schema::{self, DASHBOARD, DASHBOARDS, DASHBOARD_FIELDS, WIDGETS};
+use crate::schema::{self, BUTTON_FIELDS, DASHBOARD, DASHBOARDS, DASHBOARD_FIELDS, WIDGETS};
 use crate::yaml::{self, Entry, Node, Span};
 use iron_domain::path::is_path_segment;
 use iron_domain::TagType;
-use serde_json::{json, Value as Json};
+use serde_json::Value as Json;
 use std::collections::BTreeMap;
 
 const SHAPE: &str = "Write `widgets:` and one widget per line below it, such as `- { type: numeric, tag: zone_1.co2 }`.";
+const BUTTONS: &str = "Example: buttons: [{ value: true, label: Start }, { value: false, label: Stop }].";
 
 #[derive(Clone, Default)]
 pub(super) struct Removed {
@@ -137,7 +138,7 @@ impl<'a> Validator<'a> {
             "alarm_panel" => Show::AlarmPanel { areas: self.areas_shown(at, node) },
             "mimic" => Show::Mimic { mimic: self.shown_mimic(at, node)? },
             "faceplate" => Show::Faceplate { area: self.needed(at, node, "area")?, widgets: Vec::new() },
-            "command_button" => self.command_button(at, node, text("label"))?,
+            "command_button" => self.command_button(at, node)?,
             "setpoint" => Show::Setpoint { command: self.shown_command(at, node)? },
             "heading" => Show::Heading { text: self.needed(at, node, "text")? },
             _ => Show::Text { text: self.needed(at, node, "text")? },
@@ -265,16 +266,36 @@ impl<'a> Validator<'a> {
         None
     }
 
-    fn command_button(&mut self, at: &Place, node: &Node, label: Option<String>) -> Option<Show> {
+    fn command_button(&mut self, at: &Place, node: &Node) -> Option<Show> {
         let command = self.shown_command(at, node)?;
+        let written = node.get("buttons");
+        let Some(items) = written.and_then(Node::items).filter(|items| !items.is_empty()) else {
+            let (span, path) = written.map_or((node.span, at.path.clone()), |n| (n.span, format!("{}.buttons", at.path)));
+            self.report(diag::DASHBOARD, at.file, &path, span, "this widget needs `buttons`, a list", BUTTONS);
+            return None;
+        };
+        let mut buttons = Vec::with_capacity(items.len());
+        for (i, item) in items.iter().enumerate() {
+            let place = Place { path: format!("{}.buttons[{i}]", at.path), ..*at };
+            buttons.extend(self.button(&place, item, &command));
+        }
+        (!buttons.is_empty()).then_some(Show::CommandButton { command, buttons })
+    }
+
+    fn button(&mut self, at: &Place, node: &Node, command: &str) -> Option<Button> {
+        let Some(entries) = node.entries() else {
+            self.report(diag::DASHBOARD, at.file, &at.path, node.span, "a button must be a mapping", BUTTONS);
+            return None;
+        };
+        self.fields(at.file, &at.path, entries, &BUTTON_FIELDS, None);
+        let label = self.needed(at, node, "label");
         let written = self.needed(at, node, "value")?;
-        let value = node.get("value")?;
-        if let Some((message, hint)) = refused_value(&command, self.project.commands.get(command.as_str())?, &written) {
-            self.wrong(at, diag::DASHBOARD_COMMAND, "value", value.span, &message, hint);
+        if let Some((message, hint)) = refused_value(command, self.project.commands.get(command)?, &written) {
+            self.wrong(at, diag::DASHBOARD_COMMAND, "value", node.get("value")?.span, &message, hint);
             return None;
         }
-        let value = yaml::number(&written).map_or_else(|| Json::Bool(written == "true"), |n| json!(n));
-        Some(Show::CommandButton { command, value, label })
+        let value = yaml::number(&written).map_or_else(|| Json::Bool(written == "true"), yaml::number_json);
+        Some(Button { value, label: label? })
     }
 
     fn fill_faceplates(&mut self, uses: Vec<FaceplateUse>) {

@@ -23,7 +23,7 @@ cases:
           - { type: heading, text: Tank }
           - { type: numeric, tag: tank.level }
           - { type: status, tag: tank.pump, when_true: Running, when_false: Stopped }
-          - { type: command_button, command: tank.run, value: true, label: Start }
+          - { type: command_button, command: tank.run, buttons: [{ value: true, label: Start }] }
           - { type: setpoint, command: tank.speed }
           - { type: trend, tags: [tank.level, tank.pump] }
           - { type: mimic, mimic: plant }
@@ -47,7 +47,7 @@ cases:
           - { type: heading, text: Tank }
           - { type: numeric, tag: tank.level, width: quarter }
           - { type: status, tag: tank.pump, when_true: Running, when_false: Stopped, width: quarter }
-          - { type: command_button, command: tank.run, value: true, label: Start, width: quarter }
+          - { type: command_button, command: tank.run, buttons: [{ value: true, label: Start }], width: quarter }
           - { type: setpoint, command: tank.speed, width: half }
           - { type: trend, tags: [tank.level, tank.pump], span: 1h, width: half }
           - { type: mimic, mimic: plant, width: full }
@@ -120,19 +120,22 @@ cases:
           speed: { target: "modbus://h/holding/1", type: float32, unit: "%", limits: [0, 100] }
       config/dashboards/plant.yaml: |
         widgets:
-          - { type: command_button, tag: tank.pump, command: tank.run, value: true }
-          - { type: command_button, command: tank.pump, value: true }
+          - { type: command_button, tag: tank.pump, command: tank.run, buttons: [{ value: true, label: Start }] }
+          - { type: command_button, command: tank.pump, buttons: [{ value: true, label: Start }] }
           - { type: setpoint, command: tank.level }
-          - { type: command_button, command: tank.run, value: 1 }
-          - { type: command_button, command: tank.speed, value: 120 }
+          - { type: command_button, command: tank.run, buttons: [{ value: true, label: Start }, { value: 1, label: Go }] }
+          - { type: command_button, command: tank.speed, buttons: [{ value: 120, label: Full }] }
           - { type: command_button, command: tank.run }
+          - { type: command_button, command: tank.run, buttons: [{ value: true }, stop] }
     expect:
       - { code: IRON-E003, at: "config/dashboards/plant.yaml:2", path: "plant.widgets[0].tag", message: "unknown field" }
       - { code: IRON-E162, at: "config/dashboards/plant.yaml:3", path: "plant.widgets[1].command", message: "'tank.pump' is a tag, not a command" }
       - { code: IRON-E162, at: "config/dashboards/plant.yaml:4", path: "plant.widgets[2].command", message: "no command named 'tank.level'" }
-      - { code: IRON-E162, at: "config/dashboards/plant.yaml:5", path: "plant.widgets[3].value", message: "takes true or false" }
-      - { code: IRON-E162, at: "config/dashboards/plant.yaml:6", path: "plant.widgets[4].value", message: "accepts 0 to 100" }
-      - { code: IRON-E160, at: "config/dashboards/plant.yaml:7", path: "plant.widgets[5]", message: "needs `value`" }
+      - { code: IRON-E162, at: "config/dashboards/plant.yaml:5", path: "plant.widgets[3].buttons[1].value", message: "takes true or false" }
+      - { code: IRON-E162, at: "config/dashboards/plant.yaml:6", path: "plant.widgets[4].buttons[0].value", message: "accepts 0 to 100" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:7", path: "plant.widgets[5]", message: "needs `buttons`" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:8", path: "plant.widgets[6].buttons[0]", message: "needs `label`" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:8", path: "plant.widgets[6].buttons[1]", message: "a button must be a mapping" }
 
   - name: a mimic, an area, and a faceplate one level deep
     requirement: REQ-VIS-035
@@ -168,7 +171,7 @@ cases:
           title: "{title}"
           widgets:
             - { type: status, tag: "{instance}.running", when_true: Running, when_false: Stopped }
-            - { type: command_button, command: "{instance}.run", value: true, label: "Start {title}" }
+            - { type: command_button, command: "{instance}.run", buttons: [{ value: true, label: "Start {title}" }] }
       config/tags/a.yaml: |
         instances:
           pump_1: { type: pump, n: 1, title: North }
@@ -192,7 +195,7 @@ cases:
         title: North
         widgets:
           - { type: status, tag: pump_1.running, when_true: Running, when_false: Stopped }
-          - { type: command_button, command: pump_1.run, value: true, label: Start North }
+          - { type: command_button, command: pump_1.run, buttons: [{ value: true, label: Start North }] }
       config/dashboards/pump_2.yaml: |
         widgets: [{ type: status, tag: pump_2.running }]
 

@@ -1,4 +1,5 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
+import type { Dashboard, Widget } from '../src/lib/types';
 import { copyExample, type DevSite, runDev } from './devsite';
 
 const SITE_SCREEN = 'config/dashboards/pump_station.yaml';
@@ -50,7 +51,7 @@ test('REQ-VIS-037 REQ-TYP-025: an instance shows its type\'s screen, and every t
   await open(page, 'area/pump_1');
   const screen = page.getByTestId('dashboard-pump_1');
   await expect(screen.getByRole('heading', { name: 'Pump 1', level: 2 })).toBeVisible();
-  await expect(screen.getByTestId('widget-command_button')).toHaveCount(2);
+  await expect(screen.getByTestId('widget-command_button')).toHaveCount(1);
   await screen.getByTestId('all-tags').click();
   await expect(page.getByTestId('area-pump_1').locator('article')).toHaveCount(3);
   await expect(page.getByTestId('area-pump_1').getByRole('button', { name: /start/i })).toHaveCount(0);
@@ -66,18 +67,20 @@ test('REQ-VIS-038 REQ-VIS-039: a button on a faceplate asks, sends nothing until
     if (request.method() === 'POST' && request.url().endsWith('/api/v1/commands')) sent.push(request.postData() ?? '');
   });
   await open(page, 'dashboard/pump_station');
-  const start = page.getByTestId('widget-faceplate').getByTestId('button-pump_1.run=true');
-  await start.getByTestId('ask').click();
-  await expect(start.getByRole('alertdialog')).toContainText('pump_1.run = true');
+  const start = page.getByTestId('widget-faceplate').getByTestId('button-pump_1.run');
+  await start.getByTestId('ask-true').click();
+  await expect(start.getByRole('alertdialog')).toContainText(/: Start\. This writes to the device/);
   await start.getByRole('button', { name: 'Cancel' }).click();
   await expect(start.getByRole('alertdialog')).toHaveCount(0);
   expect(sent).toEqual([]);
 
-  await start.getByTestId('ask').click();
+  await start.getByTestId('ask-true').click();
   await start.getByRole('button', { name: 'Confirm' }).click();
   await expect(start.getByTestId('mimic-command-state')).toHaveAttribute('data-state', 'CONFIRMED', { timeout: 20_000 });
   expect(sent.map((body) => JSON.parse(body))).toMatchObject([{ command: 'pump_1.run', value: true, confirmed: true }]);
   await expect(page.getByTestId('value-pump_1.running')).toHaveText('Running');
+  await expect(start.getByTestId('now')).toHaveText('Running');
+  await expect(start.getByTestId('ask-false')).toHaveText('Stop…');
 });
 
 test('REQ-VIS-039: a role that may not send the command sees why, and the button is off', async ({ page }) => {
@@ -88,16 +91,23 @@ test('REQ-VIS-039: a role that may not send the command sees why, and the button
     await route.fulfill({ response: answer, json: body });
   });
   await open(page, 'area/pump_1');
-  const start = page.getByTestId('button-pump_1.run=true');
+  const start = page.getByTestId('button-pump_1.run');
   await expect(start).toContainText('This command needs the operator role.');
-  await expect(start.getByTestId('ask')).toBeDisabled();
+  await expect(start.getByTestId('ask-true')).toBeDisabled();
+
+  await page.goto(`${site.base}/#/dashboard/pump_station`);
+  const drawing = page.getByTestId('widget-mimic');
+  await expect(drawing.getByTestId('mimic-refusal')).toHaveText('Buttons are off: This command needs the operator role.');
+  await expect(drawing.locator('[data-iron-command]').first()).toHaveAttribute('aria-disabled', 'true');
+  await drawing.locator('[data-iron-command]').first().dispatchEvent('click');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
 });
 
 test('REQ-VIS-040: a saved dashboard shows without a reload, and closes a question that was open', async ({ page }) => {
   await open(page, 'dashboard/pump_station');
   const original = site.read(SITE_SCREEN);
-  const start = page.getByTestId('button-pump_1.run=true');
-  await start.getByTestId('ask').click();
+  const start = page.getByTestId('button-pump_1.run');
+  await start.getByTestId('ask-true').click();
   await expect(start.getByRole('alertdialog')).toBeVisible();
   try {
     site.write(SITE_SCREEN, 'title: Edited live\nwidgets:\n  - { type: text, text: "Call the shift lead" }\n  - { type: setpoint, command: pump_1.run }\n');
@@ -114,4 +124,106 @@ test('REQ-VIS-040: a saved dashboard shows without a reload, and closes a questi
     site.write(SITE_SCREEN, original);
   }
   await expect(page.getByTestId('value-station.tank_level')).toBeVisible({ timeout: 15_000 });
+});
+
+const START: Widget = { type: 'command_button', command: 'pump_1.run', buttons: [{ value: true, label: 'Start' }], title: null, width: 'quarter' };
+
+async function serve(page: Page, dashboards: Dashboard[]): Promise<void> {
+  await page.route('**/api/v1/dashboards', (route) => route.fulfill({ json: { dashboards } }));
+}
+
+test('REQ-VIS-039: an open question closes with its screen, though the next one has the same button in the same place', async ({ page }) => {
+  await serve(page, ['left', 'right'].map((name) => ({ name, title: name, widgets: [START] })));
+  await open(page, 'dashboard/left');
+  await page.getByTestId('ask-true').click();
+  await expect(page.getByRole('alertdialog')).toBeVisible();
+  await page.getByTestId('nav-dashboard-right').click();
+  await expect(page.getByTestId('dashboard-right')).toBeVisible();
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(page.getByTestId('ask-true')).toBeEnabled();
+});
+
+test('REQ-VIS-039: a button goes off, saying why, when the list of commands can no longer be read', async ({ page }) => {
+  await open(page, 'area/pump_1');
+  await expect(page.getByTestId('ask-true')).toBeEnabled();
+  await page.route('**/api/v1/commands', (route) => route.fulfill({ status: 503, body: '{}' }));
+  await expect(page.getByTestId('ask-true')).toBeDisabled({ timeout: 10_000 });
+  await expect(page.getByTestId('button-pump_1.run')).toContainText('Cannot read the command journal');
+  await page.unroute('**/api/v1/commands');
+  await expect(page.getByTestId('ask-true')).toBeEnabled({ timeout: 10_000 });
+});
+
+test('REQ-VIS-044: a control speaks the operator\'s words, and a widget whose tag is missing names it', async ({ page }) => {
+  await page.route('**/api/v1/commands', async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    const def = body.definitions.find((d: { command: string }) => d.command === 'pump_1.run');
+    def.rules = [{ rule: 'pump_1.run.tank_high', when: 'station.tank_level > 80', until: null, at: null, from: null, to: null, days: null, on_delay_ms: 0, off_delay_ms: 0, value: true, release: null, manual: false }];
+    body.manual = [{ scope: 'pump_1', identity: 'ann', role: 'operator', reason: null, ts: 0 }];
+    await route.fulfill({ response: answer, json: body });
+  });
+  await serve(page, [
+    {
+      name: 'words',
+      title: null,
+      widgets: [
+        { type: 'setpoint', command: 'pump_1.run', title: 'North pump', width: 'half' },
+        { type: 'status', tag: 'pump_1.running', when_true: 'Turning', when_false: 'At rest', title: null, width: 'quarter' },
+        { type: 'numeric', tag: 'station.gone', title: null, width: 'quarter' },
+      ],
+    },
+  ]);
+  await open(page, 'dashboard/words');
+  const control = page.getByTestId('widget-setpoint');
+  await expect(control.getByTestId('feedback-value')).toHaveText(/^(Turning|At rest)$/, { timeout: 20_000 });
+  await expect(control).toContainText('Tank high');
+  await expect(control).toContainText('Pump 1 — rules here send nothing');
+  await control.getByTestId('setpoint-input').selectOption('true');
+  await control.getByTestId('send-button').click();
+  await expect(control.getByTestId('confirm-step')).toContainText('Set North pump from');
+  const text = (await control.textContent()) ?? '';
+  expect(text).not.toMatch(/[a-z0-9]+_[a-z0-9_]+|\w+\.\w+_|WRITE path/);
+  await expect(control.getByRole('link', { name: 'Commands' })).toHaveAttribute('href', '#/commands');
+  await expect(page.getByTestId('missing-tag')).toContainText('station.gone');
+});
+
+test('REQ-VIS-043: the card and the mimic show one number for one tag', async ({ page }) => {
+  await open(page, 'dashboard/pump_station');
+  await expect(page.getByTestId('value-station.tank_level')).toHaveText(/^\d+\.\d$/, { timeout: 20_000 });
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const card = document.querySelector('[data-testid="value-station.tank_level"]')?.textContent;
+        const drawn = document.querySelector('[data-testid="mimic"] text[data-iron-tag="station.tank_level"]')?.textContent;
+        return drawn === `${card} %`;
+      }),
+    )
+    .toBe(true);
+});
+
+test('the legend of a trend keeps its heading over its numbers, and the tag beside its name in one size', async ({ page }) => {
+  await open(page, 'trends/station.tank_level,station.flow');
+  const legend = page.getByTestId('trend-legend');
+  await expect(legend.getByTestId('pen-value-station.flow')).toHaveText(/\d/, { timeout: 20_000 });
+  const right = async (cell: Locator) => cell.evaluate((e) => e.getBoundingClientRect().right - parseFloat(getComputedStyle(e).paddingRight));
+  const heading = await right(legend.getByRole('columnheader', { name: 'Latest' }));
+  for (const cell of await legend.locator('td.num').all()) expect(Math.abs((await right(cell)) - heading)).toBeLessThan(1);
+  const row = legend.getByTestId('pen-station.flow');
+  const size = (e: Element) => getComputedStyle(e).fontSize;
+  expect(await row.getByText('station.flow').evaluate(size)).toBe(await row.getByText('Flow', { exact: true }).evaluate(size));
+});
+
+test('REQ-VIS-040: a reload of the dashboards that fails is retried, and its message goes', async ({ page }) => {
+  await open(page, 'dashboard/pump_station');
+  const original = site.read(SITE_SCREEN);
+  let failures = 1;
+  await page.route('**/api/v1/dashboards', (route) => (failures-- > 0 ? route.fulfill({ status: 503, body: '{}' }) : route.continue()));
+  try {
+    site.write(SITE_SCREEN, original.replace('title: Pump station', 'title: Second try'));
+    await expect(page.getByText('Cannot read the dashboards')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'Second try' })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Cannot read the dashboards')).toHaveCount(0);
+  } finally {
+    site.write(SITE_SCREEN, original);
+  }
 });

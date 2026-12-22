@@ -57,7 +57,7 @@ to the screen itself:
 > **Status:** the auto-dashboard is a control-room shell served by
 > `iron server` ([cli.md](cli.md#iron-server)) and built only on
 > [api.md](api.md): the screens of [the shell](#the-shell-and-its-screens),
-> a card per tag with its value, unit, quality badge (`GOOD`, `UNCERTAIN`,
+> a card per tag with its value, unit, a badge when its quality is not `GOOD` (`UNCERTAIN`,
 > `BAD`, or unknown when the value lapsed or never arrived), a
 > clock-suspect marker, and a sparkline of the last ten minutes drawn as
 > steps; the alarm summary; the faceplate; uPlot trends; and the command
@@ -139,7 +139,7 @@ widgets:
   - { type: status, tag: pump_1.running, when_true: Running, when_false: Stopped }
   - { type: trend, tags: [station.tank_level, station.flow], span: 8h }
   - { type: faceplate, area: pump_1 }
-  - { type: command_button, command: pump_1.run, value: true, label: Start }
+  - { type: command_button, command: pump_1.run, buttons: [{ value: true, label: Start }, { value: false, label: Stop }] }
   - { type: alarm_panel, areas: [station], width: full }
 ```
 
@@ -151,7 +151,7 @@ widgets:
 | `alarm_panel` | `areas` | outstanding alarms of those areas, else of the site, with acknowledge | `full` |
 | `mimic` | **`mimic`** | a drawing of `config/mimics/`, its buttons included | `full` |
 | `faceplate` | **`area`** | that area's own screen, inside a panel | `half` |
-| `command_button` | **`command`**, **`value`**, `label` | a button that asks to send that one value | `quarter` |
+| `command_button` | **`command`**, **`buttons`**: `[{ value, label }]` | one card with a button per value, and the state of the command's feedback tag | `quarter` |
 | `setpoint` | **`command`** | the command's control: its value field, limits, feedback, rules | `half` |
 | `heading`, `text` | **`text`** | a section title; a note | `full` |
 
@@ -178,12 +178,21 @@ Every widget but `heading` takes `width`, and every one but `heading` and
   has none, and link to the area's screen. `REQ-VIS-038 integration`
 - A control widget MUST open the command confirm step and send nothing
   before it is confirmed, and MUST be disabled, saying why, for a user the
-  command does not allow and where commands are off.
+  command does not allow, where commands are off, and while the server's
+  list of commands cannot be read. The buttons of a mimic follow the same
+  rule. An open question MUST close when its screen is left.
   `REQ-VIS-039 integration`
 - Under `iron dev` a saved dashboard MUST show without a page reload and
   without a site restart; one that does not validate MUST leave the last
-  valid one shown. `REQ-VIS-040 integration`
+  valid one shown. A reload that fails is retried, and its message goes when
+  one succeeds. `REQ-VIS-040 integration`
 
+- A control on a dashboard MUST name itself by its `title`, or a readable
+  form of the command's path, and give the feedback tag's state in the words
+  of a `status` widget in the same list, else as value and unit. Paths of
+  tags, commands, and rules and the conditions of rules stay on the Commands
+  screen, which a `setpoint` links to. A widget whose tag the page does not
+  have MUST say which. `REQ-VIS-044 integration`
 - `iron edit` MUST change one widget by its position, counted from 0, and
   leave every other line of the list as it was: `set widgets.2.tag`,
   `add widgets.0` (in front of the first), `remove widgets.2`, with
@@ -203,6 +212,16 @@ Normative:
 
 - Display widgets MUST render quality: a `BAD` value is visually distinct,
   never displayed as a plausible number. `REQ-VIS-002 unit`
+- Quality MUST be written on a value only when it is not `GOOD`, by one rule
+  on every screen: normal is quiet, so that what is abnormal is found at a
+  glance (ISA-101), and the absence of a mark means `GOOD`. A missing value is
+  never quiet: it reads `UNKNOWN`. `REQ-VIS-042 integration`
+- A tag MUST have one number of decimals wherever its value is shown: 0 for
+  an integer without `scaling`; else the fewest that resolve its `deadband`;
+  else the fewest that resolve a thousandth of its `range`; at most 6. The
+  server derives it ([api.md](api.md#tags)); only `data-iron-format` on a
+  mimic overrides it. A limit and a value being sent are never rounded to it.
+  `REQ-VIS-043 unit`
 - Normal state MUST render in neutral greys only — a `GOOD` value, a live
   connection, a trend, an automatic rule, a successful command. Hue is
   reserved for abnormal states: the alarm priorities, and one fault color
@@ -274,7 +293,7 @@ is the screen's address. No project needs one
 | Attribute | Value | Effect |
 |---|---|---|
 | `data-iron-tag` | a tag path | binds the element to the tag |
-| `data-iron-format` | printf text with exactly one `%d`, `%f`, or `%s` (flags, width, `.precision`; `%%` is a percent sign) | the text of a `text` or `tspan` |
+| `data-iron-format` | printf text with exactly one `%d`, `%f`, or `%s` (flags, width, `.precision`; `%%` is a percent sign) | the text of a `text` or `tspan`; without it a number has its tag's decimals (`REQ-VIS-043`) |
 | `data-iron-class-true` / `-false` | class names | added while a bool tag has that value |
 | `data-iron-animate-true` / `-false` | `spin`, `pulse`, or `flow` | the animation runs while a bool tag has that value |
 | `data-iron-fill` + `data-iron-range` | `vertical` or `horizontal`, and `[min, max]` | a `rect` with numeric `x`, `y`, `width`, `height` is sized by a numeric tag: vertical grows from the bottom, horizontal from the left |

@@ -218,7 +218,9 @@ fn screen(project: &Project, dashboard: &Dashboard) -> BTreeMap<String, String> 
         let shown = |widget| inline(&Value::Map(written(widget)));
         fields.insert(format!("widgets.{at}"), shown(widget));
         if let Show::Faceplate { area, widgets } = &widget.show {
-            if project.dashboards.contains_key(area) {
+            if let Some(shown_there) = project.dashboards.get(area) {
+                let header = shown_there.title.iter().filter(|_| widget.title.is_none());
+                fields.extend(header.map(|title| (format!("widgets.{at}.{area}.title"), title.clone())));
                 fields.insert(format!("widgets.{at}.{area}"), widgets.iter().map(shown).collect::<Vec<_>>().join(", "));
             }
         }

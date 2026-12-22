@@ -1,53 +1,54 @@
 <script lang="ts">
-  import { shown } from './command';
+  import { onDestroy, untrack } from 'svelte';
+  import { feedbackText, shown } from './command';
   import type { CommandBoard } from './commandboard.svelte';
   import CommandConfirm from './CommandConfirm.svelte';
   import { CommandFlow } from './commandflow.svelte';
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
-  import type { TagState } from './types';
+  import type { CommandChoice, TagInfo, TagState, Words } from './types';
 
   interface Props {
     command: string;
-    value: number | boolean;
+    buttons: CommandChoice[];
     title: string;
-    label: string | null;
     board: CommandBoard;
     states: Record<string, TagState | null>;
+    tags: Map<string, TagInfo>;
+    words: Map<string, Words>;
   }
 
-  let { command, value, title, label, board, states }: Props = $props();
+  let { command, buttons, title, board, states, tags, words }: Props = $props();
 
   const flow = new CommandFlow();
+  onDestroy(untrack(() => board).start());
 
-  let def = $derived(board.view?.definitions.find((d) => d.command === command) ?? null);
-  let unit = $derived(def?.unit ?? null);
-  let feedback = $derived(def?.feedback_tag ? (states[def.feedback_tag] ?? null) : null);
-  let refused = $derived.by(() => {
-    if (!board.view) return board.problem || 'Reading the commands…';
-    if (!board.view.enabled) return board.view.reason ?? 'Commands are not enabled.';
-    if (!def) return 'The server has no such command.';
-    return def.allowed ? '' : `This command needs the ${def.requires_role} role.`;
-  });
-  let summary = $derived.by(() => {
-    const sends = `sends ${shown(value, unit)}`;
-    if (!def?.feedback_tag) return sends;
-    return `${sends} · now ${feedback && feedback.quality !== 'BAD' ? shown(feedback.value, unit) : '—'}`;
-  });
+  let def = $derived(board.definition(command));
+  let refused = $derived(board.refusal(command));
+
+  function labelOf(value: number | boolean | null): string {
+    return buttons.find((b) => b.value === value)?.label ?? shown(value, def?.unit ?? null);
+  }
 </script>
 
-<article class="card" data-testid="button-{command}={value}">
+<article class="card" data-testid="button-{command}">
   <header>
-    <h4 title={command}>{title}</h4>
+    <h4>{title}</h4>
     {#each def?.rules ?? [] as rule (rule.rule)}
       <Badge tone={rule.manual ? 'inverted' : 'neutral'} title={rule.rule}>{rule.manual ? 'MANUAL' : 'AUTO'}</Badge>
     {/each}
   </header>
-  <Button size="lg" disabled={refused !== '' || flow.pending !== null || flow.sending} onclick={() => flow.ask(command, value)} testid="ask">{label ?? `Send ${shown(value, unit)}`}…</Button>
-  <p class="muted">
-    {refused || summary}
-  </p>
-  <div><CommandConfirm {flow} {unit} /></div>
+  <div class="buttons">
+    {#each buttons as button, index (index)}
+      <Button size="lg" disabled={refused !== '' || flow.pending !== null || flow.sending} onclick={() => flow.ask(command, button.value)} testid="ask-{button.value}">{button.label}…</Button>
+    {/each}
+  </div>
+  {#if refused}
+    <p class="muted">{refused}</p>
+  {:else if def?.feedback_tag}
+    <p class="muted">Now: <strong data-testid="now">{feedbackText(def, states, tags, words)}</strong></p>
+  {/if}
+  <div><CommandConfirm {flow} name={() => title} {labelOf} /></div>
 </article>
 
 <style>
@@ -73,7 +74,12 @@
     line-height: 1.25;
     overflow-wrap: anywhere;
   }
-  .card > :global(.k-btn) {
-    justify-content: center;
+  .buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+  .buttons > :global(.k-btn) {
+    flex: 1 1 6rem;
   }
 </style>

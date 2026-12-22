@@ -48,6 +48,5 @@ dashboard:
   widgets:
     - { type: status, tag: "{instance}.running", when_true: Running, when_false: Stopped }
     - { type: status, tag: "{instance}.fault", title: Protection, when_true: Tripped, when_false: Healthy }
-    - { type: command_button, command: "{instance}.run", value: true, title: "{title}", label: Start }
-    - { type: command_button, command: "{instance}.run", value: false, title: "{title}", label: Stop }
-    - { type: numeric, tag: "{instance}.motor_current", width: full }
+    - { type: command_button, command: "{instance}.run", title: "{title}", buttons: [{ value: true, label: Start }, { value: false, label: Stop }] }
+    - { type: numeric, tag: "{instance}.motor_current" }

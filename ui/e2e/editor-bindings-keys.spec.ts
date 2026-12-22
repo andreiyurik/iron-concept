@@ -114,7 +114,7 @@ test('REQ-VIS-026: every row of the binding table is operated by keyboard: state
     await choose(page, [12]);
     await press(page, 'unbind');
     await settled(page);
-    expect(site.read(FILE)).not.toContain('data-iron-format="%.0f m³/h"');
+    expect(site.read(FILE)).not.toContain('data-iron-format="%.1f m³/h"');
 
     await choose(page, [2]);
     await page.getByTestId('range-max').focus();
@@ -168,7 +168,7 @@ test('REQ-VIS-026: every row of the binding table is operated by keyboard: state
     const unaligned = site.read(FILE);
     await arrange(page, 'align', 'Align top edges', true);
     await settled(page);
-    expect(site.read(FILE)).toContain('data-iron-format="%.1f bar" x="420" y="');
+    expect(site.read(FILE)).toContain('data-iron-format="%.2f bar" x="420" y="');
     expect(site.read(FILE)).not.toBe(unaligned);
     await page.getByTestId('editor-page').focus();
     await page.keyboard.press('Escape');

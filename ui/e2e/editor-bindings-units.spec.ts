@@ -46,7 +46,7 @@ test('the format builder and the printf text round-trip: what the builder writes
 test('REQ-VIS-010: the editor checks a format as the validator does: exactly one %d, %f, or %s; %% is a percent sign', () => {
   for (const good of ['%.1f °C', '%d', '%5.2f%%', 'level %s', '%-8d rpm', '%05.1f']) expect(formatProblem(good), good).toBeNull();
   for (const bad of ['no conversion', '%d and %d', '%', '%x', '%.f', '100%', '%5']) expect(formatProblem(bad), bad).not.toBeNull();
-  expect(defaultFormat(TAGS[1])).toBe('%.1f bar');
+  expect(defaultFormat(TAGS[1])).toBe('%.2f bar');
   expect(defaultFormat(TAGS[2]), 'a whole-number type has no decimals').toBe('%d m³/h');
   expect(defaultFormat(TAGS[0])).toBe('%s');
   expect(preview('%.2f bar', 0.5)).toBe('0.50 bar');
@@ -146,10 +146,10 @@ test('a dropped numeric tag becomes one group: its label and its value text, rig
   const made = tagElement(TAGS[1], { x: 40, y: 290 }, layout);
   expect(made.id).toBe('station_discharge_pressure');
   expect(made.fragment).toBe(
-    '<g id="station_discharge_pressure">\n    <text x="40" y="305">Discharge pressure</text>\n    <text data-iron-tag="station.discharge_pressure" data-iron-format="%.1f bar" x="280" y="305" text-anchor="end" font-weight="bold">--</text>\n  </g>',
+    '<g id="station_discharge_pressure">\n    <text x="40" y="305">Discharge pressure</text>\n    <text data-iron-tag="station.discharge_pressure" data-iron-format="%.2f bar" x="320" y="305" text-anchor="end" font-weight="bold">--</text>\n  </g>',
   );
   const next = tagElement(TAGS[2], { x: 40, y: 310 }, layout);
-  expect(next.fragment, 'readouts dropped one under another share their right edge').toContain('x="280" y="325" text-anchor="end"');
+  expect(next.fragment, 'readouts dropped one under another share their right edge').toContain('x="320" y="325" text-anchor="end"');
   const bare = layoutOf(doc('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 50">\n  <title>t</title>\n</svg>\n'), 10);
   expect(tagElement(TAGS[1], { x: 0, y: 0 }, bare).fragment, 'a new mimic has no font, so the group carries one').toContain('<g id="station_discharge_pressure" font-family="sans-serif" font-size="14">');
 });

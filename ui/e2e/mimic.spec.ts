@@ -130,7 +130,7 @@ test('REQ-VIS-014: a mimic button asks for confirmation, and only Confirm sends 
   await page.goto('/#/mimics');
   await page.getByTestId('mimic').locator('#vent-open').click();
   const confirm = page.getByTestId('mimic-confirm');
-  await expect(confirm).toContainText('site.vent_setpoint');
+  await expect(confirm).toContainText('Site · Vent setpoint');
   await expect(confirm).toContainText('40');
   expect(sent).toEqual([]);
   await confirm.getByTestId('mimic-confirm-button').click();

@@ -9,7 +9,7 @@ export interface FormatParts {
   suffix: string;
 }
 
-export const DECIMALS: Decimals[] = ['whole', 0, 1, 2, 3, 4];
+export const DECIMALS: Decimals[] = ['whole', 0, 1, 2, 3, 4, 5, 6];
 
 const CONVERSION = /%(?:%|[-+ 0]*\d*(?:\.\d+)?[dfs])/g;
 const SIMPLE = /^%(?:\.(\d))?([df])$/;
@@ -56,11 +56,9 @@ export function unitSuffix(unit: string | null): string {
   return unit ? ` ${unit}` : '';
 }
 
-const WHOLE_TYPES = new Set(['int16', 'int32', 'uint16', 'uint32']);
-
 export function defaultFormat(tag: TagInfo): string {
   if (tag.type === 'bool') return '%s';
-  return buildFormat({ prefix: '', decimals: WHOLE_TYPES.has(tag.type) ? 'whole' : 1, suffix: unitSuffix(tag.unit) });
+  return buildFormat({ prefix: '', decimals: tag.decimals === 0 ? 'whole' : (tag.decimals ?? 1), suffix: unitSuffix(tag.unit) });
 }
 
 export function preview(text: string, value: number | boolean | null | undefined): string | null {

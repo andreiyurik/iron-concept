@@ -195,6 +195,7 @@ pub const NOTIFICATION_FIELDS: [FieldSpec; 4] = [
 ];
 
 pub const PARAM_FIELDS: [FieldSpec; 3] = [field("type", Text), field("default", Literal), field("description", Text)];
+pub const BUTTON_FIELDS: [FieldSpec; 2] = [field("value", Literal), field("label", Text)];
 const WIDGET_TYPE: FieldSpec = field("type", Text);
 const WIDGET_TITLE: FieldSpec = field("title", Text);
 const WIDGET_WIDTH: FieldSpec = field("width", Text);
@@ -218,11 +219,11 @@ macro_rules! widgets {
 widgets! {
     "numeric", Quarter, [field("tag", Text), WIDGET_TITLE, WIDGET_WIDTH];
     "status", Quarter, [field("tag", Text), field("when_true", Text), field("when_false", Text), WIDGET_TITLE, WIDGET_WIDTH];
-    "trend", Half, [field("tags", Text), field("span", Text), WIDGET_TITLE, WIDGET_WIDTH];
-    "alarm_panel", Full, [field("areas", Text), WIDGET_TITLE, WIDGET_WIDTH];
+    "trend", Half, [field("tags", Literal), field("span", Text), WIDGET_TITLE, WIDGET_WIDTH];
+    "alarm_panel", Full, [field("areas", Literal), WIDGET_TITLE, WIDGET_WIDTH];
     "mimic", Full, [field("mimic", Text), WIDGET_TITLE, WIDGET_WIDTH];
     "faceplate", Half, [field("area", Text), WIDGET_TITLE, WIDGET_WIDTH];
-    "command_button", Quarter, [field("command", Text), field("value", Literal), field("label", Text), WIDGET_TITLE, WIDGET_WIDTH];
+    "command_button", Quarter, [field("command", Text), field("buttons", Steps(&BUTTON_FIELDS)), WIDGET_TITLE, WIDGET_WIDTH];
     "setpoint", Half, [field("command", Text), WIDGET_TITLE, WIDGET_WIDTH];
     "heading", Full, [field("text", Text)];
     "text", Full, [field("text", Text), WIDGET_WIDTH];

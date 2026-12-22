@@ -27,6 +27,10 @@ also needs a screen for every instance, and a station needs to place it.
   an instance is an area, so its type's `dashboard:` expands to that area's
   dashboard, and `{ type: faceplate, area: pump_1 }` embeds it. The server
   and the page know nothing about types.
+- **Buttons of one command are one widget.** `buttons` lists values with
+  labels, so Start and Stop share a card and one line of state. The state's
+  words come from a `status` widget of the same list only: words borrowed from
+  another file could relabel a button past the equipment gate.
 - **One level.** A dashboard that holds faceplates cannot be a faceplate, so
   there are no cycles and a reader opens at most two files.
 - **`Dashboard::commands` is every command a screen reaches**, through its

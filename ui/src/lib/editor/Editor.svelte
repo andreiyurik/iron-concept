@@ -182,7 +182,7 @@
         {#if store.phase === 'unavailable' || store.phase === 'failed'}
           <p class="banner" role="alert" data-testid="editor-problem">{store.problem}</p>
         {/if}
-        <Page bind:this={page} {store} {ops} {view} states={live.states} onask={flow.ask} onmenu={(client) => openMenu(client)} />
+        <Page bind:this={page} {store} {ops} {view} states={live.states} tags={live.byPath} onask={flow.ask} onmenu={(client) => openMenu(client)} />
         <div class="notices">
           {#if store.banner}
             <div data-testid="stale-banner"><Toast kind="warning" onclose={() => (store.banner = '')}>{store.banner}</Toast></div>

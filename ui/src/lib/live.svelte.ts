@@ -7,6 +7,7 @@ export const WINDOW_MS = 10 * 60 * 1000;
 const PROTOCOL = 1;
 const SERVICE_RESTART = 1012;
 const FIRST_RETRY_MS = 1000;
+const READ_RETRY_MS = 2000;
 const RESTART_RETRY_MS = 100;
 const EXPECTED_RESTART_MS = 10_000;
 
@@ -28,6 +29,7 @@ export class Live {
   flood = $state<string[]>([]);
   connection = $state<Connection>('connecting');
   problem = $state('');
+  dashboardsProblem = $state('');
   now = $state(Date.now());
   dev = $state<DevStatus | null>(null);
 
@@ -59,11 +61,12 @@ export class Live {
         this.site = body.site;
         this.tags = body.tags;
         this.dashboards = dashboards;
+        this.dashboardsProblem = '';
         this.problem = '';
         return;
       } catch (e) {
         this.problem = `Cannot reach the server (${String(e)}); retrying.`;
-        await new Promise((r) => setTimeout(r, 2000));
+        await new Promise((r) => setTimeout(r, READ_RETRY_MS));
       }
     }
   }
@@ -75,11 +78,17 @@ export class Live {
   }
 
   private async reloadDashboards(generation: number): Promise<void> {
-    try {
-      const dashboards = await this.readDashboards(getInBackground);
-      if (this.dev?.generation === generation) this.dashboards = dashboards;
-    } catch (e) {
-      this.problem = `Cannot read the dashboards (${String(e)}).`;
+    while (this.dev?.generation === generation) {
+      try {
+        const dashboards = await this.readDashboards(getInBackground);
+        if (this.dev?.generation !== generation) return;
+        this.dashboards = dashboards;
+        this.dashboardsProblem = '';
+        return;
+      } catch (e) {
+        this.dashboardsProblem = `Cannot read the dashboards (${String(e)}); retrying.`;
+        await new Promise((r) => setTimeout(r, READ_RETRY_MS));
+      }
     }
   }
 

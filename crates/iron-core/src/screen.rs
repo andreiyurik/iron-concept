@@ -1,5 +1,5 @@
 use crate::edit::{inline, Member, Value};
-use iron_config::dashboard::{Show, Widget};
+use iron_config::dashboard::{Button, Show, Widget};
 
 #[must_use]
 pub fn yaml(title: Option<&Value>, widgets: &[Widget]) -> String {
@@ -28,10 +28,11 @@ pub fn written(widget: &Widget) -> Vec<Member> {
         Show::AlarmPanel { areas } => add("areas", (!areas.is_empty()).then(|| texts(areas))),
         Show::Mimic { mimic } => add("mimic", Some(text(mimic))),
         Show::Faceplate { area, .. } => add("area", Some(text(area))),
-        Show::CommandButton { command, value, label } => {
+        Show::CommandButton { command, buttons } => {
+            let button =
+                |b: &Button| Value::Map(vec![Member::new("value", Value::Raw(b.value.to_string())), Member::new("label", text(&b.label))]);
             add("command", Some(text(command)));
-            add("value", Some(Value::Raw(value.to_string())));
-            add("label", label.as_ref().map(text));
+            add("buttons", Some(Value::Seq(buttons.iter().map(button).collect())));
         }
         Show::Setpoint { command } => add("command", Some(text(command))),
         Show::Heading { text: shown } | Show::Text { text: shown } => add("text", Some(text(shown))),

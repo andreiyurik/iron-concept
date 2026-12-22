@@ -2,7 +2,9 @@
   export interface Pen {
     path: string;
     label: string;
+    detail: string | null;
     unit: string | null;
+    decimals: number | null;
   }
 
   const STYLES = [
@@ -23,6 +25,7 @@
   import uPlot from 'uplot';
   import 'uplot/dist/uPlot.min.css';
   import { untrack } from 'svelte';
+  import { formatReading } from './display';
   import type { Columns } from './trend';
 
   const NO_UNIT = 'value';
@@ -125,7 +128,7 @@
 
   function reading(index: number): string {
     const value = data[index + 1]?.[at];
-    return value === null || value === undefined ? '—' : String(Math.round(value * 100) / 100);
+    return value === null || value === undefined ? '—' : formatReading(value, pens[index].decimals);
   }
 </script>
 
@@ -133,7 +136,7 @@
   <div class="plot" style:height="{height}px" bind:this={host}></div>
   <table class="legend k-table" data-testid="trend-legend">
     <thead>
-      <tr><th scope="col">Pen</th><th scope="col">Tag</th><th scope="col">{cursor === null ? 'Latest' : 'At cursor'}</th></tr>
+      <tr><th scope="col">Pen</th><th scope="col">Tag</th><th scope="col" class="num">{cursor === null ? 'Latest' : 'At cursor'}</th><th scope="col"><span class="visually-hidden">Unit</span></th></tr>
     </thead>
     <tbody>
       {#each pens as pen, index (pen.path)}
@@ -143,8 +146,9 @@
               <line x1="0" y1="5" x2="40" y2="5" stroke="var({penStyle(index).tone})" stroke-width="2" stroke-dasharray={dash(index)} />
             </svg>
           </td>
-          <td>{pen.label} <span class="muted">{pen.path}</span></td>
-          <td class="num"><span data-testid="pen-value-{pen.path}">{reading(index)}</span> <span class="muted">{pen.unit ?? ''}</span></td>
+          <td><span title={pen.path}>{pen.label}</span>{#if pen.detail} <span class="quiet">{pen.detail}</span>{/if}</td>
+          <td class="num"><span data-testid="pen-value-{pen.path}">{reading(index)}</span></td>
+          <td class="unit quiet">{pen.unit ?? ''}</td>
         </tr>
       {/each}
     </tbody>
@@ -160,6 +164,14 @@
   }
   .legend {
     margin-top: var(--space-2);
+  }
+  .quiet {
+    color: var(--muted);
+  }
+  .unit {
+    width: 1%;
+    padding-left: 0;
+    white-space: nowrap;
   }
   .num {
     font-variant-numeric: tabular-nums;

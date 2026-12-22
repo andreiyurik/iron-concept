@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { humanize, mostUrgent, outstanding, tagLabel } from '../src/lib/display';
+import { shown } from '../src/lib/command';
+import { formatLimit, formatValue, humanize, mostUrgent, outstanding, tagLabel } from '../src/lib/display';
 import { FrameBatch } from '../src/lib/frame';
 import { bucketPoints, itemPoints } from '../src/lib/history';
 import { type Binding, geometryOf, look, paint, type Surface } from '../src/lib/mimic';
 import { align } from '../src/lib/trend';
 import { alarmOf } from './inject';
+import { TAGS } from './shapes';
 
 test('REQ-VIS-020: names come from the path, acronyms and letter-digit codes are capitals', () => {
   expect(tagLabel('zone_1.co2')).toBe('CO2');
@@ -107,6 +109,18 @@ test('REQ-VIS-013: a change is flushed by the first frame after it, together wit
   batch.close();
   frames[2]();
   expect(flushed).toHaveLength(2);
+});
+
+test('REQ-VIS-043: a reading has its tag\'s decimals on a card and in a mimic, and a limit or a sent value is never rounded', () => {
+  const tag = { ...TAGS[1], decimals: 1 };
+  expect(formatValue(good(25.583), tag)).toBe('25.6');
+  expect(formatValue(good(25), tag)).toBe('25.0');
+  expect(formatValue(good(-0.04), tag)).toBe('0.0');
+  expect(formatValue(good(25.583), undefined)).toBe('25.58');
+  expect(look(binding({ text: true }), good(25.583), 1).text).toBe('25.6');
+  expect(look(binding({ text: true, format: '%.0f %%' }), good(25.583), 1).text).toBe('26 %');
+  expect(formatLimit(28.125, tag)).toBe('28.125 bar');
+  expect(shown(40.12345, '%')).toBe('40.12345 %');
 });
 
 test('REQ-VIS-013: a BAD or missing value is named and resets fill, size, and classes; UNCERTAIN names its quality', () => {

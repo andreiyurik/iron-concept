@@ -427,23 +427,15 @@ fn typed_json(v: &Value, shape: Option<Shape>) -> Json {
         (Value::Raw(t), Some(Shape::Number | Shape::Bool | Shape::Literal)) => match t.as_str() {
             "true" => json!(true),
             "false" => json!(false),
-            _ => yaml::number(t).map_or_else(|| json!(t), number_json),
+            _ => yaml::number(t).map_or_else(|| json!(t), yaml::number_json),
         },
         (Value::Text(t) | Value::Raw(t), _) => json!(t),
         (Value::Seq(items), _) => Json::Array(items.iter().map(|i| typed_json(i, shape)).collect()),
-        (Value::Map(entries), Some(Shape::Mapping(fields))) => typed_map(entries, fields),
+        (Value::Map(entries), Some(Shape::Mapping(fields) | Shape::Steps(fields))) => typed_map(entries, fields),
         (Value::Map(entries), Some(Shape::Named(fields))) => {
             Json::Object(entries.iter().map(|e| (e.key.clone(), typed_json(&e.value, Some(Shape::Mapping(fields))))).collect())
         }
         (Value::Map(entries), _) => typed_map(entries, &[]),
-    }
-}
-
-fn number_json(n: f64) -> Json {
-    if n.fract() == 0.0 && n.abs() < 9_007_199_254_740_992.0 {
-        Json::from(n as i64)
-    } else {
-        Json::from(n)
     }
 }
 

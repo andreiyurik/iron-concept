@@ -70,6 +70,21 @@ pub struct Tag {
 
 impl Tag {
     #[must_use]
+    pub fn decimals(&self) -> Option<u8> {
+        const RANGE_STEPS: f64 = 1000.0;
+        const FINEST: u8 = 6;
+        let step = match (self.ty, self.range) {
+            (TagType::Bool, _) => return None,
+            (ty, _) if !matches!(ty, TagType::Float32 | TagType::Float64) && self.scaling.is_none() => return Some(0),
+            _ if self.deadband > 0.0 => self.deadband,
+            (_, Some((low, high))) if high > low => (high - low) / RANGE_STEPS,
+            _ => return None,
+        };
+        let resolves = |digits: &u8| 10f64.powi(-i32::from(*digits)) <= step * (1.0 + 1e-9);
+        Some((0..FINEST).find(resolves).unwrap_or(FINEST))
+    }
+
+    #[must_use]
     pub fn simulation(&self) -> Option<&Generator> {
         match (&self.source, &self.simulate) {
             (Some(Source::Sim(generator)), _) | (_, Some(generator)) => Some(generator),

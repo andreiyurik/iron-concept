@@ -58,6 +58,12 @@ pub struct Widget {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Button {
+    pub value: Json,
+    pub label: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Show {
     Numeric { tag: String },
@@ -66,7 +72,7 @@ pub enum Show {
     AlarmPanel { areas: Vec<String> },
     Mimic { mimic: String },
     Faceplate { area: String, widgets: Vec<Widget> },
-    CommandButton { command: String, value: Json, label: Option<String> },
+    CommandButton { command: String, buttons: Vec<Button> },
     Setpoint { command: String },
     Heading { text: String },
     Text { text: String },

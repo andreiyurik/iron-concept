@@ -99,12 +99,14 @@
     <div class="body">
       <Nav items={navigation(areas, live.dashboards)} {route} />
       <main data-testid="screen-{route.screen}">
-        {#if live.problem}
-          <p class="banner fault-text" role="alert">{live.problem}</p>
-        {/if}
+        {#each [live.problem, live.dashboardsProblem].filter((p) => p !== '') as problem (problem)}
+          <p class="banner fault-text" role="alert">{problem}</p>
+        {/each}
 
         {#if dashboard && !(area && allTags === 'all')}
-          <DashboardScreen {dashboard} {live} {alarms} tagCount={area?.tags.length ?? 0} {selected} onselect={(path) => (selected = path)} />
+          {#key shownScreen}
+            <DashboardScreen {dashboard} {live} {alarms} tagCount={area?.tags.length ?? 0} {selected} onselect={(path) => (selected = path)} />
+          {/key}
         {:else if route.screen === 'dashboard'}
           <p class="banner" data-testid="no-dashboard">This project has no dashboard named {shownName}.</p>
         {:else if route.screen === 'area' && area}
@@ -122,25 +124,28 @@
             onselect={(path) => (selected = path)}
           />
         {:else if route.screen === 'mimics'}
-          <MimicScreen states={live.states} generation={live.dev?.generation ?? 0} param={route.param} editable={gate === 'open'} />
+          <MimicScreen states={live.states} tags={live.byPath} generation={live.dev?.generation ?? 0} param={route.param} editable={gate === 'open'} />
         {:else if route.screen === 'kit' && live.dev}
           <KitGallery page={route.param} />
         {:else if route.screen === 'commands'}
-          <CommandPanel states={live.states} />
+          <CommandPanel states={live.states} tags={live.byPath} />
         {:else}
           <Overview {areas} states={live.states} {alarms} />
         {/if}
       </main>
       {#if faceplateTag}
         <div class="side">
+          {#key faceplateTag.path}
           <Faceplate
             tag={faceplateTag}
+            tags={live.byPath}
             states={live.states}
             points={live.series[faceplateTag.path] ?? []}
             alarms={alarms.filter((a) => a.tag === faceplateTag.path)}
             now={live.now}
             onclose={() => (selected = null)}
           />
+          {/key}
         </div>
       {/if}
     </div>

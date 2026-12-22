@@ -14,7 +14,7 @@
     labelOf?: (path: string) => string;
   }
 
-  let { paths, byPath, range, follow, height, labelOf = tagLabel }: Props = $props();
+  let { paths, byPath, range, follow, height, labelOf }: Props = $props();
 
   let loaded = $state<{ key: string; from: number; to: number; data: Columns }>({ key: '', from: 0, to: 0, data: [[]] });
   let lastPoints = new Map<string, Point[]>();
@@ -22,7 +22,7 @@
   let generation = 0;
 
   let key = $derived(paths.join(','));
-  let pens = $derived(key.split(',').map((path) => ({ path, label: labelOf(path), unit: byPath.get(path)?.unit ?? null })));
+  let pens = $derived(key.split(',').map((path) => ({ path, label: (labelOf ?? tagLabel)(path), detail: labelOf ? null : path, unit: byPath.get(path)?.unit ?? null, decimals: byPath.get(path)?.decimals ?? null })));
 
   async function refresh(wanted: string, chosen: TrendRange): Promise<void> {
     const mine = ++generation;
