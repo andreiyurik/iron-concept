@@ -1,4 +1,4 @@
-use super::{namespace, vendor, Exchange, FIXED_TIME, GLOBALS, PLAIN_TEXT, PRODUCT, XHTML};
+use super::{namespace, vendor, Exchange, FIXED_TIME, GLOBALS, OF_THE_CONFIGURATION, PLAIN_TEXT, PRODUCT, XHTML};
 use iron_logic::outline::{Configuration, Content, Initial, Kind, Object, Scope, Section, Storage, Type, Variable};
 use std::fmt::Write;
 
@@ -80,8 +80,14 @@ impl Xml {
                     xml.ty("baseType", of);
                 });
             }
-            Type::Enumeration(values) => xml.within("enum", &[], |xml| {
-                xml.within("values", &[], |xml| values.iter().for_each(|value| xml.empty("value", &[("name", value)])));
+            Type::Enumeration { values, base } => xml.within("enum", &[], |xml| {
+                xml.within("values", &[], |xml| {
+                    for (name, number) in values {
+                        let number = number.iter().map(|number| ("value", number.as_str()));
+                        xml.empty("value", &[("name", name.as_str())].into_iter().chain(number).collect::<Vec<_>>());
+                    }
+                });
+                base.iter().for_each(|base| xml.ty("baseType", &Type::Elementary(base.clone())));
             }),
             Type::Structure(members) => xml.within("struct", &[], |xml| xml.variables(members)),
         });
@@ -108,21 +114,28 @@ impl Xml {
 
     fn variables(&mut self, variables: &[Variable]) {
         for variable in variables {
-            self.within("variable", &[("name", &variable.name)], |xml| {
+            let address = variable.address.iter().map(|address| ("address", address.as_str()));
+            let attributes: Vec<(&str, &str)> = [("name", variable.name.as_str())].into_iter().chain(address).collect();
+            self.within("variable", &attributes, |xml| {
                 xml.ty("type", &variable.ty);
                 xml.initial_value(variable.initial.as_ref());
             });
         }
     }
 
-    fn section(&mut self, section: &Section, name: Option<&str>) {
-        let storage = section.storage.map(|storage| match storage {
-            Storage::Constant => ("constant", "true"),
-            Storage::Retain => ("retain", "true"),
-            Storage::NonRetain => ("nonretain", "true"),
+    fn section(&mut self, section: &Section, name: Option<&str>, plain: Option<&str>) {
+        let storage: &[(&str, &str)] = match section.storage {
+            Some(Storage::Constant) => &[("constant", "true")],
+            Some(Storage::Retain) => &[("retain", "true")],
+            Some(Storage::NonRetain) => &[("nonretain", "true")],
+            Some(Storage::Persistent) => &[("retain", "true"), ("persistent", "true")],
+            None => &[],
+        };
+        let attributes: Vec<(&str, &str)> = name.map(|name| ("name", name)).into_iter().chain(storage.iter().copied()).collect();
+        self.within(element(section.scope), &attributes, |xml| {
+            xml.variables(&section.variables);
+            plain.into_iter().for_each(|plain| xml.plain_declaration(plain));
         });
-        let attributes: Vec<(&str, &str)> = name.map(|name| ("name", name)).into_iter().chain(storage).collect();
-        self.within(element(section.scope), &attributes, |xml| xml.variables(&section.variables));
     }
 
     fn data_type(&mut self, name: &str, ty: &Type, initial: Option<&Initial>, plain: &str) {
@@ -142,7 +155,7 @@ impl Xml {
         self.within("pou", &[("name", &object.name), ("pouType", kind)], |xml| {
             xml.within("interface", &[], |xml| {
                 returns.into_iter().for_each(|ty| xml.ty("returnType", ty));
-                sections.iter().for_each(|section| xml.section(section, None));
+                sections.iter().for_each(|section| xml.section(section, None, None));
             });
             xml.within("body", &[], |xml| xml.within("ST", &[], |xml| xml.plain(&text[object.body.clone()])));
             xml.plain_declaration(&text[object.declaration.clone()]);
@@ -204,7 +217,7 @@ pub fn document(name: &str, exchange: &Exchange) -> String {
                 }
             });
             xml.within("pous", &[], |xml| {
-                for (text, object) in objects() {
+                for (text, object) in objects().filter(|(_, object)| object.kind != Kind::Globals) {
                     if let Content::Unit { returns, sections } = &object.content {
                         xml.unit(object, returns.as_ref(), sections, text);
                     }
@@ -214,13 +227,19 @@ pub fn document(name: &str, exchange: &Exchange) -> String {
         xml.within("instances", &[], |xml| {
             xml.within("configurations", &[], |xml| configurations().for_each(|(name, c)| xml.configuration(name, c)));
         });
-        let globals: Vec<(String, &Section)> = configurations()
-            .flat_map(|(name, c)| c.globals.iter().enumerate().map(move |(n, section)| (format!("{name}_globals_{}", n + 1), section)))
-            .collect();
+        let of_configurations = configurations().flat_map(|(name, c)| {
+            c.globals.iter().enumerate().map(move |(n, section)| (format!("{name}{OF_THE_CONFIGURATION}{}", n + 1), section, None))
+        });
+        let of_lists = objects().filter(|(_, object)| object.kind == Kind::Globals).flat_map(|(text, object)| {
+            let Content::Unit { sections, .. } = &object.content else { return Vec::new() };
+            let whole = |n: usize| (n == 0).then(|| &text[object.span.clone()]);
+            sections.iter().enumerate().map(|(n, section)| (object.name.clone(), section, whole(n))).collect()
+        });
+        let globals: Vec<(String, &Section, Option<&str>)> = of_configurations.chain(of_lists).collect();
         if !globals.is_empty() {
             xml.within("addData", &[], |xml| {
-                for (name, section) in &globals {
-                    xml.vendor(GLOBALS, |xml| xml.section(section, Some(name)));
+                for (name, section, plain) in &globals {
+                    xml.vendor(GLOBALS, |xml| xml.section(section, Some(name), *plain));
                 }
             });
         }

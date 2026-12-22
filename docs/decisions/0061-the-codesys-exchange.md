@@ -43,7 +43,7 @@ or TwinCAT, and change code there. Pasting text by hand loses edits.
 |---|---|
 | Out and in again gives the same source; the same input gives the same bytes | Tests in CI |
 | The exported example has the structure of the 2.01 schema | Checked once by hand with `xmllint`, the schema's namespace replaced. The schema is not in the repository: no licence was found with it |
-| The importer reads what the tools write | Run once by hand on the eight files. None is a whole IRON program; each was refused with the reasons named. The files are not in the repository |
+| The importer reads what the tools write | Run once by hand on the eight files. None is a whole IRON program; each was refused with the reasons named, and later again ([ADR 0062](0062-bringing-in-an-existing-program.md)). The files are not in the repository |
 | CODESYS or TwinCAT accepts the export, creates the task, and keeps the text | **Not verified.** Nobody has opened an exported file in either |
 
 ## Why the size is bounded
@@ -71,8 +71,8 @@ some 90 public exports has 250 KB of code; the bounds in
 - The vendor blocks are known from samples, not from a specification. A new
   one is refused or named, never guessed.
 - Programs that use methods, pointers, or libraries cannot be imported, and
-  most existing CODESYS projects use some. The exchange serves programs that
-  live in Git; it does not migrate old ones.
+  most existing CODESYS projects use some.
+  [ADR 0062](0062-bringing-in-an-existing-program.md) says how far that goes.
 - An import without the plain-text option loses the comments of each
   declaration changed in the tool.
 
@@ -80,4 +80,3 @@ some 90 public exports has 250 KB of code; the bounds in
 
 - An engineer opens an export in a real CODESYS or TwinCAT.
 - IronPLC executes methods or another refused feature.
-- An existing program must keep its own variable names.

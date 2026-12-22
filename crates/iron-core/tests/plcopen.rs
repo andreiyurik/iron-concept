@@ -1,4 +1,4 @@
-use iron_core::{plcopen, Diagnostic, Files};
+use iron_core::{plc, plcopen, sim, Diagnostic, Files};
 use iron_testkit::repo;
 
 const PLC: &str = "ps_plc";
@@ -198,7 +198,9 @@ fn req_plc_020_comments_an_export_loses_are_named() {
 fn req_plc_020_what_iron_cannot_carry_is_refused_at_its_line() {
     let xml = exported(&example());
     let pou = |inside: &str| {
-        replaced(&xml, "<pous>", &format!("<pous>\n<pou name=\"X\" pouType=\"functionBlock\"><interface />\n{inside}\n</pou>"))
+        replaced(&xml, "<pous>", &format!("<pous>\n<pou name=\"Unit\" pouType=\"functionBlock\"><interface />\n{inside}\n</pou>"))
+            .replace("name=\"FB_Pump\" />", "name=\"Unit\" />")
+            .replace(": FB_Pump;", ": Unit;")
     };
     let st = "<body><ST><xhtml xmlns=\"http://www.w3.org/1999/xhtml\"></xhtml></ST></body>";
     let data = |kind: &str, inner: &str| {
@@ -217,12 +219,10 @@ fn req_plc_020_what_iron_cannot_carry_is_refused_at_its_line() {
         (data("method", "<Method name=\"Add\" />"), "the method Add"),
         (data("property", "<Property name=\"P\" />"), "the property P"),
         (data("novelty", ""), "the vendor data \"novelty\""),
-        (without_plain_text(&variable("<variable name=\"v\" address=\"%IX0.0\"><type><BOOL /></type></variable>")), "placed at %IX0.0"),
         (
             without_plain_text(&variable("<variable name=\"v\"><type><pointer><baseType><INT /></baseType></pointer></type></variable>")),
             "<pointer>",
         ),
-        (without_plain_text(&replaced(&xml, "<localVars>", "<localVars persistent=\"true\">")), "PERSISTENT"),
         (xml.replace("interval=\"PT0.1S\"", "single=\"go\""), "does not run at a fixed interval"),
     ];
     for (xml, said) in &cases {
@@ -408,7 +408,7 @@ fn req_plc_020_a_file_that_contradicts_itself_is_refused() {
     let name = first(&replaced(&xml, "<variable name=\"total\">", "<variable name=\"totals\">"));
     assert!(name.contains("FUNCTION_BLOCK FB_Record") && name.contains("total"), "{name}");
     assert!(name.contains(" in VAR") && !name.contains([';', '\n']), "{name:?}");
-    assert!(first(&replaced(&xml, "<variable name=\"total\">", "<variable name=\"total\" address=\"%MD4\">")).contains("placed at %MD4"));
+    assert!(first(&replaced(&xml, "<variable name=\"total\">", "<variable name=\"total\" address=\"%MD4\">")).contains("total AT %MD4"));
     assert!(first(&replaced(&xml, "<localVars retain=\"true\">", "<localVars persistent=\"true\">")).contains("PERSISTENT"));
     let twice = replaced(&xml, "<interface>", "<interface /><interface>");
     assert!(first(&twice).contains("more than one interface"), "{}", first(&twice));
@@ -462,6 +462,11 @@ fn req_plc_023_a_program_too_large_to_check_is_refused_before_it_is_read() {
     let found = refused(&huge);
     assert!(found.len() == 1 && found[0].message.contains("larger than 1 MB"), "{found:#?}");
     assert!(found[0].location.line > 1, "{found:#?}");
+    let unused = replaced(FOREIGN, "Count := Count + 1;", &"Count := Count + 1;\n".repeat(60_000));
+    let unused = unused.replace("<Method name=\"Reset\"", "<Attributes name=\"Reset\"").replace("</Method>", "</Attributes>");
+    let unused = unused.replace("plcopenxml/method", "plcopenxml/attributes");
+    let found = foreign(&unused).expect_err("what follows an oversized block would be missing without a word");
+    assert!(found[0].message.contains("larger than 1 MB"), "{found:#?}");
 }
 
 #[test]
@@ -487,4 +492,161 @@ fn req_plc_013_the_next_step_follows_the_protocol() {
     assert!(mqtt.contains("MQTT library") && !mqtt.contains("Map these"), "{mqtt}");
     let s7 = steps("s7");
     assert!(s7.contains("TIA Portal does not import") && !s7.contains("Project > Import"), "{s7}");
+}
+
+const FOREIGN: &str = include_str!("fixtures/foreign.xml");
+const FOREIGN_NAMES: &str = "plc/fill_plc/names.yaml";
+
+fn around_the_foreign_program() -> Files {
+    let config = [
+        ("config/connections.yaml", "fill_plc: { host: 192.168.60.20 }\n"),
+        (
+            "config/tags/fill.yaml",
+            "fill:\n  start_button: { source: 'modbus://fill_plc/discrete/0', type: bool }\n  emergency_stop: { source: 'modbus://fill_plc/discrete/1', type: bool }\n  valve: { source: 'modbus://fill_plc/discrete/2', type: bool }\n  batches: { source: 'modbus://fill_plc/input/0', type: int16, range: [0, 1000] }\n  status: { source: 'modbus://fill_plc/holding/1', type: uint16, range: [0, 1000] }\n  level_raw: { source: 'modbus://fill_plc/holding/2', type: float32, range: [0, 1000] }\n  level: { source: 'modbus://fill_plc/holding/4', type: float32, range: [0, 1000] }\n",
+        ),
+        (
+            "config/commands/fill.yaml",
+            "fill:\n  start: { target: 'modbus://fill_plc/coil/0', type: bool, description: Start one batch, requires_role: operator, feedback_tag: fill.valve, feedback_timeout: 2s }\n",
+        ),
+        (
+            FOREIGN_NAMES,
+            "fill.start_button: xStartBtn\nfill.emergency_stop: xEStop\nfill.valve: xValveQ\nfill.batches: iBatches\nfill.status: wStatus\nfill.level_raw: rLevelRaw\nfill.level: rLevel\nfill.start: xRemoteStart\n",
+        ),
+        (
+            "test/sim/scenarios/batch.yaml",
+            "name: one batch\ntimeline:\n  - { t: 0s, set: { fill.level_raw: 250 } }\n  - { t: 1s, command: { fill.start: true } }\n  - { t: 5s, set: { fill.emergency_stop: true } }\nassertions:\n  - { at: 1200ms, expect: { fill.valve: false } }\n  - { at: 2s, expect: { fill.valve: true, fill.batches: 0, fill.status: 1, fill.level: 25 } }\n  - { at: 4s, expect: { fill.valve: false, fill.batches: 1 } }\n  - { at: 6s, expect: { fill.status: 2 } }\n",
+        ),
+    ];
+    config.into_iter().map(|(file, text)| (file.to_string(), text.to_string())).collect()
+}
+
+fn foreign(xml: &str) -> Result<plcopen::Imported, Vec<Diagnostic>> {
+    plcopen::import(&around_the_foreign_program(), "fill_plc", XML, xml)
+}
+
+fn with_the_foreign_program() -> Files {
+    let mut files = around_the_foreign_program();
+    files.extend(foreign(FOREIGN).unwrap_or_else(|d| panic!("{d:#?}")).files);
+    files
+}
+
+#[test]
+fn req_plc_024_a_program_not_written_for_iron_runs_under_its_own_names() {
+    let files = with_the_foreign_program();
+    let report = plc::validate(&files);
+    assert!(report.diagnostics.iter().all(|d| d.code.starts_with("IRON-W0")), "{:#?}", report.diagnostics);
+    let outcomes = sim::test(&files, sim::TIME_LIMIT).unwrap();
+    assert!(outcomes.len() == 1 && outcomes[0].passed, "{outcomes:#?}");
+}
+
+#[test]
+fn req_plc_025_a_variable_list_keeps_its_name_addresses_and_comments_both_ways() {
+    let files = with_the_foreign_program();
+    let list = &files["plc/fill_plc/GVL.st"];
+    for part in ["VAR_GLOBAL\n", "VAR_GLOBAL CONSTANT\n", "wStatus AT %MW1 : WORD;", "rLevelFactor : REAL := 0.1;"] {
+        assert!(list.contains(part), "{part}: {list}");
+    }
+    let xml = plcopen::export(&files, "fill_plc").unwrap_or_else(|d| panic!("{d:#?}")).xml;
+    assert_eq!(xml.matches("<globalVars name=\"GVL\"").count(), 2);
+    assert!(xml.contains("<variable name=\"wStatus\" address=\"%MW1\">") && xml.contains("<value name=\"Done\" value=\"20\" />"), "{xml}");
+    let back = plcopen::import(&files, "fill_plc", XML, &xml).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert_eq!((back.files, back.unchanged.len()), (Files::new(), 7), "{:#?}", back.changed);
+    let edited = replaced(&xml.replace("rLevelFactor : REAL := 0.1", "rLevelFactor : REAL := 0.2"), "value=\"0.1\"", "value=\"0.2\"");
+    let back = plcopen::import(&files, "fill_plc", XML, &edited).unwrap();
+    assert_eq!(back.changed, ["VAR_GLOBAL GVL"]);
+    assert_eq!(back.files, [("plc/fill_plc/GVL.st".to_string(), list.replace("0.1", "0.2"))].into());
+    let escape = FOREIGN.replace("name=\"GVL\"", "name=\"../GVL\"");
+    let elsewhere = foreign(&escape).map(|back| back.files.into_keys().collect::<Vec<_>>()).unwrap_or_default();
+    assert!(elsewhere.iter().all(|file| !file.contains("..")), "{elsewhere:?}");
+}
+
+#[test]
+fn req_plc_026_what_no_task_reaches_is_left_out_by_name_and_what_one_reaches_refuses_the_file() {
+    let back = foreign(FOREIGN).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert_eq!(back.left_out, ["FUNCTION_BLOCK FB_Counter", "FUNCTION_BLOCK FB_Shift"]);
+    assert!(back.files.keys().all(|file| !file.contains("counter") && !file.contains("shift")), "{:?}", back.files.keys());
+    let named = |part: &str| back.diagnostics.iter().filter(|d| d.code == "IRON-W152" && d.message.contains(part)).count();
+    for part in ["FB_Counter: the method Reset", "FB_Shift: it uses FUNCTION_BLOCK FB_Counter", "calls CheckBounds by itself"] {
+        assert_eq!(named(part), 1, "{part}: {:#?}", back.diagnostics);
+    }
+    assert!(back.text().contains("not imported: FUNCTION_BLOCK FB_Shift"));
+    let reached = replaced(FOREIGN, "fbDelay(IN", "fbLost(); fbDelay(IN").replace(
+        "<variable name=\"fbDelay\">",
+        "<variable name=\"fbLost\"><type><derived name=\"FB_Shift\" /></type></variable><variable name=\"fbDelay\">",
+    );
+    let refused = foreign(&reached).expect_err("a block the program runs was left out");
+    assert!(refused[0].code == "IRON-E158" && refused[0].message.contains("the method Reset"), "{refused:#?}");
+    let mut files = with_the_foreign_program();
+    files.insert(
+        "plc/fill_plc/fb_counter.st".into(),
+        "FUNCTION_BLOCK FB_Counter\nVAR n : INT; END_VAR\nn := 1;\nEND_FUNCTION_BLOCK\n".into(),
+    );
+    assert!(plcopen::import(&files, "fill_plc", XML, FOREIGN).is_err(), "the text in Git would silently differ from the PLC");
+    let counter = &FOREIGN[FOREIGN.find("<pou name=\"FB_Counter\"").unwrap()..FOREIGN.find("<pou name=\"FB_Shift\"").unwrap()];
+    let header = &FOREIGN[..FOREIGN.find("<types>").unwrap()];
+    let only_the_blocked = format!("{header}<types><pous>{counter}</pous></types></project>");
+    let nothing = foreign(&only_the_blocked).expect_err("an import of nothing passed");
+    assert!(nothing[0].message.contains("FB_Counter: the method Reset"), "{nothing:#?}");
+    let unknown = replaced(FOREIGN, "<derived name=\"FB_Counter\" />", "<derived name=\"FB_OfALibrary\" />");
+    let refused_by_the_compiler = foreign(&unknown).unwrap_or_else(|d| panic!("{d:#?}"));
+    let named = &refused_by_the_compiler.diagnostics;
+    assert!(named.iter().any(|d| d.message.contains("FB_Shift: the compiler refuses it")), "{named:#?}");
+    let drawn = replaced(
+        FOREIGN,
+        "<task name=\"MainTask\"",
+        "<task name=\"VISU_TASK\" interval=\"PT0.1S\" priority=\"31\"><pouInstance name=\"VisuElems.Visu_Prg\" typeName=\"\" /></task>\n<task name=\"MainTask\"",
+    );
+    let drawn = foreign(&drawn).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert_eq!(drawn.files, back.files);
+    assert!(drawn.diagnostics.iter().any(|d| d.message.contains("VisuElems.Visu_Prg in the task VISU_TASK")), "{:#?}", drawn.diagnostics);
+    let library = replaced(FOREIGN, "fbStart(CLK", "Lib_Log(1); fbStart(CLK");
+    let mut after = around_the_foreign_program();
+    after.extend(foreign(&library).unwrap().files);
+    assert!(plc::validate(&after).errors() > 0, "a program that calls a library is refused by the compiler");
+}
+
+#[test]
+fn req_plc_024_a_wrong_name_is_an_error_at_its_line() {
+    let said = |from: &str, to: &str, code: &str| {
+        let mut files = with_the_foreign_program();
+        let names = replaced(&files[FOREIGN_NAMES], from, to);
+        files.insert(FOREIGN_NAMES.into(), names);
+        let report = plc::validate(&files);
+        let first = report.diagnostics.iter().find(|d| d.code == code).cloned();
+        first.map(|d| (d.code, d.location.file, d.location.line, d.message)).unwrap_or_default()
+    };
+    for (from, to, line, part) in [
+        ("fill.valve: xValveQ", "fill.valv: xValveQ", 3, "fill.valv is no tag or command"),
+        ("xValveQ", "xValve", 3, "no variable xValve"),
+        ("xValveQ", "GVL.wStatus", 3, "no variable GVL.wStatus"),
+        ("xValveQ", "stLast", 3, "holds one value"),
+        ("xValveQ", "[a]", 3, "names no variable"),
+        ("iBatches", "iBatches: 2", 4, ""),
+    ] {
+        let (code, file, at, message) = said(from, to, "IRON-E159");
+        assert_eq!((code, file.as_str(), at), ("IRON-E159", FOREIGN_NAMES, line), "{to}: {message}");
+        assert!(message.contains(part), "{to}: {message}");
+    }
+    assert_eq!(said("fill.status: wStatus", "fill.status: rLevel", "IRON-E156").0, "IRON-E156");
+    assert_eq!(said("fill.batches: iBatches", "fill.batches: eStep", "IRON-E153").0, "IRON-E153");
+    let mut unwritten = with_the_foreign_program();
+    let program =
+        replaced(&unwritten["plc/fill_plc/prg_fill.st"], "  xStartBtn AT %IX0.0", "  xNever : BOOL := FALSE;\n  xStartBtn AT %IX0.0");
+    unwritten.insert("plc/fill_plc/prg_fill.st".into(), program.replace("OR GVL.xRemoteStart", "OR xNever"));
+    unwritten.insert(FOREIGN_NAMES.into(), unwritten[FOREIGN_NAMES].replace("xRemoteStart", "xNever"));
+    let report = plc::validate(&unwritten);
+    assert!(report.diagnostics.iter().any(|d| d.code == "IRON-E159" && d.message.contains("holds constant")), "{:#?}", report.diagnostics);
+    let mut alone = around_the_foreign_program();
+    alone.retain(|file, _| !file.starts_with("test/"));
+    assert_eq!(plc::validate(&alone).diagnostics.iter().filter(|d| d.code == "IRON-E159").count(), 1);
+}
+
+#[test]
+fn req_plc_024_names_are_reviewed_like_the_program() {
+    let before = with_the_foreign_program();
+    let mut after = before.clone();
+    after.insert(FOREIGN_NAMES.into(), before[FOREIGN_NAMES].replace("xRemoteStart", "xEStop2"));
+    let changes = iron_core::equipment::changes(&before, &after);
+    assert_eq!(changes.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), [FOREIGN_NAMES]);
+    assert!(changes[0].commands.contains("fill.start"));
 }

@@ -1,4 +1,6 @@
+mod addresses;
 mod limits;
+mod lists;
 pub mod outline;
 mod usage;
 
@@ -10,12 +12,12 @@ use ironplc_codegen::EmptyLookup;
 use ironplc_container::Container;
 use ironplc_dsl::core::{FileId, SourceSpan};
 use ironplc_dsl::diagnostic::Diagnostic;
-use ironplc_parser::options::CompilerOptions;
+use ironplc_parser::options::{CompilerOptions, Dialect, FTrigFirstCall, StringToNumFailure, StringToNumNonNumeric};
 use ironplc_parser::{parse_program, tokenize_program};
 use ironplc_project::project::{MemoryBackedProject, Project};
 use ironplc_vm::error::Trap;
 use ironplc_vm::{Clock, Vm, VmBuffers, VmRunning};
-use ironplc_vm_variables::{Value as StValue, ValueType, VarSection, Variable as StVariable, Variables};
+use ironplc_vm_variables::{ReadOnlyReason, Value as StValue, ValueType, VarSection, Variable as StVariable, Variables};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -51,13 +53,49 @@ impl Problem {
 fn options() -> CompilerOptions {
     CompilerOptions {
         allow_c_style_comments: true,
-        allow_empty_var_blocks: true,
         allow_missing_semicolon: true,
-        allow_paren_string_length: true,
+        allow_top_level_var_global: true,
+        allow_constant_type_params: true,
+        allow_empty_var_blocks: true,
+        allow_time_as_function_name: true,
+        allow_long_time_types: true,
+        allow_persistent_var: true,
+        allow_int_to_bool_initializer: true,
+        allow_system_uptime_global: true,
+        allow_cross_family_widening: true,
+        allow_cross_family_conversion: true,
+        allow_untyped_int_to_bit_string: true,
+        allow_bit_string_arithmetic: true,
+        allow_partial_access_syntax: true,
         allow_pragmas: true,
-        ..CompilerOptions::default()
+        allow_mixed_located_var_declarations: true,
+        allow_constant_initializer_expressions: true,
+        allow_radix_case_labels: true,
+        allow_paren_string_length: true,
+        allow_radix_subrange_bounds: true,
+        allow_unary_plus: true,
+        allow_function_call_statement: true,
+        allow_function_without_return_type: true,
+        allow_enum_explicit_values: true,
+        allow_enum_base_type: true,
+        allow_continue: true,
+        allow_keywords_as_names: true,
+        allow_conditional_return: true,
+        allow_omitted_call_argument: true,
+        allow_trailing_call_comma: true,
+        allow_positional_prefix_call: true,
+        allow_dotted_enum_value: true,
+        policy_f_trig_first_call: FTrigFirstCall::NoEdge,
+        policy_string_to_num_failure: StringToNumFailure::Zero,
+        policy_string_to_num_non_numeric: StringToNumNonNumeric::IgnoreTrailing,
+        ..CompilerOptions::from_dialect(Dialect::Iec61131_3Ed2)
     }
 }
+
+const FUNCTIONS_THE_COMPILER_LACKS: [(&str, &str); 2] = [
+    ("time.st", "FUNCTION TIME : TIME\nTIME := __SYSTEM_UP_TIME;\nEND_FUNCTION\n"),
+    ("time_to_ltime.st", "FUNCTION TIME_TO_LTIME : LTIME\nVAR_INPUT value : TIME; END_VAR\nTIME_TO_LTIME := value;\nEND_FUNCTION\n"),
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
@@ -74,6 +112,7 @@ pub enum Role {
     Input,
     Output,
     Internal,
+    Global,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,12 +133,23 @@ pub struct Variable {
     st: StVariable,
     assigned: Option<Site>,
     read: bool,
+    address: Option<String>,
 }
 
 impl Variable {
     #[must_use]
     pub fn assigned(&self) -> Option<&Site> {
         self.assigned.as_ref()
+    }
+
+    #[must_use]
+    pub fn address(&self) -> Option<&str> {
+        self.address.as_deref()
+    }
+
+    #[must_use]
+    pub fn is_writable(&self) -> bool {
+        self.st.is_writable()
     }
 
     #[must_use]
@@ -122,8 +172,14 @@ impl Variable {
         match self.st.section() {
             Some(VarSection::Input) => Role::Input,
             Some(VarSection::Output) => Role::Output,
+            Some(VarSection::Global) => Role::Global,
             _ => Role::Internal,
         }
+    }
+
+    #[must_use]
+    pub fn is_elementary(&self) -> bool {
+        self.st.value_type().is_some()
     }
 
     #[must_use]
@@ -209,13 +265,29 @@ impl Program {
         if !unreadable.is_empty() {
             return Err(Refused::Source(unreadable));
         }
+        let outlines: Vec<_> = sources.iter().map(|(file, text)| (*file, *text, outline::outline(file, text))).collect();
+        let addressed = outlines.iter().filter(|(_, text, _)| text.contains('%'));
+        if let Some(problem) = addressed.filter_map(|(_, _, outline)| outline.as_ref().err()).next() {
+            return Err(Refused::Source(vec![problem.clone()]));
+        }
+        let outlines: Vec<_> = outlines.iter().filter_map(|(file, text, o)| Some((*file, *text, o.as_ref().ok()?))).collect();
+        let shared_memory = addresses::refused(&outlines);
+        if !shared_memory.is_empty() {
+            return Err(Refused::Source(shared_memory));
+        }
+        let located = addresses::located(&outlines);
+        let unqualified = lists::unqualified(&outlines).map_err(|problem| Refused::Source(vec![problem]))?;
+        let declares = |name: &str| outlines.iter().flat_map(|(_, _, o)| &o.objects).any(|o| o.name.eq_ignore_ascii_case(name));
+        let added = FUNCTIONS_THE_COMPILER_LACKS.iter().filter(|(file, _)| !declares(outline::list_name(file)));
+        let sources = sources.iter().map(|(file, text)| (*file, unqualified.get(*file).map_or(*text, String::as_str)));
+        let sources: Vec<(&str, &str)> = sources.chain(added.copied()).collect();
         let parsed: Vec<_> = sources.iter().filter_map(|(file, text)| parse_program(text, &id(file), &options).ok()).collect();
         let refused = limits::refused_declarations(&parsed);
         if !refused.is_empty() {
             return Err(Refused::Source(refused));
         }
         let mut project = MemoryBackedProject::new(options);
-        for (file, text) in sources {
+        for (file, text) in &sources {
             project.add_source(id(file), (*text).to_string());
         }
         let compiled = ironplc_project::compile(&mut project, &EmptyLookup, Vec::new());
@@ -234,11 +306,16 @@ impl Program {
         let cycle = i64::try_from(interval / 1000).ok().filter(|ms| *ms > 0 && interval % 1000 == 0).map(Millis::from_ms);
         let cycle = cycle.ok_or(Refused::CycleTime(Duration::from_micros(interval)))?;
         let usage = project.analyzed_library().map(usage::of_the_program).unwrap_or_default();
+        let shared = project.analyzed_library().map(usage::of_the_globals).unwrap_or_default();
         let used = |st: &StVariable| {
             let name = st.name().to_ascii_lowercase();
-            Variable { st: st.clone(), assigned: usage.assigned.get(&name).map(Site::of), read: usage.read.contains(&name) }
+            let usage = if st.section() == Some(VarSection::Global) { &shared } else { &usage };
+            let address = located.get(&name).cloned();
+            Variable { st: st.clone(), address, assigned: usage.assigned.get(&name).map(Site::of), read: usage.read.contains(&name) }
         };
-        let variables = Variables::new(&container).map(|v| v.iter().map(used).collect()).unwrap_or_default();
+        let variables = Variables::new(&container)
+            .map(|v| v.iter().filter(|v| v.read_only_reason() != Some(ReadOnlyReason::MaintainedByVm)).map(used).collect())
+            .unwrap_or_default();
         Ok(Program { container, variables, cycle, unsimulated })
     }
 

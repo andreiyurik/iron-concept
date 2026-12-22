@@ -45,8 +45,29 @@ iron review
 ```
 
 An import refuses what IRON cannot check or execute, such as ladder, methods,
-or pointers, and names what stays in the tool, such as libraries. Everything is
+or pointers, when the program needs it, and names what stays in the tool, such as libraries. Everything is
 listed in [plc-logic.md](../specs/plc-logic.md#into-the-engineers-tool-and-back).
+
+## A program that already exists
+
+1. Add the PLC to `config/connections.yaml`, and its tags and commands to
+   `config/`, with the addresses the PLC serves.
+2. Export the whole application and import it with `--connection`:
+   `iron plc import machine.xml --connection filler --dry-run`.
+3. Give each tag its variable in `plc/filler/names.yaml`; `iron validate` names
+   the ones that are missing:
+
+```yaml
+filler.valve_open: xValveQ
+filler.start: xRemoteStart
+```
+
+If the export has no task, write `plc/filler/task.st` first, as in
+[the example](../../examples/pump_logic/plc/ps_plc/task.st).
+
+IRON checks and executes one program written in Structured Text. A program
+that needs a vendor library, methods, pointers, actions, or ladder is refused,
+with each reason at its line. Blocks that no task uses are left out and named.
 
 ## In one click
 

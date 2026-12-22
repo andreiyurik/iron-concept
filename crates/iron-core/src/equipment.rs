@@ -2,7 +2,7 @@ use crate::drawing;
 use crate::edit::{inline, Value};
 use crate::manifest::source_host;
 use crate::package;
-use crate::plc::{is_shared, is_source, PLC_DIR};
+use crate::plc::{is_part_of_a_program, is_shared, PLC_DIR};
 use crate::screen::written;
 use iron_config::dashboard::{Dashboard, Show, Widget};
 use iron_config::diag::plural;
@@ -84,7 +84,7 @@ pub fn changes(before: &Files, after: &Files) -> Vec<Change> {
 }
 
 fn programs(before: &Files, after: &Files) -> Vec<Change> {
-    let sources: BTreeSet<&String> = before.keys().chain(after.keys()).filter(|file| is_source(file)).collect();
+    let sources: BTreeSet<&String> = before.keys().chain(after.keys()).filter(|file| is_part_of_a_program(file)).collect();
     let differing = sources.into_iter().filter(|file| before.get(*file) != after.get(*file));
     differing
         .map(|file| {

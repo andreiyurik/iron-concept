@@ -1,5 +1,5 @@
 use crate::package::{takes, LOCK, MANIFEST};
-use crate::plc::{decode, is_source, PLC_DIR};
+use crate::plc::{decode, is_part_of_a_program, PLC_DIR};
 use iron_config::schema::{in_package, CONFIG_DIR, PACKAGES_DIR};
 use iron_config::staged::Staged;
 use iron_config::Files;
@@ -11,7 +11,7 @@ pub fn load(root: &Path) -> io::Result<Files> {
     let mut files = iron_config::load(root)?;
     let programs = root.join(PLC_DIR);
     if programs.is_dir() {
-        add_texts(root, &programs, &is_source, &mut files)?;
+        add_texts(root, &programs, &is_part_of_a_program, &mut files)?;
     }
     for directory in iron_config::files::packages(root)? {
         add_texts(root, &directory, &|file| in_package(file).is_some(), &mut files)?;
@@ -50,7 +50,7 @@ fn add_texts(root: &Path, dir: &Path, wanted: &dyn Fn(&str) -> bool, files: &mut
 }
 
 fn is_program(file: &str) -> bool {
-    is_source(in_package(file).map_or(file, |(_, inner)| inner))
+    is_part_of_a_program(in_package(file).map_or(file, |(_, inner)| inner))
 }
 
 pub fn create(root: &Path, files: &Files) -> io::Result<()> {
@@ -184,7 +184,7 @@ fn stage(root: &Path, targets: &[(&String, PathBuf)], loaded: &Files, files: &Fi
             io::Error::new(e.kind(), why)
         })?);
     }
-    let guarded = |rel: &str| rel.starts_with(CONFIG_DIR) || rel.starts_with(PACKAGES_DIR) || is_source(rel);
+    let guarded = |rel: &str| rel.starts_with(CONFIG_DIR) || rel.starts_with(PACKAGES_DIR) || is_part_of_a_program(rel);
     for (rel, _) in targets.iter().filter(|(rel, _)| guarded(rel)) {
         unchanged_since(root, loaded, rel)?;
     }

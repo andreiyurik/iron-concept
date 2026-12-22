@@ -1,3 +1,5 @@
+mod literal;
+mod parts;
 mod read;
 mod write;
 
@@ -8,9 +10,13 @@ use crate::plc::{self, diagnostic, problem, span, start_of, Flow, Logic, PLC_DIR
 use iron_config::diag::{plural, Diagnostic, Severity, PLC_EXCHANGE, PLC_NOT_CARRIED};
 use iron_config::model::{Declaration, Project};
 use iron_config::schema::in_package;
+use iron_config::visible::one_line;
 use iron_config::yaml::line_col;
 use iron_config::Files;
 use iron_logic::outline::{self, Configuration, Content, Initial, Kind, Object, Outline, Section, Task, Type, Variable};
+use literal::meaning;
+use parts::{key, what, LeftOut, Parts};
+use read::Arrived;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
@@ -25,6 +31,9 @@ const FIXED_TIME: &str = "2000-01-01T00:00:00";
 const MAX_QUOTED: usize = 60;
 const TURN_ON_PLAIN_TEXT: &str =
     "In CODESYS turn on Tools > Options > PLCopenXML > Additionally export declarations as plain text, and export again.";
+const DEFAULT_ENUMERATION_BASE: &str = "INT";
+const OF_THE_CONFIGURATION: &str = "_globals_";
+const MAX_ROUNDS: usize = 10;
 const NEW_CONFIGURATION: &str = "task.st";
 
 fn namespace() -> String {
@@ -46,6 +55,7 @@ struct Exchange<'a> {
 }
 
 struct Incoming {
+    at: usize,
     object: Object,
     text: String,
     plain: bool,
@@ -88,6 +98,7 @@ pub struct Imported {
     pub added: Vec<String>,
     pub unchanged: Vec<String>,
     pub not_in_the_export: Vec<String>,
+    pub left_out: Vec<String>,
     #[serde(skip)]
     pub diagnostics: Vec<Diagnostic>,
 }
@@ -116,10 +127,9 @@ fn refused(diagnostics: &[Diagnostic]) -> bool {
 }
 
 fn sources<'a>(files: &'a Files, connection: &str) -> Result<Vec<(&'a str, &'a str, Outline)>, Vec<Diagnostic>> {
-    let directory = format!("{PLC_DIR}{connection}/");
     let mut report = Vec::new();
     let mut sources = Vec::new();
-    for (file, text) in files.iter().filter(|(file, _)| plc::is_shared(file) || (file.starts_with(&directory) && plc::is_source(file))) {
+    for (file, text) in files.iter().filter(|(file, _)| plc::is_compiled_with(file, connection)) {
         match outline::outline(file, text) {
             Ok(outline) => sources.push((file.as_str(), text.as_str(), outline)),
             Err(found) => report.push(problem(&[(file, text)], &found)),
@@ -132,8 +142,8 @@ fn sources<'a>(files: &'a Files, connection: &str) -> Result<Vec<(&'a str, &'a s
     }
 }
 
-fn single(text: &str) -> Result<(Object, bool), (usize, String)> {
-    let mut outline = outline::outline("", text).map_err(|p| (line_col(text, p.start).0, p.message))?;
+fn single(file: &str, text: &str) -> Result<(Object, bool), (usize, String)> {
+    let mut outline = outline::outline(file, text).map_err(|p| (line_col(text, p.start).0, p.message))?;
     match (outline.objects.len(), outline.objects.pop()) {
         (1, Some(object)) => Ok((object, !outline.comments_outside.is_empty())),
         (n, _) => Err((1, format!("{n} declarations are here instead of one"))),
@@ -246,33 +256,9 @@ fn not_carried(location: iron_config::diag::Location, message: String, hint: &st
     diagnostic(PLC_NOT_CARRIED, location, message, hint.to_string())
 }
 
-fn compact(text: &str) -> String {
-    if text.contains(['\'', '"']) {
-        text.to_string()
-    } else {
-        let text: String = text.split_whitespace().collect();
-        let value = text.split_once('#').filter(|(ty, _)| outline::elementary(ty).is_some_and(|ty| ty != Type::Elementary("TIME".into())));
-        without_outer_parentheses(value.map_or(text.as_str(), |(_, value)| value)).to_string()
-    }
-}
-
-fn without_outer_parentheses(text: &str) -> &str {
-    let Some(inner) = text.strip_prefix('(').and_then(|text| text.strip_suffix(')')) else { return text };
-    let mut depth = 0_i32;
-    let closes_early = inner.chars().any(|c| {
-        depth += i32::from(c == '(') - i32::from(c == ')');
-        depth < 0
-    });
-    if closes_early {
-        text
-    } else {
-        without_outer_parentheses(inner)
-    }
-}
-
 fn plain_initial(initial: &Initial) -> Initial {
     match initial {
-        Initial::Simple(value) => Initial::Simple(compact(value)),
+        Initial::Simple(value) => Initial::Simple(meaning(value)),
         Initial::Array(values) => Initial::Array(values.iter().map(|(count, value)| (count.clone(), plain_initial(value))).collect()),
         Initial::Structure(members) => {
             Initial::Structure(members.iter().map(|(name, value)| (name.clone(), plain_initial(value))).collect())
@@ -283,17 +269,32 @@ fn plain_initial(initial: &Initial) -> Initial {
 fn plain_type(ty: &Type) -> Type {
     match ty {
         Type::Array { dimensions, of } => Type::Array {
-            dimensions: dimensions.iter().map(|(lower, upper)| (compact(lower), compact(upper))).collect(),
+            dimensions: dimensions.iter().map(|(lower, upper)| (meaning(lower), meaning(upper))).collect(),
             of: Box::new(plain_type(of)),
         },
-        Type::Subrange { of, lower, upper } => Type::Subrange { of: of.clone(), lower: compact(lower), upper: compact(upper) },
+        Type::Subrange { of, lower, upper } => Type::Subrange { of: of.clone(), lower: meaning(lower), upper: meaning(upper) },
         Type::Structure(members) => Type::Structure(members.iter().map(plain_variable).collect()),
+        Type::Enumeration { values, base } => {
+            let base = base.clone().filter(|base| base != DEFAULT_ENUMERATION_BASE);
+            let mut next = Some(0_i64);
+            let numbered = values.iter().map(|(name, number)| {
+                let number = number.as_ref().map_or(next.map(|n| n.to_string()), |number| Some(meaning(number)));
+                next = number.as_ref().and_then(|n| n.parse::<i64>().ok()).and_then(|n| n.checked_add(1));
+                (name.clone(), number)
+            });
+            Type::Enumeration { values: numbered.collect(), base }
+        }
         other => other.clone(),
     }
 }
 
 fn plain_variable(variable: &Variable) -> Variable {
-    Variable { name: variable.name.clone(), ty: plain_type(&variable.ty), initial: variable.initial.as_ref().map(plain_initial) }
+    Variable {
+        name: variable.name.clone(),
+        address: variable.address.as_ref().map(|address| address.to_ascii_uppercase()),
+        ty: plain_type(&variable.ty),
+        initial: variable.initial.as_ref().map(plain_initial),
+    }
 }
 
 fn gathered(sections: &[Section]) -> Vec<Section> {
@@ -344,7 +345,8 @@ fn difference(one: &Content, other: &Content) -> Option<String> {
 struct Merge<'a> {
     files: &'a Files,
     connection: &'a str,
-    sources: Vec<(&'a str, &'a str, Outline)>,
+    sources: &'a [(&'a str, &'a str, Outline)],
+    ours: BTreeMap<String, (&'a str, &'a str, &'a Object)>,
     edits: BTreeMap<String, Vec<(Range<usize>, String)>>,
     imported: Imported,
 }
@@ -354,51 +356,72 @@ pub fn import(files: &Files, connection: &str, file: &str, xml: &str) -> Result<
     if refused(&arrived.diagnostics) {
         return Err(arrived.diagnostics);
     }
-    let mut merge = Merge {
-        files,
-        connection,
-        sources: sources(files, connection)?,
-        edits: BTreeMap::new(),
-        imported: Imported { diagnostics: arrived.diagnostics, ..Imported::default() },
-    };
-    if arrived.objects.is_empty() && arrived.tasks.is_empty() && arrived.globals.is_empty() {
+    if arrived.objects.is_empty() && arrived.blocked.is_empty() && arrived.tasks.is_empty() && arrived.globals.is_empty() {
         let hint = "Tick the program's objects in the PLC tool's export dialog and export again.".to_string();
         let empty = diagnostic(PLC_EXCHANGE, start_of(file), "the file holds no program, type, or task".to_string(), hint);
         return Err(vec![empty]);
     }
-    let mut twice: BTreeMap<String, usize> = BTreeMap::new();
-    for incoming in &arrived.objects {
-        *twice.entry(incoming.object.name.to_ascii_lowercase()).or_default() += 1;
-    }
-    if let Some((name, _)) = twice.iter().find(|(_, count)| **count > 1) {
+    let incoming = arrived.objects.iter().map(|o| (o.object.name.clone(), key(&o.object)));
+    let incoming = incoming.chain(arrived.blocked.iter().map(|b| (b.what.clone(), b.key.clone())));
+    let mut names = BTreeSet::new();
+    if let Some((name, _)) = incoming.into_iter().find(|(_, key)| !names.insert(key.clone())) {
         let hint = "Export one application at a time.".to_string();
         let said = diagnostic(PLC_EXCHANGE, start_of(file), format!("the file declares {name} more than once"), hint);
         return Err(vec![said]);
     }
-    for incoming in &arrived.objects {
-        merge.object(incoming);
-    }
-    merge.configuration(arrived.application, arrived.tasks, arrived.globals);
-    let named = |name: &str| twice.contains_key(&name.to_ascii_lowercase());
-    let here = merge.sources.iter().flat_map(|(_, _, outline)| &outline.objects);
-    let kept = here.filter(|o| o.kind != Kind::Configuration && !named(&o.name)).map(|o| format!("{} {}", o.kind.keyword(), o.name));
-    merge.imported.not_in_the_export.extend(kept);
-    let imported = merge.finish();
-    let vendored = imported.files.keys().filter_map(|changed| Some((changed, in_package(changed)?.0)));
-    let vendored: Vec<Diagnostic> = vendored
-        .map(|(changed, package)| {
-            let hint = "Undo the change in the PLC tool, or copy the block into plc/ under a name of your own and use that.".to_string();
-            diagnostic(PLC_EXCHANGE, start_of(changed), format!("the export changes a block of package '{package}'"), hint)
-        })
-        .collect();
-    if vendored.is_empty() {
-        Ok(imported)
-    } else {
-        Err(vendored)
+    let sources = sources(files, connection)?;
+    let parts = Parts::of(&arrived, &sources);
+    let mut left = parts.leave_out_the_blocked(&arrived).map_err(|reasons| {
+        let named = arrived.diagnostics.iter().cloned();
+        parts::refusals(file, xml, &reasons).into_iter().chain(named).collect::<Vec<_>>()
+    })?;
+    let mut rounds = 0;
+    loop {
+        let mut imported = Merge::new(files, connection, &sources, &arrived).everything(&arrived, &names, &left);
+        rounds += 1;
+        if rounds < MAX_ROUNDS && parts.leave_out_what_does_not_compile(files, connection, &arrived, &imported, &mut left) {
+            continue;
+        }
+        let taken = [&imported.changed, &imported.emptied, &imported.added, &imported.unchanged];
+        if taken.iter().all(|names| names.is_empty()) {
+            return Err(parts::nothing_left(file, xml, &left));
+        }
+        parts::name_what_differs(file, xml, &arrived, left, &mut imported);
+        let vendored = imported.files.keys().filter_map(|changed| Some((changed, in_package(changed)?.0)));
+        let vendored: Vec<Diagnostic> = vendored
+            .map(|(changed, package)| {
+                let hint =
+                    "Undo the change in the PLC tool, or copy the block into plc/ under a name of your own and use that.".to_string();
+                diagnostic(PLC_EXCHANGE, start_of(changed), format!("the export changes a block of package '{package}'"), hint)
+            })
+            .collect();
+        return if vendored.is_empty() { Ok(imported) } else { Err(vendored) };
     }
 }
 
-impl Merge<'_> {
+fn new_file(connection: &str, object: &Object) -> String {
+    let name = if object.kind == Kind::Globals { object.name.clone() } else { object.name.to_ascii_lowercase() };
+    format!("{PLC_DIR}{connection}/{name}.st")
+}
+
+impl<'a> Merge<'a> {
+    fn new(files: &'a Files, connection: &'a str, sources: &'a [(&'a str, &'a str, Outline)], arrived: &Arrived) -> Merge<'a> {
+        let objects = sources.iter().flat_map(|(file, whole, outline)| outline.objects.iter().map(move |o| (*file, *whole, o)));
+        let ours = objects.filter(|(_, _, o)| o.kind != Kind::Configuration).map(|found| (key(found.2), found)).collect();
+        let imported = Imported { diagnostics: arrived.diagnostics.clone(), ..Imported::default() };
+        Merge { files, connection, sources, ours, edits: BTreeMap::new(), imported }
+    }
+
+    fn everything(mut self, arrived: &Arrived, names: &BTreeSet<String>, left: &LeftOut) -> Imported {
+        for incoming in arrived.objects.iter().filter(|o| !left.contains_key(&key(&o.object))) {
+            self.object(incoming);
+        }
+        self.configuration(arrived.application.clone(), arrived.tasks.clone(), arrived.globals.clone());
+        let kept: Vec<String> = self.ours.iter().filter(|(key, _)| !names.contains(*key)).map(|(_, (_, _, o))| what(o)).collect();
+        self.imported.not_in_the_export.extend(kept);
+        self.finish()
+    }
+
     fn edit(&mut self, file: &str, range: Range<usize>, text: &str) {
         let windows = self.files.get(file).is_some_and(|whole| whole.contains("\r\n"));
         let text = if windows { text.replace("\r\n", "\n").replace('\n', "\r\n") } else { text.to_string() };
@@ -432,26 +455,18 @@ impl Merge<'_> {
 
     fn object(&mut self, incoming: &Incoming) {
         let (theirs, text) = (&incoming.object, incoming.text.as_str());
-        let what = format!("{} {}", theirs.kind.keyword(), theirs.name);
-        let found = self.sources.iter().find_map(|(file, whole, outline)| {
-            let ours = outline.objects.iter().find(|o| o.kind != Kind::Configuration && o.name.eq_ignore_ascii_case(&theirs.name))?;
-            Some((file.to_string(), *whole, ours.clone()))
-        });
-        let Some((file, whole, ours)) = found else {
-            self.add(&format!("{}.st", theirs.name.to_ascii_lowercase()), text);
-            self.comments_not_carried(
-                incoming,
-                &format!("{PLC_DIR}{}/{}.st", self.connection, theirs.name.to_ascii_lowercase()),
-                "",
-                &what,
-            );
+        let what = what(theirs);
+        let Some((file, whole, ours)) = self.ours.get(&key(theirs)).copied() else {
+            let file = new_file(self.connection, theirs);
+            self.add(&file, text);
+            self.comments_not_carried(incoming, &file, "", &what);
             self.imported.added.push(what);
             return;
         };
-        self.comments_not_carried(incoming, &file, &whole[ours.declaration.clone()], &what);
+        self.comments_not_carried(incoming, file, &whole[ours.declaration.clone()], &what);
         if incoming.comment_outside {
             self.imported.diagnostics.push(not_carried(
-                start_of(&file),
+                start_of(file),
                 format!("a comment before or after the declaration of {what} in the PLC tool is not carried"),
                 "Move it inside the declaration there and export again, or write it into this file.",
             ));
@@ -467,30 +482,35 @@ impl Merge<'_> {
             return;
         }
         if ours.kind != theirs.kind {
-            self.edit(&file, ours.span.clone(), text.trim_end());
+            self.edit(file, ours.span.clone(), text.trim_end());
         } else if theirs.kind == Kind::Type && ours.shares_its_type_block {
-            self.edit(&file, ours.span.clone(), &outline::without_its_type_block(text));
+            self.edit(file, ours.span.clone(), &outline::without_its_type_block(text));
         } else {
             if declaration_differs {
                 let theirs = &text[theirs.declaration.clone()];
-                self.edit(&file, ours.declaration.clone(), if ours.kind == Kind::Type { theirs.trim_end() } else { theirs });
+                self.edit(
+                    file,
+                    ours.declaration.clone(),
+                    if matches!(ours.kind, Kind::Type | Kind::Globals) { theirs.trim_end() } else { theirs },
+                );
             }
             if body_differs {
-                self.edit(&file, ours.body.clone(), &text[theirs.body.clone()]);
+                self.edit(file, ours.body.clone(), &text[theirs.body.clone()]);
             }
         }
         if declaration_differs && !incoming.plain {
-            self.comments_lost(&file, whole, &ours.declaration, &what);
+            self.comments_lost(file, whole, &ours.declaration, &what);
         }
-        let emptied = theirs.kind != Kind::Type && no_code(&text[theirs.body.clone()]) && !no_code(&whole[ours.body.clone()]);
+        let emptied = !matches!(theirs.kind, Kind::Type | Kind::Globals)
+            && no_code(&text[theirs.body.clone()])
+            && !no_code(&whole[ours.body.clone()]);
         if emptied { &mut self.imported.emptied } else { &mut self.imported.changed }.push(what);
     }
 
-    fn add(&mut self, name: &str, text: &str) {
-        let file = format!("{PLC_DIR}{}/{name}", self.connection);
-        let end = self.files.get(&file).map_or(0, String::len);
-        let separator = if self.files.get(&file).is_some_and(|text| !text.is_empty() && !text.ends_with('\n')) { "\n" } else { "" };
-        self.edit(&file, end..end, &format!("{separator}{}\n", text.trim_end()));
+    fn add(&mut self, file: &str, text: &str) {
+        let end = self.files.get(file).map_or(0, String::len);
+        let separator = if self.files.get(file).is_some_and(|text| !text.is_empty() && !text.ends_with('\n')) { "\n" } else { "" };
+        self.edit(file, end..end, &format!("{separator}{}\n", text.trim_end()));
     }
 
     fn configuration(&mut self, application: Option<(String, String)>, tasks: Vec<Task>, globals: Vec<Section>) {
@@ -510,7 +530,10 @@ impl Merge<'_> {
             let named = |name: &str, otherwise: &str| if outline::is_name(name) { name.to_string() } else { otherwise.to_string() };
             let content = Configuration { globals, resource: named(&resource, "Application"), processor: "PLC".to_string(), tasks };
             let name = named(&configuration, "Device");
-            self.add(NEW_CONFIGURATION, &outline::declaration(Kind::Configuration, &name, &Content::Configuration(content)));
+            self.add(
+                &format!("{PLC_DIR}{}/{NEW_CONFIGURATION}", self.connection),
+                &outline::declaration(Kind::Configuration, &name, &Content::Configuration(content)),
+            );
             self.imported.added.push(format!("CONFIGURATION {name}"));
             return;
         };
@@ -611,8 +634,9 @@ impl Imported {
             ("changed, and lost all its code", &self.emptied),
             ("added", &self.added),
             ("not in the export, kept as it is", &self.not_in_the_export),
+            ("not imported", &self.left_out),
         ] {
-            names.iter().for_each(|name| out.push_str(&format!("  {said}: {name}\n")));
+            names.iter().for_each(|name| out.push_str(&format!("  {said}: {}\n", one_line(name))));
         }
         out.push_str(&format!("  {} unchanged\n", plural(self.unchanged.len(), "declaration")));
         out

@@ -47,8 +47,10 @@ plc/
 - The language is IEC 61131-3 Edition 2 Structured Text, the subset the
   common tools share, plus notations they write: `//` comments, an empty `VAR`
   block, a missing semicolon after `END_IF` and the like, `STRING(80)` for
-  `STRING[80]`, and the pragmas `attribute`, `region`, `text`, `info`, and
-  `warning`, which IRON ignores. Any other pragma, such as `{IF ...}`, MUST be
+  `STRING[80]`, enumerations with numbers and a base type, `Type.value`, bit
+  access (`word.3`), `CONTINUE`, `LTIME`, `TIME()`, a call argument left empty
+  (`PT := ,` keeps the input's last value), and the pragmas `attribute`,
+  `region`, `text`, `info`, and `warning`, which IRON ignores. Any other pragma, such as `{IF ...}`, MUST be
   refused: it can change what is compiled. A problem the compiler reports MUST
   appear in `iron validate` at its file, line, and column, with the compiler's
   own code, and never name an option of the compiler that `iron` lacks.
@@ -70,10 +72,17 @@ plc/
   variables declared in one block, structure, or configuration: the compiler's
   memory grows with the source and its time with the square of the variables
   and of the open comments. `REQ-PLC-023 unit`
-- An address in the program (`AT %IX0.0`, `%QX0.1`) MUST be refused: the
-  tag owns it, and nothing would drive it in a scenario. So MUST `VAR_IN_OUT`
-  of a program or function block, which IronPLC does not execute; a
-  function may have one. `REQ-PLC-017 unit`
+- A variable of the program or of a list may keep its address
+  (`AT %MW4 : INT`); a scenario treats it as any variable. What a scenario
+  would compute wrongly MUST be refused: an address used without a name, one
+  inside a function block, and two variables that may share memory, whether
+  the PLC counts `%MW1` in words or in bytes. So MUST `VAR_IN_OUT` of a
+  program or function block, which IronPLC does not execute; a function may
+  have one. `REQ-PLC-017 unit`
+- A file may hold one list of global variables: `VAR_GLOBAL` blocks outside a
+  `CONFIGURATION`, named after the file, so `GVL.st` is the list `GVL` and
+  `GVL.count` its variable. A name that would mean two variables, in two lists
+  or in a list and the block that uses it, MUST be refused. `REQ-PLC-025 unit`
 - A UTF-8 byte order mark and CRLF line ends are accepted. A file that is not
   UTF-8 (an older Windows tool writes the system's code page) MUST be an
   error at its first such byte, beside the rest of the project's diagnostics.
@@ -82,8 +91,8 @@ plc/
 
 ## Binding: the address is written once
 
-The tag's `source` or the command's `target` owns the address. The program
-contains no addresses; it declares a variable with the same name, a dot
+The tag's `source` or the command's `target` owns the address IRON uses. The
+program declares a variable with the same name, a dot
 written as an underscore:
 
 | IRON | Program | Direction |
@@ -96,6 +105,19 @@ written as an underscore:
   program's `VAR_INPUT` or `VAR_OUTPUT`, with the matching type, and a
   command's variable MUST be a `VAR_INPUT`. Names compare without case, and
   two paths that give one name are an error. `REQ-PLC-005 unit`
+- An existing program keeps its own names. The optional file
+  `plc/<connection>/names.yaml` MUST give a tag or command the program's
+  variable in place of the default name, whatever section or list declares it.
+  Outside `VAR_INPUT` and `VAR_OUTPUT` the code says the direction: the program
+  computes what it assigns. An unknown tag or variable, a structure or array,
+  and a driven variable the compiler holds constant are errors at the line in
+  that file, which is reviewed like the program. `REQ-PLC-024 unit`
+
+  ```yaml
+  pump_1.fault: xP1_Flt
+  station.run: xRemoteStart
+  ```
+
 - A `VAR_INPUT` that no tag or command names MUST be reported as a warning:
   nothing drives it in a scenario. So MUST one that a tag or command names
   and the program never reads. `REQ-PLC-006 unit`
@@ -178,12 +200,16 @@ opened an exported file yet.**
   change a [package's](packages.md) file MUST be refused. `REQ-PLC-019 unit`
 - Nothing may be dropped silently. What changes the meaning of the program and
   cannot be carried MUST be refused at its line, with nothing written: bodies in
-  LD, FBD, SFC, or IL, actions, methods, properties, pointers, addresses,
-  persistent variables, tasks without a fixed interval, and any element IRON
+  LD, FBD, SFC, or IL, actions, methods, properties, pointers, tasks without a fixed interval, and any element IRON
   does not know. So MUST a declaration whose structure and plain text
   disagree. What stays in the tool MUST be named once: libraries, pragmas
   the plain text does not have, a watchdog, metadata, and comments the export
   lost or holds only in its structure. `REQ-PLC-020 unit`
+- An object that IRON cannot carry or compile MUST be left out, and named with
+  the reason, only when no task's program and nothing in Git uses it, directly or
+  through other objects; what uses it is left out and named too. Otherwise the
+  import MUST be refused, as MUST one that would bring nothing.
+  `REQ-PLC-026 unit`
 - An imported file is hostile input: a document type or entity, more than 64
   nested elements, a tag over 8 KB or with more than 64 attributes, more than 16
   namespace prefixes, or a file over 16 MB MUST be refused before the document
@@ -198,8 +224,9 @@ the vendor's plain text, which keeps comments and layout. An import prefers the
 plain text. Without it, a declaration that means the same keeps the text in
 Git, and a changed one loses its comments, which is reported.
 
-Not built: names. A program whose variables are not called after the tags
-still has to be renamed, or wrapped in a `PROGRAM`.
+Two differences from the PLC are named, not refused: a scenario does not call
+`CheckBounds` and the like by itself, so an index outside its array stops the
+program; and tasks that only serve the tool's visualization are left out.
 
 ## What an agent sees
 

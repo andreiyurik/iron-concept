@@ -464,7 +464,8 @@ const PLC: Operation = Operation {
     description: "The Structured Text in plc/CONNECTION/ is the source; PLCopen XML carries it to the engineer's tool and back. `export` \
                   writes FILE (CONNECTION.xml by default) and lists each variable with its register address and the task to check. \
                   `import` reads a FILE exported by the tool and changes only the declarations and bodies that differ; everything \
-                  it cannot carry (ladder, function block diagrams, charts, methods, addresses) is refused at its line, and \
+                  it cannot carry (ladder, function block diagrams, charts, methods) is refused at its line, or left out by name when \
+                  no task uses it, and \
                   what stays behind (libraries, pragmas) is named. Nothing is written when the project would not validate. \
                   An import can move equipment: over MCP it is answered with status needs_person. `dry_run` shows the diff.",
     params: &[

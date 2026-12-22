@@ -1,5 +1,5 @@
 use super::MANIFEST;
-use crate::plc::{decode, is_source};
+use crate::plc::{decode, is_part_of_a_program, is_source, names_of};
 use iron_config::mimic::is_mimic_file;
 use iron_config::schema::{in_package, is_yaml, FileKind, Kind, SCENARIOS_DIR};
 use iron_config::visible::{first_invisible, first_invisible_in};
@@ -21,7 +21,12 @@ pub fn takes(inner: &str) -> bool {
     let bench = |kind: Kind| matches!(kind, Kind::Types | Kind::Tags | Kind::Commands | Kind::Connections | Kind::Dashboards);
     let yaml = || inner.starts_with(SCENARIOS_DIR) || FileKind::of(inner).is_some_and(|kind| bench(kind.kind));
     in_package(inner).is_none()
-        && (TEXTS.contains(&inner) || is_licence(inner) || is_source(inner) || is_mimic_file(inner) || (is_yaml(inner) && yaml()))
+        && (TEXTS.contains(&inner)
+            || is_licence(inner)
+            || is_source(inner)
+            || names_of(inner).is_some()
+            || is_mimic_file(inner)
+            || (is_yaml(inner) && yaml()))
 }
 
 #[must_use]
@@ -112,7 +117,7 @@ pub fn texts(raw: Vec<(String, Vec<u8>)>) -> Result<Files, Vec<Refusal>> {
         match std::str::from_utf8(&bytes) {
             Err(_) => refused.push(refusal(&path, "is not UTF-8 text")),
             Ok(text) => {
-                let text = if is_source(&path) { decode(&bytes) } else { text.to_string() };
+                let text = if is_part_of_a_program(&path) { decode(&bytes) } else { text.to_string() };
                 refused.extend(first_invisible(&text).map(|found| hidden(&path, &text, found)));
                 files.insert(path, text);
             }
