@@ -3,7 +3,7 @@ use iron_testkit::repo;
 use std::collections::BTreeSet;
 
 #[test]
-fn req_alm_004_cfg_012_013_cmd_012_022_027_drv_001_014_028_034_036_037_038_exp_001_002_005_rws_002_sec_006_tag_002_to_007_015_vis_008_to_012_validate_vectors(
+fn req_alm_004_cfg_012_013_cmd_012_022_027_030_drv_001_014_028_034_036_037_038_exp_001_002_005_rws_002_sec_006_tag_002_to_007_015_vis_008_to_012_validate_vectors(
 ) {
     let src = std::fs::read_to_string(repo::path("conformance/validate.yaml")).unwrap();
     let (root, problems) = iron_config::yaml::parse(&src);
@@ -35,6 +35,12 @@ fn req_alm_004_cfg_012_013_cmd_012_022_027_drv_001_014_028_034_036_037_038_exp_0
             })
             .collect();
         assert_eq!(got, want, "case '{name}':\n{:#?}", report.diagnostics);
+        if let Some(warnings) = case.get("warnings") {
+            let want: Vec<&str> = warnings.items().unwrap_or_default().iter().filter_map(|w| w.as_str()).collect();
+            let warned = report.diagnostics.iter().filter(|d| d.severity == Severity::Warning);
+            let got: Vec<&str> = warned.map(|d| d.location.path.as_str()).collect();
+            assert_eq!(got, want, "case '{name}':\n{:#?}", report.diagnostics);
+        }
     }
 }
 

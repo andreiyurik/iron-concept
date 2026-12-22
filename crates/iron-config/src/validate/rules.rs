@@ -1,3 +1,4 @@
+use super::rule_reach::RuleWrite;
 use super::{Pending, Validator};
 use crate::diag;
 use crate::schema::RULE_FIELDS;
@@ -29,10 +30,11 @@ impl Validator<'_> {
             let hint = "This command was declared for a person. Remove the rules, or set requires_confirm: false and requires_role: operator if it is safe to automate.";
             self.report(diag::RULE_AUTHORITY, file, &base, node.span, &message, hint);
         }
-        entries.iter().filter_map(|rule| self.rule(file, &base, rule, def)).collect()
+        entries.iter().filter_map(|rule| self.rule(file, command, rule, def)).collect()
     }
 
-    fn rule(&mut self, file: &str, base: &str, rule: &Entry, def: Option<&CommandDef>) -> Option<NamedRule> {
+    fn rule(&mut self, file: &str, command: &str, rule: &Entry, def: Option<&CommandDef>) -> Option<NamedRule> {
+        let base = format!("{command}.rules");
         let path = format!("{base}.{}", rule.key);
         let fields = self.section(file, &path, rule, "a rule");
         if fields.is_empty() {
@@ -56,6 +58,12 @@ impl Validator<'_> {
             }
         };
         let release = get("release").and_then(|node| self.literal(file, &format!("{path}.release"), node, def));
+        for (field, literal) in [("value", value), ("release", release)] {
+            if let (Some(node), Some(Value::Number(value))) = (get(field), literal) {
+                let write = RuleWrite { file: file.into(), path: format!("{path}.{field}"), span: node.span, value };
+                self.rule_writes.entry(command.to_string()).or_default().push(write);
+            }
+        }
         let delay = |name: &str| get(name).and_then(Node::as_millis).unwrap_or(DEFAULT_DELAY);
         let def = RuleDef { trigger: trigger?, on_delay: delay("on_delay"), off_delay: delay("off_delay"), value: value?, release };
         Some(NamedRule { name: rule.key.clone(), def })

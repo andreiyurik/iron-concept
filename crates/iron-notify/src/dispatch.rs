@@ -3,7 +3,8 @@ use std::fmt;
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use iron_config::model::{historian_full_alarm, historian_full_tag, Notifications, Project, DELIVERY_ALARM, HISTORIAN_FULL_ALARM};
+use iron_config::model::{Notifications, Project, DELIVERY_ALARM};
+use iron_config::system_alarms::system_alarms;
 use iron_domain::alarm::{AlarmKey, Condition};
 use iron_domain::alarm_state::{Change, Lifecycle};
 use iron_domain::path::{Leaf, TagPath};
@@ -210,12 +211,10 @@ fn channel_tag(channel: &str, leaf: Leaf) -> Option<TagPath> {
 }
 
 fn facts(project: &Project) -> BTreeMap<AlarmKey, Facts> {
-    let mut out = BTreeMap::new();
-    let full = historian_full_alarm();
-    out.insert(
-        AlarmKey { tag: historian_full_tag(), alarm: HISTORIAN_FULL_ALARM.to_string() },
-        Facts { priority: full.priority, message: full.message, limit: None },
-    );
+    let mut out: BTreeMap<AlarmKey, Facts> = system_alarms(project)
+        .into_iter()
+        .map(|(key, info)| (key, Facts { priority: info.priority, message: info.message, limit: None }))
+        .collect();
     for (path, tag) in &project.tags {
         for (name, info) in &tag.alarm_info {
             let limit = tag.alarms.iter().find(|a| a.name == *name).and_then(|a| match a.def.condition {

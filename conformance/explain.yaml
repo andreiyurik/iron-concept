@@ -178,6 +178,24 @@ cases:
     expect:
       present: ["schedules   in the local time of the box that runs iron server, its OS time zone"]
 
+  - name: a command with a rule names the alarm raised when the rule fails
+    requirement: REQ-CMD-028
+    files:
+      config/tags/a.yaml: |
+        site:
+          hot: { source: "modbus://plc_01/coil/0x0001", type: bool }
+      config/commands/a.yaml: |
+        site:
+          fan:
+            target: modbus://plc_01/coil/0x0002
+            type: bool
+            protection: breaker
+            rules:
+              cool: { when: "site.hot", value: true, release: false }
+    query: { ref: site.fan }
+    expect:
+      present: ["_iron.server.rules.site.fan.cool.alarms.failed"]
+
   - name: an invalid project has no manifest
     requirement: REQ-AGT-005
     files:

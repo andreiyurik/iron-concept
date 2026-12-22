@@ -38,6 +38,8 @@ Rules:
   --check` fails on an identifier that does not exist.
 - A diagnostic is matched on `severity`, `path`, and `requirement`. Message
   wording is free; codes are assigned by the implementation and then frozen.
+  `expect` lists every error; a `validate.yaml` case that also has
+  `warnings` lists the paths of every warning.
 - Numbers compare with absolute tolerance `1e-6` unless a case sets `tol`.
 - A case with no `value` in its expectation asserts only the quality: a
   `BAD` result has no meaningful number.

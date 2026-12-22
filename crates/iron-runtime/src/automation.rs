@@ -3,14 +3,17 @@ use std::hash::BuildHasher;
 use std::sync::Arc;
 use std::time::Duration;
 
-use iron_command::{Commander, FeedbackSource, SubmitRequest, Submitted};
+use iron_command::{Commander, Entry, FeedbackSource, SubmitRequest, Submitted};
 use iron_domain::report::quoted;
 use iron_domain::rule::{Now, RuleDef, RulePath, RuleState, Trigger};
 use iron_domain::schedule::{LocalTime, TimeOfDay};
 use iron_domain::time::Timestamp;
+use iron_domain::transport::AlarmTransition;
 use iron_domain::Value;
 use iron_transport::Clock;
 use jiff::tz::TimeZone;
+
+use crate::rule_alarms::{RuleAlarms, Verdict};
 
 pub const EVALUATE_EVERY: Duration = Duration::from_millis(250);
 
@@ -18,6 +21,8 @@ struct Rule {
     path: RulePath,
     def: RuleDef,
     state: RuleState,
+    in_flight: Option<String>,
+    in_manual: bool,
 }
 
 struct RequestIds {
@@ -43,6 +48,7 @@ pub struct Automation {
     clock: Arc<dyn Clock>,
     zone: Option<TimeZone>,
     request_ids: RequestIds,
+    alarms: RuleAlarms,
 }
 
 #[must_use]
@@ -81,18 +87,28 @@ pub fn site_zone() -> Option<TimeZone> {
 
 impl Automation {
     #[must_use]
-    pub fn new(commander: Commander, current: FeedbackSource, clock: Arc<dyn Clock>, zone_of_site: fn() -> Option<TimeZone>) -> Automation {
-        let rules: Vec<Rule> =
-            commander.rules().into_iter().map(|(path, named)| Rule { path, def: named.def.clone(), state: RuleState::default() }).collect();
+    pub fn new(
+        commander: Commander,
+        current: FeedbackSource,
+        clock: Arc<dyn Clock>,
+        zone_of_site: fn() -> Option<TimeZone>,
+        alarms: RuleAlarms,
+    ) -> Automation {
+        let rules: Vec<Rule> = commander
+            .rules()
+            .into_iter()
+            .map(|(path, named)| Rule { path, def: named.def.clone(), state: RuleState::default(), in_flight: None, in_manual: false })
+            .collect();
         let scheduled = rules.iter().any(|rule| !matches!(rule.def.trigger, Trigger::Condition { .. }));
         let zone = if scheduled { zone_of_site() } else { None };
-        Automation { rules, commander, current, clock, zone, request_ids: RequestIds::new() }
+        Automation { rules, commander, current, clock, zone, request_ids: RequestIds::new(), alarms }
     }
 
     pub async fn run(mut self) {
         if self.rules.is_empty() {
             return std::future::pending().await;
         }
+        self.catch_up().await;
         let mut every = tokio::time::interval(EVALUATE_EVERY);
         every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
@@ -101,23 +117,62 @@ impl Automation {
         }
     }
 
+    async fn catch_up(&self) {
+        for rule in self.rules.iter().filter(|rule| self.commander.held_by(&rule.path).is_none()) {
+            match self.commander.latest_of(rule.path.actor().identity).await {
+                Ok(latest) => {
+                    if let Some(verdict) = latest.as_ref().and_then(Verdict::on) {
+                        self.alarms.catch_up(&rule.path, verdict).await;
+                    }
+                }
+                Err(e) => log::error!("rule's last command could not be read rule={} error={}", rule.path, quoted(&e)),
+            }
+        }
+    }
+
+    async fn follow_manual(&mut self) {
+        for rule in &mut self.rules {
+            let held = self.commander.held_by(&rule.path).is_some();
+            let entered = held && !rule.in_manual;
+            rule.in_manual = held;
+            if entered {
+                rule.in_flight = None;
+                let taken_over = Verdict { transition: AlarmTransition::Rtn, ts: self.clock.now() };
+                self.alarms.report(&rule.path, taken_over).await;
+            }
+        }
+    }
+
+    async fn follow_results(&mut self) {
+        for rule in &mut self.rules {
+            let Some(id) = &rule.in_flight else { continue };
+            if let Some(verdict) = self.commander.entry(id).await.ok().flatten().as_ref().and_then(Verdict::on) {
+                rule.in_flight = None;
+                self.alarms.report(&rule.path, verdict).await;
+            }
+        }
+    }
+
     pub async fn evaluate(&mut self) {
+        self.follow_manual().await;
+        self.follow_results().await;
         let at = self.clock.now();
         let now = Now { at, local: site_local_time(self.clock.as_ref(), self.zone.as_ref(), at) };
         let current = self.current.clone();
         let mut due = Vec::new();
-        for rule in &mut self.rules {
-            due.extend(rule.state.step(&rule.def, now, &|tag| current(tag)).into_iter().map(|value| (rule.path.clone(), value)));
+        for (i, rule) in self.rules.iter_mut().enumerate() {
+            due.extend(rule.state.step(&rule.def, now, &|tag| current(tag)).into_iter().map(|value| (i, value)));
         }
-        for (rule, value) in due {
-            self.send(&rule, value).await;
+        for (i, value) in due {
+            let rule = self.rules[i].path.clone();
+            self.rules[i].in_flight = self.send(&rule, value).await;
         }
     }
 
-    async fn send(&mut self, rule: &RulePath, value: Value) {
+    async fn send(&mut self, rule: &RulePath, value: Value) -> Option<String> {
         if let Some(scope) = self.commander.held_by(rule) {
             log::info!("rule changed state while in manual; nothing sent rule={rule} manual={}", quoted(&scope));
-            return;
+            return None;
         }
         let request = SubmitRequest {
             command: rule.command.to_string(),
@@ -126,14 +181,25 @@ impl Automation {
             confirmed: false,
         };
         match self.commander.submit(request, rule.actor()).await {
-            Ok(Submitted::Issued(entry)) => log::info!("rule sent its command rule={rule} id={}", entry.id),
-            Ok(Submitted::Refused { code, entry, .. }) => {
-                log::warn!("rule's command was refused rule={rule} id={} reason={code}", entry.id)
+            Ok(Submitted::Issued(entry)) => {
+                log::info!("rule sent its command rule={rule} id={}", entry.id);
+                Some(entry.id)
             }
-            Ok(other) => log::warn!("rule's command was not issued rule={rule} outcome={other:?}"),
-            Err(e) => log::error!("rule's command could not be submitted rule={rule} error={e:?}"),
+            Ok(Submitted::Refused { entry, .. } | Submitted::Unknown(entry) | Submitted::Duplicate(entry)) => {
+                log::warn!("rule's command was not issued rule={rule} id={} reason={}", entry.id, reason(&entry));
+                Some(entry.id)
+            }
+            Err(e) => {
+                log::error!("rule's command could not be submitted rule={rule} error={e:?}");
+                self.alarms.report(rule, Verdict { transition: AlarmTransition::Active, ts: self.clock.now() }).await;
+                None
+            }
         }
     }
+}
+
+fn reason(entry: &Entry) -> &str {
+    entry.final_event().and_then(|done| done.reason.as_deref()).unwrap_or("duplicate")
 }
 
 #[cfg(test)]

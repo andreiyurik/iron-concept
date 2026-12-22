@@ -339,6 +339,37 @@ A rule's path is its command's path and its name
   operating state, like shelving, not an adjustment: the config hash does
   not change. Leaving manual sends nothing; the rule acts at its next
   change. `REQ-CMD-023 integration`
+- `iron validate` MUST compare the numeric values the rules of one command
+  send with its `max_step` and with what its feedback tag can read (its
+  `range`). It MUST reject (`IRON-E059`) values no chain of steps connects,
+  a step being at most `max_step` plus `feedback_tolerance` — once the
+  command stands at one, the other is always refused — and a value no
+  readable position is within `max_step` of. It MUST warn (`IRON-W090`)
+  when a value is refused from some readable positions only: a person may
+  have left the equipment there. `REQ-CMD-030 unit`
+
+### When a rule's command does not take effect
+
+A rule has nobody at a screen to see a refusal, so the site is told through
+the alarm journal and its [notifications](notifications.md). The choices
+are in [ADR 0048](../decisions/0048-a-rule-that-fails-raises-an-alarm.md).
+
+- When the latest command of a rule or a schedule ends any other way than
+  `CONFIRMED`, or `EXECUTED` where that is final, the server MUST raise the
+  system alarm `failed`, priority 1, on the system tag
+  `_iron.server.rules.<rule path>`. That covers a refusal by any check but
+  `manual`, `REJECTED`, `EXPIRED`, `FAILED` with an unknown outcome
+  included, and a command that could not be journaled. Each failed command
+  is one activation, however often its outcome is read; a command a newer
+  one of the same rule replaced is not judged. An outcome recorded while
+  the server was stopping or at its next start (`REQ-CMD-014`) counts at
+  that start. `REQ-CMD-028 integration`
+- The alarm MUST return to normal when a later command of the same rule
+  takes effect, and when the rule, its command, or its area is put in
+  manual: a person has taken over. While in manual it MUST NOT be raised.
+  Leaving manual does not raise it again, and a restart keeps it as it was.
+  A late result that corrects an unknown outcome (`REQ-CMD-010`) raises
+  the `correction` alarm and leaves this one. `REQ-CMD-029 integration`
 
 ### Schedules
 
@@ -455,6 +486,5 @@ Confirmation requirements must scale with *consequence*, but never against
   is an operator that does not sleep: it sends a literal value when a
   condition changes, through this same pipeline. Closed-loop control,
   anything faster than a few seconds, and protection belong next to the
-  process ([guides/hardware.md](../guides/hardware.md)). Schedules are
-  deferred with their trigger in [business/deferred.md](../business/deferred.md).
+  process ([guides/hardware.md](../guides/hardware.md)).
   Alarms never act, and nothing in an alarm starts a rule.

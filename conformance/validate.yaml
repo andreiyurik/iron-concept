@@ -620,6 +620,165 @@ cases:
       - { severity: error, path: site.lights.rules.undo.release, requirement: REQ-CMD-027 }
       - { severity: error, path: site.lights.rules.nothing, requirement: REQ-CMD-022 }
 
+  - name: a rule whose value and release are more than max_step apart can never complete both
+    files:
+      config/tags/t.yaml: |
+        site:
+          temp: { source: "modbus://plc/holding/0x0000", type: float32, unit: "C", range: [-10, 60] }
+          position: { source: "modbus://plc/holding/0x0002", type: float32, unit: "%", range: [0, 100] }
+      config/commands/c.yaml: |
+        site:
+          vent:
+            target: "modbus://plc/holding/0x0010"
+            type: float32
+            unit: "%"
+            limits: [0, 200]
+            max_step: 30
+            feedback_tag: site.position
+            feedback_tolerance: 1
+            protection: "end-stops"
+            rules:
+              hot: { when: "site.temp > 28", until: "site.temp < 26", value: 50, release: 0 }
+    expect:
+      - { severity: error, path: site.vent.rules.hot.release, requirement: REQ-CMD-030 }
+    warnings: []
+
+  - name: schedules too far apart to follow each other, with no rule between them
+    files:
+      config/tags/t.yaml: |
+        site:
+          temp: { source: "modbus://plc/holding/0x0000", type: float32, unit: "C", range: [-10, 60] }
+          position: { source: "modbus://plc/holding/0x0002", type: float32, unit: "%", range: [0, 100] }
+      config/commands/c.yaml: |
+        site:
+          vent:
+            target: "modbus://plc/holding/0x0010"
+            type: float32
+            unit: "%"
+            limits: [0, 200]
+            max_step: 30
+            feedback_tag: site.position
+            feedback_tolerance: 1
+            protection: "end-stops"
+            rules:
+              open: { at: "06:00", value: 50 }
+              close: { at: "20:00", value: 0 }
+    expect:
+      - { severity: error, path: site.vent.rules.close.value, requirement: REQ-CMD-030 }
+    warnings: []
+
+  - name: a value between them makes the same distance reachable, and only the starting position can still refuse
+    files:
+      config/tags/t.yaml: |
+        site:
+          temp: { source: "modbus://plc/holding/0x0000", type: float32, unit: "C", range: [-10, 60] }
+          position: { source: "modbus://plc/holding/0x0002", type: float32, unit: "%", range: [0, 100] }
+      config/commands/c.yaml: |
+        site:
+          vent:
+            target: "modbus://plc/holding/0x0010"
+            type: float32
+            unit: "%"
+            limits: [0, 200]
+            max_step: 30
+            feedback_tag: site.position
+            feedback_tolerance: 1
+            protection: "end-stops"
+            rules:
+              hot: { when: "site.temp > 28", until: "site.temp < 26", value: 60, release: 0 }
+              warm: { when: "site.temp > 24", value: 30 }
+    expect: []
+    warnings: [site.vent.rules.hot.value, site.vent.rules.hot.release, site.vent.rules.warm.value]
+
+  - name: a rule with no release is refused only from some positions
+    files:
+      config/tags/t.yaml: |
+        site:
+          temp: { source: "modbus://plc/holding/0x0000", type: float32, unit: "C", range: [-10, 60] }
+          position: { source: "modbus://plc/holding/0x0002", type: float32, unit: "%", range: [0, 100] }
+      config/commands/c.yaml: |
+        site:
+          vent:
+            target: "modbus://plc/holding/0x0010"
+            type: float32
+            unit: "%"
+            limits: [0, 200]
+            max_step: 30
+            feedback_tag: site.position
+            feedback_tolerance: 1
+            protection: "end-stops"
+            rules:
+              hot: { when: "site.temp > 28", value: 50 }
+    expect: []
+    warnings: [site.vent.rules.hot.value]
+
+  - name: the feedback tolerance decides at the edge of max_step
+    files:
+      config/tags/t.yaml: |
+        site:
+          temp: { source: "modbus://plc/holding/0x0000", type: float32, unit: "C", range: [-10, 60] }
+          position: { source: "modbus://plc/holding/0x0002", type: float32, unit: "%", range: [0, 100] }
+      config/commands/c.yaml: |
+        site:
+          vent:
+            target: "modbus://plc/holding/0x0010"
+            type: float32
+            unit: "%"
+            limits: [0, 200]
+            max_step: 49
+            feedback_tag: site.position
+            feedback_tolerance: 1
+            protection: "end-stops"
+            rules:
+              hot: { when: "site.temp > 28", until: "site.temp < 26", value: 50, release: 0 }
+    expect: []
+    warnings: [site.vent.rules.hot.value, site.vent.rules.hot.release]
+
+  - name: no readable position is within max_step of the value
+    files:
+      config/tags/t.yaml: |
+        site:
+          temp: { source: "modbus://plc/holding/0x0000", type: float32, unit: "C", range: [-10, 60] }
+          position: { source: "modbus://plc/holding/0x0002", type: float32, unit: "%", range: [0, 100] }
+      config/commands/c.yaml: |
+        site:
+          vent:
+            target: "modbus://plc/holding/0x0010"
+            type: float32
+            unit: "%"
+            limits: [0, 200]
+            max_step: 30
+            feedback_tag: site.position
+            feedback_tolerance: 1
+            protection: "end-stops"
+            rules:
+              hot: { when: "site.temp > 28", value: 150 }
+    expect:
+      - { severity: error, path: site.vent.rules.hot.value, requirement: REQ-CMD-030 }
+    warnings: []
+
+  - name: max_step covers every position the feedback can read
+    files:
+      config/tags/t.yaml: |
+        site:
+          temp: { source: "modbus://plc/holding/0x0000", type: float32, unit: "C", range: [-10, 60] }
+          position: { source: "modbus://plc/holding/0x0002", type: float32, unit: "%", range: [0, 100] }
+      config/commands/c.yaml: |
+        site:
+          vent:
+            target: "modbus://plc/holding/0x0010"
+            type: float32
+            unit: "%"
+            limits: [0, 200]
+            max_step: 100
+            feedback_tag: site.position
+            feedback_tolerance: 1
+            protection: "end-stops"
+            rules:
+              hot: { when: "site.temp > 28", until: "site.temp < 26", value: 50, release: 0 }
+    expect: []
+    warnings: []
+
   - name: no driver writes a non-Modbus target
     files:
       config/commands/c.yaml: |

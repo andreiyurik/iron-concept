@@ -6,6 +6,7 @@ mod historian;
 mod mimics;
 mod notifications;
 mod process;
+mod rule_reach;
 mod rules;
 mod shared;
 mod tags;
@@ -38,6 +39,7 @@ struct Validator<'a> {
     pending: Vec<Pending>,
     processes: Vec<process::ProcessSite>,
     feedback: Vec<FeedbackRef>,
+    rule_writes: BTreeMap<String, Vec<rule_reach::RuleWrite>>,
     commands: BTreeSet<String>,
     max_blocks: BTreeMap<String, Option<Option<f64>>>,
     modbus: Vec<ModbusUse>,
@@ -91,6 +93,7 @@ pub fn check(files: &Files) -> Checked {
     v.order_derived();
     v.check_processes();
     v.check_feedback();
+    v.check_rule_reach();
     v.check_modbus_connections();
     v.mimics();
     v.diags.sort_by_key(|d| (d.location.file.clone(), d.location.line, d.location.col));
@@ -107,6 +110,7 @@ impl<'a> Validator<'a> {
             pending: Vec::new(),
             processes: Vec::new(),
             feedback: Vec::new(),
+            rule_writes: BTreeMap::new(),
             commands: BTreeSet::new(),
             max_blocks: BTreeMap::new(),
             modbus: Vec::new(),

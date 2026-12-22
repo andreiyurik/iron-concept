@@ -165,7 +165,12 @@ through the same checks as a person, acting as `rule:<path>` with role
         release: 0                             # optional: sent once when it is released
 ```
 
-A rule sends once per change and never retries a refusal. It cannot drive a
+A rule sends once per change and never retries a refusal. When its command
+does not take effect, the priority-1 system alarm `failed` on
+`_iron.server.rules.<rule path>` is raised; it clears when the rule next
+succeeds or is put in manual. `max_step` applies to rules too: values the
+rules cannot step between are an error (IRON-E059), and a value refused from
+some positions of the equipment is a warning (IRON-W090). A rule cannot drive a
 command with `requires_confirm: true` or a role above `operator`
 (IRON-E057), and a command with rules and no `protection` is a warning
 (IRON-W004). An operator puts a rule, its command, or its area in manual

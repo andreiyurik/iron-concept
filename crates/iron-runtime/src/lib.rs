@@ -39,6 +39,7 @@ pub mod disk;
 mod notify;
 pub mod probe;
 pub mod process_log;
+mod rule_alarms;
 pub mod subsystem;
 #[cfg(unix)]
 pub mod systemd;
