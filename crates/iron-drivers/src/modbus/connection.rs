@@ -12,7 +12,7 @@ use iron_domain::{TagType, Value};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::client::{Client, Line, Medium, OpenError, ReadError};
+use super::client::{Client, Late, Line, Medium, OpenError, ReadError};
 use super::pdu::Reply;
 use super::write::{serve_write, Served, WriteRequest, Writes};
 use crate::backoff::Backoff;
@@ -26,6 +26,8 @@ pub const DEVICE_EXCEPTION: &str = "device exception";
 pub const UNIT_MISMATCH: &str = "unit id mismatch";
 pub const PORT_NOT_OPENED: &str = "serial port not opened";
 pub const UNREADABLE_ANSWER: &str = "unreadable answer";
+pub const ANSWER_AFTER_THE_TIMEOUT: &str = "answer after the timeout";
+const LATE_HINT: &str = "The device answers slower than `timeout`, so its answers are not used. Raise `timeout` above the slowest answer.";
 const UNREADABLE_HINT: &str = "Check baud, parity, and stop_bits against the device, that no other device has this unit id, then the A and B wires and the termination.";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -292,6 +294,7 @@ async fn read_between_writes<L: Line>(
         };
         let turn = client.turn(Some(place)).await;
         match client.read_once(turn, block.table, block.start, block.count).await {
+            Err(ReadError::AskAgain) => {}
             Err(e) if e.may_be_asked_again() && attempt < client.retries() => attempt += 1,
             result => return result.map_err(Interrupted::ByTheRead),
         }
@@ -324,9 +327,17 @@ async fn session<M: Medium>(shared: &Shared<M>, line: M::Line, inbox: &mut Inbox
                 Ok(reply) => reply,
                 Err(Interrupted::ByAWrite) => return End::Failed,
                 Err(Interrupted::ByTheRead(error)) => {
-                    if matches!(error, ReadError::Unreadable) {
+                    if error.is_unreadable() {
                         let detail = format!("unit={} hint={}", config.unit, quoted(UNREADABLE_HINT));
                         if !shared.link.notice(UNREADABLE_ANSWER, detail).await {
+                            return End::Closed;
+                        }
+                    }
+                    if let Some(Late { after, timeout }) = client.take_late() {
+                        let (after, timeout) = (after.as_millis(), timeout.as_millis());
+                        let detail =
+                            format!("unit={} answered_within={after}ms timeout={timeout}ms hint={}", config.unit, quoted(LATE_HINT));
+                        if !shared.link.notice(ANSWER_AFTER_THE_TIMEOUT, detail).await {
                             return End::Closed;
                         }
                     }

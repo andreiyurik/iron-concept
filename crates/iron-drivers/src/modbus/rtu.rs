@@ -1,10 +1,10 @@
 use std::time::Duration;
 
+use super::ledger::{Request, EXCEPTION_LEN};
 use super::pdu::EXCEPTION_FLAG;
 
 pub const MAX_FRAME_LEN: usize = 256;
 const CRC_LEN: usize = 2;
-const EXCEPTION_LEN: usize = 2;
 const BITS_PER_CHARACTER: u32 = 11;
 const SHORTEST_SILENCE: Duration = Duration::from_micros(1750);
 
@@ -29,18 +29,17 @@ pub fn is_whole_frame(bytes: &[u8]) -> bool {
 }
 
 #[must_use]
-pub fn find_answer(received: &[u8], unit: u8, function: u8, answer_len: usize) -> Option<Vec<u8>> {
+pub fn find_answer(received: &[u8], unit: u8, request: &Request) -> Option<(usize, Vec<u8>)> {
     (0..received.len()).find_map(|at| {
         let rest = &received[at..];
         let [from, code, ..] = *rest else { return None };
-        let len = match code {
-            _ if from != unit => return None,
-            c if c == function => answer_len,
-            c if c == function | EXCEPTION_FLAG => EXCEPTION_LEN,
-            _ => return None,
-        };
+        if from != unit {
+            return None;
+        }
+        let len = if code & EXCEPTION_FLAG == 0 { request.answer_len } else { EXCEPTION_LEN };
         let frame = rest.get(..1 + len + CRC_LEN)?;
-        is_whole_frame(frame).then(|| frame[1..=len].to_vec())
+        let answer = &frame[1..=len];
+        (is_whole_frame(frame) && request.could_be_answered_by(answer)).then(|| (at, answer.to_vec()))
     })
 }
 

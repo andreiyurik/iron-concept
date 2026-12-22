@@ -136,7 +136,10 @@ answers for whether that device may be read.
   100 ms between the start of one request and the next (`--interval`
   may only make it slower). An address left when a cap is reached is
   reported as not scanned, never guessed. Without a range, `--at`, or a
-  tag, a probe reads holding registers 0–15 and nothing else. `REQ-FLD-002 integration`
+  tag, a probe reads holding registers 0–15 and nothing else. In RTU one more
+  read comes first, of the same start and one register fewer (of a single
+  one, one more), to get in step with the unit
+  ([protocol-drivers.md](protocol-drivers.md#modbus-rtu)). `REQ-FLD-002 integration`
 - A probe MUST say, before it connects, that it reads from a live device,
   which host and port (or serial port) and unit, and its caps (on stderr, and as `notice` in
   the JSON answer). A scan reads blocks of at most

@@ -15,6 +15,8 @@ use super::bus::Bus;
 use super::rtu::Pace;
 use crate::tcp::{Connector, Tcp};
 
+const HANDED_OVER_LATER: io::ErrorKind = io::ErrorKind::Interrupted;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Port {
     Serial(SerialLine),
@@ -63,7 +65,13 @@ impl Connector for Port {
 
     async fn connect(&self) -> io::Result<PortStream> {
         match self {
-            Port::Serial(line) => open_serial(line),
+            Port::Serial(line) => {
+                let ours_until_it_stops = is_held_with_other_settings(line);
+                open_serial(line).map_err(|e| match e.kind() {
+                    io::ErrorKind::WouldBlock if ours_until_it_stops => HANDED_OVER_LATER.into(),
+                    _ => e,
+                })
+            }
             Port::Gateway(tcp) => tcp.connect().await.map(PortStream::Gateway),
         }
     }
@@ -108,10 +116,19 @@ pub fn hint(kind: io::ErrorKind) -> &'static str {
 #[must_use]
 pub fn explain(port: &Port, error: &io::Error) -> Option<String> {
     let Port::Serial(line) = port else { return None };
+    if error.kind() == HANDED_OVER_LATER {
+        return None;
+    }
     Some(format!("port={} error={} hint={}", quoted(&line.path), quoted(&error.to_string()), quoted(hint(error.kind()))))
 }
 
 static IN_USE: Mutex<Vec<Weak<Bus<Port>>>> = Mutex::new(Vec::new());
+
+fn is_held_with_other_settings(line: &SerialLine) -> bool {
+    let in_use = IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut ports = in_use.iter().filter_map(Weak::upgrade);
+    ports.any(|bus| matches!(bus.connector(), Port::Serial(other) if other.path == line.path && other != line))
+}
 
 #[must_use]
 pub fn shared_bus(port: Port) -> Arc<Bus<Port>> {

@@ -28,10 +28,19 @@ late answer looks like an answer to the next request.
   and commands skip it, so a dead unit costs the others one attempt at a time.
   A poll keeps its place while its own unit's commands go first, so no
   stream of commands can push it back.
-- **Late answers are kept out by unit id, then by time.** A foreign unit id
-  never matches. For the same unit nothing but time can tell, so a unit that
-  missed its timeout is not asked again for one more `timeout`, and a port
-  just opened is listened to for one `timeout`.
+- **An answer is used only when it can be proven to be the answer.** The bus
+  keeps the unanswered requests of each unit. The one assumption is that a
+  unit answers in the order it was asked. An answer is attributed to the
+  oldest request it fits, and a request is sent only when no older one could
+  have the same answer. Otherwise a question with another shape goes first
+  (one register fewer, or another read function); whatever answers it, even
+  an exception, puts the older ones behind. No waiting time could prove this:
+  a unit slower than its `timeout` stays one answer behind for ever. It costs
+  one exchange per unit when the port opens and one after a miss.
+- **An echo is learnt, not configured.** A read whose copy cannot pass for its
+  answer shows whether the adapter echoes. A request whose copy can (function
+  5 and 6, a few coil reads) waits until that is known, and then an echo is
+  removed before an answer is accepted.
 - **Libraries as decided there:** `serial2-tokio` 0.1.28 over `serial2`
   0.2.41 (both BSD-2-Clause or Apache-2.0). Their source was read: pure Rust
   over `libc`, settings read back after they are set. Used unmodified.
@@ -45,8 +54,9 @@ late answer looks like an answer to the next request.
   and the silence: by calculation 1.2 s at worst with `timeout: 300ms`, 9600
   baud, and full 125-register blocks. Added to that are commands sent earlier
   to this or other units, and one poll after every two of this unit's; up to
-  one more `timeout` if this unit has just missed an answer; and up to two if
-  the port must be reopened. A `ttl` below the sum can expire because of
+  one more `timeout` and one question if this unit has just missed an answer;
+  up to one `timeout` for a noisy line to fall silent; and up to two, under
+  the same lock, if the port must be reopened. A `ttl` below the sum can expire because of
   another unit alone.
 
 ## Alternatives
@@ -60,8 +70,10 @@ late answer looks like an answer to the next request.
 
 ## Trade-offs
 
-- An answer more than twice the `timeout` late to the same unit can still be
-  taken for another of the same shape. The cure is a longer `timeout`.
+- A unit that answers out of order would break the proof; a serial device has
+  one request at a time. An unanswered request is forgotten after 5 minutes.
+- A second master on the line, or another client of the same gateway, is not
+  supported.
 - Opening a port costs one `timeout` before the first value.
 - Two paths to one adapter (`/dev/ttyUSB0` and its `by-id` name) are found
   when the port opens, not by `iron validate`.
