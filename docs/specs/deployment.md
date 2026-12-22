@@ -200,8 +200,8 @@ record. How to read the log on a site:
   or MQTT session; `no-answer`: connected, no reply);
   a device exception, a refused S7 connection or address, an OPC UA status
   other than good, an MQTT device that is silent, offline, or not understood,
-  a serial port that does not open, an unreadable RTU answer or one after the
-  timeout, an undecodable
+  a serial port that does not open, an RTU answer that is unreadable or late,
+  noise that holds commands back, an undecodable value, and a unit id mismatch
   (`warn`); each `iron dev` reload applied or not applied; a shutdown
   request with its signal, and the completed stop; a panic, as one `error`
   line with the thread and the source location; and for a subsystem that

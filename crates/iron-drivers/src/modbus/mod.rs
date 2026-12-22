@@ -12,8 +12,8 @@ pub mod write;
 pub use crate::driver::{Connection, Event};
 pub use crate::tcp::{Connector, Tcp};
 pub use connection::{
-    spawn, spawn_writable, ConfigError, ConnectionConfig, PointConfig, ANSWER_AFTER_THE_TIMEOUT, DEVICE_EXCEPTION, PORT_NOT_OPENED,
-    UNIT_MISMATCH, UNREADABLE_ANSWER,
+    spawn, spawn_writable, ConfigError, ConnectionConfig, PointConfig, ANSWER_AFTER_THE_TIMEOUT, DEVICE_EXCEPTION,
+    NOISE_BEFORE_EVERY_ANSWER, PORT_NOT_OPENED, UNIT_MISMATCH, UNREADABLE_ANSWER,
 };
 pub use driver::ModbusDriver;
 pub use write::{write_channel, WriteData, WriteOutcome, Writer, Writes};

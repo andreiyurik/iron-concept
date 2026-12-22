@@ -37,10 +37,19 @@ late answer looks like an answer to the next request.
   an exception, puts the older ones behind. No waiting time could prove this:
   a unit slower than its `timeout` stays one answer behind for ever. It costs
   one exchange per unit when the port opens and one after a miss.
+- **There is always a question to ask.** After many lost answers every
+  shape may have an older unanswered request. IRON then asks the shape with
+  the fewest and repeats: an answer goes to the oldest request it fits, so
+  each one puts at least one older request behind, and a unit that is well
+  again is in step after a few exchanges. Waiting for the ledger to forget
+  would leave it bad for minutes.
 - **An echo is learnt, not configured.** A read whose copy cannot pass for its
   answer shows whether the adapter echoes. A request whose copy can (function
   5 and 6, a few coil reads) waits until that is known, and then an echo is
-  removed before an answer is accepted.
+  removed before an answer is accepted. Noise as long as half a request may
+  be a damaged echo, so on a line with noise before every answer it is never
+  known: values are read, every command is refused as `line_noisy`, and the
+  log says so. A bad line is repaired; it is not a line to command over.
 - **Libraries as decided there:** `serial2-tokio` 0.1.28 over `serial2`
   0.2.41 (both BSD-2-Clause or Apache-2.0). Their source was read: pure Rust
   over `libc`, settings read back after they are set. Used unmodified.

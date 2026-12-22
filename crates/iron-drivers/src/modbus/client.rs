@@ -19,7 +19,7 @@ pub enum ReadError {
     Io(io::Error),
     Invalid(String),
     NeverSilent,
-    OutOfStep,
+    EchoUnknown,
     AskAgain,
     NotAsked(Box<ReadError>),
 }
@@ -28,18 +28,17 @@ impl ReadError {
     #[must_use]
     pub fn may_be_asked_again(&self) -> bool {
         match self {
-            ReadError::Timeout | ReadError::Unreadable | ReadError::NeverSilent | ReadError::OutOfStep => true,
+            ReadError::Timeout | ReadError::Unreadable | ReadError::NeverSilent | ReadError::EchoUnknown => true,
             ReadError::NotAsked(why) => why.may_be_asked_again(),
             ReadError::Io(_) | ReadError::Invalid(_) | ReadError::AskAgain => false,
         }
     }
 
     #[must_use]
-    pub fn is_unreadable(&self) -> bool {
+    pub fn cause(&self) -> &ReadError {
         match self {
-            ReadError::Unreadable | ReadError::NeverSilent => true,
-            ReadError::NotAsked(why) => why.is_unreadable(),
-            _ => false,
+            ReadError::NotAsked(why) => why.cause(),
+            cause => cause,
         }
     }
 }
@@ -52,7 +51,7 @@ impl std::fmt::Display for ReadError {
             ReadError::Io(e) => write!(f, "connection error: {e}"),
             ReadError::Invalid(m) => write!(f, "invalid response: {m}"),
             ReadError::NeverSilent => write!(f, "the line is never silent"),
-            ReadError::OutOfStep => write!(f, "the unit's answers cannot be told apart from answers to earlier requests"),
+            ReadError::EchoUnknown => write!(f, "noise before every answer hides whether the line echoes"),
             ReadError::AskAgain => write!(f, "the unit is back in step, the request was not sent yet"),
             ReadError::NotAsked(why) => write!(f, "{why}"),
         }
@@ -160,6 +159,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Line for Mbap<S> {
 #[derive(Debug)]
 pub enum WriteError {
     TooLate,
+    LineNoisy,
     NotAsked,
     Unanswered(ReadError),
 }
@@ -219,6 +219,7 @@ impl<L: Line> Client<L> {
             }
             return match self.line.exchange(turn, &data.request(address), WRITE_ANSWER_LEN).await {
                 Err(ReadError::AskAgain) => continue,
+                Err(e @ ReadError::NotAsked(_)) if matches!(e.cause(), ReadError::EchoUnknown) => Err(WriteError::LineNoisy),
                 Err(ReadError::NotAsked(_)) => Err(WriteError::NotAsked),
                 Err(e) => Err(WriteError::Unanswered(e)),
                 Ok(answer) => parse_write_reply(&answer, address, data).map_err(|m| WriteError::Unanswered(ReadError::Invalid(m))),

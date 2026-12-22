@@ -27,7 +27,9 @@ pub const UNIT_MISMATCH: &str = "unit id mismatch";
 pub const PORT_NOT_OPENED: &str = "serial port not opened";
 pub const UNREADABLE_ANSWER: &str = "unreadable answer";
 pub const ANSWER_AFTER_THE_TIMEOUT: &str = "answer after the timeout";
-const LATE_HINT: &str = "The device answers slower than `timeout`, so its answers are not used. Raise `timeout` above the slowest answer.";
+pub const NOISE_BEFORE_EVERY_ANSWER: &str = "noise before every answer";
+const LATE_HINT: &str = "The device answers slower than `timeout`, so its answers are not used. Raise `timeout` to `answered_within`.";
+const NOISE_HINT: &str = "IRON cannot tell whether the adapter echoes, so commands to this line are refused as line_noisy. Check the bias and termination resistors, the wiring, and the adapter's switching of the direction.";
 const UNREADABLE_HINT: &str = "Check baud, parity, and stop_bits against the device, that no other device has this unit id, then the A and B wires and the termination.";
 
 #[derive(Debug, Clone, PartialEq)]
@@ -273,7 +275,32 @@ enum Interrupted {
     ByTheRead(ReadError),
 }
 
+fn enough_for(answered_after: Duration, timeout: Duration) -> Duration {
+    let mut enough = timeout.max(Duration::from_millis(1));
+    while enough < answered_after {
+        enough *= 2;
+    }
+    enough
+}
+
+async fn serve_or_say_why<L: Line>(link: &Link, client: &mut Client<L>, request: WriteRequest) -> Served {
+    let served = serve_write(client, request).await;
+    if served == Served::HeldBackByNoise {
+        link.notice(NOISE_BEFORE_EVERY_ANSWER, format!("hint={}", quoted(NOISE_HINT))).await;
+    }
+    served
+}
+
+fn trouble(error: &ReadError) -> Option<(&'static str, &'static str)> {
+    match error.cause() {
+        ReadError::Unreadable | ReadError::NeverSilent => Some((UNREADABLE_ANSWER, UNREADABLE_HINT)),
+        ReadError::EchoUnknown => Some((NOISE_BEFORE_EVERY_ANSWER, NOISE_HINT)),
+        _ => None,
+    }
+}
+
 async fn read_between_writes<L: Line>(
+    link: &Link,
     client: &mut Client<L>,
     inbox: &mut Inbox<WriteRequest>,
     block: &Block,
@@ -286,7 +313,7 @@ async fn read_between_writes<L: Line>(
                 biased;
                 place = &mut place => break place,
                 Some(request) = inbox.next() => {
-                    if serve_write(client, request).await == Served::Unanswered {
+                    if serve_or_say_why(link, client, request).await == Served::Unanswered {
                         return Err(Interrupted::ByAWrite);
                     }
                 }
@@ -309,32 +336,32 @@ async fn session<M: Medium>(shared: &Shared<M>, line: M::Line, inbox: &mut Inbox
     loop {
         let Some((group, due)) = schedule.next() else { return End::Closed };
         while let Some(request) = inbox.before(due).await {
-            match serve_write(&mut client, request).await {
+            match serve_or_say_why(&shared.link, &mut client, request).await {
                 Served::Answered => shared.link.health.answered(),
-                Served::NotSent => {}
+                Served::NotSent | Served::HeldBackByNoise => {}
                 Served::Unanswered => return End::Failed,
             }
         }
         let mut queue: VecDeque<Block> = shared.plan(group).into();
         while let Some(block) = queue.pop_front() {
             while let Some(request) = inbox.ahead_of_a_due_read() {
-                if serve_write(&mut client, request).await == Served::Unanswered {
+                if serve_or_say_why(&shared.link, &mut client, request).await == Served::Unanswered {
                     return End::Failed;
                 }
             }
             let block = &block;
-            let reply = match read_between_writes(&mut client, inbox, block).await {
+            let reply = match read_between_writes(&shared.link, &mut client, inbox, block).await {
                 Ok(reply) => reply,
                 Err(Interrupted::ByAWrite) => return End::Failed,
                 Err(Interrupted::ByTheRead(error)) => {
-                    if error.is_unreadable() {
-                        let detail = format!("unit={} hint={}", config.unit, quoted(UNREADABLE_HINT));
-                        if !shared.link.notice(UNREADABLE_ANSWER, detail).await {
+                    if let Some((what, hint)) = trouble(&error) {
+                        let detail = format!("unit={} hint={}", config.unit, quoted(hint));
+                        if !shared.link.notice(what, detail).await {
                             return End::Closed;
                         }
                     }
                     if let Some(Late { after, timeout }) = client.take_late() {
-                        let (after, timeout) = (after.as_millis(), timeout.as_millis());
+                        let (after, timeout) = (enough_for(after, timeout).as_millis(), timeout.as_millis());
                         let detail =
                             format!("unit={} answered_within={after}ms timeout={timeout}ms hint={}", config.unit, quoted(LATE_HINT));
                         if !shared.link.notice(ANSWER_AFTER_THE_TIMEOUT, detail).await {
