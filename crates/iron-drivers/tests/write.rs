@@ -7,11 +7,12 @@ use common::{
 };
 use iron_domain::decode::{encode, ByteOrder};
 use iron_domain::path::Alias;
+use iron_domain::poll::Outcome;
 use iron_domain::source::Table;
 use iron_domain::{TagType, Value};
 use iron_drivers::backoff::Backoff;
 use iron_drivers::modbus::pdu::Reply;
-use iron_drivers::modbus::{spawn_writable, write_channel, ConnectionConfig, PointConfig, Tcp, WriteData, WriteOutcome};
+use iron_drivers::modbus::{spawn_writable, write_channel, ConnectionConfig, PointConfig, Tcp, WriteData, WriteOutcome, Writer};
 use iron_drivers::writes::NotWritten;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -185,4 +186,70 @@ async fn req_cmd_001_req_drv_033_a_write_that_waits_for_a_read_past_its_deadline
     let until = Instant::now() + Duration::from_millis(100);
     assert_eq!(writer.write(0x10, WriteData::Registers(vec![40]), until).await, WriteOutcome::NotWritten(NotWritten::Expired));
     assert!(writes(&dev).is_empty());
+}
+
+fn write_nonstop(writer: &Writer, writers: u16) {
+    for i in 0..writers {
+        let writer = writer.clone();
+        tokio::spawn(async move {
+            while writer.write(0x100 + i, WriteData::Registers(vec![i]), soon()).await != WriteOutcome::NotWritten(NotWritten::Down) {}
+        });
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_008_a_nonstop_stream_of_commands_leaves_polling_its_share() {
+    let dev = device();
+    dev.lock().unwrap().delay = Duration::from_millis(10);
+    let (writer, writes_inbox) = write_channel();
+    let (tx, mut rx) = mpsc::channel(256);
+    let _connection = spawn_writable(config(1), vec![polled(Table::Holding, 0)], InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
+    let (mut last, _) = next_reading(&mut rx).await;
+    write_nonstop(&writer, 8);
+    let period = polled(Table::Holding, 0).scan_rate;
+    for _ in 0..5 {
+        let (at, outcomes) = next_reading(&mut rx).await;
+        assert!(matches!(outcomes[..], [(0, Outcome::Value(_))]));
+        assert!(at - last <= period + Duration::from_millis(100), "{:?} between readings", at - last);
+        last = at;
+    }
+    assert!(writes(&dev).len() > 100, "the commands went on: {}", writes(&dev).len());
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_008_at_most_two_commands_go_between_the_reads_of_a_scan() {
+    let dev = device();
+    dev.lock().unwrap().delay = Duration::from_millis(10);
+    let (writer, writes_inbox) = write_channel();
+    let (tx, mut rx) = mpsc::channel(256);
+    let points: Vec<PointConfig> = (0..10).map(|i| polled(Table::Holding, i * 10)).collect();
+    let _connection = spawn_writable(config(1), points, InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
+    next_reading(&mut rx).await;
+    write_nonstop(&writer, 8);
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let functions: Vec<u8> = dev.lock().unwrap().requests.iter().map(|r| r.function).collect();
+    let written = functions.iter().filter(|f| **f == WRITE_REGISTER).count();
+    let polls = functions.len() - 2 * written;
+    assert!((8..=10).contains(&polls) && written >= 2 * (polls - 2) && written <= 2 * polls + 1, "{polls} polls, {written} writes");
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_033_a_write_that_finds_the_queue_full_is_told_so_not_that_the_connection_is_down() {
+    let dev = device();
+    dev.lock().unwrap().delay = Duration::from_millis(100);
+    let (writer, writes_inbox) = write_channel();
+    let (tx, rx) = mpsc::channel(256);
+    let _seen = drain(rx);
+    let connection = spawn_writable(config(1), vec![polled(Table::Holding, 0)], InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let mut sent = tokio::task::JoinSet::new();
+    for i in 0..20 {
+        let writer = writer.clone();
+        sent.spawn(async move { writer.write(0x100 + i, WriteData::Registers(vec![i]), soon()).await });
+    }
+    let outcomes = sent.join_all().await;
+    let busy = outcomes.iter().filter(|o| **o == WriteOutcome::NotWritten(NotWritten::Busy)).count();
+    let written = outcomes.iter().filter(|o| matches!(o, WriteOutcome::ReadBack(_))).count();
+    assert_eq!((busy, written), (4, 16));
+    assert!(connection.health().online());
 }

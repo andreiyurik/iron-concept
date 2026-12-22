@@ -7,7 +7,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::{sleep_until, timeout, Instant};
 
-use super::client::{Line, Medium, OpenError, Priority, ReadError};
+use super::client::{Awaited, Line, Medium, OpenError, ReadError};
 use super::rtu::{find_answer, is_whole_frame, wrap, Pace, MAX_FRAME_LEN};
 use crate::tcp::Connector;
 
@@ -50,21 +50,21 @@ impl<C: Connector> Bus<C> {
         self.owed().get(&unit).copied().filter(|until| *until > Instant::now())
     }
 
+    async fn last_answer_is_overdue(&self, unit: u8) {
+        if let Some(until) = self.may_still_answer_until(unit) {
+            sleep_until(until).await;
+        }
+    }
+
     async fn dial(&self, limit: Duration) -> io::Result<Open<C::Stream>> {
         let mut stream = timeout(limit, self.connector.connect()).await.map_err(|_| io::Error::from(io::ErrorKind::TimedOut))??;
         discard_for(&mut stream, limit).await?;
         Ok(Open { stream, last_answer: Instant::now() })
     }
 
-    async fn turn(&self, unit: u8, limit: Duration, priority: Priority) -> Turn<C::Stream> {
+    async fn turn(&self, unit: u8, limit: Duration, place: Option<OwnedMutexGuard<()>>) -> Turn<C::Stream> {
         loop {
-            if let Some(until) = self.may_still_answer_until(unit) {
-                sleep_until(until).await;
-            }
-            let poll = match priority {
-                Priority::Poll => Some(Arc::clone(&self.polls).lock_owned().await),
-                Priority::Command => None,
-            };
+            self.last_answer_is_overdue(unit).await;
             let mut port = Arc::clone(&self.port).lock_owned().await;
             if self.may_still_answer_until(unit).is_some() {
                 continue;
@@ -77,7 +77,7 @@ impl<C: Connector> Bus<C> {
             if port.is_none() {
                 *port = self.dial(limit).await.ok();
             }
-            return Turn { port, _poll: poll };
+            return Turn { port, _place: place };
         }
     }
 }
@@ -112,7 +112,7 @@ async fn wait_for_silence<S: AsyncReadExt + Unpin>(stream: &mut S, silence: Dura
 
 pub struct Turn<S> {
     port: OwnedMutexGuard<Slot<S>>,
-    _poll: Option<OwnedMutexGuard<()>>,
+    _place: Option<OwnedMutexGuard<()>>,
 }
 
 pub struct OnBus<C: Connector>(pub Arc<Bus<C>>);
@@ -143,10 +143,19 @@ pub struct Unit<C: Connector> {
 }
 
 impl<C: Connector> Line for Unit<C> {
+    type PlaceAmongPolls = OwnedMutexGuard<()>;
     type Turn = Turn<C::Stream>;
 
-    async fn turn(&mut self, priority: Priority) -> Turn<C::Stream> {
-        self.bus.turn(self.unit, self.timeout, priority).await
+    fn place_among_polls(&self) -> Awaited<OwnedMutexGuard<()>> {
+        let (bus, unit) = (Arc::clone(&self.bus), self.unit);
+        Box::pin(async move {
+            bus.last_answer_is_overdue(unit).await;
+            Arc::clone(&bus.polls).lock_owned().await
+        })
+    }
+
+    async fn turn(&mut self, place: Option<OwnedMutexGuard<()>>) -> Turn<C::Stream> {
+        self.bus.turn(self.unit, self.timeout, place).await
     }
 
     async fn exchange(&mut self, mut turn: Turn<C::Stream>, request: &[u8], answer_len: usize) -> Result<Vec<u8>, ReadError> {

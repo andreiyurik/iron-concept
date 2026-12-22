@@ -1,14 +1,17 @@
 use std::sync::Arc;
 
 use iron_domain::command::Execution;
+use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, Mutex};
 use tokio::time::Instant;
 
 pub const WRITE_QUEUE: usize = 16;
+pub const WRITES_AHEAD_OF_A_DUE_READ: usize = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NotWritten {
     Down,
+    Busy,
     Expired,
 }
 
@@ -16,6 +19,7 @@ impl From<NotWritten> for Execution {
     fn from(why: NotWritten) -> Execution {
         match why {
             NotWritten::Down => Execution::Down,
+            NotWritten::Busy => Execution::Busy,
             NotWritten::Expired => Execution::Expired,
         }
     }
@@ -41,42 +45,61 @@ impl<R> Clone for Requests<R> {
 }
 
 impl<R> Requests<R> {
-    #[must_use]
-    pub fn send(&self, request: R, until: Instant) -> bool {
-        self.0.try_send(Queued { request, until }).is_ok()
+    pub fn send(&self, request: R, until: Instant) -> Result<(), NotWritten> {
+        self.0.try_send(Queued { request, until }).map_err(|e| match e {
+            TrySendError::Full(_) => NotWritten::Busy,
+            TrySendError::Closed(_) => NotWritten::Down,
+        })
     }
 }
 
 #[derive(Debug)]
-pub struct Inbox<R>(mpsc::Receiver<Queued<R>>);
+pub struct Inbox<R> {
+    queued: mpsc::Receiver<Queued<R>>,
+    ahead_of_the_read: usize,
+}
 
 impl<R: Refusable> Inbox<R> {
     pub async fn next(&mut self) -> Option<R> {
         loop {
-            let queued = self.0.recv().await?;
+            let queued = self.queued.recv().await?;
             if let Some(request) = in_time(queued) {
                 return Some(request);
             }
         }
     }
 
-    pub fn waiting(&mut self) -> Option<R> {
-        loop {
-            let queued = self.0.try_recv().ok()?;
+    pub async fn before(&mut self, read_is_due: Instant) -> Option<R> {
+        if Instant::now() >= read_is_due {
+            return None;
+        }
+        tokio::select! {
+            biased;
+            Some(request) = self.next() => Some(request),
+            () = tokio::time::sleep_until(read_is_due) => None,
+        }
+    }
+
+    pub fn ahead_of_a_due_read(&mut self) -> Option<R> {
+        while self.ahead_of_the_read < WRITES_AHEAD_OF_A_DUE_READ {
+            let Ok(queued) = self.queued.try_recv() else { break };
             if let Some(request) = in_time(queued) {
+                self.ahead_of_the_read += 1;
                 return Some(request);
             }
         }
+        self.ahead_of_the_read = 0;
+        None
     }
 
     pub(crate) fn refuse_queued(&mut self) {
-        while let Ok(queued) = self.0.try_recv() {
+        while let Ok(queued) = self.queued.try_recv() {
             queued.request.refuse(NotWritten::Down);
         }
     }
 
     pub(crate) async fn refuse_while_down(&mut self) {
-        while let Some(queued) = self.0.recv().await {
+        while let Some(queued) = self.queued.recv().await {
             queued.request.refuse(NotWritten::Down);
         }
         std::future::pending::<()>().await;
@@ -111,5 +134,5 @@ impl<R> Writes<R> {
 #[must_use]
 pub fn queue<R>() -> (Requests<R>, Writes<R>) {
     let (requests, inbox) = mpsc::channel(WRITE_QUEUE);
-    (Requests(requests), Writes { inbox: Arc::new(Mutex::new(Inbox(inbox))) })
+    (Requests(requests), Writes { inbox: Arc::new(Mutex::new(Inbox { queued: inbox, ahead_of_the_read: 0 })) })
 }

@@ -122,8 +122,8 @@ pub fn write_channel() -> (Writer, Writes) {
 impl Writer {
     pub async fn write(&self, address: u16, data: WriteData, until: Instant) -> WriteOutcome {
         let (answer, answered) = oneshot::channel();
-        if !self.requests.send(WriteRequest { address, data, until, answer }, until) {
-            return WriteOutcome::NotWritten(NotWritten::Down);
+        if let Err(why) = self.requests.send(WriteRequest { address, data, until, answer }, until) {
+            return WriteOutcome::NotWritten(why);
         }
         answered.await.unwrap_or(WriteOutcome::Unknown)
     }

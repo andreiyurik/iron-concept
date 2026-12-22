@@ -106,7 +106,7 @@ impl S7Session {
             }
             let mut queue = self.requests(group, client.pdu());
             while let Some(request) = queue.pop_front() {
-                while let Some(write) = inbox.waiting() {
+                while let Some(write) = inbox.ahead_of_a_due_read() {
                     if !serve_write(&mut client, write).await {
                         return End::Failed;
                     }
@@ -134,18 +134,13 @@ impl S7Session {
     }
 
     async fn write_until(&self, due: Instant, client: &mut Client<TcpStream>, inbox: &mut Inbox<WriteRequest>) -> bool {
-        loop {
-            tokio::select! {
-                biased;
-                Some(write) = inbox.next() => {
-                    if !serve_write(client, write).await {
-                        return false;
-                    }
-                    self.link.health.answered();
-                }
-                () = tokio::time::sleep_until(due) => return true,
+        while let Some(write) = inbox.before(due).await {
+            if !serve_write(client, write).await {
+                return false;
             }
+            self.link.health.answered();
         }
+        true
     }
 
     async fn cut_off(&self, read: &mut [bool], unread: impl Iterator<Item = &Block>) -> End {

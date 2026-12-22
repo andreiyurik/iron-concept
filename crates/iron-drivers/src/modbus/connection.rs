@@ -12,7 +12,7 @@ use iron_domain::{TagType, Value};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
-use super::client::{Client, Line, Medium, OpenError, Priority, ReadError};
+use super::client::{Client, Line, Medium, OpenError, ReadError};
 use super::pdu::Reply;
 use super::write::{serve_write, Served, WriteRequest, Writes};
 use crate::backoff::Backoff;
@@ -278,16 +278,19 @@ async fn read_between_writes<L: Line>(
 ) -> Result<Reply, Interrupted> {
     let mut attempt = 0;
     loop {
-        let turn = tokio::select! {
-            biased;
-            turn = client.turn(Priority::Poll) => turn,
-            Some(request) = inbox.next() => {
-                if serve_write(client, request).await == Served::Unanswered {
-                    return Err(Interrupted::ByAWrite);
+        let mut place = client.place_among_polls();
+        let place = loop {
+            tokio::select! {
+                biased;
+                place = &mut place => break place,
+                Some(request) = inbox.next() => {
+                    if serve_write(client, request).await == Served::Unanswered {
+                        return Err(Interrupted::ByAWrite);
+                    }
                 }
-                continue;
             }
         };
+        let turn = client.turn(Some(place)).await;
         match client.read_once(turn, block.table, block.start, block.count).await {
             Err(e) if e.may_be_asked_again() && attempt < client.retries() => attempt += 1,
             result => return result.map_err(Interrupted::ByTheRead),
@@ -302,22 +305,16 @@ async fn session<M: Medium>(shared: &Shared<M>, line: M::Line, inbox: &mut Inbox
     let mut read = vec![false; shared.points.len()];
     loop {
         let Some((group, due)) = schedule.next() else { return End::Closed };
-        loop {
-            tokio::select! {
-                biased;
-                Some(request) = inbox.next() => {
-                    match serve_write(&mut client, request).await {
-                        Served::Answered => shared.link.health.answered(),
-                        Served::NotSent => {}
-                        Served::Unanswered => return End::Failed,
-                    }
-                }
-                () = tokio::time::sleep_until(due) => break,
+        while let Some(request) = inbox.before(due).await {
+            match serve_write(&mut client, request).await {
+                Served::Answered => shared.link.health.answered(),
+                Served::NotSent => {}
+                Served::Unanswered => return End::Failed,
             }
         }
         let mut queue: VecDeque<Block> = shared.plan(group).into();
         while let Some(block) = queue.pop_front() {
-            while let Some(request) = inbox.waiting() {
+            while let Some(request) = inbox.ahead_of_a_due_read() {
                 if serve_write(&mut client, request).await == Served::Unanswered {
                     return End::Failed;
                 }

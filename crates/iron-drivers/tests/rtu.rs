@@ -274,6 +274,30 @@ async fn req_drv_080_a_command_goes_ahead_of_the_polls_of_every_unit() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn req_drv_008_nonstop_commands_to_every_unit_leave_each_its_polls() {
+    let units: Vec<u8> = (1..=4).collect();
+    let line = RtuLine::of(units.iter().map(|u| unit(*u, 5)).collect());
+    let bus = bus(&line);
+    let mut polled: Vec<Polled> = units.iter().map(|u| poll(&bus, *u, &[1], 0)).collect();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    for one in &mut polled {
+        one.own_values();
+        for i in 0..3 {
+            let writer = one.writer.clone();
+            tokio::spawn(async move {
+                while writer.write(100 + i, WriteData::Registers(vec![i]), soon()).await != WriteOutcome::NotWritten(NotWritten::Down) {}
+            });
+        }
+    }
+    tokio::time::sleep(Duration::from_secs(20)).await;
+    for one in &mut polled {
+        let good = one.own_values();
+        assert!(good.len() >= 10, "unit {}: {} readings in 20 s", one.unit, good.len());
+        assert!(line.units[usize::from(one.unit) - 1].lock().unwrap().writes.len() > 50);
+    }
+}
+
+#[tokio::test(start_paused = true)]
 async fn req_drv_080_a_command_whose_deadline_passed_while_it_waited_is_never_sent() {
     let busy = unit(2, 180);
     let line = RtuLine::of(vec![unit(1, 10), busy]);

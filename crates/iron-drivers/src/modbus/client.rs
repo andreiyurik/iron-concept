@@ -1,5 +1,6 @@
 use std::future::Future;
 use std::io;
+use std::pin::Pin;
 use std::time::Duration;
 
 use iron_domain::source::Table;
@@ -39,15 +40,13 @@ impl std::fmt::Display for ReadError {
 
 impl std::error::Error for ReadError {}
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Priority {
-    Command,
-    Poll,
-}
+pub type Awaited<T> = Pin<Box<dyn Future<Output = T> + Send>>;
 
 pub trait Line: Send {
+    type PlaceAmongPolls: Send + 'static;
     type Turn: Send + 'static;
-    fn turn(&mut self, priority: Priority) -> impl Future<Output = Self::Turn> + Send;
+    fn place_among_polls(&self) -> Awaited<Self::PlaceAmongPolls>;
+    fn turn(&mut self, place: Option<Self::PlaceAmongPolls>) -> impl Future<Output = Self::Turn> + Send;
     fn exchange(&mut self, turn: Self::Turn, request: &[u8], answer_len: usize) -> impl Future<Output = Result<Vec<u8>, ReadError>> + Send;
     fn take_unit_mismatch(&mut self) -> Option<u8> {
         None
@@ -110,9 +109,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Mbap<S> {
 }
 
 impl<S: AsyncRead + AsyncWrite + Unpin + Send> Line for Mbap<S> {
+    type PlaceAmongPolls = ();
     type Turn = ();
 
-    async fn turn(&mut self, _: Priority) {}
+    fn place_among_polls(&self) -> Awaited<()> {
+        Box::pin(std::future::ready(()))
+    }
+
+    async fn turn(&mut self, _: Option<()>) {}
 
     async fn exchange(&mut self, (): (), request: &[u8], _: usize) -> Result<Vec<u8>, ReadError> {
         tokio::time::timeout(self.timeout, self.converse(request)).await.unwrap_or(Err(ReadError::Timeout))
@@ -147,8 +151,12 @@ impl<L: Line> Client<L> {
         self.line.take_unit_mismatch()
     }
 
-    pub async fn turn(&mut self, priority: Priority) -> L::Turn {
-        self.line.turn(priority).await
+    pub fn place_among_polls(&self) -> Awaited<L::PlaceAmongPolls> {
+        self.line.place_among_polls()
+    }
+
+    pub async fn turn(&mut self, place: Option<L::PlaceAmongPolls>) -> L::Turn {
+        self.line.turn(place).await
     }
 
     pub async fn read_once(&mut self, turn: L::Turn, table: Table, start: u16, count: u16) -> Result<Reply, ReadError> {
@@ -159,7 +167,7 @@ impl<L: Line> Client<L> {
     pub async fn read(&mut self, table: Table, start: u16, count: u16) -> Result<Reply, ReadError> {
         let mut attempt = 0;
         loop {
-            let turn = self.turn(Priority::Command).await;
+            let turn = self.turn(None).await;
             match self.read_once(turn, table, start, count).await {
                 Err(e) if e.may_be_asked_again() && attempt < self.retries => attempt += 1,
                 result => return result,
@@ -168,7 +176,7 @@ impl<L: Line> Client<L> {
     }
 
     pub async fn write(&mut self, address: u16, data: &WriteData, until: Instant) -> Result<Option<u8>, WriteError> {
-        let turn = timeout_at(until, self.turn(Priority::Command)).await.map_err(|_| WriteError::TooLate)?;
+        let turn = timeout_at(until, self.turn(None)).await.map_err(|_| WriteError::TooLate)?;
         if Instant::now() >= until {
             return Err(WriteError::TooLate);
         }

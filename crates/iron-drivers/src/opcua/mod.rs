@@ -143,8 +143,8 @@ impl Target for OpcuaTarget {
             let Some(value) = value::encode(self.ty, value) else { return Execution::Unencodable };
             let (answer, answered) = oneshot::channel();
             let request = WriteRequest { node: self.node.clone(), ty: self.ty, value, answer };
-            if !self.requests.send(request, until) {
-                return Execution::Down;
+            if let Err(why) = self.requests.send(request, until) {
+                return why.into();
             }
             answered.await.unwrap_or(Execution::Unknown)
         })
