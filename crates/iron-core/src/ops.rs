@@ -3,6 +3,7 @@ use crate::equipment::{self, Change};
 use crate::explain::{explain, Query};
 use crate::generate::{self, Primitive, PRIMITIVES};
 use crate::git;
+use crate::guide;
 use crate::io_list::{self, Field};
 use crate::package::{self, Locked, Plan};
 use crate::plc;
@@ -173,8 +174,7 @@ pub const OPERATIONS: [Operation; 10] = [
                       connections, mimics, and dashboards; start there. Otherwise give exactly one of: `ref` (a tag or command path: \
                       where it comes from, what reads it, who owns it; or a device type: its parameters and instances; or an \
                       instance: its parameters and overrides; or a dashboard: its widgets, tags, and commands), `area` (a context pack for one area; neighbours appear by name \
-                      only), `mimic` (one drawing: its elements, bindings, buttons, labels, and the tags it does not show), `effective` (tags and commands with defaults applied; `ref` may narrow it to an area, tag, or command), or \
-                      `manifest` (the whole manifest).",
+                      only), `mimic` (one drawing: its elements, bindings, buttons, labels, and the tags it does not show), `effective` (tags and commands with defaults applied; `ref` may narrow it to an area, tag, or command), `manifest` (the whole manifest), or `topic` (how to write one kind of file: its rules, fields, and an example; read it before the first change of that kind).",
         params: &[
             param(
                 "ref",
@@ -185,6 +185,15 @@ pub const OPERATIONS: [Operation; 10] = [
             ),
             param("area", Cli::Named("--area"), Kind::Text, "AREA", "An area name: return its context pack."),
             param("mimic", Cli::Named("--mimic"), Kind::Text, "NAME", "A mimic's name: return what the drawing shows and commands."),
+            Param {
+                name: "topic",
+                cli: Cli::Named("--topic"),
+                kind: Kind::Text,
+                required: false,
+                choices: guide::NAMES,
+                placeholder: "NAME",
+                description: "How to write one kind of file: tags, types, commands, plc, scenarios, dashboards, mimics, notifications.",
+            },
             param("effective", Cli::Named("--effective"), Kind::Flag, "", "Return the effective tags and commands."),
             param("manifest", Cli::Named("--manifest"), Kind::Flag, "", "Return the whole manifest; large on a real site."),
         ],
@@ -846,6 +855,9 @@ fn answer(op: &Operation, context: &Context, args: &Map<String, Json>) -> Result
             Ok(Outcome { json: report.to_json(), text: report.text(), ok: report.is_valid() })
         }
         "explain" => {
+            if let Some(topic) = text("topic") {
+                return explain_topic(op, args, &topic);
+            }
             let query = match (text("ref"), text("area"), text("mimic"), flag("effective"), flag("manifest")) {
                 (None, None, None, false, false) => Query::Overview,
                 (scope, None, None, true, false) => Query::Effective(scope),
@@ -853,7 +865,9 @@ fn answer(op: &Operation, context: &Context, args: &Map<String, Json>) -> Result
                 (None, Some(area), None, false, false) => Query::Area(area),
                 (None, None, Some(mimic), false, false) => Query::Mimic(mimic),
                 (Some(r), None, None, false, false) => Query::Ref(r),
-                _ => return Err(format!("explain: give at most one of ref, area, mimic, effective, manifest; usage: {}", op.usage())),
+                _ => {
+                    return Err(format!("explain: give at most one of ref, area, mimic, topic, effective, manifest; usage: {}", op.usage()))
+                }
             };
             Ok(match explain(&files()?, &query) {
                 Ok(answer) => Outcome { json: answer.json, text: answer.text, ok: answer.found },
@@ -941,6 +955,13 @@ fn answer(op: &Operation, context: &Context, args: &Map<String, Json>) -> Result
         "review" => review(root, text("range").as_deref(), flag("check")),
         other => Err(format!("unknown operation '{other}'")),
     }
+}
+
+fn explain_topic(op: &Operation, args: &Map<String, Json>, name: &str) -> Result<Outcome, String> {
+    let topic = guide::find(name).filter(|_| args.len() == 1);
+    let topic = topic
+        .ok_or_else(|| format!("explain: --topic takes one of {} and nothing else; usage: {}", guide::NAMES.join(", "), op.usage()))?;
+    Ok(Outcome { json: json!({ "status": "ok", "topic": topic.name, "text": topic.text }), text: topic.text.to_string(), ok: true })
 }
 
 fn generate_entry(call: &Call, request: &generate::Request, dry_run: bool) -> Result<Outcome, String> {

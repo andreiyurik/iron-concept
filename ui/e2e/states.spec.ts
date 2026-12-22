@@ -3,7 +3,7 @@ import type { ServerMessage, TagState } from '../src/lib/types';
 import { alarmOf, injectMessages } from './inject';
 
 const bad = 'zone_2.humidity';
-const suspect = 'zone_2.soil_moisture_tray_a';
+const suspect = 'zone_2.soil_moisture';
 const absent = 'zone_2.soil_moisture_tray_b';
 const good = 'zone_2.air_temperature';
 const alarmTag = 'site.outdoor_temperature';

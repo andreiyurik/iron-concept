@@ -382,8 +382,24 @@ fn req_agt_006_explain_a_tag_as_text_and_as_its_manifest_entry() {
     let (code, json, _) = iron_in(Path::new(&greenhouse()), &["explain", "zone_1.vpd", "--json"]);
     assert_eq!(code, 0);
     let doc: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(doc["tags"]["zone_1.vpd"]["file"], "config/tags/zone_1.yaml");
+    assert_eq!(doc["tags"]["zone_1.vpd"]["file"], "config/types/greenhouse_zone.yaml");
     assert_eq!(doc["tags"]["zone_1.air_temperature"], serde_json::Value::Null);
+}
+
+#[test]
+fn req_agt_037_a_topic_is_printed_whatever_state_the_project_is_in() {
+    let (_tmp, dir) = new_blank("cli-topic");
+    std::fs::write(dir.join("config/tags/site.yaml"), "site: [\n").unwrap();
+    assert_eq!(iron_in(&dir, &["validate"]).0, 1);
+    for topic in iron_core::guide::TOPICS {
+        assert_eq!(iron_in(&dir, &["explain", "--topic", topic.name]), (0, topic.text.to_string(), String::new()));
+    }
+    let (_, json, _) = iron_in(&dir, &["explain", "--topic", "types", "--json"]);
+    let doc: serde_json::Value = serde_json::from_str(&json).unwrap();
+    assert!(doc["text"].as_str().unwrap().contains("instances:"), "{doc}");
+    let (code, _, err) = iron_in(&dir, &["explain", "--topic", "pumps"]);
+    assert!(code == 2 && err.contains("dashboards"), "{err}");
+    assert_eq!(iron_in(&dir, &["explain", "site", "--topic", "types"]).0, 2);
 }
 
 #[test]
@@ -394,7 +410,7 @@ fn req_agt_002_explain_area_is_markdown_without_neighbours() {
     assert!(!md.contains("zone_1") && !md.contains("site."), "{md}");
     let (_, json, _) = iron_in(Path::new(&greenhouse()), &["explain", "--area", "zone_2", "--json"]);
     let doc: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(doc["tags"].as_object().unwrap().len(), 4);
+    assert_eq!(doc["tags"].as_object().unwrap().len(), 5);
 }
 
 #[test]

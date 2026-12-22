@@ -20,24 +20,30 @@ been run against real devices.** The files exist so that:
 
 Two zones, one Raspberry Pi running the single-binary default
 ([deployment](../../docs/specs/deployment.md)), sensors on two ESP32 Modbus
-nodes, one controllable vent, grow lights on a contactor. 15 tags (14 measured,
-1 derived), 2 commands with one rule each, 1 simulation scenario.
+nodes, one controllable vent, grow lights on a contactor. 15 tags (13 measured,
+2 derived), 2 commands with one rule each, 1 simulation scenario.
 
 ```
 examples/greenhouse/
   config/
-    tags/zone_1.yaml       air temp · humidity · VPD (derived) · soil moisture ×2 · CO2
-    tags/zone_2.yaml       air temp · humidity · soil moisture ×2
+    types/greenhouse_zone.yaml   what every zone has: air temp · humidity · VPD (derived) · soil moisture
+    tags/zone_1.yaml       zone 1, one instance of it, and its CO2 sensor
+    tags/zone_2.yaml       zone 2 with tighter limits, and a second soil sensor
     tags/site.yaml         outdoor temp · water tank level · pump running · power ok · vent position
     commands/vent.yaml     the vent setpoint and its rule — the WRITE surface, deliberately separate
     commands/lights.yaml   the grow lights and their schedule
+    dashboards/greenhouse.yaml   the site on one screen
     connections.yaml       the two nodes: address, unit id, byte order (optional file)
   test/sim/scenarios/
     frost_night.yaml       outdoor temp falls below zero → frost alarm fires
 ```
 
-Four things the example makes concrete:
+Five things the example makes concrete:
 
+- **Two zones are one type.** What the zones share is written once, in the
+  starter `iron generate type greenhouse_zone --starter greenhouse_zone`
+  writes; a zone's file holds its limits, its overrides, and the sensors only
+  it has ([device types](../../docs/specs/device-types.md)).
 - **Who controls the vent.** The ESP32 node runs the loop that moves the
   vent toward its setpoint and holds it there; IRON's one command writes
   that setpoint, and `site.vent_position` reads back what the node did.
@@ -48,7 +54,7 @@ Four things the example makes concrete:
   The rule `daylight` is a schedule: it switches the grow lights on at
   06:00 and off at 20:00 in the box's local time
   ([schedules](../../docs/specs/command-path.md#schedules)).
-- **A computed value is a tag.** `zone_1.vpd` is one `derived:` line — no
+- **A computed value is a tag.** A zone's `vpd` is one `derived:` line — no
   plugin, no widget logic — and carries its own alarm
   ([expressions](../../docs/specs/expressions.md)).
 - **Every device tag says what it does in development.** Beside its real
@@ -64,7 +70,8 @@ Four things the example makes concrete:
   those floats is a property of the node and lives in `connections.yaml`.
 
 Note what the project does **not** contain — and still works, by the
-[complexity budget](../../docs/specs/cli.md): no dashboards (the
-auto-dashboard renders every tag), no device types (its two zones
-carry different sensors), no mimics, no plugins. Each of those is a layer this site
-adds only when it grows.
+[complexity budget](../../docs/specs/cli.md): no
+mimics, no PLC programs, no notifications. Each of those is a layer this site
+adds only when it grows. The type and the dashboard are such layers too: the
+zones could be written out tag by tag, and every area has a screen without a
+file.

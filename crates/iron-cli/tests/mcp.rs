@@ -110,6 +110,7 @@ fn req_agt_011_a_tool_result_is_the_cli_json_document() {
         (("explain", json!({ "area": "zone_2" })), vec!["explain", "--area", "zone_2", "--json"]),
         (("explain", json!({ "effective": true, "ref": "site" })), vec!["explain", "--effective", "site", "--json"]),
         (("explain", json!({})), vec!["explain", "--json"]),
+        (("explain", json!({ "topic": "commands" })), vec!["explain", "--topic", "commands", "--json"]),
         (("test", json!({})), vec!["test", "--sim", "--json"]),
         (
             ("edit", json!({ "op": "set", "ref": "zone_1.air_temperature.alarms.high.limit", "value": 34, "dry_run": true })),

@@ -5,6 +5,7 @@ pub mod explain;
 mod first_scenario;
 pub mod generate;
 pub mod git;
+pub mod guide;
 pub mod io_list;
 pub mod manifest;
 pub mod mcp;

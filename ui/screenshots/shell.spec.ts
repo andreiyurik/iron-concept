@@ -12,7 +12,7 @@ const raised = [
   { ...alarmOf('zone_1.air_temperature', 'high', 2, true), message: 'Zone 1 air temperature high — check vent' },
   { ...alarmOf('zone_2.humidity', 'low', 3, true), message: 'Zone 2 humidity low' },
   { ...alarmOf('site.water_tank_level', 'low', 4, false), message: 'Water tank level low' },
-  { ...alarmOf('zone_2.soil_moisture_tray_a', 'low', 2, false), message: 'Seedling tray A drying out' },
+  { ...alarmOf('zone_2.soil_moisture', 'low', 2, false), message: 'Seedling tray A drying out' },
 ];
 
 test('the operator shell at 1600 × 900: the overview, an area with live values, and the alarm summary, in both themes', async ({ page }) => {

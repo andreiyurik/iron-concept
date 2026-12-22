@@ -26,7 +26,9 @@ struct Steps {
 
 pub fn passing(files: &Files, file: &str, name: &str) -> Option<String> {
     let project = check(files).project;
-    let settable = || project.tags.iter().filter(|(_, tag)| tag.source.is_some());
+    let mut tags: Vec<_> = project.tags.iter().filter(|(_, tag)| tag.source.is_some()).collect();
+    tags.sort_by_key(|(path, _)| !name.contains(path.area().as_str()));
+    let settable = || tags.iter().copied();
     let alarms = settable().flat_map(|(path, tag)| tag.alarms.iter().filter_map(move |alarm| crossing(path.as_str(), tag, alarm)));
     let values = settable().map(|(path, tag)| holding(path.as_str(), tag));
     let mut alone: Files = files.clone();

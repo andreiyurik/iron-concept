@@ -18,7 +18,7 @@ const META_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
 const META_SERVER: &str = "io.modelcontextprotocol/serverInfo";
 
 const INSTRUCTIONS: &str = "Tools over one IRON project, a plant described in text files. Work in this order: explain without arguments, \
-                            then explain one area or ref; generate a new entry or edit an existing one; validate; test; then tell the \
+                            then explain one area or ref; explain a topic before you first write that kind of file; generate a new entry or edit an existing one; validate; test; then tell the \
                             person what changed. Each diagnostic has a hint: follow it. A change that can move equipment is answered with \
                             status needs_person and is not written: show it to the person and do not look for another way to make it. \
                             An answer cut to size has `truncated`: ask for less. probe reads a live Modbus device; use it only where \

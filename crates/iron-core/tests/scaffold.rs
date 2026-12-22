@@ -1,4 +1,6 @@
+use iron_core::guide;
 use iron_core::scaffold::{scaffold, Template, AGENTS_MD, COLLABORATION};
+use iron_core::Files;
 use iron_testkit::dir::TempDir;
 use iron_testkit::repo;
 
@@ -55,13 +57,86 @@ fn req_cfg_010_blank_is_exactly_what_its_edit_operations_produce() {
     assert!([Template::Greenhouse, Template::PumpStation, Template::Boiler].iter().all(|t| t.edits().is_empty()));
 }
 
-#[test]
-fn the_agents_md_example_validates() {
-    let yaml = AGENTS_MD.split("```yaml\n").nth(1).and_then(|rest| rest.split("```").next()).unwrap();
-    let files: iron_core::Files = [("config/tags/example.yaml".to_string(), yaml.to_string())].into();
+fn blocks(text: &str, language: &str) -> Vec<String> {
+    text.split(&format!("```{language}\n")).skip(1).filter_map(|rest| rest.split("```").next()).map(str::to_string).collect()
+}
+
+fn topic(name: &str) -> &'static str {
+    guide::find(name).unwrap().text
+}
+
+fn valid(name: &str, base: &Files, written: &[(&str, String)]) -> Files {
+    let mut files = base.clone();
+    files.extend(written.iter().map(|(path, text)| ((*path).to_string(), text.clone())));
     let report = iron_core::validate(&files);
-    assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
-    assert_eq!(report.tags, 1);
+    assert!(report.diagnostics.is_empty(), "{name}: {:#?}", report.diagnostics);
+    files
+}
+
+fn site(template: Template) -> Files {
+    scaffold(template).unwrap()
+}
+
+#[test]
+fn req_agt_038_agents_md_is_short_lists_every_topic_and_holds_what_an_agent_may_not_do() {
+    assert!(AGENTS_MD.len() < 8 * 1024, "{} bytes", AGENTS_MD.len());
+    for topic in guide::TOPICS {
+        let line = format!("- `{}` — {}\n", topic.name, topic.about);
+        assert!(AGENTS_MD.contains(&line), "{line}");
+    }
+    let said = AGENTS_MD.split_whitespace().collect::<Vec<_>>().join(" ");
+    for rule in [
+        "A change can move equipment when it touches a command or its rules",
+        "`needs_person` with the diff and the command to `apply` it. Show it and stop.",
+        "Do not apply it through the CLI or by editing the file unless the person asked for that change",
+        "An agent never sends a command to a plant, acknowledges an alarm, or makes a user.",
+        "A rule is not protection",
+        "only where a person said reading it is allowed",
+        "Never write a password, token, or key into a file",
+        "Never invent an address, a range, or a limit.",
+    ] {
+        assert!(said.contains(rule), "{rule}");
+    }
+}
+
+#[test]
+fn req_agt_039_every_example_an_agent_reads_validates() {
+    let tag = blocks(AGENTS_MD, "yaml").remove(0);
+    let nothing = Files::new();
+    valid("AGENTS.md", &nothing, &[("config/tags/example.yaml", tag)]);
+
+    let [tag, evidence] = blocks(topic("tags"), "yaml").try_into().unwrap();
+    valid("tags", &nothing, &[("config/tags/example.yaml", format!("{tag}    {evidence}"))]);
+
+    let [pump, pumps] = blocks(topic("types"), "yaml").try_into().unwrap();
+    valid("types", &nothing, &[("config/types/pump.yaml", pump), ("config/tags/pumps.yaml", pumps)]);
+
+    let [vent, condition, clock] = blocks(topic("commands"), "yaml").try_into().unwrap();
+    let vent_file = "config/commands/vent.yaml";
+    let greenhouse = site(Template::Greenhouse);
+    valid("commands", &greenhouse, &[(vent_file, format!("{vent}{condition}"))]);
+    let on_the_clock = format!("{}    protection: X\n{}", vent.replace("float32", "bool").replace("    limits: [0, 100]\n", ""), clock);
+    let switch = on_the_clock.lines().filter(|l| !["unit", "feedback"].iter().any(|f| l.contains(f))).collect::<Vec<_>>().join("\n");
+    valid("schedules", &greenhouse, &[(vent_file, switch.replace("holding/0x0010", "coil/0x0010"))]);
+
+    let [notifications] = blocks(topic("notifications"), "yaml").try_into().unwrap();
+    valid("notifications", &greenhouse, &[("config/notifications.yaml", notifications)]);
+
+    let station = site(Template::PumpStation);
+    let [scenario] = blocks(topic("scenarios"), "yaml").try_into().unwrap();
+    let files = valid("scenarios", &station, &[("test/sim/scenarios/tank_drains.yaml", scenario)]);
+    let outcomes = iron_core::sim::test(&files, iron_core::sim::TIME_LIMIT).unwrap();
+    assert!(outcomes.len() == 2 && outcomes.iter().all(|o| o.passed), "{outcomes:#?}");
+
+    let [mimic] = blocks(topic("mimics"), "svg").try_into().unwrap();
+    valid("mimics", &station, &[("config/mimics/example.svg", mimic)]);
+
+    let [dashboard] = blocks(topic("dashboards"), "yaml").try_into().unwrap();
+    let boiler = site(Template::Boiler);
+    let connections = format!("{}\n{}", station["config/connections.yaml"], boiler["config/connections.yaml"]);
+    let mut both = boiler;
+    both.extend(station);
+    valid("dashboards", &both, &[("config/connections.yaml", connections), ("config/dashboards/example.yaml", dashboard)]);
 }
 
 #[test]

@@ -12,6 +12,7 @@ documentation.
 config/
   tags/boiler.yaml        water temp · pressure · flue temp · burner on · burner fault (lockout) · setpoint read-back
   commands/boiler.yaml    boiler.setpoint — 40–85 °C, at most 10 °C per write, feedback boiler.temperature_setpoint
+  dashboards/             the boiler on one screen
   connections.yaml        the burner controller
 test/sim/scenarios/
   overheat.yaml           water heats past both limits, the burner locks out

@@ -3,6 +3,7 @@ params:
   plc: { type: text, description: "Connection of the zone's sensor node, from config/connections.yaml" }
   base: { type: integer, default: 0, description: "First holding register of the zone's float32 values" }
   frost: { type: number, default: 2, description: "Crop damage below this air temperature, °C" }
+  cold: { type: number, default: 8, description: "Growth stalls below this air temperature, °C" }
   hot: { type: number, default: 38, description: "Open the vents above this air temperature, °C" }
   dry: { type: number, default: 25, description: "Soil moisture that means irrigation failed, %" }
 
@@ -20,6 +21,10 @@ tags:
         limit: "{frost}"
         priority: 1
         message: "{instance}: frost risk"
+      low:
+        limit: "{cold}"
+        priority: 2
+        message: "{instance}: air temperature low"
       high:
         limit: "{hot}"
         priority: 2
