@@ -61,7 +61,7 @@ impl Request {
             }
     }
 
-    fn tell_apart(&self) -> Vec<Request> {
+    fn tell_apart(&self) -> impl Iterator<Item = Request> {
         let start = u16::from_be_bytes([self.pdu[1], self.pdu[2]]);
         let (function, len) = match self.function() {
             read if self.reads() => (read, u16::try_from(self.answer_len - 2).unwrap_or(u16::MAX)),
@@ -71,8 +71,8 @@ impl Request {
         let step = if REGISTER_READS.contains(&function) { 2 } else { 1 };
         let beside = |steps: u16| Request::read(function, start, if len > steps * step { len - steps * step } else { len + steps * step });
         let elsewhere =
-            READS.into_iter().filter(|f| *f != function).map(|f| Request::read(f, 0, if REGISTER_READS.contains(&f) { 2 } else { 1 }));
-        std::iter::once(beside(1)).chain(elsewhere).chain([beside(2)]).filter(|r| !r.reads_like_its_own_answer()).collect()
+            READS.into_iter().filter(move |f| *f != function).map(|f| Request::read(f, 0, if REGISTER_READS.contains(&f) { 2 } else { 1 }));
+        std::iter::once(beside(1)).chain(elsewhere).chain([beside(2)]).filter(|r| !r.reads_like_its_own_answer())
     }
 }
 
@@ -81,6 +81,13 @@ struct Asked {
     request: Request,
     at: Instant,
     allowed: Duration,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AnswerTo {
+    TheLast,
+    TheLastOrAnEarlierOne,
+    AnEarlierOne,
 }
 
 #[derive(Debug, Default)]
@@ -110,7 +117,7 @@ impl Ledger {
 
     #[must_use]
     pub fn may_ask(&self, wanted: &Request, port_opened: Instant) -> bool {
-        self.in_step(port_opened) && self.last_like(wanted).is_none()
+        self.in_step(port_opened) && self.unanswered_like(wanted) == 0
     }
 
     #[must_use]
@@ -118,35 +125,37 @@ impl Ledger {
         self.in_step_since.is_some_and(|since| since >= port_opened)
     }
 
-    fn last_like(&self, wanted: &Request) -> Option<usize> {
+    fn unanswered_like(&self, request: &Request) -> usize {
         let now = Instant::now();
-        self.unanswered.iter().rposition(|a| a.at + FORGOTTEN_AFTER > now && a.request.shares_an_answer_with(wanted))
+        self.unanswered.iter().filter(|a| a.at + FORGOTTEN_AFTER > now && a.request.shares_an_answer_with(request)).count()
     }
 
     #[must_use]
     pub fn question_that_tells(&self, wanted: &Request) -> Option<Request> {
-        let last_wanted = self.last_like(wanted);
-        let first_like = |r: &Request| self.unanswered.iter().position(|a| a.request.shares_an_answer_with(r));
-        let last_asked = |r: &Request| self.last_like(r).map(|i| self.unanswered[i].at);
-        wanted.tell_apart().into_iter().filter(|r| first_like(r).is_none_or(|first| last_wanted < Some(first))).min_by_key(last_asked)
+        wanted.tell_apart().min_by_key(|question| self.unanswered_like(question))
     }
 
-    pub fn hears(&mut self, answer: &[u8], may_be_an_echo: bool, last_is_being_asked: bool) -> bool {
+    pub fn hears(&mut self, answer: &[u8], may_be_an_echo: bool, last_is_being_asked: bool) -> Option<AnswerTo> {
         let last = self.unanswered.len().saturating_sub(1);
         let mut possible = self.unanswered.iter().enumerate().filter(|(i, a)| {
             a.request.could_be_answered_by(answer) && !(may_be_an_echo && !(last_is_being_asked && *i == last) && a.request.pdu == answer)
         });
-        let Some((oldest, asked)) = possible.next() else { return false };
+        let (oldest, asked) = possible.next()?;
         let (at, age, allowed) = (asked.at, asked.at.elapsed(), asked.allowed);
-        if possible.next().is_none() && age > allowed {
+        let newest = possible.map(|(i, _)| i).next_back().unwrap_or(oldest);
+        if newest == oldest && age > allowed {
             self.late = Some(age);
         }
         self.unanswered.drain(..=oldest);
         self.in_step_since = Some(at);
-        if self.unanswered.is_empty() {
+        if newest == last {
             self.quiet_until = None;
         }
-        oldest == last
+        Some(match (oldest == last, newest == last) {
+            (true, _) => AnswerTo::TheLast,
+            (false, true) => AnswerTo::TheLastOrAnEarlierOne,
+            (false, false) => AnswerTo::AnEarlierOne,
+        })
     }
 
     pub fn answers_expected(&self) -> impl Iterator<Item = &Request> {
@@ -182,11 +191,11 @@ mod tests {
     async fn req_drv_078_an_answer_belongs_to_the_oldest_request_it_fits() {
         let (three, two) = (holding(3), holding(2));
         let mut ledger = asked(&[&three, &two, &three]);
-        assert!(!ledger.hears(&answer(&three), false, true), "it may be the first one's");
+        assert_eq!(ledger.hears(&answer(&three), false, true), Some(AnswerTo::TheLastOrAnEarlierOne));
         assert!(!ledger.may_ask(&three, Instant::now()));
-        assert!(ledger.hears(&answer(&three), false, true), "two is behind, only the last is left");
+        assert_eq!(ledger.hears(&answer(&three), false, true), Some(AnswerTo::TheLast), "two is behind, only the last is left");
         let mut ledger = asked(&[&three, &two]);
-        assert!(!ledger.hears(&[0x83, 2], false, true), "an exception fits both");
+        assert_eq!(ledger.hears(&[0x83, 2], false, true), Some(AnswerTo::TheLastOrAnEarlierOne), "an exception fits both");
         assert!(ledger.may_ask(&three, Instant::now()), "but the first is past either way");
     }
 
@@ -201,7 +210,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn req_drv_078_a_question_never_shares_its_answer_with_an_older_request() {
+    async fn req_drv_078_after_any_number_of_lost_answers_a_few_answered_questions_settle_every_request() {
         for wanted in [
             holding(1),
             holding(2),
@@ -210,14 +219,25 @@ mod tests {
             Request::read(1, 768, 3),
             Request { pdu: vec![6, 0, 9, 0, 1], answer_len: 5 },
         ] {
-            let mut ledger = asked(&[&holding(2), &wanted]);
-            for _ in 0..12 {
-                let question = ledger.question_that_tells(&wanted).unwrap();
-                assert!(!question.shares_an_answer_with(&wanted) && !question.reads_like_its_own_answer());
-                let mut after = asked(&[&holding(2), &wanted, &question]);
-                after.hears(&answer(&question), true, true);
-                assert!(after.may_ask(&wanted, Instant::now()), "{question:?} leaves {wanted:?} unsettled");
-                ledger.asks(question, ALLOWED, ALLOWED);
+            for lost in 0..60 {
+                let mut ledger = asked(&[&holding(2), &wanted]);
+                for n in 0..lost {
+                    let question = ledger.question_that_tells(&wanted).unwrap();
+                    assert!(!question.shares_an_answer_with(&wanted) && !question.reads_like_its_own_answer());
+                    ledger.asks(question, ALLOWED, ALLOWED);
+                    if n % 7 == 6 {
+                        ledger.asks(wanted.clone(), ALLOWED, ALLOWED);
+                    }
+                }
+                let mut questions = 0;
+                while !ledger.may_ask(&wanted, Instant::now()) {
+                    let question = ledger.question_that_tells(&wanted).unwrap();
+                    ledger.asks(question.clone(), ALLOWED, ALLOWED);
+                    ledger.hears(&answer(&question), true, true);
+                    assert_eq!(ledger.quiet_until(), None, "an answer that may be the last one's ends the wait");
+                    questions += 1;
+                }
+                assert!(questions <= 4 + lost / 3, "{wanted:?} after {lost} lost answers takes {questions} questions");
             }
         }
     }

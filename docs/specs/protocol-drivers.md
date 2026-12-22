@@ -280,7 +280,8 @@ broker:
   close a connection on which the broker answered nothing for 10 s plus
   `timeout`. When the broker ends a session within 30 s of its start, as it
   does when another client uses the same `client_id`, each next attempt MUST
-  wait longer, up to a minute. A topic the broker refuses is `BAD` and
+  wait longer, up to a minute; two connections to one `host` with the same
+  `client_id` are an error (`IRON-E060`). A topic the broker refuses is `BAD` and
   logged. A flood MUST take bounded memory: of messages that arrive
   together, a tag gets the newest, and trouble with one topic is logged once
   a minute, whatever the payloads. A packet over 1 MiB ends the connection.
@@ -387,7 +388,10 @@ gateway that speaks Modbus TCP needs no `framing`.
   taken as its answer, however it is split and whatever noise precedes it.
   An adapter that echoes what is sent is recognised by itself, and the echo is never
   taken as an answer; a command is not sent until an answer on the open port
-  has shown whether it echoes.
+  has shown whether it echoes. On a line with noise before every answer none
+  can show it: commands are refused as `line_noisy` and `noise before every
+  answer` is logged; polling goes on, except coil reads that look like their
+  own answer.
   Bytes that form no valid frame are a timeout and are reported with what
   to check. Frames are pinned in
   [`conformance/modbus-rtu.yaml`](../../conformance/modbus-rtu.yaml). `REQ-DRV-076 integration`
@@ -406,9 +410,12 @@ gateway that speaks Modbus TCP needs no `framing`.
   be mistaken: normally the same registers, one fewer. A unit answers in
   order, so that answer proves the earlier ones are past. Until then its
   tags get no value. A unit that missed its `timeout` is not asked again for
-  one more `timeout`. A unit that answers after its `timeout` never gives a
-  value and is reported as `answer after the timeout` with the time it took:
-  raise `timeout`. `REQ-DRV-078 integration`
+  one more `timeout`. However many answers were lost, a unit that answers
+  again is asked such questions until one settles it, never left to wait: the
+  time to its next value is the reconnect delay and a few exchanges. A unit
+  that answers after its `timeout` never gives a value and is reported as
+  `answer after the timeout` with a `timeout` that would be enough.
+  `REQ-DRV-078 integration`
 - A serial port that does not open MUST be reported with its path, the
   system's error, and the usual cure: the `dialout` group for a refused
   permission, a missing adapter, or another program that holds the port. IRON

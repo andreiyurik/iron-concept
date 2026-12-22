@@ -1357,6 +1357,27 @@ cases:
     expect: []
     warnings: []
 
+  - name: two MQTT connections to one broker with one client_id
+    files:
+      config/connections.yaml: |
+        broker: { host: broker.farm, security: tls, user: iron, client_id: farm }
+        second: { host: Broker.farm, port: 8884, security: tls, user: iron, client_id: farm }
+        apart: { host: broker.farm, security: tls, user: iron, client_id: barn }
+        elsewhere: { host: other.farm, security: tls, user: iron, client_id: farm }
+        unnamed: { host: broker.farm, security: tls, user: iron }
+        unnamed_too: { host: broker.farm, security: tls, user: iron }
+      config/tags/a.yaml: |
+        a:
+          one: { source: "mqtt://broker/a", type: bool }
+          two: { source: "mqtt://second/a", type: bool }
+          three: { source: "mqtt://apart/a", type: bool }
+          four: { source: "mqtt://elsewhere/a", type: bool }
+          five: { source: "mqtt://unnamed/a", type: bool }
+          six: { source: "mqtt://unnamed_too/a", type: bool }
+    expect:
+      - { severity: error, path: second.client_id }
+    warnings: []
+
   - name: MQTT parameters that do not fit the tag or the command
     requirement: REQ-DRV-067
     files:

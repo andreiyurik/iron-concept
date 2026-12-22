@@ -8,7 +8,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 use tokio::time::{sleep_until, timeout, timeout_at, Instant};
 
 use super::client::{Awaited, Late, Line, Medium, OpenError, ReadError};
-use super::ledger::{Ledger, Request};
+use super::ledger::{AnswerTo, Ledger, Request};
 use super::rtu::{find_answer, is_whole_frame, wrap, Pace, MAX_FRAME_LEN};
 use crate::tcp::Connector;
 
@@ -57,7 +57,7 @@ struct Heard {
     unit: u8,
     answer: Vec<u8>,
     noise_before: usize,
-    is_the_latest: bool,
+    answer_to: AnswerTo,
 }
 
 fn next_answer<S>(open: &mut Open<S>, ledgers: &mut Ledgers, being_asked: Option<u8>) -> Option<Heard> {
@@ -68,8 +68,8 @@ fn next_answer<S>(open: &mut Open<S>, ledgers: &mut Ledgers, being_asked: Option
         .min_by_key(|(at, ..)| *at)?;
     let frame_len = wrap(unit, &answer).len();
     open.received.drain(..noise_before + frame_len);
-    let is_the_latest = ledgers.get_mut(&unit)?.hears(&answer, open.echo != Echo::Absent, being_asked == Some(unit));
-    Some(Heard { unit, answer, noise_before, is_the_latest })
+    let answer_to = ledgers.get_mut(&unit)?.hears(&answer, open.echo != Echo::Absent, being_asked == Some(unit))?;
+    Some(Heard { unit, answer, noise_before, answer_to })
 }
 
 pub struct Bus<C: Connector> {
@@ -217,7 +217,7 @@ impl<C: Connector> Line for Unit<C> {
         let Some(open) = port.as_mut() else { return Err(not_asked(ReadError::Io(io::ErrorKind::NotConnected.into()))) };
         let wanted = Request { pdu: request.to_vec(), answer_len };
         let asked = if self.may_ask(&wanted, open) { Some(wanted.clone()) } else { self.question_that_tells(&wanted) };
-        let Some(asked) = asked else { return Err(not_asked(ReadError::OutOfStep)) };
+        let Some(asked) = asked else { return Err(not_asked(ReadError::EchoUnknown)) };
         let frame = wrap(self.unit, &asked.pdu);
         let allowed = self.timeout + self.bus.pace.on_the_wire(&frame, asked.answer_len);
         let until = Instant::now() + allowed;
@@ -254,10 +254,6 @@ impl<C: Connector> Unit<C> {
         !echo_would_pass_for_an_answer && self.bus.ledgers().get(&self.unit).is_some_and(|l| l.may_ask(wanted, open.at))
     }
 
-    fn in_step(&self, open: &Open<C::Stream>) -> bool {
-        self.bus.ledgers().get(&self.unit).is_some_and(|l| l.in_step(open.at))
-    }
-
     fn question_that_tells(&self, wanted: &Request) -> Option<Request> {
         self.bus.ledgers().entry(self.unit).or_default().question_that_tells(wanted)
     }
@@ -275,19 +271,22 @@ impl<C: Connector> Unit<C> {
                 let heard = next_answer(open, &mut self.bus.ledgers(), Some(self.unit));
                 let Some(heard) = heard else { break };
                 open.last_answer = Instant::now();
-                let answered = heard.unit == self.unit && heard.is_the_latest;
+                if heard.unit != self.unit {
+                    continue;
+                }
+                let answered = heard.answer_to == AnswerTo::TheLast;
                 if answered && open.echo == Echo::Unknown && heard.noise_before < frame.len() / 2 {
                     open.echo = Echo::Absent;
                 }
                 if answered && asked == wanted {
                     return Ok(heard.answer);
                 }
-                let answered_an_earlier_one = heard.unit == self.unit && !self.in_step(open);
-                if asked != wanted && (answered_an_earlier_one || self.may_ask(wanted, open)) {
+                let one_step_nearer = heard.answer_to == AnswerTo::TheLastOrAnEarlierOne;
+                if asked != wanted && (one_step_nearer || self.may_ask(wanted, open)) {
                     return Err(ReadError::AskAgain);
                 }
                 if answered {
-                    return Err(ReadError::OutOfStep);
+                    return Err(ReadError::EchoUnknown);
                 }
             }
         }

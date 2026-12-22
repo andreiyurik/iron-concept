@@ -12,6 +12,7 @@ pub const WRITES_AHEAD_OF_A_DUE_READ: usize = 2;
 pub enum NotWritten {
     Down,
     Busy,
+    LineNoisy,
     Expired,
 }
 
@@ -20,6 +21,7 @@ impl From<NotWritten> for Execution {
         match why {
             NotWritten::Down => Execution::Down,
             NotWritten::Busy => Execution::Busy,
+            NotWritten::LineNoisy => Execution::LineNoisy,
             NotWritten::Expired => Execution::Expired,
         }
     }

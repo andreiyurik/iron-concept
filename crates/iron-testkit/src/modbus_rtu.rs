@@ -29,6 +29,27 @@ pub struct Faults {
     pub echo_requests: bool,
     pub deaf: bool,
     pub babble: bool,
+    pub lost_in_100: u64,
+    pub late_in_100: u64,
+    pub random: u64,
+}
+
+impl Faults {
+    fn next_random(&mut self) -> u64 {
+        self.random = self.random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        self.random >> 33
+    }
+
+    fn fate_of_an_answer(&mut self) -> Option<Duration> {
+        let fate = self.next_random() % 100;
+        if fate < self.lost_in_100 {
+            None
+        } else if fate < self.lost_in_100 + self.late_in_100 {
+            Some(Duration::from_millis(2000 + self.next_random() % 14_000))
+        } else {
+            Some(Duration::ZERO)
+        }
+    }
 }
 
 #[derive(Default)]
@@ -67,6 +88,11 @@ impl RtuLine {
     pub fn unplug(&self) {
         self.unplugged.store(true, Ordering::SeqCst);
         self.cables.lock().unwrap().drain(..).for_each(|cable| cable.abort());
+    }
+
+    #[must_use]
+    pub fn idle_at(&self, unit: u8) -> Instant {
+        self.busy_until.lock().unwrap().get(&unit).copied().unwrap_or_else(Instant::now)
     }
 
     fn answers_at(&self, unit: u8, delay: Duration) -> Instant {
@@ -115,14 +141,15 @@ pub async fn serve_rtu<S: AsyncRead + AsyncWrite + Send + 'static>(stream: S, li
             let (body, sent) = frame.split_at(len - 2);
             assert_eq!(sent, checksum(body), "a request with a wrong CRC: {frame:02x?}");
             line.hears(Heard::Request { unit: body[0] });
-            let faults = line.faults.lock().unwrap();
+            let mut faults = line.faults.lock().unwrap();
             if faults.deaf {
                 continue;
             }
             let echo = if faults.echo_requests { frame.clone() } else { Vec::new() };
+            let fate = faults.fate_of_an_answer();
             drop(faults);
             let reply = line.units.iter().find(|d| d.lock().unwrap().unit == body[0]).and_then(|d| respond(d, &body[1..]));
-            let reply = reply.map(|(delay, pdu)| (line.answers_at(body[0], delay), pdu));
+            let reply = reply.zip(fate).map(|((delay, pdu), late)| (line.answers_at(body[0], delay + late), pdu));
             let (line, answers) = (Arc::clone(&line), Arc::clone(&answers));
             tokio::spawn(async move {
                 let _ = answers.lock().await.write_all(&echo).await;

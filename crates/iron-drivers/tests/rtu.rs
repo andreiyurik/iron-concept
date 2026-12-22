@@ -24,7 +24,7 @@ use iron_drivers::modbus::ledger::Request;
 use iron_drivers::modbus::pdu::Reply;
 use iron_drivers::modbus::rtu::{find_answer, wrap, Pace};
 use iron_drivers::modbus::{spawn_writable, write_channel, ConnectionConfig, Connector, PointConfig, WriteData, WriteOutcome, Writer};
-use iron_drivers::modbus::{ANSWER_AFTER_THE_TIMEOUT, PORT_NOT_OPENED, UNREADABLE_ANSWER};
+use iron_drivers::modbus::{ANSWER_AFTER_THE_TIMEOUT, NOISE_BEFORE_EVERY_ANSWER, PORT_NOT_OPENED, UNREADABLE_ANSWER};
 use iron_drivers::writes::NotWritten;
 use iron_drivers::{Connection, Event, Point};
 use iron_testkit::dir::TempDir;
@@ -34,6 +34,7 @@ use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 const TIMEOUT: Duration = Duration::from_millis(200);
+const RECOVERS_WITHIN: Duration = Duration::from_secs(10);
 const SCAN: Duration = Duration::from_secs(1);
 
 static ONE_TEST_AT_A_TIME_USES_PORTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -77,6 +78,10 @@ struct Polled {
 }
 
 fn poll(bus: &TestBus, unit: u8, addresses: &[u16], retries: u32) -> Polled {
+    poll_reconnecting_within(bus, unit, addresses, retries, Duration::from_secs(30))
+}
+
+fn poll_reconnecting_within(bus: &TestBus, unit: u8, addresses: &[u16], retries: u32, longest_backoff: Duration) -> Polled {
     let mut config = ConnectionConfig::new(&Alias::parse(&format!("unit_{unit}")).unwrap());
     config.unit = unit;
     config.timeout = TIMEOUT;
@@ -86,7 +91,7 @@ fn poll(bus: &TestBus, unit: u8, addresses: &[u16], retries: u32) -> Polled {
         addresses.iter().map(|a| PointConfig { scan_rate: SCAN, ..point(Table::Holding, *a, TagType::Uint16) }).collect();
     let (tx, events) = mpsc::channel(4096);
     let (writer, writes) = write_channel();
-    let backoff = Backoff::new(Duration::from_millis(500), Duration::from_secs(30), u64::from(unit));
+    let backoff = Backoff::new(Duration::from_millis(500), longest_backoff, u64::from(unit));
     let connection = spawn_writable(config, points.clone(), OnBus(Arc::clone(bus)), tx, backoff, writes).unwrap();
     Polled { unit, points, events, writer, connection }
 }
@@ -471,6 +476,8 @@ async fn req_drv_078_a_unit_slower_than_its_timeout_never_gives_a_value_and_is_r
             }
         }
         assert!(!one.connection.health().online(), "{name}");
+        let doubled = |d: &String| (1..12).any(|n| d.contains(&format!("answered_within={}ms", 200 << n)));
+        assert!(late.iter().all(doubled), "{name}: the log knows a repeat only by equal words: {late:?}");
         assert!(late.iter().any(|d| d.contains("timeout=200ms") && d.contains("Raise `timeout`")) || slow > 60_000, "{name}: {late:?}");
         assert!(healthy.own_values().len() >= 3 * 110, "{name}");
         delay(&line, 0, 20);
@@ -486,7 +493,8 @@ async fn req_drv_078_req_drv_032_no_order_of_slow_lost_and_echoed_answers_gives_
         let line = RtuLine::of(vec![unit(1, 20), unit(2, 20)]);
         line.faults.lock().unwrap().echo_requests = seed % 3 == 0;
         let bus = bus(&line);
-        let mut units: Vec<Polled> = [1, 2].map(|u| poll(&bus, u, &[1, 2, 3], u32::try_from(seed % 4).unwrap())).into();
+        let retries = u32::try_from(seed % 4).unwrap();
+        let mut units: Vec<Polled> = [1, 2].map(|u| poll_reconnecting_within(&bus, u, &[1, 2, 3], retries, SCAN)).into();
         let mut random = seed * 7919;
         for step in 0..150_u16 {
             random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
@@ -502,11 +510,58 @@ async fn req_drv_078_req_drv_032_no_order_of_slow_lost_and_echoed_answers_gives_
                 }
             }
         }
-        let good = units[0].own_values().len();
-        values += good;
+        values += units[0].own_values().len();
+        heal(&line);
+        let healed = Instant::now().max(line.idle_at(1));
+        let recovered_after = until_every_point_is_good(&mut units[0], healed).await;
+        assert!(recovered_after < RECOVERS_WITHIN, "seed {seed}: {recovered_after:?}");
         assert!(units[1].own_values().len() > 100, "seed {seed}");
     }
     assert!(values > 1000 && confirmed > 100, "{values} values, {confirmed} confirmed writes");
+}
+
+fn heal(line: &RtuLine) {
+    let mut faults = line.faults.lock().unwrap();
+    (faults.lost_in_100, faults.late_in_100) = (0, 0);
+    drop(faults);
+    line.units[0].lock().unwrap().hang = false;
+    delay(line, 0, 20);
+}
+
+async fn until_every_point_is_good(polled: &mut Polled, healed: Instant) -> Duration {
+    let mut waiting: BTreeSet<usize> = (0..polled.points.len()).collect();
+    while !waiting.is_empty() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(healed.elapsed() < Duration::from_secs(600), "never recovers");
+        for (at, i, outcome) in polled.outcomes() {
+            if at >= healed && matches!(outcome, Outcome::Value(_)) {
+                waiting.remove(&i);
+            }
+        }
+    }
+    healed.elapsed()
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_078_a_unit_whose_answers_were_lost_or_very_late_gives_values_seconds_after_it_heals() {
+    let mut worst = Vec::new();
+    for (lost, late, retries, seed) in
+        [(40, 0), (8, 10), (70, 0), (30, 10)].into_iter().flat_map(|(l, d)| (0..=3).flat_map(move |r| (1..=3).map(move |s| (l, d, r, s))))
+    {
+        let line = RtuLine::of(vec![unit(1, 20)]);
+        {
+            let mut faults = line.faults.lock().unwrap();
+            (faults.lost_in_100, faults.late_in_100, faults.random) = (lost, late, seed);
+        }
+        let mut one = poll_reconnecting_within(&bus(&line), 1, &[1, 2, 3], retries, SCAN);
+        tokio::time::sleep(Duration::from_secs(400 + 7 * seed)).await;
+        heal(&line);
+        one.own_values();
+        let healed = Instant::now().max(line.idle_at(1));
+        worst.push((until_every_point_is_good(&mut one, healed).await, lost, late, retries, seed));
+    }
+    worst.sort();
+    assert!(worst.last().unwrap().0 < RECOVERS_WITHIN, "{:?}", worst.last());
 }
 
 #[tokio::test(start_paused = true)]
@@ -552,8 +607,27 @@ async fn req_drv_076_no_command_is_sent_while_noise_hides_whether_the_line_echoe
     let mut one = poll(&bus(&line), 1, &[1], 0);
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert!(one.own_values().len() >= 3);
-    assert_eq!(one.writer.write(100, WriteData::Coil(true), soon()).await, WriteOutcome::NotWritten(NotWritten::Down));
+    assert_eq!(one.writer.write(100, WriteData::Coil(true), soon()).await, WriteOutcome::NotWritten(NotWritten::LineNoisy));
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    assert!(one.connection.health().online(), "a refused command does not disturb the polls");
     assert!(line.units[0].lock().unwrap().writes.is_empty());
+    let mut told = 0;
+    tokio::time::sleep(Duration::from_secs(5)).await;
+    while let Ok(event) = one.events.try_recv() {
+        match event {
+            Event::Notice { what, detail, .. } => {
+                assert_eq!(what, NOISE_BEFORE_EVERY_ANSWER);
+                assert!(detail.contains("commands to this line are refused as line_noisy"), "{detail}");
+                told += 1;
+            }
+            Event::Reading { outcomes, .. } => assert!(outcomes.iter().all(|(_, o)| matches!(o, Outcome::Value(_))), "{outcomes:?}"),
+            _ => {}
+        }
+    }
+    assert_eq!(told, 1);
+    line.faults.lock().unwrap().noise_before_answer.clear();
+    tokio::time::sleep(SCAN * 2).await;
+    assert_eq!(one.writer.write(100, WriteData::Coil(true), soon()).await, WriteOutcome::ReadBack(Reply::Bits(vec![true])));
 }
 
 #[tokio::test(start_paused = true)]
