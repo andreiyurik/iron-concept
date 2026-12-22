@@ -1,3 +1,4 @@
+use super::origin::EXPANDED;
 use super::Validator;
 use crate::diag::{self, Rule};
 use crate::yaml::Span;
@@ -87,6 +88,12 @@ impl Reach {
 }
 
 impl Validator<'_> {
+    fn span_to_change(&self, command: &str, write: &RuleWrite) -> Span {
+        let decided_by_instance = |span: &Span| write.file == EXPANDED && self.decided_by_instance(*span);
+        let max_step = self.max_step_spans.get(command).copied();
+        [Some(write.span), max_step].into_iter().flatten().find(decided_by_instance).unwrap_or(write.span)
+    }
+
     pub(super) fn check_rule_reach(&mut self) {
         let mut found = Vec::new();
         for (command, writes) in &self.rule_writes {
@@ -95,12 +102,13 @@ impl Validator<'_> {
             let Some(readable) = self.project.tags.get(tag).and_then(|t| t.range) else { continue };
             let reach = Reach { max_step, tolerance: def.tolerance(), readable, feedback_tag: tag.to_string() };
             match reach.unreachable(writes) {
-                Some(stuck) => found.push(stuck),
-                None => found.extend(writes.iter().filter_map(|w| reach.position_dependent(w))),
+                Some(stuck) => found.push((command.clone(), stuck)),
+                None => found.extend(writes.iter().filter_map(|w| Some((command.clone(), reach.position_dependent(w)?)))),
             }
         }
-        for Finding { rule, write, message, hint } in found {
-            self.report(rule, &write.file, &write.path, write.span, &message, &hint);
+        for (command, Finding { rule, write, message, hint }) in found {
+            let span = self.span_to_change(&command, &write);
+            self.report(rule, &write.file, &write.path, span, &message, &hint);
         }
     }
 }

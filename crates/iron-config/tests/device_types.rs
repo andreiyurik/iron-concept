@@ -1,3 +1,4 @@
+use iron_config::system_alarms::system_alarms;
 use iron_config::yaml::{self, Node};
 use iron_config::{check, config_hash, Files};
 use iron_testkit::repo;
@@ -34,6 +35,8 @@ fn req_typ_007_to_013_014_015_device_type_vectors() {
             assert!(by_hand.report.is_valid(), "case '{name}': {}", by_hand.report.text());
             assert_eq!(checked.project.tags, by_hand.project.tags, "case '{name}'");
             assert_eq!(checked.project.commands, by_hand.project.commands, "case '{name}'");
+            let alarms = |project| system_alarms(project).into_iter().map(|(key, _)| key).collect::<Vec<_>>();
+            assert_eq!(alarms(&checked.project), alarms(&by_hand.project), "case '{name}'");
             assert_eq!(config_hash(&checked.project), config_hash(&by_hand.project), "case '{name}'");
         }
     }

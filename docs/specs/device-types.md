@@ -115,7 +115,9 @@ centrifugal_pump` the parameters and the instances.
   as hand-written files. A diagnostic on it MUST name the instance and point
   at a line a person can change: at the override that wrote the value; at
   the type, once, when every instance expanded from that line has the error;
-  otherwise at the parameter the instance passes. `REQ-TYP-014 unit`
+  otherwise at the parameter the instance passes. Where a rule's
+  value and `max_step` disagree, that is the one of the two the instance
+  decides, the value first. `REQ-TYP-014 unit`
 - Expansion happens in `iron-config` before validation. The project MUST
   equal the one with the same tags and commands written by hand, config hash
   included; no runtime crate knows a type exists. `REQ-TYP-015 unit`

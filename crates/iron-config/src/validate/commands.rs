@@ -93,6 +93,9 @@ impl Validator<'_> {
                     def.feedback_tolerance = get("feedback_tolerance").and_then(Node::as_f64);
                     def.ttl = COMMAND_TTL;
                 }
+                if let Some(max_step) = get("max_step") {
+                    self.max_step_spans.insert(path.clone(), max_step.span);
+                }
                 let rules = get("rules").map(|r| self.rules(file, &path, r, def.as_ref())).unwrap_or_default();
                 let protection = text("protection").filter(|p| !p.trim().is_empty());
                 if let (Some(r), None) = (get("rules"), &protection) {
