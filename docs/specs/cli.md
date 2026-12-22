@@ -22,7 +22,7 @@ iron field      field verification workflow (commissioning)
 iron diff       show drift between Git config and what is running
 ```
 
-Nine you reach for less often:
+Ten you reach for less often:
 
 ```
 iron probe      read an unknown Modbus device: which addresses answer, which byte order (read-only)
@@ -30,20 +30,22 @@ iron generate   add a tag · alarm · command · rule · connection, or import a
 iron edit       set · add · remove one entry of the configuration by its dotted path
 iron review     show which changes can move equipment (uncommitted, or a Git range)
 iron explain    answer "where does this go and why" (--effective · --area · --mimic · --manifest)
+iron site       read a running site: values · alarms · history · commands (read-only)
 iron console    a live REPL against a running site (READ; WRITE only through the Command Path)
 iron server     run the IRON process — what a container or a Pi runs (--role all|edge|server)
 iron agent      the agent surface: mcp (serve over stdio) · skill (print the skill file)
 iron version    versions across all targets
 ```
 
-And four for maintaining an installation, specified in
-[operations.md](operations.md) and, for `iron user`, in
+And five for maintaining an installation, specified in
+[operations.md](operations.md) and, for `iron token` and `iron user`, in
 [security.md](security.md#users):
 
 ```
 iron backup     snapshot a running site's data directory
 iron restore    restore a snapshot onto a fresh install
 iron upgrade    migrate project files to a newer configuration format
+iron token      make, list, and revoke read tokens for programs (host only, never MCP)
 iron user       add, list, change, and remove the site's users (host only, never MCP)
 ```
 
@@ -571,6 +573,30 @@ iron user list [--data-dir DIR]
 Run on the server's host as the service's user; what it may do and how
 it reads a password are in [security.md](security.md#users) (`REQ-SEC-008`).
 A refusal exits 2 with the reason.
+
+## iron token
+
+```bash
+iron token add NAME [--data-dir DIR]     # prints the token, once
+iron token revoke NAME [--data-dir DIR]
+iron token list [--data-dir DIR]
+```
+
+Run where `iron user` is run. What a token may do is in
+[security.md](security.md#read-tokens).
+
+## iron site
+
+```bash
+iron site values --area zone_1
+iron site alarms
+iron site history --tag zone_1.air_temperature --last 6h
+iron site commands
+```
+
+Reads a running site over its API and changes nothing. The address and the
+token come from the environment
+([agent-interface.md](agent-interface.md#reading-a-running-site)).
 
 ## iron agent
 

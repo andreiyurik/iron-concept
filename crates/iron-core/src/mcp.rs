@@ -22,7 +22,7 @@ const INSTRUCTIONS: &str = "Tools over one IRON project, a plant described in te
                             person what changed. Each diagnostic has a hint: follow it. A change that can move equipment is answered with \
                             status needs_person and is not written: show it to the person and do not look for another way to make it. \
                             An answer cut to size has `truncated`: ask for less. probe reads a live Modbus device; use it only where \
-                            reading that device is allowed. No tool sends a command, writes to a device, or deploys.";
+                            reading that device is allowed. site reads the running site. No tool sends a command, writes to a device, or deploys.";
 
 pub const MAX_LINE: usize = 16 * 1024 * 1024;
 pub const MAX_ANSWER_CHARS: usize = 32_000;
@@ -321,7 +321,7 @@ fn tools(era: &Era) -> Json {
                     "readOnlyHint": !op.effects.writes,
                     "destructiveHint": op.effects.destructive,
                     "idempotentHint": op.effects.idempotent,
-                    "openWorldHint": op.effects.reads_device,
+                    "openWorldHint": op.effects.open_world,
                 },
             })
         })

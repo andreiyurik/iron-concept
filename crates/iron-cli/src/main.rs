@@ -33,6 +33,11 @@ const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse|pump_sta
       `iron user add NAME --role admin`; a password is typed twice without echo, or read
       once from standard input with --password-stdin; a running server sees a change
       at its next request
+  iron token add NAME | revoke NAME | list [--data-dir DIR]
+      manage read tokens for programs, on the server's host; a token reads the site as a viewer
+      and can do nothing else; it is printed once, when it is made; `iron site` and
+      `iron agent mcp` take it from $IRON_SITE_TOKEN or the file $IRON_SITE_TOKEN_FILE names,
+      the address from $IRON_SITE_URL, and a self-signed certificate from $IRON_SITE_CERT
   iron agent mcp [DIR] [--allow-equipment-changes]
       serve the commands from validate to probe, above, as MCP tools over stdio; a change that can
       move equipment is not written but answered as a proposal, unless a person starts
@@ -114,6 +119,7 @@ fn main() -> ExitCode {
         Some(name) if ops::find(name).is_some() => exit(operation(ops::find(name).unwrap_or(&ops::OPERATIONS[0]), &args[1..])),
         Some("new") => run(new, &[], &["--template"]),
         Some("agent") => run(agent, &["--allow-equipment-changes"], &[]),
+        Some("token") => run(token, &[], &["--data-dir"]),
         Some("user") => run(user, &["--password-stdin"], &["--role", "--data-dir"]),
         Some("server") => {
             let valued = ["--role", "--project", "--listen", "--port", "--data-dir", "--set", "--log", "--tls-cert", "--tls-key"];
@@ -279,6 +285,18 @@ fn user(args: &Args) -> Result<bool, String> {
     let stdin = args.has("--password-stdin");
     let done = iron_runtime::users::apply(&mut store, &change, || iron_runtime::users::read_password(stdin)).map_err(|e| e.to_string())?;
     println!("{done}");
+    Ok(true)
+}
+
+fn token(args: &Args) -> Result<bool, String> {
+    let change = iron_runtime::tokens::parse(&args.positional).map_err(|e| e.to_string())?;
+    let data_dir = args.option("--data-dir").map(PathBuf::from);
+    let mut store = iron_runtime::users::open(data_dir.as_deref()).map_err(|e| e.to_string())?;
+    let done = iron_runtime::tokens::apply(&mut store, &change).map_err(|e| e.to_string())?;
+    println!("{}", done.answer);
+    if let Some(note) = done.note {
+        eprintln!("{note}");
+    }
     Ok(true)
 }
 

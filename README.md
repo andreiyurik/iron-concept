@@ -118,7 +118,7 @@ ahead today is in the [honest comparison](docs/vision/honest-comparison.md).
 
 | Area | State |
 |---|---|
-| `iron new`, `dev`, `validate`, `test --sim`, `explain`, `generate`, `edit`, `review`, `probe`, `user`, `agent mcp` | Built |
+| `iron new`, `dev`, `validate`, `test --sim`, `explain`, `generate`, `edit`, `review`, `probe`, `site`, `user`, `token`, `agent mcp` | Built |
 | Modbus TCP polling, scaling, quality, deadband, a disk buffer across restarts | Built; tested against an in-process device and the simulator |
 | Historian (SQLite), ISA-18.2 alarm journal, Telegram notifications with escalation | Built; Telegram tested against a fake Bot API, the real bot is a [manual check](docs/guides/telegram-notifications.md) |
 | Command path: checks, append-only journal, read-back confirmation, rules, schedules, manual mode | Built |

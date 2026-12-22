@@ -37,6 +37,24 @@ in [agent-interface.md](../specs/agent-interface.md).
    comes this way: open it under `iron dev` and look before you commit.
 5. Before you commit, run `iron review`.
 
+## Letting it read the running site
+
+1. On the server's host, as the service's user, run `iron token add agent`.
+   It prints the token once.
+2. Save the token on the agent's computer in a file outside the project,
+   readable by you alone (`chmod 600`).
+3. Start the agent's client with `IRON_SITE_URL=https://HOST:PORT` and
+   `IRON_SITE_TOKEN_FILE` naming that file.
+4. If the site has a self-signed certificate, copy `tls/cert.pem` from the
+   server's data directory and name the copy in `IRON_SITE_CERT`.
+5. Check it yourself with `iron site values`. The agent has the same as the
+   `site` tool.
+6. When you are done, run `iron token revoke agent` on the host.
+   `iron token list` shows when and from where it was last used.
+
+For a simulated site on your own computer (`iron dev`) none of this is
+needed.
+
 ## A small local model
 
 The steps are the same. These help a model with a small context:

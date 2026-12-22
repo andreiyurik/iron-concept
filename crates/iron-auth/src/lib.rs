@@ -1,4 +1,5 @@
 pub mod password;
+pub mod read_token;
 
 use std::fmt;
 use std::net::IpAddr;
@@ -12,13 +13,14 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
 pub use password::Weakness;
+pub use read_token::{ReadToken, Reading};
 
 pub const AUTH_FILE: &str = "auth.db";
 pub const MAX_NAME_CHARS: usize = 32;
 pub const MAX_THROTTLED_PAIRS: i64 = 10_000;
 const TOKEN_BYTES: usize = 16;
 
-pub const MIGRATIONS: &[Migration] = &[Migration { version: 1, sql: V1 }];
+pub const MIGRATIONS: &[Migration] = &[Migration { version: 1, sql: V1 }, Migration { version: 2, sql: V2 }];
 
 const V1: &str = "
 CREATE TABLE users (name TEXT PRIMARY KEY, role TEXT NOT NULL, password_hash TEXT NOT NULL) WITHOUT ROWID;
@@ -33,6 +35,13 @@ CREATE TABLE login_failures (
 CREATE INDEX login_failures_last ON login_failures (last_failure);
 ";
 
+const V2: &str = "
+CREATE TABLE read_tokens (
+  name TEXT PRIMARY KEY, token_hash BLOB NOT NULL UNIQUE, created_at INTEGER NOT NULL,
+  used_at INTEGER, used_from TEXT, revoked_at INTEGER
+) WITHOUT ROWID;
+";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     Store(String),
@@ -40,6 +49,8 @@ pub enum Error {
     Password(Weakness),
     Exists(String),
     Unknown(String),
+    TokenExists(String),
+    UnknownToken(String),
 }
 
 impl fmt::Display for Error {
@@ -47,10 +58,14 @@ impl fmt::Display for Error {
         match self {
             Error::Store(e) => write!(f, "auth.db: {e}"),
             Error::Name(name) => {
-                write!(f, "'{name}' is not a user name: write 1 to {MAX_NAME_CHARS} of a-z, 0-9, '_', '-', '.', and not '{LOCAL_IDENTITY}'")
+                write!(f, "'{name}' is not a name: write 1 to {MAX_NAME_CHARS} of a-z, 0-9, '_', '-', '.', and not '{LOCAL_IDENTITY}'")
             }
             Error::Password(weakness) => weakness.fmt(f),
             Error::Exists(name) => write!(f, "user '{name}' exists already; change it with `iron user passwd` or `iron user role`"),
+            Error::TokenExists(name) => {
+                write!(f, "a token was named '{name}' already; a name is never used twice, so that the list says who read: choose another")
+            }
+            Error::UnknownToken(name) => write!(f, "no valid token '{name}'; `iron token list` shows the tokens"),
             Error::Unknown(name) => write!(f, "no user '{name}'; `iron user list` shows the users"),
         }
     }
@@ -248,24 +263,22 @@ impl Store {
         Ok(self.conn.query_row("SELECT password_hash FROM users WHERE name = ?1", [name], |r| r.get(0)).optional()?)
     }
 
-    fn throttled(&self, attempt: &Attempt, now: Timestamp) -> Result<Option<Millis>, Error> {
+    fn throttled(&self, name: &str, source: &str, now: Timestamp) -> Result<Option<Millis>, Error> {
         let pair: Option<(u32, i64)> = self
             .conn
-            .query_row(
-                "SELECT failures, last_failure FROM login_failures WHERE name = ?1 AND source = ?2",
-                params![attempt.user, attempt.source],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
+            .query_row("SELECT failures, last_failure FROM login_failures WHERE name = ?1 AND source = ?2", params![name, source], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
             .optional()?;
         Ok(pair.and_then(|(failures, last)| throttled_for(failures, Timestamp::from_epoch_ms(last), now)))
     }
 
-    fn fail(&mut self, attempt: &Attempt, now: Timestamp) -> Result<(), Error> {
+    fn fail(&mut self, name: &str, source: &str, now: Timestamp) -> Result<(), Error> {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute(
             "INSERT INTO login_failures (name, source, failures, last_failure) VALUES (?1, ?2, 1, ?3)
              ON CONFLICT (name, source) DO UPDATE SET failures = failures + 1, last_failure = excluded.last_failure",
-            params![attempt.user, attempt.source, now.epoch_ms()],
+            params![name, source, now.epoch_ms()],
         )?;
         tx.execute(
             "DELETE FROM login_failures WHERE (name, source) IN
@@ -351,10 +364,10 @@ impl Auth {
             if !s.has_users()? {
                 return Err(Refused::NoUsers);
             }
-            if let Some(wait) = s.throttled(attempt, now)? {
+            if let Some(wait) = s.throttled(&attempt.user, &attempt.source, now)? {
                 return Err(Refused::Throttled(wait));
             }
-            s.fail(attempt, now)?;
+            s.fail(&attempt.user, &attempt.source, now)?;
             Ok(s.stored_hash(&attempt.user)?)
         })?;
         if !password::verify(&attempt.password, stored.as_deref()) {

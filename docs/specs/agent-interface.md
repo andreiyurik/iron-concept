@@ -23,8 +23,8 @@ is the contract that makes the thesis a product surface.
 
 > **v1 scope — deliberately small.** The first release ships exactly this:
 > `AGENTS.md` in every scaffold, `--json` on every read command, and
-> `iron agent mcp` with **seven tools** — `validate`, `explain`, `generate`,
-> `edit`, `test`, `review`, and the read-only device `probe`.
+> `iron agent mcp` with **eight tools** — `validate`, `explain`, `generate`,
+> `edit`, `test`, `review`, `site`, and the read-only device `probe`.
 > Everything else on this page is the design those grow into; the
 > rows marked *deferred* live in [business/deferred.md](../business/deferred.md)
 > with their triggers.
@@ -42,6 +42,7 @@ Every operation exists once, as a function in the `iron-core` library. The
 | Change existing configuration by its dotted path: `set`, `add`, `remove` | `iron edit … --json` | `edit` | project files | ✅ |
 | Simulation scenarios | `iron test --sim --json` | `test` | — | ✅ |
 | Which changes can move equipment | `iron review [RANGE] --json` | `review` | — | ✅ |
+| Values, alarms, history, and command journal of a running site | `iron site … --json` | `site` | — | ✅ |
 | Read an unknown Modbus device | `iron probe … --json` | `probe` | a tag's `source`, with `write` | ✅ |
 | Field verification progress and report | `iron field … --json` | `field` | the report | later |
 | Scaffold from a template | `iron new … --json` | `new` | project files | later |
@@ -81,7 +82,7 @@ and nothing else.
 - stdout MUST carry only JSON-RPC messages, one per line, none containing a
   newline; anything else the server has to say goes to stderr. `REQ-AGT-010 integration`
 - `tools/list` MUST offer exactly `validate`, `explain`, `generate`,
-  `edit`, `test`, `review`, and `probe`, in the registry's order, and a tool's `structuredContent` MUST be the document that the CLI
+  `edit`, `test`, `review`, `site`, and `probe`, in the registry's order, and a tool's `structuredContent` MUST be the document that the CLI
   command with the same arguments prints with `--json` (the **Parity**
   rule above: both are built from the one registry), except where the size
   limit or the rule for equipment below applies. `REQ-AGT-011 integration`
@@ -129,6 +130,25 @@ The exchanges are pinned in
 - `test` MUST run every scenario of the project and stop after 30 seconds,
   reporting as failed each scenario it did not finish. A failure names the
   time, the alarm, the expected and the actual state, and the tag's value. `REQ-AGT-015 unit`
+
+### Reading a running site
+
+- `site` MUST answer with current values, their quality and age; the alarms
+  that are active or unacknowledged; one tag's history, newest first; or the
+  command journal — each in pages, `page.next_offset` naming the next. It
+  sends only `GET` requests. `REQ-AGT-020 integration`
+- The address and the credential come from the environment of the process
+  and never from an argument, so an agent cannot send the token elsewhere:
+  `IRON_SITE_URL` (default `http://127.0.0.1:4000`), `IRON_SITE_TOKEN` or
+  `IRON_SITE_TOKEN_FILE`, and `IRON_SITE_CERT`, a PEM file, for a
+  self-signed site. The token MUST NOT appear in an answer or an error, MUST
+  NOT be sent over plain HTTP to another machine, and MUST NOT follow a
+  redirect. `REQ-AGT-023 integration`
+
+The credential is a [read token](security.md#read-tokens): the server
+refuses everything but reading, whatever this client does. An agent that can
+read the token file can use the token directly, for reading the same things.
+A server on loopback under `--sim` or `iron dev` needs no token.
 
 ## What only a person decides
 

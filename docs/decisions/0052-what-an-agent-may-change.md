@@ -36,6 +36,13 @@ behaviour is in
 - **An invalid result is refused, not written with diagnostics.** `iron dev`
   reloads what is on disk and the rest of the tools refuse an invalid
   project; a batch covers changes that are only valid together.
+- **Live reads use a credential that cannot write.** The server refuses a
+  read token on anything but a `GET`, in the one guard every route passes,
+  so a route added later is covered. A viewer's login would have worked but
+  is a password, and one role change away from acting.
+- **A person places the token; the agent only benefits from it.** Address and
+  token are the process's environment, not tool arguments, or a page the
+  agent reads could tell it to send the token elsewhere.
 - **No remote MCP transport.** A cloud agent has a checkout and a shell in
   its sandbox: it runs the same `iron` binary there, over stdio or as a CLI,
   and hands over a branch.
@@ -53,6 +60,9 @@ behaviour is in
   every client context for documents that vary by question.
 - *Paging `explain`* — area, reference, and mimic already narrow it; an
   oversized answer is cut and says how to ask for less.
+
+- *Expiring or per-area tokens* — deferred with a trigger
+  ([deferred.md](../business/deferred.md)).
 
 ## Trade-offs
 

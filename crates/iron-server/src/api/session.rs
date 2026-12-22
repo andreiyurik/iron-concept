@@ -2,11 +2,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::{Request, State};
-use axum::http::header::{COOKIE, RETRY_AFTER, SET_COOKIE};
+use axum::http::header::{AUTHORIZATION, COOKIE, RETRY_AFTER, SET_COOKIE, UPGRADE};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use iron_auth::{source_key, Attempt, Auth, Refused, Token};
+use iron_auth::{source_key, Attempt, Auth, ReadToken, Reading, Refused, Token};
 use iron_domain::auth::{retry_after_secs, Actor, LIFETIME};
 use iron_transport::Clock;
 use serde_json::{json, Value as JsonValue};
@@ -107,7 +107,43 @@ pub(super) async fn until_ended(auth: Arc<Auth>, clock: Arc<dyn Clock>, token: T
     }
 }
 
+fn read_token(authorization: &HeaderValue) -> Option<ReadToken> {
+    let (scheme, token) = authorization.to_str().ok()?.split_once(' ')?;
+    scheme.eq_ignore_ascii_case("bearer").then(|| ReadToken::parse(token.trim())).flatten()
+}
+
+async fn admit_reader(api: &Api, request: &mut Request) -> Result<(), Response> {
+    let mut given = request.headers().get_all(AUTHORIZATION).iter();
+    let token = given.next().filter(|_| given.next().is_none()).and_then(read_token);
+    let source = request.extensions().get::<Peer>().map(|peer| source_key(peer.0.ip())).unwrap_or_default();
+    let (auth, now, from) = (api.access.auth.clone(), api.clock.now(), source.clone());
+    let reading = blocking(move || auth.read_with(token.as_ref(), &from, now)).await?;
+    let actor = match reading.map_err(|e| refuse(StatusCode::SERVICE_UNAVAILABLE, "auth", &e.to_string()))? {
+        Reading::Admitted(actor) => actor,
+        Reading::Unknown => {
+            log::warn!("a request with an unknown or revoked read token was refused source={source}");
+            let message = "the token is unknown or revoked; make one on the server's host with `iron token add NAME`";
+            return Err(refuse(StatusCode::UNAUTHORIZED, "bad_token", message));
+        }
+        Reading::Throttled(wait) => {
+            let secs = retry_after_secs(wait);
+            let message = format!("too many unknown tokens from this address; try again in {secs} s");
+            return Err(with_retry_after(refuse(StatusCode::TOO_MANY_REQUESTS, "token_throttled", &message), secs));
+        }
+    };
+    if request.method() != Method::GET || request.headers().contains_key(UPGRADE) {
+        log::warn!("a read token tried more than reading and was refused identity={} source={source}", actor.identity);
+        let message = "a read token only reads with GET; a person sends commands and acts on alarms, logged in";
+        return Err(refuse(StatusCode::FORBIDDEN, "read_only_token", message));
+    }
+    request.extensions_mut().insert(actor);
+    Ok(())
+}
+
 pub(super) async fn admit(api: &Api, request: &mut Request) -> Result<(), Response> {
+    if request.headers().contains_key(AUTHORIZATION) {
+        return admit_reader(api, request).await;
+    }
     let token = api.access.token(request.headers());
     let session = match token.clone() {
         Some(token) => session_at(api.access.auth.clone(), &api.clock, token, asked(request.headers())).await?,

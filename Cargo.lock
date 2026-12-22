@@ -732,6 +732,7 @@ dependencies = [
  "iron-testkit",
  "serde",
  "serde_json",
+ "ureq",
 ]
 
 [[package]]

@@ -7,6 +7,7 @@ use crate::io_list::{self, Field};
 use crate::probe::{self, Device};
 use crate::project;
 use crate::sim;
+use crate::site::{self, Site};
 use crate::starters;
 use iron_config::diag::plural;
 use iron_config::schema::listed;
@@ -58,13 +59,14 @@ pub struct Effects {
     pub writes: bool,
     pub destructive: bool,
     pub idempotent: bool,
-    pub reads_device: bool,
+    pub open_world: bool,
 }
 
 impl Effects {
-    pub const READS_PROJECT: Effects = Effects { writes: false, destructive: false, idempotent: true, reads_device: false };
-    pub const WRITES_PROJECT: Effects = Effects { writes: true, destructive: true, idempotent: false, reads_device: false };
-    pub const READS_DEVICE: Effects = Effects { writes: true, destructive: true, idempotent: false, reads_device: true };
+    pub const READS_PROJECT: Effects = Effects { writes: false, destructive: false, idempotent: true, open_world: false };
+    pub const WRITES_PROJECT: Effects = Effects { writes: true, destructive: true, idempotent: false, open_world: false };
+    pub const READS_SITE: Effects = Effects { writes: false, destructive: false, idempotent: true, open_world: true };
+    pub const READS_DEVICE: Effects = Effects { writes: true, destructive: true, idempotent: false, open_world: true };
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -121,7 +123,7 @@ const fn param(name: &'static str, cli: Cli, kind: Kind, placeholder: &'static s
     Param { name, cli, kind, required: false, choices: &[], placeholder, description }
 }
 
-pub const OPERATIONS: [Operation; 7] = [
+pub const OPERATIONS: [Operation; 8] = [
     Operation {
         name: "validate",
         title: "Validate the project",
@@ -239,6 +241,7 @@ pub const OPERATIONS: [Operation; 7] = [
     EDIT,
     TEST,
     REVIEW,
+    SITE,
     Operation {
         name: "probe",
         title: "Probe an unknown Modbus TCP device",
@@ -346,6 +349,37 @@ const TEST: Operation = Operation {
     examples: &["iron test --sim"],
     effects: Effects::READS_PROJECT,
     narrower: "fix the failures shown and test again",
+};
+
+const SITE: Operation = Operation {
+    name: "site",
+    title: "Read a running site",
+    summary: "read values, alarms, history, or the command journal of a running site; it changes nothing",
+    description: "Read the running site: `what` = values (now, with quality and age), alarms (active or unacknowledged), history (one \
+                  `tag`, over `last`), or commands (the journal, newest first). Read-only: it cannot send a command or acknowledge an \
+                  alarm. The site's address and token come from the environment, set by a person; never ask for the token. A value \
+                  whose quality is not GOOD is not to be relied on.",
+    params: &[
+        Param {
+            name: "what",
+            cli: Cli::Positional,
+            kind: Kind::Text,
+            required: true,
+            choices: &site::WHAT,
+            placeholder: "WHAT",
+            description: "values, alarms, history, or commands.",
+        },
+        param("tag", Cli::Named("--tag"), Kind::Text, "TAG", "One tag's path; history needs it."),
+        param("area", Cli::Named("--area"), Kind::Text, "AREA", "Only this area."),
+        param("last", Cli::Named("--last"), Kind::Text, "SPAN", "history: how far back, such as 30m, 6h, or 7d (1h)."),
+        param("width", Cli::Named("--width"), Kind::Text, "WIDTH", "history: raw, 1m, 5m, 1h, or 1d; chosen from `last` when left out."),
+        param("limit", Cli::Named("--limit"), Kind::Text, "N", "How many entries, at most 200 (50)."),
+        param("offset", Cli::Named("--offset"), Kind::Text, "N", "Skip this many: `page.next_offset` of the answer before."),
+    ],
+    fields: &[],
+    examples: &["iron site values --area zone_1", "iron site history --tag zone_1.air_temperature --last 6h", "iron site alarms"],
+    effects: Effects::READS_SITE,
+    narrower: "ask for one area or tag, or a smaller limit",
 };
 
 const REVIEW: Operation = Operation {
@@ -680,6 +714,18 @@ pub fn run(op: &Operation, context: &Context, args: &Map<String, Json>) -> Resul
         }
         "edit" => edit_config(&Call { op, context, args, files: &files()? }, flag("dry_run")),
         "test" => Ok(simulate(&files()?)),
+        "site" => {
+            let ask = site::Ask {
+                what: text("what").unwrap_or_default(),
+                tag: text("tag"),
+                area: text("area"),
+                last: text("last"),
+                width: text("width"),
+                limit: text("limit"),
+                offset: text("offset"),
+            };
+            site::read(&Site::from_env()?, &ask)
+        }
         "review" => review(root, text("range").as_deref(), flag("check")),
         other => Err(format!("unknown operation '{other}'")),
     }

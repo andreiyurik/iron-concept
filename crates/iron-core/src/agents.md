@@ -366,6 +366,7 @@ iron explain --effective [REF]   tags and commands with every default filled in,
 iron generate tag|alarm|command|rule|connection|type|instance NAME --FIELD VALUE…   add one entry
 iron generate from-io-list FILE --map "…"   import an IO list into config/tags/
 iron edit set|add|remove REF VALUE   change an existing entry
+iron site values|alarms|history|commands   read the running site; it changes nothing
 iron review [COMMIT|FROM..TO]   which changes can move equipment
 iron agent mcp           the same commands, validate to probe, as MCP tools over stdio
 iron server --sim --data-dir DIR   the same site without the watcher, as a service runs it
