@@ -127,9 +127,13 @@ pub fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {
         return Err((p.span, p.path.clone(), format!("the file cannot be edited: {}", p.message)));
     }
     let at = |path: &[String]| path.join(".");
+    let keep = |text: String| keeps_the_rest(root.as_ref(), &text, edit).map(|()| text);
     let text = match edit {
         Edit::Set { path, value, .. } => {
             let (parent, key) = last(path)?;
+            if let Some(list) = list_at(root.as_ref(), parent) {
+                return keep(set_item(src, list, key, value, &at(path))?);
+            }
             let map = find(root.as_ref(), parent)?;
             match map.and_then(|m| entry(m, key)) {
                 Some(e) => set(src, e, value, &at(path)),
@@ -137,6 +141,9 @@ pub fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {
             }
         }
         Edit::Add { path, key, value, .. } => {
+            if let Some(list) = list_at(root.as_ref(), path) {
+                return keep(insert_item(src, list, key, value, &at(path))?);
+            }
             let map = find(root.as_ref(), path)?;
             if let Some(e) = map.and_then(|m| entry(m, key)) {
                 let message = format!("'{key}' already exists; use set to change it");
@@ -146,6 +153,9 @@ pub fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {
         }
         Edit::Remove { path, .. } => {
             let (parent, key) = last(path)?;
+            if let Some(list) = list_at(root.as_ref(), parent) {
+                return keep(remove_item(src, list, key, &at(path))?);
+            }
             let map = find(root.as_ref(), parent)?.ok_or((Span::default(), at(path), format!("'{}' not found", at(path))))?;
             let i = map.entries().and_then(|es| es.iter().position(|e| &e.key == key));
             let i = i.ok_or((map.span, at(path), format!("'{}' not found", at(path))))?;
@@ -154,13 +164,7 @@ pub fn edit_text(src: &str, edit: &Edit) -> Result<String, Refusal> {
         }
         Edit::Mimic { .. } | Edit::NewMimic { .. } => Err(not_yaml()),
     }?;
-    let changed = match edit {
-        Edit::Set { path, .. } | Edit::Remove { path, .. } => path.clone(),
-        Edit::Add { path, key, .. } => path.iter().chain([key]).cloned().collect(),
-        Edit::Mimic { .. } | Edit::NewMimic { .. } => Vec::new(),
-    };
-    keeps_the_rest(root.as_ref(), &text, &changed, value)?;
-    Ok(text)
+    keep(text)
 }
 
 fn shape(node: &Node) -> String {
@@ -174,12 +178,14 @@ fn shape(node: &Node) -> String {
 }
 
 fn leaves(node: &Node, prefix: &[String], out: &mut Vec<(Vec<String>, String)>) {
-    for e in node.entries().unwrap_or_default() {
-        let path: Vec<String> = prefix.iter().chain([&e.key]).cloned().collect();
-        if e.value.entries().is_some_and(|es| !es.is_empty()) {
-            leaves(&e.value, &path, out);
+    let entries = node.entries().unwrap_or_default().iter().map(|e| (e.key.clone(), &e.value));
+    let items = node.items().unwrap_or_default().iter().enumerate().map(|(i, item)| (i.to_string(), item));
+    for (step, child) in entries.chain(items) {
+        let path: Vec<String> = prefix.iter().cloned().chain([step]).collect();
+        if child.entries().is_some_and(|es| !es.is_empty()) || child.items().is_some_and(|items| !items.is_empty()) {
+            leaves(child, &path, out);
         } else {
-            out.push((path, shape(&e.value)));
+            out.push((path, shape(child)));
         }
     }
 }
@@ -195,7 +201,13 @@ fn reads_back(node: Option<&Node>, value: Option<&Value>) -> bool {
     }
 }
 
-fn keeps_the_rest(before: Option<&Node>, text: &str, changed: &[String], value: Option<&Value>) -> Result<(), Refusal> {
+fn keeps_the_rest(before: Option<&Node>, text: &str, edit: &Edit) -> Result<(), Refusal> {
+    let (changed, value) = match edit {
+        Edit::Set { path, value, .. } => (path.clone(), Some(value)),
+        Edit::Add { path, key, value, .. } => (path.iter().chain([key]).cloned().collect(), Some(value)),
+        Edit::Remove { path, .. } => (path.clone(), None),
+        Edit::Mimic { .. } | Edit::NewMimic { .. } => return Err(not_yaml()),
+    };
     let refusal = |message: &str| (Span::default(), changed.join("."), message.to_string());
     let (after, problems) = yaml::parse(text);
     if !problems.is_empty() {
@@ -205,18 +217,112 @@ fn keeps_the_rest(before: Option<&Node>, text: &str, changed: &[String], value: 
     if let Some(root) = before {
         leaves(root, &[], &mut kept);
     }
-    let node = |path: &[String]| path.iter().try_fold(after.as_ref()?, |n, k| n.get(k));
-    if !reads_back(node(changed), value) {
+    let node = |path: &[String]| path.iter().try_fold(after.as_ref()?, |n, k| n.child(k));
+    let moved_item = changed.split_last().and_then(|(step, list)| {
+        let items = list_at(before, list)?.items()?.len();
+        let shift: isize = match edit {
+            Edit::Add { .. } => 1,
+            Edit::Remove { .. } => -1,
+            _ => 0,
+        };
+        Some((list, step.parse::<isize>().ok()?, shift, items))
+    });
+    let reads_back = match moved_item {
+        Some((list, _, -1, items)) => node(list).and_then(Node::items).is_some_and(|left| left.len() + 1 == items),
+        _ => reads_back(node(&changed), value),
+    };
+    if !reads_back {
         return Err(refusal("the edit would not read back as the value given; check the file's syntax around it"));
     }
+    let now_at = |path: &[String]| -> Vec<String> {
+        let mut path = path.to_vec();
+        if let Some((list, index, shift, _)) = moved_item.filter(|(list, ..)| path.starts_with(list)) {
+            let step = path.get(list.len()).and_then(|step| step.parse::<isize>().ok());
+            if let Some(step) = step.filter(|step| *step >= index) {
+                path[list.len()] = (step + shift).to_string();
+            }
+        }
+        path
+    };
+    let replaced = |path: &[String]| path.starts_with(&changed) && !matches!((edit, moved_item), (Edit::Add { .. }, Some(_)));
     let moved = kept
         .iter()
-        .filter(|(path, _)| !path.starts_with(changed) && !changed.starts_with(path))
-        .any(|(path, before)| node(path).map(shape).as_ref() != Some(before));
+        .filter(|(path, _)| !replaced(path) && !changed.starts_with(path))
+        .any(|(path, before)| node(&now_at(path)).map(shape).as_ref() != Some(before));
     if moved {
         return Err(refusal("the edit would change entries it does not name; check the file's indentation"));
     }
     Ok(())
+}
+
+fn list_at<'n>(root: Option<&'n Node>, path: &[String]) -> Option<&'n Node> {
+    path.iter().try_fold(root?, |node, step| node.child(step)).filter(|node| node.items().is_some())
+}
+
+fn item<'n>(list: &'n Node, step: &str, path: &str) -> Result<(usize, &'n Node), Refusal> {
+    let items = list.items().unwrap_or_default();
+    let index = step.parse::<usize>().ok().filter(|index| *index < items.len());
+    let message = || format!("'{path}' not found; the list holds {} items, counted from 0", items.len());
+    index.map(|index| (index, &items[index])).ok_or_else(|| (list.span, path.into(), message()))
+}
+
+fn set_item(src: &str, list: &Node, step: &str, value: &Value, path: &str) -> Result<String, Refusal> {
+    let (_, item) = item(list, step, path)?;
+    if !matches!(item.kind, Kind::Scalar { .. }) && !flow(src, item) {
+        return Err((item.span, path.into(), format!("'{path}' holds a block; set its fields, or remove it and add the new value")));
+    }
+    Ok(splice(src, item.span, &inline(value)))
+}
+
+fn item_line(src: &str, item: &Node, path: &str) -> Result<usize, Refusal> {
+    let start = item.span.start - column(src, item.span.start);
+    if src[start..item.span.start].trim() == "-" {
+        Ok(start)
+    } else {
+        Err((item.span, path.into(), format!("'{path}' does not start its own line")))
+    }
+}
+
+fn insert_item(src: &str, list: &Node, step: &str, value: &Value, path: &str) -> Result<String, Refusal> {
+    let items = list.items().unwrap_or_default();
+    let refusal = |message: String| (list.span, format!("{path}.{step}"), message);
+    let index = step.parse::<usize>().ok().filter(|index| *index <= items.len());
+    let index = index.ok_or_else(|| refusal(format!("a new item takes a position from 0 to {}, not '{step}'", items.len())))?;
+    let point = |at: usize| Span { start: at, end: at };
+    let text = inline(value);
+    if flow(src, list) {
+        return Ok(match (items.get(index), items.last()) {
+            (Some(next), _) => splice(src, point(next.span.start), &format!("{text}, ")),
+            (None, Some(last)) => splice(src, point(last.span.end), &format!(", {text}")),
+            (None, None) => splice(src, list.span, &format!("[{text}]")),
+        });
+    }
+    let last = items.last().ok_or_else(|| refusal("cannot add to an empty block".into()))?;
+    let neighbour = items.get(index).unwrap_or(last);
+    let line = item_line(src, neighbour, path)?;
+    let dash = src[line..].find('-').unwrap_or(0);
+    let nl = if src.contains("\r\n") { "\r\n" } else { "\n" };
+    let at = if index < items.len() { line } else { line_end(src, last.span) };
+    let sep = if at == src.len() && !src.ends_with('\n') { nl } else { "" };
+    Ok(splice(src, point(at), &format!("{sep}{}- {text}{nl}", &src[line..line + dash])))
+}
+
+fn remove_item(src: &str, list: &Node, step: &str, path: &str) -> Result<String, Refusal> {
+    let (index, item) = item(list, step, path)?;
+    let items = list.items().unwrap_or_default();
+    if flow(src, list) {
+        let span = match (index.checked_sub(1).map(|i| &items[i]), items.get(index + 1)) {
+            (_, Some(next)) => Span { start: item.span.start, end: next.span.start },
+            (Some(previous), None) => Span { start: previous.span.end, end: item.span.end },
+            (None, None) => return Ok(splice(src, list.span, "[]")),
+        };
+        return Ok(splice(src, span, ""));
+    }
+    if items.len() == 1 {
+        return Err((item.span, path.into(), format!("'{path}' is the only item; remove the whole list")));
+    }
+    let start = item_line(src, item, path)?;
+    Ok(splice(src, Span { start, end: line_end(src, item.span) }, ""))
 }
 
 fn last(path: &[String]) -> Result<(&[String], &String), Refusal> {
@@ -233,7 +339,7 @@ fn find<'n>(root: Option<&'n Node>, path: &[String]) -> Result<Option<&'n Node>,
     };
     for (i, key) in path.iter().enumerate() {
         let here = path[..=i].join(".");
-        node = &entry(node, key).ok_or((node.span, here.clone(), format!("'{here}' not found")))?.value;
+        node = node.child(key).ok_or((node.span, here.clone(), format!("'{here}' not found")))?;
     }
     if node.entries().is_none() {
         return Err((node.span, path.join("."), format!("'{}' is not a mapping", path.join("."))));

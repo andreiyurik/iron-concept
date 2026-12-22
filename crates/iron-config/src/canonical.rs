@@ -28,6 +28,10 @@ fn canonical(project: &Project) -> String {
     if !project.mimics.is_empty() {
         document.push(Member::new("mimics", map(project.mimics.iter().map(|(name, m)| (name.clone(), Value::Text(m.svg.clone()))))));
     }
+    if !project.dashboards.is_empty() {
+        document
+            .push(Member::new("dashboards", map(project.dashboards.iter().map(|(name, d)| (name.clone(), Value::Text(d.canonical()))))));
+    }
     let mut out = String::new();
     encode(&Value::Map(document), &mut out);
     out

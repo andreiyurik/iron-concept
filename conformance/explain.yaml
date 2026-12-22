@@ -299,14 +299,14 @@ cases:
       config/tags/a.yaml: |
         a:
           t: { source: "sim://sine:0:10:60s", type: float32, unit: m, range: [0, 10] }
-      config/dashboards/a.yaml: |
-        a_overview:
-          widgets: [{ trend: a.t }]
+      config/plugins.yaml: |
+        a_plugin:
+          entries: [{ trend: a.t }]
     query: manifest
     expect:
       json:
-        not_implemented: [dashboards, plugins, historian, adjustments, edge_targets, command_journal]
-      absent: [a_overview, widgets]
+        not_implemented: [plugins, historian, adjustments, edge_targets, command_journal]
+      absent: [a_plugin, entries]
 
   - name: a mimic's bindings, buttons, labels, and the tags of its areas it does not show
     requirement: REQ-AGT-021
@@ -784,3 +784,50 @@ cases:
       json:
         connections:
           plc: { config: { host: 10.0.0.8, port: 4840, security: none, timeout: 5s }, used_by: { tags: [tank_01.full], commands: [] } }
+
+  - name: the manifest lists each dashboard with what it shows, and a tag where it is shown
+    requirement: REQ-CLI-029
+    files: &screens
+      config/tags/a.yaml: |
+        tank:
+          level: { source: "modbus://h/input/0", type: float32, unit: "%", range: [0, 100] }
+      config/commands/a.yaml: |
+        tank:
+          speed: { target: "modbus://h/holding/1", type: float32, unit: "%", limits: [0, 100] }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg"><rect data-iron-command="tank.speed" data-iron-command-value="0"/></svg>
+      config/dashboards/plant.yaml: |
+        title: Plant
+        widgets:
+          - { type: mimic, mimic: plant }
+          - { type: faceplate, area: tank }
+    query: manifest
+    expect:
+      json:
+        dashboards:
+          plant:
+            area: false
+            file: config/dashboards/plant.yaml
+            line: 1
+            title: Plant
+            widgets: [{ type: mimic, mimic: plant }, { type: faceplate, area: tank }]
+            tags: [tank.level]
+            commands: [tank.speed]
+        tags: { tank.level: { shown_on: [], dashboards: [plant] } }
+        commands: { tank.speed: { dashboards: [plant] } }
+
+  - name: a dashboard answers with its address, its tags, and its commands
+    requirement: REQ-CLI-029
+    files: *screens
+    query: { ref: plant }
+    expect:
+      json: { dashboards: { plant: { title: Plant } }, tags: {} }
+      present: ["dashboard, at #/dashboard/plant", "tags        tank.level", "commands    tank.speed", "  - { type: faceplate, area: tank }"]
+
+  - name: an area without a dashboard says what it shows and how to change it
+    requirement: REQ-CLI-029
+    files: *screens
+    query: { area: tank }
+    expect:
+      json: { dashboard: null }
+      present: ["iron generate dashboard tank"]

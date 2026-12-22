@@ -1,3 +1,4 @@
+use crate::dashboard::Dashboard;
 use crate::mimic::Mimic;
 use crate::protocol::{Address, Settings};
 use crate::schema::POLICIES;
@@ -203,6 +204,7 @@ pub struct DeviceType {
     pub params: BTreeMap<String, TypeParam>,
     pub tags: Vec<String>,
     pub commands: Vec<String>,
+    pub dashboard: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -225,6 +227,7 @@ pub struct Project {
     pub historian: Retention,
     pub notifications: Option<Notifications>,
     pub mimics: BTreeMap<String, Mimic>,
+    pub dashboards: BTreeMap<String, Dashboard>,
     pub types: BTreeMap<String, DeviceType>,
     pub instances: BTreeMap<String, Instance>,
     pub declared: Declarations,
@@ -361,9 +364,21 @@ impl Project {
     }
 
     #[must_use]
-    pub fn only_mimics_differ(&self, other: &Project) -> bool {
-        let Project { tags, commands, derived_order, connections, historian, notifications, mimics, types, instances, declared } = self;
-        *mimics != other.mimics
+    pub fn only_screens_differ(&self, other: &Project) -> bool {
+        let Project {
+            tags,
+            commands,
+            derived_order,
+            connections,
+            historian,
+            notifications,
+            mimics,
+            dashboards,
+            types,
+            instances,
+            declared,
+        } = self;
+        (*mimics != other.mimics || *dashboards != other.dashboards)
             && *tags == other.tags
             && *commands == other.commands
             && *derived_order == other.derived_order

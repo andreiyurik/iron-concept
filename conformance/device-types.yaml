@@ -546,7 +546,7 @@ cases:
       - { code: IRON-E101, at: "config/types/v.yaml:5", path: "v.params.b.type", message: "unknown parameter type" }
       - { code: IRON-E106, at: "config/types/v.yaml:6", path: "v.params.c.default", message: "expected integer" }
       - { code: IRON-E016, at: "config/types/v.yaml:8", path: "v_1.open.target", message: "a tag cannot have a writable target (instance v_1)" }
-      - { code: IRON-E900, at: "config/types/v.yaml:9", path: "v.dashboard", message: "not implemented" }
+      - { code: IRON-E160, at: "config/types/v.yaml:9", path: "v_1.dashboard", message: "needs a list of widgets" }
 
   - name: a type without instances is a warning, a type others extend is not
     requirement: REQ-TYP-007

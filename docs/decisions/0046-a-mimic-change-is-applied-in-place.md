@@ -66,7 +66,8 @@ transport, the intake, the historian, and the alarm journal never see one.
 - The edge's session and the Command Service keep the config hash the site
   started with ([cli.md](../specs/cli.md#iron-dev)): replacing it would stop
   commands for a mismatch that does not exist.
-- The terminal says "applied in place"; the process log says `changed=mimics`.
+- The terminal says "applied in place"; the process log says `changed=screens`
+  (dashboards are swapped the same way, [ADR 0054](0054-a-dashboard-is-a-list-of-widgets.md)).
 
 ## Revisit when
 

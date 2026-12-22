@@ -78,8 +78,8 @@ centrifugal_pump` the parameters and the instances.
   expand only into tags and its `commands` only into commands, so the
   READ/WRITE separation holds inside a type as outside it. `REQ-TYP-001 unit`
 - A type file is `config/types/<name>.yaml`, the name one path segment, and
-  holds only `extends`, `description`, `params`, `tags`, and `commands`,
-  under the schemas of tags and commands. Anything else MUST be an error.
+  holds only `extends`, `description`, `params`, `tags`, `commands`, and
+  `dashboard`, under the schemas of tags, commands, and dashboards. Anything else MUST be an error.
   A type that no instance uses and no type extends MUST be reported as a
   warning (IRON-W100): its content was not checked. `REQ-TYP-007 unit`
 - **Inheritance.** A type MAY extend one other (`extends: motor`). Its
@@ -133,9 +133,32 @@ centrifugal_pump` the parameters and the instances.
   reviewed as exactly that, MUST be part of `iron validate`.
   `REQ-TYP-016 integration pending`
 
-A type's `dashboard:` section is refused as not implemented (IRON-E900).
 Why the rules are these is
 [ADR 0049](../decisions/0049-device-types-expand-in-the-configuration-model.md).
+
+## A screen for every instance
+
+```yaml
+dashboard:
+  title: "{title}"
+  widgets:
+    - { type: status, tag: "{instance}.running", when_true: Running, when_false: Stopped }
+    - { type: command_button, command: "{instance}.run", value: true, label: Start }
+    - { type: trend, tags: ["{instance}.current"] }
+```
+
+The section is a dashboard file's content
+([visual-system.md](visual-system.md#custom-dashboards)). It is the screen of
+each instance's area, and `{ type: faceplate, area: pump_01 }` places it on
+another screen.
+
+- An instance MUST get its type's `dashboard` exactly as if it were written
+  in `config/dashboards/<instance>.yaml`; that file, when it exists, MUST
+  win. A child type's `widgets` replace its parent's, and `dashboard: null`
+  removes them. `REQ-TYP-025 unit`
+- A widget whose tag or command the instance removed with `null` MUST be
+  left off that instance's screen, a trend losing only that pen; any other
+  unknown name stays an error. `REQ-TYP-026 unit`
 
 ## Importing the real world: IO lists
 

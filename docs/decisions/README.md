@@ -60,6 +60,7 @@ support are in [../specs/](../specs/).
 | [0051](0051-opc-ua-client.md) | OPC UA: the adopted client, trust by fingerprint, one session at a time | Proposed |
 | [0052](0052-what-an-agent-may-change.md) | What an agent may change, and what is left to a person | Proposed |
 | [0053](0053-plc-logic-in-structured-text.md) | PLC logic in the project, in Structured Text, on IronPLC | Proposed |
+| [0054](0054-a-dashboard-is-a-list-of-widgets.md) | A dashboard is a list of widgets with widths in words, and an area is its own faceplate | Proposed |
 | [0056](0056-own-s7-client.md) | Our own S7 client: many addresses per request, a bit written as a bit | Proposed |
 
 ## Proposing a decision

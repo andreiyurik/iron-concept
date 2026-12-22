@@ -5,7 +5,7 @@
   import ConfirmStep from './ConfirmStep.svelte';
   import Badge from './kit/Badge.svelte';
 
-  let { flow }: { flow: CommandFlow } = $props();
+  let { flow, unit = null }: { flow: CommandFlow; unit?: string | null } = $props();
 
   onDestroy(() => flow.stop());
 </script>
@@ -13,7 +13,7 @@
 {#if flow.pending}
   <div class="step">
     <ConfirmStep label="Confirm {flow.pending.command}" testid="mimic-confirm" confirmTestid="mimic-confirm-button" busy={flow.sending} onconfirm={() => void flow.confirm()} oncancel={() => flow.cancel()}>
-      Send <code>{flow.pending.command}</code> = <strong>{shown(flow.pending.value, null)}</strong>. This writes to the device.
+      Send <code>{flow.pending.command}</code> = <strong>{shown(flow.pending.value, unit)}</strong>. This writes to the device.
     </ConfirmStep>
   </div>
 {/if}
@@ -21,7 +21,7 @@
 {#if flow.entry}
   <p class="state" class:fault-text={unsuccessful(flow.entry)} aria-live="polite" data-testid="mimic-command-state" data-state={flow.entry.state}>
     <Badge tone={unsuccessful(flow.entry) ? 'fault' : 'neutral'}>{flow.entry.state}</Badge>
-    <code>{flow.entry.command}</code> = {shown(flow.entry.value, null)} · {describe(flow.entry)}
+    <code>{flow.entry.command}</code> = {shown(flow.entry.value, unit)} · {describe(flow.entry)}
   </p>
 {/if}
 

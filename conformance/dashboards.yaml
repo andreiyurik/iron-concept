@@ -1,0 +1,269 @@
+# Project files with dashboards in, the same project written another way or the
+# diagnostics out. Spec: docs/specs/visual-system.md#custom-dashboards.
+# `equals`: files of a project whose config hash is the same.
+# `expect`: every diagnostic, warnings included: `at` is file:line, and
+# `message` a part of its text.
+cases:
+  - name: every widget on one screen, the defaults written out are the same screen
+    requirement: REQ-VIS-033
+    files:
+      config/tags/a.yaml: |
+        tank:
+          level: { source: "modbus://h/input/0", type: float32, unit: "%", range: [0, 100] }
+          pump: { source: "modbus://h/coil/0", type: bool }
+      config/commands/a.yaml: |
+        tank:
+          run: { target: "modbus://h/coil/1", type: bool }
+          speed: { target: "modbus://h/holding/1", type: float32, unit: "%", limits: [0, 100] }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg"/>
+      config/dashboards/plant.yaml: |
+        title: Plant
+        widgets:
+          - { type: heading, text: Tank }
+          - { type: numeric, tag: tank.level }
+          - { type: status, tag: tank.pump, when_true: Running, when_false: Stopped }
+          - { type: command_button, command: tank.run, value: true, label: Start }
+          - { type: setpoint, command: tank.speed }
+          - { type: trend, tags: [tank.level, tank.pump] }
+          - { type: mimic, mimic: plant }
+          - { type: faceplate, area: tank }
+          - { type: alarm_panel }
+          - { type: text, text: Call the shift lead before draining. }
+    equals:
+      config/tags/a.yaml: |
+        tank:
+          level: { source: "modbus://h/input/0", type: float32, unit: "%", range: [0, 100] }
+          pump: { source: "modbus://h/coil/0", type: bool }
+      config/commands/a.yaml: |
+        tank:
+          run: { target: "modbus://h/coil/1", type: bool }
+          speed: { target: "modbus://h/holding/1", type: float32, unit: "%", limits: [0, 100] }
+      config/mimics/plant.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg"/>
+      config/dashboards/plant.yaml: |
+        title: Plant
+        widgets:
+          - { type: heading, text: Tank }
+          - { type: numeric, tag: tank.level, width: quarter }
+          - { type: status, tag: tank.pump, when_true: Running, when_false: Stopped, width: quarter }
+          - { type: command_button, command: tank.run, value: true, label: Start, width: quarter }
+          - { type: setpoint, command: tank.speed, width: half }
+          - { type: trend, tags: [tank.level, tank.pump], span: 1h, width: half }
+          - { type: mimic, mimic: plant, width: full }
+          - { type: faceplate, area: tank, width: half }
+          - { type: alarm_panel, width: full }
+          - { type: text, text: Call the shift lead before draining., width: full }
+
+  - name: what a dashboard file may hold
+    requirement: REQ-VIS-033
+    files:
+      config/tags/a.yaml: |
+        tank:
+          level: { source: "modbus://h/input/0", type: float32, unit: "%", range: [0, 100] }
+      config/dashboards/plant.yaml: |
+        layout: grid
+        widgets:
+          - { type: gauge, tag: tank.level }
+          - { type: numeric, tag: tank.level, position: [0, 0] }
+          - { type: numeric, tag: tank.level, width: wide }
+          - { tag: tank.level }
+          - { type: numeric }
+          - tank.level
+          - { type: trend, tags: [tank.level], span: 2h }
+          - { type: trend, tags: tank.level }
+          - { type: alarm_panel, areas: tank }
+      config/dashboards/empty.yaml: |
+        title: Empty
+      config/dashboards/My-Plant.yaml: |
+        widgets: [{ type: numeric, tag: tank.level }]
+    expect:
+      - { code: IRON-E003, at: "config/dashboards/plant.yaml:1", path: "plant.layout", message: "unknown field" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:3", path: "plant.widgets[0].type", message: "unknown widget 'gauge'" }
+      - { code: IRON-E003, at: "config/dashboards/plant.yaml:4", path: "plant.widgets[1].position", message: "unknown field" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:5", path: "plant.widgets[2].width", message: "unknown `width`" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:6", path: "plant.widgets[3]", message: "needs `type`" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:7", path: "plant.widgets[4]", message: "needs `tag`" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:8", path: "plant.widgets[5]", message: "must be a mapping" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:9", path: "plant.widgets[6].span", message: "unknown `span`" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:10", path: "plant.widgets[7].tags", message: "a list of 1 to 6 tags" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:11", path: "plant.widgets[8].areas", message: "must be a list" }
+      - { code: IRON-E160, at: "config/dashboards/empty.yaml:1", path: "empty", message: "needs a list of widgets" }
+      - { code: IRON-E160, at: "config/dashboards/My-Plant.yaml:1", path: "My-Plant", message: "cannot name a dashboard" }
+
+  - name: a widget shows a tag that exists and that it can show
+    requirement: REQ-VIS-034
+    files:
+      config/tags/a.yaml: |
+        tank:
+          level: { source: "modbus://h/input/0", type: float32, unit: "%", range: [0, 100] }
+          pump: { source: "modbus://h/coil/0", type: bool }
+      config/dashboards/plant.yaml: |
+        widgets:
+          - { type: numeric, tag: tank.pump }
+          - { type: status, tag: tank.level }
+          - { type: trend, tags: [tank.level, tank.flow] }
+    expect:
+      - { code: IRON-E161, at: "config/dashboards/plant.yaml:2", path: "plant.widgets[0].tag", message: "is a bool tag" }
+      - { code: IRON-E161, at: "config/dashboards/plant.yaml:3", path: "plant.widgets[1].tag", message: "is not a bool tag" }
+      - { code: IRON-E161, at: "config/dashboards/plant.yaml:4", path: "plant.widgets[2].tags", message: "no tag named 'tank.flow'" }
+
+  - name: a control widget names a command and sends a value it takes
+    requirement: REQ-VIS-003
+    files:
+      config/tags/a.yaml: |
+        tank:
+          pump: { source: "modbus://h/coil/0", type: bool }
+      config/commands/a.yaml: |
+        tank:
+          run: { target: "modbus://h/coil/1", type: bool }
+          speed: { target: "modbus://h/holding/1", type: float32, unit: "%", limits: [0, 100] }
+      config/dashboards/plant.yaml: |
+        widgets:
+          - { type: command_button, tag: tank.pump, command: tank.run, value: true }
+          - { type: command_button, command: tank.pump, value: true }
+          - { type: setpoint, command: tank.level }
+          - { type: command_button, command: tank.run, value: 1 }
+          - { type: command_button, command: tank.speed, value: 120 }
+          - { type: command_button, command: tank.run }
+    expect:
+      - { code: IRON-E003, at: "config/dashboards/plant.yaml:2", path: "plant.widgets[0].tag", message: "unknown field" }
+      - { code: IRON-E162, at: "config/dashboards/plant.yaml:3", path: "plant.widgets[1].command", message: "'tank.pump' is a tag, not a command" }
+      - { code: IRON-E162, at: "config/dashboards/plant.yaml:4", path: "plant.widgets[2].command", message: "no command named 'tank.level'" }
+      - { code: IRON-E162, at: "config/dashboards/plant.yaml:5", path: "plant.widgets[3].value", message: "takes true or false" }
+      - { code: IRON-E162, at: "config/dashboards/plant.yaml:6", path: "plant.widgets[4].value", message: "accepts 0 to 100" }
+      - { code: IRON-E160, at: "config/dashboards/plant.yaml:7", path: "plant.widgets[5]", message: "needs `value`" }
+
+  - name: a mimic, an area, and a faceplate one level deep
+    requirement: REQ-VIS-035
+    files:
+      config/tags/a.yaml: |
+        tank: { pump: { source: "modbus://h/coil/0", type: bool } }
+        well: { pump: { source: "modbus://h/coil/1", type: bool } }
+      config/dashboards/plant.yaml: |
+        widgets:
+          - { type: mimic, mimic: plant }
+          - { type: faceplate, area: river }
+          - { type: faceplate, area: tank }
+          - { type: alarm_panel, areas: [well, river] }
+      config/dashboards/tank.yaml: |
+        widgets:
+          - { type: faceplate, area: well }
+    expect:
+      - { code: IRON-E163, at: "config/dashboards/plant.yaml:2", path: "plant.widgets[0].mimic", message: "there is no config/mimics/plant.svg" }
+      - { code: IRON-E163, at: "config/dashboards/plant.yaml:3", path: "plant.widgets[1].area", message: "no area named 'river'" }
+      - { code: IRON-E163, at: "config/dashboards/plant.yaml:4", path: "plant.widgets[2].area", message: "holds faceplates itself" }
+      - { code: IRON-E163, at: "config/dashboards/plant.yaml:5", path: "plant.widgets[3].areas", message: "no area named 'river'" }
+
+  - name: every instance gets its type's screen, one line places it on another, and a screen in a file wins
+    requirement: REQ-TYP-025
+    files:
+      config/types/pump.yaml: |
+        params: { n: { type: integer }, title: { type: text } }
+        tags:
+          running: { source: "modbus://h/coil/{n}", type: bool }
+        commands:
+          run: { target: "modbus://h/coil/{n + 10}", type: bool }
+        dashboard:
+          title: "{title}"
+          widgets:
+            - { type: status, tag: "{instance}.running", when_true: Running, when_false: Stopped }
+            - { type: command_button, command: "{instance}.run", value: true, label: "Start {title}" }
+      config/tags/a.yaml: |
+        instances:
+          pump_1: { type: pump, n: 1, title: North }
+          pump_2: { type: pump, n: 2, title: South }
+      config/dashboards/plant.yaml: |
+        widgets:
+          - { type: faceplate, area: pump_1 }
+      config/dashboards/pump_2.yaml: |
+        widgets: [{ type: status, tag: pump_2.running }]
+    equals:
+      config/tags/a.yaml: |
+        pump_1: { running: { source: "modbus://h/coil/1", type: bool } }
+        pump_2: { running: { source: "modbus://h/coil/2", type: bool } }
+      config/commands/a.yaml: |
+        pump_1: { run: { target: "modbus://h/coil/11", type: bool } }
+        pump_2: { run: { target: "modbus://h/coil/12", type: bool } }
+      config/dashboards/plant.yaml: |
+        widgets:
+          - { type: faceplate, area: pump_1 }
+      config/dashboards/pump_1.yaml: |
+        title: North
+        widgets:
+          - { type: status, tag: pump_1.running, when_true: Running, when_false: Stopped }
+          - { type: command_button, command: pump_1.run, value: true, label: Start North }
+      config/dashboards/pump_2.yaml: |
+        widgets: [{ type: status, tag: pump_2.running }]
+
+  - name: a widget whose tag or command an instance removed is left off that instance's screen
+    requirement: REQ-TYP-026
+    files:
+      config/types/pump.yaml: |
+        params: { n: { type: integer } }
+        tags:
+          running: { source: "modbus://h/coil/{n}", type: bool }
+          flow: { source: "modbus://h/input/{n}", type: float32, unit: l/s, range: [0, 9] }
+        commands:
+          run: { target: "modbus://h/coil/{n + 10}", type: bool }
+        dashboard:
+          widgets:
+            - { type: trend, tags: ["{instance}.running", "{instance}.flow"] }
+            - { type: numeric, tag: "{instance}.flow" }
+            - { type: setpoint, command: "{instance}.run" }
+      config/tags/a.yaml: |
+        instances:
+          pump_1: { type: pump, n: 1, tags: { flow: null }, commands: { run: null } }
+    equals:
+      config/tags/a.yaml: |
+        pump_1: { running: { source: "modbus://h/coil/1", type: bool } }
+      config/dashboards/pump_1.yaml: |
+        widgets: [{ type: trend, tags: [pump_1.running] }]
+
+  - name: a child type's widgets replace its parent's, and null takes the screen away
+    requirement: REQ-TYP-025
+    files:
+      config/types/motor.yaml: |
+        params: { n: { type: integer } }
+        tags: { running: { source: "modbus://h/coil/{n}", type: bool } }
+        dashboard:
+          title: Motor
+          widgets: [{ type: status, tag: "{instance}.running" }]
+      config/types/fan.yaml: |
+        extends: motor
+        dashboard: { widgets: [{ type: trend, tags: ["{instance}.running"] }] }
+      config/types/plain.yaml: |
+        extends: motor
+        dashboard: null
+      config/tags/a.yaml: |
+        instances:
+          fan_1: { type: fan, n: 1 }
+          plain_1: { type: plain, n: 2 }
+    equals:
+      config/tags/a.yaml: |
+        fan_1: { running: { source: "modbus://h/coil/1", type: bool } }
+        plain_1: { running: { source: "modbus://h/coil/2", type: bool } }
+      config/dashboards/fan_1.yaml: |
+        title: Motor
+        widgets: [{ type: trend, tags: [fan_1.running] }]
+
+  - name: an error on a type's screen points at the line that decides it
+    requirement: REQ-TYP-025
+    files:
+      config/types/pump.yaml: |
+        params: { n: { type: integer }, show: { default: running } }
+        tags:
+          running: { source: "modbus://h/coil/{n}", type: bool }
+        dashboard:
+          widgets:
+            - { type: status, tag: "{instance}.stopped" }
+            - { type: status, tag: "{instance}.{show}" }
+            - { type: status, tag: "{instanc}.running" }
+      config/tags/a.yaml: |
+        instances:
+          pump_1: { type: pump, n: 1 }
+          pump_2: { type: pump, n: 2, show: speed }
+    expect:
+      - { code: IRON-E161, at: "config/types/pump.yaml:6", path: "pump_1.dashboard.widgets[0].tag", message: "no tag named 'pump_1.stopped' (instance pump_1 and 1 more)" }
+      - { code: IRON-E161, at: "config/tags/a.yaml:3", path: "pump_2.dashboard.widgets[1].tag", message: "no tag named 'pump_2.speed'" }
+      - { code: IRON-E108, at: "config/types/pump.yaml:8", path: "pump.dashboard.widgets.tag", message: "unknown parameter 'instanc'" }

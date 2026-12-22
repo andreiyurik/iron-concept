@@ -76,7 +76,7 @@ follows one sequence:
    reported with standard diagnostics.
 
 Under `iron dev` the swap is a restart of the site inside the process, or,
-for a change of mimics alone, a swap of the served mimics in place
+for a change of mimics and dashboards alone, a swap of the served ones in place
 ([cli.md](cli.md#iron-dev)).
 
 Normative rules:

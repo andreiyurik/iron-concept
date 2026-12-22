@@ -74,6 +74,7 @@ pub struct Reading {
 pub struct Mimic {
     pub title: Option<String>,
     pub svg: String,
+    pub commands: BTreeSet<String>,
 }
 
 #[must_use]

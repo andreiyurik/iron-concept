@@ -3,7 +3,7 @@
 The executable form of the specs: inputs and the exact outputs an
 implementation must produce. Language-neutral YAML, so the same vectors test
 the Rust core, a future second implementation, or a plugin author's
-assumptions. **Status:** `validate`, `edits`, `mimic-edits`, `io-list`, `explain`, `mcp`, `expressions`, `decode`, `s7`, `sim`, `publish`,
+assumptions. **Status:** `validate`, `edits`, `mimic-edits`, `io-list`, `dashboards`, `explain`, `mcp`, `expressions`, `decode`, `s7`, `sim`, `publish`,
 `polling`, `alarms`, `rules`, `config-hash`, `alarm-journal`, `transport`, and `historian` are run by the test suites of `iron-domain`, `iron-config`, `iron-core`, `iron-historian`, and `iron-server`, `edge` by `iron-edge`, and `notifications` by `iron-notify`;
 `commands` has no implementation behind it yet.
 
@@ -12,6 +12,7 @@ assumptions. **Status:** `validate`, `edits`, `mimic-edits`, `io-list`, `explain
 | `validate.yaml` | Project files in → diagnostics out | [tag-model](../docs/specs/tag-model.md), [expressions](../docs/specs/expressions.md), [protocol-drivers](../docs/specs/protocol-drivers.md) |
 | `edits.yaml` | Project files + edit operations → exact changed files, or diagnostics and nothing written | [config-lifecycle](../docs/specs/config-lifecycle.md) |
 | `mimic-edits.yaml` | Mimic files + edit operations in the editor's request shape → exact changed files, or diagnostics and nothing written | [config-lifecycle](../docs/specs/config-lifecycle.md#edit-operations-on-a-mimic) |
+| `dashboards.yaml` | Project files with dashboards → the same project written another way, or every diagnostic with its line | [visual-system](../docs/specs/visual-system.md#custom-dashboards) |
 | `io-list.yaml` | An IO-list sheet → tag files, skipped rows, address conversions, assumed types | [device-types](../docs/specs/device-types.md) |
 | `explain.yaml` | Project files + one `iron explain` query → the manifest, a context pack, or effective config | [agent-interface](../docs/specs/agent-interface.md) |
 | `equipment.yaml` | A project + edits → the changes that can move equipment | [agent-interface](../docs/specs/agent-interface.md) |

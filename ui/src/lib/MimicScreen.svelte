@@ -1,10 +1,8 @@
 <script lang="ts">
-  import { CommandFlow } from './commandflow.svelte';
-  import CommandConfirm from './CommandConfirm.svelte';
   import Tabs from './kit/Tabs.svelte';
   import { href, router } from './route.svelte';
   import Panel from './kit/Panel.svelte';
-  import Mimic from './Mimic.svelte';
+  import MimicDrawing from './MimicDrawing.svelte';
   import { getInBackground } from './session';
   import type { TagState } from './types';
 
@@ -23,10 +21,7 @@
   let { states, generation, param, editable }: Props = $props();
 
   let listed = $state<Listed[]>([]);
-  let svg = $state('');
   let problem = $state('');
-  const flow = new CommandFlow();
-  let drawings = 0;
 
   let tabName = $state('');
   let tabs = $derived(listed.map((m) => ({ id: m.name, label: m.title })));
@@ -37,22 +32,9 @@
       const answer = await getInBackground('/api/v1/mimics');
       if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
       listed = ((await answer.json()) as { mimics: Listed[] }).mimics;
-    } catch (e) {
-      problem = `Cannot read the mimics (${String(e)}).`;
-    }
-  }
-
-  async function loadDrawing(name: string): Promise<void> {
-    const asked = ++drawings;
-    try {
-      const answer = await getInBackground(`/api/v1/mimics/${encodeURIComponent(name)}`);
-      if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
-      const text = await answer.text();
-      if (asked !== drawings) return;
-      svg = text;
       problem = '';
     } catch (e) {
-      if (asked === drawings) problem = `Cannot read the mimic ${name} (${String(e)}).`;
+      problem = `Cannot read the mimics (${String(e)}).`;
     }
   }
 
@@ -68,16 +50,11 @@
     void generation;
     void loadList();
   });
-
-  $effect(() => {
-    if (current) void loadDrawing(current.name);
-  });
 </script>
 
 {#snippet drawing()}
   {#if problem}<p class="banner fault-text" role="alert">{problem}</p>{/if}
-  <Mimic {svg} {states} onask={flow.ask} />
-  <CommandConfirm {flow} />
+  {#if current}<MimicDrawing name={current.name} {generation} {states} />{/if}
 {/snippet}
 
 {#if listed.length === 0}

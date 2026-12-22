@@ -12,20 +12,23 @@
     now: number;
     alarms: AlarmView[];
     selected: boolean;
+    label?: string | null;
+    words?: { true: string | null; false: string | null };
     onselect: (path: string) => void;
   }
 
-  let { tag, state, points, now, alarms, selected, onselect }: Props = $props();
+  let { tag, state, points, now, alarms, selected, label = null, words, onselect }: Props = $props();
 
   let quality = $derived(state ? state.quality : 'UNKNOWN');
-  let shown = $derived(formatValue(state));
+  let value = $derived(formatValue(state));
+  let shown = $derived((value === 'true' || value === 'false' ? words?.[value] : null) ?? value);
   let age = $derived(state ? Math.max(0, Math.round((now - state.ts) / 1000)) : null);
   let marks = $derived(countByPriority(alarms));
 </script>
 
 <article class="card {quality.toLowerCase()}" class:selected data-testid="tag-{tag.path}">
   <header>
-    <h4 title={tag.path}><button class="k-link k-focusable" type="button" onclick={() => onselect(tag.path)}>{tagLabel(tag.path)}</button></h4>
+    <h4 title={tag.path}><button class="k-link k-focusable" type="button" onclick={() => onselect(tag.path)}>{label ?? tagLabel(tag.path)}</button></h4>
     {#each marks as m (m.priority)}<PriorityMark priority={m.priority} unacknowledged={m.unacknowledged} />{/each}
     <Badge tone={quality === 'GOOD' ? 'neutral' : 'fault'} solid={quality === 'BAD'} dashed={quality === 'UNKNOWN'} testid="quality-{tag.path}">{quality}</Badge>
   </header>

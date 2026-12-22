@@ -145,6 +145,10 @@ rules! {
     PLC_PROGRAM      = "IRON-E155", Some("REQ-PLC-004"), "specs/plc-logic.md";
     PLC_AMBIGUOUS    = "IRON-E156", Some("REQ-PLC-005"), "specs/plc-logic.md";
     PLC_UNASSIGNED   = "IRON-E157", Some("REQ-PLC-015"), "specs/plc-logic.md";
+    DASHBOARD        = "IRON-E160", Some("REQ-VIS-033"), "specs/visual-system.md";
+    DASHBOARD_TAG    = "IRON-E161", Some("REQ-VIS-034"), "specs/visual-system.md";
+    DASHBOARD_COMMAND = "IRON-E162", Some("REQ-VIS-003"), "specs/visual-system.md";
+    DASHBOARD_REFERENCE = "IRON-E163", Some("REQ-VIS-035"), "specs/visual-system.md";
     NOT_IMPLEMENTED  = "IRON-E900", None, "business/roadmap.md";
     MISSING_UNIT     = "IRON-W001", None, "specs/tag-model.md";
     RETENTION_ORDER  = "IRON-W002", Some("REQ-HIS-014"), "specs/historian.md";

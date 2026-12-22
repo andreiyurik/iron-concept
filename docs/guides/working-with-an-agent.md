@@ -33,7 +33,7 @@ in [agent-interface.md](../specs/agent-interface.md).
 3. Ask for something small: "raise the high alarm of zone 1 temperature to
    34 and check it".
 4. When the agent answers `needs_person`, read the diff. To accept, run the
-   command it shows yourself. Any change to a mimic that has a command button
+   command it shows yourself. Any change to a mimic or a dashboard that has a command button
    comes this way: open it under `iron dev` and look before you commit.
 5. Before you commit, run `iron review`.
 

@@ -76,6 +76,11 @@ impl Node {
     }
 
     #[must_use]
+    pub fn child(&self, step: &str) -> Option<&Node> {
+        self.get(step).or_else(|| self.items()?.get(step.parse::<usize>().ok()?))
+    }
+
+    #[must_use]
     pub fn items(&self) -> Option<&[Node]> {
         match &self.kind {
             Kind::Seq(items) => Some(items),

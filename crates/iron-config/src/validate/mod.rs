@@ -1,6 +1,7 @@
 mod alarms;
 mod commands;
 mod connections;
+mod dashboards;
 mod expressions;
 mod historian;
 mod instances;
@@ -58,6 +59,7 @@ struct Validator<'a> {
     instances: Vec<instances::Written<'a>>,
     instance_by_name: BTreeMap<String, usize>,
     origins: Origins<'a>,
+    dashboards: BTreeMap<String, dashboards::Written<'a>>,
 }
 
 #[derive(Clone)]
@@ -120,6 +122,7 @@ pub fn check(files: &Files) -> Checked {
     v.check_rule_reach();
     v.check_connections();
     v.mimics();
+    v.check_dashboards();
     v.report_expanded();
     v.diags.sort_by_key(|d| (d.location.file.clone(), d.location.line, d.location.col));
     let report = Report { tags: v.project.tags.len(), commands: v.commands.len(), diagnostics: v.diags };
@@ -145,6 +148,7 @@ impl<'a> Validator<'a> {
             instances: Vec::new(),
             instance_by_name: BTreeMap::new(),
             origins: Origins::default(),
+            dashboards: BTreeMap::new(),
         }
     }
 
@@ -156,6 +160,7 @@ impl<'a> Validator<'a> {
             Kind::Historian => self.historian(file, root),
             Kind::Notifications => self.notifications(file, root),
             Kind::Types => self.type_file(file, root),
+            Kind::Dashboards => self.dashboard_file(file, root),
         }
     }
 

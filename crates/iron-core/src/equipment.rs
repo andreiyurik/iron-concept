@@ -2,6 +2,8 @@ use crate::drawing;
 use crate::edit::{inline, Value};
 use crate::manifest::source_host;
 use crate::plc::{is_source, PLC_DIR};
+use crate::screen::written;
+use iron_config::dashboard::{Dashboard, Show};
 use iron_config::diag::plural;
 use iron_config::model::{Declaration, Project};
 use iron_config::schema::EVIDENCE;
@@ -23,6 +25,7 @@ pub enum Kind {
     Connection,
     Button,
     Program,
+    Dashboard,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -150,6 +153,11 @@ fn reach(project: &Project) -> Reach {
             reach.entry((Kind::Button, name.clone())).or_default().insert(button.command);
         }
     }
+    for (name, dashboard) in &project.dashboards {
+        for command in dashboard.commands(project) {
+            reach.entry((Kind::Dashboard, name.clone())).or_default().insert(command.to_string());
+        }
+    }
     reach
 }
 
@@ -196,7 +204,26 @@ fn entry(project: &Project, kind: Kind, name: &str) -> Option<Entry> {
                 fields: [("buttons".to_string(), shown.join(", ")), ("drawing".to_string(), file_hash(&mimic.svg))].into(),
             }
         }),
+        Kind::Dashboard => project.dashboards.get(name).map(|dashboard| Entry {
+            file: dashboard.at.file.clone(),
+            line: dashboard.at.line,
+            fields: screen(project, dashboard),
+        }),
     }
+}
+
+fn screen(project: &Project, dashboard: &Dashboard) -> BTreeMap<String, String> {
+    let mut fields: BTreeMap<String, String> = dashboard.title.iter().map(|title| ("title".to_string(), title.clone())).collect();
+    for (at, widget) in dashboard.widgets.iter().enumerate() {
+        let shown = |widget| inline(&Value::Map(written(widget)));
+        fields.insert(format!("widgets.{at}"), shown(widget));
+        if let Show::Faceplate { area, widgets } = &widget.show {
+            if project.dashboards.contains_key(area) {
+                fields.insert(format!("widgets.{at}.{area}"), widgets.iter().map(shown).collect::<Vec<_>>().join(", "));
+            }
+        }
+    }
+    fields
 }
 
 fn declared(declaration: &Declaration, without: &[&str]) -> Entry {
@@ -229,6 +256,7 @@ pub fn text(changes: &[Change]) -> String {
             (Kind::Connection, how) => ("connection", how),
             (Kind::Program, how) => ("PLC program", how),
             (Kind::Button, how) => ("mimic with buttons,", how),
+            (Kind::Dashboard, how) => ("dashboard with buttons,", how),
         };
         let how = match how {
             How::Added => "added",

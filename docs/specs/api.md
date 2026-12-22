@@ -88,6 +88,7 @@ A program reads with a [read token](security.md#read-tokens) in
 | `POST /api/v1/alarms/{tag}/{alarm}/{action}` | an operator action on one alarm |
 | `GET /api/v1/ws` | the WebSocket |
 | `GET /api/v1/dev` | the `iron dev` status; 404 `not_found` from a server that is not `iron dev` |
+| `GET /api/v1/dashboards` | the project's dashboards, whole |
 | `GET /api/v1/mimics` | the project's mimics, `{"name", "title"}` each |
 | `GET /api/v1/mimics/{name}` | one mimic as sanitized SVG |
 | `GET /api/v1/dev/mimics/{name}` | `iron dev` only: a mimic's file text and its hash |
@@ -165,6 +166,16 @@ default), `1m`, `5m`, `1h`, or `1d`.
 An operator action changes alarm state, never machine state; it is not a
 command and does not pass the WRITE path
 ([alarm-engine.md](alarm-engine.md#alarm-state-machine-isa-182)).
+
+### Dashboards
+
+- `GET /api/v1/dashboards` MUST answer `{"dashboards": [{"name", "title",
+  "widgets"}]}` ordered by name, those of device types' instances included:
+  each widget with its fields as in
+  [visual-system.md](visual-system.md#custom-dashboards), `width` and `span`
+  filled in, an absent text null, and a `faceplate` carrying the `widgets` it
+  shows. It is READ: a control widget is only the command's name and value.
+  `REQ-API-031 integration`
 
 ### Mimics
 
@@ -326,7 +337,7 @@ server → client   {"type": "dev", "generation": 2, "config": "…", "status": 
   limits, sized for one site's operators, not tuning knobs. `REQ-API-013 integration`
 - When the server shuts down it closes every WebSocket with code 1001;
   when `iron dev` applies a new configuration by restarting the site
-  (any change but one of mimics alone, [cli.md](cli.md#iron-dev)), with
+  (any change but one of mimics and dashboards alone, [cli.md](cli.md#iron-dev)), with
   code 1012; when its
   session ends, with code 4001 (`REQ-SEC-013`). A client
   reconnects, reads `/api/v1/tags` again, and subscribes again; the new

@@ -1,4 +1,6 @@
 use crate::drawing::{drawings, Drawing};
+use crate::screen;
+use iron_config::dashboard::Dashboard;
 use iron_config::diag::Report;
 use iron_config::model::{
     channel_variable, delivery_alarm_tag, notify_health_tags, policy_name, Declaration, DeviceType, Field, Instance, Notifications,
@@ -13,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const FORMAT: u32 = 1;
 pub const OWNER: &str = "single-process";
-pub const NOT_IMPLEMENTED: [&str; 6] = ["dashboards", "plugins", "historian", "adjustments", "edge_targets", "command_journal"];
+pub const NOT_IMPLEMENTED: [&str; 5] = ["plugins", "historian", "adjustments", "edge_targets", "command_journal"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Evaluated {
@@ -40,6 +42,7 @@ pub struct Declared {
     pub line: usize,
     pub config: Vec<Member>,
     pub shown_on: Vec<String>,
+    pub dashboards: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -63,6 +66,13 @@ pub struct Connection {
     pub commands: Vec<String>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct Screen {
+    pub shown: Dashboard,
+    pub commands: Vec<String>,
+    pub is_area: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Manifest {
     pub tags: BTreeMap<String, TagEntry>,
@@ -72,6 +82,7 @@ pub struct Manifest {
     pub types: BTreeMap<String, DeviceType>,
     pub instances: BTreeMap<String, Instance>,
     pub mimics: BTreeMap<String, Drawing>,
+    pub dashboards: BTreeMap<String, Screen>,
 }
 
 #[must_use]
@@ -161,6 +172,13 @@ pub fn derive(project: &Project) -> Manifest {
         };
         m.connections.insert(name.to_string(), connection);
     }
+    for (name, shown) in &project.dashboards {
+        let commands = shown.commands(project).into_iter().map(str::to_string).collect();
+        m.dashboards.insert(
+            name.clone(),
+            Screen { shown: shown.clone(), commands, is_area: project.areas().iter().any(|area| area.as_str() == name) },
+        );
+    }
     m.link(project);
     m
 }
@@ -174,6 +192,7 @@ fn declared(area: &str, declaration: &Declaration) -> Declared {
         line: declaration.at().line,
         config: declaration.effective().clone(),
         shown_on: Vec::new(),
+        dashboards: Vec::new(),
     }
 }
 
@@ -231,6 +250,14 @@ impl Manifest {
                 }
             }
         }
+        for (name, dashboard) in &project.dashboards {
+            for tag in dashboard.tags() {
+                self.tags.entry(tag.to_string()).and_modify(|t| t.at.dashboards.push(name.clone()));
+            }
+            for command in dashboard.commands(project) {
+                self.commands.entry(command.to_string()).and_modify(|c| c.dashboards.push(name.clone()));
+            }
+        }
         for t in self.tags.values_mut() {
             t.referenced_by.sort();
             t.feedback_for.sort();
@@ -273,6 +300,7 @@ impl Manifest {
             "params": params.collect::<Map<_, _>>(),
             "tags": t.tags,
             "commands": t.commands,
+            "dashboard": t.dashboard,
             "instances": self.instances_of(name),
         })
     }
@@ -295,6 +323,7 @@ impl Manifest {
             "notifications": self.notifications.as_ref().map(notifications_json),
             "types": self.types.iter().map(|(n, t)| (n.clone(), self.type_json(n, t))).collect::<Map<_, _>>(),
             "instances": self.instances.iter().map(|(n, i)| (n.clone(), instance_json(n, i))).collect::<Map<_, _>>(),
+            "dashboards": self.dashboards.iter().map(|(n, s)| (n.clone(), s.to_json())).collect::<Map<_, _>>(),
             "not_implemented": NOT_IMPLEMENTED,
         })
     }
@@ -328,7 +357,7 @@ impl Declared {
 
     fn json_with(&self, fields: &'static [FieldSpec]) -> Json {
         let config = typed_map(&self.config, fields);
-        let mut doc = json!({ "area": self.area, "owner": self.owner, "file": self.file, "line": self.line, "config": config, "shown_on": self.shown_on });
+        let mut doc = json!({ "area": self.area, "owner": self.owner, "file": self.file, "line": self.line, "config": config, "shown_on": self.shown_on, "dashboards": self.dashboards });
         if let Some(instance) = &self.instance {
             doc["instance"] = json!(instance);
         }
@@ -349,6 +378,27 @@ impl TagEntry {
         doc["referenced_by"] = json!(self.referenced_by);
         doc["feedback_for"] = json!(self.feedback_for);
         doc
+    }
+}
+
+impl Screen {
+    #[must_use]
+    pub fn yaml(&self) -> String {
+        screen::yaml(self.shown.title.clone().map(Value::Text).as_ref(), &self.shown.widgets)
+    }
+
+    #[must_use]
+    pub fn to_json(&self) -> Json {
+        let widgets: Vec<Json> = self.shown.widgets.iter().map(|w| typed_map(&screen::written(w), w.show.spec().fields)).collect();
+        json!({
+            "area": self.is_area,
+            "file": self.shown.at.file,
+            "line": self.shown.at.line,
+            "title": self.shown.title,
+            "widgets": widgets,
+            "tags": self.shown.tags(),
+            "commands": self.commands,
+        })
     }
 }
 

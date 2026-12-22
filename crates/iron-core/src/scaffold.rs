@@ -35,6 +35,7 @@ const GREENHOUSE: ExampleFiles = example!("greenhouse":
 
 const PUMP_STATION: ExampleFiles = example!("pump_station":
     "config/connections.yaml",
+    "config/dashboards/pump_station.yaml",
     "config/mimics/pump_station.svg",
     "config/tags/pumps.yaml",
     "config/tags/station.yaml",

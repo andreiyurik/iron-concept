@@ -1,9 +1,10 @@
 use crate::edit::{self, Edit, Member, Value};
-use crate::starters;
+use crate::{screen, starters};
+use iron_config::dashboard::starting_point;
 use iron_config::diag::Report;
 use iron_config::protocol::s7;
 use iron_config::schema::{
-    self, FieldSpec, Location, Shape, ALARM_FIELDS, COMMANDS, CONNECTIONS, INSTANCES, INSTANCE_FIELDS, RULE_FIELDS, TAGS, TYPES,
+    self, FieldSpec, Location, Shape, ALARM_FIELDS, COMMANDS, CONNECTIONS, DASHBOARDS, INSTANCES, INSTANCE_FIELDS, RULE_FIELDS, TAGS, TYPES,
 };
 use iron_config::yaml::{self, Node, Span};
 use iron_config::{check, validate, Files};
@@ -17,6 +18,7 @@ pub enum Place {
     Under { location: Location, field: &'static str },
     TopLevel(Location),
     OwnFile(Location),
+    Screen(Location),
     Instance,
 }
 
@@ -28,7 +30,7 @@ pub struct Primitive {
     pub place: Place,
 }
 
-pub const PRIMITIVES: [Primitive; 7] = [
+pub const PRIMITIVES: [Primitive; 8] = [
     Primitive { name: "tag", form: "AREA.TAG", fields: TAGS.fields, place: Place::Area(TAGS.location) },
     Primitive {
         name: "alarm",
@@ -46,6 +48,7 @@ pub const PRIMITIVES: [Primitive; 7] = [
     Primitive { name: "connection", form: "NAME", fields: CONNECTIONS.fields, place: Place::TopLevel(CONNECTIONS.location) },
     Primitive { name: "type", form: "NAME", fields: TYPES.fields, place: Place::OwnFile(TYPES.location) },
     Primitive { name: "instance", form: "NAME", fields: &INSTANCE_FIELDS, place: Place::Instance },
+    Primitive { name: "dashboard", form: "NAME", fields: DASHBOARDS.fields, place: Place::Screen(DASHBOARDS.location) },
 ];
 
 const HOST_ARGUMENT: &str = "connection";
@@ -223,6 +226,7 @@ pub fn generate(files: &Files, request: &Request) -> Result<Generated, Report> {
             add_under(files, location, field, &request.path, entry)
         }
         Place::OwnFile(location) => return new_type(files, request, format!("{}{key}.yaml", location.path())),
+        Place::Screen(location) => return new_dashboard(files, request, location),
         Place::Instance => add_instance(files, key, entry),
         Place::TopLevel(location) => Edit::Add { file: location.path().into(), path: vec![], key, value: entry },
     };
@@ -244,6 +248,30 @@ fn new_type(files: &Files, request: &Request, file: String) -> Result<Generated,
     after.extend(edit::apply(&after, &edits)?);
     let changed = Files::from([(file.clone(), after[&file].clone())]);
     Ok(Generated { file, changed, report: validate(&after) })
+}
+
+fn new_dashboard(files: &Files, request: &Request, location: Location) -> Result<Generated, Report> {
+    let name = &request.path[0];
+    let file = format!("{}{name}.yaml", location.path());
+    let taken = [file.clone(), format!("{}{name}.yml", location.path())];
+    if let Some((file, src)) = taken.iter().find_map(|file| files.get_key_value(file)) {
+        return Err(edit::refused(file, src, Span::default(), name, &format!("dashboard '{name}' already exists")));
+    }
+    let project = check(files).project;
+    let title = match (yaml::member(&request.fields, "title"), project.dashboards.get(name)) {
+        (Some(title), _) => Some(title.clone()),
+        (None, shown) => shown.and_then(|d| d.title.clone()).map(Value::Text),
+    };
+    let text = screen::yaml(title.as_ref(), &starting_point(&project, name));
+    let changed = Files::from([(file.clone(), text)]);
+    let mut after = files.clone();
+    after.extend(changed.clone());
+    let report = validate(&after);
+    if report.is_valid() {
+        Ok(Generated { file, changed, report })
+    } else {
+        Err(report)
+    }
 }
 
 fn add_instance(files: &Files, name: String, entry: Value) -> Edit {

@@ -1,5 +1,5 @@
 use crate::edit::{inline, render, Value};
-use crate::manifest::{self, Declared, Manifest, TagEntry, NOT_IMPLEMENTED, OWNER};
+use crate::manifest::{self, Declared, Manifest, Screen, TagEntry, NOT_IMPLEMENTED, OWNER};
 use crate::plc::{Flow, Logic};
 use iron_config::diag::Report;
 use iron_config::model::{self, DeviceType, Instance, ParamKind};
@@ -60,12 +60,12 @@ enum Wanted {
 
 fn not_found(m: &Manifest, name: &str, wanted: Wanted) -> Answer {
     let known = |n: &str| m.tags.contains_key(n) || m.commands.contains_key(n);
-    const ENTRY: &str = "a tag, a command, a device type, or an instance";
+    const ENTRY: &str = "a tag, a command, a device type, an instance, or a dashboard";
     let (what, hint) = match wanted {
         Wanted::Entry if m.areas().contains(name) => (ENTRY, format!("'{name}' is an area; use --area {name}")),
         Wanted::Entry => (
             ENTRY,
-            "Name a tag or a command by its full path, for example zone_1.air_temperature, or a type or instance by its name.".into(),
+            "Name a tag or a command by its full path, for example zone_1.air_temperature, or a type, an instance, or a dashboard by its name.".into(),
         ),
         Wanted::Area if known(name) => ("an area", format!("'{name}' is a tag or a command; use iron explain {name}")),
         Wanted::Area => ("an area", format!("Areas in this project: {}.", m.areas().into_iter().collect::<Vec<_>>().join(", "))),
@@ -96,6 +96,7 @@ fn overview(m: &Manifest) -> Answer {
     }
     line(&mut text, "connections", &listed_or_none(m.connections.keys()));
     line(&mut text, "mimics", &listed_or_none(m.mimics.keys()));
+    line(&mut text, "dashboards", &listed_or_none(m.dashboards.keys()));
     let next = "iron explain --area AREA for one area, iron explain REF for one tag or command, iron explain --mimic NAME for one drawing";
     line(&mut text, "next", next);
     let json = json!({
@@ -104,6 +105,7 @@ fn overview(m: &Manifest) -> Answer {
         "areas": areas,
         "connections": m.connections.keys().collect::<Vec<_>>(),
         "mimics": m.mimics.keys().collect::<Vec<_>>(),
+        "dashboards": m.dashboards.keys().collect::<Vec<_>>(),
         "next": next,
     });
     Answer { found: true, json, text }
@@ -130,7 +132,8 @@ fn reference(m: &Manifest, name: &str) -> Answer {
     let command = m.commands.get(name);
     let device_type = m.types.get(name);
     let instance = m.instances.get(name);
-    if tag.is_none() && command.is_none() && device_type.is_none() && instance.is_none() {
+    let dashboard = m.dashboards.get(name);
+    if tag.is_none() && command.is_none() && device_type.is_none() && instance.is_none() && dashboard.is_none() {
         return not_found(m, name, Wanted::Entry);
     }
     let one = |entry: Option<Json>| entry.map(|e| Map::from_iter([(name.to_string(), e)])).unwrap_or_default();
@@ -141,6 +144,7 @@ fn reference(m: &Manifest, name: &str) -> Answer {
         "commands": one(command.map(Declared::to_json)),
         "types": one(device_type.map(|t| m.type_json(name, t))),
         "instances": one(instance.map(|i| manifest::instance_json(name, i))),
+        "dashboards": one(dashboard.map(Screen::to_json)),
         "not_implemented": NOT_IMPLEMENTED,
     });
     let mut text = String::new();
@@ -155,6 +159,9 @@ fn reference(m: &Manifest, name: &str) -> Answer {
     }
     if let Some(i) = instance {
         text.push_str(&instance_text(name, i));
+    }
+    if let Some(d) = dashboard {
+        text.push_str(&dashboard_text(name, d));
     }
     Answer { found: true, json, text }
 }
@@ -225,6 +232,7 @@ fn pack(m: &Manifest, area: &str) -> Answer {
         "outside": outside,
         "evidence_omitted": omitted,
         "mimics": mimics,
+        "dashboard": m.dashboards.get(area).map(Screen::to_json),
         "notifications": routes.iter().map(|r| (r.alarm.clone(), json!({ "priority": r.priority, "steps": r.steps }))).collect::<Map<_, _>>(),
         "not_implemented": NOT_IMPLEMENTED,
     });
@@ -284,6 +292,19 @@ fn pack(m: &Manifest, area: &str) -> Answer {
         let shown: Vec<String> = mimics.iter().map(|n| (*n).clone()).collect();
         let _ = write!(md, "\n## Mimics\n\nShown on {}; `iron explain --mimic NAME` lists a drawing's bindings.\n", names(&shown));
     }
+    let _ = match m.dashboards.get(area) {
+        Some(d) => write!(
+            md,
+            "\n## Screen\n\nFrom {}:{}; it replaces the cards of every tag.\n\n```yaml\n{}```\n",
+            d.shown.at.file,
+            d.shown.at.line,
+            d.yaml()
+        ),
+        None => write!(
+            md,
+            "\n## Screen\n\nThe default: a card for every tag, no commands. `iron generate dashboard {area}` writes one to edit.\n"
+        ),
+    };
     if !routes.is_empty() {
         md.push_str("\n## Notifications\n\n");
         if m.notifications.is_none() {
@@ -411,6 +432,9 @@ fn tag_text(name: &str, t: &TagEntry) -> String {
     if !t.at.shown_on.is_empty() {
         line(&mut out, "shown on", &t.at.shown_on.join(", "));
     }
+    if !t.at.dashboards.is_empty() {
+        line(&mut out, "dashboards", &t.at.dashboards.join(", "));
+    }
     line(&mut out, "declared", &declared_text(&t.at));
     line(&mut out, "not built", &not_built());
     out
@@ -476,6 +500,9 @@ fn command_text(name: &str, d: &Declared) -> String {
     if !d.shown_on.is_empty() {
         line(&mut out, "shown on", &d.shown_on.join(", "));
     }
+    if !d.dashboards.is_empty() {
+        line(&mut out, "dashboards", &d.dashboards.join(", "));
+    }
     line(&mut out, "declared", &declared_text(d));
     line(&mut out, "not built", &not_built());
     out
@@ -531,9 +558,21 @@ fn type_text(m: &Manifest, name: &str, t: &DeviceType) -> String {
     if !t.commands.is_empty() {
         line(&mut out, "commands", &t.commands.join(", "));
     }
+    line(&mut out, "dashboard", if t.dashboard { "one screen per instance" } else { "none: a card for every tag" });
     let instances = m.instances_of(name);
     line(&mut out, "instances", &format!("{}: {}", instances.len(), instances.join(", ")));
     line(&mut out, "declared", &t.at.file);
+    out
+}
+
+fn dashboard_text(name: &str, d: &Screen) -> String {
+    let mut out = format!("{name}  dashboard, at #/{}/{name}\n", if d.is_area { "area" } else { "dashboard" });
+    line(&mut out, "tags", &d.shown.tags().into_iter().collect::<Vec<_>>().join(", "));
+    if !d.commands.is_empty() {
+        line(&mut out, "commands", &d.commands.join(", "));
+    }
+    line(&mut out, "declared", &format!("{}:{}", d.shown.at.file, d.shown.at.line));
+    out.push_str(&d.yaml());
     out
 }
 
