@@ -1,6 +1,6 @@
 #![no_main]
 
-use iron_core::{check, manifest, sim, Files};
+use iron_core::{check, equipment, manifest, sim, Files};
 use iron_fuzz::{text, Input};
 use libfuzzer_sys::fuzz_target;
 
@@ -31,7 +31,9 @@ fuzz_target!(|data: &[u8]| {
         assert!(checked.report.is_valid(), "a manifest was built from an invalid project");
         let _ = built.to_json();
     }
-    if let Ok(outcomes) = sim::test(&files) {
+    assert!(equipment::changes(&files, &files).is_empty());
+    let _ = equipment::changes(&Files::new(), &files);
+    if let Ok(outcomes) = sim::test(&files, sim::TIME_LIMIT) {
         assert_eq!(outcomes.len(), files.keys().filter(|f| f.starts_with("test/sim/scenarios/")).count());
     }
 });
