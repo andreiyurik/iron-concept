@@ -4,7 +4,7 @@ mod wire;
 
 use iron_config::diag::{self, Diagnostic, Location, Report, Rule};
 use iron_config::mimic::MimicName;
-use iron_config::schema::{self, FileKind, FILES, INSTANCES};
+use iron_config::schema::{self, in_package, FileKind, FILES, INSTANCES};
 use iron_config::yaml::{self, Entry, Kind, Node, Span};
 use iron_config::{validate, Files};
 
@@ -73,7 +73,8 @@ pub(crate) fn apply_unchecked(files: &Files, edits: &[Edit]) -> Result<Files, Re
 
 fn yaml_text(file: &str, src: &str, edit: &Edit) -> Result<String, Report> {
     if !editable(file) {
-        return Err(refused(file, src, Span::default(), "", &not_editable()));
+        let message = in_package(file).map_or_else(not_editable, |(package, _)| from_package(package));
+        return Err(refused(file, src, Span::default(), "", &message));
     }
     edit_text(src, edit).map_err(|(span, path, message)| refused(file, src, span, &path, &message))
 }
@@ -101,7 +102,13 @@ fn report(rule: Rule, file: &str, src: &str, span: Span, path: &str, message: &s
 
 fn editable(file: &str) -> bool {
     let inside = !file.split('/').any(|part| part.is_empty() || part == "." || part == "..");
-    schema::is_yaml(file) && inside && FileKind::of(file).is_some_and(|kind| kind.editable)
+    in_package(file).is_none() && schema::is_yaml(file) && inside && FileKind::of(file).is_some_and(|kind| kind.editable)
+}
+
+fn from_package(package: &str) -> String {
+    format!(
+        "package '{package}' is not edited here: override the value on an instance, or write a type of your own that extends the package's"
+    )
 }
 
 fn not_editable() -> String {

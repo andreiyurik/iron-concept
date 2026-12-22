@@ -1,4 +1,5 @@
 use iron_config::diag::plural;
+use iron_config::visible::visible;
 use iron_core::ops::{self, Cli, EquipmentChanges, Kind, Operation};
 use iron_core::{io_list, scaffold};
 use iron_runtime::process_log;
@@ -105,7 +106,7 @@ fn main() -> ExitCode {
     let exit = |result: Result<bool, String>| match result {
         Ok(passed) => ExitCode::from(u8::from(!passed)),
         Err(message) => {
-            eprintln!("iron: {message}");
+            eprintln!("iron: {}", visible(&message));
             ExitCode::from(2)
         }
     };
@@ -249,7 +250,7 @@ fn new(args: &Args) -> Result<bool, String> {
     let files = match scaffold::scaffold(template) {
         Ok(files) => files,
         Err(report) => {
-            print!("{}", report.text());
+            print!("{}", visible(&report.text()));
             return Err(format!("the '{}' template does not validate; nothing written", template.name()));
         }
     };
@@ -449,11 +450,11 @@ fn dev(args: &Args) -> ExitCode {
         iron_runtime::dev::Event::Restored => println!("✅ the files match the running configuration again"),
         iron_runtime::dev::Event::Unchanged => println!("= saved, but the configuration is unchanged; nothing reloaded"),
         iron_runtime::dev::Event::Rejected(iron_runtime::Rejected::Invalid(report)) => {
-            print!("{}", report.text());
+            print!("{}", visible(&report.text()));
             println!("❌ not applied — the site keeps running the last valid configuration");
         }
         iron_runtime::dev::Event::Rejected(iron_runtime::Rejected::Refused(message)) => {
-            println!("❌ not applied: {message}");
+            println!("❌ not applied: {}", visible(message));
         }
     });
     stopped(iron_runtime::dev::run(options, ready, events))

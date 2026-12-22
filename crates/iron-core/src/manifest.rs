@@ -293,7 +293,7 @@ impl Manifest {
             }
             (name.clone(), doc)
         });
-        json!({
+        let mut doc = json!({
             "file": t.at.file,
             "extends": t.extends,
             "description": t.description,
@@ -302,7 +302,11 @@ impl Manifest {
             "commands": t.commands,
             "dashboard": t.dashboard,
             "instances": self.instances_of(name),
-        })
+        });
+        if let Some((package, _)) = schema::in_package(&t.at.file) {
+            doc["package"] = json!(package);
+        }
+        doc
     }
 
     #[must_use]

@@ -1,6 +1,7 @@
+use crate::package::{takes, MANIFEST};
 use crate::plc::{decode, is_source, PLC_DIR};
 use iron_config::mimic::is_mimic_file;
-use iron_config::schema::{is_yaml, CONFIG_DIR};
+use iron_config::schema::{in_package, is_yaml, CONFIG_DIR, PACKAGES_DIR};
 use iron_config::Files;
 use std::path::Path;
 use std::process::Command;
@@ -33,16 +34,19 @@ pub fn parse(root: &Path, range: Option<&str>) -> Result<Range, String> {
 }
 
 pub fn files(root: &Path, commit: &str) -> Result<Files, String> {
-    let listed = git(root, &["ls-tree", "-r", "-z", "--name-only", commit, "--", CONFIG_DIR, PLC_DIR])?;
+    let listed = git(root, &["ls-tree", "-r", "-z", "--name-only", commit, "--", CONFIG_DIR, PLC_DIR, PACKAGES_DIR, MANIFEST])?;
     let mut files = Files::new();
     for name in listed.split(|b| *b == 0).filter(|n| !n.is_empty()) {
         let name = std::str::from_utf8(name).map_err(|_| format!("{commit}: a file name under {CONFIG_DIR} or {PLC_DIR} is not UTF-8"))?;
-        if !(is_yaml(name) || is_mimic_file(name) || is_source(name)) {
+        let inner = in_package(name).map_or(name, |(_, inner)| inner);
+        if !(is_yaml(name) || is_mimic_file(name) || is_source(inner) || inner != name) {
             continue;
         }
         let text = git(root, &["cat-file", "blob", &format!("{commit}:./{name}")])?;
-        let text = if is_source(name) {
+        let text = if is_source(inner) {
             decode(&text)
+        } else if inner != name && !takes(inner) {
+            String::from_utf8_lossy(&text).into_owned()
         } else {
             String::from_utf8(text).map_err(|_| format!("{name} at {commit} is not UTF-8"))?
         };

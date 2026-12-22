@@ -1,0 +1,12 @@
+name: reset_does_not_restart
+timeline:
+  - { t: 1s, command: { pump.run: true } }
+  - { t: 5s, set: { pump.suction_ok: false } }
+  - { t: 11s, set: { pump.suction_ok: true } }
+  - { t: 12s, command: { pump.reset: true } }
+  - { t: 20s, command: { pump.run: false } }
+  - { t: 21s, command: { pump.run: true } }
+assertions:
+  - { at: 11500ms, expect: { pump.fault.trip: active, pump.contactor: false } }
+  - { at: 15s, expect: { pump.fault.trip: normal, pump.contactor: false } }
+  - { at: 25s, expect: { pump.running: true } }

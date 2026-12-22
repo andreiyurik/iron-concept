@@ -1,4 +1,5 @@
 pub mod dir;
+pub mod git;
 pub mod http;
 pub mod json;
 pub mod modbus;

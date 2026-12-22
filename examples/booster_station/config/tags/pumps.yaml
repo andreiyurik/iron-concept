@@ -1,0 +1,4 @@
+# One line per pump of the package protected_pump; its files are under packages/.
+instances:
+  pump_1: { type: protected_pump, title: Pump 1, plc: ps_plc, signals: 0x0000, current: 0x0010, controls: 0x0000 }
+  pump_2: { type: protected_pump, title: Pump 2, plc: ps_plc, signals: 0x0008, current: 0x0012, controls: 0x0002, rated_current: 18.0 }

@@ -1,0 +1,3 @@
+name: protected_pump
+description: Pump on a motor starter, stopped by the PLC on dry run, overcurrent, or a starter that does not close
+license: Apache-2.0

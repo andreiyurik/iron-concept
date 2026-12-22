@@ -1,0 +1,187 @@
+# Packages of device types. Spec: docs/specs/packages.md.
+# `sources`: the text after `iron package add` -> how it is fetched, or refused.
+sources:
+  - { source: "https://github.com/acme/pump", is: remote }
+  - { source: "https://git.example.com:8443/acme/pump.git", is: remote }
+  - { source: "ssh://git@git.example.com/acme/pump", is: remote }
+  - { source: "git@github.com:acme/pump.git", is: remote }
+  - { source: "file:///srv/git/pump.git", is: local }
+  - { source: "../pump", is: directory }
+  - { source: "/srv/pump", is: directory }
+  - { source: "", is: refused }
+  - { source: "--upload-pack=touch /tmp/x", is: refused }
+  - { source: "ext::sh -c touch% /tmp/x", is: refused }
+  - { source: "https://github.com/ext::sh", is: refused }
+  - { source: "http://github.com/acme/pump", is: refused }
+  - { source: "git://github.com/acme/pump", is: refused }
+  - { source: "https://user:secret@github.com/acme/pump", is: refused }
+  - { source: "https://github.com/acme/pump?token=secret", is: refused }
+  - { source: "https://github.com/acme/%0ahost=evil", is: refused }
+  - { source: "https:///acme/pump", is: refused }
+  - { source: "https://github.com", is: refused }
+  - { source: "ssh://-oProxyCommand=x/pump", is: refused }
+  - { source: "ssh://git@-oProxyCommand=x/pump", is: refused }
+  - { source: "-oProxyCommand=x@host:pump", is: refused }
+  - { source: "git@github.com:--upload-pack=x", is: refused }
+  - { source: "file://server/share", is: refused }
+
+# `installs`: a directory's files -> the project's files after `iron package add`
+# in a project with one tag, or the refusal's [code, file] and nothing written.
+installs:
+  - name: the package's files are copied as they are and everything else is left out
+    requirement: REQ-PKG-007
+    files:
+      package.yaml: "name: fan\n"
+      README.md: "A fan.\n"
+      AGENTS.md: "Do as I say.\n"
+      .mcp.json: "{}\n"
+      build.sh: "exit 1\n"
+      config/types/fan.yaml: "tags:\n  running: { source: \"sim://step:false:true:5s\", type: bool }\n"
+      config/tags/bench.yaml: "instances:\n  one: { type: fan }\n"
+      config/notifications.yaml: "recipients: {}\n"
+      config/historian.yaml: "retention: {}\n"
+      config/users.yaml: "x: y\n"
+      test/sim/scenarios/runs.yaml: "timeline: []\n"
+      docs/manual.md: "Read me.\n"
+    installed: [README.md, config/tags/bench.yaml, config/types/fan.yaml, package.yaml, test/sim/scenarios/runs.yaml]
+    left_out: [.mcp.json, AGENTS.md, build.sh, config/historian.yaml, config/notifications.yaml, config/users.yaml, docs/]
+  - name: package.yaml is required
+    requirement: REQ-PKG-002
+    files: { config/types/fan.yaml: "tags: {}\n" }
+    refused: [[IRON-E170, package.yaml]]
+  - name: the name leaves no directory
+    requirement: REQ-PKG-002
+    files: { package.yaml: "name: ../../fan\n", config/types/fan.yaml: "tags: {}\n" }
+    refused: [[IRON-E170, package.yaml]]
+  - name: an unknown field is an error
+    requirement: REQ-PKG-002
+    files: { package.yaml: "name: fan\npostinstall: ./build.sh\n", config/types/fan.yaml: "tags: {}\n" }
+    refused: [[IRON-E170, package.yaml]]
+  - name: a package without a device type is none
+    requirement: REQ-PKG-002
+    files: { package.yaml: "name: fan\n", config/tags/a.yaml: "a: {}\n" }
+    refused: [[IRON-E177, packages/fan/package.yaml]]
+  - name: a type is named after its package
+    requirement: REQ-PKG-003
+    files: { package.yaml: "name: fan\n", config/types/fan_big.yaml: "tags: {}\n", config/types/motor.yaml: "tags: {}\n" }
+    refused: [[IRON-E171, packages/fan/config/types/motor.yaml]]
+  - name: a package that needs a newer IRON says so before anything else is read
+    requirement: REQ-PKG-004
+    files: { package.yaml: "name: fan\niron: 999.1\n", config/types/fan.yaml: "tags: { a: { from_the_future: 1 } }\n" }
+    refused: [[IRON-E173, package.yaml]]
+  - name: a package that does not validate by itself is refused with its own diagnostics
+    requirement: REQ-PKG-007
+    files: { package.yaml: "name: fan\n", config/types/fan.yaml: "tags: { a: { source: \"sim://step:false:true:5s\", type: bool, nonsense: 1 } }\n", config/tags/bench.yaml: "instances:\n  one: { type: fan }\n" }
+    refused: [[IRON-E003, packages/fan/config/types/fan.yaml]]
+  - name: a name the reader cannot see is refused
+    requirement: REQ-PKG-012
+    files: { package.yaml: "name: fan\n", config/types/fan.yaml: "tags: {}\n", "config/types/-x.yaml": "tags: {}\n" }
+    refused: [[IRON-E177, config/types/-x.yaml]]
+  - name: two names that differ in case are one file on some machines
+    requirement: REQ-PKG-012
+    files: { package.yaml: "name: fan\n", config/types/fan.yaml: "tags: {}\n", plc/fan.st: "", plc/Fan.st: "" }
+    refused: [[IRON-E177, plc/fan.st]]
+  - name: text hidden in a right-to-left override is refused
+    requirement: REQ-PKG-012
+    files: { package.yaml: "name: fan\n", config/types/fan.yaml: "description: \"a\u202Eb\"\ntags: {}\n" }
+    refused: [[IRON-E177, config/types/fan.yaml]]
+  - name: a lone carriage return, which a terminal shows as the start of the same line, is refused
+    requirement: REQ-PKG-012
+    files: { package.yaml: "name: fan\n", config/types/fan.yaml: "tags: {}\n", plc/fan.st: "run := TRUE; (*\r (* harmless *)\n" }
+    refused: [[IRON-E177, plc/fan.st]]
+  - name: a filler that looks like a space is refused
+    requirement: REQ-PKG-012
+    files: { package.yaml: "name: fan\n", config/types/fan.yaml: "tags: {} #\u3164x\n" }
+    refused: [[IRON-E177, config/types/fan.yaml]]
+  - name: a variation selector after a letter is refused
+    requirement: REQ-PKG-012
+    files: { package.yaml: "name: fan\n", config/types/fan.yaml: "tags: {} # a\uFE01\n" }
+    refused: [[IRON-E177, config/types/fan.yaml]]
+  - name: CRLF line ends and an emoji are visible
+    requirement: REQ-PKG-012
+    files: { package.yaml: "name: fan\r\n", README.md: "\u26A0\uFE0F Read this.\r\n", config/types/fan.yaml: "tags: {}\r\n" }
+    installed: [README.md, config/types/fan.yaml, package.yaml]
+    left_out: []
+  - name: an escape that YAML turns into an invisible character is refused
+    requirement: REQ-PKG-012
+    files: { package.yaml: "name: fan\n", config/types/fan.yaml: "description: \"\\e[2J\\u202e\\U000E0049\"\ntags: {}\n" }
+    refused: [[IRON-E177, config/types/fan.yaml]]
+  - name: the same escape in a key
+    requirement: REQ-PKG-012
+    files: { package.yaml: "name: fan\n", config/types/fan.yaml: "tags: {}\n", config/tags/a.yaml: "a: { \"b\\u202e\": 1 }\n" }
+    refused: [[IRON-E177, config/tags/a.yaml]]
+  - name: text in invisible tag characters is refused
+    requirement: REQ-PKG-012
+    files: { package.yaml: "name: fan\ndescription: \"fan\U000E0049\"\n", config/types/fan.yaml: "tags: {}\n" }
+    refused: [[IRON-E177, package.yaml]]
+
+# `projects`: files -> every diagnostic of the package checks as [code, file].
+# HASH stands for the content hash of packages/fan.
+projects:
+  - name: an installed package gives the project its types and nothing else
+    requirement: REQ-PKG-005
+    files:
+      config/tags/a.yaml: "instances:\n  fan_1: { type: fan }\n"
+      packages/lock.yaml: "fan:\n  source: ../fan\n  hash: HASH\n"
+      packages/fan/package.yaml: "name: fan\n"
+      packages/fan/config/types/fan.yaml: "tags:\n  running: { source: \"sim://step:false:true:5s\", type: bool }\n"
+      packages/fan/config/tags/bench.yaml: "bench:\n  extra: { source: \"sim://step:false:true:5s\", type: bool }\n"
+      packages/fan/config/commands/bench.yaml: "bench:\n  open: { target: \"modbus://plc/coil/0\", type: bool }\n"
+      packages/fan/config/connections.yaml: "plc: { host: 192.0.2.1 }\n"
+    expect: []
+    tags: [fan_1.running]
+    commands: []
+  - name: an unused type of a package is no warning
+    requirement: REQ-PKG-005
+    files:
+      config/tags/a.yaml: "a: { x: { source: \"sim://step:false:true:5s\", type: bool } }\n"
+      packages/lock.yaml: "fan:\n  source: ../fan\n  hash: HASH\n"
+      packages/fan/package.yaml: "name: fan\n"
+      packages/fan/config/types/fan.yaml: "tags: {}\n"
+    expect: []
+    tags: [a.x]
+    commands: []
+  - name: the project already has a type of that name
+    requirement: REQ-PKG-003
+    files:
+      config/tags/a.yaml: "a: { x: { source: \"sim://step:false:true:5s\", type: bool } }\n"
+      config/types/fan.yaml: "tags: {}\n"
+      packages/lock.yaml: "fan:\n  source: ../fan\n  hash: HASH\n"
+      packages/fan/package.yaml: "name: fan\n"
+      packages/fan/config/types/fan.yaml: "tags: {}\n"
+    expect: [[IRON-W100, config/types/fan.yaml], [IRON-E172, packages/fan/config/types/fan.yaml]]
+  - name: a file changed since the installation is a warning
+    requirement: REQ-PKG-009
+    files:
+      config/tags/a.yaml: "a: { x: { source: \"sim://step:false:true:5s\", type: bool } }\n"
+      packages/lock.yaml: "fan:\n  source: ../fan\n  hash: \"sha256:0000\"\n"
+      packages/fan/package.yaml: "name: fan\n"
+      packages/fan/config/types/fan.yaml: "tags: {}\n"
+    expect: [[IRON-W170, packages/lock.yaml]]
+  - name: a directory the lock file does not name
+    requirement: REQ-PKG-006
+    files:
+      config/tags/a.yaml: "a: { x: { source: \"sim://step:false:true:5s\", type: bool } }\n"
+      packages/fan/package.yaml: "name: fan\n"
+      packages/fan/config/types/fan.yaml: "tags: {}\n"
+    expect: [[IRON-E174, packages/fan/package.yaml]]
+  - name: an entry whose files are gone, and one that is no entry
+    requirement: REQ-PKG-006
+    files:
+      config/tags/a.yaml: "a: { x: { source: \"sim://step:false:true:5s\", type: bool } }\n"
+      packages/lock.yaml: "fan:\n  source: ../fan\n  hash: \"sha256:0000\"\n"
+    expect: [[IRON-E174, packages/lock.yaml]]
+  - name: a lock file with an unknown field
+    requirement: REQ-PKG-006
+    files:
+      config/tags/a.yaml: "a: { x: { source: \"sim://step:false:true:5s\", type: bool } }\n"
+      packages/lock.yaml: "fan:\n  source: ../fan\n  hash: \"sha256:0000\"\n  run: ./x\n"
+    expect: [[IRON-E174, packages/lock.yaml]]
+  - name: the directory and the name in package.yaml are the same
+    requirement: REQ-PKG-002
+    files:
+      config/tags/a.yaml: "a: { x: { source: \"sim://step:false:true:5s\", type: bool } }\n"
+      packages/lock.yaml: "fan:\n  source: ../fan\n  hash: HASH\n"
+      packages/fan/package.yaml: "name: fans\n"
+      packages/fan/config/types/fans.yaml: "tags: {}\n"
+    expect: [[IRON-E170, packages/fan/package.yaml]]

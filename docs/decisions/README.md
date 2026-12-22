@@ -64,6 +64,7 @@ support are in [../specs/](../specs/).
 | [0056](0056-own-s7-client.md) | Our own S7 client: many addresses per request, a bit written as a bit | Proposed |
 | [0057](0057-mqtt-client.md) | MQTT: an adopted codec, our own session, and what a broker does not prove | Proposed |
 | [0058](0058-modbus-rtu-on-a-shared-line.md) | Modbus RTU: one line shared by connections, framing apart from the protocol | Proposed |
+| [0060](0060-a-package-is-a-vendored-project.md) | A package is an ordinary project, copied into the site's Git | Proposed |
 | [0061](0061-the-codesys-exchange.md) | PLC programs go to CODESYS and back as PLCopen XML; Git stays the source | Proposed |
 
 ## Proposing a decision

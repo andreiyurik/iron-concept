@@ -31,8 +31,10 @@ plc/
 
 - Every `.st` file in `plc/<connection>/` and below it forms one program,
   and the directory MUST be named after an entry of
-  `config/connections.yaml`. A project without `plc/` is
-  unchanged in every respect. `REQ-PLC-001 unit`
+  `config/connections.yaml`. A `.st` file directly in `plc/`, the project's
+  or a [package's](packages.md#in-the-project), is shared: it is compiled
+  with every program, and without any program it is an error. A project
+  without `plc/` is unchanged in every respect. `REQ-PLC-001 unit`
 - Only `iron validate`, `iron test`, and `iron explain` read `plc/`. The
   server and the edge MUST NOT load it, and it MUST NOT change the
   [config hash](config-lifecycle.md#config-hash): IRON never executes this
@@ -171,7 +173,8 @@ opened an exported file yet.**
   tool MUST change only the declaration or body that differs, in the file that
   holds it, with that file's line ends. A new object gets its own file; one
   missing from the export stays and is named, and so is one that lost all its
-  code. `REQ-PLC-019 unit`
+  code. Shared files are part of the exchange, but an import that would
+  change a [package's](packages.md) file MUST be refused. `REQ-PLC-019 unit`
 - Nothing may be dropped silently. What changes the meaning of the program and
   cannot be carried MUST be refused at its line, with nothing written: bodies in
   LD, FBD, SFC, or IL, actions, methods, properties, pointers, addresses,

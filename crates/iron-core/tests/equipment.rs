@@ -17,6 +17,8 @@ fn req_agt_018_every_change_that_can_move_equipment_is_found() {
         let changed = apply(&files, &edits).unwrap_or_else(|r| panic!("{name}: {:#?}", r.diagnostics));
         let mut after = files.clone();
         after.extend(changed);
+        let replaced = case["replaced"].as_object().into_iter().flatten();
+        after.extend(replaced.map(|(file, text)| (file.clone(), text.as_str().unwrap().to_string())));
         let found = changes(&files, &after);
         let got: Json =
             found.iter().map(|c| json!([c.kind, c.name, c.change, c.fields.iter().map(|f| f.field.clone()).collect::<Vec<_>>()])).collect();

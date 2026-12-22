@@ -1,6 +1,6 @@
 use super::{inline, path, wire, Edit, Value};
 use iron_config::mimic::is_mimic_file;
-use iron_config::schema::{self, FileKind, Kind, Location, Shape, INSTANCES, INSTANCE_FIELDS};
+use iron_config::schema::{self, in_package, FileKind, Kind, Location, Shape, INSTANCES, INSTANCE_FIELDS};
 use iron_config::yaml::{self, Node};
 use iron_config::{file_hash, Files};
 use serde_json::{Map, Value as Json};
@@ -43,7 +43,8 @@ fn locate(files: &Files, wanted: &[String]) -> Result<String, String> {
     if wanted.is_empty() {
         return Err("a new top-level entry needs 'file', such as config/connections.yaml".into());
     }
-    let editable = files.iter().filter(|(f, _)| schema::is_yaml(f) && FileKind::of(f).is_some_and(|kind| kind.editable));
+    let editable =
+        files.iter().filter(|(f, _)| in_package(f).is_none() && schema::is_yaml(f) && FileKind::of(f).is_some_and(|kind| kind.editable));
     let mut holders = Vec::new();
     let mut nearest: Option<(usize, &String, Vec<String>)> = None;
     for (file, src) in editable {

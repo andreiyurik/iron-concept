@@ -1,6 +1,7 @@
 # Two versions of a project in, the changes that can move equipment out.
 # Spec: docs/specs/agent-interface.md, "What only a person decides".
-# `edits` are applied to the project under `files`; `expect` lists
+# `edits` are applied to the project under `files`, and `replaced` files, which
+# no edit may touch, are put in place of its own; `expect` lists
 # [kind, name, change, [changed fields]] in order.
 files:
   config/connections.yaml: |
@@ -247,3 +248,15 @@ cases:
       - { op: set, ref: title, value: Values, file: config/dashboards/values.yaml }
       - { op: add, ref: a.level, value: "{ source: \"modbus://logger/holding/8\", type: float32, unit: m, range: [0, 10] }", file: config/tags/a.yaml }
     expect: []
+  - name: a package that brings a command, and one that only reads
+    edits: []
+    replaced:
+      packages/fan/config/types/fan_duct.yaml: "params: { base: { default: 7 } }\ntags: {}\ncommands:\n  run: { target: \"modbus://plc_01/coil/{base}\", type: bool }\n"
+      packages/meter/config/types/meter.yaml: "tags:\n  power: { source: \"modbus://logger/input/0\", type: float32, unit: kW, range: [0, 9] }\n"
+    expect: [[package, fan, added, [fan_duct.commands.run.target, fan_duct.commands.run.type, fan_duct.params.base.default]]]
+  - name: a package that brings a block every PLC program can use, beside a program of its bench
+    edits: []
+    replaced:
+      packages/fan/plc/fan.st: "FUNCTION_BLOCK FB_Fan END_FUNCTION_BLOCK"
+      packages/fan/plc/bench/bench.st: "PROGRAM Bench END_PROGRAM"
+    expect: [[package, fan, added, [plc/fan.st]]]

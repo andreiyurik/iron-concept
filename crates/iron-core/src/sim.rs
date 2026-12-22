@@ -1,6 +1,7 @@
+use crate::package;
 use crate::plant::Plant;
 use crate::plc::{self, Logic};
-use iron_config::diag::Report;
+use iron_config::diag::{Report, Severity};
 use iron_config::model::Project;
 use iron_config::schema::SCENARIOS_DIR;
 use iron_config::yaml::{self, Node};
@@ -30,8 +31,31 @@ pub fn test(files: &Files, limit: Duration) -> Result<Vec<Outcome>, Report> {
         return Err(checked.report);
     }
     let deadline = Instant::now() + limit;
+    let mut outcomes = scenarios(files, &checked, deadline);
+    for name in package::names(files) {
+        outcomes.extend(of_package(name, &package::contents(files, name), deadline));
+    }
+    Ok(outcomes)
+}
+
+fn scenarios(files: &Files, checked: &plc::Checked, deadline: Instant) -> Vec<Outcome> {
     let scenarios = files.iter().filter(|(file, _)| file.starts_with(SCENARIOS_DIR));
-    Ok(scenarios.map(|(file, src)| run_until(file, src, &checked.project, &checked.logic, Some(deadline))).collect())
+    scenarios.map(|(file, src)| run_until(file, src, &checked.project, &checked.logic, Some(deadline))).collect()
+}
+
+fn of_package(name: &str, contents: &Files, deadline: Instant) -> Vec<Outcome> {
+    if !contents.keys().any(|file| file.starts_with(SCENARIOS_DIR)) {
+        return Vec::new();
+    }
+    let checked = plc::check(contents);
+    let directory = package::directory(name);
+    if !checked.report.is_valid() {
+        let errors = checked.report.diagnostics.iter().filter(|d| d.severity == Severity::Error);
+        let failures = errors.map(|d| format!("{directory}{}:{}: {} [{}]", d.location.file, d.location.line, d.message, d.code)).collect();
+        return vec![Outcome { name: name.to_string(), file: format!("{directory}{}", package::MANIFEST), passed: false, failures }];
+    }
+    let outcomes = scenarios(contents, &checked, deadline).into_iter();
+    outcomes.map(|o| Outcome { name: format!("{name}/{}", o.name), file: format!("{directory}{}", o.file), ..o }).collect()
 }
 
 const NUMBERS_EQUAL_WITHIN: f64 = 1e-6;

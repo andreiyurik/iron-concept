@@ -2,7 +2,7 @@ use super::origin::Place;
 use super::Validator;
 use crate::diag;
 use crate::model::{DeviceType, ParamKind, TypeParam};
-use crate::schema::{self, FieldSpec, DASHBOARD, INSTANCE_FIELDS, PARAM_FIELDS, TYPES, TYPE_FIELDS};
+use crate::schema::{self, FieldSpec, DASHBOARD, INSTANCE_FIELDS, PARAM_FIELDS, TYPE_FIELDS};
 use crate::yaml::{self, Entry, Kind, Node, Value};
 use iron_domain::expr::{template_names, Param};
 use iron_domain::path::is_path_segment;
@@ -118,7 +118,7 @@ fn plain_argument(text: &str) -> Param {
 
 impl<'a> Validator<'a> {
     pub(super) fn type_file(&mut self, file: &'a str, root: &Node) {
-        let stem = file.strip_prefix(TYPES.location.path()).and_then(|f| f.rsplit_once('.')).map_or(file, |(stem, _)| stem);
+        let stem = schema::type_name(file).unwrap_or(file);
         if !is_path_segment(stem) {
             let message = format!("'{stem}' cannot name a device type");
             let hint = "A type is named by its file: config/types/<name>.yaml, the name lowercase letters, digits, and '_'.";
@@ -126,6 +126,12 @@ impl<'a> Validator<'a> {
             return;
         }
         self.fields(file, stem, root.entries().unwrap_or_default(), &TYPE_FIELDS, None);
+        if let Some(first) = self.types.get(stem) {
+            let message = format!("device type '{stem}' is already defined in {}", first.file);
+            let hint = "A type's name is used once in a project, packages included: rename your own type, or remove one of the packages.";
+            self.report(diag::TYPE_CLASH, file, stem, root.span, &message, hint);
+            return;
+        }
         self.types.insert(stem.to_string(), TypeFile { file, root: root.clone() });
     }
 
@@ -187,8 +193,7 @@ impl<'a> Validator<'a> {
     }
 
     pub(super) fn type_file_was_refused(&self, name: &str) -> bool {
-        let location = TYPES.location.path();
-        ["yaml", "yml"].iter().any(|ext| self.files.contains_key(&format!("{location}{name}.{ext}")))
+        self.files.keys().any(|file| schema::is_yaml(file) && schema::type_name(file) == Some(name))
     }
 
     fn extended(&mut self, file: &'a str, name: &str, root: &Node, mut base: Resolved<'a>) -> Resolved<'a> {

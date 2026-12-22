@@ -23,8 +23,8 @@ is the contract that makes the thesis a product surface.
 
 > **v1 scope — deliberately small.** The first release ships exactly this:
 > `AGENTS.md` in every scaffold, `--json` on every read command, and
-> `iron agent mcp` with **nine tools** — `validate`, `explain`, `generate`,
-> `edit`, `test`, `review`, `site`, `plc`, and the read-only device `probe`.
+> `iron agent mcp` with **ten tools** — `validate`, `explain`, `generate`,
+> `edit`, `package`, `test`, `review`, `site`, `plc`, and the read-only device `probe`.
 > Everything else on this page is the design those grow into; the
 > rows marked *deferred* live in [business/deferred.md](../business/deferred.md)
 > with their triggers.
@@ -40,6 +40,7 @@ Every operation exists once, as a function in the `iron-core` library. The
 | Where does X go and why; effective config; one area; one mimic; the manifest | `iron explain [<ref>] \| --mimic <name> \| --effective \| --area <scope> \| --manifest` | `explain` | — | ✅ |
 | Derive artifacts from specs | `iron generate … --json` | `generate` | project files | ✅ |
 | Change existing configuration by its dotted path: `set`, `add`, `remove` | `iron edit … --json` | `edit` | project files | ✅ |
+| Install, update, or remove a [package](packages.md) of device types | `iron package add\|update\|remove\|list … --json` | `package` | `packages/` | ✅ |
 | Simulation scenarios | `iron test --sim --json` | `test` | — | ✅ |
 | Which changes can move equipment | `iron review [RANGE] --json` | `review` | — | ✅ |
 | Values, alarms, history, and command journal of a running site | `iron site … --json` | `site` | — | ✅ |
@@ -58,7 +59,7 @@ Normative rules:
   registry in `iron-core`, so an operation cannot drift between interfaces.
   The `REQ-AGT-011` test asserts it for every tool.
 - **Read-only by default.** Tools that write do so only inside the project
-  directory (`config/`, `test/`, generated files) — never to a PLC, never to
+  directory (`config/`, `test/`, `packages/`, generated files) — never to a PLC, never to
   a running deployment. There is **no MCP tool that submits a command**,
   records a field verification result, or deploys. Those stay
   human-initiated ([command-path.md](command-path.md)). `probe` reads a
@@ -83,7 +84,7 @@ and nothing else.
 - stdout MUST carry only JSON-RPC messages, one per line, none containing a
   newline; anything else the server has to say goes to stderr. `REQ-AGT-010 integration`
 - `tools/list` MUST offer exactly `validate`, `explain`, `generate`,
-  `edit`, `test`, `review`, `site`, `plc`, and `probe`, in the registry's order, and a tool's `structuredContent` MUST be the document that the CLI
+  `edit`, `package`, `test`, `review`, `site`, `plc`, and `probe`, in the registry's order, and a tool's `structuredContent` MUST be the document that the CLI
   command with the same arguments prints with `--json` (the **Parity**
   rule above: both are built from the one registry), except where the size
   limit or the rule for equipment below applies. `REQ-AGT-011 integration`
@@ -91,9 +92,16 @@ and nothing else.
   shortening its largest fields, with `truncated` naming each field, how
   much of it is shown, what to ask instead, and, when nothing was written,
   as `full` the CLI command that prints the whole document. `status`,
-  `apply`, `next`, `base`, `written`, and `equipment` are never cut, nor is
-  the diff of a change left to a person: a decision is never asked on a
-  part, so such an answer may be longer than the limit. `REQ-AGT-022 integration`
+  `apply`, `next`, `base`, `written`, `notice`, `from`, and `to` are never
+  cut. Of a change left to a person, `equipment` (first its texts over 300
+  characters) and `diff` are cut only when the operation has a dry run; `full` is then `apply` with `--dry-run`, which
+  shows the person all of it, and `next` says to read that first. `REQ-AGT-022 integration`
+- A person approves what they see. Every answer of an operation, in the CLI
+  and over MCP, as text and as JSON, MUST show as an escape such as
+  `\u{202e}` each control character other than a tab and a line end, a
+  carriage return that does not end a line, and each character that is
+  invisible or reorders text; and `apply` MUST quote them so that the command
+  shows them and still means the same (`$'…'`, for bash and zsh). `REQ-AGT-025 integration`
 - `generate` called with `from-io-list` and without `map` MUST NOT write
   anything; it returns the proposed mapping of the sheet's columns, the
   same proposal the CLI confirms interactively. `REQ-AGT-012 integration`
@@ -103,7 +111,7 @@ and nothing else.
   was started for — a path that leaves it, is absolute, or passes through a
   symbolic link is refused — and MUST write only through the edit
   operations ([config-lifecycle.md](config-lifecycle.md)), plus the import
-  report beside them and the [PLC exchange](plc-logic.md#into-the-engineers-tool-and-back). `REQ-AGT-013 integration`
+  report beside them, `package`, which writes `packages/` alone, and the [PLC exchange](plc-logic.md#into-the-engineers-tool-and-back). `REQ-AGT-013 integration`
 - An unknown tool is a JSON-RPC error (`-32602`). Arguments the tool
   refuses, and environment failures (exit code 2 in the CLI), are a result
   with `isError: true` and the reason as text, so the agent can correct the
@@ -163,6 +171,9 @@ A change *can move equipment* when it adds, removes, or alters:
   simulated source, which only inform;
 - a connection that such a command or tag uses;
 - a PLC program: any `.st` file under `plc/` ([plc-logic.md](plc-logic.md));
+- a package that has commands or shared PLC blocks: those blocks and, in its
+  types, commands, parameter defaults, and `extends`, used or not
+  ([packages.md](packages.md));
 - a mimic that has a command button before or after the change: anything
   drawn in it, because a caption moved or a shape hidden changes which
   button an operator believes to press;

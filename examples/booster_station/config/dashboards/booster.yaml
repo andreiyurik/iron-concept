@@ -1,0 +1,6 @@
+title: Booster station
+widgets:
+  - { type: faceplate, area: pump_1 }
+  - { type: faceplate, area: pump_2 }
+  - { type: numeric, tag: station.pressure }
+  - { type: trend, tags: [station.pressure], span: 1h }

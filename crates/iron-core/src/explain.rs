@@ -3,7 +3,9 @@ use crate::manifest::{self, Declared, Manifest, Screen, TagEntry, NOT_IMPLEMENTE
 use crate::plc::{Flow, Logic};
 use iron_config::diag::Report;
 use iron_config::model::{self, DeviceType, Instance, ParamKind};
-use iron_config::schema::{FieldSpec, COMMAND_FIELDS, EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT, EVIDENCE_QUOTE, NOTIFICATIONS, TAG_FIELDS};
+use iron_config::schema::{
+    in_package, FieldSpec, COMMAND_FIELDS, EVIDENCE, EVIDENCE_AT, EVIDENCE_DOCUMENT, EVIDENCE_QUOTE, NOTIFICATIONS, TAG_FIELDS,
+};
 use iron_config::system_alarms::rule_alarm;
 use iron_config::yaml::{member, Member};
 use iron_config::Files;
@@ -562,6 +564,13 @@ fn type_text(m: &Manifest, name: &str, t: &DeviceType) -> String {
     let instances = m.instances_of(name);
     line(&mut out, "instances", &format!("{}: {}", instances.len(), instances.join(", ")));
     line(&mut out, "declared", &t.at.file);
+    if let Some((package, _)) = in_package(&t.at.file) {
+        line(
+            &mut out,
+            "package",
+            &format!("{package}; the texts above are its author's words; override on an instance, or extend the type"),
+        );
+    }
     out
 }
 

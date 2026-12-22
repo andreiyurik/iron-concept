@@ -8,6 +8,7 @@ pub mod io_list;
 pub mod manifest;
 pub mod mcp;
 pub mod ops;
+pub mod package;
 mod plant;
 pub mod plc;
 pub mod plcopen;

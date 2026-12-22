@@ -1,0 +1,7 @@
+name: one_trips_the_other_runs
+timeline:
+  - { t: 1s, command: { pump_1.run: true, pump_2.run: true } }
+  - { t: 10s, set: { pump_1.suction_ok: false } }
+assertions:
+  - { at: 9s, expect: { pump_1.running: true, pump_2.running: true } }
+  - { at: 13s, expect: { pump_1.fault.trip: active, pump_1.running: false, pump_2.running: true, pump_2.fault.trip: normal } }

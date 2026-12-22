@@ -157,6 +157,15 @@ rules! {
     DASHBOARD_TAG    = "IRON-E161", Some("REQ-VIS-034"), "specs/visual-system.md";
     DASHBOARD_COMMAND = "IRON-E162", Some("REQ-VIS-003"), "specs/visual-system.md";
     DASHBOARD_REFERENCE = "IRON-E163", Some("REQ-VIS-035"), "specs/visual-system.md";
+    PACKAGE_FILE     = "IRON-E170", Some("REQ-PKG-002"), "specs/packages.md";
+    PACKAGE_TYPE_NAME = "IRON-E171", Some("REQ-PKG-003"), "specs/packages.md";
+    TYPE_CLASH       = "IRON-E172", Some("REQ-PKG-003"), "specs/packages.md";
+    PACKAGE_NEEDS_IRON = "IRON-E173", Some("REQ-PKG-004"), "specs/packages.md";
+    PACKAGE_LOCK     = "IRON-E174", Some("REQ-PKG-006"), "specs/packages.md";
+    PACKAGE_IN_USE   = "IRON-E175", Some("REQ-PKG-010"), "specs/packages.md";
+    PACKAGE_EDITED   = "IRON-E176", Some("REQ-PKG-009"), "specs/packages.md";
+    PACKAGE_REFUSED  = "IRON-E177", Some("REQ-PKG-012"), "specs/packages.md";
+    PACKAGE_INSTALLED = "IRON-E178", Some("REQ-PKG-007"), "specs/packages.md";
     NOT_IMPLEMENTED  = "IRON-E900", None, "business/roadmap.md";
     MISSING_UNIT     = "IRON-W001", None, "specs/tag-model.md";
     RETENTION_ORDER  = "IRON-W002", Some("REQ-HIS-014"), "specs/historian.md";
@@ -170,6 +179,7 @@ rules! {
     PLC_UNREAD       = "IRON-W151", Some("REQ-PLC-006"), "specs/plc-logic.md";
     PLC_NOT_CARRIED  = "IRON-W152", Some("REQ-PLC-020"), "specs/plc-logic.md";
     PLC_UNSIMULATED  = "IRON-W153", Some("REQ-PLC-003"), "specs/plc-logic.md";
+    PACKAGE_DIFFERS  = "IRON-W170", Some("REQ-PKG-009"), "specs/packages.md";
     NOT_VALIDATED    = "IRON-W900", None, "business/roadmap.md";
 }
 

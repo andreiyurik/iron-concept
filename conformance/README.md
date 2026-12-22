@@ -3,7 +3,7 @@
 The executable form of the specs: inputs and the exact outputs an
 implementation must produce. Language-neutral YAML, so the same vectors test
 the Rust core, a future second implementation, or a plugin author's
-assumptions. **Status:** `validate`, `edits`, `mimic-edits`, `io-list`, `dashboards`, `explain`, `mcp`, `expressions`, `decode`, `modbus-rtu`, `s7`, `sim`, `publish`,
+assumptions. **Status:** `validate`, `edits`, `mimic-edits`, `io-list`, `dashboards`, `explain`, `mcp`, `packages`, `expressions`, `decode`, `modbus-rtu`, `s7`, `sim`, `publish`,
 `polling`, `alarms`, `rules`, `config-hash`, `alarm-journal`, `transport`, and `historian` are run by the test suites of `iron-domain`, `iron-config`, `iron-core`, `iron-historian`, and `iron-server`, `edge` by `iron-edge`, and `notifications` by `iron-notify`;
 `commands` has no implementation behind it yet.
 
@@ -16,6 +16,7 @@ assumptions. **Status:** `validate`, `edits`, `mimic-edits`, `io-list`, `dashboa
 | `io-list.yaml` | An IO-list sheet → tag files, skipped rows, address conversions, assumed types | [device-types](../docs/specs/device-types.md) |
 | `explain.yaml` | Project files + one `iron explain` query → the manifest, a context pack, or effective config | [agent-interface](../docs/specs/agent-interface.md) |
 | `equipment.yaml` | A project + edits → the changes that can move equipment | [agent-interface](../docs/specs/agent-interface.md) |
+| `packages.yaml` | A source text → how it is fetched, or refused; a package's files → what is installed, or the refusal; a project with packages → its diagnostics | [packages](../docs/specs/packages.md) |
 | `mcp.yaml` | JSON-RPC lines into `iron agent mcp` → the replies, or none | [agent-interface](../docs/specs/agent-interface.md) |
 | `expressions.yaml` | Expression + inputs → value and quality | [expressions](../docs/specs/expressions.md) |
 | `decode.yaml` | Registers → values; raw → engineering units | [protocol-drivers](../docs/specs/protocol-drivers.md), [tag-model](../docs/specs/tag-model.md) |

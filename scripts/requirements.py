@@ -23,6 +23,7 @@ SPECS = {
     "historian": ("HIS", "integration"),
     "notifications": ("NTF", "integration"),
     "operations": ("OPS", "ci"),
+    "packages": ("PKG", "integration"),
     "plc-logic": ("PLC", "unit"),
     "protocol-drivers": ("DRV", "integration"),
     "read-write-separation": ("RWS", "integration"),

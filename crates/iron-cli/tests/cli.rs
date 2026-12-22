@@ -1,5 +1,6 @@
 use iron_core::scaffold::Template;
 use iron_testkit::dir::TempDir;
+use iron_testkit::git::git;
 use iron_testkit::repo;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -298,12 +299,6 @@ fn req_agt_005_explain_refuses_an_invalid_project_and_unknown_refs_exit_one() {
     let (code, out, _) = iron_in(Path::new(&greenhouse()), &["explain", "site"]);
     assert_eq!(code, 1);
     assert!(out.contains("use --area site"), "{out}");
-}
-
-fn git(dir: &Path, args: &[&str]) {
-    let identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"];
-    let out = Command::new("git").arg("-C").arg(dir).args(identity).args(args).output().unwrap();
-    assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
 }
 
 #[test]

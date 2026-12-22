@@ -1,0 +1,8 @@
+name: starts_and_stops
+timeline:
+  - { t: 1s, command: { pump.run: true } }
+  - { t: 10s, command: { pump.run: false } }
+assertions:
+  - { at: 0s, expect: { pump.running: false } }
+  - { at: 5s, expect: { pump.running: true, pump.fault.trip: normal, pump.motor_current.high: normal } }
+  - { at: 11s, expect: { pump.contactor: false, pump.running: false } }

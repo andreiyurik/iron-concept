@@ -414,15 +414,23 @@ fn first_button(files: &iron_core::Files) -> Json {
 }
 
 #[test]
-fn req_agt_022_what_a_person_decides_on_is_never_cut_and_one_huge_entry_is_shown_in_part() {
+fn req_agt_022_a_change_shown_in_part_names_the_command_that_shows_it_whole_and_one_huge_entry_is_shown_in_part() {
     let dir = copy_of_greenhouse("uncut");
     let long = "word ".repeat(9_000);
     let edit = json!({ "op": "set", "ref": "site.vent_setpoint.description", "value": long.trim() });
     let answer = tool_results(&dir, &[("edit", edit)])[0]["structuredContent"].clone();
     assert_eq!(answer["status"], "needs_person");
-    assert_eq!(answer["equipment"][0]["fields"][0]["after"].as_str().unwrap().matches("word").count(), 9_000);
-    assert_eq!(answer["diff"].as_str().unwrap().matches("word").count(), 9_000);
-    assert!(answer["truncated"].is_null(), "{}", answer["truncated"]);
+    let whole = format!("{} --dry-run", answer["apply"].as_str().unwrap());
+    assert_eq!(answer["truncated"]["full"], whole);
+    assert!(answer["next"].as_str().unwrap().contains(&whole));
+    assert!(answer["diff"].as_str().unwrap().matches("word").count() < 9_000);
+    assert_eq!(answer["equipment"][0]["name"], "site.vent_setpoint");
+    let apply =
+        Command::new("sh").current_dir(dir.path()).args(["-c", &whole.replacen("iron", env!("CARGO_BIN_EXE_iron"), 1)]).output().unwrap();
+    assert_eq!(
+        String::from_utf8(apply.stdout).unwrap().lines().filter(|l| l.starts_with('+') && l.matches("word").count() == 9_000).count(),
+        1
+    );
 
     let one = TempDir::new("mcp-one-huge");
     std::fs::create_dir_all(one.join("config/tags")).unwrap();

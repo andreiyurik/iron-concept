@@ -1,0 +1,7 @@
+name: no_feedback_trips
+timeline:
+  - { t: 0s, set: { pump.contactor_closed: false } }
+  - { t: 1s, command: { pump.run: true } }
+assertions:
+  - { at: 3900ms, expect: { pump.contactor: true, pump.running: false, pump.fault: false } }
+  - { at: 4500ms, expect: { pump.contactor: false, pump.fault.trip: active } }

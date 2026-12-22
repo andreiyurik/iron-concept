@@ -1,0 +1,7 @@
+name: high_pressure_stops_both
+timeline:
+  - { t: 1s, command: { pump_1.run: true, pump_2.run: true } }
+  - { t: 10s, set: { station.pressure: 7.5 } }
+assertions:
+  - { at: 9s, expect: { pump_1.running: true, pump_2.running: true } }
+  - { at: 11s, expect: { pump_1.contactor: false, pump_2.contactor: false, station.pressure.high: active } }

@@ -24,6 +24,7 @@ cases:
               - { name: explain, annotations: { readOnlyHint: true, destructiveHint: false } }
               - { name: generate, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }, inputSchema: { type: object, required: [what, name], additionalProperties: false } }
               - { name: edit, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false }, inputSchema: { type: object, required: [], additionalProperties: false } }
+              - { name: package, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true }, inputSchema: { type: object, required: [action], additionalProperties: false } }
               - { name: test, annotations: { readOnlyHint: true, destructiveHint: false } }
               - { name: review, annotations: { readOnlyHint: true, destructiveHint: false } }
               - { name: site, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true } }

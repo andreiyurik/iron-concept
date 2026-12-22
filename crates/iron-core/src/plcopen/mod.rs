@@ -7,6 +7,7 @@ use crate::edit::inline;
 use crate::plc::{self, diagnostic, problem, span, start_of, Flow, Logic, PLC_DIR};
 use iron_config::diag::{plural, Diagnostic, Severity, PLC_EXCHANGE, PLC_NOT_CARRIED};
 use iron_config::model::{Declaration, Project};
+use iron_config::schema::in_package;
 use iron_config::yaml::line_col;
 use iron_config::Files;
 use iron_logic::outline::{self, Configuration, Content, Initial, Kind, Object, Outline, Section, Task, Type, Variable};
@@ -118,7 +119,7 @@ fn sources<'a>(files: &'a Files, connection: &str) -> Result<Vec<(&'a str, &'a s
     let directory = format!("{PLC_DIR}{connection}/");
     let mut report = Vec::new();
     let mut sources = Vec::new();
-    for (file, text) in files.iter().filter(|(file, _)| file.starts_with(&directory) && plc::is_source(file)) {
+    for (file, text) in files.iter().filter(|(file, _)| plc::is_shared(file) || (file.starts_with(&directory) && plc::is_source(file))) {
         match outline::outline(file, text) {
             Ok(outline) => sources.push((file.as_str(), text.as_str(), outline)),
             Err(found) => report.push(problem(&[(file, text)], &found)),
@@ -382,7 +383,19 @@ pub fn import(files: &Files, connection: &str, file: &str, xml: &str) -> Result<
     let here = merge.sources.iter().flat_map(|(_, _, outline)| &outline.objects);
     let kept = here.filter(|o| o.kind != Kind::Configuration && !named(&o.name)).map(|o| format!("{} {}", o.kind.keyword(), o.name));
     merge.imported.not_in_the_export.extend(kept);
-    Ok(merge.finish())
+    let imported = merge.finish();
+    let vendored = imported.files.keys().filter_map(|changed| Some((changed, in_package(changed)?.0)));
+    let vendored: Vec<Diagnostic> = vendored
+        .map(|(changed, package)| {
+            let hint = "Undo the change in the PLC tool, or copy the block into plc/ under a name of your own and use that.".to_string();
+            diagnostic(PLC_EXCHANGE, start_of(changed), format!("the export changes a block of package '{package}'"), hint)
+        })
+        .collect();
+    if vendored.is_empty() {
+        Ok(imported)
+    } else {
+        Err(vendored)
+    }
 }
 
 impl Merge<'_> {

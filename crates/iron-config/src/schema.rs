@@ -5,6 +5,7 @@ use Shape::{Bool, Literal, Mapping, Named, Number, Steps, Text, Texts};
 
 pub const CONFIG_DIR: &str = "config/";
 pub const SCENARIOS_DIR: &str = "test/sim/scenarios/";
+pub const PACKAGES_DIR: &str = "packages/";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
@@ -298,8 +299,22 @@ pub static FILES: [FileKind; 7] = [TAGS, COMMANDS, CONNECTIONS, HISTORIAN, NOTIF
 impl FileKind {
     #[must_use]
     pub fn of(file: &str) -> Option<&'static FileKind> {
-        FILES.iter().find(|kind| kind.location.holds(file))
+        match in_package(file) {
+            Some((_, inner)) => Some(&TYPES).filter(|types| types.location.holds(inner)),
+            None => FILES.iter().find(|kind| kind.location.holds(file)),
+        }
     }
+}
+
+#[must_use]
+pub fn in_package(file: &str) -> Option<(&str, &str)> {
+    file.strip_prefix(PACKAGES_DIR)?.split_once('/')
+}
+
+#[must_use]
+pub fn type_name(file: &str) -> Option<&str> {
+    let own = in_package(file).map_or(file, |(_, inner)| inner);
+    own.strip_prefix(TYPES.location.path())?.rsplit_once('.').map(|(stem, _)| stem)
 }
 
 #[must_use]

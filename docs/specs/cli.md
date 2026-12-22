@@ -22,12 +22,13 @@ iron field      field verification workflow (commissioning)
 iron diff       show drift between Git config and what is running
 ```
 
-Eleven you reach for less often:
+Twelve you reach for less often:
 
 ```
 iron probe      read an unknown Modbus device: which addresses answer, which byte order (read-only)
 iron generate   add a tag · alarm · command · rule · connection, or import an IO list (from-io-list)
 iron edit       set · add · remove one entry of the configuration by its dotted path
+iron package    install a ready device type with its screen, PLC blocks, and tests: add · update · remove · list
 iron review     show which changes can move equipment (uncommitted, or a Git range)
 iron explain    answer "where does this go and why" (--effective · --area · --mimic · --manifest)
 iron plc        carry a PLC program to CODESYS or TwinCAT and back (export · import)
@@ -276,7 +277,8 @@ iron test --sim --object reactor_01
 iron test --driver ./my_plugin --against diagslave   # a protocol driver against a simulator
 ```
 
-Levels and what each proves: [testing.md](testing.md). `--driver` is the
+Levels and what each proves: [testing.md](testing.md). The scenarios of
+installed packages run too ([packages.md](packages.md#commands)). `--driver` is the
 evidence a community driver brings to be `verified`
 ([extensions.md](extensions.md)).
 
@@ -469,6 +471,7 @@ iron review origin/main...HEAD --check     # a branch, in CI
   warn when a version does not validate. `REQ-CLI-022 integration`
 - With `--check` it MUST exit 1 when there is such a change or a version
   does not validate. `REQ-CLI-023 integration`
+- It also lists changed packages ([packages.md](packages.md#a-package-is-untrusted)).
 
 ## iron plc
 
