@@ -177,7 +177,7 @@ it with the legend in mind — and read the **last row first**.
 | Broker-centric / Unified Namespace | 🟢 | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ✅ | ✅ |
 | READ/WRITE separation as architecture | 🟢 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Audited command path (authn+authz+log on every write) | 🟢 | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ |
-| Open agent interface (MCP) with CLI parity, no LLM inside the product | 🟢 | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ |
+| Open agent interface (MCP) with CLI parity, no LLM inside the product | 🟢 | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ |
 | **OT features** | | | | | | | | |
 | ISA-18.2-grade alarm management | 🟢 | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | Historian with full / open SQL | 🟢 | ✅ | ⚠️ | ⚠️ | ✅ | ⚠️ | ✅ | ❌ |
@@ -206,7 +206,13 @@ How to read this table honestly:
   open, documented interface with the same power as the CLI — and whether
   the product itself stays free of any model
   ([agent-interface.md](../specs/agent-interface.md)). Community or
-  early-stage MCP bridges exist around Node-RED and UMH, hence ⚠️.
+  early-stage MCP bridges exist around Node-RED and UMH, hence ⚠️. Ignition
+  has vendor and third-party MCP modules
+  ([one of them](https://github.com/Nodeblue-AI/ignition-mcp-server)), and
+  Siemens sells an engineering agent for TIA Portal
+  ([Eigen](https://www.siemens.com/en-gb/products/tia-portal/eigen-engineering-agent/)),
+  so agents alone are no difference (checked December 2026). IRON's is that
+  its agent tools refuse to write a change that can move equipment.
 - The incumbents are strong where the table can't show it: install base,
   hardware integration, decades of edge cases handled, training ecosystems, and
   regulatory track record. None of that is copied quickly, and IRON's plan
