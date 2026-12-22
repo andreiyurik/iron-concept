@@ -429,6 +429,24 @@ cases:
           other:
             t: { source: "modbus://plc/coil/9", type: bool }
 
+  - name: an instance gets its own file where every instance of its type has one
+    requirement: REQ-CLI-020
+    files:
+      config/types/zone.yaml: |
+        params: { base: {} }
+        tags:
+          wet: { source: "modbus://plc/coil/{base}", type: bool }
+      config/tags/zone_1.yaml: |
+        instances:
+          zone_1: { type: zone, base: 1 }
+    generate: { what: instance, name: zone_2, type: zone, params: "base: 2" }
+    expect:
+      notes: 0
+      files:
+        config/tags/zone_2.yaml: |
+          instances:
+            zone_2: { type: zone, base: 2 }
+
   - name: an instance missing a parameter writes nothing
     requirement: REQ-CLI-020
     files:
@@ -543,6 +561,33 @@ cases:
               expect: { site.pressure.high: normal }
             - at: 26s
               expect: { site.pressure.high: active }
+
+  - name: a scenario named after an area takes its alarm
+    requirement: REQ-CLI-036
+    files:
+      config/tags/site.yaml: |
+        boiler:
+          fault: { source: "modbus://plc/coil/0", type: bool, alarms: { trip: { state: true, priority: 1, message: Fault } } }
+        pump:
+          fault: { source: "modbus://plc/coil/1", type: bool, alarms: { trip: { state: true, priority: 1, message: Fault } } }
+    generate: { what: scenario, name: pump_trips }
+    expect:
+      notes: 0
+      files:
+        test/sim/scenarios/pump_trips.yaml: |
+          # `set` gives tags the values their devices would measure from time `t` on; `expect` checks
+          # an alarm as active or normal, or a tag's value. Run it with `iron test --sim`.
+          name: pump_trips
+          timeline:
+            - t: 0s
+              set: { pump.fault: false }
+            - t: 10s
+              set: { pump.fault: true }
+          assertions:
+            - at: 5s
+              expect: { pump.fault.trip: normal }
+            - at: 16s
+              expect: { pump.fault.trip: active }
 
   - name: a scenario of a project without alarms checks one tag
     requirement: REQ-CLI-036

@@ -1,0 +1,11 @@
+title: Greenhouse
+widgets:
+  - { type: numeric, tag: site.outdoor_temperature }
+  - { type: numeric, tag: site.water_tank_level }
+  - { type: status, tag: site.mains_power_ok, title: Mains power, when_true: Present, when_false: Lost }
+  - { type: status, tag: site.irrigation_pump_running, title: Irrigation, when_true: Running, when_false: Stopped }
+  - { type: trend, tags: [zone_1.air_temperature, zone_2.air_temperature, site.outdoor_temperature], title: Air temperature, span: 10m }
+  - { type: setpoint, command: site.vent_setpoint }
+  - { type: faceplate, area: zone_1 }
+  - { type: faceplate, area: zone_2 }
+  - { type: alarm_panel }

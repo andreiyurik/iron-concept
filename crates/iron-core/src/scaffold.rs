@@ -27,9 +27,11 @@ const GREENHOUSE: ExampleFiles = example!("greenhouse":
     "config/connections.yaml",
     "config/commands/lights.yaml",
     "config/commands/vent.yaml",
+    "config/dashboards/greenhouse.yaml",
     "config/tags/site.yaml",
     "config/tags/zone_1.yaml",
     "config/tags/zone_2.yaml",
+    "config/types/greenhouse_zone.yaml",
     "test/sim/scenarios/frost_night.yaml",
 );
 
@@ -46,6 +48,7 @@ const PUMP_STATION: ExampleFiles = example!("pump_station":
 const BOILER: ExampleFiles = example!("boiler":
     "config/connections.yaml",
     "config/commands/boiler.yaml",
+    "config/dashboards/boiler_house.yaml",
     "config/tags/boiler.yaml",
     "test/sim/scenarios/overheat.yaml",
 );

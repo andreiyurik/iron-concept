@@ -49,7 +49,7 @@ test('REQ-CLI-007 to REQ-CLI-010: iron new, then iron dev — a live dashboard, 
     });
 
     const original = readFileSync(zone, 'utf8');
-    const labelled = original.replace(/^  air_temperature:\n/m, `  air_temperature:\n    description: "${label}"\n`);
+    const labelled = original.replace(/^      air_temperature:\n/m, `      air_temperature:\n        description: "${label}"\n`);
     expect(labelled).not.toBe(original);
 
     await test.step('a saved valid edit appears without a restart', async () => {
@@ -62,7 +62,7 @@ test('REQ-CLI-007 to REQ-CLI-010: iron new, then iron dev — a live dashboard, 
     });
 
     await test.step('REQ-VIS-005: a saved broken file shows its diagnostic in the overlay; the site keeps running', async () => {
-      writeFileSync(zone, labelled.replace('limit: 38', 'limit: 99'));
+      writeFileSync(zone, labelled.replace('limit: 1500', 'limit: 9900'));
       const overlay = page.getByTestId('dev-overlay');
       await expect(overlay).toBeVisible({ timeout: 15_000 });
       const diagnostic = overlay.getByTestId('diagnostic-IRON-E042');

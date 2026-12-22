@@ -322,11 +322,14 @@ fn add_instance(files: &Files, name: String, entry: Value) -> Edit {
         Value::Map(fields) => yaml::member(fields, "type").cloned(),
         _ => None,
     };
-    let same_type = project.instances.values().find(|i| Some(Value::Text(i.of.clone())) == of);
-    match same_type.map(|i| i.at.file.clone()).or_else(|| homes(files, TAGS.location).remove(INSTANCES)) {
+    let own_file = |name: &str| format!("{}{name}.yaml", TAGS.location.path());
+    let same_type: Vec<_> = project.instances.iter().filter(|(_, i)| Some(Value::Text(i.of.clone())) == of).collect();
+    let a_file_each = !same_type.is_empty() && same_type.iter().all(|(name, i)| i.at.file == own_file(name));
+    let shared = same_type.first().map(|(_, i)| i.at.file.clone()).or_else(|| homes(files, TAGS.location).remove(INSTANCES));
+    match shared.filter(|_| !a_file_each) {
         Some(file) => Edit::Add { file, path: vec![INSTANCES.into()], key: name, value: entry },
         None => {
-            let file = format!("{}{INSTANCES}.yaml", TAGS.location.path());
+            let file = own_file(if a_file_each { &name } else { INSTANCES });
             Edit::Add { file, path: vec![], key: INSTANCES.into(), value: Value::Map(vec![Member::new(name, entry)]) }
         }
     }

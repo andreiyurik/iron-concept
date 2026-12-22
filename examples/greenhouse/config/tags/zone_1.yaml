@@ -1,94 +1,22 @@
-# Zone 1 — tomatoes. Sensors on ESP32 node 1 (Modbus TCP).
+# Zone 1 — tomatoes. What every zone has is in config/types/greenhouse_zone.yaml;
+# here is what this zone alone does differently, then the sensor only it has.
+instances:
+  zone_1:
+    type: greenhouse_zone
+    plc: gh_node_1
+    tags:
+      air_temperature:
+        # Where the address comes from, so a reviewer can check it against the
+        # source (docs/specs/config-lifecycle.md, "Evidence").
+        evidence:
+          document: "GH-NODE firmware register map, rev. 3"
+          at: "p. 4, table 2"
+          quote: "0x0000-0x0001 air temperature, float32, °C"
+        alarms:
+          low_low:
+            evidence: { document: "Tomato growing guide, 2nd ed.", at: "section 4.2, frost damage" }
+
 zone_1:
-  air_temperature:
-    source: modbus://gh_node_1/holding/0x0000
-    # What `iron dev` reads instead of the node: a slow random walk between
-    # 18 and 32 °C. Never read against real devices (docs/specs/protocol-drivers.md).
-    simulate: "walk:24:0.5:18:32"
-    type: float32
-    unit: "°C"
-    scan_rate: 5s
-    deadband: 0.3
-    range: [-10, 60]
-    # Where the address comes from, so a reviewer can check it against the
-    # source (docs/specs/config-lifecycle.md, "Evidence").
-    evidence:
-      document: "GH-NODE firmware register map, rev. 3"
-      at: "p. 4, table 2"
-      quote: "0x0000-0x0001 air temperature, float32, °C"
-    alarms:
-      low_low:
-        limit: 2
-        priority: 1
-        message: "Zone 1 frost risk — crop damage below 2°C"
-        evidence: { document: "Tomato growing guide, 2nd ed.", at: "section 4.2, frost damage" }
-      low:
-        limit: 8
-        priority: 2
-        message: "Zone 1 air temperature low"
-      high:
-        limit: 38
-        priority: 2
-        message: "Zone 1 air temperature high — check vent"
-
-  humidity:
-    source: modbus://gh_node_1/holding/0x0002
-    simulate: "walk:72:1.5:50:95"
-    type: float32
-    unit: "%RH"
-    scan_rate: 10s
-    deadband: 2
-    range: [0, 100]
-    alarms:
-      high:
-        limit: 90
-        priority: 3
-        message: "Zone 1 humidity high — condensation and fungus risk"
-
-  # Vapour-pressure deficit — what the crop actually feels. Computed, not
-  # measured: a derived tag (docs/specs/expressions.md). Both inputs belong
-  # to this site's one edge, so it is evaluated there and its alarm works
-  # without a server.
-  vpd:
-    derived: "0.6108 * exp(17.27 * zone_1.air_temperature / (zone_1.air_temperature + 237.3)) * (1 - zone_1.humidity / 100)"
-    type: float32
-    unit: "kPa"
-    deadband: 0.05
-    range: [0, 8]
-    alarms:
-      high:
-        limit: 1.6
-        priority: 3
-        message: "Zone 1 VPD high — plants closing stomata, check humidity"
-
-  soil_moisture_bed_a:
-    source: modbus://gh_node_1/holding/0x0004
-    simulate: "walk:40:0.5:28:55"
-    type: float32
-    unit: "%"
-    scan_rate: 60s
-    deadband: 1
-    range: [0, 100]
-    alarms:
-      low:
-        limit: 25
-        priority: 2
-        message: "Bed A soil dry — irrigation may have failed"
-
-  soil_moisture_bed_b:
-    source: modbus://gh_node_1/holding/0x0006
-    simulate: "walk:38:0.5:28:55"
-    type: float32
-    unit: "%"
-    scan_rate: 60s
-    deadband: 1
-    range: [0, 100]
-    alarms:
-      low:
-        limit: 25
-        priority: 2
-        message: "Bed B soil dry — irrigation may have failed"
-
   co2:
     source: modbus://gh_node_1/holding/0x0008
     simulate: "sine:450:1200:2h"

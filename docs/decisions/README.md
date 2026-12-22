@@ -67,6 +67,7 @@ support are in [../specs/](../specs/).
 | [0060](0060-a-package-is-a-vendored-project.md) | A package is an ordinary project, copied into the site's Git | Proposed |
 | [0061](0061-the-codesys-exchange.md) | PLC programs go to CODESYS and back as PLCopen XML; Git stays the source | Proposed |
 | [0062](0062-bringing-in-an-existing-program.md) | An existing PLC program keeps its own names; what cannot be executed is left out by name or refuses the import | Proposed |
+| [0063](0063-topics-an-agent-asks-for.md) | AGENTS.md holds what every task needs, and the rest is a topic an agent asks for | Proposed |
 
 ## Proposing a decision
 

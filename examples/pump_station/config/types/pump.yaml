@@ -2,19 +2,18 @@ description: Pump with a motor starter
 params:
   title: { type: text, description: "The pump's name in alarm messages" }
   plc: { type: text, description: "The connection that holds the starter's signals" }
-  contacts: { type: integer, description: "First of two discrete inputs: running, tripped" }
-  current: { type: integer, description: "Input register of the motor current" }
-  start: { type: integer, description: "Coil that runs the motor" }
+  base: { type: integer, description: "First address of the pump's block; the offsets below are this controller's convention" }
+  rated_current: { type: number, description: "Motor nameplate current, A" }
 
 tags:
   running:
-    source: modbus://{plc}/discrete/{contacts}
+    source: modbus://{plc}/discrete/{base}
     simulate: "step:false:false:0s"
     type: bool
     scan_rate: 1s
 
   fault:
-    source: modbus://{plc}/discrete/{contacts + 1}
+    source: modbus://{plc}/discrete/{base + 1}
     simulate: "calc:{instance}.running && station.tank_level < 5"
     type: bool
     scan_rate: 1s
@@ -25,17 +24,17 @@ tags:
         message: "{title} tripped — motor protection or overload"
 
   motor_current:
-    source: modbus://{plc}/input/{current}
+    source: modbus://{plc}/input/{base}
     simulate: "follow:if({instance}.running, 6 + station.flow * 0.1, 0):2s"
     type: float32
     unit: "A"
     scan_rate: 2s
     deadband: 0.2
-    range: [0, 40]
+    range: [0, "{rated_current * 2}"]
 
 commands:
   run:
-    target: modbus://{plc}/coil/{start}
+    target: modbus://{plc}/coil/{base}
     type: bool
     requires_role: operator
     requires_confirm: true

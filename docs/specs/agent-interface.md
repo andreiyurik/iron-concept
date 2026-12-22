@@ -291,15 +291,26 @@ Normative rules:
 
 ### What `iron new` puts in the project for agents
 
-`AGENTS.md` — the loop from `explain` to `review`, the conventions, where
-things live, and the YAML dialect. Beside it, `iron new` MUST write
+`AGENTS.md` — the loop from `explain` to `review`, what only a person
+decides, where things live, how to add and change an entry, and the YAML
+dialect. How to write one kind of file is a topic the agent asks for
+([ADR 0063](../decisions/0063-topics-an-agent-asks-for.md)):
+
+- `iron explain --topic NAME`, and the MCP tool's `topic`, MUST print one
+  topic, also when the project does not validate or load. `REQ-AGT-037 integration`
+- `AGENTS.md` MUST list every topic, hold in full what an agent may not do —
+  the person gate, no command to a plant, no secret in a file, no invented
+  address — and stay under 8 KB. `REQ-AGT-038 unit`
+- Every configuration example in `AGENTS.md` and in a topic MUST validate. `REQ-AGT-039 unit`
+
+Beside it, `iron new` MUST write
 `.mcp.json`, by which an MCP client that reads the project's own
 configuration starts `iron agent mcp` with no manual step, and
 `.github/CODEOWNERS`, whose rules are comments until a person names an owner. `REQ-AGT-024 integration`
 A project without any of the three is complete. The template
 a project was scaffolded from is its reference material: a template is a
 complete, validated, simulated site, so the examples are already in
-`config/`. `iron agent skill` prints the same conventions for tools that keep
+`config/`. `iron agent skill` prints `AGENTS.md` for tools that keep
 instructions elsewhere. Nothing in `AGENTS.md` is runtime configuration — it
 is documentation that happens to be machine-shaped, versioned with the CLI
 that generated it.

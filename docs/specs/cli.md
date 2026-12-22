@@ -30,7 +30,7 @@ iron generate   add a tag · alarm · command · rule · connection, or import a
 iron edit       set · add · remove one entry of the configuration by its dotted path
 iron package    install a ready device type with its screen, PLC blocks, and tests: add · update · remove · list
 iron review     show which changes can move equipment (uncommitted, or a Git range)
-iron explain    answer "where does this go and why" (--effective · --area · --mimic · --manifest)
+iron explain    answer "where does this go and why" (--effective · --area · --mimic · --topic · --manifest)
 iron plc        carry a PLC program to CODESYS or TwinCAT and back (export · import)
 iron site       read a running site: values · alarms · history · commands (read-only)
 iron console    a live REPL against a running site (READ; WRITE only through the Command Path)
@@ -423,8 +423,9 @@ The rules above hold for both ([device-types.md](device-types.md)).
   minimal type to fill in; an existing type is never overwritten.
   `REQ-CLI-019 integration`
 - `generate instance NAME` MUST add one line under `instances:` — in the
-  file that holds instances of the same type, else of any type, else
-  `config/tags/instances.yaml` — with `--params` holding the parameters as
+  file that holds instances of the same type, or a new `config/tags/NAME.yaml`
+  when each of those has its own file so named; else where instances of any
+  type are, else in `config/tags/instances.yaml` — with `--params` holding the parameters as
   they are written in YAML. An alarm or rule for a tag or command that comes
   from a type MUST be written as that instance's override; when the type
   already has one of that name, it is refused with the `iron edit` command
@@ -457,7 +458,8 @@ iron generate scenario pressure_high
 
 - `generate scenario NAME` MUST write `test/sim/scenarios/NAME.yaml`, a small
   scenario that passes on the project as it is — an alarm normal, then
-  active, or without alarms one tag's value — and never overwrite one.
+  active, of the area NAME mentions if it mentions one; without alarms, one
+  tag's value — and never overwrite one.
   `iron test --sim` without scenarios MUST name this command.
   `REQ-CLI-036 integration`
 
@@ -540,10 +542,11 @@ iron explain reactor_01.temperature
 # historian   raw 30d → 1m aggregates 730d
 iron explain --effective            # the whole config after device-type expansion
 iron explain --area reactor_01      # a compact pack for one area: what an agent or a reviewer needs
+iron explain --topic types          # how to write one kind of file
 iron explain --manifest > plant.json
 ```
 
-> **Status:** `iron explain` exists for tags, commands, `--area`, `--mimic`,
+> **Status:** `iron explain` exists for tags, commands, `--area`, `--mimic`, `--topic`,
 > `--effective`, and `--manifest`. A command's answer shows its target,
 > who may issue it (role and confirmation), its limits and `max_step`, its
 > feedback tag and tolerance, and which defaults were applied; the feedback

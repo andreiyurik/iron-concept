@@ -68,14 +68,14 @@ fn pump_station_with(edits: &[Json]) -> (Files, Files) {
 
 #[test]
 fn req_agt_035_a_new_entry_is_told_by_what_decides_and_names_what_it_leaves_out() {
-    let instance = "{ type: pump, title: Pump 2, plc: ps_plc, contacts: 0x0010, current: 0x0016, start: 0x0010 }";
+    let instance = "{ type: pump, title: Pump 2, plc: ps_plc, base: 0x0020, rated_current: 20 }";
     let (before, after) = pump_station_with(&[json!({ "op": "add", "ref": "instances.pump_2", "value": instance })]);
     let told = text(&changes(&before, &after));
     for line in [
-        "target: modbus://ps_plc/coil/0x0010",
+        "target: modbus://ps_plc/coil/0x0020",
         "requires_confirm: true",
         "feedback_tag: pump_2.running",
-        "source: modbus://ps_plc/discrete/0x0010",
+        "source: modbus://ps_plc/discrete/0x0020",
     ] {
         assert!(told.contains(line), "{line}: {told}");
     }

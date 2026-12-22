@@ -1,0 +1,72 @@
+description: Greenhouse zone with air climate, soil moisture, and the calculated vapour-pressure deficit
+params:
+  plc: { type: text, description: "Connection of the zone's sensor node, from config/connections.yaml" }
+  base: { type: integer, default: 0, description: "First holding register of the zone's float32 values" }
+  frost: { type: number, default: 2, description: "Crop damage below this air temperature, °C" }
+  cold: { type: number, default: 8, description: "Growth stalls below this air temperature, °C" }
+  hot: { type: number, default: 38, description: "Open the vents above this air temperature, °C" }
+  dry: { type: number, default: 25, description: "Soil moisture that means irrigation failed, %" }
+
+tags:
+  air_temperature:
+    source: modbus://{plc}/holding/{base}
+    simulate: "walk:24:0.5:18:32"
+    type: float32
+    unit: "°C"
+    scan_rate: 5s
+    deadband: 0.3
+    range: [-30, 70]
+    alarms:
+      low_low:
+        limit: "{frost}"
+        priority: 1
+        message: "{instance}: frost risk"
+      low:
+        limit: "{cold}"
+        priority: 2
+        message: "{instance}: air temperature low"
+      high:
+        limit: "{hot}"
+        priority: 2
+        message: "{instance}: air temperature high — check the vents"
+
+  humidity:
+    source: modbus://{plc}/holding/{base + 2}
+    simulate: "walk:72:1.5:50:95"
+    type: float32
+    unit: "%RH"
+    scan_rate: 10s
+    deadband: 2
+    range: [0, 100]
+    alarms:
+      high:
+        limit: 90
+        priority: 3
+        message: "{instance}: humidity high — condensation and fungus risk"
+
+  soil_moisture:
+    source: modbus://{plc}/holding/{base + 4}
+    simulate: "walk:40:0.5:28:55"
+    type: float32
+    unit: "%"
+    scan_rate: 60s
+    deadband: 1
+    range: [0, 100]
+    alarms:
+      low:
+        limit: "{dry}"
+        priority: 2
+        message: "{instance}: soil dry — irrigation may have failed"
+
+  vpd:
+    derived: "0.6108 * exp(17.27 * {instance}.air_temperature / ({instance}.air_temperature + 237.3)) * (1 - {instance}.humidity / 100)"
+    type: float32
+    unit: "kPa"
+    description: "Vapour-pressure deficit"
+    deadband: 0.05
+    range: [0, 32]
+    alarms:
+      high:
+        limit: 1.6
+        priority: 3
+        message: "{instance}: VPD high — plants closing stomata"
