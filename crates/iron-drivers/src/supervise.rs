@@ -40,6 +40,7 @@ impl<R> Link<R> {
 
 pub(crate) trait Session: Send + Sync + 'static {
     type Write: Refusable;
+    const HOLDS_VALUES: bool;
     fn link(&self) -> &Link<Self::Write>;
     fn run(self: Arc<Self>) -> impl Future<Output = End> + Send;
 }
@@ -66,16 +67,17 @@ pub(crate) async fn supervise<S: Session>(session: Arc<S>, mut backoff: Backoff)
         }
         match end {
             Ok(End::Closed) => return,
-            Ok(End::ConnectFailed) if !outage_reported => {
-                outage_reported = true;
-                let outcomes = (0..link.points).map(|i| (i, Outcome::Unreachable)).collect();
-                if !link.reading(Instant::now(), outcomes).await {
-                    return;
-                }
-            }
             Ok(End::ConnectFailed | End::Failed) => {}
-            Err(e) if e.is_panic() => link.health.restarted(),
+            Err(ref e) if e.is_panic() => link.health.restarted(),
             Err(_) => return,
+        }
+        let unreachable = S::HOLDS_VALUES || matches!(end, Ok(End::ConnectFailed));
+        if unreachable && !outage_reported {
+            outage_reported = true;
+            let outcomes = (0..link.points).map(|i| (i, Outcome::Unreachable)).collect();
+            if !link.reading(Instant::now(), outcomes).await {
+                return;
+            }
         }
         let mut inbox = link.writes.requests.lock().await;
         refuse_queued(&mut inbox);
@@ -84,5 +86,62 @@ pub(crate) async fn supervise<S: Session>(session: Arc<S>, mut backoff: Backoff)
             () = tokio::time::sleep(backoff.next_delay()) => {}
             () = refuse_while_down(&mut inbox) => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::time::Duration;
+
+    use super::*;
+
+    struct NoWrite;
+
+    impl Refusable for NoWrite {
+        fn refuse(self) {}
+    }
+
+    struct Scripted<const HOLDS: bool> {
+        link: Link<NoWrite>,
+        runs: AtomicUsize,
+    }
+
+    impl<const HOLDS: bool> Session for Scripted<HOLDS> {
+        type Write = NoWrite;
+        const HOLDS_VALUES: bool = HOLDS;
+
+        fn link(&self) -> &Link<NoWrite> {
+            &self.link
+        }
+
+        async fn run(self: Arc<Self>) -> End {
+            self.link.health.answered();
+            match self.runs.fetch_add(1, Ordering::SeqCst) {
+                0 => End::Failed,
+                1 => panic!("a driver's bug"),
+                _ => End::Closed,
+            }
+        }
+    }
+
+    async fn readings<const HOLDS: bool>() -> Vec<Vec<(usize, Outcome)>> {
+        let (events, mut seen) = mpsc::channel(16);
+        let health = Arc::new(Health::default());
+        let link = Link { alias: Arc::from("plc"), points: 2, health, events, writes: Writes::none() };
+        let session = Arc::new(Scripted::<HOLDS> { link, runs: AtomicUsize::new(0) });
+        supervise(session, Backoff::new(Duration::from_millis(1), Duration::from_millis(1), 1)).await;
+        let mut readings = Vec::new();
+        while let Ok(Event::Reading { outcomes, .. }) = seen.try_recv() {
+            readings.push(outcomes);
+        }
+        readings
+    }
+
+    #[tokio::test]
+    async fn req_drv_040_a_session_that_holds_values_leaves_none_behind_when_it_fails_or_panics() {
+        let lost = vec![(0, Outcome::Unreachable), (1, Outcome::Unreachable)];
+        assert_eq!(readings::<true>().await, [lost.clone(), lost]);
+        assert!(readings::<false>().await.is_empty(), "a polled point is reported by the scan that failed");
     }
 }

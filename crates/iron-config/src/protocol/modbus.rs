@@ -1,6 +1,8 @@
 use super::{Access, Problem, Section};
 use crate::diag;
 use crate::model::{Connection, DEFAULT_RETRIES, DEFAULT_TIMEOUT, MAX_PORT, MAX_RETRIES};
+use crate::schema::Shape::{Number, Text};
+use crate::schema::{field, FieldSpec, EVIDENCE};
 use iron_domain::decode::ByteOrder;
 use iron_domain::poll::MAX_REGISTERS;
 use iron_domain::source::{parse_modbus, SourceError, Table};
@@ -9,8 +11,19 @@ use iron_domain::TagType;
 pub use iron_domain::source::ModbusSource as Address;
 
 pub const SCHEME: &str = "modbus";
-pub const CONNECTION_FIELDS: &[&str] =
-    &["host", "port", "unit", "order", "timeout", "retries", "max_block", "max_gap", "concurrency", "serial", "evidence"];
+pub const CONNECTION_FIELDS: &[FieldSpec] = &[
+    field("host", Text),
+    field("port", Number),
+    field("unit", Number),
+    field("order", Text),
+    field("timeout", Text),
+    field("retries", Number),
+    field("max_block", Number),
+    field("max_gap", Number),
+    field("concurrency", Number),
+    field("serial", Text),
+    EVIDENCE,
+];
 pub const DEFAULT_PORT: u16 = 502;
 pub const DEFAULT_UNIT: u8 = 1;
 pub const DEFAULT_ORDER: ByteOrder = ByteOrder::Abcd;
@@ -20,6 +33,8 @@ const MAX_CONCURRENCY: u16 = 64;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
+    pub host: String,
+    pub port: u16,
     pub unit: u8,
     pub order: ByteOrder,
     pub max_block: u16,
@@ -74,13 +89,18 @@ pub fn unfit(address: &Address, ty: TagType, settings: &Settings) -> Option<Prob
 }
 
 #[must_use]
+pub fn endpoint(settings: &Settings) -> String {
+    format!("{}:{}", settings.host, settings.port)
+}
+
+#[must_use]
 pub fn literal(host: &str) -> Connection {
     Connection {
-        host: host.to_string(),
-        port: DEFAULT_PORT,
         timeout: DEFAULT_TIMEOUT,
         retries: DEFAULT_RETRIES,
         settings: super::Settings::Modbus(Settings {
+            host: host.to_string(),
+            port: DEFAULT_PORT,
             unit: DEFAULT_UNIT,
             order: DEFAULT_ORDER,
             max_block: DEFAULT_MAX_BLOCK,
@@ -100,5 +120,5 @@ pub fn read(section: &mut Section<'_>) -> Connection {
     let max_block = section.whole("max_block", (1, MAX_REGISTERS), DEFAULT_MAX_BLOCK);
     let max_gap = section.whole("max_gap", (0, MAX_REGISTERS), DEFAULT_MAX_GAP);
     section.optional_whole("concurrency", (1, MAX_CONCURRENCY));
-    Connection { host, port, timeout, retries, settings: super::Settings::Modbus(Settings { unit, order, max_block, max_gap }) }
+    Connection { timeout, retries, settings: super::Settings::Modbus(Settings { host, port, unit, order, max_block, max_gap }) }
 }

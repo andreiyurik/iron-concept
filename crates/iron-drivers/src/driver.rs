@@ -33,7 +33,7 @@ pub struct Point {
 
 pub trait Driver: Send {
     fn start(&self, events: mpsc::Sender<Event>) -> Result<Connection, String>;
-    fn write_handle(&mut self) -> Box<dyn WriteHandle>;
+    fn write_handle(&self) -> Box<dyn WriteHandle>;
 }
 
 pub trait WriteHandle: Send + Sync {
@@ -50,7 +50,7 @@ pub trait Target: Send + Sync {
 pub fn open(alias: &Alias, connection: &Declared, points: &[Point]) -> Box<dyn Driver> {
     match &connection.settings {
         Settings::Modbus(settings) => {
-            let tcp = Tcp { host: connection.host.clone(), port: connection.port };
+            let tcp = Tcp { host: settings.host.clone(), port: settings.port };
             Box::new(ModbusDriver::new(alias, connection, settings, points, tcp))
         }
     }

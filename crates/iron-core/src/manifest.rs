@@ -338,7 +338,7 @@ impl Connection {
     #[must_use]
     pub fn to_json(&self) -> Json {
         let used_by = json!({ "tags": self.tags, "commands": self.commands });
-        let config = typed_map(&self.config, &CONNECTION_FIELDS);
+        let config = typed_map(&self.config, CONNECTION_FIELDS);
         json!({ "file": self.file, "line": self.line, "config": config, "defaults": self.defaults, "used_by": used_by })
     }
 }

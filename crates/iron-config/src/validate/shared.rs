@@ -6,7 +6,19 @@ use crate::schema::{self, FieldSpec, EVIDENCE, EVIDENCE_DOCUMENT, EVIDENCE_KEYS,
 use crate::yaml::{Entry, Member, Node};
 use iron_domain::TagType;
 
-pub(super) const SCHEMES: [&str; 10] = ["modbus", "modbus+rtu", "opcua", "s7", "mqtt", "i2c", "gpio", "1wire", "spi", "sim"];
+const SIMULATOR: &str = "sim";
+const WITHOUT_A_DRIVER: [&str; 8] = ["modbus+rtu", "opcua", "s7", "mqtt", "i2c", "gpio", "1wire", "spi"];
+
+fn known_schemes() -> Vec<&'static str> {
+    let mut schemes: Vec<&str> = Protocol::ALL.iter().map(|p| p.scheme()).collect();
+    schemes.push(SIMULATOR);
+    for scheme in WITHOUT_A_DRIVER {
+        if !schemes.contains(&scheme) {
+            schemes.push(scheme);
+        }
+    }
+    schemes
+}
 
 pub(crate) const DURATION_HINT: &str = "Write digits, an optional fraction, and a unit with nothing between: 500ms, 5s, 4.1m, 1h.";
 
@@ -141,20 +153,20 @@ impl Validator<'_> {
     pub(super) fn source(&mut self, file: &str, path: &str, node: &Node, ty: Option<TagType>, access: Access) -> Option<Address> {
         let (rule, what) = if access == Access::Write { (diag::COMMAND, "target") } else { (diag::UNKNOWN_SCHEME, "source") };
         let uri = node.as_str().unwrap_or_default();
-        let scheme = uri.split_once("://").map(|(s, _)| s).filter(|s| SCHEMES.contains(s));
+        let scheme = uri.split_once("://").map(|(s, _)| s).filter(|s| known_schemes().contains(s));
         let Some(scheme) = scheme else {
-            let hint = format!("Write a URI such as modbus://plc_01/holding/0x1000. Known schemes: {}.", SCHEMES.join(", "));
+            let hint = format!("Write a URI such as modbus://plc_01/holding/0x1000. Known schemes: {}.", known_schemes().join(", "));
             self.report(rule, file, path, node.span, &format!("unknown {what} scheme"), &hint);
             return None;
         };
-        if scheme == "sim" && access == Access::Read {
+        if scheme == SIMULATOR && access == Access::Read {
             self.sim_source(file, path, node, ty);
             return None;
         }
         let Some(protocol) = Protocol::of_scheme(scheme) else {
             if access == Access::Write {
                 let message = format!("no driver writes {scheme}:// targets yet");
-                let hint = if scheme == "sim" {
+                let hint = if scheme == SIMULATOR {
                     "A command writes a device. Give the device's address; under --sim and iron dev the simulator stands in for it."
                         .to_string()
                 } else {

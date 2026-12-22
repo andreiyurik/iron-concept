@@ -99,7 +99,7 @@ these are the rules everything else follows.
   are pure and live in `iron-domain`.
   A protocol is `crates/iron-config/src/protocol/<name>.rs` (grammar,
   connection fields, checks) plus `crates/iron-drivers/src/<name>/` (the
-  `Driver`), each registered in one line
+  `Driver`), registered in the `protocols!` macro and in `driver::open`
   ([ADR 0050](docs/decisions/0050-industrial-protocols-and-the-driver-seam.md)).
   `crates/iron-drivers` holds the protocol drivers (Modbus TCP polling,
   supervision, connection health, the read-only `probe`); `iron-core`

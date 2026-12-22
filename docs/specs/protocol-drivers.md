@@ -9,11 +9,9 @@ depends-on: [tag-model, edge-agent, read-write-separation]
 How the edge agent talks to field devices: connection parameters, protocol
 addressing, how polls are grouped, and what happens when a device misbehaves.
 
-> **v1 scope.** Modbus TCP only ([roadmap](../business/roadmap.md)). The
-> driver contract, polling, and supervision rules below apply to every
-> driver; addressing is specified for Modbus and the built-in simulator.
-> Addressing sections for Modbus RTU, OPC-UA, and S7 are added when each
-> driver is implemented, not ahead of it.
+> **Scope.** Modbus TCP and the built-in simulator. The driver contract and
+> supervision rules apply to every driver; the section for another protocol
+> is added when its driver is implemented, not ahead of it.
 
 ## The driver contract
 
@@ -35,7 +33,8 @@ derived tags, deadband, alarms. For a subscribed point:
   point's last outcome to the agent again each `scan_rate`, stamped with the
   agent's clock, so alarm delays, heartbeats, and derived tags behave as
   they do for a polled tag; a point that has never reported is a missed
-  scan. `REQ-DRV-040 unit`
+  scan. When the subscription is dead or its session ends, no held value
+  is handed over again. `REQ-DRV-040 unit`
 - A pushed value MUST be stamped with the agent's clock less the value's
   age: the device's time of sending minus its time of sampling, both read
   from the device's own clock, so a wrong device clock cannot shift
@@ -45,7 +44,7 @@ derived tags, deadband, alarms. For a subscribed point:
 - The driver MUST detect a dead subscription through the protocol's own
   keep-alive and report it; silence alone is not evidence that a value is
   unchanged. The connection is then closed and reopened, and its points
-  have a timeout as their outcome, as after a failed poll. `REQ-DRV-012 integration pending`
+  are unreachable at once, however the session ended. `REQ-DRV-012 integration pending`
 - The polling rules below do not apply; the supervision rules do.
 
 - A driver exposes two separate capabilities: a **read handle** used by the
@@ -62,7 +61,8 @@ derived tags, deadband, alarms. For a subscribed point:
 
 A protocol is one module in `iron-config` (address grammar, connection
 fields, their checks) and one in `iron-drivers` (reading, and the write
-handle), each registered in one line; nothing else names a protocol
+handle), each registered in one place; the validator, the plan, and the
+agent name no protocol, while `iron probe` is Modbus-only
 ([ADR 0050](../decisions/0050-industrial-protocols-and-the-driver-seam.md)).
 
 ## Connections

@@ -91,8 +91,8 @@ fn plan(project: Option<&Project>, args: &Args) -> Result<Plan, String> {
     let connection = project.and_then(|p| p.connections.get(args.host.as_str()));
     let mut target = match connection {
         Some(c) => {
-            let unit = modbus(&args.host, c)?.unit;
-            Target { host: c.host.clone(), port: c.port, unit, interval: Millis::ZERO, timeout: c.timeout }
+            let device = modbus(&args.host, c)?;
+            Target { host: device.host.clone(), port: device.port, unit: device.unit, interval: Millis::ZERO, timeout: c.timeout }
         }
         None => literal(&args.host)?,
     };
@@ -134,7 +134,7 @@ fn literal(host: &str) -> Result<Target, String> {
             let port = port.parse().map_err(|_| format!("{host}: write HOST or HOST:PORT, such as 192.168.1.50:502"))?;
             (name, port)
         }
-        None => (host, fallback.port),
+        None => (host, DEFAULT_PORT),
     };
     if name.is_empty() {
         return Err("give the device's host, such as 192.168.1.50, or a connection name from config/connections.yaml".into());
