@@ -224,6 +224,7 @@ async fn req_drv_004_an_exception_isolates_the_block_and_names_the_address() {
         connection: "plc_01".into(),
         what: DEVICE_EXCEPTION,
         detail: format!("table=holding start={start} count={count} code={ILLEGAL_DATA_ADDRESS}"),
+        payload: None,
     };
     assert_eq!(events[0], exception(3, 3));
     let Event::Reading { outcomes, .. } = &events[1] else { panic!("{:?}", events[1]) };
@@ -595,7 +596,7 @@ async fn req_drv_018_another_unit_id_is_accepted_and_reported_once() {
     let mismatches: Vec<&Event> = events.iter().filter(|e| matches!(e, Event::Notice { what: UNIT_MISMATCH, .. })).collect();
     assert_eq!(
         mismatches,
-        [&Event::Notice { connection: "plc_01".into(), what: UNIT_MISMATCH, detail: "requested=1 answered=255".into() }]
+        [&Event::Notice { connection: "plc_01".into(), what: UNIT_MISMATCH, detail: "requested=1 answered=255".into(), payload: None }]
     );
     assert_eq!(dev.lock().unwrap().connects.len(), 1);
 }

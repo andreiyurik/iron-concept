@@ -165,22 +165,23 @@ impl Validator<'_> {
         let mut found = Vec::new();
         for f in &self.feedback {
             let read = self.project.addresses_behind(&f.tag);
-            if f.target.as_ref().is_some_and(|target| read.iter().any(|address| target.hears_itself_on(address))) {
-                let message = format!(
-                    "feedback tag '{}' reads the topic this command is published on, so IRON would hear itself and call the command done",
-                    f.tag
-                );
-                found.push((diag::MQTT_FEEDBACK, f.clone(), message, "Name a tag on the topic where the device reports its state."));
+            if let Some(p) = f.target.as_ref().and_then(|target| read.iter().find_map(|address| target.unconfirmed_by(address))) {
+                found.push((p.rule, f.clone(), p.message, p.hint));
             }
             match (self.project.tags.get(f.tag.as_str()), f.ty) {
                 (None, _) => {
                     let hint = "Name an existing tag by its full path.";
-                    found.push((diag::COMMAND, f.clone(), format!("feedback tag '{}' does not exist", f.tag), hint));
+                    found.push((diag::COMMAND, f.clone(), format!("feedback tag '{}' does not exist", f.tag), hint.to_string()));
                 }
                 (Some(t), Some(ty)) if t.ty.expr_type() != ty.expr_type() => {
                     let kind = |t: TagType| if t == TagType::Bool { "a bool" } else { "a number" };
                     let message = format!("feedback tag '{}' reads {} but the command writes {}", f.tag, kind(t.ty), kind(ty));
-                    found.push((diag::COMMAND_FEEDBACK, f.clone(), message, "Name the tag that reads back what this command sets."));
+                    found.push((
+                        diag::COMMAND_FEEDBACK,
+                        f.clone(),
+                        message,
+                        "Name the tag that reads back what this command sets.".to_string(),
+                    ));
                 }
                 (Some(t), Some(ty)) if ty != TagType::Bool && (t.scaling.is_some() || (t.unit.is_some() && t.unit != f.unit)) => {
                     let message = if t.scaling.is_some() {
@@ -194,13 +195,13 @@ impl Validator<'_> {
                         )
                     };
                     let hint = "IRON never converts implicitly: give the command the feedback tag's unit, and a feedback tag without scaling that reads the value as the command writes it.";
-                    found.push((diag::COMMAND_UNIT, f.clone(), message, hint));
+                    found.push((diag::COMMAND_UNIT, f.clone(), message, hint.to_string()));
                 }
                 _ => {}
             }
         }
         for (rule, f, message, hint) in found {
-            self.report(rule, &f.file, &f.path, f.span, &message, hint);
+            self.report(rule, &f.file, &f.path, f.span, &message, &hint);
         }
     }
 }

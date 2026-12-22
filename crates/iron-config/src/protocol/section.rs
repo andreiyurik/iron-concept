@@ -49,7 +49,12 @@ impl<'a> Section<'a> {
         if self.entry.value.get("host").is_none() {
             self.default("host", self.name().to_string());
         }
-        self.text("host").unwrap_or(self.name()).to_string()
+        let host = self.text("host").unwrap_or(self.name()).to_string();
+        if host.contains('@') {
+            let hint = "Write only the address in `host:`. A password never belongs in configuration.";
+            self.problem("host", Problem::new(diag::CONNECTION, "`host` holds a user or a password", hint));
+        }
+        host
     }
 
     pub fn require(&mut self, field: &str, because: &'static str, problem: Problem) {

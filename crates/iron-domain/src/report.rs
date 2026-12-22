@@ -10,6 +10,8 @@ pub struct Admitted {
     pub suppressed: u32,
 }
 
+pub const MOST_KEYS: usize = 1024;
+
 #[derive(Debug, Clone)]
 pub struct Throttle<K: Ord> {
     quiet: Duration,
@@ -40,9 +42,24 @@ impl<K: Ord + Clone> Throttle<K> {
                 Some(Admitted { suppressed })
             }
             None => {
+                self.make_room(now);
                 self.windows.insert(key.clone(), Window { opened: now, suppressed: 0 });
                 Some(Admitted { suppressed: 0 })
             }
+        }
+    }
+
+    fn make_room(&mut self, now: Instant) {
+        if self.windows.len() < MOST_KEYS {
+            return;
+        }
+        self.windows.retain(|_, window| now.saturating_duration_since(window.opened) < self.quiet);
+        if self.windows.len() < MOST_KEYS {
+            return;
+        }
+        let oldest = self.windows.iter().min_by_key(|(_, window)| window.opened).map(|(key, _)| key.clone());
+        if let Some(key) = oldest {
+            self.windows.remove(&key);
         }
     }
 
@@ -163,6 +180,20 @@ mod tests {
         assert_eq!(throttle.admit(&key, at(start, 60)), Some(Admitted { suppressed: 59 }));
         assert_eq!(throttle.admit(&key, at(start, 61)), None);
         assert_eq!(throttle.forget(&key), Some(1));
+    }
+
+    #[test]
+    fn req_dep_016_events_that_never_repeat_take_bounded_memory_and_push_out_the_oldest() {
+        let start = Instant::now();
+        let mut throttle = Throttle::new(QUIET);
+        for n in 0..3 * MOST_KEYS {
+            let later = start + Duration::from_millis(n as u64);
+            assert_eq!(throttle.admit(&n, later), Some(Admitted { suppressed: 0 }));
+            assert!(throttle.windows.len() <= MOST_KEYS);
+        }
+        assert_eq!(throttle.admit(&(3 * MOST_KEYS - 1), at(start, 10)), None, "a recent one is still held back");
+        throttle.admit(&usize::MAX, at(start, 100));
+        assert_eq!(throttle.windows.len(), 1, "what is quiet again is dropped first");
     }
 
     #[test]

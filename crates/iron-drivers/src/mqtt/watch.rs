@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use iron_config::protocol::mqtt::Address;
 use iron_domain::poll::Outcome;
-use iron_domain::report::quoted;
+use iron_domain::report::{quoted, Throttle, QUIET};
 use iron_domain::time::Millis;
 use iron_domain::{TagType, Value};
 use tokio::time::Instant;
@@ -16,6 +16,7 @@ const COMPLAIN_AGAIN: Duration = Duration::from_secs(60);
 const PAYLOAD_SHOWN: usize = 60;
 
 pub(super) type Notice = (&'static str, String);
+type NoticeOfPayload = (Notice, Option<String>);
 
 #[derive(Clone)]
 pub(super) struct Reader {
@@ -90,12 +91,13 @@ pub(super) struct Watch<'a> {
     topics: &'a Topics,
     points: Vec<Watched>,
     changed: BTreeSet<usize>,
-    notices: Vec<Notice>,
+    notices: Vec<NoticeOfPayload>,
+    announced: Throttle<(&'static str, String)>,
 }
 
 fn shown(payload: &[u8]) -> String {
     let text: String = String::from_utf8_lossy(&payload[..payload.len().min(PAYLOAD_SHOWN * 4)]).chars().take(PAYLOAD_SHOWN).collect();
-    quoted(&text).into_owned()
+    text
 }
 
 impl<'a> Watch<'a> {
@@ -109,7 +111,7 @@ impl<'a> Watch<'a> {
             quiet_until: None,
         };
         let points = topics.readers.iter().map(watched).collect::<Vec<_>>();
-        Watch { topics, changed: (0..points.len()).collect(), points, notices: Vec::new() }
+        Watch { topics, changed: (0..points.len()).collect(), points, notices: Vec::new(), announced: Throttle::new(QUIET) }
     }
 
     pub fn refused(&mut self, topic: &str) {
@@ -119,27 +121,32 @@ impl<'a> Watch<'a> {
             self.changed.insert(i);
         }
         let hint = "allow IRON's user to read this topic on the broker";
-        self.notices.push((SUBSCRIPTION_REFUSED, format!("topic={} hint={}", quoted(topic), quoted(hint))));
+        self.notices.push(((SUBSCRIPTION_REFUSED, format!("topic={} hint={}", quoted(topic), quoted(hint))), None));
     }
 
     pub fn message(&mut self, topic: &str, payload: &[u8], retained: bool, now: Instant) {
         let topics = self.topics;
         let Some(route) = topics.routes.get(topic) else { return };
-        self.presence(topic, &route.availability, payload);
+        self.presence(topic, &route.availability, payload, now);
         for &i in &route.values {
             self.value(i, payload, retained, now);
         }
     }
 
-    fn presence(&mut self, topic: &str, points: &[usize], payload: &[u8]) {
+    fn presence(&mut self, topic: &str, points: &[usize], payload: &[u8], now: Instant) {
         if points.is_empty() {
             return;
         }
         let online = payload::online(payload);
-        match online {
-            Some(true) => {}
-            Some(false) => self.notices.push((DEVICE_OFFLINE, format!("topic={}", quoted(topic)))),
-            None => self.notices.push((AVAILABILITY_UNREADABLE, format!("topic={} payload={}", quoted(topic), shown(payload)))),
+        let trouble = match online {
+            Some(true) => None,
+            Some(false) => Some((DEVICE_OFFLINE, None)),
+            None => Some((AVAILABILITY_UNREADABLE, Some(shown(payload)))),
+        };
+        if let Some((what, payload)) = trouble {
+            if self.announced.admit(&(what, topic.to_string()), now.into_std()).is_some() {
+                self.notices.push(((what, format!("topic={}", quoted(topic))), payload));
+            }
         }
         for &i in points {
             let point = &mut self.points[i];
@@ -167,23 +174,35 @@ impl<'a> Watch<'a> {
                 } else {
                     format!(" field={}", quoted(&reader.address.field.join(".")))
                 };
-                let detail = format!("topic={topic}{field} cause={} payload={}", quoted(&cause), shown(payload));
-                self.notices.push((PAYLOAD_UNREADABLE, detail));
+                let detail = format!("topic={topic}{field} cause={}", quoted(&cause));
+                self.notices.push(((PAYLOAD_UNREADABLE, detail), Some(shown(payload))));
             }
             (Ok(_), Some(availability)) if !retained && point.presence == Presence::Unsaid && point.complains(now) => {
-                self.notices.push((AVAILABILITY_UNSAID, format!("topic={topic} availability={}", quoted(availability))));
+                self.notices.push(((AVAILABILITY_UNSAID, format!("topic={topic} availability={}", quoted(availability))), None));
             }
             _ => {}
         }
     }
 
-    pub fn asked_to_change(&mut self, confirmed_by: &[Address]) {
+    pub fn asked_to_change(&mut self, confirmed_by: &[Address]) -> Vec<usize> {
+        let mut doubted = Vec::new();
         for (i, reader) in self.topics.readers.iter().enumerate() {
-            if let Some(said) = self.points[i].said.as_mut().filter(|_| confirmed_by.contains(&reader.address)) {
+            if let Some(said) = self.points[i].said.as_mut().filter(|said| !said.old && confirmed_by.contains(&reader.address)) {
                 said.old = true;
-                self.changed.insert(i);
+                doubted.push(i);
             }
         }
+        self.changed.extend(&doubted);
+        doubted
+    }
+
+    pub fn not_asked_after_all(&mut self, doubted: &[usize]) {
+        for &i in doubted {
+            if let Some(said) = &mut self.points[i].said {
+                said.old = false;
+            }
+        }
+        self.changed.extend(doubted);
     }
 
     fn silent_at(&self, i: usize) -> Option<Instant> {
@@ -207,7 +226,8 @@ impl<'a> Watch<'a> {
             self.changed.insert(i);
             silent.insert((reader.address.topic.as_str(), reader.limit.unwrap_or(Millis::ZERO).text()));
         }
-        self.notices.extend(silent.into_iter().map(|(topic, limit)| (TOPIC_SILENT, format!("topic={} max_age={limit}", quoted(topic)))));
+        self.notices
+            .extend(silent.into_iter().map(|(topic, limit)| ((TOPIC_SILENT, format!("topic={} max_age={limit}", quoted(topic))), None)));
     }
 
     fn outcome(&self, i: usize) -> Outcome {
@@ -222,7 +242,7 @@ impl<'a> Watch<'a> {
         }
     }
 
-    pub fn take_changes(&mut self) -> (Vec<(usize, Outcome)>, Vec<Notice>) {
+    pub fn take_changes(&mut self) -> (Vec<(usize, Outcome)>, Vec<NoticeOfPayload>) {
         let changed = std::mem::take(&mut self.changed);
         (changed.into_iter().map(|i| (i, self.outcome(i))).collect(), std::mem::take(&mut self.notices))
     }
@@ -247,7 +267,7 @@ mod tests {
 
     fn after(watch: &mut Watch<'_>) -> (Vec<Outcome>, Vec<&'static str>) {
         let (_, notices) = watch.take_changes();
-        ((0..watch.points.len()).map(|i| watch.outcome(i)).collect(), notices.into_iter().map(|(what, _)| what).collect())
+        ((0..watch.points.len()).map(|i| watch.outcome(i)).collect(), notices.into_iter().map(|((what, _), _)| what).collect())
     }
 
     fn on(on: bool) -> Value {
@@ -314,14 +334,28 @@ mod tests {
         watch.message("t", br#"{"temp":"broken"}"#, false, now);
         let (outcomes, notices) = watch.take_changes();
         assert_eq!(outcomes, [(0, Outcome::Undecodable)]);
-        let detail = "topic=t field=temp cause=\"not a number\" payload=\"{\\\"temp\\\":\\\"broken\\\"}\"";
-        assert_eq!(notices, [(PAYLOAD_UNREADABLE, detail.to_string())]);
+        let detail = "topic=t field=temp cause=\"not a number\"";
+        assert_eq!(notices, [((PAYLOAD_UNREADABLE, detail.to_string()), Some("{\"temp\":\"broken\"}".to_string()))]);
         watch.message("t", b"x", false, now + MINUTE / 2);
         assert_eq!(after(&mut watch).1, Vec::<&str>::new());
         watch.message("t", b"x", false, now + MINUTE);
         assert_eq!(after(&mut watch).1, [PAYLOAD_UNREADABLE]);
         watch.message("t", &[0xff; 5000], false, now + 2 * MINUTE);
-        assert!(watch.take_changes().1[0].1.chars().count() < 200, "a long payload is cut");
+        assert!(watch.take_changes().1[0].1.as_ref().unwrap().chars().count() < 200, "a long payload is cut");
+    }
+
+    #[test]
+    fn req_drv_074_an_availability_topic_that_repeats_itself_or_flaps_is_named_once_a_minute() {
+        let topics = topics(&[(LAMP, TagType::Bool)], None);
+        let now = Instant::now();
+        let mut watch = Watch::new(&topics, now);
+        for n in 0..300 {
+            let said = ["offline".to_string(), "online".to_string(), format!("rubbish {n}")];
+            watch.message("lamp/LWT", said[n % 3].as_bytes(), false, now);
+        }
+        assert_eq!(after(&mut watch).1, [DEVICE_OFFLINE, AVAILABILITY_UNREADABLE]);
+        watch.message("lamp/LWT", b"offline", false, now + MINUTE);
+        assert_eq!(after(&mut watch).1, [DEVICE_OFFLINE]);
     }
 
     #[test]
@@ -333,8 +367,13 @@ mod tests {
         watch.message("lamp", b"ON", false, now);
         watch.message("other", b"1", false, now);
         watch.take_changes();
-        watch.asked_to_change(&[mqtt::parse(LAMP).unwrap()]);
+        let lamp = [mqtt::parse(LAMP).unwrap()];
+        let doubted = watch.asked_to_change(&lamp);
         assert_eq!(watch.take_changes().0, [(0, Outcome::Uncertain(on(true)))]);
+        assert!(watch.asked_to_change(&lamp).is_empty(), "an earlier command's doubt is not this one's to lift");
+        watch.not_asked_after_all(&doubted);
+        assert_eq!(watch.take_changes().0, [(0, Outcome::Value(on(true)))], "the command never went out");
+        watch.asked_to_change(&lamp);
         watch.message("lamp", b"ON", false, now);
         assert_eq!(after(&mut watch).0, [Outcome::Value(on(true)), Outcome::Value(Value::Number(1.0))]);
     }

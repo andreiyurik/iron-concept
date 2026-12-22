@@ -121,8 +121,9 @@ zone_1:
   about the device: a tag is `BAD` after `max_age` (default `10m`) without a
   message, so set it above the device's reporting interval, and add
   `&availability=<its last-will topic>` when it has one. A command needs a
-  `feedback_tag` on the topic where the device reports its state, not on the
-  command's own. The password is `IRON_MQTT_PASSWORD_BROKER`.
+  `feedback_tag` on the topic where the device reports its state, on the
+  command's connection, not on the command's own topic; an MQTT tag never
+  confirms a command of another protocol. The password is `IRON_MQTT_PASSWORD_BROKER`.
 - A Siemens S7 address is written as in TIA Portal without the `%`:
   `s7://plc_03/DB10.DBD4` (float32), `DB10.DBW2` (int16), `DB10.DBX0.1`
   (bool), `M0.1`, `IW64`. Its connection takes `cpu: s7-300` (or `s7-400`

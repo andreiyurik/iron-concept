@@ -44,7 +44,7 @@ impl PartialEq for Seen {
 pub enum Event {
     Reading { connection: Arc<str>, at: Instant, outcomes: Vec<(usize, Outcome)> },
     Undecodable { connection: Arc<str>, point: usize },
-    Notice { connection: Arc<str>, what: &'static str, detail: String },
+    Notice { connection: Arc<str>, what: &'static str, detail: String, payload: Option<String> },
     Checkpoint(Seen),
 }
 

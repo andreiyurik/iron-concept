@@ -227,7 +227,8 @@ broker:
 ```
 
 - `iron validate` MUST reject an address outside this grammar
-  (`IRON-E012`), a wildcard included: one tag reads one topic. It MUST reject
+  (`IRON-E012`), a wildcard and a shared subscription included: one tag
+  reads one topic. It MUST reject
   `true` and `false` on a number, `availability` or `max_age` on a command's
   target, and an array element as a target (`IRON-E127`). The texts are
   pinned in [`conformance/mqtt.yaml`](../../conformance/mqtt.yaml).
@@ -256,13 +257,16 @@ broker:
   broker keeps it for a device that is away or sends it again. A ping sent
   behind it proves that the broker took it, and nothing more: the outcome is
   then `readback_failed`, which the feedback tag decides. Without an answer
-  to that ping within `timeout` it is `outcome_unknown`, and the connection
+  to that ping within `timeout`, or before the command's deadline, it is `outcome_unknown`, and the connection
   is closed so that nothing unsent leaves later. `field` on a target
   publishes an object with that one field. `REQ-DRV-071 integration`
 - A command with an `mqtt://` target MUST have a `feedback_tag`, and one
   that does not read, directly or through a derived tag, the topic the
-  command is published on, where IRON would hear itself (`IRON-E129`). When
-  the feedback is read through the same connection, its earlier value MUST
+  command is published on, where IRON would hear itself. A command of any
+  protocol MUST NOT be confirmed by a tag that reads an `mqtt://` source,
+  directly or through a derived tag, on another connection than the
+  command's own: a value said before the command would confirm it. Both are
+  `IRON-E129`. The feedback's earlier value MUST
   be `UNCERTAIN` before the command is published, and stay so until the
   broker has taken it, so only what the device says afterwards confirms. `REQ-DRV-072 integration`
 - With `security: tls` the driver MUST connect only to a broker whose
@@ -278,7 +282,8 @@ broker:
   does when another client uses the same `client_id`, each next attempt MUST
   wait longer, up to a minute. A topic the broker refuses is `BAD` and
   logged. A flood MUST take bounded memory: of messages that arrive
-  together, a tag gets the newest. A packet over 1 MiB ends the connection.
+  together, a tag gets the newest, and trouble with one topic is logged once
+  a minute, whatever the payloads. A packet over 1 MiB ends the connection.
   `REQ-DRV-074 integration`
 
 A device that publishes only on change needs `availability` with

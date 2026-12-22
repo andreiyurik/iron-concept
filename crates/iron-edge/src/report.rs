@@ -115,15 +115,16 @@ impl Report {
 
     pub fn driver_event(&mut self, event: &Event, tag: Option<&TagPath>, now: Instant) {
         match event {
-            Event::Notice { connection, what, detail } => self.notice(connection, what, detail, now),
+            Event::Notice { connection, what, detail, payload } => self.notice(connection, what, (detail, payload.as_deref()), now),
             Event::Undecodable { connection, .. } => self.undecodable(connection, tag, now),
             Event::Reading { .. } | Event::Checkpoint(_) => {}
         }
     }
 
-    pub fn notice(&mut self, connection: &str, what: &str, detail: &str, now: Instant) {
+    pub fn notice(&mut self, connection: &str, what: &str, (detail, payload): (&str, Option<&str>), now: Instant) {
         if let Some(admitted) = self.repeats.admit(&format!("{what} {connection} {detail}"), now) {
-            log::warn!("{what} alias={} {detail}{}", quoted(connection), suppressed(admitted.suppressed));
+            let payload = payload.map(|p| format!(" payload={}", quoted(p))).unwrap_or_default();
+            log::warn!("{what} alias={} {detail}{payload}{}", quoted(connection), suppressed(admitted.suppressed));
         }
     }
 
@@ -179,6 +180,17 @@ fn buffer_line(change: &Change<bool>, error: &str) {
 mod tests {
     use super::*;
     use iron_domain::Value;
+
+    #[test]
+    fn req_dep_016_drv_074_the_same_trouble_with_another_payload_is_a_repeat() {
+        let (now, mut report) = (Instant::now(), Report::new(&[]));
+        for n in 0..300 {
+            let detail = "topic=t cause=\"not a number\"".to_string();
+            let event = Event::Notice { connection: "broker".into(), what: "not understood", detail, payload: Some(n.to_string()) };
+            report.driver_event(&event, None, now);
+        }
+        assert_eq!(report.repeats.forget(&"not understood broker topic=t cause=\"not a number\"".to_string()), Some(299));
+    }
 
     #[test]
     fn req_dep_015_a_device_that_answers_anything_is_up_and_silence_names_its_cause() {

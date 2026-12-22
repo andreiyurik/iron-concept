@@ -1365,3 +1365,32 @@ cases:
       - { severity: error, path: broker.server_certificate, requirement: REQ-DRV-073 }
       - { severity: error, path: broker.password, requirement: REQ-DRV-046 }
       - { severity: error, path: other.security }
+
+  - name: MQTT feedback that is not read through the connection the command goes out on
+    requirement: REQ-DRV-072
+    files:
+      config/connections.yaml: |
+        broker: { host: 10.0.0.5, security: tls, user: iron }
+        other: { host: 10.0.0.6, security: tls, user: iron }
+        plc: { host: 10.0.0.7 }
+        cpu: { host: 10.0.0.8 }
+      config/tags/a.yaml: |
+        a:
+          elsewhere: { source: "mqtt://other/lamp/state?true=ON&false=OFF", type: bool }
+          through: { derived: "!a.elsewhere", type: bool }
+          deep: { derived: "a.coil && a.through", type: bool }
+          here: { source: "mqtt://broker/lamp/state?true=ON&false=OFF", type: bool }
+          coil: { source: "modbus://plc/coil/0x01", type: bool }
+      config/commands/a.yaml: |
+        a:
+          direct: { target: "mqtt://broker/lamp/set", type: bool, feedback_tag: a.elsewhere }
+          derived: { target: "mqtt://broker/lamp/set", type: bool, feedback_tag: a.deep }
+          modbus: { target: "modbus://plc/coil/0x02", type: bool, feedback_tag: a.here }
+          s7: { target: "s7://cpu/M0.1", type: bool, feedback_tag: a.through }
+          same: { target: "mqtt://broker/lamp/set", type: bool, feedback_tag: a.here }
+          polled: { target: "mqtt://broker/lamp/set", type: bool, feedback_tag: a.coil }
+    expect:
+      - { severity: error, path: a.direct.feedback_tag, requirement: REQ-DRV-072 }
+      - { severity: error, path: a.derived.feedback_tag, requirement: REQ-DRV-072 }
+      - { severity: error, path: a.modbus.feedback_tag, requirement: REQ-DRV-072 }
+      - { severity: error, path: a.s7.feedback_tag, requirement: REQ-DRV-072 }
