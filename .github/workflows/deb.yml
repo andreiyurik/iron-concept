@@ -42,8 +42,21 @@ jobs:
         run: npm ci && npm run build
       - name: Build the release binary with the UI embedded
         run: cargo build --release --locked -p iron-cli
+      - name: Collect the licences of the crates in the binary
+        run: |
+          set -euo pipefail
+          archive="cargo-about-0.9.3-$(uname -m)-unknown-linux-musl.tar.gz"
+          cd "$RUNNER_TEMP"
+          curl -sSfL --retry 3 -O "https://github.com/EmbarkStudios/cargo-about/releases/download/0.9.3/$archive"
+          sha256sum --check --ignore-missing <<'SUMS'
+          3ad1e94ea1e63d69d1961f4fb15ccbbe9575d906111f96d2cb4dce6df48f71b4  cargo-about-0.9.3-x86_64-unknown-linux-musl.tar.gz
+          eb4d9ff6ebd2518152a8308729431a04b3836e71d2bd5ead7aea69f91a71162e  cargo-about-0.9.3-aarch64-unknown-linux-musl.tar.gz
+          SUMS
+          tar -xzf "$archive" --strip-components=1
+          cd "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/cargo-about" generate --locked --fail -m crates/iron-cli/Cargo.toml -c packaging/about.toml packaging/about.hbs -o target/licences.txt
       - name: Package
-        run: python3 scripts/package-deb.py --binary target/release/iron --arch ${{ matrix.arch }} --git-revision --out dist
+        run: python3 scripts/package-deb.py --binary target/release/iron --arch ${{ matrix.arch }} --licences target/licences.txt --git-revision --out dist
       - name: Install, watchdog restart, upgrade, and roll back on this runner
         if: matrix.arch == 'amd64'
         run: sudo python3 scripts/deb-smoke.py dist/iron_*_amd64.deb

@@ -779,11 +779,11 @@ cases:
     expect: []
     warnings: []
 
-  - name: no driver writes a non-Modbus target
+  - name: no driver writes a scheme that has none
     files:
       config/commands/c.yaml: |
         site:
-          valve: { target: "opcua://plc/ns=2;s=Valve", type: bool }
+          valve: { target: "i2c://1/0x20", type: bool }
     expect:
       - { severity: error, path: site.valve.target, requirement: REQ-CMD-012 }
 
@@ -1192,3 +1192,103 @@ cases:
         <svg xmlns="http://www.w3.org/2000/svg"/>
     expect:
       - { severity: error, path: "" }
+
+  - name: OPC UA node ids in every accepted form
+    files:
+      config/connections.yaml: |
+        plc: { host: 10.0.0.8, security: Basic256Sha256, server_certificate: "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff", user: iron }
+      config/tags/a.yaml: |
+        a:
+          name: { source: "opcua://plc/ns=3;s=Reactor/Temp;1=x", type: float32, range: [0, 1] }
+          number: { source: "opcua://plc/i=2258", type: float32, range: [0, 1] }
+          guid: { source: "opcua://plc/ns=1;g=09087e75-8e5e-499b-954f-f2a9603db28a", type: bool }
+      config/commands/a.yaml: |
+        a:
+          valve: { target: "opcua://plc/ns=2;s=Valve", type: bool }
+    expect: []
+
+  - name: OPC UA node ids that are not node ids
+    requirement: REQ-DRV-043
+    files:
+      config/tags/a.yaml: |
+        a:
+          bare: { source: "opcua://plc/Reactor.Temp", type: bool }
+          space: { source: "opcua://plc/ns=70000;s=x", type: bool }
+          signed: { source: "opcua://plc/ns=+1;s=x", type: bool }
+          number: { source: "opcua://plc/i=x", type: bool }
+          empty: { source: "opcua://plc/ns=2;s=", type: bool }
+          guid: { source: "opcua://plc/g=09087e75", type: bool }
+    expect:
+      - { severity: error, path: a.bare.source, requirement: REQ-TAG-005 }
+      - { severity: error, path: a.space.source, requirement: REQ-TAG-005 }
+      - { severity: error, path: a.signed.source, requirement: REQ-TAG-005 }
+      - { severity: error, path: a.number.source, requirement: REQ-TAG-005 }
+      - { severity: error, path: a.empty.source, requirement: REQ-TAG-005 }
+      - { severity: error, path: a.guid.source, requirement: REQ-TAG-005 }
+
+  - name: one host used by two protocols, and a field of the other protocol
+    requirement: REQ-DRV-041
+    files:
+      config/connections.yaml: |
+        plc: { host: 10.0.0.8, unit: 3 }
+        both: { host: 10.0.0.9 }
+      config/tags/a.yaml: |
+        a:
+          x: { source: "opcua://plc/i=1", type: bool }
+          y: { source: "modbus://both/coil/1", type: bool }
+          z: { source: "opcua://both/i=1", type: bool }
+    expect:
+      - { severity: error, path: plc.unit, requirement: REQ-DRV-041 }
+      - { severity: error, path: a.z.source, requirement: REQ-DRV-041 }
+
+  - name: OPC UA credentials without encryption, and a password in configuration
+    requirement: REQ-DRV-045
+    files:
+      config/connections.yaml: |
+        plc: { host: 10.0.0.8, user: iron, password: hunter2 }
+        typo: { host: 10.0.0.9, security: Basic256, server_certificate: "AB:CD" }
+      config/tags/a.yaml: |
+        a:
+          x: { source: "opcua://plc/i=1", type: bool }
+          y: { source: "opcua://typo/i=1", type: bool }
+    expect:
+      - { severity: error, path: plc.user, requirement: REQ-DRV-045 }
+      - { severity: error, path: plc.password, requirement: REQ-DRV-046 }
+      - { severity: error, path: typo.security }
+      - { severity: error, path: typo.server_certificate }
+
+  - name: a connection only a device type's instance uses takes the instance's protocol
+    requirement: REQ-DRV-041
+    files:
+      config/connections.yaml: |
+        plc: { host: 10.0.0.8, security: Basic256Sha256, server_certificate: "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff" }
+        other: { host: 10.0.0.9, unit: 3 }
+      config/types/tank.yaml: |
+        params:
+          plc: { type: text }
+        tags:
+          full: { source: "opcua://{plc}/ns=2;s=Full", type: bool }
+      config/tags/a.yaml: |
+        instances:
+          tank_01: { type: tank, plc: plc }
+          tank_02: { type: tank, plc: other }
+    expect:
+      - { severity: error, path: other.unit, requirement: REQ-DRV-041 }
+
+  - name: a tag and a device type's instance bring two protocols to one alias
+    requirement: REQ-DRV-041
+    files:
+      config/connections.yaml: |
+        plc: { host: 10.0.0.8 }
+      config/types/tank.yaml: |
+        params:
+          plc: { type: text }
+        tags:
+          full: { source: "opcua://{plc}/ns=2;s=Full", type: bool }
+      config/tags/a.yaml: |
+        a:
+          x: { source: "modbus://plc/coil/1", type: bool }
+        instances:
+          tank_01: { type: tank, plc: plc }
+    expect:
+      - { severity: error, path: tank_01.full.source, requirement: REQ-DRV-041 }

@@ -25,7 +25,13 @@ impl<'a> Section<'a> {
         self.defaults.push(Setting { field: Field::Direct(field), value: Value::Raw(value) });
     }
 
-    pub fn text(&mut self, field: &'static str) -> Option<&'a str> {
+    pub fn problem(&mut self, field: &'static str, problem: Problem) {
+        if let Some(node) = self.entry.value.get(field) {
+            self.problems.push((field, node.span, problem));
+        }
+    }
+
+    pub fn text(&self, field: &'static str) -> Option<&'a str> {
         self.entry.value.get(field).and_then(Node::as_str)
     }
 

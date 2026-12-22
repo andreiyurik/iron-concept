@@ -20,7 +20,7 @@ use crate::health::Health;
 use crate::schedule::groups_by_rate;
 use crate::supervise::{supervise, Link};
 use crate::tcp::Tcp;
-use crate::writes::{self, Writes};
+use crate::writes::{self, Requests, Writes};
 use session::{S7Point, S7Session};
 use write::{S7Writes, WriteRequest};
 
@@ -31,7 +31,7 @@ pub struct S7Driver {
     connection: Declared,
     settings: Settings,
     points: Vec<Point>,
-    requests: mpsc::Sender<WriteRequest>,
+    requests: Requests<WriteRequest>,
     writes: Writes<WriteRequest>,
 }
 
@@ -70,13 +70,7 @@ impl Driver for S7Driver {
         }
         let health = Arc::new(Health::default());
         let session = S7Session {
-            link: Link {
-                alias: Arc::from(self.alias.as_str()),
-                points: points.len(),
-                health: Arc::clone(&health),
-                events,
-                writes: self.writes.clone(),
-            },
+            link: Link { alias: Arc::from(self.alias.as_str()), points: points.len(), health: Arc::clone(&health), events },
             tcp: Tcp { host: self.settings.host.clone(), port: self.settings.port },
             place: (self.settings.rack, self.settings.slot),
             timeout,
@@ -85,7 +79,7 @@ impl Driver for S7Driver {
             groups: groups_by_rate(self.points.iter().map(|p| p.scan_rate)),
             points,
         };
-        let task = tokio::spawn(supervise(Arc::new(session), Backoff::for_connection(&self.alias)));
+        let task = tokio::spawn(supervise(Arc::new(session), self.writes.clone(), Backoff::for_connection(&self.alias)));
         Ok(Connection::new(health, task))
     }
 

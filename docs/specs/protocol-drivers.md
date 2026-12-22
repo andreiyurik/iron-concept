@@ -9,9 +9,9 @@ depends-on: [tag-model, edge-agent, read-write-separation]
 How the edge agent talks to field devices: connection parameters, protocol
 addressing, how polls are grouped, and what happens when a device misbehaves.
 
-> **Scope.** Modbus TCP, Siemens S7, and the built-in simulator. The driver contract and
-> supervision rules apply to every driver; the section for another protocol
-> is added when its driver is implemented, not ahead of it.
+> **Scope.** Modbus TCP, Siemens S7, OPC UA, and the built-in simulator. The driver
+> contract and supervision rules apply to every driver; the section for
+> another protocol is added when its driver is implemented, not ahead of it.
 
 ## The driver contract
 
@@ -44,15 +44,15 @@ derived tags, deadband, alarms. For a subscribed point:
 - The driver MUST detect a dead subscription through the protocol's own
   keep-alive and report it; silence alone is not evidence that a value is
   unchanged. The connection is then closed and reopened, and its points
-  are unreachable at once, however the session ended. `REQ-DRV-012 integration pending`
+  are unreachable at once, however the session ended. `REQ-DRV-012 integration`
 - The polling rules below do not apply; the supervision rules do.
 
 - A driver exposes two separate capabilities: a **read handle** used by the
   polling engine and a **write handle** used only by the command executor.
   The polling engine never holds a write handle
   ([read-write-separation.md](read-write-separation.md)).
-- A driver returns raw values and a per-point outcome: a value, a protocol
-  exception, a timeout (no valid answer), unreachable (no connection), or
+- A driver returns raw values and a per-point outcome: a value
+  (which the device may mark uncertain), a protocol exception or refusal, a timeout (no valid answer), unreachable (no connection), or
   undecodable (an answer that cannot be decoded as the tag `type`).
   Conversion to engineering units, quality assignment, and deadband are
   `iron-domain` logic applied by the agent, not by the driver — so every
@@ -117,6 +117,71 @@ plc_01:
   `iron validate` MUST reject a literal host whose segment equals a defined
   alias or the segment of another literal host. The segments are pinned in
   [`conformance/polling.yaml`](../../conformance/polling.yaml). `REQ-DRV-019 unit`
+
+## OPC UA
+
+```
+opcua://<host>/[ns=<index>;]<s=name | i=number | g=guid>
+```
+
+Everything after the first `/` is the node id in the notation servers and
+their browsers show, taken verbatim: `opcua://plc_02/ns=3;s=Reactor.Temp`.
+
+- `iron validate` MUST reject an address that is not in this form.
+  `REQ-DRV-043 unit`
+
+```yaml
+# config/connections.yaml
+plc_02:
+  host: 10.0.0.8
+  port: 4840                 # default 4840
+  path: UA/Server            # the path of the endpoint URL, when the server has one
+  security: Basic256Sha256   # or Aes128_Sha256_RsaOaep, Aes256_Sha256_RsaPss; default none
+  server_certificate: "9F:86:…"   # SHA-256 of the one certificate to trust
+  user: iron                 # the password is in IRON_OPCUA_PASSWORD_PLC_02
+  timeout: 5s                # per request, default 5s
+```
+
+- With `security` set, messages are always signed and encrypted, and the
+  driver MUST connect only to a server that proves it holds the certificate
+  whose SHA-256 is `server_certificate`. Any other certificate, or none
+  configured, is refused and logged as `server certificate not trusted`
+  with the fingerprint seen; IRON never trusts one by itself. The
+  fingerprint is the whole decision: expiry and host name are not checked.
+  A connection without one is a warning (`IRON-W121`).
+  `REQ-DRV-044 integration`
+- The client's own certificate is made on first use and kept in
+  `<data dir>/opcua/`, the key readable by its owner only. The server must
+  be told to trust `client.der`.
+- An unencrypted connection, or an encrypted one that logs in anonymously,
+  MUST be a warning (`IRON-W120`), also for a literal host. A `user` or
+  `server_certificate` without `security` MUST be an error (`IRON-E122`):
+  a password never travels unencrypted. `REQ-DRV-045 unit`
+- The password MUST come only from the environment variable
+  `IRON_OPCUA_PASSWORD_<ALIAS>`. A `password` field is rejected
+  (`IRON-E124`), and `iron server` refuses to start while the variable of a
+  connection with a `user` is not set (`IRON-E123`), unless its sources are
+  simulated. `REQ-DRV-046 integration`
+- A status code MUST decide a point's outcome before its value does: bad is
+  a refusal, uncertain is a value of `UNCERTAIN` quality, good is a value.
+  A number is accepted when the tag `type` can hold it exactly as a whole
+  number or as the nearest float; anything else, an array or text included,
+  is undecodable. A status other than good is logged with its name. A node
+  the server does not know, from the start or while it is monitored, is
+  asked for again every 60 s.
+  `REQ-DRV-047 integration`
+- A command MUST be sent once, in its declared `type`, and then read back.
+  A status that proves the server refused it is a failure naming that
+  status; any other bad status, or no answer, is an unknown outcome.
+  `REQ-DRV-048 integration`
+- After a lost connection the driver MUST open a new session and subscribe
+  every point again. `REQ-DRV-049 integration`
+- A gap in the sequence of notifications is a change that never came: it is
+  logged and every point is read again.
+
+Not supported: arrays and structures, namespace URIs in addresses, events,
+history, discovery, certificates as a user's login, and browsing through
+`iron probe`.
 
 ## Modbus addressing
 
@@ -466,7 +531,10 @@ Each connection runs as an independent supervised task.
   unknown outcome ([command-path.md](command-path.md#execution)), and the
   connection is closed and reopened as after a failed read. The read-back
   is a read and is retried like one. A write to a connection that is not
-  open fails at once and is never held for the reconnect. `REQ-DRV-033 integration`
+  open, a connection attempt included, fails at once and is never held for
+  the reconnect; one still waiting behind a read when its TTL ends is not
+  sent. The supervisor owns the queue of writes, so this holds for every
+  driver. `REQ-DRV-033 integration`
 
 ## Writes
 

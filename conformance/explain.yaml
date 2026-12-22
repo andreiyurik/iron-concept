@@ -765,3 +765,22 @@ cases:
       json: { instance: { type: pump }, area: pump_01 }
       present: ["Instance of device type `pump`"]
       absent: [pump_02]
+
+  - name: a connection only a device type's instance uses takes that protocol's defaults
+    requirement: REQ-DRV-041
+    files:
+      config/connections.yaml: |
+        plc: { host: 10.0.0.8 }
+      config/types/tank.yaml: |
+        params:
+          plc: { type: text }
+        tags:
+          full: { source: "opcua://{plc}/ns=2;s=Full", type: bool }
+      config/tags/a.yaml: |
+        instances:
+          tank_01: { type: tank, plc: plc }
+    query: manifest
+    expect:
+      json:
+        connections:
+          plc: { config: { host: 10.0.0.8, port: 4840, security: none, timeout: 5s }, used_by: { tags: [tank_01.full], commands: [] } }

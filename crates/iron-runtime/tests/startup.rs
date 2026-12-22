@@ -164,3 +164,24 @@ async fn req_dep_004_a_data_directory_owned_by_another_user_is_refused() {
     let message = refused(iron_runtime::start(o).await);
     assert!(message.contains("not owned by the user running iron"), "{message}");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_drv_046_an_opc_ua_user_without_a_password_refuses_to_start_unless_simulated() {
+    let connections = "plc_02:\n  host: 127.0.0.1\n  port: 9\n  security: Basic256Sha256\n  user: iron\n";
+    let tags = "plant:\n  run: { source: \"opcua://plc_02/ns=2;s=Run\", type: bool }\n";
+    let f = fixture("opcua-password", &[("config/tags/plant.yaml", tags), ("config/connections.yaml", connections)]);
+    let mut o = options(&f);
+    o.secret = |_| None;
+    iron_runtime::start(o.clone()).await.unwrap().shutdown().await.unwrap();
+    o.sim = false;
+    let report = match iron_runtime::start(o.clone()).await {
+        Err(e @ Error::Invalid(_)) => e.to_string(),
+        Err(other) => panic!("expected a diagnostic, got {other:?}"),
+        Ok(_) => panic!("started without the password"),
+    };
+    assert!(report.contains("IRON-E123") && report.contains("IRON_OPCUA_PASSWORD_PLC_02 is not set"), "{report}");
+    o.secret = |name| (name == "IRON_OPCUA_PASSWORD_PLC_02").then(|| "correct horse".to_string());
+    let site = iron_runtime::start(o).await.unwrap();
+    assert!(f.data.join("opcua/client.der").is_file());
+    site.shutdown().await.unwrap();
+}

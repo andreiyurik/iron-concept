@@ -94,6 +94,11 @@ pub fn endpoint(settings: &Settings) -> String {
 }
 
 #[must_use]
+pub fn concerns(_: &str, _: &Settings) -> Vec<Problem> {
+    Vec::new()
+}
+
+#[must_use]
 pub fn literal(host: &str) -> Connection {
     Connection {
         timeout: DEFAULT_TIMEOUT,

@@ -523,3 +523,47 @@ fn req_drv_041_one_connection_speaks_one_protocol_and_takes_only_its_fields() {
     let found: Vec<(&str, &str)> = report.diagnostics.iter().map(|d| (d.code, d.location.path.as_str())).collect();
     assert_eq!(found, [("IRON-E121", "plc.unit")]);
 }
+
+fn found(report: &iron_config::Report) -> Vec<(&str, &str)> {
+    report.diagnostics.iter().map(|d| (d.code, d.location.path.as_str())).collect()
+}
+
+fn opcua_site(connections: &str, host: &str) -> iron_config::Checked {
+    let tags =
+        format!("a:\n  x: {{ source: \"opcua://{host}/ns=2;s=x\", type: bool }}\n  y: {{ source: \"opcua://{host}/i=7\", type: bool }}\n");
+    let files = [("config/tags/a.yaml".to_string(), tags), ("config/connections.yaml".to_string(), connections.to_string())];
+    iron_config::check(&files.into_iter().filter(|(_, text)| !text.is_empty()).collect())
+}
+
+const PINNED: &str = "server_certificate: 9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08";
+
+#[test]
+fn req_drv_044_045_an_open_or_unpinned_connection_is_one_warning_and_a_sealed_one_is_none() {
+    let warned = |connections: &str, host: &str| {
+        let checked = opcua_site(connections, host);
+        found(&checked.report).into_iter().map(|(code, path)| format!("{code} {path}")).collect::<Vec<_>>()
+    };
+    assert_eq!(warned("", "10.0.0.8"), ["IRON-W120 a.x.source"], "a literal host is reported once, where it is first used");
+    assert_eq!(warned("plc: { host: 10.0.0.8 }", "plc"), ["IRON-W120 plc"]);
+    assert_eq!(warned(&format!("plc: {{ host: 10.0.0.8, security: Basic256Sha256, {PINNED} }}"), "plc"), ["IRON-W120 plc"], "anonymous");
+    assert_eq!(warned("plc: { host: 10.0.0.8, security: Basic256Sha256, user: iron }", "plc"), ["IRON-W121 plc"]);
+    let sealed = format!("plc: {{ host: 10.0.0.8, security: Aes256_Sha256_RsaPss, user: iron, {PINNED} }}");
+    assert_eq!(warned(&sealed, "plc"), Vec::<String>::new());
+}
+
+#[test]
+fn req_drv_041_043_045_protocol_mistakes_have_their_own_codes() {
+    let codes = |connections: &str, host: &str| {
+        found(&opcua_site(connections, host).report).into_iter().map(|(code, _)| code.to_string()).collect::<Vec<_>>()
+    };
+    assert!(codes("plc: { host: 10.0.0.8, unit: 3 }", "plc").contains(&"IRON-E121".to_string()));
+    assert!(codes("plc: { host: 10.0.0.8, user: iron }", "plc").contains(&"IRON-E122".to_string()));
+    assert!(codes("plc: { host: 10.0.0.8, password: hunter2 }", "plc").contains(&"IRON-E124".to_string()));
+    let both = "a:\n  x: { source: \"opcua://h/i=1\", type: bool }\n  y: { source: \"modbus://h/coil/1\", type: bool }\n";
+    let files = [("config/tags/a.yaml".to_string(), both.to_string())];
+    let report = iron_config::validate(&files.into_iter().collect());
+    assert!(found(&report).contains(&("IRON-E120", "a.y.source")), "{:?}", found(&report));
+    let node = iron_config::protocol::Protocol::of_scheme("opcua").unwrap();
+    assert!(node.parse("opcua://plc/ns=3;s=Reactor/Temp;1=x").is_ok());
+    assert!(node.parse("opcua://plc/Reactor.Temp").is_err());
+}

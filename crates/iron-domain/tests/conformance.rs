@@ -529,6 +529,8 @@ fn req_edg_013_acquisition_quality() {
             .map(|o| {
                 let outcome = match o.as_str().unwrap() {
                     "value" => Outcome::Value(Value::Number(1.0)),
+                    "uncertain" => Outcome::Uncertain(Value::Number(1.0)),
+                    "refused" => Outcome::Refused,
                     "exception" => Outcome::Exception(2),
                     "timeout" => Outcome::Timeout,
                     "unreachable" => Outcome::Unreachable,

@@ -108,12 +108,15 @@ zone_1:
         message: "Zone 1 air temperature low"
 ```
 
+- An OPC UA node is `opcua://plc_02/ns=3;s=Reactor.Temp`. Its connection takes
+  `security`, `server_certificate`, and `user`; the password is only ever in
+  the environment, as `IRON_OPCUA_PASSWORD_PLC_02`.
 - A Siemens S7 address is written as in TIA Portal without the `%`:
   `s7://plc_03/DB10.DBD4` (float32), `DB10.DBW2` (int16), `DB10.DBX0.1`
   (bool), `M0.1`, `IW64`. Its connection takes `cpu: s7-300` (or `s7-400`
   with `slot`, `s7-1200`, `s7-1500`). Take offsets from the PLC project,
   never by counting; an optimized block has none.
-- A tag has exactly one of `source` (a URI: `modbus://`, `s7://`, `sim://`, …) or
+- A tag has exactly one of `source` (a URI: `modbus://`, `opcua://`, `s7://`, `sim://`, …) or
   `derived` (an expression over other tags).
 - Fields: `source`, `simulate`, `derived`, `type`, `unit`, `description`,
   `scan_rate`, `deadband`, `range`, `scaling`, `signal`, `alarms`,

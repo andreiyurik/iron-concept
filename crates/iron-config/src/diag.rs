@@ -134,6 +134,9 @@ rules! {
     MIMIC_DUPLICATE_ID = "IRON-E118", Some("REQ-VIS-028"), "specs/visual-system.md";
     MIXED_PROTOCOLS  = "IRON-E120", Some("REQ-DRV-041"), "specs/protocol-drivers.md";
     CONNECTION_FIELD = "IRON-E121", Some("REQ-DRV-041"), "specs/protocol-drivers.md";
+    OPCUA_SECURITY   = "IRON-E122", Some("REQ-DRV-045"), "specs/protocol-drivers.md";
+    OPCUA_PASSWORD   = "IRON-E123", Some("REQ-DRV-046"), "specs/protocol-drivers.md";
+    PASSWORD_FIELD   = "IRON-E124", Some("REQ-DRV-046"), "specs/protocol-drivers.md";
     NOT_IMPLEMENTED  = "IRON-E900", None, "business/roadmap.md";
     MISSING_UNIT     = "IRON-W001", None, "specs/tag-model.md";
     RETENTION_ORDER  = "IRON-W002", Some("REQ-HIS-014"), "specs/historian.md";
@@ -141,6 +144,8 @@ rules! {
     NO_PROTECTION    = "IRON-W004", Some("REQ-CMD-022"), "specs/command-path.md";
     RULE_MAY_BE_REFUSED = "IRON-W090", Some("REQ-CMD-030"), "specs/command-path.md";
     TYPE_UNUSED      = "IRON-W100", None, "specs/device-types.md";
+    OPEN_CONNECTION  = "IRON-W120", Some("REQ-DRV-045"), "specs/protocol-drivers.md";
+    UNPINNED_CERTIFICATE = "IRON-W121", Some("REQ-DRV-044"), "specs/protocol-drivers.md";
     NOT_VALIDATED    = "IRON-W900", None, "business/roadmap.md";
 }
 

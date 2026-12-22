@@ -12,6 +12,7 @@ use iron_domain::time::Millis;
 use iron_domain::transport::DEFAULT_HEARTBEAT_INTERVAL;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
 use iron_domain::Sample;
+use iron_drivers::Site;
 use iron_edge::{Commands, ConnectionPlan, EdgeConfig, Plan};
 use iron_server::Server;
 use iron_transport::{Clock, CommandSender, EdgeConnector};
@@ -98,6 +99,7 @@ pub struct Wiring<'a> {
     pub project: &'a Project,
     pub hash: &'a str,
     pub dir: &'a Path,
+    pub secret: fn(&str) -> Option<String>,
     pub server: &'a Arc<Server>,
     pub clock: Arc<dyn Clock>,
     pub site_zone: fn() -> Option<jiff::tz::TimeZone>,
@@ -109,8 +111,10 @@ pub fn wire(wiring: &Wiring<'_>, plan: Plan, config: EdgeConfig, edges: EdgeConn
     let path = wiring.dir.join(COMMAND_JOURNAL_FILE);
     let journal = Journal::open(&path).map_err(|e| Error::Refused(format!("cannot open {}: {e}", path.display())))?;
     let commands = Commands::from_project(wiring.project, &config, wiring.simulated);
-    let edge = iron_edge::start_commanding(plan, config, wiring.project, &commands, wiring.clock.clone(), ConnectionPlan::open, edges)
-        .map_err(|e| refused(&e))?;
+    let access = Site { data_dir: wiring.dir.to_path_buf(), secret: wiring.secret };
+    let dial = |connection: &ConnectionPlan| connection.open(&access);
+    let edge =
+        iron_edge::start_commanding(plan, config, wiring.project, &commands, wiring.clock.clone(), dial, edges).map_err(|e| refused(&e))?;
     let server = Arc::downgrade(wiring.server);
     let current: iron_command::FeedbackSource = Arc::new(move |tag: &str| {
         let state = server.upgrade()?.current(tag)?;

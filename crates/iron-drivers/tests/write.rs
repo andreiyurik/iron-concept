@@ -2,7 +2,9 @@ mod common;
 
 use std::time::Duration;
 
-use common::{device, drain, listen, next_reading, writes, InMemory, ILLEGAL_DATA_ADDRESS, WRITE_COIL, WRITE_REGISTER, WRITE_REGISTERS};
+use common::{
+    device, drain, listen, next_reading, soon, writes, InMemory, ILLEGAL_DATA_ADDRESS, WRITE_COIL, WRITE_REGISTER, WRITE_REGISTERS,
+};
 use iron_domain::decode::{encode, ByteOrder};
 use iron_domain::path::Alias;
 use iron_domain::source::Table;
@@ -10,6 +12,7 @@ use iron_domain::{TagType, Value};
 use iron_drivers::backoff::Backoff;
 use iron_drivers::modbus::frame::Reply;
 use iron_drivers::modbus::{spawn_writable, write_channel, ConnectionConfig, PointConfig, Tcp, WriteData, WriteOutcome};
+use iron_drivers::writes::NotWritten;
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -39,9 +42,12 @@ async fn req_drv_032_a_write_handle_writes_fc05_fc06_fc16_and_reads_the_target_b
     next_reading(&mut rx).await;
     let _seen = drain(rx);
     let words = encode(TagType::Float32, ByteOrder::Cdab, Value::Number(40.0)).unwrap();
-    assert_eq!(writer.write(0x10, WriteData::Registers(words.clone())).await, WriteOutcome::ReadBack(Reply::Registers(words.clone())));
-    assert_eq!(writer.write(0x20, WriteData::Registers(vec![7])).await, WriteOutcome::ReadBack(Reply::Registers(vec![7])));
-    assert_eq!(writer.write(0x30, WriteData::Coil(true)).await, WriteOutcome::ReadBack(Reply::Bits(vec![true])));
+    assert_eq!(
+        writer.write(0x10, WriteData::Registers(words.clone()), soon()).await,
+        WriteOutcome::ReadBack(Reply::Registers(words.clone()))
+    );
+    assert_eq!(writer.write(0x20, WriteData::Registers(vec![7]), soon()).await, WriteOutcome::ReadBack(Reply::Registers(vec![7])));
+    assert_eq!(writer.write(0x30, WriteData::Coil(true), soon()).await, WriteOutcome::ReadBack(Reply::Bits(vec![true])));
     assert_eq!(
         writes(&dev),
         vec![(WRITE_REGISTERS, 0x10, words.clone()), (WRITE_REGISTER, 0x20, vec![7]), (WRITE_COIL, 0x30, vec![1])],
@@ -61,7 +67,7 @@ async fn req_cmd_007_a_device_that_ignores_the_write_is_seen_in_the_read_back() 
     let _connection = spawn_writable(config(1), vec![polled(Table::Holding, 0)], InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
     next_reading(&mut rx).await;
     let _seen = drain(rx);
-    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40])).await, WriteOutcome::ReadBack(Reply::Registers(vec![0])));
+    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40]), soon()).await, WriteOutcome::ReadBack(Reply::Registers(vec![0])));
 }
 
 #[tokio::test]
@@ -73,7 +79,7 @@ async fn req_drv_032_an_exception_answer_is_an_exception_not_an_unknown_outcome(
     let _connection = spawn_writable(config(1), vec![polled(Table::Holding, 0)], InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
     next_reading(&mut rx).await;
     let _seen = drain(rx);
-    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40])).await, WriteOutcome::Exception(ILLEGAL_DATA_ADDRESS));
+    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40]), soon()).await, WriteOutcome::Exception(ILLEGAL_DATA_ADDRESS));
 }
 
 #[tokio::test(start_paused = true)]
@@ -86,7 +92,7 @@ async fn req_drv_033_req_cmd_011_a_write_that_times_out_is_sent_once_and_its_out
     let _connection = spawn_writable(config(3), vec![polled(Table::Holding, 0)], InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
     let began = Instant::now();
-    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40])).await, WriteOutcome::Unknown);
+    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40]), soon()).await, WriteOutcome::Unknown);
     assert!(began.elapsed() <= Duration::from_millis(500), "one attempt bounded by timeout, not 1 + retries: {:?}", began.elapsed());
     dev.lock().unwrap().hang_writes = false;
     tokio::time::sleep(Duration::from_secs(5)).await;
@@ -102,7 +108,7 @@ async fn req_drv_033_req_cmd_011_a_write_cut_off_by_a_closed_connection_is_unkno
     let _seen = drain(rx);
     let _connection = spawn_writable(config(3), vec![polled(Table::Holding, 0)], InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40])).await, WriteOutcome::Unknown);
+    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40]), soon()).await, WriteOutcome::Unknown);
     dev.lock().unwrap().close_on_write = false;
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert_eq!(writes(&dev).len(), 1);
@@ -119,7 +125,7 @@ async fn req_edg_011_a_write_to_a_connection_that_is_down_fails_at_once() {
     let _connection = spawn_writable(config(1), vec![polled(Table::Holding, 0)], InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
     tokio::time::sleep(Duration::from_millis(5)).await;
     let began = Instant::now();
-    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40])).await, WriteOutcome::Down);
+    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40]), soon()).await, WriteOutcome::NotWritten(NotWritten::Down));
     assert!(began.elapsed() < Duration::from_millis(10), "a write never waits for a reconnect: {:?}", began.elapsed());
     assert!(writes(&dev).is_empty());
 }
@@ -134,7 +140,7 @@ async fn req_drv_008_a_command_write_goes_ahead_of_the_rest_of_a_scan() {
     let points: Vec<PointConfig> = (0..10).map(|i| polled(Table::Holding, i * 10)).collect();
     let _connection = spawn_writable(config(1), points, InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
     tokio::time::sleep(Duration::from_millis(150)).await;
-    let wrote = writer.write(0x200, WriteData::Registers(vec![1])).await;
+    let wrote = writer.write(0x200, WriteData::Registers(vec![1]), soon()).await;
     assert_eq!(wrote, WriteOutcome::ReadBack(Reply::Registers(vec![1])));
     let functions: Vec<u8> = dev.lock().unwrap().requests.iter().map(|r| r.function).collect();
     let at = functions.iter().position(|f| *f == WRITE_REGISTER).expect("the write was sent");
@@ -150,7 +156,7 @@ async fn req_drv_033_a_write_to_a_stopped_connection_did_not_happen() {
     next_reading(&mut rx).await;
     drop(connection);
     tokio::time::sleep(Duration::from_millis(50)).await;
-    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40])).await, WriteOutcome::Down);
+    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40]), soon()).await, WriteOutcome::NotWritten(NotWritten::Down));
     assert!(writes(&dev).is_empty());
 }
 
@@ -163,6 +169,20 @@ async fn req_cmd_007_a_failed_read_back_after_an_acknowledged_write_is_reported_
     let _connection = spawn_writable(config(1), vec![polled(Table::Holding, 0)], InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
     next_reading(&mut rx).await;
     let _seen = drain(rx);
-    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40])).await, WriteOutcome::ReadBackFailed);
+    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40]), soon()).await, WriteOutcome::ReadBackFailed);
     assert_eq!(dev.lock().unwrap().holding[0x10], 40, "the device took the write");
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_cmd_001_req_drv_033_a_write_that_waits_for_a_read_past_its_deadline_is_never_sent() {
+    let dev = device();
+    dev.lock().unwrap().delay = Duration::from_millis(400);
+    let (writer, writes_inbox) = write_channel();
+    let (tx, rx) = mpsc::channel(256);
+    let _seen = drain(rx);
+    let _connection = spawn_writable(config(0), vec![polled(Table::Holding, 0)], InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let until = Instant::now() + Duration::from_millis(100);
+    assert_eq!(writer.write(0x10, WriteData::Registers(vec![40]), until).await, WriteOutcome::NotWritten(NotWritten::Expired));
+    assert!(writes(&dev).is_empty());
 }

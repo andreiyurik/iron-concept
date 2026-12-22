@@ -109,16 +109,16 @@ impl Pipeline {
         let state = &mut self.states[tag];
         let acquisition = state.tracker.observe(outcome);
         let result = match outcome {
-            Outcome::Value(Value::Number(raw)) => {
+            Outcome::Value(Value::Number(raw)) | Outcome::Uncertain(Value::Number(raw)) => {
                 let (engineering, range_quality) = convert(*raw, spec.scaling, spec.range);
                 TagResult { value: Some(Value::Number(engineering)), quality: acquisition.worst(range_quality) }
             }
-            Outcome::Value(value) => TagResult { value: Some(*value), quality: acquisition },
+            Outcome::Value(value) | Outcome::Uncertain(value) => TagResult { value: Some(*value), quality: acquisition },
             _ if acquisition == Quality::Uncertain => TagResult { value: state.acquired, quality: acquisition },
             _ => TagResult { value: None, quality: acquisition },
         };
         let result = if result.quality == Quality::Bad { TagResult { value: None, ..result } } else { result };
-        if matches!(outcome, Outcome::Value(_)) && result.value.is_some() {
+        if matches!(outcome, Outcome::Value(_) | Outcome::Uncertain(_)) && result.value.is_some() {
             state.acquired = result.value;
         }
         result

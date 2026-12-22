@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use iron_config::model::Connection as Declared;
@@ -11,8 +12,9 @@ use iron_domain::path::Alias;
 use iron_domain::poll::Outcome;
 use iron_domain::time::Millis;
 use iron_domain::{TagType, Value};
-use iron_drivers::{open, Connection, Driver, Event, Point};
+use iron_drivers::{open, Connection, Driver, Event, Point, Site};
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
 async fn next_event(events: &mut mpsc::Receiver<Event>) -> Event {
     tokio::time::timeout(Duration::from_secs(60), events.recv()).await.expect("no event within 60s").expect("the driver ended")
@@ -33,7 +35,7 @@ fn polled(points: &[(&str, TagType)]) -> Vec<Point> {
 fn driver(at: SocketAddr, points: &[(&str, TagType)]) -> Box<dyn Driver> {
     let settings = s7::Settings { host: at.ip().to_string(), port: at.port(), rack: 0, slot: 1 };
     let declared = Declared { timeout: Millis::parse("300ms").unwrap(), retries: 1, settings: Settings::S7(settings) };
-    open(&Alias::parse("plc").unwrap(), &declared, &polled(points))
+    open(&Alias::parse("plc").unwrap(), &declared, &polled(points), &Site { data_dir: PathBuf::new(), secret: |_| None })
 }
 
 pub struct Running {
@@ -69,7 +71,7 @@ impl Running {
     }
 
     pub async fn write(&self, text: &str, ty: TagType, value: Value) -> Execution {
-        self.driver.write_handle().target(&address(text), ty).unwrap().write(value).await
+        self.driver.write_handle().target(&address(text), ty).unwrap().write(value, Instant::now() + Duration::from_secs(60)).await
     }
 }
 

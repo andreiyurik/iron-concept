@@ -284,7 +284,11 @@ graph is held to the same gates as IRON's own code. The policy lives in
   on the `deny.toml` allow list. The list holds only permissive licenses
   that permit distributing IRON under Apache-2.0
   ([ADR 0005](../decisions/0005-apache-2-license.md)); copyleft licenses
-  are not on it. Dev-dependencies are not shipped and are not checked. `REQ-TST-007 ci`
+  are not on it. The one exception, by crate name, is the MPL-2.0 OPC UA
+  client, whose licence covers its own files only
+  ([ADR 0051](../decisions/0051-opc-ua-client.md)). The `.deb` carries
+  the licence and the source address of every crate in the binary, in
+  `/usr/share/doc/iron/copyright`. Dev-dependencies are not shipped and are not checked. `REQ-TST-007 ci`
 - A RustSec advisory — vulnerability, unsound, or unmaintained — against
   any crate in the graph, or a yanked crate version in the lockfile, MUST
   fail CI. `REQ-TST-008 ci`
@@ -351,12 +355,12 @@ Tag engine / Alarm mgmt  ✅         ✅            ✅          —
 iron-domain (shared)     ✅         ✅            ✅          —
 NATS transport           —          ✅            ✅          —
 Edge logic (Rust)        ✅         ✅            ✅          —
-Protocol drivers         ✅ (mocks) ✅ (diagslave)  —          —
+Protocol drivers         ✅ (mocks) ✅ (simulators) —          —
 Physical signals          —          —            —          ✅
 ```
 
 Protocol drivers test against software simulators (diagslave for Modbus,
-open62541 server for OPC-UA, snap7 for S7) — core drivers in `cargo test`,
+asyncua for OPC UA, snap7 for S7) — core drivers in `cargo test`,
 community plugin drivers through `iron test --driver`
 ([extensions.md](extensions.md)). Phase 3 adds hardware-in-the-loop:
 a physical PLC bench wired to CI, exercised on every driver change.

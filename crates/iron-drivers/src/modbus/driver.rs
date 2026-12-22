@@ -8,6 +8,7 @@ use iron_domain::poll::Limits;
 use iron_domain::source::Table;
 use iron_domain::{TagType, Value};
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
 use super::frame::Reply;
 use super::{spawn_writable, write_channel, ConnectionConfig, Connector, PointConfig, WriteData, WriteOutcome, Writer, Writes};
@@ -84,13 +85,13 @@ struct ModbusTarget {
 }
 
 impl Target for ModbusTarget {
-    fn write(&self, value: Value) -> Executing<'_> {
-        Box::pin(self.execute(value))
+    fn write(&self, value: Value, until: Instant) -> Executing<'_> {
+        Box::pin(self.execute(value, until))
     }
 }
 
 impl ModbusTarget {
-    async fn execute(&self, value: Value) -> Execution {
+    async fn execute(&self, value: Value, until: Instant) -> Execution {
         let data = match (&self.encoding, value) {
             (Encoding::Coil, Value::Bool(on)) => WriteData::Coil(on),
             (Encoding::Registers { ty, order }, v) => match encode(*ty, *order, v) {
@@ -99,11 +100,11 @@ impl ModbusTarget {
             },
             (Encoding::Coil, Value::Number(_)) => return Execution::Unencodable,
         };
-        match self.writer.write(self.address, data.clone()).await {
+        match self.writer.write(self.address, data.clone(), until).await {
             WriteOutcome::ReadBack(reply) => self.observed(&data, &reply),
             WriteOutcome::ReadBackFailed => Execution::ReadBackFailed,
             WriteOutcome::Exception(code) => Execution::Exception(code),
-            WriteOutcome::Down => Execution::Down,
+            WriteOutcome::NotWritten(why) => why.into(),
             WriteOutcome::Unknown => Execution::Unknown,
         }
     }

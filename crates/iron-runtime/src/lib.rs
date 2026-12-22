@@ -75,6 +75,7 @@ pub struct Options {
     pub notify: NotifyOptions,
     pub tls: Option<tls::Pair>,
     pub clock_check: fn() -> Option<bool>,
+    pub secret: fn(&str) -> Option<String>,
     pub site_zone: fn() -> Option<jiff::tz::TimeZone>,
     pub edit_files: Option<api::EditFiles>,
 }
@@ -92,6 +93,7 @@ impl Options {
             notify: NotifyOptions::from_env(),
             tls: None,
             clock_check: clock::checked,
+            secret: secret_from_environment,
             site_zone: automation::site_zone,
             edit_files: None,
         }
@@ -137,6 +139,14 @@ pub fn data_dir(given: Option<&Path>) -> PathBuf {
 
 fn variable(name: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(name).filter(|v| !v.is_empty())
+}
+
+fn secret_from_environment(name: &str) -> Option<String> {
+    verbatim(std::env::var(name).ok())
+}
+
+fn verbatim(secret: Option<String>) -> Option<String> {
+    secret.filter(|s| !s.is_empty())
 }
 
 #[must_use]
@@ -238,6 +248,9 @@ pub fn prepare(options: &Options, files: &Files) -> Result<Prepared, Rejected> {
         iron_config::TELEGRAM_TOKEN_VARIABLE => options.notify.telegram_token.is_some(),
         _ => false,
     }));
+    if !options.sim {
+        report.diagnostics.extend(iron_config::missing_passwords(files, &checked.project, |name| (options.secret)(name).is_some()));
+    }
     if !report.is_valid() {
         return Err(Rejected::Invalid(report));
     }
@@ -438,6 +451,7 @@ async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::Tcp
         project: &project,
         hash,
         dir: &dir,
+        secret: options.secret,
         server: &server,
         clock: clock.clone(),
         site_zone: options.site_zone,
@@ -799,6 +813,12 @@ mod tests {
 
     use super::*;
     use crate::subsystem::Failure;
+
+    #[test]
+    fn req_drv_046_a_password_is_used_exactly_as_it_is_set() {
+        assert_eq!(verbatim(Some(" pass word ".into())).as_deref(), Some(" pass word "));
+        assert_eq!(verbatim(Some(String::new())), None);
+    }
 
     #[tokio::test]
     async fn req_dep_019_the_intake_wiring_fails_the_site_by_name_when_the_transport_closes() {

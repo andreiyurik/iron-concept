@@ -2,12 +2,20 @@
 yanked = "deny"
 unmaintained = "all"
 unsound = "all"
-ignore = []
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained, with no known vulnerability; only async-opcua uses it, for OPC UA timestamps, and no release of it does without", expiry = "2027-03-31" },
+]
 
 [licenses]
 allow = ["Apache-2.0", "MIT", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib"]
 confidence-threshold = 0.8
 exceptions = [
+    { crate = "async-opcua-client", allow = ["MPL-2.0"] },
+    { crate = "async-opcua-core", allow = ["MPL-2.0"] },
+    { crate = "async-opcua-crypto", allow = ["MPL-2.0"] },
+    { crate = "async-opcua-macros", allow = ["MPL-2.0"] },
+    { crate = "async-opcua-nodes", allow = ["MPL-2.0"] },
+    { crate = "async-opcua-types", allow = ["MPL-2.0"] },
     { crate = "libfuzzer-sys", allow = ["NCSA"] },
     { crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] },
 ]

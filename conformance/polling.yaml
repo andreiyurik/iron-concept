@@ -219,6 +219,14 @@ quality:
     requirement: REQ-EDG-013
     outcomes: [value, unreachable, timeout, value]
     expect: [GOOD, BAD, BAD, GOOD]
+  - name: a value the device marks uncertain is uncertain and resets missed scans
+    requirement: REQ-EDG-013
+    outcomes: [timeout, timeout, uncertain, timeout, value]
+    expect: [UNCERTAIN, UNCERTAIN, UNCERTAIN, UNCERTAIN, GOOD]
+  - name: a point the device refuses to read is bad at once
+    requirement: REQ-EDG-013
+    outcomes: [value, refused, timeout, uncertain]
+    expect: [GOOD, BAD, BAD, UNCERTAIN]
   - name: an undecodable answer is bad at once
     requirement: REQ-EDG-013
     outcomes: [value, undecodable, timeout, value]

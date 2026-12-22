@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use iron_config::protocol::s7::{Area, Item};
@@ -7,7 +7,6 @@ use iron_domain::poll::{Isolation, Outcome};
 use iron_domain::report::quoted;
 use iron_domain::TagType;
 use tokio::net::TcpStream;
-use tokio::sync::mpsc;
 use tokio::time::Instant;
 
 use super::client::{Client, Rejected};
@@ -19,7 +18,7 @@ use super::write::{serve_write, WriteRequest};
 use crate::schedule::{Group, Schedule};
 use crate::supervise::{End, Link, Session};
 use crate::tcp::{Connector, Tcp};
-use crate::writes::{refuse_queued, refuse_while_down};
+use crate::writes::Inbox;
 
 pub const CONNECTION_REFUSED: &str = "s7 connection refused";
 pub const ADDRESS_REFUSED: &str = "s7 address refused";
@@ -40,7 +39,7 @@ impl S7Point {
 }
 
 pub(super) struct S7Session {
-    pub link: Link<WriteRequest>,
+    pub link: Link,
     pub tcp: Tcp,
     pub place: (u8, u8),
     pub timeout: Duration,
@@ -52,14 +51,28 @@ pub(super) struct S7Session {
 
 impl Session for S7Session {
     type Write = WriteRequest;
+    type Open = Client<TcpStream>;
     const HOLDS_VALUES: bool = false;
 
-    fn link(&self) -> &Link<WriteRequest> {
+    fn link(&self) -> &Link {
         &self.link
     }
 
-    async fn run(self: Arc<Self>) -> End {
-        self.serve().await
+    async fn connect(&self) -> Option<Client<TcpStream>> {
+        let Ok(Ok(stream)) = tokio::time::timeout(self.timeout, self.tcp.connect()).await else { return None };
+        let (error, hint) = match Client::open(stream, self.place, self.timeout, self.retries).await {
+            Ok(client) => return Some(client),
+            Err(Rejected::Place(e)) => (e, CHECK_PLACE),
+            Err(Rejected::Session(e)) => (e, CHECK_SESSIONS),
+        };
+        let (rack, slot) = self.place;
+        let detail = format!("rack={rack} slot={slot} error={} hint={}", quoted(&error.to_string()), quoted(hint));
+        self.link.notice(CONNECTION_REFUSED, detail).await;
+        None
+    }
+
+    async fn serve(&self, client: Client<TcpStream>, writes: &mut Inbox<WriteRequest>) -> End {
+        self.scan(client, writes).await
     }
 }
 
@@ -84,38 +97,16 @@ impl S7Session {
         requests(blocks(&wanted, pdu), pdu).into()
     }
 
-    async fn connect(&self) -> Option<Client<TcpStream>> {
-        let Ok(Ok(stream)) = tokio::time::timeout(self.timeout, self.tcp.connect()).await else { return None };
-        let (error, hint) = match Client::open(stream, self.place, self.timeout, self.retries).await {
-            Ok(client) => return Some(client),
-            Err(Rejected::Place(e)) => (e, CHECK_PLACE),
-            Err(Rejected::Session(e)) => (e, CHECK_SESSIONS),
-        };
-        let (rack, slot) = self.place;
-        let detail = format!("rack={rack} slot={slot} error={} hint={}", quoted(&error.to_string()), quoted(hint));
-        self.link.notice(CONNECTION_REFUSED, detail).await;
-        None
-    }
-
-    async fn serve(&self) -> End {
-        let mut inbox = self.link.writes.requests.lock().await;
-        refuse_queued(&mut inbox);
-        let mut client = tokio::select! {
-            connected = self.connect() => match connected {
-                Some(client) => client,
-                None => return End::ConnectFailed,
-            },
-            () = refuse_while_down(&mut inbox) => return End::ConnectFailed,
-        };
+    async fn scan(&self, mut client: Client<TcpStream>, inbox: &mut Inbox<WriteRequest>) -> End {
         let mut schedule = Schedule::starting_now(&self.groups);
         let mut read = vec![false; self.points.len()];
         while let Some((group, due)) = schedule.next() {
-            if !self.write_until(due, &mut client, &mut inbox).await {
+            if !self.write_until(due, &mut client, inbox).await {
                 return End::Failed;
             }
             let mut queue = self.requests(group, client.pdu());
             while let Some(request) = queue.pop_front() {
-                while let Ok(write) = inbox.try_recv() {
+                while let Some(write) = inbox.waiting() {
                     if !serve_write(&mut client, write).await {
                         return End::Failed;
                     }
@@ -142,11 +133,11 @@ impl S7Session {
         End::Closed
     }
 
-    async fn write_until(&self, due: Instant, client: &mut Client<TcpStream>, inbox: &mut mpsc::Receiver<WriteRequest>) -> bool {
+    async fn write_until(&self, due: Instant, client: &mut Client<TcpStream>, inbox: &mut Inbox<WriteRequest>) -> bool {
         loop {
             tokio::select! {
                 biased;
-                Some(write) = inbox.recv() => {
+                Some(write) = inbox.next() => {
                     if !serve_write(client, write).await {
                         return false;
                     }

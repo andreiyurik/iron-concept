@@ -1,5 +1,6 @@
 import argparse
 import ast
+import datetime
 import glob
 import importlib.machinery
 import importlib.util
@@ -15,6 +16,7 @@ import traceability
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 PERMISSIVE = {"Apache-2.0", "MIT", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-3.0", "Zlib", "0BSD", "CC0-1.0"}
+OPC_UA_CLIENT = {f"async-opcua-{part}" for part in ("client", "core", "crypto", "macros", "nodes", "types")}
 COPYLEFT = re.compile(r"GPL|MPL|EPL|CDDL|EUPL|OSL|SSPL|CC-BY-SA")
 
 
@@ -130,15 +132,31 @@ class TestDependencies(unittest.TestCase):
         licenses = toml("deny.toml")["licenses"]
         self.assertLessEqual(set(licenses["allow"]), PERMISSIVE)
         for exception in licenses.get("exceptions", []):
+            if exception["crate"] in OPC_UA_CLIENT:
+                self.assertEqual(exception["allow"], ["MPL-2.0"])
+                continue
             for license in exception["allow"]:
                 self.assertIsNone(COPYLEFT.search(license), exception)
+
+    def test_req_tst_007_the_package_carries_the_licence_and_the_source_of_every_crate(self):
+        package = flat(job(workflow(".github/workflows/deb.yml"), "package"))
+        self.assertIn("generate --locked --fail -m crates/iron-cli/Cargo.toml -c packaging/about.toml packaging/about.hbs -o target/licences.txt", package)
+        self.assertIn("--licences target/licences.txt", package)
+        self.assertIn("https://crates.io/crates/{{{crate.name}}}/{{{crate.version}}}", text("packaging/about.hbs"))
+        accepted = set(toml("packaging/about.toml")["accepted"])
+        licenses = toml("deny.toml")["licenses"]
+        shipped = {l for e in licenses["exceptions"] if e["crate"] != "libfuzzer-sys" for l in e["allow"]}
+        self.assertEqual(accepted, set(licenses["allow"]) | shipped)
 
     def test_req_tst_008_advisories_and_yanked_versions_fail(self):
         advisories = toml("deny.toml")["advisories"]
         self.assertEqual(advisories["yanked"], "deny")
         self.assertEqual(advisories["unmaintained"], "all")
         self.assertEqual(advisories["unsound"], "all")
-        self.assertEqual(advisories["ignore"], [])
+        self.assertEqual([ignored["id"] for ignored in advisories["ignore"]], ["RUSTSEC-2026-0543"])
+        for ignored in advisories["ignore"]:
+            self.assertTrue(ignored["reason"])
+            datetime.date.fromisoformat(ignored["expiry"])
 
     def test_req_tst_009_crates_come_from_crates_io_only(self):
         sources = toml("deny.toml")["sources"]
@@ -430,8 +448,8 @@ class TestPackageDeb(unittest.TestCase):
             with open(binary, "wb") as fake:
                 fake.write(b"binary")
             tree = os.path.join(root, "tree")
-            package_deb.stage(tree, binary, "1.2.3+4.gabc")
-            for path in ("usr/bin/iron", "usr/lib/systemd/system/iron.service", "usr/lib/sysusers.d/iron.conf", "etc/iron"):
+            package_deb.stage(tree, binary, "1.2.3+4.gabc", binary)
+            for path in ("usr/bin/iron", "usr/share/doc/iron/copyright", "usr/lib/systemd/system/iron.service", "usr/lib/sysusers.d/iron.conf", "etc/iron"):
                 self.assertTrue(os.path.exists(os.path.join(tree, path)), path)
             self.assertEqual(os.stat(os.path.join(tree, "usr/bin/iron")).st_mode & 0o777, 0o755)
             with open(os.path.join(tree, "DEBIAN", "preinst"), encoding="utf-8") as preinst:

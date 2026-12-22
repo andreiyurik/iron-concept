@@ -178,6 +178,7 @@ fn req_cmd_007_011_the_execution_decides_the_result_and_never_calls_an_unknown_w
         );
     }
     assert_eq!(Execution::Down.reason().as_deref(), Some("connection_down"));
+    assert_eq!((Execution::Expired.state(true), Execution::Expired.reason().as_deref()), (CommandState::Expired, Some("ttl")));
     assert_eq!(Execution::Unencodable.reason().as_deref(), Some("unencodable"));
 }
 

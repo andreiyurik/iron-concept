@@ -85,3 +85,22 @@ jobs:
             echo "::error::the Snap7 test did not run and pass"
             exit 1
           fi
+  asyncua:
+    # The OPC UA driver against an independent implementation, run as a separate process.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup show
+      - name: Driver against asyncua
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m venv "$RUNNER_TEMP/asyncua"
+          "$RUNNER_TEMP/asyncua/bin/pip" install --quiet asyncua==3.0.0
+          export IRON_ASYNCUA_PYTHON="$RUNNER_TEMP/asyncua/bin/python"
+          test=req_drv_012_044_047_048_049_interoperate_with_asyncua
+          cargo test --locked -p iron-drivers --test opcua "$test" -- --nocapture 2>&1 | tee "$RUNNER_TEMP/asyncua.log"
+          if grep -q "skipped:" "$RUNNER_TEMP/asyncua.log" || ! grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/asyncua.log"; then
+            echo "::error::the asyncua test did not run and pass"
+            exit 1
+          fi

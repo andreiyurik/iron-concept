@@ -154,7 +154,7 @@ demo works — HN rewards running code, not RFCs); NLnet submitted.
 worth more than 10,000 stars — it surfaces what no simulation reveals and
 becomes the reference case that shortens every later sale.
 
-- OPC-UA client (S7-1200/1500, Beckhoff)
+- OPC UA client: built, not yet run against a PLC (S7-1200/1500, Beckhoff)
 - Historian trends (rollups), alarm ack + escalation, basic RBAC
 - SVG mimics ([visual-system.md](../specs/visual-system.md), Layer 2)
 - The visual mimic editor, phases P0 and P1: the prototype, then binding
