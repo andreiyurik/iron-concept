@@ -196,6 +196,26 @@ cases:
     expect:
       present: ["_iron.server.rules.site.fan.cool.alarms.failed"]
 
+  - name: a rule that comes from an instance names its alarm too
+    requirement: REQ-CMD-028
+    files:
+      config/types/fan.yaml: |
+        tags:
+          hot: { source: "modbus://plc_01/coil/0x0001", type: bool }
+        commands:
+          run:
+            target: modbus://plc_01/coil/0x0002
+            type: bool
+            protection: breaker
+            rules:
+              cool: { when: "{instance}.hot", value: true, release: false }
+      config/tags/a.yaml: |
+        instances:
+          fan_1: { type: fan }
+    query: { ref: fan_1.run }
+    expect:
+      present: ["_iron.server.rules.fan_1.run.cool.alarms.failed", "expanded for instance fan_1"]
+
   - name: an invalid project has no manifest
     requirement: REQ-AGT-005
     files:

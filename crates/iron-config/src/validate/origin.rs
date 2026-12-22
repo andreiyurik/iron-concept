@@ -50,6 +50,10 @@ impl<'a> Origins<'a> {
         Span { start: self.known.len() - 1, end: self.known.len() - 1 }
     }
 
+    pub fn origin(&self, span: Span) -> Origin<'a> {
+        self.known[span.start]
+    }
+
     pub fn already_reported(&self, span: Span) -> bool {
         self.known[span.start].already_reported
     }

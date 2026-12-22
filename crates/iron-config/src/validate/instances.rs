@@ -271,15 +271,23 @@ impl<'a> Validator<'a> {
     }
 
     pub(super) fn place_in_instance(&self, origin: &Origin<'a>, message: &str) -> Place<'a> {
-        let instance = &self.instances[origin.instance];
-        if let Some(place) = origin.written_by_instance {
-            return place;
+        self.written_place(origin, message).unwrap_or(self.instances[origin.instance].key)
+    }
+
+    pub(super) fn decided_by_instance(&self, expanded: Span) -> bool {
+        self.written_place(&self.origins.origin(expanded), "").is_some()
+    }
+
+    fn written_place(&self, origin: &Origin<'a>, message: &str) -> Option<Place<'a>> {
+        if origin.written_by_instance.is_some() {
+            return origin.written_by_instance;
         }
+        let instance = &self.instances[origin.instance];
         let template = self.files.get(origin.at.file).map_or("", |src| &src[origin.at.start..origin.at.end]);
         let used = template_names(template).unwrap_or_default();
         let given: Vec<&Entry> = used.iter().filter_map(|name| instance.arguments().find(|e| e.key == *name)).collect();
         let named = given.iter().find(|e| e.value.as_str().is_some_and(|text| message.contains(text)));
-        named.or(given.last()).map_or(instance.key, |e| Place::new(instance.file, e.value.span))
+        named.or(given.last()).map(|e| Place::new(instance.file, e.value.span))
     }
 }
 

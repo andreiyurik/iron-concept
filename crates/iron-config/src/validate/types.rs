@@ -88,6 +88,9 @@ pub(super) fn argument(kind: Option<ParamKind>, value: &Value) -> Result<Param, 
     };
     match kind {
         Some(ParamKind::Text) => Ok(Param::Text(text.clone())),
+        Some(kind) if matches!(value, Value::Text(_)) && argument(Some(kind), &Value::Raw(text.clone())).is_ok() => {
+            Err(format!("expected {}, found text; remove the quotes around \"{text}\"", kind.name()))
+        }
         Some(kind) if !fits => Err(format!("expected {}, found '{text}'", kind.name())),
         _ => Ok(plain),
     }

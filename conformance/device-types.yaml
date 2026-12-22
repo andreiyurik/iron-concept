@@ -631,3 +631,116 @@ cases:
           w_2: { type: w }
     expect:
       - { code: IRON-E106, at: "config/types/w.yaml:3", path: "w.params.host.default", message: "expected integer, found 'plc_01' as the inherited default" }
+
+  - name: a rule's reach is judged per instance, at the parameter or the override that set max_step
+    requirement: REQ-TYP-014
+    files:
+      config/types/zone.yaml: |
+        params:
+          n: { type: integer }
+          step: { default: 100 }
+        tags:
+          temp: { source: "modbus://plc/holding/{n}", type: float32, unit: C, range: [-30, 70] }
+          position: { source: "modbus://plc/holding/{n + 10}", type: float32, unit: "%", range: [0, 100] }
+        commands:
+          vent:
+            target: "modbus://plc/holding/{n + 20}"
+            type: float32
+            unit: "%"
+            limits: [0, 100]
+            max_step: "{step}"
+            feedback_tag: "{instance}.position"
+            protection: end-stops
+            rules:
+              hot: { when: "{instance}.temp > 26", value: 100, release: 0 }
+      config/tags/line.yaml: |
+        instances:
+          zone_1: { type: zone, n: 0 }
+          zone_2:
+            type: zone
+            n: 100
+            step: 40
+          zone_3:
+            type: zone
+            n: 200
+            commands:
+              vent:
+                max_step: 60
+          zone_4:
+            type: zone
+            n: 300
+            step: "256"
+    expect:
+      - { code: IRON-E059, at: "config/tags/line.yaml:6", path: "zone_2.vent.rules.hot.release", message: "the step is 100, `max_step` is 40" }
+      - { code: IRON-E059, at: "config/tags/line.yaml:12", path: "zone_3.vent.rules.hot.release", message: "instance zone_3" }
+      - { code: IRON-E106, at: "config/tags/line.yaml:16", path: "instances.zone_4.step", message: "remove the quotes" }
+
+  - name: a rule every instance fails is reported once, at the type
+    requirement: REQ-TYP-014
+    files:
+      config/types/zone.yaml: |
+        params:
+          n: { type: integer }
+          step: { default: 100 }
+        tags:
+          temp: { source: "modbus://plc/holding/{n}", type: float32, unit: C, range: [-30, 70] }
+          position: { source: "modbus://plc/holding/{n + 10}", type: float32, unit: "%", range: [0, 100] }
+        commands:
+          vent:
+            target: "modbus://plc/holding/{n + 20}"
+            type: float32
+            unit: "%"
+            limits: [0, 100]
+            max_step: 60
+            feedback_tag: "{instance}.position"
+            protection: end-stops
+            rules:
+              hot: { when: "{instance}.temp > 26", value: 100 }
+      config/tags/line.yaml: |
+        instances:
+          zone_1: { type: zone, n: 0 }
+          zone_2: { type: zone, n: 100 }
+    expect:
+      - { code: IRON-W090, at: "config/types/zone.yaml:17", path: "zone_1.vent.rules.hot.value", message: "instance zone_1 and 1 more" }
+
+  - name: a rule of an instance has the alarms of a rule written by hand
+    requirement: REQ-CMD-028
+    files:
+      config/types/zone.yaml: |
+        params:
+          n: { type: integer }
+          step: { default: 100 }
+        tags:
+          temp: { source: "modbus://plc/holding/{n}", type: float32, unit: C, range: [-30, 70] }
+          position: { source: "modbus://plc/holding/{n + 10}", type: float32, unit: "%", range: [0, 100] }
+        commands:
+          vent:
+            target: "modbus://plc/holding/{n + 20}"
+            type: float32
+            unit: "%"
+            limits: [0, 100]
+            max_step: "{step}"
+            feedback_tag: "{instance}.position"
+            protection: end-stops
+            rules:
+              hot: { when: "{instance}.temp > 26", value: 100, release: 0 }
+      config/tags/line.yaml: |
+        instances:
+          zone_1: { type: zone, n: 0 }
+    equals:
+      config/tags/a.yaml: |
+        zone_1:
+          temp: { source: "modbus://plc/holding/0", type: float32, unit: C, range: [-30, 70] }
+          position: { source: "modbus://plc/holding/10", type: float32, unit: "%", range: [0, 100] }
+      config/commands/a.yaml: |
+        zone_1:
+          vent:
+            target: "modbus://plc/holding/20"
+            type: float32
+            unit: "%"
+            limits: [0, 100]
+            max_step: 100
+            feedback_tag: "zone_1.position"
+            protection: end-stops
+            rules:
+              hot: { when: "zone_1.temp > 26", value: 100, release: 0 }
