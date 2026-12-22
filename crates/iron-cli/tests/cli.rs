@@ -222,7 +222,7 @@ fn req_cli_003_new_refuses_a_non_empty_directory_and_writes_nothing() {
 }
 
 #[test]
-fn req_cli_004_new_defaults_to_blank_with_tags_and_agents_md_only() {
+fn req_cli_004_req_agt_024_new_defaults_to_blank_with_tags_and_the_collaboration_files() {
     let tmp = TempDir::new("cli-new-blank");
     let dir = tmp.join("site");
     let (code, _, err) = iron(&["new", dir.to_str().unwrap()]);
@@ -231,7 +231,7 @@ fn req_cli_004_new_defaults_to_blank_with_tags_and_agents_md_only() {
     let agents = std::fs::read_to_string(dir.join("AGENTS.md")).unwrap();
     assert_eq!(code, 0, "{err}");
     top.sort();
-    assert_eq!(top, ["AGENTS.md", "config"]);
+    assert_eq!(top, [".github", ".mcp.json", "AGENTS.md", "config"]);
     assert_eq!(config, vec!["tags"]);
     assert_eq!(agents, iron(&["agent", "skill"]).1);
 }
@@ -298,4 +298,64 @@ fn req_agt_005_explain_refuses_an_invalid_project_and_unknown_refs_exit_one() {
     let (code, out, _) = iron_in(Path::new(&greenhouse()), &["explain", "site"]);
     assert_eq!(code, 1);
     assert!(out.contains("use --area site"), "{out}");
+}
+
+fn git(dir: &Path, args: &[&str]) {
+    let identity = ["-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"];
+    let out = Command::new("git").arg("-C").arg(dir).args(identity).args(args).output().unwrap();
+    assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn req_cli_022_023_review_shows_what_can_move_equipment_in_the_files_and_in_a_range() {
+    let tmp = TempDir::new("cli-review");
+    let dir = tmp.join("repo/site");
+    std::fs::create_dir_all(tmp.join("repo")).unwrap();
+    assert_eq!(iron(&["new", dir.to_str().unwrap(), "--template", "greenhouse"]).0, 0);
+    let review = |args: &[&str]| {
+        let (code, out, err) = iron_in(&dir, &[&["review", "--json"], args].concat());
+        (code, serde_json::from_str::<serde_json::Value>(&out).unwrap_or_default(), err)
+    };
+    let (code, _, err) = review(&[]);
+    assert!(code == 2 && err.contains("git"), "{err}");
+    git(&tmp.join("repo"), &["init", "-q", "-b", "main"]);
+    assert!(!review(&[]).1["equipment"].as_array().unwrap().is_empty(), "before the first commit everything is new");
+    git(&tmp.join("repo"), &["add", "."]);
+    git(&tmp.join("repo"), &["commit", "-qm", "one"]);
+    let (code, doc, _) = review(&["--check"]);
+    assert_eq!((code, &doc["status"]), (0, &serde_json::json!("ok")), "{doc:#}");
+    assert_eq!(iron_in(&dir, &["edit", "set", "zone_1.air_temperature.alarms.high.limit", "34"]).0, 0);
+    assert_eq!(review(&["--check"]).0, 0, "an alarm limit moves nothing");
+    let command = iron_core::manifest::build(&iron_core::project::load(&dir).unwrap()).unwrap().commands.keys().next().unwrap().clone();
+    let reference = format!("{command}.cooldown");
+    assert_eq!(iron_in(&dir, &["edit", "set", &reference, "7s"]).0, 0);
+    let (code, doc, _) = review(&["--check"]);
+    assert_eq!((code, &doc["equipment"][0]["name"]), (1, &serde_json::json!(command)), "{doc:#}");
+    assert_eq!(review(&[]).0, 0, "without --check it only shows");
+    git(&dir, &["commit", "-qam", "two"]);
+    assert_eq!(review(&["--check"]).0, 0);
+    assert_eq!(review(&["HEAD~1..HEAD", "--check"]).0, 1);
+    assert_eq!(review(&["HEAD~1...HEAD", "--check"]).0, 1);
+    assert_eq!(review(&["HEAD~1"]).1["equipment"].as_array().unwrap().len(), 1);
+    let (code, _, err) = review(&["nowhere"]);
+    assert!(code == 2 && err.contains("names no commit"), "{err}");
+}
+
+#[test]
+fn req_agt_016_a_negative_number_is_a_value_and_an_unknown_path_names_what_is_there() {
+    let dir = site_project("cli-edit");
+    std::fs::write(
+        dir.join("config/tags/a.yaml"),
+        "a: # kept\n  t: { source: \"sim://sine:0:10:60s\", type: float32, unit: m, range: [0, 10] }\n",
+    )
+    .unwrap();
+    let (code, out, err) = iron_in(dir.path(), &["edit", "add", "a.t.alarms", "{ low: { limit: 2, priority: 2, message: \"Low: a\" } }"]);
+    assert_eq!(code, 0, "{out}{err}");
+    assert_eq!(iron_in(dir.path(), &["edit", "set", "a.t.range", "[-10, 10]"]).0, 0);
+    let (code, out, err) = iron_in(dir.path(), &["edit", "set", "a.t.alarms.low.limit", "-5"]);
+    assert_eq!(code, 0, "{out}{err}");
+    let text = std::fs::read_to_string(dir.join("config/tags/a.yaml")).unwrap();
+    assert!(text.starts_with("a: # kept\n") && text.contains("limit: -5") && text.contains("message: \"Low: a\""), "{text}");
+    let (code, _, err) = iron_in(dir.path(), &["edit", "remove", "a.t.alarm.low"]);
+    assert!(code == 2 && err.contains("'a.t' in config/tags/a.yaml holds: source"), "{err}");
 }

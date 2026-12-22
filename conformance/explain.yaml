@@ -1,7 +1,7 @@
 # Project files and one `iron explain` query in, the JSON answer out.
 # Spec: docs/specs/agent-interface.md, "One manifest: intent vs. fact".
-# `query` is `manifest`, `effective`, or one of { ref: PATH }, { area: AREA },
-# { effective: SCOPE }. `expect.json` is matched as a subset: every key it
+# `query` is `overview`, `manifest`, `effective`, or one of { ref: PATH },
+# { area: AREA }, { mimic: NAME }, { effective: SCOPE }. `expect.json` is matched as a subset: every key it
 # names must be present with that value, and lists must match in full.
 # `expect.absent` lists strings that must not occur anywhere in the answer.
 # `expect.present` lists strings that must occur in the answer's text form.
@@ -305,8 +305,61 @@ cases:
     query: manifest
     expect:
       json:
-        not_implemented: [dashboards, mimics, plugins, historian, adjustments, edge_targets, command_journal]
+        not_implemented: [dashboards, plugins, historian, adjustments, edge_targets, command_journal]
       absent: [a_overview, widgets]
+
+  - name: a mimic's bindings, buttons, labels, and the tags of its areas it does not show
+    requirement: REQ-AGT-021
+    files: &drawn
+      config/tags/a.yaml: |
+        a:
+          t: { source: "sim://sine:0:10:60s", type: float32, unit: m, range: [0, 10] }
+          u: { source: "sim://sine:0:10:60s", type: float32, unit: m, range: [0, 10] }
+        b:
+          v: { source: "sim://sine:0:10:60s", type: float32, unit: m, range: [0, 10] }
+      config/commands/a.yaml: |
+        a:
+          go: { target: "modbus://plc/coil/0", type: bool }
+      config/mimics/tank.svg: |
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9"><title>Tank</title><text>Inlet</text><text id="level" data-iron-tag="a.t" data-iron-format="%.1f">0</text><g data-iron-command="a.go" data-iron-command-value="true"><rect width="2" height="2"/><text>START</text></g></svg>
+    query: { mimic: tank }
+    expect:
+      json:
+        file: config/mimics/tank.svg
+        title: Tank
+        elements: 7
+        labels: [Inlet, START]
+        tags: [a.t]
+        commands: [a.go]
+        unbound_tags: [a.u]
+        bindings:
+          - { element: level, shape: text, tag: a.t, format: "%.1f" }
+          - { element: [3], shape: g, label: START, command: a.go, command_value: "true" }
+      present: ["START", "a.u"]
+      absent: [b.v]
+
+  - name: a tag names the mimics that show it
+    requirement: REQ-AGT-021
+    files: *drawn
+    query: { ref: a.t }
+    expect:
+      json: { tags: { a.t: { shown_on: [tank] } } }
+      present: ["shown on    tank"]
+
+  - name: an area pack names its mimics
+    requirement: REQ-AGT-021
+    files: *drawn
+    query: { area: a }
+    expect:
+      json: { mimics: [tank] }
+      absent: [Inlet]
+
+  - name: the overview counts areas and names the rest
+    requirement: REQ-AGT-021
+    files: *drawn
+    query: overview
+    expect:
+      json: { areas: { a: { tags: 2, commands: 1 }, b: { tags: 1, commands: 0 } }, connections: [], mimics: [tank] }
 
   - name: a reference that names no tag or command is not found
     files:

@@ -118,7 +118,7 @@ ahead today is in the [honest comparison](docs/vision/honest-comparison.md).
 
 | Area | State |
 |---|---|
-| `iron new`, `dev`, `validate`, `test --sim`, `explain`, `generate`, `probe`, `user`, `agent mcp` | Built |
+| `iron new`, `dev`, `validate`, `test --sim`, `explain`, `generate`, `edit`, `review`, `probe`, `user`, `agent mcp` | Built |
 | Modbus TCP polling, scaling, quality, deadband, a disk buffer across restarts | Built; tested against an in-process device and the simulator |
 | Historian (SQLite), ISA-18.2 alarm journal, Telegram notifications with escalation | Built; Telegram tested against a fake Bot API, the real bot is a [manual check](docs/guides/telegram-notifications.md) |
 | Command path: checks, append-only journal, read-back confirmation, rules, schedules, manual mode | Built |
@@ -166,7 +166,7 @@ the system view is [architecture.md](docs/specs/architecture.md).
 - [Decisions](docs/decisions/) — one ADR per decision, with the options rejected
 - [Conformance vectors](conformance/README.md) — the inputs and exact outputs the code is tested against
 - [Examples](examples/) — greenhouse, pump station, boiler; each is also a template
-- [Quickstart](docs/guides/quickstart.md) · [Hardware guide](docs/guides/hardware.md) · [Reading the logs](docs/guides/reading-the-logs.md) · [Telegram](docs/guides/telegram-notifications.md)
+- [Quickstart](docs/guides/quickstart.md) · [Hardware guide](docs/guides/hardware.md) · [Reading the logs](docs/guides/reading-the-logs.md) · [Telegram](docs/guides/telegram-notifications.md) · [Working with an agent](docs/guides/working-with-an-agent.md)
 - [Who it is for](docs/vision/personas.md) · [Beliefs](docs/vision/beliefs.md) · [Roadmap](docs/business/roadmap.md) · [Deferred](docs/business/deferred.md)
 
 ## Honest by policy

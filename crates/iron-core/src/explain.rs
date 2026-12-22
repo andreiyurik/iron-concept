@@ -14,9 +14,11 @@ use std::fmt::Write;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Query {
+    Overview,
     Manifest,
     Ref(String),
     Area(String),
+    Mimic(String),
     Effective(Option<String>),
 }
 
@@ -30,6 +32,8 @@ pub struct Answer {
 pub fn explain(files: &Files, query: &Query) -> Result<Answer, Report> {
     let m = manifest::build(files)?;
     Ok(match query {
+        Query::Overview => overview(&m),
+        Query::Mimic(name) => mimic(&m, name),
         Query::Manifest => {
             let mut doc = m.to_json();
             doc["status"] = json!("ok");
@@ -45,6 +49,7 @@ pub fn explain(files: &Files, query: &Query) -> Result<Answer, Report> {
 enum Wanted {
     Entry,
     Area,
+    Mimic,
     Scope,
 }
 
@@ -59,10 +64,60 @@ fn not_found(m: &Manifest, name: &str, wanted: Wanted) -> Answer {
         ),
         Wanted::Area if known(name) => ("an area", format!("'{name}' is a tag or a command; use iron explain {name}")),
         Wanted::Area => ("an area", format!("Areas in this project: {}.", m.areas().into_iter().collect::<Vec<_>>().join(", "))),
+        Wanted::Mimic => ("a mimic", format!("Mimics in this project: {}.", listed_or_none(m.mimics.keys()))),
         Wanted::Scope => ("an area, a tag, or a command", "Name an area, or a tag or a command by its full path.".into()),
     };
     let json = json!({ "status": "not_found", "ref": name, "hint": hint });
     Answer { found: false, text: format!("'{name}' is not {what} in this project\nhint: {hint}\n"), json }
+}
+
+fn listed_or_none<'a>(names: impl Iterator<Item = &'a String>) -> String {
+    let names: Vec<&str> = names.map(String::as_str).collect();
+    if names.is_empty() {
+        "none".into()
+    } else {
+        names.join(", ")
+    }
+}
+
+fn overview(m: &Manifest) -> Answer {
+    let mut areas = Map::new();
+    let mut text = String::new();
+    for area in m.areas() {
+        let tags = m.tags.values().filter(|t| t.at.area == area).count();
+        let commands = m.commands.values().filter(|c| c.area == area).count();
+        areas.insert(area.into(), json!({ "tags": tags, "commands": commands }));
+        line(&mut text, "area", &format!("{area}  {} · {}", count(tags, "tag"), count(commands, "command")));
+    }
+    line(&mut text, "connections", &listed_or_none(m.connections.keys()));
+    line(&mut text, "mimics", &listed_or_none(m.mimics.keys()));
+    let next = "iron explain --area AREA for one area, iron explain REF for one tag or command, iron explain --mimic NAME for one drawing";
+    line(&mut text, "next", next);
+    let json = json!({
+        "status": "ok",
+        "manifest": manifest::FORMAT,
+        "areas": areas,
+        "connections": m.connections.keys().collect::<Vec<_>>(),
+        "mimics": m.mimics.keys().collect::<Vec<_>>(),
+        "next": next,
+    });
+    Answer { found: true, json, text }
+}
+
+fn mimic(m: &Manifest, name: &str) -> Answer {
+    let Some(drawing) = m.mimics.get(name) else { return not_found(m, name, Wanted::Mimic) };
+    let mut json = drawing.to_json();
+    json["status"] = json!("ok");
+    let mut text = format!("{name}  {}  ({})\n", drawing.title.as_deref().unwrap_or("untitled"), count(drawing.elements, "element"));
+    for b in &drawing.bindings {
+        let attributes: Vec<String> = b.attributes.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        let label = if b.label.is_empty() { String::new() } else { format!("  \"{}\"", b.label) };
+        line(&mut text, &b.shape, &format!("{}{label}  {}", b.element, attributes.join("  ")));
+    }
+    line(&mut text, "labels", &listed_or_none(drawing.labels.iter()));
+    line(&mut text, "unbound", &format!("{}  (tags of the same areas)", listed_or_none(drawing.unbound_tags.iter())));
+    line(&mut text, "declared", &drawing.file);
+    Answer { found: true, json, text }
 }
 
 fn reference(m: &Manifest, name: &str) -> Answer {
@@ -139,6 +194,8 @@ fn pack(m: &Manifest, area: &str) -> Answer {
         doc["used_by"] = json!({ "tags": mine(&c.tags), "commands": mine(&c.commands) });
         connections.push((n, shown.config, doc));
     }
+    let shown = tags.iter().flat_map(|(_, t)| &t.at.shown_on).chain(commands.iter().flat_map(|(_, c)| &c.shown_on));
+    let mimics: BTreeSet<&String> = shown.collect();
     let routes = routes(m, tags.iter().map(|(p, t)| (p.as_str(), t.at.config.as_slice())));
     let json = json!({
         "status": "ok",
@@ -151,6 +208,7 @@ fn pack(m: &Manifest, area: &str) -> Answer {
         "connections": connections.iter().map(|(n, _, c)| ((*n).clone(), c.clone())).collect::<Map<_, _>>(),
         "outside": outside,
         "evidence_omitted": omitted,
+        "mimics": mimics,
         "notifications": routes.iter().map(|r| (r.alarm.clone(), json!({ "priority": r.priority, "steps": r.steps }))).collect::<Map<_, _>>(),
         "not_implemented": NOT_IMPLEMENTED,
     });
@@ -205,6 +263,10 @@ fn pack(m: &Manifest, area: &str) -> Answer {
             md.push_str(&render(&[Member::new((*n).clone(), Value::Map(config.clone()))]));
         }
         md.push_str("```\n");
+    }
+    if !mimics.is_empty() {
+        let shown: Vec<String> = mimics.iter().map(|n| (*n).clone()).collect();
+        let _ = write!(md, "\n## Mimics\n\nShown on {}; `iron explain --mimic NAME` lists a drawing's bindings.\n", names(&shown));
     }
     if !routes.is_empty() {
         md.push_str("\n## Notifications\n\n");
@@ -330,6 +392,9 @@ fn tag_text(name: &str, t: &TagEntry) -> String {
     if !t.feedback_for.is_empty() {
         line(&mut out, "feedback of", &t.feedback_for.join(", "));
     }
+    if !t.at.shown_on.is_empty() {
+        line(&mut out, "shown on", &t.at.shown_on.join(", "));
+    }
     line(&mut out, "declared", &declared_text(&t.at));
     line(&mut out, "not built", &not_built());
     out
@@ -392,6 +457,9 @@ fn command_text(name: &str, d: &Declared) -> String {
     }
     line(&mut out, "served", COMMANDS_SERVED);
     line(&mut out, "owned by", &format!("{} (area {})", d.owner, d.area));
+    if !d.shown_on.is_empty() {
+        line(&mut out, "shown on", &d.shown_on.join(", "));
+    }
     line(&mut out, "declared", &declared_text(d));
     line(&mut out, "not built", &not_built());
     out

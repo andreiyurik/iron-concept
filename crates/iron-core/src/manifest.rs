@@ -1,3 +1,4 @@
+use crate::drawing::{drawings, Drawing};
 use iron_config::diag::Report;
 use iron_config::model::{
     channel_variable, delivery_alarm_tag, notify_health_tags, policy_name, Declaration, DeviceType, Field, Instance, Notifications,
@@ -12,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const FORMAT: u32 = 1;
 pub const OWNER: &str = "single-process";
-pub const NOT_IMPLEMENTED: [&str; 7] = ["dashboards", "mimics", "plugins", "historian", "adjustments", "edge_targets", "command_journal"];
+pub const NOT_IMPLEMENTED: [&str; 6] = ["dashboards", "plugins", "historian", "adjustments", "edge_targets", "command_journal"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Evaluated {
@@ -38,6 +39,7 @@ pub struct Declared {
     pub file: String,
     pub line: usize,
     pub config: Vec<Member>,
+    pub shown_on: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -69,6 +71,7 @@ pub struct Manifest {
     pub notifications: Option<Notifications>,
     pub types: BTreeMap<String, DeviceType>,
     pub instances: BTreeMap<String, Instance>,
+    pub mimics: BTreeMap<String, Drawing>,
 }
 
 #[must_use]
@@ -118,6 +121,7 @@ pub fn derive(project: &Project) -> Manifest {
         notifications: project.notifications.clone(),
         types: project.types.clone(),
         instances: project.instances.clone(),
+        mimics: drawings(project),
         ..Manifest::default()
     };
     for (path, tag) in &project.tags {
@@ -169,6 +173,7 @@ fn declared(area: &str, declaration: &Declaration) -> Declared {
         file: declaration.at().file.clone(),
         line: declaration.at().line,
         config: declaration.effective().clone(),
+        shown_on: Vec::new(),
     }
 }
 
@@ -182,7 +187,7 @@ fn suppressions(tag: &iron_config::model::Tag) -> impl Iterator<Item = (&String,
     tag.alarms.iter().filter_map(|a| Some((&a.name, tag.alarm_info.get(&a.name)?.suppressed_when.as_ref()?)))
 }
 
-fn source_host(source: &Source) -> Option<String> {
+pub(crate) fn source_host(source: &Source) -> Option<String> {
     match source {
         Source::Device(address) => Some(address.host().to_string()),
         Source::Unsupported(uri) => host(uri),
@@ -212,6 +217,18 @@ impl Manifest {
             }
             if let Some(c) = source_host(&command.target).and_then(|h| self.connections.get_mut(&h)) {
                 c.commands.push(path.to_string());
+            }
+        }
+        for (name, drawing) in &self.mimics {
+            for tag in drawing.tags() {
+                if let Some(t) = self.tags.get_mut(tag) {
+                    t.at.shown_on.push(name.clone());
+                }
+            }
+            for command in drawing.commands() {
+                if let Some(c) = self.commands.get_mut(command) {
+                    c.shown_on.push(name.clone());
+                }
             }
         }
         for t in self.tags.values_mut() {
@@ -274,6 +291,7 @@ impl Manifest {
             "tags": self.tags.iter().map(|(p, t)| (p.clone(), t.to_json())).collect::<Map<_, _>>(),
             "commands": self.commands.iter().map(|(p, c)| (p.clone(), c.to_json())).collect::<Map<_, _>>(),
             "connections": self.connections.iter().map(|(n, c)| (n.clone(), c.to_json())).collect::<Map<_, _>>(),
+            "mimics": self.mimics.iter().map(|(n, d)| (n.clone(), d.to_json())).collect::<Map<_, _>>(),
             "notifications": self.notifications.as_ref().map(notifications_json),
             "types": self.types.iter().map(|(n, t)| (n.clone(), self.type_json(n, t))).collect::<Map<_, _>>(),
             "instances": self.instances.iter().map(|(n, i)| (n.clone(), instance_json(n, i))).collect::<Map<_, _>>(),
@@ -310,7 +328,7 @@ impl Declared {
 
     fn json_with(&self, fields: &'static [FieldSpec]) -> Json {
         let config = typed_map(&self.config, fields);
-        let mut doc = json!({ "area": self.area, "owner": self.owner, "file": self.file, "line": self.line, "config": config });
+        let mut doc = json!({ "area": self.area, "owner": self.owner, "file": self.file, "line": self.line, "config": config, "shown_on": self.shown_on });
         if let Some(instance) = &self.instance {
             doc["instance"] = json!(instance);
         }

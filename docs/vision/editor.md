@@ -212,8 +212,8 @@ built. What each test measures, the primary measure included, is in
 | P3 | draw a small station (tank, pump, pipe) and bind it | P2 |
 | P4 | review a colleague's mimic change before committing it | P3 |
 
-The `edit` operation (CLI `iron edit`, MCP `edit`) arrives with the first
-phase that builds it ([agent-interface.md](../specs/agent-interface.md)).
+The `edit` operation (CLI `iron edit`, MCP `edit`) is built
+([agent-interface.md](../specs/agent-interface.md#editing-and-testing)).
 
 ## Phase 0 — the prototype
 

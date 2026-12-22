@@ -22,12 +22,14 @@ iron field      field verification workflow (commissioning)
 iron diff       show drift between Git config and what is running
 ```
 
-Seven you reach for less often:
+Nine you reach for less often:
 
 ```
 iron probe      read an unknown Modbus device: which addresses answer, which byte order (read-only)
 iron generate   add a tag · alarm · command · rule · connection, or import an IO list (from-io-list)
-iron explain    answer "where does this go and why" (--effective · --area · --manifest)
+iron edit       set · add · remove one entry of the configuration by its dotted path
+iron review     show which changes can move equipment (uncommitted, or a Git range)
+iron explain    answer "where does this go and why" (--effective · --area · --mimic · --manifest)
 iron console    a live REPL against a running site (READ; WRITE only through the Command Path)
 iron server     run the IRON process — what a container or a Pi runs (--role all|edge|server)
 iron agent      the agent surface: mcp (serve over stdio) · skill (print the skill file)
@@ -84,7 +86,8 @@ The five-minute path, stated falsifiably:
 Templates (`--template blank | greenhouse | pump_station | boiler`) are the
 scaffold-level equivalent of device types: a complete, validated, simulated
 starting point for a kind of site, not an empty directory. `blank` is the
-default: one simulated tag in `config/tags/` and `AGENTS.md`. Each site
+default: one simulated tag in `config/tags/` and the files
+for collaboration below. Each site
 template is the configuration and scenarios of its example, byte for byte:
 [greenhouse](../../examples/greenhouse/README.md),
 [pump_station](../../examples/pump_station/README.md),
@@ -99,7 +102,8 @@ template is the configuration and scenarios of its example, byte for byte:
 - `iron new` MUST NOT write into a directory that exists and is not empty;
   it refuses and writes nothing. `REQ-CLI-003 integration`
 - The `blank` template MUST contain only files under `config/tags/` and
-  `AGENTS.md` — the complexity budget below, applied to the scaffold. `REQ-CLI-004 integration`
+  `AGENTS.md`, `.mcp.json`, and `.github/CODEOWNERS`, which nothing requires
+  ([agent-interface.md](agent-interface.md#what-iron-new-puts-in-the-project-for-agents)) — the complexity budget below, applied to the scaffold. `REQ-CLI-004 integration`
 - Configuration written by `iron new` passes through the edit operations
   ([config-lifecycle.md](config-lifecycle.md), REQ-CFG-010): `blank` creates
   its tag with `add`; a template's own files are copied byte-for-byte — the
@@ -115,6 +119,8 @@ Scaffold layout:
 ```
 myplant/
   AGENTS.md          # conventions for any agent (and any new human)
+  .mcp.json          # starts `iron agent mcp` in an MCP client (optional)
+  .github/CODEOWNERS # who approves changes to commands; inactive until filled in (optional)
   config/
     tags/            # READ specs
     commands/        # WRITE specs (always separate)
@@ -419,6 +425,36 @@ writes nothing — the document the MCP `generate` tool returns
 Contract
 in [device-types.md](device-types.md).
 
+## iron edit
+
+```bash
+iron edit set zone_1.air_temperature.alarms.high.limit 34 --dry-run
+iron edit add zone_1.air_temperature.alarms.low "{ limit: 5, priority: 2, message: Cold }"
+iron edit remove zone_1.humidity
+iron edit --edits '[{"op": "set", "ref": "…", "value": 34}, …]'   # together or not at all
+```
+
+A value is written as in the YAML file. What an edit answers and when it
+refuses is in [agent-interface.md](agent-interface.md#editing-and-testing);
+how it keeps the rest of the file is in
+[config-lifecycle.md](config-lifecycle.md). The CLI writes a change that can
+move equipment and says so.
+
+## iron review
+
+```bash
+iron review                                # the files as they are, against the last commit
+iron review HEAD~3                         # against that commit
+iron review origin/main...HEAD --check     # a branch, in CI
+```
+
+- `iron review` MUST list the changes between two versions of the project
+  that can move equipment, as defined in
+  [agent-interface.md](agent-interface.md#what-only-a-person-decides), and
+  warn when a version does not validate. `REQ-CLI-022 integration`
+- With `--check` it MUST exit 1 when there is such a change or a version
+  does not validate. `REQ-CLI-023 integration`
+
 ## iron explain
 
 One question, one command. The answer is a subgraph of the derived plant
@@ -438,12 +474,12 @@ iron explain --area reactor_01      # a compact pack for one area: what an agent
 iron explain --manifest > plant.json
 ```
 
-> **Status:** `iron explain` exists for tags, commands, `--area`,
+> **Status:** `iron explain` exists for tags, commands, `--area`, `--mimic`,
 > `--effective`, and `--manifest`. A command's answer shows its target,
 > who may issue it (role and confirmation), its limits and `max_step`, its
 > feedback tag and tolerance, and which defaults were applied; the feedback
 > tag's answer names the commands it confirms. The example above also shows dashboards,
-> mimics, plugins, historian retention, and adjustments; none of those is
+> plugins, historian retention, and adjustments; none of those is
 > built, so the current output lists them as not implemented instead
 > ([agent-interface.md](agent-interface.md), REQ-AGT-008).
 
@@ -539,7 +575,7 @@ A refusal exits 2 with the reason.
 ## iron agent
 
 ```bash
-iron agent mcp [DIR] # serve validate · explain · generate · probe as MCP tools over stdio
+iron agent mcp [DIR] [--allow-equipment-changes] # serve the operations as MCP tools over stdio
 iron agent skill     # print the conventions the scaffold ships as AGENTS.md
 ```
 

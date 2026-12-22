@@ -1,0 +1,64 @@
+# Two versions of a project in, the changes that can move equipment out.
+# Spec: docs/specs/agent-interface.md, "What only a person decides".
+# `edits` are applied to the project under `files`; `expect` lists
+# [kind, name, change, [changed fields]] in order.
+files:
+  config/connections.yaml: |
+    plc_01: { host: 10.0.0.1 }
+    meter: { host: 10.0.0.2 }
+    logger: { host: 10.0.0.3 }
+  config/tags/a.yaml: |
+    a:
+      raw: { source: "modbus://meter/holding/0", type: float32, unit: "°C", range: [0, 100], alarms: { high: { limit: 80, priority: 2, message: Hot } } }
+      mean: { derived: "a.raw * 1", type: float32, unit: "°C", range: [0, 100] }
+      valve_state: { source: "modbus://plc_01/coil/1", type: bool }
+      idle: { source: "modbus://logger/holding/0", type: float32, unit: m, range: [0, 10] }
+  config/commands/a.yaml: |
+    a:
+      valve:
+        target: modbus://plc_01/coil/0
+        type: bool
+        feedback_tag: a.valve_state
+        protection: "spring return"
+        rules:
+          hot: { when: "a.mean > 50", until: "a.mean < 40", value: true, release: false }
+  config/mimics/plant.svg: |
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text id="t" data-iron-tag="a.mean" data-iron-format="%.0f">0</text><g id="open" data-iron-command="a.valve" data-iron-command-value="true"><text>OPEN</text></g></svg>
+cases:
+  - name: a command's own fields and its rules
+    edits:
+      - { op: set, ref: a.valve.rules.hot.when, value: "a.mean > 60" }
+      - { op: set, ref: a.valve.cooldown, value: 5s }
+    expect: [[command, a.valve, changed, [cooldown, rules.hot.when]]]
+  - name: a new command
+    edits: [{ op: add, ref: a.pump, value: '{ target: "modbus://plc_01/coil/5", type: bool }', file: config/commands/a.yaml }]
+    expect: [[command, a.pump, added, [requires_confirm, requires_role, target, type]]]
+  - name: a removed rule
+    edits:
+      - { op: remove, ref: a.valve.rules }
+    expect: [[command, a.valve, changed, [rules.hot.release, rules.hot.until, rules.hot.value, rules.hot.when]]]
+  - name: a tag a rule reads through a derived tag
+    edits: [{ op: set, ref: a.raw.source, value: "modbus://meter/holding/2" }]
+    expect: [[tag, a.raw, changed, [source]]]
+  - name: the feedback tag
+    edits: [{ op: set, ref: a.valve_state.source, value: "modbus://plc_01/coil/2" }]
+    expect: [[tag, a.valve_state, changed, [source]]]
+  - name: the connection a command writes through, and the one a rule's tag is read through
+    edits:
+      - { op: set, ref: plc_01.host, value: 10.0.0.9 }
+      - { op: set, ref: meter.port, value: 503 }
+    expect: [[connection, meter, changed, [port]], [connection, plc_01, changed, [host]]]
+  - name: the value a mimic's button sends
+    edits: [{ op: set, file: config/mimics/plant.svg, element: open, attribute: data-iron-command-value, value: "false" }]
+    expect: [[button, plant, changed, [buttons]]]
+  - name: alarms, units, and descriptions only inform
+    edits:
+      - { op: set, ref: a.raw.alarms.high.limit, value: 70 }
+      - { op: set, ref: a.raw.description, value: "Outlet" }
+      - { op: set, file: config/mimics/plant.svg, element: t, attribute: data-iron-format, value: "%.1f" }
+    expect: []
+  - name: a tag and a connection no command reaches
+    edits:
+      - { op: set, ref: a.idle.source, value: "modbus://logger/holding/4" }
+      - { op: set, ref: logger.host, value: 10.0.0.4 }
+    expect: []

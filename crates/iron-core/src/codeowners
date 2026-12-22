@@ -1,0 +1,11 @@
+# Inactive until a person puts a real account or team in place of @OWNER,
+# removes the leading "# ", and turns on "Require review from Code Owners"
+# in the branch protection of the hosting service.
+#
+# /config/commands/        @OWNER
+# /config/connections.yaml @OWNER
+# /.github/                @OWNER
+# /.mcp.json               @OWNER
+#
+# A tag that a rule reads moves equipment too, and no path shows that:
+# run `iron review origin/main...HEAD --check` in CI beside this file.

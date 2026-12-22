@@ -13,6 +13,28 @@ read it as the next instruction. `iron validate --json` gives the same report
 as JSON. By design nothing is meant to reach a plant without passing the
 validator, and no mode relaxes a check.
 
+## The loop
+
+The same steps work as commands (`iron explain`) and as tools of the `iron`
+MCP server, which `.mcp.json` declares.
+
+1. **Understand**: `explain` without arguments lists areas, connections, and
+   mimics; then `explain` one `area`, one `ref`, or one `mimic`.
+2. **Change**: `generate` for a new entry, `edit` for an existing one.
+3. **Check**: `validate`, and fix every diagnostic by its hint.
+4. **Simulate**: `test` runs the scenarios; `iron dev` shows the site live.
+5. **Hand over**: `iron review` lists what can move equipment. Tell the
+   person those changes first, then commit on a branch for them to review.
+
+## What only a person decides
+
+A change can move equipment when it touches a command or its rules, a tag
+that a rule or a command's feedback reads, the connection behind either, or
+a mimic's command button. The MCP tools do not write such a change: they
+answer `needs_person` with the diff and the command to `apply` it. Show it
+and stop. Do not apply it through the CLI or by editing the file unless the
+person asked for that change; a review still has to approve it.
+
 ## Where things live
 
 ```
@@ -48,7 +70,21 @@ iron generate instance pump_01 --type pump --params "plc: plc_01, base: 0x0100, 
 
 `--dry-run` shows the diff first. Read the notes it prints (a converted
 datasheet address, an assumed type) and check them against the source
-document. Change an existing entry by editing the file.
+document.
+
+## Changing an entry: `iron edit`
+
+```
+iron edit set zone_1.air_temperature.alarms.high.limit 34 --dry-run
+iron edit add zone_1.air_temperature.alarms.low "{ limit: 5, priority: 2, message: Cold }"
+iron edit remove zone_1.humidity
+```
+
+It changes only the named entry, keeps every comment, and writes nothing
+that would not validate. When two changes are only valid together, such as a
+range and a limit, or a renamed tag and its readers, give them in one call
+with `--edits` (a JSON list of `{op, ref, value}`). `--base` with the `base`
+of a dry run refuses if someone changed the file since.
 
 ## Tags (`config/tags/*.yaml`)
 
@@ -245,7 +281,7 @@ Users are not in the project: they are made on the server's host with
 `iron user add NAME --role viewer|operator|engineer|admin` (the first one
 `--role admin`), never by an agent and never in Git. An agent never issues
 commands — it may only propose command specs for a human to review
-(`iron generate command`, above).
+(see "What only a person decides").
 
 ## Notifications (`config/notifications.yaml`, optional)
 
@@ -320,14 +356,18 @@ iron dev                 run the site on the simulator with a live dashboard on
                          applied without a restart, errors show in the browser
 iron validate [--json]   check every spec against its invariants
 iron test --sim          run every simulation scenario
+iron explain             the areas, connections, and mimics: start here
 iron explain TAG         where a tag comes from, what reads it, who owns it
 iron explain TYPE|INSTANCE   a device type's parameters and instances; an instance's values and overrides
 iron explain --area AREA everything about one area, and only names from others
+iron explain --mimic NAME a drawing's bindings, buttons, and labels
 iron explain --effective [REF]   tags and commands with every default filled in,
                          read from the same validated model the site runs
 iron generate tag|alarm|command|rule|connection|type|instance NAME --FIELD VALUE…   add one entry
 iron generate from-io-list FILE --map "…"   import an IO list into config/tags/
-iron agent mcp           the same validate, explain, generate as MCP tools over stdio
+iron edit set|add|remove REF VALUE   change an existing entry
+iron review [COMMIT|FROM..TO]   which changes can move equipment
+iron agent mcp           the same commands, validate to probe, as MCP tools over stdio
 iron server --sim --data-dir DIR   the same site without the watcher, as a service runs it
 journalctl -u iron -p warning      what went wrong on a running site: one line per change
                          of state on stderr; --log debug (or IRON_LOG) for more

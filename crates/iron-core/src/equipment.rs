@@ -1,0 +1,204 @@
+use crate::drawing;
+use crate::edit::{inline, Value};
+use crate::manifest::source_host;
+use iron_config::diag::plural;
+use iron_config::model::{Declaration, Project};
+use iron_config::schema::EVIDENCE;
+use iron_config::yaml::Member;
+use iron_config::{check, Files};
+use iron_domain::expr::Expr;
+use iron_domain::rule::Trigger;
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write;
+
+const TAG_FIELDS_WITHOUT_EFFECT: [&str; 5] = ["description", "unit", "alarms", "simulate", EVIDENCE.name];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Command,
+    Tag,
+    Connection,
+    Button,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum How {
+    Added,
+    Removed,
+    Changed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FieldChange {
+    pub field: String,
+    pub before: Option<String>,
+    pub after: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Change {
+    pub kind: Kind,
+    pub name: String,
+    pub change: How,
+    pub file: String,
+    pub line: usize,
+    pub fields: Vec<FieldChange>,
+    pub commands: BTreeSet<String>,
+}
+
+type Reach = BTreeMap<(Kind, String), BTreeSet<String>>;
+
+struct Entry {
+    file: String,
+    line: usize,
+    fields: BTreeMap<String, String>,
+}
+
+#[must_use]
+pub fn changes(before: &Files, after: &Files) -> Vec<Change> {
+    let (before, after) = (check(before).project, check(after).project);
+    let mut reached = reach(&before);
+    for (key, commands) in reach(&after) {
+        reached.entry(key).or_default().extend(commands);
+    }
+    reached.into_iter().filter_map(|((kind, name), commands)| compare(kind, name, commands, &before, &after)).collect()
+}
+
+fn compare(kind: Kind, name: String, commands: BTreeSet<String>, before: &Project, after: &Project) -> Option<Change> {
+    let (old, new) = (entry(before, kind, &name), entry(after, kind, &name));
+    let change = match (&old, &new) {
+        (None, None) => return None,
+        (None, Some(_)) => How::Added,
+        (Some(_), None) => How::Removed,
+        (Some(old), Some(new)) if old.fields == new.fields => return None,
+        (Some(_), Some(_)) => How::Changed,
+    };
+    let value = |entry: &Option<Entry>, field: &str| entry.as_ref().and_then(|e| e.fields.get(field).cloned());
+    let named: BTreeSet<&String> = old.iter().chain(&new).flat_map(|e| e.fields.keys()).collect();
+    let fields = named
+        .into_iter()
+        .map(|field| FieldChange { field: field.clone(), before: value(&old, field), after: value(&new, field) })
+        .filter(|f| f.before != f.after)
+        .collect();
+    let (file, line) = new.or(old).map(|e| (e.file, e.line))?;
+    Some(Change { kind, name, change, file, line, fields, commands })
+}
+
+fn reach(project: &Project) -> Reach {
+    let mut reach = Reach::new();
+    for (path, command) in &project.commands {
+        let mut from = Trace { project, command: path.as_str(), reach: &mut reach };
+        from.note(Kind::Command, path.as_str());
+        if let Some(host) = source_host(&command.target) {
+            from.note(Kind::Connection, &host);
+        }
+        if let Some(tag) = &command.def.feedback_tag {
+            from.tag(tag.as_str());
+        }
+        for rule in &command.rules {
+            if let Trigger::Condition { when, until } = &rule.def.trigger {
+                from.expression(&when.expr);
+                until.iter().for_each(|until| from.expression(&until.expr));
+            }
+        }
+    }
+    for name in project.declared.commands.keys() {
+        reach.entry((Kind::Command, name.to_string())).or_default().insert(name.to_string());
+    }
+    for (name, mimic) in &project.mimics {
+        for button in drawing::buttons(&mimic.svg) {
+            reach.entry((Kind::Button, name.clone())).or_default().insert(button.command);
+        }
+    }
+    reach
+}
+
+struct Trace<'a> {
+    project: &'a Project,
+    command: &'a str,
+    reach: &'a mut Reach,
+}
+
+impl Trace<'_> {
+    fn note(&mut self, kind: Kind, name: &str) -> bool {
+        self.reach.entry((kind, name.to_string())).or_default().insert(self.command.to_string())
+    }
+
+    fn expression(&mut self, expr: &Expr) {
+        expr.refs().into_iter().for_each(|tag| self.tag(tag));
+    }
+
+    fn tag(&mut self, name: &str) {
+        if !self.note(Kind::Tag, name) {
+            return;
+        }
+        let project = self.project;
+        let Some(tag) = project.tags.get(name) else { return };
+        if let Some(host) = tag.source.as_ref().and_then(source_host) {
+            self.note(Kind::Connection, &host);
+        }
+        tag.derived.iter().for_each(|derived| self.expression(derived));
+    }
+}
+
+fn entry(project: &Project, kind: Kind, name: &str) -> Option<Entry> {
+    match kind {
+        Kind::Command => project.declared.commands.get(name).map(|d| declared(d, &[])),
+        Kind::Tag => project.declared.tags.get(name).map(|d| declared(d, &TAG_FIELDS_WITHOUT_EFFECT)),
+        Kind::Connection => project.declared.connections.get(name).map(|d| declared(d, &[EVIDENCE.name])),
+        Kind::Button => project.mimics.get(name).map(|mimic| {
+            let shown: Vec<String> =
+                drawing::buttons(&mimic.svg).iter().map(|b| format!("{:?} sends {} = {}", b.label, b.command, b.value)).collect();
+            Entry { file: drawing::file(name), line: 1, fields: [("buttons".to_string(), shown.join(", "))].into() }
+        }),
+    }
+}
+
+fn declared(declaration: &Declaration, without: &[&str]) -> Entry {
+    let mut fields = BTreeMap::new();
+    for member in declaration.effective().iter().filter(|m| !without.contains(&m.key.as_str())) {
+        flatten(member, String::new(), &mut fields);
+    }
+    Entry { file: declaration.at().file.clone(), line: declaration.at().line, fields }
+}
+
+fn flatten(member: &Member, prefix: String, out: &mut BTreeMap<String, String>) {
+    let path = format!("{prefix}{}", member.key);
+    match &member.value {
+        Value::Map(inner) if !inner.is_empty() => inner.iter().for_each(|m| flatten(m, format!("{path}."), out)),
+        value => drop(out.insert(path, inline(value))),
+    }
+}
+
+#[must_use]
+pub fn text(changes: &[Change]) -> String {
+    let mut out = String::new();
+    if changes.is_empty() {
+        return out;
+    }
+    let _ = writeln!(out, "⚠️  {} can move equipment:", plural(changes.len(), "change"));
+    for c in changes {
+        let (kind, how) = match (c.kind, c.change) {
+            (Kind::Command, how) => ("command", how),
+            (Kind::Tag, how) => ("tag", how),
+            (Kind::Connection, how) => ("connection", how),
+            (Kind::Button, how) => ("buttons on mimic", how),
+        };
+        let how = match how {
+            How::Added => "added",
+            How::Removed => "removed",
+            How::Changed => "changed",
+        };
+        let commands = c.commands.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
+        let why = if c.kind == Kind::Command { String::new() } else { format!(" — reaches {commands}") };
+        let _ = writeln!(out, "  {kind} {} {how}  {}:{}{why}", c.name, c.file, c.line);
+        for f in &c.fields {
+            let side = |v: &Option<String>| v.clone().unwrap_or_else(|| "(none)".into());
+            let _ = writeln!(out, "    {}: {} → {}", f.field, side(&f.before), side(&f.after));
+        }
+    }
+    out
+}

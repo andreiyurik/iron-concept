@@ -110,7 +110,7 @@ fn req_typ_006_generate_cites_an_io_list_given_by_its_absolute_path_by_its_proje
     let io_list = dir.copy_in(&repo::path("crates/iron-cli/tests/fixtures/io-list.xlsx"), "io-list.xlsx");
     let map = "Tag No=name, Description=description, Address=source, Range Min=range.0, Range Max=range.1, Unit=unit";
     let args = json!({ "what": "from-io-list", "file": io_list.to_str().unwrap(), "area": "boiler", "connection": "plc_01", "map": map });
-    let context = ops::Context::new(ops::Scope::Cli(dir.path()), None);
+    let context = ops::Context::new(ops::Scope::Cli(dir.path()), None, ops::EquipmentChanges::Written);
     let outcome = ops::run(ops::find("generate").unwrap(), &context, args.as_object().unwrap()).unwrap();
     assert!(outcome.ok, "{}", outcome.text);
     let written = std::fs::read_to_string(dir.join("config/tags/boiler.yaml")).unwrap();

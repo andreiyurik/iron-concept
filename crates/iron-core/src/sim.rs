@@ -9,6 +9,9 @@ use iron_domain::time::{Millis, Timestamp};
 use iron_domain::{Quality, Sample, TagType, Value};
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+pub const TIME_LIMIT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Outcome {
@@ -18,13 +21,14 @@ pub struct Outcome {
     pub failures: Vec<String>,
 }
 
-pub fn test(files: &Files) -> Result<Vec<Outcome>, Report> {
+pub fn test(files: &Files, limit: Duration) -> Result<Vec<Outcome>, Report> {
     let checked = check(files);
     if !checked.report.is_valid() {
         return Err(checked.report);
     }
+    let deadline = Instant::now() + limit;
     let scenarios = files.iter().filter(|(file, _)| file.starts_with(SCENARIOS_DIR));
-    Ok(scenarios.map(|(file, src)| run(file, src, &checked.project)).collect())
+    Ok(scenarios.map(|(file, src)| run_until(file, src, &checked.project, Some(deadline))).collect())
 }
 
 struct Engine {
@@ -34,6 +38,10 @@ struct Engine {
 
 #[must_use]
 pub fn run(file: &str, src: &str, project: &Project) -> Outcome {
+    run_until(file, src, project, None)
+}
+
+fn run_until(file: &str, src: &str, project: &Project, deadline: Option<Instant>) -> Outcome {
     let mut name = file.rsplit('/').next().unwrap_or(file).trim_end_matches(".yaml").to_string();
     let (root, problems) = yaml::parse(src);
     let mut failures: Vec<String> =
@@ -84,6 +92,10 @@ pub fn run(file: &str, src: &str, project: &Project) -> Outcome {
     let mut engine = Engine { samples: BTreeMap::new(), alarms: alarms.collect() };
     for (offset, assertion, body) in steps {
         let at = format!("at {}s", offset.as_ms() as f64 / 1000.0);
+        if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
+            failures.push(format!("stopped before {at}: the run reached its time limit; run fewer or shorter scenarios"));
+            break;
+        }
         let t = Timestamp::EPOCH.saturating_add(offset);
         if assertion {
             engine.expect(t, &at, body, &mut failures);
@@ -132,14 +144,23 @@ impl Engine {
         for e in body.entries().unwrap_or_default() {
             let key =
                 e.key.rsplit_once('.').and_then(|(tag, alarm)| Some(AlarmKey { tag: TagPath::parse(tag).ok()?, alarm: alarm.to_string() }));
-            let Some((_, detector)) = key.and_then(|k| self.alarms.get(&k)) else {
+            let Some((tag, detector)) = key.and_then(|k| Some((k.tag.to_string(), &self.alarms.get(&k)?.1))) else {
                 failures.push(format!("{at}: '{}' is not an alarm (write <tag path>.<alarm name>)", e.key));
                 continue;
             };
             let got = if detector.active { "active" } else { "normal" };
             match e.value.as_str() {
                 Some(want @ ("active" | "normal")) if want == got => {}
-                Some(want @ ("active" | "normal")) => failures.push(format!("{at}: expected {} {want}, got {got}", e.key)),
+                Some(want @ ("active" | "normal")) => {
+                    let seen = self.samples.get(&tag).map_or_else(
+                        || "has no value".to_string(),
+                        |s| match s.value {
+                            Value::Number(n) => format!("= {n}, quality {:?}", s.quality),
+                            Value::Bool(b) => format!("= {b}, quality {:?}", s.quality),
+                        },
+                    );
+                    failures.push(format!("{at}: expected {} {want}, got {got} ({tag} {seen})", e.key));
+                }
                 _ => failures.push(format!("{at}: '{}' must be `active` or `normal`", e.key)),
             }
         }

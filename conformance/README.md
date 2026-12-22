@@ -14,6 +14,7 @@ assumptions. **Status:** `validate`, `edits`, `mimic-edits`, `io-list`, `explain
 | `mimic-edits.yaml` | Mimic files + edit operations in the editor's request shape → exact changed files, or diagnostics and nothing written | [config-lifecycle](../docs/specs/config-lifecycle.md#edit-operations-on-a-mimic) |
 | `io-list.yaml` | An IO-list sheet → tag files, skipped rows, address conversions, assumed types | [device-types](../docs/specs/device-types.md) |
 | `explain.yaml` | Project files + one `iron explain` query → the manifest, a context pack, or effective config | [agent-interface](../docs/specs/agent-interface.md) |
+| `equipment.yaml` | A project + edits → the changes that can move equipment | [agent-interface](../docs/specs/agent-interface.md) |
 | `mcp.yaml` | JSON-RPC lines into `iron agent mcp` → the replies, or none | [agent-interface](../docs/specs/agent-interface.md) |
 | `expressions.yaml` | Expression + inputs → value and quality | [expressions](../docs/specs/expressions.md) |
 | `decode.yaml` | Registers → values; raw → engineering units | [protocol-drivers](../docs/specs/protocol-drivers.md), [tag-model](../docs/specs/tag-model.md) |

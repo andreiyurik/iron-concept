@@ -1,4 +1,4 @@
-use crate::ops::{self, OPERATIONS};
+use crate::ops::{self, EquipmentChanges, OPERATIONS};
 use crate::probe::Device;
 use serde_json::{json, Map, Value as Json};
 use std::io::{self, BufRead, Read, Write};
@@ -17,19 +17,22 @@ const META_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const META_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
 const META_SERVER: &str = "io.modelcontextprotocol/serverInfo";
 
-const INSTRUCTIONS: &str = "Tools over the IRON project this server was started for. Run validate after every change and treat each \
-                            diagnostic as the next instruction. explain answers from the manifest derived from the spec files. generate \
-                            adds one tag, alarm, command, or connection with its fields, or imports an IO list (from-io-list; \
-                            without map it only proposes the column mapping). probe reads a live Modbus device with \
-                            read function codes only; use it only where reading that device is allowed. No tool sends commands, \
-                            writes to a device, touches a running site, or deploys.";
+const INSTRUCTIONS: &str = "Tools over one IRON project, a plant described in text files. Work in this order: explain without arguments, \
+                            then explain one area or ref; generate a new entry or edit an existing one; validate; test; then tell the \
+                            person what changed. Each diagnostic has a hint: follow it. A change that can move equipment is answered with \
+                            status needs_person and is not written: show it to the person and do not look for another way to make it. \
+                            An answer cut to size has `truncated`: ask for less. probe reads a live Modbus device; use it only where \
+                            reading that device is allowed. No tool sends a command, writes to a device, or deploys.";
 
 pub const MAX_LINE: usize = 16 * 1024 * 1024;
+pub const MAX_ANSWER_CHARS: usize = 32_000;
+const NEVER_CUT: [&str; 4] = ["status", "apply", "next", "base"];
 const CACHE_TTL_MS: u64 = 3_600_000;
 
 pub struct Server {
     root: PathBuf,
     device: Option<Device>,
+    equipment: EquipmentChanges,
     handshake: Option<String>,
 }
 
@@ -64,8 +67,8 @@ fn reply(id: Json, outcome: Result<Json, Failure>) -> String {
 
 impl Server {
     #[must_use]
-    pub fn new(root: &Path, device: Option<Device>) -> Server {
-        Server { root: root.to_path_buf(), device, handshake: None }
+    pub fn new(root: &Path, device: Option<Device>, equipment: EquipmentChanges) -> Server {
+        Server { root: root.to_path_buf(), device, equipment, handshake: None }
     }
 
     pub fn serve(&mut self, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
@@ -198,20 +201,65 @@ impl Server {
             Some(Json::Object(a)) => Ok(a),
             Some(_) => Err("arguments must be an object".to_string()),
         };
-        let context = ops::Context::new(ops::Scope::Project(&self.root), self.device);
+        let context = ops::Context::new(ops::Scope::Project(&self.root), self.device, self.equipment);
         let run = args.and_then(|a| {
             std::panic::catch_unwind(AssertUnwindSafe(|| ops::run(op, &context, a)))
                 .unwrap_or_else(|_| Err(format!("{name} failed unexpectedly")))
         });
         Ok(match run {
-            Ok(outcome) => json!({
-                "content": [{ "type": "text", "text": outcome.json.to_string() }],
-                "structuredContent": outcome.json,
-                "isError": false,
-            }),
+            Ok(outcome) => {
+                let answer = fitted(outcome.json, op.narrower);
+                json!({
+                    "content": [{ "type": "text", "text": answer.to_string() }],
+                    "structuredContent": answer,
+                    "isError": false,
+                })
+            }
             Err(reason) => json!({ "content": [{ "type": "text", "text": reason }], "isError": true }),
         })
     }
+}
+
+fn size(value: &Json) -> usize {
+    value.to_string().chars().count()
+}
+
+fn length(value: &Json) -> usize {
+    match value {
+        Json::String(text) => text.chars().count(),
+        Json::Array(items) => items.len(),
+        Json::Object(entries) => entries.len(),
+        _ => 0,
+    }
+}
+
+fn halve(value: &mut Json) {
+    let half = length(value) / 2;
+    match value {
+        Json::String(text) => *text = text.chars().take(half).collect(),
+        Json::Array(items) => items.truncate(half),
+        Json::Object(entries) => *entries = std::mem::take(entries).into_iter().take(half).collect(),
+        _ => {}
+    }
+}
+
+fn fitted(mut answer: Json, narrower: &str) -> Json {
+    let Some(fields) = answer.as_object_mut() else { return answer };
+    let mut sizes: Vec<(String, usize)> = fields.iter().map(|(k, v)| (k.clone(), size(v))).collect();
+    let mut cut: Map<String, Json> = Map::new();
+    while sizes.iter().map(|(_, s)| s).sum::<usize>() > MAX_ANSWER_CHARS {
+        let largest = sizes.iter_mut().filter(|(k, _)| length(&fields[k]) > 0 && !NEVER_CUT.contains(&k.as_str())).max_by_key(|(_, s)| *s);
+        let Some((name, size_now)) = largest else { break };
+        let value = &mut fields[name.as_str()];
+        cut.entry(name.clone()).or_insert_with(|| json!({ "of": length(value) }));
+        halve(value);
+        *size_now = size(value);
+        cut[name.as_str()]["shown"] = json!(length(value));
+    }
+    if !cut.is_empty() {
+        fields.insert("truncated".into(), json!({ "fields": cut, "next": narrower }));
+    }
+    answer
 }
 
 fn server_info() -> Json {

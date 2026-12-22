@@ -1,0 +1,68 @@
+---
+status: proposed
+type: decision
+---
+
+# ADR 0052 — What an agent may change, and what is left to a person
+
+## Context
+
+[ADR 0011](0011-ai-native-surface.md) gave agents the validator and the
+generator; an agent could still not change a limit, run a scenario, or see a
+mimic without reading raw files. Giving it `edit` raises the question the
+WRITE path answers at run time: which changes may a program make alone? The
+behaviour is in
+[agent-interface.md](../specs/agent-interface.md#what-only-a-person-decides).
+
+## Decision
+
+- **The gate looks at effect, not at paths.** Two validated projects are
+  compared and a change is judged by whether a command can feel it. Guarding
+  `config/commands/` alone would miss the tag a rule reads, where a changed
+  scaling opens a vent.
+- **One gate, at the one place that writes.** `edit`, `generate`, the IO
+  list import, and `probe --write` share it, so a new writing tool inherits
+  it.
+- **MCP refuses by default; the CLI warns.** The MCP client is a program; the
+  CLI's user is presumed to be a person. The refusal carries the exact
+  command to run, so approving costs one paste.
+- **It is a guard rail, and the docs say so.** An agent with a shell can go
+  around it. The boundary for that agent is review of the branch and a
+  deployment a person starts; `iron review --check` makes the review hard to
+  get wrong.
+- **An invalid result is refused, not written with diagnostics.** `iron dev`
+  reloads what is on disk and the rest of the tools refuse an invalid
+  project; a batch covers changes that are only valid together.
+- **No remote MCP transport.** A cloud agent has a checkout and a shell in
+  its sandbox: it runs the same `iron` binary there, over stdio or as a CLI,
+  and hands over a branch.
+
+## Alternatives
+
+- *A confirmation parameter on the tool* — the agent fills it in itself.
+- *MCP elicitation, the client asking the person* — not every client has it,
+  and the server cannot tell who answered.
+- *An approvals file or signed change* — a second review system beside Git.
+- *Streamable HTTP transport* — a network listener that writes
+  configuration needs authentication and an origin policy, and serves nobody
+  the sandbox does not.
+- *An `outputSchema` per tool* — optional in the protocol, and it costs
+  every client context for documents that vary by question.
+- *Paging `explain`* — area, reference, and mimic already narrow it; an
+  oversized answer is cut and says how to ask for less.
+
+## Trade-offs
+
+- A harmless change to a commanded entry, such as its description, also
+  needs a person. Over-reporting is the safe side.
+- When a side does not validate, the comparison sees only what resolved, so
+  `--check` fails on it instead of guessing.
+- Whoever uses the CLI is trusted as a person, which an agent with a shell
+  is not.
+
+## Revisit when
+
+- device types carry commands: the expansion must reach the comparison;
+- an agent platform without a sandbox needs the tools over a network;
+- people routinely start the server with `--allow-equipment-changes`: the
+  gate is then too wide.

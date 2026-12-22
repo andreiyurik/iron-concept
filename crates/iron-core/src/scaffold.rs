@@ -4,6 +4,9 @@ use iron_config::Files;
 
 pub const AGENTS_MD: &str = include_str!("agents.md");
 
+pub const COLLABORATION: [(&str, &str); 3] =
+    [("AGENTS.md", AGENTS_MD), (".mcp.json", include_str!("mcp.json")), (".github/CODEOWNERS", include_str!("codeowners"))];
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Template {
     Blank,
@@ -93,7 +96,7 @@ pub fn scaffold(template: Template) -> Result<Files, Report> {
     let mut files: Files = template.files().iter().map(|(path, text)| ((*path).to_string(), (*text).to_string())).collect();
     let edited = edit::apply(&files, &template.edits())?;
     files.extend(edited);
-    files.insert("AGENTS.md".into(), AGENTS_MD.into());
+    files.extend(COLLABORATION.map(|(path, text)| (path.to_string(), text.to_string())));
     Ok(files)
 }
 

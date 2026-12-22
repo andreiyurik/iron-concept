@@ -57,6 +57,7 @@ support are in [../specs/](../specs/).
 | [0048](0048-a-rule-that-fails-raises-an-alarm.md) | A rule that fails raises an alarm; it still does not retry | Proposed |
 | [0049](0049-device-types-expand-in-the-configuration-model.md) | Device types expand in the configuration model, and an error points at the line to fix | Proposed |
 | [0050](0050-industrial-protocols-and-the-driver-seam.md) | Which industrial protocols, by whose code, and one module per protocol on each side | Proposed |
+| [0052](0052-what-an-agent-may-change.md) | What an agent may change, and what is left to a person | Proposed |
 
 ## Proposing a decision
 

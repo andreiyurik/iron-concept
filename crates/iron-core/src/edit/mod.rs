@@ -1,4 +1,5 @@
 mod mimic;
+mod request;
 mod wire;
 
 use iron_config::diag::{self, Diagnostic, Location, Report, Rule};
@@ -10,6 +11,7 @@ use iron_config::{validate, Files};
 pub use iron_config::mimic::Address;
 pub use iron_config::yaml::{Member, Value};
 pub use mimic::{Exact, MimicEdit, Page};
+pub use request::{base, parse as parse_request};
 pub use wire::apply_json;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -37,6 +39,18 @@ pub fn path(dotted: &str) -> Vec<String> {
 }
 
 pub fn apply(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
+    let changed = apply_unchecked(files, edits)?;
+    let mut out = files.clone();
+    out.extend(changed.clone());
+    let report = validate(&out);
+    if report.is_valid() {
+        Ok(changed)
+    } else {
+        Err(report)
+    }
+}
+
+pub(crate) fn apply_unchecked(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
     let mut out = files.clone();
     let mut changed = Files::new();
     for edit in edits {
@@ -54,12 +68,7 @@ pub fn apply(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
         changed.insert(file.to_string(), text.clone());
         out.insert(file.to_string(), text);
     }
-    let report = validate(&out);
-    if report.is_valid() {
-        Ok(changed)
-    } else {
-        Err(report)
-    }
+    Ok(changed)
 }
 
 fn yaml_text(file: &str, src: &str, edit: &Edit) -> Result<String, Report> {
