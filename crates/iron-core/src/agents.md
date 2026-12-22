@@ -241,7 +241,7 @@ iron package remove protected_pump
 ## PLC logic (`plc/<connection>/*.st`, optional)
 
 The program of the PLC behind a connection, in Structured Text (IEC 61131-3
-Edition 2: `(* *)` comments only). `iron validate` compiles it and checks it
+Edition 2 and the common notation of CODESYS). `iron validate` compiles it and checks it
 against the tags and commands on that connection:
 
 - `VAR_INPUT` and `VAR_OUTPUT` of the one `PROGRAM` are the interface. The tag
@@ -250,8 +250,11 @@ against the tags and commands on that connection:
   `float32` REAL, `float64` LREAL). Addresses stay in `config/`, never in ST.
 - A command is a `VAR_INPUT`. A tag the field drives is a `VAR_INPUT`, a tag
   the program computes is a `VAR_OUTPUT`.
+- An existing program keeps its names: `plc/<connection>/names.yaml` maps a tag
+  or command to its variable, one line each: `pump_1.fault: xP1_Flt`. Any
+  variable of the program or a global one will do.
 - The program assigns every bound `VAR_OUTPUT` and never a field `VAR_INPUT`. No
-  addresses (`AT %IX0.0`), no `VAR_IN_OUT` of a block.
+  `VAR_IN_OUT` of a block, no address without a name.
 - A `.st` file directly in `plc/`, or in a package's, is shared by every program.
 - A `CONFIGURATION` gives the cycle time: `TASK main_task(INTERVAL := T#100ms, PRIORITY := 1);`.
 

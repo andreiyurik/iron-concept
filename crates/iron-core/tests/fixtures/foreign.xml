@@ -1,0 +1,184 @@
+<?xml version="1.0" encoding="utf-8"?>
+<project xmlns="http://www.plcopen.org/xml/tc6_0200">
+<fileHeader companyName="" productName="CODESYS" productVersion="CODESYS V3.5" creationDateTime="2026-12-22T10:00:00" />
+<contentHeader name="fill.project"><coordinateInfo><fbd><scaling x="1" y="1" /></fbd><ld><scaling x="1" y="1" /></ld><sfc><scaling x="1" y="1" /></sfc></coordinateInfo></contentHeader>
+<types>
+<dataTypes>
+<dataType name="E_Step"><baseType><enum><values><value name="Idle" value="0" /><value name="Filling" value="10" /><value name="Done" value="20" /><value name="Fault" value="99" /></values><baseType><INT /></baseType></enum></baseType></dataType>
+<dataType name="ST_Batch"><baseType><struct>
+<variable name="iNumber">
+<type><INT /></type>
+</variable>
+<variable name="sName">
+<type><string length="20" /></type>
+</variable>
+</struct></baseType></dataType>
+</dataTypes>
+<pous>
+<pou name="CheckBounds" pouType="function">
+<interface>
+<returnType><DINT /></returnType>
+<inputVars>
+<variable name="index">
+<type><DINT /></type>
+</variable>
+<variable name="lower">
+<type><DINT /></type>
+</variable>
+<variable name="upper">
+<type><DINT /></type>
+</variable>
+</inputVars>
+</interface>
+<body><ST><xhtml xmlns="http://www.w3.org/1999/xhtml">IF index &lt; lower THEN
+  CheckBounds := lower;
+ELSIF index &gt; upper THEN
+  CheckBounds := upper;
+ELSE
+  CheckBounds := index;
+END_IF;
+</xhtml></ST></body>
+</pou>
+<pou name="FB_Valve" pouType="functionBlock">
+<interface>
+<inputVars>
+<variable name="xOpen">
+<type><BOOL /></type>
+</variable>
+<variable name="tDelay">
+<type><TIME /></type>
+<initialValue><simpleValue value="T#500ms" /></initialValue>
+</variable>
+</inputVars>
+<outputVars>
+<variable name="xOpened">
+<type><BOOL /></type>
+</variable>
+</outputVars>
+<localVars>
+<variable name="fbDelay">
+<type><derived name="TON" /></type>
+</variable>
+</localVars>
+</interface>
+<body><ST><xhtml xmlns="http://www.w3.org/1999/xhtml">fbDelay(IN := xOpen, PT := tDelay, Q =&gt; xOpened, ET =&gt; );
+</xhtml></ST></body>
+</pou>
+<pou name="FB_Counter" pouType="functionBlock">
+<interface>
+<localVars>
+<variable name="Count">
+<type><INT /></type>
+</variable>
+</localVars>
+</interface>
+<body><ST><xhtml xmlns="http://www.w3.org/1999/xhtml">Count := Count + 1;
+</xhtml></ST></body>
+<addData><data name="http://www.3s-software.com/plcopenxml/method" handleUnknown="implementation"><Method name="Reset" ObjectId="1"><interface /><body><ST><xhtml xmlns="http://www.w3.org/1999/xhtml">Count := 0;</xhtml></ST></body></Method></data></addData>
+</pou>
+<pou name="FB_Shift" pouType="functionBlock">
+<interface>
+<localVars>
+<variable name="fbParts">
+<type><derived name="FB_Counter" /></type>
+</variable>
+</localVars>
+</interface>
+<body><ST><xhtml xmlns="http://www.w3.org/1999/xhtml">fbParts();
+</xhtml></ST></body>
+</pou>
+<pou name="PRG_Fill" pouType="program">
+<interface>
+<localVars>
+<variable name="fbStart">
+<type><derived name="R_TRIG" /></type>
+</variable>
+<variable name="fbValve">
+<type><derived name="FB_Valve" /></type>
+</variable>
+<variable name="eStep">
+<type><derived name="E_Step" /></type>
+</variable>
+<variable name="tStarted">
+<type><TIME /></type>
+</variable>
+<variable name="iBatches">
+<type><INT /></type>
+</variable>
+<variable name="stLast">
+<type><derived name="ST_Batch" /></type>
+</variable>
+<variable name="xStartBtn" address="%IX0.0">
+<type><BOOL /></type>
+<documentation><xhtml xmlns="http://www.w3.org/1999/xhtml"> green button </xhtml></documentation>
+</variable>
+<variable name="xEStop" address="%IX0.1">
+<type><BOOL /></type>
+</variable>
+<variable name="xValveQ" address="%QX0.0">
+<type><BOOL /></type>
+</variable>
+</localVars>
+</interface>
+<body><ST><xhtml xmlns="http://www.w3.org/1999/xhtml">fbStart(CLK := xStartBtn OR GVL.xRemoteStart, Q =&gt; );
+CASE eStep OF
+  E_Step.Idle:
+    IF fbStart.Q AND NOT xEStop THEN
+      eStep := E_Step.Filling;
+      tStarted := TIME();
+    END_IF;
+  E_Step.Filling:
+    IF TIME() - tStarted &gt;= T#2S THEN
+      eStep := E_Step.Done;
+      iBatches := iBatches + 1;
+      stLast.iNumber := iBatches;
+      stLast.sName := 'batch';
+    END_IF;
+  E_Step.Done:
+    IF NOT GVL.xRemoteStart THEN
+      eStep := E_Step.Idle;
+    END_IF;
+END_CASE;
+IF xEStop THEN
+  eStep := E_Step.Fault;
+END_IF;
+fbValve(xOpen := eStep = E_Step.Filling, tDelay := , );
+GVL.rLevel := GVL.rLevelRaw * GVL.rLevelFactor;
+GVL.wStatus.0 := fbValve.xOpened;
+GVL.wStatus.1 := eStep = E_Step.Fault;
+xValveQ := fbValve.xOpened;
+</xhtml></ST></body>
+</pou>
+</pous>
+</types>
+<instances><configurations><configuration name="Device"><resource name="Application">
+<task name="MainTask" interval="PT0.05S" priority="1"><pouInstance name="PRG_Fill" typeName=""><documentation><xhtml xmlns="http://www.w3.org/1999/xhtml" /></documentation></pouInstance></task>
+</resource></configuration></configurations></instances>
+<addData>
+<data name="http://www.3s-software.com/plcopenxml/globalvars" handleUnknown="implementation">
+<globalVars name="GVL">
+<variable name="xRemoteStart" address="%MX0.0">
+<type><BOOL /></type>
+</variable>
+<variable name="wStatus" address="%MW1">
+<type><WORD /></type>
+<documentation><xhtml xmlns="http://www.w3.org/1999/xhtml"> bit 0 valve, bit 1 fault </xhtml></documentation>
+</variable>
+<variable name="rLevelRaw" address="%MD1">
+<type><REAL /></type>
+</variable>
+<variable name="rLevel" address="%MD2">
+<type><REAL /></type>
+</variable>
+</globalVars>
+</data>
+<data name="http://www.3s-software.com/plcopenxml/globalvars" handleUnknown="implementation">
+<globalVars name="GVL" constant="true">
+<variable name="rLevelFactor">
+<type><REAL /></type>
+<initialValue><simpleValue value="0.1" /></initialValue>
+</variable>
+</globalVars>
+</data>
+</addData>
+</project>

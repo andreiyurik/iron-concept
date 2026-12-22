@@ -154,6 +154,7 @@ rules! {
     PLC_AMBIGUOUS    = "IRON-E156", Some("REQ-PLC-005"), "specs/plc-logic.md";
     PLC_UNASSIGNED   = "IRON-E157", Some("REQ-PLC-015"), "specs/plc-logic.md";
     PLC_EXCHANGE     = "IRON-E158", Some("REQ-PLC-020"), "specs/plc-logic.md";
+    PLC_NAMES        = "IRON-E159", Some("REQ-PLC-024"), "specs/plc-logic.md";
     DASHBOARD        = "IRON-E160", Some("REQ-VIS-033"), "specs/visual-system.md";
     DASHBOARD_TAG    = "IRON-E161", Some("REQ-VIS-034"), "specs/visual-system.md";
     DASHBOARD_COMMAND = "IRON-E162", Some("REQ-VIS-003"), "specs/visual-system.md";

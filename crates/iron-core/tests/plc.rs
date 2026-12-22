@@ -361,10 +361,34 @@ fn req_plc_016_an_array_too_large_to_compile_is_refused_before_it_is_expanded() 
 }
 
 #[test]
-fn req_plc_017_an_address_in_the_program_is_refused() {
-    let located = changed(STATION, "  started : R_TRIG;", "  started : R_TRIG;\n  door AT %IX0.0 : BOOL;");
-    refused(&located, "door AT", "address");
-    refused(&changed(STATION, "started(CLK := station_run)", "started(CLK := %IX0.0)"), "%IX0.0", "address");
+fn req_plc_017_a_variable_at_an_address_is_a_variable_and_nothing_else() {
+    let at = |declared: &str| changed(STATION, "  started : R_TRIG;", &format!("  started : R_TRIG;\n{declared}"));
+    let door = at("  door AT %IX0.0 : BOOL;");
+    assert_eq!(found(&door), [("IRON-W150", STATION.to_string(), line_of(&door[STATION], "door AT"))]);
+    refused(&changed(STATION, "started(CLK := station_run)", "started(CLK := %IX0.0)"), "%IX0.0", "without a name");
+    for (one, other, shares) in [
+        ("%MW0 : INT", "%MW0 : INT", true),
+        ("%MW0 : INT", "%MW1 : INT", false),
+        ("%MW0 : DINT", "%MW1 : INT", true),
+        ("%MW0 : ARRAY[0..3] OF INT", "%MW3 : INT", true),
+        ("%MW0 : ARRAY[0..3] OF INT", "%MW4 : INT", false),
+        ("%MX2.0 : BOOL", "%MX2.1 : BOOL", false),
+        ("%MW1 : INT", "%MX2.1 : BOOL", true),
+        ("%MW2 : INT", "%MX2.1 : BOOL", true),
+        ("%MD1 : REAL", "%MW2 : INT", true),
+        ("%MW0 : STRING(10)", "%MW5 : INT", true),
+        ("%IW0 : INT", "%QW0 : INT", false),
+        ("%MW0.1.2 : INT", "%QW0 : INT", true),
+    ] {
+        let files = at(&format!("  one AT {one};\n  other AT {other};"));
+        let errors: Vec<_> = plc::validate(&files).diagnostics.into_iter().filter(|d| d.code == "IRON-E150").collect();
+        assert_eq!(errors.len(), usize::from(shares), "{one} and {other}: {errors:#?}");
+        assert!(errors.iter().all(|d| d.message.contains("share")), "{errors:#?}");
+    }
+    let mut inside = example();
+    let block = inside[PUMP].replacen("VAR_INPUT", "VAR\n  door AT %IX0.0 : BOOL;\nEND_VAR\nVAR_INPUT", 1);
+    inside.insert(PUMP.into(), block);
+    assert!(plc::validate(&inside).diagnostics[0].message.contains("inside FUNCTION_BLOCK"));
 }
 
 #[test]
@@ -414,7 +438,7 @@ fn req_plc_003_a_string_length_in_either_brackets_is_accepted() {
         ));
         assert!(iron_core::validate(&files).errors() == 0, "{:#?}", iron_core::validate(&files).diagnostics);
     }
-    let foreign = with_block("FUNCTION F : INT\nVAR_INPUT a, b : INT; END_VAR\nF := a + b;\nEND_FUNCTION\nFUNCTION G : INT\nVAR_INPUT a : INT; END_VAR\nG := F(a, b := 2);\nEND_FUNCTION\n");
+    let foreign = with_block("FUNCTION_BLOCK FB_More EXTENDS FB_Pump\nEND_FUNCTION_BLOCK\n");
     let report = iron_core::validate(&foreign);
     assert!(
         report.errors() > 0 && report.diagnostics.iter().all(|d| !d.hint.contains("--") && !d.message.contains("--")),
@@ -446,4 +470,65 @@ fn req_plc_023_a_program_too_large_to_check_is_refused_before_it_is_compiled() {
         assert!(first.message.contains(said), "{}", first.message);
     }
     assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+}
+
+#[test]
+fn req_plc_003_notation_of_existing_programs_keeps_its_meaning() {
+    let mut files = example();
+    let task = "CONFIGURATION c\nRESOURCE r ON PLC\nTASK t(INTERVAL := T#100ms, PRIORITY := 1);\nPROGRAM m WITH t : Main;\nEND_RESOURCE\nEND_CONFIGURATION\n";
+    files.retain(|file, _| !file.starts_with("plc/") && !file.starts_with("test/") && !file.starts_with("config/"));
+    files.insert("config/connections.yaml".into(), "p: { host: 192.168.60.20 }\n".into());
+    files.insert("config/tags/t.yaml".into(), "r: { v: { source: 'modbus://p/holding/0', type: int32, range: [0, 100] } }\n".into());
+    files.insert("plc/p/task.st".into(), task.into());
+    let block = "FUNCTION_BLOCK FB_Keep\nVAR_INPUT\n  a : DINT := 7;\nEND_VAR\nVAR_OUTPUT\n  b : DINT;\nEND_VAR\nb := a;\nEND_FUNCTION_BLOCK\nTYPE E : (one := 5, two, three := 9) DINT;\nEND_TYPE\nTYPE S : STRUCT\n  n : DINT;\nEND_STRUCT\nEND_TYPE\nFUNCTION Bump\nVAR_IN_OUT\n  n : DINT;\nEND_VAR\nn := n + 1;\nEND_FUNCTION\n";
+    files.insert("plc/p/keep.st".into(), block.into());
+    files.insert(
+        "plc/p/GVL.st".into(),
+        "VAR_GLOBAL CONSTANT\n  limit : DINT := 3;\nEND_VAR\nVAR_GLOBAL PERSISTENT RETAIN\n  total : DINT := 40;\nEND_VAR\n".into(),
+    );
+    for (body, expected) in [
+        ("keep(a := 4); keep(a := , ); r_v := keep.b;", 4),
+        ("keep(a := , b => r_v);", 7),
+        ("kind := E.two; IF kind = two AND kind <> E.one THEN r_v := 6; END_IF;", 6),
+        ("Bump(GVL.total); r_v := GVL.total * 0 + GVL.limit;", 3),
+        ("word_1.3 := TRUE; r_v := WORD_TO_DINT(word_1);", 8),
+        ("FOR i := 1 TO 5 DO IF i < 5 THEN CONTINUE; END_IF; r_v := r_v * 0 + i; END_FOR;", 5),
+        ("r_v := +2; IF r_v = 2 THEN RETURN; END_IF; r_v := 1;", 2),
+        ("falling(CLK := FALSE); IF falling.Q THEN r_v := 1; ELSE r_v := 2; END_IF;", 2),
+        ("r_v := STRING_TO_DINT('12ab');", 12),
+        ("part.n := 11; r_v := part.n;", 11),
+        ("r_v := TIME_TO_DINT(TIME()) * 0 + LEN(text_1);", 2),
+        ("IF TIME() >= T#1s500ms THEN r_v := 1; ELSE r_v := 2; END_IF;", 1),
+    ] {
+        let program = format!("PROGRAM Main\nVAR_OUTPUT\n  r_v : DINT;\nEND_VAR\nVAR\n  keep : FB_Keep;\n  kind : E;\n  part : S;\n  word_1 : WORD;\n  i : DINT;\n  falling : F_TRIG;\n  text_1 : STRING(5) := 'ab';\nEND_VAR\n{body}\nEND_PROGRAM\n");
+        files.insert("plc/p/main.st".into(), program);
+        let text = format!("name: s\ntimeline: []\nassertions:\n  - {{ at: 2s, expect: {{ r.v: {expected} }} }}\n");
+        let report = iron_core::validate(&files);
+        assert_eq!(report.errors(), 0, "{body}: {:#?}", report.diagnostics);
+        let outcome = scenario(&mut files, &text);
+        assert!(outcome.passed, "{body}: {:?}", outcome.failures);
+    }
+}
+
+#[test]
+fn req_plc_025_a_list_is_a_name_in_front_of_its_variables() {
+    let mut files = example();
+    let program = files[STATION].replacen("station_running := ", "GVL.count := GVL . count + 1;\n  station_running := ", 1);
+    files.insert(STATION.into(), program.clone());
+    files.insert("plc/ps_plc/GVL.st".into(), "{attribute 'qualified_only'}\nVAR_GLOBAL\n  count : INT;\nEND_VAR\n".into());
+    assert_eq!(iron_core::validate(&files).errors(), 0, "{:#?}", iron_core::validate(&files).diagnostics);
+    let first = |files: &Files| plc::validate(files).diagnostics.first().map(|d| (d.location.line, d.message.clone())).unwrap_or_default();
+    let mut hidden = files.clone();
+    hidden.insert(STATION.into(), program.replace("  started : R_TRIG;", "  started : R_TRIG;\n  count : INT;"));
+    let (line, said) = first(&hidden);
+    assert!(
+        line == line_of(&hidden[STATION], "GVL.count") && said.contains("GVL.count has the name of a variable declared here"),
+        "{line} {said}"
+    );
+    let mut twice = files.clone();
+    twice.insert("plc/ps_plc/GVL_2.st".into(), "VAR_GLOBAL\n  Count : INT;\nEND_VAR\n".into());
+    assert!(first(&twice).1.contains("declared in plc/ps_plc/GVL.st too"), "{:?}", first(&twice));
+    let mut wrong = files.clone();
+    wrong.insert(STATION.into(), program.replace("GVL.count :=", "GVL.cuont :="));
+    assert_eq!(first(&wrong).0, line_of(&wrong[STATION], "GVL.cuont"));
 }

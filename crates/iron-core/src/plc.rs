@@ -1,12 +1,12 @@
 use crate::package;
 use iron_config::diag::{Diagnostic, Location, Report, Rule};
 use iron_config::diag::{
-    PLC_AMBIGUOUS, PLC_DIRECTION, PLC_DIRECTORY, PLC_PROGRAM, PLC_SOURCE, PLC_TYPE, PLC_UNASSIGNED, PLC_UNBOUND, PLC_UNREAD,
+    PLC_AMBIGUOUS, PLC_DIRECTION, PLC_DIRECTORY, PLC_NAMES, PLC_PROGRAM, PLC_SOURCE, PLC_TYPE, PLC_UNASSIGNED, PLC_UNBOUND, PLC_UNREAD,
     PLC_UNSIMULATED, PLC_VARIABLE,
 };
 use iron_config::model::{Declaration, Project, Source};
 use iron_config::schema::in_package;
-use iron_config::yaml::line_col;
+use iron_config::yaml::{self, line_col};
 use iron_config::Files;
 use iron_domain::path::{CommandPath, TagPath};
 use iron_domain::TagType;
@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const PLC_DIR: &str = "plc/";
 const EXTENSION: &str = ".st";
+const NAMES: &str = "/names.yaml";
 const BYTE_ORDER_MARK: char = '\u{feff}';
 const UNDECODABLE: char = char::REPLACEMENT_CHARACTER;
 
@@ -28,6 +29,21 @@ pub fn is_source(file: &str) -> bool {
 pub fn is_shared(file: &str) -> bool {
     let inner = in_package(file).map_or(file, |(_, inner)| inner);
     is_source(inner) && !inner[PLC_DIR.len()..].contains('/')
+}
+
+pub(crate) fn is_compiled_with(file: &str, connection: &str) -> bool {
+    let own = || file.strip_prefix(PLC_DIR).and_then(|inner| inner.strip_prefix(connection)).is_some_and(|inner| inner.starts_with('/'));
+    is_shared(file) || (is_source(file) && own())
+}
+
+#[must_use]
+pub fn is_part_of_a_program(file: &str) -> bool {
+    is_source(file) || names_of(file).is_some()
+}
+
+#[must_use]
+pub fn names_of(file: &str) -> Option<&str> {
+    file.strip_prefix(PLC_DIR)?.strip_suffix(NAMES).filter(|connection| !connection.contains('/'))
 }
 
 #[must_use]
@@ -116,6 +132,12 @@ pub fn check(files: &Files) -> Checked {
             ));
         }
     }
+    for (file, connection) in files.keys().filter_map(|file| Some((file, names_of(file)?))) {
+        if !directories.contains_key(connection) {
+            let message = format!("{file} names the variables of a program that is not in {PLC_DIR}{connection}/");
+            report.diagnostics.push(diagnostic(PLC_NAMES, start_of(file), message, "Add the program, or delete this file.".to_string()));
+        }
+    }
     let mut logic = Vec::new();
     for (connection, mut sources) in directories {
         sources.extend(&shared);
@@ -144,9 +166,10 @@ pub fn check(files: &Files) -> Checked {
             ));
             continue;
         }
-        let mut binding = Binding { program: &program, diagnostics: Vec::new(), named: BTreeMap::new() };
+        let mut binding = Binding::new(&program, files, connection);
         let commands = binding.commands(&project, connection);
         let tags = binding.tags(&project, connection, &commands);
+        binding.names_without_a_tag();
         binding.unbound_inputs(&sources);
         binding.unsimulated(&sources);
         binding.wrong_way(&sources, &tags, &commands);
@@ -203,7 +226,7 @@ fn refusals(sources: &[(&str, &str)], refused: &Refused) -> Vec<Diagnostic> {
         ),
         Refused::NoCycleTime => whole(
             "the program has no cycle time".to_string(),
-            "Declare a CONFIGURATION with TASK main_task(INTERVAL := T#100ms, PRIORITY := 1) and run the program in it.",
+            "Write a task.st beside the program: a CONFIGURATION with TASK main_task(INTERVAL := T#100ms, PRIORITY := 1) and run the program in it.",
         ),
         Refused::CycleTime(interval) => whole(
             format!("the task's interval ({interval:?}) is not a whole number of milliseconds"),
@@ -239,9 +262,17 @@ fn variable_name(path: &str) -> String {
     path.replace('.', "_")
 }
 
+struct GivenName {
+    variable: String,
+    at: Location,
+    used: bool,
+}
+
 struct Binding<'a> {
     program: &'a Program,
     diagnostics: Vec<Diagnostic>,
+    names_file: String,
+    given: BTreeMap<String, GivenName>,
     named: BTreeMap<String, String>,
 }
 
@@ -256,13 +287,96 @@ fn on_connection(source: Option<&Source>, connection: &str) -> bool {
     source.and_then(Source::device).is_some_and(|address| address.host() == connection)
 }
 
-impl Binding<'_> {
+fn given_names(file: &str, text: &str) -> (BTreeMap<String, GivenName>, Vec<Diagnostic>) {
+    let said = |start: usize, end: usize, message: String| {
+        diagnostic(PLC_NAMES, span(file, text, "", start, end), message, "Write one line for each: pump_1.fault: xP1_Flt".to_string())
+    };
+    let (root, problems) = yaml::parse(text);
+    let mut diagnostics: Vec<Diagnostic> = problems.into_iter().map(|p| said(p.span.start, p.span.end, p.message)).collect();
+    let mut given = BTreeMap::new();
+    let entries = root.as_ref().map(|root| root.entries().ok_or(root.span));
+    match entries {
+        Some(Err(at)) if diagnostics.is_empty() => {
+            diagnostics.push(said(at.start, at.end, format!("{file} is not a list of tags and variables")));
+        }
+        Some(Ok(entries)) => {
+            for entry in entries {
+                match entry.value.as_str() {
+                    Some(variable) => {
+                        let at = span(file, text, &entry.key, entry.key_span.start, entry.key_span.end);
+                        given.insert(entry.key.clone(), GivenName { variable: variable.to_string(), at, used: false });
+                    }
+                    None => diagnostics.push(said(entry.key_span.start, entry.key_span.end, format!("{} names no variable", entry.key))),
+                }
+            }
+        }
+        _ => {}
+    }
+    (given, diagnostics)
+}
+
+impl<'a> Binding<'a> {
+    fn new(program: &'a Program, files: &Files, connection: &str) -> Binding<'a> {
+        let names_file = format!("{PLC_DIR}{connection}{NAMES}");
+        let (given, diagnostics) = files.get(&names_file).map(|text| given_names(&names_file, text)).unwrap_or_default();
+        Binding { program, diagnostics, names_file, given, named: BTreeMap::new() }
+    }
+
+    fn names_without_a_tag(&mut self) {
+        let unused = self.given.iter().filter(|(_, name)| !name.used);
+        let said = unused.map(|(path, name)| {
+            let message = format!("{path} is no tag or command of this PLC");
+            diagnostic(PLC_NAMES, name.at.clone(), message, "Use the full path, as iron explain prints it, or delete the line.".to_string())
+        });
+        self.diagnostics.extend(said);
+    }
+
+    fn own_variable(&mut self, side: &Side, name: &str, at: &Location) -> Option<Variable> {
+        let mut found = self.program.variables().iter().filter(|v| v.name().eq_ignore_ascii_case(name));
+        let (message, hint) = match (found.next(), found.next()) {
+            (Some(variable), None) if variable.is_elementary() => return Some(variable.clone()),
+            (Some(variable), None) => (
+                format!("{name} is {}, and a {} holds one value", variable.type_name(), side.what),
+                "Copy the member or element into a variable of its own in the program.",
+            ),
+            (Some(_), Some(_)) => (format!("the program declares {name} more than once"), "Rename one of them in the program."),
+            (None, _) => (
+                format!("the program has no variable {name}"),
+                "Name a variable of the PROGRAM or a global variable, without the name of its list.",
+            ),
+        };
+        self.diagnostics.push(diagnostic(PLC_NAMES, at.clone(), format!("{} {}: {message}", side.what, side.path), hint.to_string()));
+        None
+    }
+
+    fn can_be_driven(&mut self, side: &Side, variable: &Variable) -> bool {
+        if variable.is_writable() {
+            return true;
+        }
+        self.report(
+            PLC_NAMES,
+            side,
+            format!(
+                "{} {} drives {}, which the compiler holds constant: it has an initial value and the program never assigns it",
+                side.what,
+                side.path,
+                variable.name()
+            ),
+            format!("Declare {} in VAR_INPUT of the program or in VAR_GLOBAL, or remove its initial value.", variable.name()),
+        );
+        false
+    }
+
     fn commands(&mut self, project: &Project, connection: &str) -> Vec<BoundCommand> {
         let mut bound = Vec::new();
         for (path, command) in project.commands.iter().filter(|(_, c)| on_connection(Some(&c.target), connection)) {
             let side = Side { what: "command", path: path.as_str(), ty: command.def.ty, declaration: project.declared.commands.get(path) };
             let Some(variable) = self.variable(&side) else { continue };
-            if variable.role() != Role::Input {
+            if self.given.contains_key(path.as_str()) && matches!(variable.role(), Role::Internal | Role::Global) {
+                if !self.can_be_driven(&side, &variable) {
+                    continue;
+                }
+            } else if variable.role() != Role::Input {
                 self.report(
                     PLC_DIRECTION,
                     &side,
@@ -282,7 +396,15 @@ impl Binding<'_> {
         for (path, tag) in project.tags.iter().filter(|(_, t)| on_connection(t.source.as_ref(), connection)) {
             let side = Side { what: "tag", path: path.as_str(), ty: tag.ty, declaration: project.declared.tags.get(path) };
             let Some(variable) = self.variable(&side) else { continue };
-            let field_input = variable.role() == Role::Input && !commanded.contains(variable.name());
+            let driven = match variable.role() {
+                Role::Input => true,
+                Role::Output => false,
+                Role::Internal | Role::Global => variable.assigned().is_none(),
+            };
+            let field_input = driven && !commanded.contains(variable.name());
+            if field_input && !self.can_be_driven(&side, &variable) {
+                continue;
+            }
             let flow = if field_input { Flow::FieldToPlc } else { Flow::PlcToScada };
             bound.push(BoundTag { path: path.clone(), variable, flow });
         }
@@ -290,28 +412,52 @@ impl Binding<'_> {
     }
 
     fn variable(&mut self, side: &Side) -> Option<Variable> {
-        let name = variable_name(side.path);
+        let given = self.given.get_mut(side.path).map(|name| {
+            name.used = true;
+            (name.variable.clone(), name.at.clone())
+        });
+        let name = given.as_ref().map_or_else(|| variable_name(side.path), |(name, _)| name.clone());
         let key = name.to_ascii_lowercase();
         if let Some(other) = self.named.insert(key, side.path.to_string()).filter(|other| other != side.path) {
             self.report(
                 PLC_AMBIGUOUS,
                 side,
                 format!("{} and {other} are both the variable {name} in the PLC program", side.path),
-                "Rename one of them: a dot becomes an underscore, and Structured Text ignores case.".to_string(),
+                format!(
+                    "Rename one of them, or give each its variable in {}: a dot becomes an underscore, and Structured Text ignores case.",
+                    self.names_file
+                ),
             );
             return None;
         }
         let program = self.program;
+        if let Some((name, at)) = given {
+            return self.own_variable(side, &name, &at).filter(|variable| self.agrees_on_the_type(side, variable));
+        }
         let found = program.variables().iter().find(|v| v.name().eq_ignore_ascii_case(&name));
-        let Some(variable) = found.filter(|v| v.role() != Role::Internal) else {
+        let Some(variable) = found.filter(|v| matches!(v.role(), Role::Input | Role::Output)) else {
             let section = if side.what == "command" { "VAR_INPUT" } else { "VAR_OUTPUT (or VAR_INPUT, when the field drives it)" };
             let message = match found {
                 Some(_) => format!("{} {} is {name} in the PLC program, which is not in its VAR_INPUT or VAR_OUTPUT", side.what, side.path),
                 None => format!("{} {} has no variable {name} in the PLC program", side.what, side.path),
             };
-            self.report(PLC_VARIABLE, side, message, format!("Declare {name} : {}; in the program's {section}.", st_type(side.ty)));
+            self.report(
+                PLC_VARIABLE,
+                side,
+                message,
+                format!(
+                    "Declare {name} : {}; in the program's {section}, or name the program's own variable for it in {}.",
+                    st_type(side.ty),
+                    self.names_file
+                ),
+            );
             return None;
         };
+        self.agrees_on_the_type(side, variable).then(|| variable.clone())
+    }
+
+    fn agrees_on_the_type(&mut self, side: &Side, variable: &Variable) -> bool {
+        let name = variable.name();
         if !variable.carries(side.ty) {
             self.report(
                 PLC_TYPE,
@@ -325,9 +471,9 @@ impl Binding<'_> {
                 ),
                 format!("Declare {name} : {}; or correct the {}'s type.", st_type(side.ty), side.what),
             );
-            return None;
+            return false;
         }
-        Some(variable.clone())
+        true
     }
 
     fn unsimulated(&mut self, sources: &[(&str, &str)]) {
@@ -347,14 +493,15 @@ impl Binding<'_> {
             .program
             .variables()
             .iter()
-            .filter(|v| v.role() == Role::Input && !self.named.contains_key(&v.name().to_ascii_lowercase()))
+            .filter(|v| v.role() == Role::Input || v.address().is_some_and(|address| address.starts_with("%I")))
+            .filter(|v| !self.named.contains_key(&v.name().to_ascii_lowercase()))
             .collect();
         for variable in unbound {
             let name = variable.name();
             self.diagnostics.push(diagnostic(
                 PLC_UNBOUND,
                 declaration_in(sources, name),
-                format!("no tag or command is the program input {name}; it keeps its initial value in iron test --sim"),
+                format!("no tag or command is the program's input {name}; it keeps its initial value in iron test --sim"),
                 "Add a tag for a field signal or a command for an operator's request, or make it an internal VAR.".to_string(),
             ));
         }
@@ -389,7 +536,7 @@ impl Binding<'_> {
             self.diagnostics.push(diagnostic(
                 PLC_UNREAD,
                 declaration_in(sources, name),
-                format!("the program never reads its VAR_INPUT {name}, so {path} has no effect on it"),
+                format!("the program never reads {name}, so {path} has no effect on it"),
                 format!("Use {name} in the program, or declare it in VAR_OUTPUT if the program computes it."),
             ));
         }

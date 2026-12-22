@@ -5,7 +5,6 @@ use ironplc_dsl::common::{
     TypeName, VarDecl, VariableType,
 };
 use ironplc_dsl::core::{FileId, Id, Located, SourceSpan};
-use ironplc_dsl::direct_address::AddressAssignment;
 use ironplc_dsl::textual::StmtKind;
 use ironplc_dsl::visitor::Visitor;
 use ironplc_parser::token::{Token, TokenType};
@@ -118,7 +117,24 @@ pub fn too_long(files: &[Vec<Token>]) -> Option<Problem> {
 }
 
 pub fn unreadable(tokens: &[Token]) -> Option<Problem> {
-    too_deep(tokens).or_else(|| conditional(tokens))
+    too_deep(tokens).or_else(|| conditional(tokens)).or_else(|| nameless_address(tokens))
+}
+
+fn nameless_address(tokens: &[Token]) -> Option<Problem> {
+    let trivia = [TokenType::Whitespace, TokenType::Newline, TokenType::Comment, TokenType::Pragma];
+    let mut before = None;
+    for token in tokens.iter().filter(|t| !trivia.contains(&t.token_type)) {
+        let address = matches!(token.token_type, TokenType::DirectAddress | TokenType::DirectAddressIncomplete);
+        if address && before != Some(&TokenType::At) {
+            return Some(Problem::ours(
+                &token.span,
+                "an address is used without a name".to_string(),
+                "Declare a variable at the address (name AT %MW0 : INT;) and use its name.",
+            ));
+        }
+        before = Some(&token.token_type);
+    }
+    None
 }
 
 fn conditional(tokens: &[Token]) -> Option<Problem> {
@@ -226,20 +242,36 @@ pub fn refused_declarations(libraries: &[Library]) -> Vec<Problem> {
             )
         })
     });
-    unsupported.found.into_iter().chain(crowded).chain(oversized).collect()
+    let lists: Vec<&LibraryElementKind> =
+        elements.iter().copied().filter(|e| matches!(e, LibraryElementKind::GlobalVarDeclarations(_))).collect();
+    let listed: usize = lists.iter().map(|list| names_in(list)).sum();
+    let held: u64 = lists.iter().map(|list| sizes.within(list)).sum();
+    let of_the_lists = (listed > NAMES || held > ELEMENTS).then(|| {
+        Problem::ours(
+            &SourceSpan::default(),
+            format!("the global variable lists hold more than {NAMES} variables, or {ELEMENTS} array elements and variables"),
+            "Group the variables in structures or function blocks, and make their arrays smaller.",
+        )
+    });
+    unsupported.found.into_iter().chain(crowded).chain(oversized).chain(of_the_lists).collect()
 }
 
-fn too_many_names(element: &LibraryElementKind) -> Option<Problem> {
-    let names = match element {
+fn names_in(element: &LibraryElementKind) -> usize {
+    match element {
         LibraryElementKind::ProgramDeclaration(p) => p.variables.len(),
         LibraryElementKind::FunctionBlockDeclaration(f) => f.variables.len(),
         LibraryElementKind::FunctionDeclaration(f) => f.variables.len(),
+        LibraryElementKind::GlobalVarDeclarations(variables) => variables.len(),
         LibraryElementKind::DataTypeDeclaration(DataTypeDeclarationKind::Structure(s)) => s.elements.len(),
         LibraryElementKind::ConfigurationDeclaration(c) => {
             c.global_var.len() + c.resource_decl.iter().map(|r| r.global_vars.len()).sum::<usize>()
         }
-        _ => return None,
-    };
+        _ => 0,
+    }
+}
+
+fn too_many_names(element: &LibraryElementKind) -> Option<Problem> {
+    let names = names_in(element);
     let name = declared_name(element).filter(|_| names > NAMES)?;
     Some(Problem::ours(
         &name.span(),
@@ -274,15 +306,6 @@ impl Visitor<Infallible> for Unsupported {
         }
         node.recurse_visit(self)
     }
-
-    fn visit_address_assignment(&mut self, node: &AddressAssignment) -> Result<(), Infallible> {
-        self.found.push(Problem::ours(
-            &node.position,
-            "an address in the program: nothing drives it in iron test --sim".to_string(),
-            "Declare the signal in the program's VAR_INPUT or VAR_OUTPUT and give the address to its tag in config/.",
-        ));
-        Ok(())
-    }
 }
 
 fn declared_name(element: &LibraryElementKind) -> Option<&Id> {
@@ -309,15 +332,19 @@ struct Sizes<'a> {
 }
 
 impl Sizes<'_> {
+    fn within(&mut self, element: &LibraryElementKind) -> u64 {
+        let outer = std::mem::take(&mut self.sum);
+        let Ok(()) = self.visit_library_element_kind(element);
+        std::mem::replace(&mut self.sum, outer)
+    }
+
     fn of(&mut self, name: &str) -> u64 {
         if let Some(known) = self.known.get(name) {
             return *known;
         }
         let Some(element) = self.declared.get(name).copied() else { return 1 };
         self.known.insert(name.to_string(), 1);
-        let outer = std::mem::take(&mut self.sum);
-        let Ok(()) = self.visit_library_element_kind(element);
-        let size = std::mem::replace(&mut self.sum, outer);
+        let size = self.within(element);
         self.known.insert(name.to_string(), size);
         size
     }
@@ -359,7 +386,7 @@ fn bound(bound: &SignedIntegerRef) -> Option<i128> {
 }
 
 impl Problem {
-    fn ours(span: &SourceSpan, message: String, help: &str) -> Problem {
+    pub(crate) fn ours(span: &SourceSpan, message: String, help: &str) -> Problem {
         Problem { code: None, file: span.file_id.to_string(), start: span.start, end: span.end, message, help: help.to_string() }
     }
 }

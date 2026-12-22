@@ -172,7 +172,7 @@ A change *can move equipment* when it adds, removes, or alters:
   through derived tags — except its description, unit, alarms, evidence, and
   simulated source, which only inform;
 - a connection that such a command or tag uses;
-- a PLC program: any `.st` file under `plc/` ([plc-logic.md](plc-logic.md));
+- a PLC program: any `.st` file under `plc/` and its `names.yaml` ([plc-logic.md](plc-logic.md));
 - a package that has commands or shared PLC blocks: those blocks and, in its
   types, commands, parameter defaults, and `extends`, used or not
   ([packages.md](packages.md));

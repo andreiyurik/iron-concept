@@ -27,6 +27,39 @@ pub fn of_the_program(library: &Library) -> Usage {
     body.usage
 }
 
+pub fn of_the_globals(library: &Library) -> Usage {
+    let in_outs = in_outs_of_functions(library);
+    let mut all = Usage::default();
+    for element in &library.elements {
+        let mut body = Body { in_outs: in_outs.clone(), usage: Usage::default() };
+        let variables = match element {
+            LibraryElementKind::ProgramDeclaration(p) => {
+                let Ok(()) = body.visit_function_block_body_kind(&p.body);
+                &p.variables
+            }
+            LibraryElementKind::FunctionBlockDeclaration(f) => {
+                let Ok(()) = body.visit_function_block_body_kind(&f.body);
+                &f.variables
+            }
+            LibraryElementKind::FunctionDeclaration(f) => {
+                f.body.iter().for_each(|statement| {
+                    let Ok(()) = body.visit_stmt_kind(statement);
+                });
+                &f.variables
+            }
+            _ => continue,
+        };
+        let own = variables.iter().filter(|v| v.var_type != VariableType::External);
+        let own: BTreeSet<&str> = own.filter_map(|v| Some(v.identifier.symbolic_id()?.lower_case.as_str())).collect();
+        let shared = |name: &String| !own.contains(name.as_str());
+        for (name, site) in body.usage.assigned.into_iter().filter(|(name, _)| shared(name)) {
+            all.assigned.entry(name).or_insert(site);
+        }
+        all.read.extend(body.usage.read.into_iter().filter(shared));
+    }
+    all
+}
+
 #[derive(Default)]
 struct Instance {
     type_name: Option<String>,

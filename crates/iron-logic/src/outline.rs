@@ -11,6 +11,7 @@ pub enum Kind {
     Function,
     FunctionBlock,
     Program,
+    Globals,
     Configuration,
 }
 
@@ -22,6 +23,7 @@ impl Kind {
             Kind::Function => "FUNCTION",
             Kind::FunctionBlock => "FUNCTION_BLOCK",
             Kind::Program => "PROGRAM",
+            Kind::Globals => "VAR_GLOBAL",
             Kind::Configuration => "CONFIGURATION",
         }
     }
@@ -76,8 +78,9 @@ impl Scope {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Storage {
     Constant,
-    Retain,
     NonRetain,
+    Retain,
+    Persistent,
 }
 
 impl Storage {
@@ -87,6 +90,7 @@ impl Storage {
             Storage::Constant => "CONSTANT",
             Storage::Retain => "RETAIN",
             Storage::NonRetain => "NON_RETAIN",
+            Storage::Persistent => "PERSISTENT RETAIN",
         }
     }
 }
@@ -101,6 +105,7 @@ pub struct Section {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Variable {
     pub name: String,
+    pub address: Option<String>,
     pub ty: Type,
     pub initial: Option<Initial>,
 }
@@ -112,7 +117,7 @@ pub enum Type {
     Named(String),
     Array { dimensions: Vec<(String, String)>, of: Box<Type> },
     Subrange { of: Box<Type>, lower: String, upper: String },
-    Enumeration(Vec<String>),
+    Enumeration { values: Vec<(String, Option<String>)>, base: Option<String> },
     Structure(Vec<Variable>),
 }
 
@@ -154,9 +159,9 @@ pub struct Outline {
 const ATTRIBUTE: &str = "attribute";
 const CUT_BY_THE_COMPILER: &str = "(*@KEY@:";
 
-const ELEMENTARY: [&str; 19] = [
+const ELEMENTARY: [&str; 23] = [
     "BOOL", "BYTE", "WORD", "DWORD", "LWORD", "SINT", "INT", "DINT", "LINT", "USINT", "UINT", "UDINT", "ULINT", "REAL", "LREAL", "TIME",
-    "DATE", "TOD", "DT",
+    "DATE", "TOD", "DT", "LTIME", "LDATE", "LTOD", "LDT",
 ];
 
 #[must_use]
@@ -214,6 +219,12 @@ fn significant(text: &str) -> Vec<String> {
     let of_a_type_block = [TokenType::Type, TokenType::EndType];
     let kept = tokens.iter().filter(|t| !is_blank(t) && !of_a_type_block.contains(&t.token_type));
     kept.map(|t| t.text.lines().map(str::trim_end).collect::<Vec<_>>().join("\n")).collect()
+}
+
+#[must_use]
+pub fn identifiers(text: &str) -> BTreeSet<String> {
+    let tokens = tokenize_program(text, &FileId::default(), &options(), 0, 0).0;
+    tokens.iter().filter(|t| t.token_type == TokenType::Identifier).map(|t| t.text.to_ascii_lowercase()).collect()
 }
 
 #[must_use]
@@ -315,6 +326,12 @@ pub fn outline(file: &str, text: &str) -> Result<Outline, Problem> {
     Ok(Outline { objects, comments_outside })
 }
 
+#[must_use]
+pub fn list_name(file: &str) -> &str {
+    let name = file.rsplit('/').next().unwrap_or(file);
+    name.rsplit_once('.').map_or(name, |(stem, _)| stem)
+}
+
 fn range(token: &Token) -> Range<usize> {
     token.span.start..token.span.end
 }
@@ -355,7 +372,8 @@ impl Reader<'_> {
             start,
             end,
             message: format!("{what} is expected here, not {found}"),
-            help: "IRON exchanges FUNCTION, FUNCTION_BLOCK, PROGRAM, TYPE, and CONFIGURATION in plain Structured Text.".to_string(),
+            help: "IRON exchanges FUNCTION, FUNCTION_BLOCK, PROGRAM, TYPE, VAR_GLOBAL, and CONFIGURATION in plain Structured Text."
+                .to_string(),
         })
     }
 
@@ -421,11 +439,12 @@ impl Reader<'_> {
         let start = self.leading(after, self.start());
         let kind = match self.tokens[self.at].token_type {
             TokenType::Type => return self.types(start, objects),
+            TokenType::VarGlobal => return self.global_list(start, objects),
             TokenType::Configuration => Kind::Configuration,
             TokenType::Function => Kind::Function,
             TokenType::FunctionBlock => Kind::FunctionBlock,
             TokenType::Program => Kind::Program,
-            _ => return self.refuse("FUNCTION, FUNCTION_BLOCK, PROGRAM, TYPE, or CONFIGURATION"),
+            _ => return self.refuse("FUNCTION, FUNCTION_BLOCK, PROGRAM, TYPE, VAR_GLOBAL, or CONFIGURATION"),
         };
         self.at += 1;
         let name = self.name()?;
@@ -475,6 +494,26 @@ impl Reader<'_> {
         Ok(())
     }
 
+    fn global_list(&mut self, start: usize, objects: &mut Vec<Object>) -> Read<()> {
+        let name = list_name(self.file).to_string();
+        if objects.iter().any(|o| o.kind == Kind::Globals) {
+            return self.refuse("the only VAR_GLOBAL list of this file, which gives the list its name, with nothing between its blocks,");
+        }
+        let mut sections = Vec::new();
+        self.globals(&mut sections)?;
+        let span = start..self.end();
+        objects.push(Object {
+            kind: Kind::Globals,
+            name,
+            shares_its_type_block: false,
+            declaration: span.clone(),
+            body: span.end..span.end,
+            span,
+            content: Content::Unit { returns: None, sections },
+        });
+        Ok(())
+    }
+
     fn types(&mut self, start: usize, objects: &mut Vec<Object>) -> Read<()> {
         self.at += 1;
         let mut found: Vec<Object> = Vec::new();
@@ -484,7 +523,9 @@ impl Reader<'_> {
             self.need(&TokenType::Colon, "a colon")?;
             let ty = self.ty()?;
             let initial = self.initial(&[TokenType::Semicolon])?;
-            self.need(&TokenType::Semicolon, "a semicolon")?;
+            if !self.next_is(&TokenType::EndType) {
+                self.need(&TokenType::Semicolon, "a semicolon")?;
+            }
             let span = from..self.end_with_its_comments();
             let content = Content::Type { ty, initial };
             found.push(Object {
@@ -520,6 +561,15 @@ impl Reader<'_> {
             _ => return Ok(None),
         };
         self.at += 1;
+        let persistent = [TokenType::Persistent, TokenType::Retain];
+        if (self.next_is(&persistent[0]) || self.next_is(&persistent[1]))
+            && self.tokens.get(self.at..self.at + 2).is_some_and(|two| two.iter().any(|t| t.token_type == TokenType::Persistent))
+        {
+            while persistent.iter().any(|kind| self.next_is(kind)) {
+                self.at += 1;
+            }
+            return Ok(Some(Section { scope, storage: Some(Storage::Persistent), variables: self.variables(&TokenType::EndVar)? }));
+        }
         let storage =
             [(TokenType::Constant, Storage::Constant), (TokenType::Retain, Storage::Retain), (TokenType::NonRetain, Storage::NonRetain)];
         let storage = storage.into_iter().find(|(token, _)| self.next_is(token)).map(|(_, storage)| storage);
@@ -535,13 +585,27 @@ impl Reader<'_> {
             while self.take(&TokenType::Comma) {
                 names.push(self.name()?);
             }
+            let address = if self.take(&TokenType::At) { Some(self.address()?) } else { None };
             self.need(&TokenType::Colon, "a colon")?;
             let ty = self.ty()?;
             let initial = self.initial(&[TokenType::Semicolon])?;
             self.need(&TokenType::Semicolon, "a semicolon")?;
-            variables.extend(names.into_iter().map(|name| Variable { name, ty: ty.clone(), initial: initial.clone() }));
+            variables.extend(names.into_iter().map(|name| Variable {
+                name,
+                address: address.clone(),
+                ty: ty.clone(),
+                initial: initial.clone(),
+            }));
         }
         Ok(variables)
+    }
+
+    fn address(&mut self) -> Read<String> {
+        let from = self.start();
+        if !self.take(&TokenType::DirectAddress) {
+            self.need(&TokenType::DirectAddressIncomplete, "an address such as %MW0")?;
+        }
+        Ok(self.slice(from))
     }
 
     fn ty(&mut self) -> Read<Type> {
@@ -560,12 +624,24 @@ impl Reader<'_> {
             return Ok(Type::Array { dimensions, of: Box::new(self.ty()?) });
         }
         if self.take(&TokenType::LeftParen) {
-            let mut values = vec![self.name()?];
-            while self.take(&TokenType::Comma) {
-                values.push(self.name()?);
+            let mut values = Vec::new();
+            loop {
+                let name = self.name()?;
+                let number = if self.take(&TokenType::Assignment) {
+                    Some(self.until(&[TokenType::Comma, TokenType::RightParen], "a value")?)
+                } else {
+                    None
+                };
+                values.push((name, number));
+                if !self.take(&TokenType::Comma) {
+                    break;
+                }
             }
             self.need(&TokenType::RightParen, "a closing parenthesis")?;
-            return Ok(Type::Enumeration(values));
+            let word = self.tokens.get(self.at).map(|t| t.text.clone()).unwrap_or_default();
+            let base = elementary(&word).map(|ty| ty.to_string());
+            self.at += usize::from(base.is_some());
+            return Ok(Type::Enumeration { values, base });
         }
         let wide = self.next_is(&TokenType::WString);
         if self.take(&TokenType::String) || self.take(&TokenType::WString) {
@@ -738,7 +814,14 @@ impl std::fmt::Display for Type {
                 write!(f, "ARRAY[{}] OF {of}", dimensions.join(", "))
             }
             Type::Subrange { of, lower, upper } => write!(f, "{of}({lower}..{upper})"),
-            Type::Enumeration(values) => write!(f, "({})", values.join(", ")),
+            Type::Enumeration { values, base } => {
+                let numbered = |(name, number): &(String, Option<String>)| match number {
+                    Some(number) => format!("{name} := {number}"),
+                    None => name.clone(),
+                };
+                write!(f, "({})", values.iter().map(numbered).collect::<Vec<_>>().join(", "))?;
+                base.iter().try_for_each(|base| write!(f, " {base}"))
+            }
             Type::Structure(members) => {
                 f.write_str("STRUCT\n")?;
                 members.iter().try_for_each(|member| write!(f, "    {member}"))?;
@@ -769,7 +852,9 @@ impl std::fmt::Display for Initial {
 
 impl std::fmt::Display for Variable {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} : {}", self.name, self.ty)?;
+        f.write_str(&self.name)?;
+        self.address.iter().try_for_each(|address| write!(f, " AT {address}"))?;
+        write!(f, " : {}", self.ty)?;
         self.initial.iter().try_for_each(|value| write!(f, " := {value}"))?;
         f.write_str(";\n")
     }
@@ -793,6 +878,9 @@ pub fn declaration(kind: Kind, name: &str, content: &Content) -> String {
             format!("TYPE\n  {name} : {ty}{initial};\nEND_TYPE")
         }
         Content::Unit { returns, sections } => {
+            if kind == Kind::Globals {
+                return sections.iter().map(Section::to_string).collect();
+            }
             let returns = returns.as_ref().map(|ty| format!(" : {ty}")).unwrap_or_default();
             let sections: String = sections.iter().map(Section::to_string).collect();
             format!("{} {name}{returns}\n{sections}", kind.keyword())
