@@ -1,17 +1,21 @@
-use super::{single, vendor, write, Incoming, GLOBALS, NAMESPACES, PLAIN_TEXT};
+use super::{difference, single, vendor, write, Incoming, GLOBALS, NAMESPACES, PLAIN_TEXT};
 use crate::plc::{diagnostic, span};
 use iron_config::diag::{Diagnostic, Rule, PLC_EXCHANGE, PLC_NOT_CARRIED};
 use iron_logic::outline::{self, Content, Initial, Instance, Kind, Scope, Section, Storage, Task, Type, Variable};
+use iron_logic::SOURCE_BYTES;
 use roxmltree::{Document, Node, ParsingOptions};
 use std::collections::BTreeMap;
 
-const MAX_BYTES: usize = 16 << 20;
+pub const MAX_BYTES: usize = 16 << 20;
 const MAX_NODES: u32 = 1_000_000;
 const MAX_DEPTH: usize = 64;
 const MAX_TAG_BYTES: usize = 8 << 10;
+const MAX_ATTRIBUTES: usize = 64;
+const MAX_PREFIXES: usize = 16;
 const MAX_NAMED: usize = 100;
 const STAYS_IN_THE_TOOL: &str = "It stays in the PLC tool's project; IRON keeps the program's text only.";
 const HOW_TO_CARRY: &str = "Rewrite it in Structured Text in the PLC tool and export again, or leave this object out of the export.";
+const LEAVE_OUT_THE_UNUSED: &str = "Leave out the blocks and libraries the program does not use.";
 const TAKE_THE_ORIGINAL: &str = "Export the file from the PLC tool again, with Project > Export PLCopenXML.";
 
 pub struct Arrived {
@@ -28,6 +32,8 @@ struct Reader<'a> {
     text: &'a str,
     arrived: Arrived,
     left_behind: BTreeMap<String, (usize, usize)>,
+    source_bytes: usize,
+    pragmas_kept: bool,
 }
 
 fn too_much(text: &str) -> Option<(usize, String)> {
@@ -35,7 +41,7 @@ fn too_much(text: &str) -> Option<(usize, String)> {
         return Some((0, format!("the file is larger than {} MB", MAX_BYTES >> 20)));
     }
     let bytes = text.as_bytes();
-    let (mut at, mut depth) = (0, 0_usize);
+    let (mut at, mut depth, mut prefixes) = (0, 0_usize, 0);
     while let Some(start) = text[at..].find('<').map(|found| at + found) {
         let rest = &text[start..];
         let skipped = [("<!--", "-->"), ("<![CDATA[", "]]>"), ("<?", "?>")].into_iter().find(|(open, _)| rest.starts_with(open));
@@ -43,11 +49,12 @@ fn too_much(text: &str) -> Option<(usize, String)> {
             at = start + rest.find(close)? + close.len();
             continue;
         }
-        let mut quote = None;
+        let (mut quote, mut values) = (None, 0);
         let end = bytes[start..].iter().position(|b| match (quote, *b) {
             (None, b'>') => true,
             (None, b'"' | b'\'') => {
                 quote = Some(*b);
+                values += 1;
                 false
             }
             (Some(open), b) => {
@@ -58,6 +65,13 @@ fn too_much(text: &str) -> Option<(usize, String)> {
         })?;
         if end > MAX_TAG_BYTES {
             return Some((start, format!("one tag is longer than {} KB", MAX_TAG_BYTES >> 10)));
+        }
+        if values > MAX_ATTRIBUTES {
+            return Some((start, format!("one tag has more than {MAX_ATTRIBUTES} attributes")));
+        }
+        prefixes += rest[..end].matches("xmlns:").count();
+        if prefixes > MAX_PREFIXES {
+            return Some((start, format!("the file declares more than {MAX_PREFIXES} namespace prefixes")));
         }
         if rest.starts_with("</") {
             depth = depth.saturating_sub(1);
@@ -74,7 +88,8 @@ fn too_much(text: &str) -> Option<(usize, String)> {
 
 pub fn read(file: &str, text: &str) -> Arrived {
     let arrived = Arrived { objects: Vec::new(), tasks: Vec::new(), globals: Vec::new(), application: None, diagnostics: Vec::new() };
-    let mut reader = Reader { refusals: Vec::new(), file, text, arrived, left_behind: BTreeMap::new() };
+    let mut reader =
+        Reader { refusals: Vec::new(), file, text, arrived, left_behind: BTreeMap::new(), source_bytes: 0, pragmas_kept: false };
     if let Some((at, said)) = too_much(text) {
         reader.refuse_at(at, said, TAKE_THE_ORIGINAL);
         return reader.named();
@@ -128,8 +143,9 @@ fn written(node: Node) -> String {
     text_of(child(node, "xhtml").unwrap_or(node))
 }
 
-fn documented(node: Node) -> bool {
-    node.descendants().any(|n| n.tag_name().name() == "documentation" && !text_of(n).trim().is_empty())
+fn documentation(node: Node) -> Vec<String> {
+    let texts = node.descendants().filter(|n| n.tag_name().name() == "documentation").map(text_of);
+    texts.map(|text| text.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|text| !text.is_empty()).collect()
 }
 
 impl Reader<'_> {
@@ -264,6 +280,7 @@ impl Reader<'_> {
                 kind if data.attribute("handleUnknown") == Some("discard") => {
                     self.leave(data, format!("{kind}, which the PLC tool marks as safe to discard"));
                 }
+                "attributes" if self.pragmas_kept => {}
                 "attributes" => {
                     let names: Vec<&str> = data.descendants().filter_map(|n| n.attribute("Name")).collect();
                     self.leave(data, format!("the pragma {} of {owner}", names.join(", ")));
@@ -280,7 +297,18 @@ impl Reader<'_> {
         }
     }
 
-    fn arrive(&mut self, node: Node, kind: Kind, name: &str, declaration: &str, body: &str, plain: bool) {
+    fn arrive(&mut self, node: Node, kind: Kind, name: &str, structure: Content, plain: Option<&str>, body: &str) {
+        let written_out = plain.is_none().then(|| outline::declaration(kind, name, &structure));
+        let declaration = plain.or(written_out.as_deref()).unwrap_or_default();
+        let before = self.source_bytes;
+        self.source_bytes += declaration.len() + body.len();
+        if self.source_bytes > SOURCE_BYTES {
+            if before <= SOURCE_BYTES {
+                let said = format!("the program is larger than {} MB of source here", SOURCE_BYTES >> 20);
+                self.refuse_at(node.range().start, said, LEAVE_OUT_THE_UNUSED);
+            }
+            return;
+        }
         let mut text = declaration.to_string();
         if kind != Kind::Type {
             let line = |text: &mut String| text.extend((!text.is_empty() && !text.ends_with('\n')).then_some('\n'));
@@ -291,7 +319,14 @@ impl Reader<'_> {
         }
         match single(&text) {
             Ok((object, comment_outside)) if object.kind == kind && object.name.eq_ignore_ascii_case(name) => {
-                self.arrived.objects.push(Incoming { object, text, plain, documented: documented(node), comment_outside });
+                if let Some(part) = plain.and_then(|_| difference(&structure, &object.content)) {
+                    let what = format!("{} {name}", kind.keyword());
+                    let said = format!("the structure and the plain text of {what} disagree about {part}");
+                    return self.refuse_at(node.range().start, said, TAKE_THE_ORIGINAL);
+                }
+                let told = if kind == Kind::Type { Some(node) } else { child(node, "interface") };
+                let comments = told.filter(|_| plain.is_none()).map(documentation).unwrap_or_default();
+                self.arrived.objects.push(Incoming { object, text, plain: plain.is_some(), comments, comment_outside });
             }
             Ok((object, _)) => {
                 let said = format!("the text of {name} declares {} {} instead", object.kind.keyword(), object.name);
@@ -306,18 +341,18 @@ impl Reader<'_> {
         let owner = format!("the type {name}");
         let known = ["baseType", "initialValue", "addData", "documentation"];
         elements(node).filter(|n| !known.contains(&n.tag_name().name())).for_each(|n| self.unknown(n, &owner));
-        self.part_additions(node, &owner);
         let plain = plain_text(node);
+        self.pragmas_kept = plain.as_ref().is_some_and(|text| text.contains('{'));
         let refused = self.refusals.len();
-        let declaration = plain.clone().or_else(|| {
-            let ty = self.ty(child(node, "baseType")?, &owner)?;
-            let initial = child(node, "initialValue").and_then(|value| self.initial(value, &owner));
-            Some(outline::declaration(Kind::Type, &name, &Content::Type { ty, initial }))
-        });
-        match declaration {
-            Some(text) => self.arrive(node, Kind::Type, &name, &text, "", plain.is_some()),
-            None if self.refusals.len() > refused => {}
-            None => self.refuse(node, format!("{owner} has no declaration IRON can carry")),
+        self.part_additions(node, &owner);
+        let initial = child(node, "initialValue").and_then(|value| self.initial(value, &owner));
+        let ty = child(node, "baseType").and_then(|ty| self.ty(ty, &owner));
+        match ty {
+            Some(ty) if self.refusals.len() == refused => {
+                self.arrive(node, Kind::Type, &name, Content::Type { ty, initial }, plain.as_deref(), "");
+            }
+            _ if self.refusals.len() > refused => {}
+            _ => self.refuse(node, format!("{owner} has no declaration IRON can carry")),
         }
     }
 
@@ -331,11 +366,16 @@ impl Reader<'_> {
         };
         let owner = format!("{} {name}", kind.keyword());
         let refused = self.refusals.len();
+        let plain = plain_text(node);
+        self.pragmas_kept = plain.as_ref().is_some_and(|text| text.contains('{'));
         self.part_additions(node, &owner);
+        let mut interface = None;
         let mut body = None;
         for part in elements(node) {
             match part.tag_name().name() {
-                "interface" | "addData" => {}
+                "interface" if interface.is_none() => interface = Some(self.interface(part, &owner)),
+                "interface" => self.refuse(part, format!("{owner} has more than one interface")),
+                "addData" => {}
                 "documentation" => self.leave(part, format!("the documentation of {owner}")),
                 "actions" | "transitions" if elements(part).next().is_none() => {}
                 "body" if body.is_none() => body = self.body(part, &owner),
@@ -343,14 +383,9 @@ impl Reader<'_> {
                 other => self.refuse(part, format!("the {other} of {owner} cannot be carried: IRON's programs have none")),
             }
         }
-        let plain = plain_text(node);
-        let declaration = plain.clone().unwrap_or_else(|| {
-            let interface = child(node, "interface").map(|node| self.interface(node, &owner)).unwrap_or_default();
-            let content = Content::Unit { returns: interface.0, sections: interface.1 };
-            outline::declaration(kind, &name, &content)
-        });
         if self.refusals.len() == refused {
-            self.arrive(node, kind, &name, &declaration, &body.unwrap_or_default(), plain.is_some());
+            let (returns, sections) = interface.unwrap_or_default();
+            self.arrive(node, kind, &name, Content::Unit { returns, sections }, plain.as_deref(), &body.unwrap_or_default());
         }
     }
 
@@ -358,8 +393,13 @@ impl Reader<'_> {
         let mut found = None;
         for part in elements(node) {
             match part.tag_name().name() {
-                "ST" => match elements(part).find(|n| n.tag_name().name() != "xhtml" || elements(*n).next().is_some()) {
-                    Some(marked_up) => self.refuse(marked_up, format!("the body of {owner} is marked-up text, not plain Structured Text")),
+                "ST" => match elements(part)
+                    .enumerate()
+                    .find(|(n, part)| *n > 0 || part.tag_name().name() != "xhtml" || elements(*part).next().is_some())
+                {
+                    Some((_, marked_up)) => {
+                        self.refuse(marked_up, format!("the body of {owner} is marked-up text, not plain Structured Text"))
+                    }
                     None => found = Some(written(part)),
                 },
                 "LD" | "FBD" | "SFC" | "IL" => {
@@ -507,7 +547,7 @@ impl Reader<'_> {
         if !name.contains("_globals_") {
             self.leave(node, format!("the name of the variable list {name}: its variables are reached without it"));
         }
-        if documented(node) || plain_text(node).is_some_and(|text| outline::has_comments(&text)) {
+        if !documentation(node).is_empty() || plain_text(node).is_some_and(|text| outline::has_comments(&text)) {
             self.leave(node, format!("the comments of the variable list {name}"));
         }
         if let Some(section) = self.section(node, Scope::Global, &owner) {

@@ -333,3 +333,135 @@ fn req_plc_013_what_xml_or_codesys_cannot_hold_is_refused_at_its_line() {
     assert_eq!(refused(STATION, "station_running := ", "station_runing := ").map(|d| d.0), Some("IRON-E150"));
     assert_eq!(plcopen::export(&without_program(&example()), PLC).err().unwrap()[0].code, "IRON-E158");
 }
+
+fn documented_limit(xml: &str) -> String {
+    replaced(
+        xml,
+        "<variable name=\"current_limit\">",
+        "<variable name=\"current_limit\"><documentation><xhtml xmlns=\"http://www.w3.org/1999/xhtml\">amperes at 400 V</xhtml></documentation>",
+    )
+}
+
+#[test]
+fn req_plc_020_a_pragma_in_the_plain_text_is_kept() {
+    let xml = exported(&example());
+    let xml = replaced(&xml, "FUNCTION_BLOCK FB_Pump", "{attribute 'no_copy'}\nFUNCTION_BLOCK FB_Pump");
+    let xml = replaced(&xml, "  current_limit : REAL;", "  {attribute 'hide'}\n  current_limit : REAL;");
+    let back = imported(&example(), &xml);
+    let mut after = example();
+    after.extend(back.files);
+    assert!(
+        after[PUMP].contains("{attribute 'no_copy'}\nFUNCTION_BLOCK") && after[PUMP].contains("{attribute 'hide'}\n"),
+        "{}",
+        after[PUMP]
+    );
+    assert_eq!(iron_core::validate(&after).errors(), 0, "{:#?}", iron_core::validate(&after).diagnostics);
+    assert_eq!(imported(&after, &exported(&after)).files, Files::new());
+    let conditional = replaced(&xml, "{attribute 'hide'}", "{IF defined (test)}");
+    assert!(refused(&conditional)[0].message.contains("pragma"), "{:#?}", refused(&conditional));
+}
+
+#[test]
+fn req_plc_020_a_comment_held_only_by_the_structure_is_named() {
+    let files = example();
+    let xml = documented_limit(&without_plain_text(&exported(&files)));
+    let named = |files: &Files| {
+        let back = imported(files, &xml);
+        back.diagnostics.iter().filter(|d| d.code == "IRON-W152" && d.message.contains("amperes at 400 V")).count()
+    };
+    assert_eq!(named(&files), 1, "unchanged");
+    assert_eq!(named(&without_program(&files)), 1, "added");
+    let mut commented = files.clone();
+    commented.insert(PUMP.into(), files[PUMP].replace("  current_limit : REAL;", "  current_limit : REAL; (* amperes at 400 V *)"));
+    assert_eq!(named(&commented), 0, "the text in Git has it");
+}
+
+#[test]
+fn req_plc_020_a_file_that_contradicts_itself_is_refused() {
+    let xml = exported(&with_everything());
+    let spelled_out = replaced(&xml, "<simpleValue value=\"-1.5\" />", "<simpleValue value=\"REAL#-1.5\" />");
+    let spelled_out = replaced(&spelled_out, "lower=\"1\" upper=\"2\"", "lower=\"1\" upper=\"(1 + 1)\"").replace("1..2]", "1..1+1]");
+    assert_eq!(imported(&with_everything(), &spelled_out).emptied, Vec::<String>::new());
+    let first = |xml: &str| plcopen::import(&with_everything(), PLC, XML, xml).err().map(|d| d[0].message.clone()).unwrap_or_default();
+    let value = first(&replaced(&xml, "<simpleValue value=\"-1.5\" />", "<simpleValue value=\"-2.5\" />"));
+    assert!(value.contains("TYPE Sample") && value.contains("value : REAL := -2.5"), "{value}");
+    let name = first(&replaced(&xml, "<variable name=\"total\">", "<variable name=\"totals\">"));
+    assert!(name.contains("FUNCTION_BLOCK FB_Record") && name.contains("total"), "{name}");
+    assert!(first(&replaced(&xml, "<variable name=\"total\">", "<variable name=\"total\" address=\"%MD4\">")).contains("placed at %MD4"));
+    assert!(first(&replaced(&xml, "<localVars retain=\"true\">", "<localVars persistent=\"true\">")).contains("PERSISTENT"));
+    let twice = replaced(&xml, "<interface>", "<interface /><interface>");
+    assert!(first(&twice).contains("more than one interface"), "{}", first(&twice));
+    let text = "<xhtml xmlns=\"http://www.w3.org/1999/xhtml\">";
+    let twice = replaced(&xml, &format!("<ST>\n            {text}"), &format!("<ST><xhtml />\n            {text}"));
+    assert!(first(&twice).contains("marked-up text"), "{}", first(&twice));
+}
+
+#[test]
+fn req_plc_019_a_body_emptied_in_the_plc_tool_has_its_own_line() {
+    let xml = exported(&example());
+    let at = xml.find("<pou name=\"FB_Pump\"").unwrap();
+    let body = at + xml[at..].find("<body>").unwrap()..at + xml[at..].find("</body>").unwrap() + "</body>".len();
+    let mut emptied = xml.clone();
+    emptied.replace_range(body, "");
+    let back = imported(&example(), &emptied);
+    assert_eq!((back.emptied.clone(), back.changed.len()), (vec!["FUNCTION_BLOCK FB_Pump".to_string()], 0));
+    assert!(back.text().contains("lost all its code: FUNCTION_BLOCK FB_Pump"), "{}", back.text());
+}
+
+#[test]
+fn req_plc_019_a_comment_at_the_end_of_a_line_stays_with_its_type() {
+    let mut files = example();
+    let types = "TYPE\n  First : INT(0..5); // the first\n  Second : INT(0..6); // the second\nEND_TYPE\n";
+    files.insert("plc/ps_plc/types.st".into(), types.into());
+    let xml =
+        replaced(&exported(&files), "<range lower=\"0\" upper=\"6\"", "<range lower=\"0\" upper=\"7\"").replace("INT(0..6)", "INT(0..7)");
+    let first = xml.find("<dataType name=\"First\">").unwrap();
+    let first = &xml[first..first + xml[first..].find("</dataType>").unwrap()];
+    assert!(first.contains("// the first") && !first.contains("second"), "{first}");
+    assert_eq!(imported(&files, &xml).files["plc/ps_plc/types.st"], types.replace("0..6", "0..7"));
+}
+
+#[test]
+fn req_plc_021_a_flood_of_namespaces_or_attributes_is_refused() {
+    let nest: String =
+        (0..50).map(|n| format!("<n{n} {}>", (0..400).map(|k| format!("xmlns:p{n}_{k}=\"u\" ")).collect::<String>())).collect();
+    let flood = format!("<project xmlns=\"http://www.plcopen.org/xml/tc6_0200\">{nest}{}", "<y xmlns:z=\"u\"/>".repeat(20_000));
+    let many = format!("<project xmlns=\"http://www.plcopen.org/xml/tc6_0200\">{}</project>", "<y xmlns:z=\"u\"/>".repeat(2_000));
+    let wide = format!("<project {}/>", (0..200).map(|n| format!("a{n}=\"\" ")).collect::<String>());
+    for (xml, said) in [(flood, "attributes"), (many, "namespace"), (wide, "attributes")] {
+        let found = refused(&xml);
+        assert!(found.len() == 1 && found[0].message.contains(said), "{said}: {found:#?}");
+    }
+}
+
+#[test]
+fn req_plc_023_a_program_too_large_to_check_is_refused_before_it_is_read() {
+    let xml = exported(&example());
+    let huge = replaced(&xml, "station_running := ", &format!("{}station_running := ", "station_running := FALSE;\n".repeat(60_000)));
+    let found = refused(&huge);
+    assert!(found.len() == 1 && found[0].message.contains("larger than 1 MB"), "{found:#?}");
+    assert!(found[0].location.line > 1, "{found:#?}");
+}
+
+#[test]
+fn req_plc_022_an_unknown_connection_is_refused_before_a_diff() {
+    for name in ["ps_plcc", "../ps_plc"] {
+        let said = plcopen::connection(&example(), Some(name.into())).unwrap_err();
+        assert!(said.contains(name) && said.contains("ps_plc"), "{said}");
+    }
+    assert_eq!(plcopen::connection(&example(), Some(PLC.into())), Ok(PLC.to_string()));
+}
+
+#[test]
+fn req_plc_013_the_next_step_follows_the_protocol() {
+    let steps = |uri: &str| {
+        let mut export = plcopen::export(&example(), PLC).unwrap();
+        export.points.iter_mut().for_each(|p| p.address = p.address.replace("modbus://", &format!("{uri}://")));
+        export.text("x.xml")
+    };
+    assert!(steps("modbus").contains("Map these variables"));
+    let opcua = steps("opcua");
+    assert!(opcua.contains("symbol configuration") && !opcua.contains("Map these"), "{opcua}");
+    let s7 = steps("s7");
+    assert!(s7.contains("TIA Portal does not import") && !s7.contains("Project > Import"), "{s7}");
+}

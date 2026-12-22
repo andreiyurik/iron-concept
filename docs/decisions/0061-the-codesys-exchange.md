@@ -46,6 +46,15 @@ or TwinCAT, and change code there. Pasting text by hand loses edits.
 | The importer reads what the tools write | Run once by hand on the eight files. None is a whole IRON program; each was refused with the reasons named. The files are not in the repository |
 | CODESYS or TwinCAT accepts the export, creates the task, and keeps the text | **Not verified.** Nobody has opened an exported file in either |
 
+## Why the size is bounded
+
+Measured on a development PC, release build, IronPLC 0.262.0, generated
+programs: compiling takes about 2 KB of memory for each word or sign (30 000 lines:
+330 MB, 1.8 s), and its time grows with the square of the variables declared in
+one place (5 000: 2 s; 10 000: 7.5 s; 20 000: stopped after 14 s). The largest of
+some 90 public exports has 250 KB of code; the bounds in
+[plc-logic.md](../specs/plc-logic.md) are four times that.
+
 ## Alternatives
 
 - **`trust-plcopen`** (MIT or Apache-2.0) — brings a second ST parser and is
