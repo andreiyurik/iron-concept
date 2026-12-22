@@ -27,6 +27,7 @@ plc/
     pump.st        FUNCTION_BLOCK FB_Pump
     station.st     PROGRAM Station: its VAR_INPUT and VAR_OUTPUT are the interface
     task.st        CONFIGURATION: the cycle time
+    names.yaml     the program's own names for tags and commands (optional)
 ```
 
 - Every `.st` file in `plc/<connection>/` and below it forms one program,
@@ -50,9 +51,9 @@ plc/
   `STRING[80]`, enumerations with numbers and a base type, `Type.value`, bit
   access (`word.3`), `CONTINUE`, `LTIME`, `TIME()`, a call argument left empty
   (`PT := ,` keeps the input's last value), and the pragmas `attribute`,
-  `region`, `text`, `info`, and `warning`, which IRON ignores. Any other pragma, such as `{IF ...}`, MUST be
-  refused: it can change what is compiled. A problem the compiler reports MUST
-  appear in `iron validate` at its file, line, and column, with the compiler's
+  `region`, `text`, `info`, and `warning`, which IRON ignores. Any other
+  pragma, such as `{IF ...}`, MUST be refused: it can change what is compiled.
+  A problem the compiler reports MUST appear in `iron validate` at its file, line, and column, with the compiler's
   own code, and never name an option of the compiler that `iron` lacks.
   An attribute not documented as leaving the logic alone (`hide`, `symbol`,
   and the like do) MUST be named: IRON does not simulate what it does.
@@ -86,7 +87,8 @@ plc/
 - A file may hold one list of global variables: `VAR_GLOBAL` blocks outside a
   `CONFIGURATION`, named after the file, so `GVL.st` is the list `GVL` and
   `GVL.count` its variable. A name that would mean two variables, in two lists
-  or in a list and the block that uses it, MUST be refused. `REQ-PLC-025 unit`
+  or in a list and the block that uses it, MUST be refused, and so MUST two
+  lists with one name, a shared or a package's list included. `REQ-PLC-025 unit`
 - A UTF-8 byte order mark and CRLF line ends are accepted. A file that is not
   UTF-8 (an older Windows tool writes the system's code page) MUST be an
   error at its first such byte, beside the rest of the project's diagnostics.
@@ -111,7 +113,8 @@ written as an underscore:
   two paths that give one name are an error. `REQ-PLC-005 unit`
 - An existing program keeps its own names. The optional file
   `plc/<connection>/names.yaml` MUST give a tag or command the program's
-  variable in place of the default name, whatever section or list declares it.
+  variable in place of the default name, whatever section or list declares it,
+  a shared or a package's list included.
   Outside `VAR_INPUT` and `VAR_OUTPUT` the code says the direction: the program
   computes what it assigns. An unknown tag or variable, a structure or array,
   and a driven variable the compiler holds constant are errors at the line in
