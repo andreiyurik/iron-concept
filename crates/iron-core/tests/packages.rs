@@ -203,9 +203,17 @@ fn req_pkg_019_files_of_a_package_are_edited_by_no_operation() {
     assert!(searched.contains("nothing named"), "{searched}");
     let alarm = iron_core::generate::Primitive::find("alarm").unwrap();
     let fields = [("limit", "9"), ("priority", "2"), ("message", "x")].map(|(k, v)| (k.to_string(), v.to_string()));
-    let request = iron_core::generate::Request::new(alarm, "pump_1.motor_current.low", &fields.into()).unwrap();
-    let refused = iron_core::generate::generate(&files, &request).unwrap_err().text();
-    assert!(refused.contains("package 'protected_pump'") && refused.contains("instances.pump_1.tags.motor_current"), "{refused}");
+    let generate = |name: &str| {
+        let request = iron_core::generate::Request::new(alarm, name, &fields.clone().into()).unwrap();
+        iron_core::generate::generate(&files, &request)
+    };
+    let written = generate("pump_1.motor_current.low").unwrap();
+    assert_eq!(written.changed.keys().collect::<Vec<_>>(), ["config/tags/pumps.yaml"]);
+    let refused = generate("pump_1.motor_current.high").unwrap_err().text();
+    assert!(
+        refused.contains("package 'protected_pump'") && refused.contains("iron edit set pump_1.motor_current.alarms.high"),
+        "{refused}"
+    );
 }
 
 #[test]

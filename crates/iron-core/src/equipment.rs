@@ -350,7 +350,7 @@ fn what_a_new_one_does(change: &Change) -> String {
     for f in told {
         let (line, within, entry) = line_of(&f.field);
         let value = one_line(f.after.as_deref().unwrap_or_default());
-        let value = if value.contains(BETWEEN_FIELDS.trim()) { format!("{value:?}") } else { value };
+        let value = if value.contains(BETWEEN_FIELDS.trim()) && !value.starts_with('"') { format!("{value:?}") } else { value };
         let said = format!("{}: {value}", one_line(&f.field));
         lines.entry((line, entry)).or_default().insert((within, f.field.as_str()), said);
     }

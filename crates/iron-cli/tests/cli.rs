@@ -318,6 +318,15 @@ fn req_cli_035_a_change_shows_its_own_warnings_and_counts_the_earlier_ones() {
     let doc: serde_json::Value = serde_json::from_str(&out).unwrap();
     assert_eq!((doc["earlier_warnings"].as_u64(), doc["diagnostics"][0]["code"].as_str()), (Some(1), Some("IRON-W001")), "{out}");
     assert!(iron_in(&dir, &["validate"]).1.contains("IRON-W100"));
+    let package = iron_testkit::repo::path("examples/protected_pump");
+    let (code, out, err) = iron_in(&dir, &["package", "add", package.to_str().unwrap(), "--dry-run"]);
+    assert!(code == 0 && out.contains("from before this change") && !out.contains("IRON-W100"), "{out}{err}");
+    assert_eq!(iron_in(&dir, &["package", "add", package.to_str().unwrap()]).0, 0);
+    let edited = dir.join("packages/protected_pump/config/types/protected_pump.yaml");
+    std::fs::write(&edited, std::fs::read_to_string(&edited).unwrap() + "\n").unwrap();
+    assert!(iron_in(&dir, &["validate"]).1.contains("IRON-W170"));
+    let (_, out, _) = iron_in(&dir, &["edit", "set", "site.temperature.deadband", "0.4"]);
+    assert!(!out.contains("IRON-W170") && out.contains("3 warnings from before this change"), "{out}");
 }
 
 #[test]
