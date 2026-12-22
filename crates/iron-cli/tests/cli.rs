@@ -337,6 +337,8 @@ fn req_cli_038_help_lists_every_command_in_a_line_and_explains_each() {
         assert_eq!(listed.iter().filter(|l| **l == name).count(), 1, "{name}: {overview}");
     }
     assert!(overview.lines().all(|l| l.chars().count() <= 120), "{overview}");
+    let explained = |line: &str| line.split_whitespace().count() > 4;
+    assert!(overview.lines().filter(|l| l.starts_with("  iron ")).all(explained), "{overview}");
     for name in listed {
         let (code, by_help, _) = iron(&["help", name]);
         assert!(code == 0 && by_help.contains(&format!("iron {name}")), "{name}: {by_help}");
