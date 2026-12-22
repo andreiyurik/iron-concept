@@ -30,7 +30,6 @@ test('the vent: set to 40 %, confirmed by its feedback, and journaled', async ({
     await control.getByTestId('send-button').click();
     const confirm = control.getByTestId('confirm-step');
     await expect(confirm).toContainText('40 %');
-    await expect(confirm).toContainText('max step 50');
     await control.getByTestId('confirm-button').click();
     await expect(confirm).toHaveCount(0);
   });
@@ -91,4 +90,19 @@ test('a 502 HTML answer leaves the outcome unknown and Confirm retries with the 
   await control.getByTestId('confirm-button').click();
   await expect.poll(() => requestIds.length).toBe(2);
   expect(requestIds[1]).toBe(requestIds[0]);
+});
+
+test('the confirm step names the max step of a command that has one', async ({ page }) => {
+  await page.route('**/api/v1/commands', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const def of body.definitions) if (def.command === vent) def.max_step = 50;
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/#/commands');
+  const control = page.getByTestId(`command-${vent}`);
+  await expect(control).toBeVisible({ timeout: 20_000 });
+  await control.getByTestId('setpoint-input').fill('40');
+  await control.getByTestId('send-button').click();
+  await expect(control.getByTestId('confirm-step')).toContainText('max step 50');
 });
