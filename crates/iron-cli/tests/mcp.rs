@@ -436,3 +436,51 @@ fn req_agt_022_what_a_person_decides_on_is_never_cut_and_one_huge_entry_is_shown
     assert!(!shown.is_empty() && doc.to_string().chars().count() < iron_core::mcp::MAX_ANSWER_CHARS + 1_000);
     assert_eq!(doc["truncated"]["full"], "iron explain a.t --json", "{:#}", doc["truncated"]);
 }
+
+fn copy_of_pump_logic(name: &str) -> TempDir {
+    let dir = TempDir::new(&format!("mcp-{name}"));
+    let files = iron_core::project::load(&repo::path("examples/pump_logic")).unwrap();
+    iron_core::project::write(dir.path(), &iron_core::Files::new(), &files).unwrap();
+    dir
+}
+
+#[test]
+fn req_plc_013_022_the_program_goes_out_as_a_file_and_comes_back_only_by_a_person() {
+    let dir = copy_of_pump_logic("plc-exchange");
+    let by_tool = tool_results(&dir, &[("plc", json!({ "what": "export" }))])[0]["structuredContent"].clone();
+    assert_eq!((&by_tool["status"], &by_tool["written"]), (&json!("ok"), &json!(["ps_plc.xml"])), "{by_tool:#}");
+    assert_eq!(cli_json(&dir, &["plc", "export", "--json"]), by_tool);
+    let run = by_tool["variables"].as_array().unwrap().iter().find(|v| v["path"] == "station.run").unwrap();
+    assert_eq!((&run["variable"], &run["address"]), (&json!("station_run"), &json!("modbus://ps_plc/coil/0x0000")));
+    let xml = std::fs::read_to_string(dir.join("ps_plc.xml")).unwrap();
+    assert_eq!(cli_json(&dir, &["plc", "import", "ps_plc.xml", "--json"])["written"], json!([]));
+
+    let edited = xml.replacen("PT := T#3s", "PT := T#4s", 1).replace("productName=\"IRON\"", "productName=\"CODESYS\"");
+    std::fs::write(dir.join("ps_plc.xml"), &edited).unwrap();
+    let refused = Command::new(env!("CARGO_BIN_EXE_iron")).args(["plc", "export"]).current_dir(dir.path()).output().unwrap();
+    assert_eq!(refused.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("was not written by IRON"));
+    assert_eq!(std::fs::read_to_string(dir.join("ps_plc.xml")).unwrap(), edited);
+
+    let before = tree(&dir);
+    let import = json!({ "what": "import", "file": "ps_plc.xml" });
+    let proposal = tool_results(&dir, &[("plc", import)])[0]["structuredContent"].clone();
+    assert_eq!((&proposal["status"], &proposal["written"]), (&json!("needs_person"), &json!([])), "{proposal:#}");
+    assert!(proposal["diff"].as_str().unwrap().contains("T#4s"), "{proposal:#}");
+    assert_eq!(tree(&dir), before);
+    let apply: Vec<&str> = proposal["apply"].as_str().unwrap().split_whitespace().skip(1).collect();
+    assert_eq!(cli_json(&dir, &[&apply[..], &["--json"]].concat())["written"], json!(["plc/ps_plc/pump.st"]));
+
+    let broken = edited.replace("END_IF", "END_CASE");
+    std::fs::write(dir.join("ps_plc.xml"), broken).unwrap();
+    let before = tree(&dir);
+    let answer = tool_results(&dir, &[("plc", json!({ "what": "import", "file": "ps_plc.xml" }))])[0]["structuredContent"].clone();
+    assert_eq!((&answer["status"], &answer["written"]), (&json!("invalid"), &json!([])), "{answer:#}");
+    let unbound = xml.replace("station_running", "station_runs");
+    std::fs::write(dir.join("ps_plc.xml"), unbound).unwrap();
+    let answer = tool_results(&dir, &[("plc", json!({ "what": "import", "file": "ps_plc.xml" }))])[0]["structuredContent"].clone();
+    assert_eq!((&answer["status"], &answer["written"]), (&json!("invalid"), &json!([])), "{answer:#}");
+    assert!(answer["diff"].as_str().unwrap().contains("station_runs"), "{answer:#}");
+    let sources = |tree: Vec<(String, Vec<u8>)>| tree.into_iter().filter(|(file, _)| file.contains("plc/")).collect::<Vec<_>>();
+    assert_eq!(sources(tree(&dir)), sources(before));
+}

@@ -42,8 +42,9 @@ plc/
 
 ## The program
 
-- The language is strict IEC 61131-3 Edition 2 Structured Text, the subset
-  the common tools share. A problem the compiler reports MUST appear in
+- The language is IEC 61131-3 Edition 2 Structured Text, the subset the
+  common tools share, plus three notations they write: `//` comments, an empty
+  `VAR` block, and a missing semicolon after `END_IF` and the like. A problem the compiler reports MUST appear in
   `iron validate` at its file, line, and column, with the compiler's own
   code. `REQ-PLC-003 unit`
 - A directory MUST declare exactly one program instance, in a task whose
@@ -106,7 +107,7 @@ undetected is a field signal that the program also assigns in `VAR_OUTPUT`.
 A tag with `scaling` exchanges its raw value with the program. A tag and a
 command with the same path are one variable: the command writes it and the
 tag reads it back. Assigning the variables to the PLC's own registers is
-still done by hand in the engineer's tool, from the addresses in `config/`.
+still done by hand in the engineer's tool, from the list `iron plc export` prints.
 
 ## Executing it in a scenario
 
@@ -143,23 +144,51 @@ here. Polling and transport delays are not simulated either: a tag changes in
 the cycle that computes it. Without `plc/`, generators do not feed scenarios.
 `iron dev` does not execute the program; its tags move by `simulate:`.
 
-## Into the engineer's tool
+## Into the engineer's tool and back
 
-- Today: the `.st` files are plain text. `FUNCTION_BLOCK` and `PROGRAM`
-  bodies are pasted into CODESYS or TwinCAT, and the task is set up there.
-- `iron plc export` MUST write PLCopen TC6 XML, which CODESYS and TwinCAT
-  import, together with the list of variables and addresses taken from
-  `config/`. `REQ-PLC-013 integration pending`
+The engineer keeps working in CODESYS or TwinCAT; the text in Git stays the
+source. PLCopen TC6 XML carries the program both ways. Step by step:
+[guides/codesys.md](../guides/codesys.md). Why, and what is verified:
+[ADR 0061](../decisions/0061-the-codesys-exchange.md). **No CODESYS or TwinCAT has
+opened an exported file yet.**
 
-The text in Git stays the source: a change made in the engineer's tool comes
-back as an edit to the `.st` file, by hand for now.
+- `iron plc export` MUST write the program's types, functions, function
+  blocks, programs, global variables, and task as PLCopen TC6 XML, the same
+  bytes for the same input, and list every bound variable with the address
+  from `config/`. Mapping the variables to registers stays a manual step.
+  `REQ-PLC-013 integration`
+- Importing an unchanged export MUST change nothing, and an edit made in the
+  tool MUST change only the declaration or body that differs, in the file that
+  holds it, with that file's line ends. A new object gets its own file; one
+  missing from the export stays and is named. `REQ-PLC-019 unit`
+- Nothing may be dropped silently. What changes the meaning of the program and
+  cannot be carried MUST be refused at its line, with nothing written: bodies in
+  LD, FBD, SFC, or IL, actions, methods, properties, pointers, addresses,
+  persistent variables, tasks without a fixed interval, and any element IRON
+  does not know. What stays in the tool MUST be named once: libraries,
+  pragmas, a watchdog, metadata, and comments the export lost. `REQ-PLC-020 unit`
+- An imported file is hostile input: a document type or entity, more than 64
+  nested elements, a tag over 8 KB, or a file over 16 MB MUST be refused before
+  the document is built. `REQ-PLC-021 unit`
+- An import MUST write nothing unless the whole project then validates, and
+  like any change of a program it is left to a person over MCP (REQ-AGT-019).
+  An export MUST NOT overwrite a file that IRON did not write, which may hold
+  the engineer's changes. `REQ-PLC-022 integration`
+
+The export carries each declaration twice, as the standard's structure and as
+the vendor's plain text, which keeps comments and layout. An import prefers the
+plain text. Without it, a declaration that means the same keeps the text in
+Git, and a changed one loses its comments, which is reported.
+
+Not built: names. A program whose variables are not called after the tags
+still has to be renamed, or wrapped in a `PROGRAM`.
 
 ## What an agent sees
 
 - `iron explain` on a bound tag or command MUST name the program, the
   variable, its type, and its direction. `REQ-PLC-011 unit`
-- `iron validate` (also over MCP) answers with the diagnostics above. IRON's
-  MCP tools do not write `.st` files.
+- `iron validate` (also over MCP) answers with the diagnostics above. The only
+  MCP tool that can write a `.st` file is `plc`, and only for a person.
 - A change under `plc/` can move equipment, so the review operation MUST list
   every one and require a person's approval, as it does for commands and
   rules. `REQ-PLC-012 unit`

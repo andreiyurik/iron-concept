@@ -229,7 +229,8 @@ above test the cases someone thought of; fuzzing tests the rest.
   MUST add its target. The targets today: Modbus TCP frame reassembly and
   reply parsing, and the Modbus and S7 clients reading a byte stream; the YAML
   subset parser together with the edit operations; a PLC program from its
-  Structured Text through a scenario; validation, manifest
+  Structured Text through a scenario, and from an imported PLCopen XML file
+  out and in again; validation, manifest
   building, and simulation over arbitrary project files; the expression
   parser, evaluator, and device-type expansion; `modbus://`, `s7://`, and `sim://`
   sources, durations, and literal-host segments; register decoding,
@@ -237,8 +238,8 @@ above test the cases someone thought of; fuzzing tests the rest.
 - For every input a target MUST return without a panic within 10 s, with
   no single allocation above 512 MB and at most 2 GB resident. libFuzzer
   enforces the limits (`-timeout=10 -malloc_limit_mb=512 -rss_limit_mb=2048`);
-  a violation is a failure like a panic. The Structured Text target alone
-  runs without leak detection: IronPLC leaks a few hundred bytes per
+  a violation is a failure like a panic. The two targets that compile Structured
+  Text run without leak detection: IronPLC leaks a few hundred bytes per
   compilation by design. `REQ-TST-002 ci`
 - Where a spec promises a property of a parser's output, its target MUST
   assert that property on every input, not only the absence of a crash:
@@ -254,7 +255,8 @@ above test the cases someone thought of; fuzzing tests the rest.
   ([config-lifecycle.md](config-lifecycle.md)); a parsed `modbus://` or `s7://`
   source written back canonically parses to the same source, every literal
   host yields a valid path segment, a generator yields finite values of
-  its declared kind, and a duration is never negative; an alarm transition
+  its declared kind, and a duration is never negative; a program imported from XML, exported, and
+  imported again changes nothing; an alarm transition
   always changes the state and is timed between the samples that caused
   it. `REQ-TST-003 ci untested`
 - CI MUST run every target for 60 s on every pull request and every push

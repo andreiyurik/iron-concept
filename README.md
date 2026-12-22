@@ -171,7 +171,7 @@ the system view is [architecture.md](docs/specs/architecture.md).
 - [Decisions](docs/decisions/) — one ADR per decision, with the options rejected
 - [Conformance vectors](conformance/README.md) — the inputs and exact outputs the code is tested against
 - [Examples](examples/) — greenhouse, pump station, boiler; each is also a template
-- [Quickstart](docs/guides/quickstart.md) · [Hardware guide](docs/guides/hardware.md) · [Reading the logs](docs/guides/reading-the-logs.md) · [Telegram](docs/guides/telegram-notifications.md) · [Working with an agent](docs/guides/working-with-an-agent.md)
+- [Quickstart](docs/guides/quickstart.md) · [Hardware guide](docs/guides/hardware.md) · [Reading the logs](docs/guides/reading-the-logs.md) · [Telegram](docs/guides/telegram-notifications.md) · [Working with an agent](docs/guides/working-with-an-agent.md) · [CODESYS](docs/guides/codesys.md)
 - [Who it is for](docs/vision/personas.md) · [Beliefs](docs/vision/beliefs.md) · [Roadmap](docs/business/roadmap.md) · [Deferred](docs/business/deferred.md)
 
 ## Honest by policy

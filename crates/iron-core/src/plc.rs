@@ -7,7 +7,7 @@ use iron_config::yaml::line_col;
 use iron_config::Files;
 use iron_domain::path::{CommandPath, TagPath};
 use iron_domain::TagType;
-use iron_logic::{st_type, Program, Refused, Role, Variable, COMPILER};
+use iron_logic::{st_type, Problem, Program, Refused, Role, Variable, COMPILER};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const PLC_DIR: &str = "plc/";
@@ -144,15 +144,15 @@ fn listed(names: &[&str]) -> String {
     }
 }
 
-fn diagnostic(rule: Rule, location: Location, message: String, hint: String) -> Diagnostic {
+pub(crate) fn diagnostic(rule: Rule, location: Location, message: String, hint: String) -> Diagnostic {
     Diagnostic { code: rule.code, severity: rule.severity(), location, message, hint, requirement: rule.requirement, docs: rule.docs }
 }
 
-fn start_of(file: &str) -> Location {
+pub(crate) fn start_of(file: &str) -> Location {
     Location { file: file.to_string(), path: String::new(), line: 1, col: 1, end_line: 1, end_col: 1 }
 }
 
-fn span(file: &str, text: &str, path: &str, start: usize, end: usize) -> Location {
+pub(crate) fn span(file: &str, text: &str, path: &str, start: usize, end: usize) -> Location {
     let ((line, col), (end_line, end_col)) = (line_col(text, start), line_col(text, end.max(start)));
     Location { file: file.to_string(), path: path.to_string(), line, col, end_line, end_col }
 }
@@ -160,18 +160,7 @@ fn span(file: &str, text: &str, path: &str, start: usize, end: usize) -> Locatio
 fn refusals(sources: &[(&str, &str)], refused: &Refused) -> Vec<Diagnostic> {
     let whole = |message: String, hint: &str| vec![diagnostic(PLC_PROGRAM, start_of(sources[0].0), message, hint.to_string())];
     match refused {
-        Refused::Source(problems) => problems
-            .iter()
-            .map(|p| {
-                let (file, text) = sources.iter().find(|(file, _)| *file == p.file).unwrap_or(&sources[0]);
-                let page = p
-                    .code
-                    .as_ref()
-                    .map(|code| format!("{COMPILER} reports {code}: https://www.ironplc.com/reference/compiler/problems/{code}.html"));
-                let hint = [Some(p.help.clone()).filter(|help| !help.is_empty()), page].into_iter().flatten().collect::<Vec<_>>().join(" ");
-                diagnostic(PLC_SOURCE, span(file, text, "", p.start, p.end), p.message.clone(), hint)
-            })
-            .collect(),
+        Refused::Source(problems) => problems.iter().map(|p| problem(sources, p)).collect(),
         Refused::Programs(n) => whole(
             format!("the directory runs {n} program instances; exactly one is supported"),
             "Declare one PROGRAM instance in the CONFIGURATION, and call the other logic from it as function blocks.",
@@ -179,6 +168,10 @@ fn refusals(sources: &[(&str, &str)], refused: &Refused) -> Vec<Diagnostic> {
         Refused::CompilerStopped => whole(
             format!("{COMPILER} stopped on this program without a diagnostic"),
             "This is a fault of the compiler, not a verdict on the program. Take out the last change to find what it stops on.",
+        ),
+        Refused::NoMemory => whole(
+            "there is not enough free memory to check this program".to_string(),
+            "The compiler needs 256 MB of address space for its stack: close other programs, or raise the process's memory limit.",
         ),
         Refused::NoCycleTime => whole(
             "the program has no cycle time".to_string(),
@@ -189,6 +182,14 @@ fn refusals(sources: &[(&str, &str)], refused: &Refused) -> Vec<Diagnostic> {
             "Simulated time counts milliseconds: use an INTERVAL such as T#10ms or T#100ms.",
         ),
     }
+}
+
+pub(crate) fn problem(sources: &[(&str, &str)], p: &Problem) -> Diagnostic {
+    let (file, text) = sources.iter().find(|(file, _)| *file == p.file).unwrap_or(&sources[0]);
+    let page =
+        p.code.as_ref().map(|code| format!("{COMPILER} reports {code}: https://www.ironplc.com/reference/compiler/problems/{code}.html"));
+    let hint = [Some(p.help.clone()).filter(|help| !help.is_empty()), page].into_iter().flatten().collect::<Vec<_>>().join(" ");
+    diagnostic(PLC_SOURCE, span(file, text, "", p.start, p.end), p.message.clone(), hint)
 }
 
 fn not_utf8(file: &str, text: &str) -> Option<Diagnostic> {

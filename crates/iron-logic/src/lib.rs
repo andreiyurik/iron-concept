@@ -1,4 +1,5 @@
 mod limits;
+pub mod outline;
 mod usage;
 
 use iron_domain::time::Millis;
@@ -6,6 +7,7 @@ use iron_domain::{TagType, Value};
 use ironplc_codegen::EmptyLookup;
 use ironplc_container::Container;
 use ironplc_dsl::core::{FileId, SourceSpan};
+use ironplc_dsl::diagnostic::Diagnostic;
 use ironplc_parser::options::CompilerOptions;
 use ironplc_parser::{parse_program, tokenize_program};
 use ironplc_project::project::{MemoryBackedProject, Project};
@@ -29,6 +31,29 @@ pub struct Problem {
     pub help: String,
 }
 
+impl Problem {
+    fn of_the_compiler(d: &Diagnostic) -> Problem {
+        let label = said_about_the_program(&d.primary.message).map(|m| format!(": {m}")).unwrap_or_default();
+        Problem {
+            code: Some(d.code.clone()),
+            file: d.primary.file_id.to_string(),
+            start: d.primary.location.start,
+            end: d.primary.location.end,
+            message: format!("{}{label}", d.description()),
+            help: d.help.join(" "),
+        }
+    }
+}
+
+fn options() -> CompilerOptions {
+    CompilerOptions {
+        allow_c_style_comments: true,
+        allow_empty_var_blocks: true,
+        allow_missing_semicolon: true,
+        ..CompilerOptions::default()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Refused {
     Source(Vec<Problem>),
@@ -36,6 +61,7 @@ pub enum Refused {
     NoCycleTime,
     CycleTime(Duration),
     CompilerStopped,
+    NoMemory,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -151,13 +177,14 @@ impl Program {
     pub fn compile(sources: &[(&str, &str)]) -> Result<Program, Refused> {
         let compiled = std::thread::scope(|scope| {
             let compiler = std::thread::Builder::new().stack_size(COMPILER_STACK_BYTES);
-            compiler.spawn_scoped(scope, || Program::compile_here(sources)).ok()?.join().ok()
+            let running = compiler.spawn_scoped(scope, || Program::compile_here(sources)).map_err(|_| Refused::NoMemory)?;
+            running.join().map_err(|_| Refused::CompilerStopped)
         });
-        compiled.unwrap_or(Err(Refused::CompilerStopped))
+        compiled?
     }
 
     fn compile_here(sources: &[(&str, &str)]) -> Result<Program, Refused> {
-        let options = CompilerOptions::default();
+        let options = options();
         let id = |file: &str| FileId::from_string(file);
         let deep: Vec<Problem> =
             sources.iter().filter_map(|(file, text)| limits::too_deep(&tokenize_program(text, &id(file), &options, 0, 0).0)).collect();
@@ -174,18 +201,9 @@ impl Program {
             project.add_source(id(file), (*text).to_string());
         }
         let compiled = ironplc_project::compile(&mut project, &EmptyLookup, Vec::new());
-        let problems = compiled.diagnostics.iter().map(|d| {
-            let label = said_about_the_program(&d.primary.message).map(|m| format!(": {m}")).unwrap_or_default();
-            Problem {
-                code: Some(d.code.clone()),
-                file: d.primary.file_id.to_string(),
-                start: d.primary.location.start,
-                end: d.primary.location.end,
-                message: format!("{}{label}", d.description()),
-                help: d.help.join(" "),
-            }
-        });
-        let Some(container) = compiled.container else { return Err(Refused::Source(problems.collect())) };
+        let Some(container) = compiled.container else {
+            return Err(Refused::Source(compiled.diagnostics.iter().map(Problem::of_the_compiler).collect()));
+        };
         let instances = container.task_table.programs.len();
         if instances != 1 {
             return Err(Refused::Programs(instances));

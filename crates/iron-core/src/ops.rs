@@ -4,12 +4,14 @@ use crate::explain::{explain, Query};
 use crate::generate::{self, Primitive, PRIMITIVES};
 use crate::git;
 use crate::io_list::{self, Field};
+use crate::plc;
+use crate::plcopen;
 use crate::probe::{self, Device};
 use crate::project;
 use crate::sim;
 use crate::site::{self, Site};
 use crate::starters;
-use iron_config::diag::plural;
+use iron_config::diag::{plural, Diagnostic, Report};
 use iron_config::schema::listed;
 use iron_config::Files;
 use iron_domain::source::Table;
@@ -123,7 +125,7 @@ const fn param(name: &'static str, cli: Cli, kind: Kind, placeholder: &'static s
     Param { name, cli, kind, required: false, choices: &[], placeholder, description }
 }
 
-pub const OPERATIONS: [Operation; 8] = [
+pub const OPERATIONS: [Operation; 9] = [
     Operation {
         name: "validate",
         title: "Validate the project",
@@ -244,6 +246,7 @@ pub const OPERATIONS: [Operation; 8] = [
     TEST,
     REVIEW,
     SITE,
+    PLC,
     Operation {
         name: "probe",
         title: "Probe an unknown Modbus TCP device",
@@ -382,6 +385,42 @@ const SITE: Operation = Operation {
     examples: &["iron site values --area zone_1", "iron site history --tag zone_1.air_temperature --last 6h", "iron site alarms"],
     effects: Effects::READS_SITE,
     narrower: "ask for one area or tag, or a smaller limit",
+};
+
+const PLC: Operation = Operation {
+    name: "plc",
+    title: "Exchange the PLC program with CODESYS or TwinCAT",
+    summary: "export the program in plc/ as PLCopen XML for CODESYS or TwinCAT, or import the file exported there back into plc/",
+    description: "The Structured Text in plc/CONNECTION/ is the source; PLCopen XML carries it to the engineer's tool and back. `export` \
+                  writes FILE (CONNECTION.xml by default) and lists each variable with its register address and the task to check. \
+                  `import` reads a FILE exported by the tool and changes only the declarations and bodies that differ; everything \
+                  it cannot carry (ladder, function block diagrams, charts, methods, addresses) is refused at its line, and \
+                  what stays behind (libraries, pragmas) is named. Nothing is written when the project would not validate. \
+                  An import can move equipment: over MCP it is answered with status needs_person. `dry_run` shows the diff.",
+    params: &[
+        Param {
+            name: "what",
+            cli: Cli::Positional,
+            kind: Kind::Text,
+            required: true,
+            choices: &["export", "import"],
+            placeholder: "export|import",
+            description: "export or import.",
+        },
+        param("file", Cli::Positional, Kind::Text, "FILE", "The PLCopen XML file, relative to the project directory; import needs it."),
+        param(
+            "connection",
+            Cli::Named("--connection"),
+            Kind::Text,
+            "NAME",
+            "The PLC's connection, which names its directory in plc/; may be left out when there is one program.",
+        ),
+        param("dry_run", Cli::Named("--dry-run"), Kind::Flag, "", "Show the change as a diff and write nothing."),
+    ],
+    fields: &[],
+    examples: &["iron plc export", "iron plc import from_codesys.xml --dry-run"],
+    effects: Effects::WRITES_PROJECT,
+    narrower: "the change itself is complete; read a file for the rest",
 };
 
 const REVIEW: Operation = Operation {
@@ -716,6 +755,18 @@ pub fn run(op: &Operation, context: &Context, args: &Map<String, Json>) -> Resul
             Ok(done.outcome)
         }
         "edit" => edit_config(&Call { op, context, args, files: &files()? }, flag("dry_run")),
+        "plc" => {
+            let files = files()?;
+            let connection = plcopen::connection(&files, text("connection"))?;
+            let call = Call { op, context, args, files: &files };
+            match text("what").as_deref() {
+                Some("import") => {
+                    let file = text("file").ok_or("plc: name the exported file: iron plc import FILE")?;
+                    import_program(&call, &connection, &file, flag("dry_run"))
+                }
+                _ => export_program(&call, &connection, &text("file").unwrap_or_else(|| format!("{connection}.xml")), flag("dry_run")),
+            }
+        }
         "test" => Ok(simulate(&files()?)),
         "site" => {
             let ask = site::Ask {
@@ -804,6 +855,74 @@ fn edit_config(call: &Call, dry_run: bool) -> Result<Outcome, String> {
     let report = crate::validate(&now);
     let mut json = json!({ "base": base, "diff": diff, "diagnostics": report.diagnostics });
     let mut text = format!("{diff}{}", report.text());
+    landed.describe(&mut json, &mut text);
+    Ok(Outcome { json, text, ok: true })
+}
+
+fn refusal(files: &Files, diagnostics: Vec<Diagnostic>, said: &str) -> Outcome {
+    let report = Report { diagnostics, ..crate::validate(files) };
+    let mut json = report.to_json();
+    json["written"] = json!([]);
+    Outcome { json, text: format!("{}{said}\n", report.text()), ok: false }
+}
+
+fn export_program(call: &Call, connection: &str, file: &str, dry_run: bool) -> Result<Outcome, String> {
+    if !file.to_ascii_lowercase().ends_with(".xml") {
+        return Err(format!("plc: {file}: the export is a PLCopen XML file; give it a name ending in .xml"));
+    }
+    let path = project::inside(call.context.scope.root(), file).map_err(|e| e.to_string())?;
+    if path.exists() && !std::fs::read(&path).is_ok_and(|bytes| plcopen::is_ours(&plc::decode(&bytes))) {
+        return Err(format!(
+            "plc: {file} was not written by IRON and may hold the PLC tool's own changes; import it first, or export to another name"
+        ));
+    }
+    let exported = match plcopen::export(call.files, connection) {
+        Ok(exported) => exported,
+        Err(diagnostics) => return Ok(refusal(call.files, diagnostics, "nothing exported")),
+    };
+    let landed = call.land(&[(file.to_string(), exported.xml.clone())].into(), dry_run)?;
+    let mut json = json!({
+        "file": file,
+        "connection": connection,
+        "variables": exported.points,
+        "tasks": exported.cycles,
+        "diagnostics": exported.diagnostics,
+    });
+    let mut text = if dry_run { String::new() } else { format!("✅ {file}: the program of {connection} as PLCopen XML\n") };
+    text.push_str(&exported.text(file));
+    exported.diagnostics.iter().for_each(|d| _ = writeln!(text, "⚠️  {}:{} {}", d.location.file, d.location.line, d.message));
+    landed.describe(&mut json, &mut text);
+    Ok(Outcome { json, text, ok: true })
+}
+
+fn import_program(call: &Call, connection: &str, file: &str, dry_run: bool) -> Result<Outcome, String> {
+    let bytes = std::fs::read(call.context.scope.input(file)?).map_err(|e| format!("{file}: {e}"))?;
+    if std::str::from_utf8(&bytes).is_err() {
+        return Err(format!(
+            "plc: {file} is not UTF-8 text, so its comments and strings cannot be read safely; export it again from the PLC tool"
+        ));
+    }
+    let imported = match plcopen::import(call.files, connection, file, &plc::decode(&bytes)) {
+        Ok(imported) => imported,
+        Err(diagnostics) => return Ok(refusal(call.files, diagnostics, "nothing imported")),
+    };
+    let diff = diff_of(call.files, &imported.files);
+    let mut after = call.files.clone();
+    after.extend(imported.files.clone());
+    let mut report = crate::validate(&after);
+    if !report.is_valid() {
+        report.diagnostics.extend(imported.diagnostics);
+        let mut outcome = refusal(&after, report.diagnostics, "nothing imported: the project would not validate with this program");
+        outcome.json["diff"] = json!(diff);
+        outcome.text.insert_str(0, &diff);
+        return Ok(outcome);
+    }
+    let landed = call.land(&imported.files, dry_run)?;
+    let mut json = json!({ "file": file, "connection": connection, "diff": diff, "program": imported });
+    let mut text = format!("{diff}{}", imported.text());
+    imported.diagnostics.iter().for_each(|d| _ = writeln!(text, "⚠️  {}:{} {}", d.location.file, d.location.line, d.message));
+    report.diagnostics.extend(imported.diagnostics);
+    json["diagnostics"] = json!(report.diagnostics);
     landed.describe(&mut json, &mut text);
     Ok(Outcome { json, text, ok: true })
 }

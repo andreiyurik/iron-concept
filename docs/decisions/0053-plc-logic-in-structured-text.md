@@ -56,8 +56,8 @@ document a PLCopen XML import. No import was tried.
   server from starting.
 - **The process simulator plays the field.** The same `simulate:` generators
   as in `iron dev`, stepped once per PLC cycle.
-- **No download to a PLC.** Export is a file for the engineer's tool;
-  `trust-plcopen` is the first candidate to build it on.
+- **No download to a PLC.** Export is a file for the engineer's tool
+  ([ADR 0061](0061-the-codesys-exchange.md)).
 
 The behavior is specified in [plc-logic.md](../specs/plc-logic.md).
 
