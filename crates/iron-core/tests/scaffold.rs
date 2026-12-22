@@ -1,4 +1,4 @@
-use iron_core::scaffold::{scaffold, Template, AGENTS_MD};
+use iron_core::scaffold::{scaffold, Template, AGENTS_MD, COLLABORATION};
 use iron_testkit::dir::TempDir;
 use iron_testkit::repo;
 
@@ -9,15 +9,15 @@ fn req_cli_002_every_template_validates_and_passes_its_scenarios() {
         let report = iron_core::validate(&files);
         assert!(report.is_valid(), "{name}: {:#?}", report.diagnostics);
         assert!(report.tags > 0, "{name}");
-        let outcomes = iron_core::sim::test(&files).unwrap();
+        let outcomes = iron_core::sim::test(&files, iron_core::sim::TIME_LIMIT).unwrap();
         assert!(outcomes.iter().all(|o| o.passed), "{name}: {outcomes:#?}");
     }
 }
 
 #[test]
-fn req_cli_004_blank_holds_only_tags_and_agents_md() {
+fn req_cli_004_blank_holds_only_tags_and_the_collaboration_files() {
     let files = scaffold(Template::Blank).unwrap();
-    assert!(files.keys().all(|f| f == "AGENTS.md" || f.starts_with("config/tags/")), "{:?}", files.keys());
+    assert!(files.keys().all(|f| COLLABORATION.iter().any(|(path, _)| path == f) || f.starts_with("config/tags/")), "{:?}", files.keys());
     assert!(files.keys().any(|f| f.starts_with("config/tags/")));
 }
 
@@ -25,7 +25,9 @@ fn req_cli_004_blank_holds_only_tags_and_agents_md() {
 fn every_site_template_matches_its_example_byte_for_byte() {
     for name in ["greenhouse", "pump_station", "boiler"] {
         let mut files = scaffold(Template::parse(name).unwrap()).unwrap();
-        assert_eq!(files.remove("AGENTS.md").as_deref(), Some(AGENTS_MD));
+        for (path, text) in COLLABORATION {
+            assert_eq!(files.remove(path).as_deref(), Some(text), "{path}");
+        }
         let example = iron_core::project::load(&repo::path(&format!("examples/{name}"))).unwrap();
         assert_eq!(files, example, "{name}");
     }
@@ -46,7 +48,7 @@ fn planned_and_unknown_templates_are_refused_by_name() {
 #[test]
 fn req_cfg_010_blank_is_exactly_what_its_edit_operations_produce() {
     let mut files = scaffold(Template::Blank).unwrap();
-    files.remove("AGENTS.md");
+    COLLABORATION.iter().for_each(|(path, _)| drop(files.remove(*path)));
     let edits = Template::Blank.edits();
     assert!(!edits.is_empty());
     assert_eq!(files, iron_core::edit::apply(&iron_core::Files::new(), &edits).unwrap());

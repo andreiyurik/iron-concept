@@ -1,0 +1,64 @@
+use iron_config::mimic::is_mimic_file;
+use iron_config::schema::{is_yaml, CONFIG_DIR};
+use iron_config::Files;
+use std::path::Path;
+use std::process::Command;
+
+const HEAD: &str = "HEAD";
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Range {
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+pub fn parse(root: &Path, range: Option<&str>) -> Result<Range, String> {
+    git(root, &["rev-parse", "--git-dir"])
+        .map_err(|e| format!("review compares versions kept in Git: run `git init` and commit the project first ({e})"))?;
+    let Some(range) = range else {
+        let from = resolve(root, HEAD).ok();
+        return Ok(Range { from, to: None });
+    };
+    let or_head = |rev: &str| resolve(root, if rev.is_empty() { HEAD } else { rev });
+    if let Some((from, to)) = range.split_once("...") {
+        let (from, to) = (or_head(from)?, or_head(to)?);
+        let base = git(root, &["merge-base", &from, &to])?;
+        return Ok(Range { from: Some(String::from_utf8_lossy(&base).trim().to_string()), to: Some(to) });
+    }
+    match range.split_once("..") {
+        Some((from, to)) => Ok(Range { from: Some(or_head(from)?), to: Some(or_head(to)?) }),
+        None => Ok(Range { from: Some(resolve(root, range)?), to: None }),
+    }
+}
+
+pub fn files(root: &Path, commit: &str) -> Result<Files, String> {
+    let listed = git(root, &["ls-tree", "-r", "-z", "--name-only", commit, "--", CONFIG_DIR])?;
+    let mut files = Files::new();
+    for name in listed.split(|b| *b == 0).filter(|n| !n.is_empty()) {
+        let name = std::str::from_utf8(name).map_err(|_| format!("{commit}: a file name under {CONFIG_DIR} is not UTF-8"))?;
+        if !(is_yaml(name) || is_mimic_file(name)) {
+            continue;
+        }
+        let text = git(root, &["cat-file", "blob", &format!("{commit}:./{name}")])?;
+        let text = String::from_utf8(text).map_err(|_| format!("{name} at {commit} is not UTF-8"))?;
+        files.insert(name.to_string(), text);
+    }
+    Ok(files)
+}
+
+fn resolve(root: &Path, revision: &str) -> Result<String, String> {
+    let wanted = format!("{revision}^{{commit}}");
+    let found = git(root, &["rev-parse", "--verify", "--quiet", "--end-of-options", &wanted])
+        .map_err(|e| format!("'{revision}' names no commit here ({e}); give a commit, FROM..TO, or nothing for the uncommitted changes"))?;
+    Ok(String::from_utf8_lossy(&found).trim().to_string())
+}
+
+fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
+    let out = Command::new("git").arg("-C").arg(root).args(args).output().map_err(|e| format!("cannot run git: {e}"))?;
+    if out.status.success() {
+        Ok(out.stdout)
+    } else {
+        let why = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        Err(format!("git {}: {}", args[0], if why.is_empty() { "failed".into() } else { why }))
+    }
+}

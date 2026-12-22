@@ -109,6 +109,12 @@ fn req_agt_011_a_tool_result_is_the_cli_json_document() {
         (("explain", json!({ "ref": "zone_1.vpd" })), vec!["explain", "zone_1.vpd", "--json"]),
         (("explain", json!({ "area": "zone_2" })), vec!["explain", "--area", "zone_2", "--json"]),
         (("explain", json!({ "effective": true, "ref": "site" })), vec!["explain", "--effective", "site", "--json"]),
+        (("explain", json!({})), vec!["explain", "--json"]),
+        (("test", json!({})), vec!["test", "--sim", "--json"]),
+        (
+            ("edit", json!({ "op": "set", "ref": "zone_1.air_temperature.alarms.high.limit", "value": 34, "dry_run": true })),
+            vec!["edit", "set", "zone_1.air_temperature.alarms.high.limit", "34", "--dry-run", "--json"],
+        ),
         (("explain", json!({ "manifest": true })), vec!["explain", "--manifest", "--json"]),
         (("explain", json!({ "ref": "nowhere" })), vec!["explain", "nowhere", "--json"]),
     ];
@@ -214,7 +220,7 @@ fn req_agt_013_generate_writes_only_inside_the_project_it_serves() {
     assert!(exists && cwd_untouched && validated);
     for outside in ["../x.yaml", "/tmp/x.yaml", "config/../../x.yaml", ""] {
         let files: iron_core::Files = [(outside.to_string(), String::new())].into();
-        assert!(iron_core::project::write(Path::new("unused"), &files).is_err(), "{outside}");
+        assert!(iron_core::project::write(Path::new("unused"), &iron_core::Files::new(), &files).is_err(), "{outside}");
     }
 }
 
@@ -283,4 +289,92 @@ fn req_agt_011_req_fld_001_the_probe_tool_answers_what_the_cli_answers_and_reads
     let functions: Vec<u8> = iron_testkit::modbus::requests(&dev).iter().map(|(f, _, _)| *f).collect();
     assert_eq!(functions, [4, 1, 4, 1]);
     assert!(iron_testkit::modbus::writes(&dev).is_empty());
+}
+
+fn copy_of_greenhouse(name: &str) -> TempDir {
+    let dir = TempDir::new(&format!("mcp-{name}"));
+    let files = iron_core::project::load(&repo::path("examples/greenhouse")).unwrap();
+    iron_core::project::write(dir.path(), &iron_core::Files::new(), &files).unwrap();
+    dir
+}
+
+#[test]
+fn req_agt_016_017_an_edit_previews_then_writes_exactly_that_or_refuses_a_file_changed_since() {
+    let dir = copy_of_greenhouse("edit");
+    let before = tree(&dir);
+    let limit = |value: Json| json!({ "op": "set", "ref": "zone_1.air_temperature.alarms.high.limit", "value": value });
+    let mut dry = limit(json!(34));
+    dry["dry_run"] = json!(true);
+    let preview = tool_results(&dir, &[("edit", dry)])[0]["structuredContent"].clone();
+    assert_eq!((&preview["status"], &preview["written"], &preview["equipment"][0]["kind"]), (&json!("dry-run"), &json!([]), &Json::Null));
+    assert!(preview["diff"].as_str().unwrap().contains("+"), "{preview:#}");
+    assert_eq!(tree(&dir), before);
+    let mut real = limit(json!("34"));
+    real["base"] = preview["base"].clone();
+    let results = tool_results(&dir, &[("edit", real.clone()), ("edit", real), ("edit", limit(json!(9999)))]);
+    assert_eq!(results[0]["structuredContent"]["diff"], preview["diff"]);
+    assert_eq!(results[0]["structuredContent"]["written"], json!(["config/tags/zone_1.yaml"]));
+    assert_eq!(results[1]["isError"], true, "the base is stale after the write");
+    assert!(results[1]["content"][0]["text"].as_str().unwrap().contains("changed since"));
+    let refused = &results[2]["structuredContent"];
+    assert_eq!((&refused["status"], &refused["written"]), (&json!("invalid"), &json!([])), "{refused:#}");
+    let together = json!({ "edits": [
+        { "op": "set", "ref": "zone_2.air_temperature.range", "value": [-10, 90] },
+        { "op": "set", "ref": "zone_2.air_temperature.alarms.high.limit", "value": 80 },
+    ] });
+    let outside = json!({ "op": "set", "ref": "a.b", "value": 1, "file": "../x.yaml" });
+    let results = tool_results(&dir, &[("edit", together), ("edit", outside)]);
+    assert_eq!(results[0]["structuredContent"]["status"], "ok", "{:#}", results[0]);
+    assert_eq!(results[1]["structuredContent"]["diagnostics"][0]["code"], "IRON-E070", "{:#}", results[1]);
+}
+
+#[test]
+fn req_agt_018_019_a_change_that_can_move_equipment_is_left_to_a_person_who_can_apply_it() {
+    let dir = copy_of_greenhouse("person");
+    let before = tree(&dir);
+    let project = iron_core::project::load(&dir).unwrap();
+    let command = iron_core::manifest::build(&project).unwrap().commands.keys().next().unwrap().clone();
+    let edit = json!({ "op": "set", "ref": format!("{command}.description"), "value": "It's open" });
+    let new = json!({ "what": "command", "name": "site.siren", "target": "modbus://gh_node_1/coil/0x0013", "type": "bool" });
+    let results = tool_results(&dir, &[("edit", edit), ("generate", new)]);
+    let proposal = &results[0]["structuredContent"];
+    assert_eq!((&proposal["status"], &proposal["written"]), (&json!("needs_person"), &json!([])), "{proposal:#}");
+    assert_eq!(proposal["equipment"][0]["name"], json!(command));
+    let siren = &results[1]["structuredContent"];
+    assert_eq!((&siren["status"], &siren["equipment"][0]["name"]), (&json!("needs_person"), &json!("site.siren")), "{siren:#}");
+    assert_eq!(tree(&dir), before);
+    let apply = proposal["apply"].as_str().unwrap();
+    let on_path = Path::new(env!("CARGO_BIN_EXE_iron")).parent().unwrap();
+    let path = format!("{}:{}", on_path.display(), std::env::var("PATH").unwrap());
+    for apply in [apply, siren["apply"].as_str().unwrap()] {
+        let run = Command::new("sh").args(["-c", apply]).current_dir(dir.path()).env("PATH", &path).output().unwrap();
+        assert!(run.status.success(), "{apply}: {}", String::from_utf8_lossy(&run.stderr));
+        assert!(String::from_utf8(run.stdout).unwrap().contains("can move equipment"), "{apply}");
+    }
+    let shown = cli_json(&dir, &["explain", &command, "--json"]);
+    assert_eq!(shown["commands"][&command]["config"]["description"], "It's open");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_iron"))
+        .args(["agent", "mcp", dir.to_str().unwrap(), "--allow-equipment-changes"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let again = call(1, "edit", &json!({ "op": "set", "ref": format!("{command}.description"), "value": "Open" }));
+    writeln!(child.stdin.take().unwrap(), "{}\n{again}", handshake()).unwrap();
+    let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+    let allowed: Json = serde_json::from_str(out.lines().nth(1).unwrap()).unwrap();
+    assert_eq!(allowed["result"]["structuredContent"]["status"], "ok", "{allowed:#}");
+}
+
+#[test]
+fn req_agt_022_an_answer_over_the_limit_is_cut_and_says_what_to_ask_instead() {
+    let dir = TempDir::new("mcp-large");
+    let tag = |i: usize| format!("  t_{i}: {{ source: \"sim://sine:0:10:60s\", type: float32, unit: m, range: [0, 10] }}\n");
+    std::fs::create_dir_all(dir.join("config/tags")).unwrap();
+    std::fs::write(dir.join("config/tags/a.yaml"), format!("a:\n{}", (0..500).map(tag).collect::<String>())).unwrap();
+    let doc = tool_results(&dir, &[("explain", json!({ "area": "a" }))])[0]["structuredContent"].clone();
+    assert!(doc.to_string().chars().count() < iron_core::mcp::MAX_ANSWER_CHARS + 500);
+    assert_eq!(doc["truncated"]["fields"]["tags"]["of"], 500, "{:#}", doc["truncated"]);
+    assert_eq!(doc["truncated"]["fields"]["tags"]["shown"], doc["tags"].as_object().unwrap().len());
+    assert!(doc["truncated"]["next"].as_str().unwrap().contains("ref"));
 }

@@ -185,8 +185,9 @@ A closed set, implemented once in `iron-core`:
   `iron generate`, `iron upgrade`, and any future form, binding tool, or
   agent tool — MUST do so through these operations. `REQ-CFG-010 integration`
 
-The operations' callers are CLI commands (`iron generate`, `iron diff
---pull`, `iron upgrade`) and the MCP `generate` tool, which is the same code.
+The operations' callers are CLI commands (`iron edit`, `iron generate`,
+`iron diff --pull`, `iron upgrade`) and the MCP `edit` and `generate` tools,
+which are the same code.
 The visual editor of mimics ([visual-system.md](visual-system.md#layer-3--visual-editor))
 runs inside `iron dev` on a workstation and calls the same operations on
 mimic files, below. A tag table for tags, alarms, and commands arrives with

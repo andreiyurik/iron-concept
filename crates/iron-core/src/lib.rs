@@ -1,6 +1,9 @@
+pub mod drawing;
 pub mod edit;
+pub mod equipment;
 pub mod explain;
 pub mod generate;
+pub mod git;
 pub mod io_list;
 pub mod manifest;
 pub mod mcp;

@@ -21,7 +21,7 @@ pub fn apply_json(files: &Files, edits: &[Json]) -> Result<Files, Report> {
     apply(files, &parsed)
 }
 
-fn parse(edit: &Json) -> Result<Edit, (String, String)> {
+pub(super) fn parse(edit: &Json) -> Result<Edit, (String, String)> {
     let object = edit.as_object().ok_or_else(|| (String::new(), "an edit is a JSON object".to_string()))?;
     let file = object.get("file").and_then(Json::as_str).unwrap_or_default().to_string();
     let fail = |message: String| (file.clone(), message);

@@ -1,8 +1,12 @@
+use crate::edit;
+use crate::equipment::{self, Change};
 use crate::explain::{explain, Query};
 use crate::generate::{self, Primitive, PRIMITIVES};
+use crate::git;
 use crate::io_list::{self, Field};
 use crate::probe::{self, Device};
 use crate::project;
+use crate::sim;
 use crate::starters;
 use iron_config::diag::plural;
 use iron_config::schema::listed;
@@ -16,6 +20,7 @@ use std::path::Path;
 pub enum Kind {
     Flag,
     Text,
+    Edits,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -45,6 +50,7 @@ pub struct Operation {
     pub fields: &'static [Primitive],
     pub examples: &'static [&'static str],
     pub effects: Effects,
+    pub narrower: &'static str,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -84,16 +90,23 @@ impl Scope<'_> {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EquipmentChanges {
+    Written,
+    LeftToAPerson,
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Context<'a> {
     pub scope: Scope<'a>,
     pub device: Option<Device>,
+    pub equipment: EquipmentChanges,
 }
 
 impl<'a> Context<'a> {
     #[must_use]
-    pub fn new(scope: Scope<'a>, device: Option<Device>) -> Context<'a> {
-        Context { scope, device }
+    pub fn new(scope: Scope<'a>, device: Option<Device>, equipment: EquipmentChanges) -> Context<'a> {
+        Context { scope, device, equipment }
     }
 }
 
@@ -108,7 +121,7 @@ const fn param(name: &'static str, cli: Cli, kind: Kind, placeholder: &'static s
     Param { name, cli, kind, required: false, choices: &[], placeholder, description }
 }
 
-pub const OPERATIONS: [Operation; 4] = [
+pub const OPERATIONS: [Operation; 7] = [
     Operation {
         name: "validate",
         title: "Validate the project",
@@ -119,15 +132,18 @@ pub const OPERATIONS: [Operation; 4] = [
         fields: &[],
         examples: &[],
         effects: Effects::READS_PROJECT,
+        narrower: "fix the diagnostics shown and validate again",
     },
     Operation {
         name: "explain",
         title: "Explain from the derived manifest",
-        summary: "give REF (a tag, a command, a device type, or an instance), --area AREA (a context pack), --effective [REF] (YAML with defaults), or --manifest",
-        description: "Answer from the plant manifest derived from the spec files. Give exactly one of: `ref` (a tag or command path: \
+        summary: "nothing for an overview; REF (a tag, a command, a device type, or an instance), --area AREA (a context pack), --mimic NAME (a drawing's bindings), \
+                  --effective [REF] (YAML with defaults), or --manifest",
+        description: "Answer from the plant manifest derived from the spec files. Without arguments: the areas, \
+                      connections, and mimics; start there. Otherwise give exactly one of: `ref` (a tag or command path: \
                       where it comes from, what reads it, who owns it; or a device type: its parameters and instances; or an \
                       instance: its parameters and overrides), `area` (a context pack for one area; neighbours appear by name \
-                      only), `effective` (tags and commands with defaults applied; `ref` may narrow it to an area, tag, or command), or \
+                      only), `mimic` (one drawing: its elements, bindings, buttons, labels, and the tags it does not show), `effective` (tags and commands with defaults applied; `ref` may narrow it to an area, tag, or command), or \
                       `manifest` (the whole manifest).",
         params: &[
             param(
@@ -138,12 +154,14 @@ pub const OPERATIONS: [Operation; 4] = [
                 "A tag or command path such as zone_1.air_temperature, a device type, or an instance; with `effective`, a scope.",
             ),
             param("area", Cli::Named("--area"), Kind::Text, "AREA", "An area name: return its context pack."),
+            param("mimic", Cli::Named("--mimic"), Kind::Text, "NAME", "A mimic's name: return what the drawing shows and commands."),
             param("effective", Cli::Named("--effective"), Kind::Flag, "", "Return the effective tags and commands."),
-            param("manifest", Cli::Named("--manifest"), Kind::Flag, "", "Return the whole manifest."),
+            param("manifest", Cli::Named("--manifest"), Kind::Flag, "", "Return the whole manifest; large on a real site."),
         ],
         fields: &[],
         examples: &[],
         effects: Effects::READS_PROJECT,
+        narrower: "ask for one entry with ref, or one area with area",
     },
     Operation {
         name: "generate",
@@ -216,7 +234,11 @@ pub const OPERATIONS: [Operation; 4] = [
             "iron generate from-io-list IO_List.xlsx --area boiler --connection plc_01",
         ],
         effects: Effects::WRITES_PROJECT,
+        narrower: "the change itself is complete; read a file for the rest",
     },
+    EDIT,
+    TEST,
+    REVIEW,
     Operation {
         name: "probe",
         title: "Probe an unknown Modbus TCP device",
@@ -257,8 +279,91 @@ pub const OPERATIONS: [Operation; 4] = [
         fields: &[],
         examples: &[],
         effects: Effects::READS_DEVICE,
+        narrower: "scan a smaller range",
     },
 ];
+
+const EDIT: Operation = Operation {
+    name: "edit",
+    title: "Change, add, or remove configuration",
+    summary: "set, add, or remove one entry or field by its dotted path, keeping every comment; --dry-run shows the diff",
+    description: "Change existing configuration by its dotted path; every other byte of the file, comments included, stays. \
+                  `op` set changes a field or adds it, add creates an entry, remove deletes one. Example: op=set, \
+                  ref=zone_1.air_temperature.alarms.high.limit, value=34. The answer has the diff, the diagnostics, and `base`. \
+                  Nothing is written when the project would not validate: fix every error in one call with `edits`. \
+                  `dry_run` writes nothing; pass its `base` back to write exactly what was shown. A change that can move equipment \
+                  is marked in `equipment`; over MCP it is not written but answered with status needs_person and the command for a person.",
+    params: &[
+        Param {
+            name: "op",
+            cli: Cli::Positional,
+            kind: Kind::Text,
+            required: false,
+            choices: &["set", "add", "remove"],
+            placeholder: "OP",
+            description: "set, add, or remove.",
+        },
+        param("ref", Cli::Positional, Kind::Text, "REF", "The dotted path, such as zone_1.air_temperature.alarms.high.limit."),
+        param(
+            "value",
+            Cli::Positional,
+            Kind::Text,
+            "VALUE",
+            "The new value as text: 34, true, [0, 100], or { limit: 8, priority: 2, message: \"High\" }.",
+        ),
+        param("file", Cli::Named("--file"), Kind::Text, "FILE", "The file, when the path is in two files or the entry is top-level."),
+        param(
+            "edits",
+            Cli::Named("--edits"),
+            Kind::Edits,
+            "JSON",
+            "Several edits written together or not at all: a list of {op, ref, value, file}. On config/mimics/NAME.svg an edit has \
+             op, file, and element with attribute and value, or element with text.",
+        ),
+        param("base", Cli::Named("--base"), Kind::Text, "BASE", "The `base` of a dry run: refuse if the files changed since."),
+        param("dry_run", Cli::Named("--dry-run"), Kind::Flag, "", "Show the change as a diff and write nothing."),
+    ],
+    fields: &[],
+    examples: &[
+        "iron edit set zone_1.air_temperature.alarms.high.limit 34",
+        "iron edit add zone_1.air_temperature.alarms.low \"{ limit: 5, priority: 2, message: Cold }\"",
+        "iron edit remove zone_1.humidity --dry-run",
+        "iron edit set plc_01.host 192.168.1.11 --file config/connections.yaml",
+    ],
+    effects: Effects::WRITES_PROJECT,
+    narrower: "the change itself is complete; read a file for the rest",
+};
+
+const TEST: Operation = Operation {
+    name: "test",
+    title: "Run the simulation scenarios",
+    summary: "run every scenario of test/sim/scenarios/ on the simulated project",
+    description: "Run every scenario in test/sim/scenarios/ against the project's tags and alarms, with no device and no waiting: \
+                  scenario time is computed. Stops after 30 seconds. Each failure names the time, the alarm, what was expected, \
+                  and the tag's value then. Run it after validate.",
+    params: &[param("sim", Cli::Named("--sim"), Kind::Flag, "", "Simulation scenarios; the only level there is, so it may be left out.")],
+    fields: &[],
+    examples: &["iron test --sim"],
+    effects: Effects::READS_PROJECT,
+    narrower: "fix the failures shown and test again",
+};
+
+const REVIEW: Operation = Operation {
+    name: "review",
+    title: "Show which changes can move equipment",
+    summary: "of the uncommitted changes, or of COMMIT or FROM..TO, show those that can move equipment",
+    description: "Compare two versions of the project and list the changes that can move equipment: a command or its rules, the \
+                  tags its rules and feedback read, the connections those use, and a mimic's command buttons. Without `range`: the \
+                  files as they are against the last commit.",
+    params: &[
+        param("range", Cli::Positional, Kind::Text, "COMMIT|FROM..TO", "A commit to compare the files with, or a Git range."),
+        param("check", Cli::Named("--check"), Kind::Flag, "", "Fail (exit 1) when a change can move equipment, for CI."),
+    ],
+    fields: &[],
+    examples: &["iron review", "iron review origin/main...HEAD --check"],
+    effects: Effects::READS_PROJECT,
+    narrower: "review a smaller range",
+};
 
 #[must_use]
 pub fn find(name: &str) -> Option<&'static Operation> {
@@ -294,7 +399,14 @@ impl Operation {
             .iter()
             .map(|p| {
                 let mut schema = json!({ "description": p.description });
-                schema["type"] = json!(if p.kind == Kind::Flag { "boolean" } else { "string" });
+                match p.kind {
+                    Kind::Flag => schema["type"] = json!("boolean"),
+                    Kind::Text => schema["type"] = json!("string"),
+                    Kind::Edits => {
+                        schema["type"] = json!("array");
+                        schema["items"] = json!({ "type": "object", "required": ["op"] });
+                    }
+                }
                 if !p.choices.is_empty() {
                     schema["enum"] = json!(p.choices);
                 }
@@ -320,7 +432,7 @@ impl Operation {
                 (Cli::Positional, _) if p.choices.len() == 1 => p.choices[0].to_string(),
                 (Cli::Positional, _) => p.placeholder.to_string(),
                 (Cli::Named(flag), Kind::Flag) => flag.to_string(),
-                (Cli::Named(flag), Kind::Text) => format!("{flag} {}", p.placeholder),
+                (Cli::Named(flag), _) => format!("{flag} {}", p.placeholder),
             };
             let _ = if p.required { write!(out, " {shown}") } else { write!(out, " [{shown}]") };
         }
@@ -338,7 +450,7 @@ impl Operation {
             let shown = match (p.cli, p.kind) {
                 (Cli::Positional, _) => p.placeholder.to_string(),
                 (Cli::Named(flag), Kind::Flag) => flag.to_string(),
-                (Cli::Named(flag), Kind::Text) => format!("{flag} {}", p.placeholder),
+                (Cli::Named(flag), _) => format!("{flag} {}", p.placeholder),
             };
             let _ = writeln!(out, "  {shown:<24} {}", p.description);
         }
@@ -372,6 +484,10 @@ impl Operation {
             })?;
             match (kind, value) {
                 (Kind::Flag, Json::Bool(_)) => {}
+                (Kind::Edits, Json::Array(_) | Json::String(_)) => {}
+                (Kind::Edits, _) => return Err(format!("{key}: expected a list of edits")),
+                (Kind::Text, Json::Number(_) | Json::Bool(_)) if choices.is_empty() => {}
+                (Kind::Text, Json::Array(_) | Json::Object(_)) if self.name == "edit" && key == "value" => {}
                 (Kind::Text, Json::String(s)) if choices.is_empty() || choices.contains(&s.as_str()) => {}
                 (Kind::Text, Json::String(s)) => return Err(format!("{key}: '{s}' is not one of {}", choices.join(", "))),
                 (Kind::Flag, _) => return Err(format!("{key}: expected true or false")),
@@ -383,6 +499,91 @@ impl Operation {
             None => Ok(()),
         }
     }
+}
+
+fn quoted(text: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_-./:=@".contains(c);
+    if !text.is_empty() && text.chars().all(plain) {
+        text.to_string()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    }
+}
+
+fn command_line(op: &Operation, args: &Map<String, Json>) -> String {
+    let mut out = format!("iron {}", op.name);
+    let shown = |value: &Json| quoted(&value.as_str().map_or_else(|| value.to_string(), str::to_string));
+    for p in op.params {
+        match (p.cli, args.get(p.name)) {
+            (_, None | Some(Json::Bool(false))) => {}
+            (Cli::Positional, Some(value)) => _ = write!(out, " {}", shown(value)),
+            (Cli::Named(flag), Some(Json::Bool(true))) if p.kind == Kind::Flag => _ = write!(out, " {flag}"),
+            (Cli::Named(flag), Some(value)) => _ = write!(out, " {flag} {}", shown(value)),
+        }
+    }
+    for field in op.field_names() {
+        if let Some(value) = args.get(field).filter(|_| !op.params.iter().any(|p| p.name == field)) {
+            let _ = write!(out, " {} {}", generate::flag(field), shown(value));
+        }
+    }
+    out
+}
+
+struct Call<'a> {
+    op: &'a Operation,
+    context: &'a Context<'a>,
+    args: &'a Map<String, Json>,
+    files: &'a Files,
+}
+
+struct Landed {
+    status: &'static str,
+    written: Vec<String>,
+    equipment: Vec<Change>,
+    apply: Option<String>,
+}
+
+impl Call<'_> {
+    fn land(&self, changed: &Files, dry_run: bool) -> Result<Landed, String> {
+        let mut after = self.files.clone();
+        after.extend(changed.clone());
+        let equipment = equipment::changes(self.files, &after);
+        if dry_run {
+            return Ok(Landed { status: "dry-run", written: Vec::new(), equipment, apply: None });
+        }
+        if !equipment.is_empty() && self.context.equipment == EquipmentChanges::LeftToAPerson {
+            let apply = Some(command_line(self.op, self.args));
+            return Ok(Landed { status: "needs_person", written: Vec::new(), equipment, apply });
+        }
+        project::write(self.context.scope.root(), self.files, changed).map_err(|e| e.to_string())?;
+        Ok(Landed { status: "ok", written: changed.keys().cloned().collect(), equipment, apply: None })
+    }
+}
+
+const NEEDS_PERSON: &str = "Nothing was written: this can move equipment, so a person decides. Show the person this change; \
+                            to accept it, the person runs `apply` in the project directory.";
+
+impl Landed {
+    fn describe(&self, json: &mut Json, text: &mut String) {
+        json["status"] = json!(self.status);
+        json["written"] = json!(self.written);
+        json["equipment"] = json!(self.equipment);
+        text.push_str(&equipment::text(&self.equipment));
+        if let Some(apply) = &self.apply {
+            json["apply"] = json!(apply);
+            json["next"] = json!(NEEDS_PERSON);
+            let _ = writeln!(text, "{NEEDS_PERSON}\n  {apply}");
+        }
+        if self.status == "dry-run" {
+            text.push_str("nothing written (--dry-run)\n");
+        }
+    }
+}
+
+fn normal_scalars(op: &Operation, args: Map<String, Json>) -> Map<String, Json> {
+    let is_text = |k: &str| op.params.iter().find(|p| p.name == k).is_none_or(|p| p.kind == Kind::Text);
+    let scalar = |v: &Json| matches!(v, Json::Number(_) | Json::Bool(_));
+    args.into_iter().map(|(k, v)| if is_text(&k) && scalar(&v) { (k, json!(v.to_string())) } else { (k, v) }).collect()
 }
 
 fn io_list_file_as_name(op: &Operation, args: &Map<String, Json>) -> Map<String, Json> {
@@ -401,6 +602,7 @@ pub fn run(op: &Operation, context: &Context, args: &Map<String, Json>) -> Resul
     let root = scope.root();
     let args = &io_list_file_as_name(op, args);
     op.check(args)?;
+    let args = &normal_scalars(op, args.clone());
     let text = |k: &str| args.get(k).and_then(Json::as_str).map(str::to_string);
     let flag = |k: &str| args.get(k).and_then(Json::as_bool).unwrap_or(false);
     let files = || project::load(root).map_err(|e| e.to_string());
@@ -410,12 +612,14 @@ pub fn run(op: &Operation, context: &Context, args: &Map<String, Json>) -> Resul
             Ok(Outcome { json: report.to_json(), text: report.text(), ok: report.is_valid() })
         }
         "explain" => {
-            let query = match (text("ref"), text("area"), flag("effective"), flag("manifest")) {
-                (scope, None, true, false) => Query::Effective(scope),
-                (None, None, false, true) => Query::Manifest,
-                (None, Some(area), false, false) => Query::Area(area),
-                (Some(r), None, false, false) => Query::Ref(r),
-                _ => return Err(format!("explain: give exactly one of ref, area, effective, manifest; usage: {}", op.usage())),
+            let query = match (text("ref"), text("area"), text("mimic"), flag("effective"), flag("manifest")) {
+                (None, None, None, false, false) => Query::Overview,
+                (scope, None, None, true, false) => Query::Effective(scope),
+                (None, None, None, false, true) => Query::Manifest,
+                (None, Some(area), None, false, false) => Query::Area(area),
+                (None, None, Some(mimic), false, false) => Query::Mimic(mimic),
+                (Some(r), None, None, false, false) => Query::Ref(r),
+                _ => return Err(format!("explain: give at most one of ref, area, mimic, effective, manifest; usage: {}", op.usage())),
             };
             Ok(match explain(&files()?, &query) {
                 Ok(answer) => Outcome { json: answer.json, text: answer.text, ok: answer.found },
@@ -431,7 +635,7 @@ pub fn run(op: &Operation, context: &Context, args: &Map<String, Json>) -> Resul
                 let given = args.iter().filter(|(k, _)| !["what", "name", "dry_run"].contains(&k.as_str()));
                 let given = given.filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect();
                 let request = generate::Request::new(primitive, &text("name").unwrap_or_default(), &given)?;
-                generate_entry(root, &files()?, &request, flag("dry_run"))
+                generate_entry(&Call { op, context, args, files: &files()? }, &request, flag("dry_run"))
             }
             None => {
                 if let Some(field) = args.keys().find(|k| op.field_names().contains(&k.as_str())) {
@@ -441,8 +645,7 @@ pub fn run(op: &Operation, context: &Context, args: &Map<String, Json>) -> Resul
                     ));
                 }
                 import_io_list(
-                    scope,
-                    &files()?,
+                    &Call { op, context, args, files: &files()? },
                     text("name").unwrap_or_default(),
                     text("map"),
                     text("sheet"),
@@ -454,7 +657,7 @@ pub fn run(op: &Operation, context: &Context, args: &Map<String, Json>) -> Resul
         "probe" => {
             let device = context.device.ok_or("probe: this build has no device access; run `iron probe` from the iron binary")?;
             let tables = [("holding", Table::Holding), ("input", Table::Input), ("coil", Table::Coil), ("discrete", Table::Discrete)];
-            let args = probe::Args {
+            let probe = probe::Args {
                 host: text("host").unwrap_or_default(),
                 unit_id: text("unit_id"),
                 ranges: tables.iter().filter_map(|(name, table)| Some((*table, text(name)?))).collect(),
@@ -463,58 +666,167 @@ pub fn run(op: &Operation, context: &Context, args: &Map<String, Json>) -> Resul
                 interval: text("interval"),
                 write: flag("write"),
             };
-            let done = probe::run(files(), &args, device)?;
-            project::write(root, &done.changed).map_err(|e| e.to_string())?;
+            let loaded = files();
+            let mut done = probe::run(loaded.clone(), &probe, device)?;
+            if let (false, Ok(loaded)) = (done.changed.is_empty(), &loaded) {
+                let landed = Call { op, context, args, files: loaded }.land(&done.changed, false)?;
+                if landed.apply.is_some() {
+                    done.outcome.text = diff_of(loaded, &done.changed);
+                }
+                landed.describe(&mut done.outcome.json, &mut done.outcome.text);
+            }
             Ok(done.outcome)
         }
+        "edit" => edit_config(&Call { op, context, args, files: &files()? }, flag("dry_run")),
+        "test" => Ok(simulate(&files()?)),
+        "review" => review(root, text("range").as_deref(), flag("check")),
         other => Err(format!("unknown operation '{other}'")),
     }
 }
 
-fn generate_entry(root: &Path, files: &Files, request: &generate::Request, dry_run: bool) -> Result<Outcome, String> {
-    let generated = match generate::generate(files, request) {
+fn generate_entry(call: &Call, request: &generate::Request, dry_run: bool) -> Result<Outcome, String> {
+    let generated = match generate::generate(call.files, request) {
         Ok(generated) => generated,
         Err(report) => return Ok(Outcome { json: report.to_json(), text: format!("{}nothing written\n", report.text()), ok: false }),
     };
-    let diff = diff_of(files, &generated.changed);
-    if !dry_run {
-        project::write(root, &generated.changed).map_err(|e| e.to_string())?;
-    }
+    let diff = diff_of(call.files, &generated.changed);
+    let landed = call.land(&generated.changed, dry_run)?;
     let (what, name) = (request.primitive.name, request.path.join("."));
-    let written: Vec<&String> = if dry_run { Vec::new() } else { generated.changed.keys().collect() };
-    let json = json!({
-        "status": if dry_run { "dry-run" } else { "ok" },
+    let mut json = json!({
         "what": what,
         "name": name,
         "file": generated.file,
         "notes": request.notes,
         "diff": diff,
         "diagnostics": generated.report.diagnostics,
-        "written": written,
     });
-    let mut text = if dry_run { diff } else { format!("✅ {what} {name} added to {}\n", generated.file) };
+    let mut text = if landed.written.is_empty() { diff } else { format!("✅ {what} {name} added to {}\n", generated.file) };
     request.notes.iter().for_each(|note| _ = writeln!(text, "⚠️  {note}"));
     text.push_str(&generated.report.text());
-    if dry_run {
-        text.push_str("nothing written (--dry-run)\n");
-    }
+    landed.describe(&mut json, &mut text);
     Ok(Outcome { json, text, ok: true })
 }
 
+fn edit_requests(args: &Map<String, Json>) -> Result<Vec<Json>, String> {
+    let single = ["op", "ref", "value", "file"].iter().any(|k| args.contains_key(*k));
+    let many = match args.get("edits") {
+        None if single => {
+            let keys = args.iter().filter(|(k, _)| !["base", "dry_run"].contains(&k.as_str()));
+            return Ok(vec![Json::Object(keys.map(|(k, v)| (k.clone(), v.clone())).collect())]);
+        }
+        Some(_) if single => return Err("edit: give op, ref, and value, or edits; not both".into()),
+        None => return Err("edit: give op, ref, and value, such as op=set ref=zone_1.air_temperature.alarms.high.limit value=34".into()),
+        Some(Json::String(text)) => serde_json::from_str(text).map_err(|e| format!("edits: not JSON: {e}"))?,
+        Some(edits) => edits.clone(),
+    };
+    match many {
+        Json::Array(edits) if !edits.is_empty() => Ok(edits),
+        _ => Err("edits: expected a list of at least one edit".into()),
+    }
+}
+
+fn edit_config(call: &Call, dry_run: bool) -> Result<Outcome, String> {
+    let requests = edit_requests(call.args)?;
+    let mut now = call.files.clone();
+    let mut edits = Vec::with_capacity(requests.len());
+    for request in &requests {
+        let edit = edit::parse_request(&now, request)?;
+        now.extend(edit::apply_unchecked(&now, std::slice::from_ref(&edit)).unwrap_or_default());
+        edits.push(edit);
+    }
+    let changed = match edit::apply(call.files, &edits) {
+        Ok(changed) => changed,
+        Err(report) => {
+            let mut json = report.to_json();
+            json["written"] = json!([]);
+            return Ok(Outcome { json, text: format!("{}nothing written\n", report.text()), ok: false });
+        }
+    };
+    let base = edit::base(call.files, changed.keys());
+    if call.args.get("base").and_then(Json::as_str).is_some_and(|given| given != base) {
+        return Err("edit: the files changed since that base; nothing written: run it again with dry_run and use the new base".into());
+    }
+    let diff = diff_of(call.files, &changed);
+    let mut args = call.args.clone();
+    args.insert("base".into(), json!(base));
+    let landed = Call { args: &args, ..*call }.land(&changed, dry_run)?;
+    now.extend(changed);
+    let report = iron_config::validate(&now);
+    let mut json = json!({ "base": base, "diff": diff, "diagnostics": report.diagnostics });
+    let mut text = format!("{diff}{}", report.text());
+    landed.describe(&mut json, &mut text);
+    Ok(Outcome { json, text, ok: true })
+}
+
+fn simulate(files: &Files) -> Outcome {
+    let outcomes = match sim::test(files, sim::TIME_LIMIT) {
+        Ok(outcomes) => outcomes,
+        Err(report) => {
+            let text = format!("{}scenarios not run: the project is invalid\n", report.text());
+            return Outcome { json: report.to_json(), text, ok: false };
+        }
+    };
+    let failed = outcomes.iter().filter(|o| !o.passed).count();
+    let passed = outcomes.len() - failed;
+    let mut text = String::new();
+    for o in &outcomes {
+        let _ = writeln!(text, "{} {}", if o.passed { "✅" } else { "❌" }, o.name);
+        o.failures.iter().for_each(|f| _ = writeln!(text, "   {f}"));
+    }
+    let summary = match (passed, failed) {
+        (0, 0) => "no scenarios in test/sim/scenarios/; nothing was tested".to_string(),
+        (n, 0) => format!("{n} passed"),
+        (n, f) => format!("{n} passed, {f} failed"),
+    };
+    let _ = writeln!(text, "{summary}");
+    let status = if failed == 0 { "ok" } else { "failed" };
+    Outcome { json: json!({ "status": status, "summary": summary, "scenarios": outcomes }), text, ok: failed == 0 }
+}
+
+fn review(root: &Path, range: Option<&str>, check: bool) -> Result<Outcome, String> {
+    let range = git::parse(root, range)?;
+    let before = range.from.as_ref().map_or_else(|| Ok(Files::new()), |from| git::files(root, from))?;
+    let after = match &range.to {
+        Some(to) => git::files(root, to)?,
+        None => project::load(root).map_err(|e| e.to_string())?,
+    };
+    let changes = equipment::changes(&before, &after);
+    let invalid: Vec<&str> = [("before", &before), ("after", &after)]
+        .into_iter()
+        .filter(|(_, files)| !files.is_empty() && !iron_config::validate(files).is_valid())
+        .map(|(side, _)| side)
+        .collect();
+    let mut text = equipment::text(&changes);
+    if changes.is_empty() {
+        text.push_str("✅ no change here can move equipment\n");
+    }
+    for side in &invalid {
+        let _ = writeln!(text, "⚠️  the project {side} the change does not validate, so this list may be incomplete; run iron validate");
+    }
+    let json = json!({
+        "status": if changes.is_empty() { "ok" } else { "equipment" },
+        "from": range.from,
+        "to": range.to,
+        "equipment": changes,
+        "invalid": invalid,
+    });
+    Ok(Outcome { json, text, ok: !check || (changes.is_empty() && invalid.is_empty()) })
+}
+
 fn diff_of(files: &Files, changed: &Files) -> String {
-    changed.iter().map(|(file, after)| generate::diff(file, files.get(file).map_or("", String::as_str), after)).collect()
+    let differs = |(file, after): &(&String, &String)| files.get(*file) != Some(*after);
+    changed.iter().filter(differs).map(|(file, after)| generate::diff(file, files.get(file).map_or("", String::as_str), after)).collect()
 }
 
 fn import_io_list(
-    scope: Scope,
-    files: &Files,
+    call: &Call,
     file: String,
     map: Option<String>,
     sheet: Option<String>,
     options: io_list::Options,
     dry_run: bool,
 ) -> Result<Outcome, String> {
-    let root = scope.root();
+    let (scope, files) = (call.context.scope, call.files);
     let sheet = io_list::read(&scope.input(&file)?, sheet.as_deref())?;
     let Some(map) = map else {
         let guess = io_list::guess_all(&sheet.headers);
@@ -540,7 +852,7 @@ fn import_io_list(
         return Ok(Outcome { json, text, ok: true });
     };
     let mapping = io_list::parse_map(&map, &sheet.headers)?;
-    let document = io_list::document_name(root, &file);
+    let document = io_list::document_name(scope.root(), &file);
     let done = match io_list::import(files, &document, &sheet, &mapping, &options) {
         Ok(done) => done,
         Err(report) => {
@@ -550,26 +862,17 @@ fn import_io_list(
     let mut written = done.changed.clone();
     written.insert("import-report.md".into(), done.report(&document, &sheet.name));
     let diff = diff_of(files, &done.changed);
-    let listed = if dry_run {
-        "listed with --json"
-    } else {
-        project::write(root, &written).map_err(|e| e.to_string())?;
-        "listed in import-report.md"
-    };
-    if dry_run {
-        written.clear();
-    }
-    let json = json!({
-        "status": if dry_run { "dry-run" } else { "ok" },
+    let landed = call.land(&written, dry_run)?;
+    let listed = if landed.written.is_empty() { "listed with --json" } else { "listed in import-report.md" };
+    let mut json = json!({
         "diff": diff,
         "tags": done.tags,
         "skipped": done.skipped.iter().map(|(row, reason)| json!({ "row": row, "reason": reason })).collect::<Vec<_>>(),
         "conversions": done.conversions.iter().map(|(row, address, source)| json!({ "row": row, "address": address, "source": source })).collect::<Vec<_>>(),
         "assumptions": done.assumptions.iter().map(|(row, tag, assumed)| json!({ "row": row, "tag": tag, "assumed": assumed })).collect::<Vec<_>>(),
-        "written": written.keys().collect::<Vec<_>>(),
     });
-    let mut text = if dry_run { diff } else { String::new() };
-    let generated = if dry_run { "would be generated" } else { "generated" };
+    let mut text = if landed.written.is_empty() { diff } else { String::new() };
+    let generated = if landed.written.is_empty() { "would be generated" } else { "generated" };
     let _ = writeln!(text, "✅ {} {generated}", plural(done.tags.len(), "tag"));
     if !done.skipped.is_empty() {
         let _ = writeln!(text, "⚠️  {} skipped ({listed})", plural(done.skipped.len(), "row"));
@@ -577,8 +880,6 @@ fn import_io_list(
     if !done.assumptions.is_empty() {
         let _ = writeln!(text, "⚠️  {} assumed — check them ({listed})", plural(done.assumptions.len(), "type"));
     }
-    if dry_run {
-        text.push_str("nothing written (--dry-run)\n");
-    }
+    landed.describe(&mut json, &mut text);
     Ok(Outcome { json, text, ok: true })
 }

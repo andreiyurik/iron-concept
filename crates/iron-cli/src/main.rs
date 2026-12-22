@@ -1,5 +1,5 @@
 use iron_config::diag::plural;
-use iron_core::ops::{self, Cli, Kind, Operation};
+use iron_core::ops::{self, Cli, EquipmentChanges, Kind, Operation};
 use iron_core::{io_list, scaffold};
 use iron_runtime::process_log;
 use serde_json::{Map, Value as Json};
@@ -14,8 +14,6 @@ const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse|pump_sta
   iron dev [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--data-dir DIR] [--set TAG=GENERATOR]... [--log LEVEL]
       run the site on the simulator with a live dashboard, and apply every saved
       change to config/ without a restart; `iron dev --help` for more
-  iron test --sim [DIR] [--json]
-      run every simulation scenario
   iron server [--role all] [--project DIR] [--port 4000 | --listen 127.0.0.1:4000] [--tls-cert FILE --tls-key FILE] [--data-dir DIR] [--sim [--set TAG=GENERATOR]...] [--log LEVEL]
       run the site in one process: acquisition, history, alarms, commands, and the dashboard
       on http://127.0.0.1:4000; every request needs a login (make users with `iron user`),
@@ -35,8 +33,10 @@ const OTHER_USAGE: &str = "  iron new NAME [--template blank|greenhouse|pump_sta
       `iron user add NAME --role admin`; a password is typed twice without echo, or read
       once from standard input with --password-stdin; a running server sees a change
       at its next request
-  iron agent mcp [DIR]
-      serve validate, explain, generate, and probe as MCP tools over stdio
+  iron agent mcp [DIR] [--allow-equipment-changes]
+      serve the commands from validate to probe, above, as MCP tools over stdio; a change that can
+      move equipment is not written but answered as a proposal, unless a person starts
+      the server with --allow-equipment-changes
   iron agent skill
       print the conventions the scaffold ships as AGENTS.md
   iron version
@@ -108,10 +108,12 @@ fn main() -> ExitCode {
         exit(Args::parse(&args[1..], flags, valued).and_then(|a| command(&a)))
     };
     match args.first().map(String::as_str) {
+        Some("test") if !args.iter().any(|a| ["--sim", "--help", "-h"].contains(&a.as_str())) => {
+            exit(Err("only `iron test --sim` is implemented".into()))
+        }
         Some(name) if ops::find(name).is_some() => exit(operation(ops::find(name).unwrap_or(&ops::OPERATIONS[0]), &args[1..])),
         Some("new") => run(new, &[], &["--template"]),
-        Some("agent") => run(agent, &[], &[]),
-        Some("test") => run(test, &["--json", "--sim"], &[]),
+        Some("agent") => run(agent, &["--allow-equipment-changes"], &[]),
         Some("user") => run(user, &["--password-stdin"], &["--role", "--data-dir"]),
         Some("server") => {
             let valued = ["--role", "--project", "--listen", "--port", "--data-dir", "--set", "--log", "--tls-cert", "--tls-key"];
@@ -159,11 +161,13 @@ fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
         match (arg.as_str(), op.named(arg)) {
             ("--json", _) => json = true,
             (_, Some((name, Kind::Flag))) => drop(args.insert(name.into(), Json::Bool(true))),
-            (_, Some((name, Kind::Text))) => {
+            (_, Some((name, Kind::Text | Kind::Edits))) => {
                 let value = argv.next().ok_or_else(|| format!("{arg} needs a value"))?;
                 args.insert(name.into(), Json::String(value.clone()));
             }
-            (a, None) if a.starts_with('-') => return Err(format!("unknown option '{a}'; usage: {}", op.usage())),
+            (a, None) if a.starts_with('-') && a.parse::<f64>().is_err() => {
+                return Err(format!("unknown option '{a}'; usage: {}", op.usage()))
+            }
             _ => positional.push(arg.clone()),
         }
     }
@@ -177,7 +181,7 @@ fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
         }
         _ => return Err(format!("too many arguments; usage: {}", op.usage())),
     };
-    let context = ops::Context::new(ops::Scope::Cli(&root), Some(iron_runtime::probe::probe));
+    let context = ops::Context::new(ops::Scope::Cli(&root), Some(iron_runtime::probe::probe), EquipmentChanges::Written);
     let mut outcome = ops::run(op, &context, &args)?;
     if outcome.json["status"] == "proposal" && !json {
         let map = outcome.json["map"].as_str().unwrap_or_default().to_string();
@@ -227,18 +231,6 @@ impl Args {
     fn option(&self, name: &str) -> Option<String> {
         self.options.iter().rev().find(|(n, _)| n == name).map(|(_, v)| v.clone())
     }
-
-    fn dir(&self) -> Result<PathBuf, String> {
-        match self.positional.as_slice() {
-            [] => Ok(".".into()),
-            [dir] => Ok(dir.into()),
-            _ => Err("expected at most one directory".into()),
-        }
-    }
-
-    fn files(&self) -> Result<iron_core::Files, String> {
-        iron_core::project::load(&self.dir()?).map_err(|e| e.to_string())
-    }
 }
 
 fn new(args: &Args) -> Result<bool, String> {
@@ -270,47 +262,14 @@ fn agent(args: &Args) -> Result<bool, String> {
         [what, rest @ ..] if what == "mcp" && rest.len() <= 1 => {
             let root = rest.first().map_or_else(|| PathBuf::from("."), PathBuf::from);
             iron_core::project::load(&root).map_err(|e| e.to_string())?;
-            iron_core::mcp::Server::new(&root, Some(iron_runtime::probe::probe))
+            let equipment = if args.has("--allow-equipment-changes") { EquipmentChanges::Written } else { EquipmentChanges::LeftToAPerson };
+            iron_core::mcp::Server::new(&root, Some(iron_runtime::probe::probe), equipment)
                 .serve(std::io::stdin().lock(), std::io::stdout().lock())
                 .map_err(|e| e.to_string())?;
             Ok(true)
         }
-        _ => Err("usage: iron agent skill | iron agent mcp [DIR]".into()),
+        _ => Err("usage: iron agent skill | iron agent mcp [DIR] [--allow-equipment-changes]".into()),
     }
-}
-
-fn test(args: &Args) -> Result<bool, String> {
-    if !args.has("--sim") {
-        return Err("only `iron test --sim` is implemented".into());
-    }
-    let json = args.has("--json");
-    let outcomes = match iron_core::sim::test(&args.files()?) {
-        Ok(outcomes) => outcomes,
-        Err(report) => {
-            if json {
-                println!("{:#}", report.to_json());
-            } else {
-                println!("{}scenarios not run: the project is invalid", report.text());
-            }
-            return Ok(false);
-        }
-    };
-    let failed = outcomes.iter().filter(|o| !o.passed).count();
-    if json {
-        let status = if failed == 0 { "ok" } else { "failed" };
-        println!("{:#}", serde_json::json!({ "status": status, "scenarios": outcomes }));
-        return Ok(failed == 0);
-    }
-    for o in &outcomes {
-        println!("{} {}", if o.passed { "✅" } else { "❌" }, o.name);
-        o.failures.iter().for_each(|f| println!("   {f}"));
-    }
-    match (outcomes.len(), failed) {
-        (0, _) => println!("no scenarios in test/sim/scenarios/"),
-        (n, 0) => println!("{n} passed"),
-        (n, f) => println!("{} passed, {f} failed", n - f),
-    }
-    Ok(failed == 0)
 }
 
 fn user(args: &Args) -> Result<bool, String> {

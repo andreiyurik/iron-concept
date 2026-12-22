@@ -70,7 +70,7 @@ assertions:
         "unknown tag 'r.nope'",
         "'r.rise' is derived",
         "'fault' is not supported yet",
-        "expected r.temp.high active, got normal",
+        "expected r.temp.high active, got normal (r.temp = 100, quality Good)",
         "'r.temp' is not an alarm",
     ] {
         assert!(all.contains(needle), "missing {needle:?} in:\n{all}");
@@ -105,4 +105,16 @@ assertions:
   - { at: 25s, expect: { r.temp.high: active } }
 ");
     assert!(o.passed, "{:#?}", o.failures);
+}
+
+#[test]
+fn req_agt_015_a_run_stops_at_its_time_limit_and_says_so() {
+    let scenario = "timeline:\n  - { t: 0s, set: { r.temp: 1 } }\nassertions:\n  - { at: 1s, expect: { r.temp.high: normal } }\n";
+    let files = Files::from([
+        ("config/tags/r.yaml".to_string(), TAGS.to_string()),
+        ("test/sim/scenarios/s.yaml".to_string(), scenario.to_string()),
+    ]);
+    let stopped = sim::test(&files, std::time::Duration::ZERO).unwrap();
+    assert!(!stopped[0].passed && stopped[0].failures[0].contains("time limit"), "{stopped:?}");
+    assert!(sim::test(&files, sim::TIME_LIMIT).unwrap()[0].passed);
 }

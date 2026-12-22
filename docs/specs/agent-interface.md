@@ -23,9 +23,9 @@ is the contract that makes the thesis a product surface.
 
 > **v1 scope — deliberately small.** The first release ships exactly this:
 > `AGENTS.md` in every scaffold, `--json` on every read command, and
-> `iron agent mcp` with **four tools** — `validate`, `explain`, `generate`,
-> and the read-only device `probe`.
-> Everything else on this page is the design those four grow into; the
+> `iron agent mcp` with **seven tools** — `validate`, `explain`, `generate`,
+> `edit`, `test`, `review`, and the read-only device `probe`.
+> Everything else on this page is the design those grow into; the
 > rows marked *deferred* live in [business/deferred.md](../business/deferred.md)
 > with their triggers.
 
@@ -37,14 +37,15 @@ Every operation exists once, as a function in the `iron-core` library. The
 | Operation | CLI | MCP tool | Writes | v1 |
 |---|---|---|---|---|
 | Validate specs | `iron validate --json` | `validate` | — | ✅ |
-| Where does X go and why; effective config; one area; the manifest | `iron explain <ref> \| --effective \| --area <scope> \| --manifest` | `explain` | — | ✅ |
+| Where does X go and why; effective config; one area; one mimic; the manifest | `iron explain [<ref>] \| --mimic <name> \| --effective \| --area <scope> \| --manifest` | `explain` | — | ✅ |
 | Derive artifacts from specs | `iron generate … --json` | `generate` | project files | ✅ |
+| Change existing configuration by its dotted path: `set`, `add`, `remove` | `iron edit … --json` | `edit` | project files | ✅ |
+| Simulation scenarios | `iron test --sim --json` | `test` | — | ✅ |
+| Which changes can move equipment | `iron review [RANGE] --json` | `review` | — | ✅ |
 | Read an unknown Modbus device | `iron probe … --json` | `probe` | a tag's `source`, with `write` | ✅ |
 | Field verification progress and report | `iron field … --json` | `field` | the report | later |
 | Scaffold from a template | `iron new … --json` | `new` | project files | later |
-| Simulation scenarios | `iron test --sim --json` | `test` | — | later |
 | Git ↔ running drift | `iron diff --json` | `diff` | — | later |
-| Edit a project file by operation: `set`, `add`, `remove` | `iron edit … --json` | `edit` | project files, never a running deployment | later |
 
 Normative rules:
 
@@ -62,8 +63,9 @@ Normative rules:
   device with read function codes only, inside the caps of
   [field-verification.md](field-verification.md#before-the-checklist-iron-probe),
   and says so in its annotations (`openWorldHint`).
-- MCP transport is stdio (`iron agent mcp`) for local agents; anything
-  networked is out of scope until a real need appears.
+- MCP transport is stdio (`iron agent mcp`) and nothing networked; how a
+  cloud agent works is in
+  [ADR 0052](../decisions/0052-what-an-agent-may-change.md).
 
 ### The v1 MCP server
 
@@ -78,11 +80,15 @@ and nothing else.
 
 - stdout MUST carry only JSON-RPC messages, one per line, none containing a
   newline; anything else the server has to say goes to stderr. `REQ-AGT-010 integration`
-- `tools/list` MUST offer exactly `validate`, `explain`, `generate`, and
-  `probe`,
-  and a tool's `structuredContent` MUST be the document that the CLI
+- `tools/list` MUST offer exactly `validate`, `explain`, `generate`,
+  `edit`, `test`, `review`, and `probe`, in the registry's order, and a tool's `structuredContent` MUST be the document that the CLI
   command with the same arguments prints with `--json` (the **Parity**
-  rule above: both are built from the one registry). `REQ-AGT-011 integration`
+  rule above: both are built from the one registry), except where the size
+  limit or the rule for equipment below applies. `REQ-AGT-011 integration`
+- An answer longer than 32,000 characters MUST be cut to about that size by
+  shortening its largest fields, with `truncated` naming each field, how
+  much of it is shown, and what to ask instead. `status`, `apply`, `next`,
+  and `base` are never cut. The CLI prints the whole document. `REQ-AGT-022 integration`
 - `generate` called with `from-io-list` and without `map` MUST NOT write
   anything; it returns the proposed mapping of the sheet's columns, the
   same proposal the CLI confirms interactively. `REQ-AGT-012 integration`
@@ -101,6 +107,53 @@ and nothing else.
 
 The exchanges are pinned in
 [conformance/mcp.yaml](../../conformance/mcp.yaml).
+
+### Editing and testing
+
+- `edit` MUST change only the entry or field its dotted path names, find the
+  file by that path, and answer with the diff, the diagnostics, and what was
+  written; `edits` applies several together or none. A result that would not
+  validate is refused with its diagnostics and nothing is written
+  (REQ-CFG-008). `REQ-AGT-016 integration`
+- `edit` answers with `base`, a hash of the files it touches as they were. A
+  call that passes a `base` MUST be refused when those files have changed
+  since. Every tool that writes also refuses when a file changed between its
+  reading and its writing. `REQ-AGT-017 integration`
+- `test` MUST run every scenario of the project and stop after 30 seconds,
+  reporting as failed each scenario it did not finish. A failure names the
+  time, the alarm, the expected and the actual state, and the tag's value. `REQ-AGT-015 unit`
+
+## What only a person decides
+
+A change *can move equipment* when it adds, removes, or alters:
+
+- a command: any field, its rules and schedules included;
+- a tag that a rule's condition or a command's feedback reads, directly or
+  through derived tags — except its description, unit, alarms, evidence, and
+  simulated source, which only inform;
+- a connection that such a command or tag uses;
+- a mimic's command buttons: which command, which value, which label.
+
+Both versions of the project are compared after validation has resolved
+them, not by file path, so a change in `config/tags/` that alters when a
+valve opens is found. The vectors are
+[conformance/equipment.yaml](../../conformance/equipment.yaml).
+
+- Every such change MUST be found, and listed under `equipment` in the
+  answer of every operation that writes, with the file, the fields before
+  and after, and the commands it reaches. `REQ-AGT-018 unit`
+- Over MCP an operation whose change can move equipment MUST NOT write
+  anything: it answers `needs_person` with the diff, and `apply`, the CLI
+  command by which a person makes exactly that change. A person lifts this
+  for one server by starting it with `--allow-equipment-changes`. `REQ-AGT-019 integration`
+
+**What this does not protect against.** It stops an agent that has only the
+MCP tools. An agent that can also write files or run a shell can edit the
+YAML, run `iron edit` itself, or add the flag to `.mcp.json`; IRON cannot
+tell that agent from a person. For it the boundary is the review: a
+protected branch, `iron review … --check` in CI
+([cli.md](cli.md#iron-review)), code owners, and a deployment that only a
+person starts. Editing `config/` never sends a command.
 
 ## Diagnostics teach
 
@@ -174,12 +227,16 @@ Normative rules:
   carry it as written. `REQ-AGT-014 integration`
 - A size budget with hierarchical splitting is *deferred* until a real site
   needs it ([deferred.md](../business/deferred.md)); v1 packs are whatever the
-  area contains.
+  area contains, cut over MCP by REQ-AGT-022.
 
 ### What `iron new` puts in the project for agents
 
-One file: `AGENTS.md` — conventions, the validate rule, where things live, and
-the IRON dialects (the YAML schema, Svelte 5 runes for widgets). The template
+`AGENTS.md` — the loop from `explain` to `review`, the conventions, where
+things live, and the YAML dialect. Beside it, `iron new` MUST write
+`.mcp.json`, by which an MCP client that reads the project's own
+configuration starts `iron agent mcp` with no manual step, and
+`.github/CODEOWNERS`, whose rules are comments until a person names an owner. `REQ-AGT-024 integration`
+A project without any of the three is complete. The template
 a project was scaffolded from is its reference material: a template is a
 complete, validated, simulated site, so the examples are already in
 `config/`. `iron agent skill` prints the same conventions for tools that keep
@@ -229,7 +286,8 @@ Normative rules:
 ### What v1 derives
 
 The manifest is built from the files the current build reads — tags,
-commands, `connections.yaml`, `notifications.yaml` — and from nothing else.
+commands, mimics, `connections.yaml`, `notifications.yaml` — and from
+nothing else.
 Notification routing appears as recipient names, their channel, the
 policy steps, the environment variables the server needs to send them, and
 the system tags and alarm that show whether delivery works; chat ids stay
@@ -263,6 +321,12 @@ what exists now:
   `1s`, `retries` `1`, `max_block` `125`, `max_gap` `0`) and the list of
   fields that took a default, and the tags and the commands that use it,
   separately. `REQ-AGT-007 integration`
+- Every mimic entry MUST record its file and title, how many elements it
+  has, its text labels, each bound element with its `data-iron-` attributes,
+  the tags and commands it shows, and the tags of those tags' areas that it
+  does not show; a tag and a command name the mimics that show them.
+  `iron explain --mimic NAME` gives one, and `iron explain` without
+  arguments gives the areas, connections, and mimics by name. `REQ-AGT-021 unit`
 - Field values keep the type the schema gives them: numbers and booleans
   only in numeric and boolean fields; every other field — `unit`,
   `description`, `message`, … — is text exactly as written.
@@ -270,7 +334,7 @@ what exists now:
   every area ([transport.md](transport.md)), and the manifest names that
   owner `single-process`.
 - A part of the manifest whose subsystem is not built —
-  dashboards, mimics, plugins, historian retention, adjustments, edge
+  dashboards, plugins, historian retention, adjustments, edge
   targets, the command journal — MUST NOT be guessed: the manifest lists it
   under `not_implemented` and carries no data for it. `REQ-AGT-008 integration`
 - `iron explain <ref>` answers for a tag or a command path, a device type,
@@ -322,4 +386,4 @@ IRON's own development uses this surface: contributors are expected to work
 with agents pointed at `AGENTS.md` and the MCP server of the current build.
 A missing or wrong diagnostic is found by the people writing IRON before any
 integrator sees it. This is why `iron agent mcp` ships in Phase 1, not last —
-and why it ships with four tools, not ten.
+and why its tools stay few.

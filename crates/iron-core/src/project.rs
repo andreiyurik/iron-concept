@@ -1,3 +1,4 @@
+use iron_config::schema::CONFIG_DIR;
 use iron_config::Files;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -78,8 +79,19 @@ pub fn inside(root: &Path, rel: &str) -> io::Result<PathBuf> {
     Ok(root.join(rel))
 }
 
-pub fn write(root: &Path, files: &Files) -> io::Result<()> {
+pub fn write(root: &Path, loaded: &Files, files: &Files) -> io::Result<()> {
     let targets = files.keys().map(|rel| inside(root, rel)).collect::<io::Result<Vec<_>>>()?;
+    for (path, rel) in targets.iter().zip(files.keys()).filter(|(_, rel)| rel.starts_with(CONFIG_DIR)) {
+        let on_disk = match std::fs::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => return Err(at(path, e)),
+        };
+        if on_disk.as_ref() != loaded.get(rel) {
+            let why = format!("{rel} changed on disk meanwhile; nothing written: read it again and repeat the change");
+            return Err(io::Error::new(io::ErrorKind::InvalidData, why));
+        }
+    }
     for (path, text) in targets.iter().zip(files.values()) {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| at(dir, e))?;

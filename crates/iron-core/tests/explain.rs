@@ -14,6 +14,7 @@ fn files(j: &Json) -> Files {
 
 fn query(j: &Json) -> Query {
     match (j.as_str(), j.as_object().and_then(|o| o.iter().next())) {
+        (Some("overview"), _) => Query::Overview,
         (Some("manifest"), _) => Query::Manifest,
         (Some("effective"), _) => Query::Effective(None),
         (_, Some((key, value))) => {
@@ -21,6 +22,7 @@ fn query(j: &Json) -> Query {
             match key.as_str() {
                 "ref" => Query::Ref(arg),
                 "area" => Query::Area(arg),
+                "mimic" => Query::Mimic(arg),
                 "effective" => Query::Effective(Some(arg)),
                 other => panic!("unknown query {other}"),
             }
@@ -30,7 +32,7 @@ fn query(j: &Json) -> Query {
 }
 
 #[test]
-fn req_agt_002_005_to_009_014_typ_018_explain_vectors() {
+fn req_agt_002_005_to_009_014_021_typ_018_explain_vectors() {
     let doc = vector("explain.yaml");
     let cases = doc["cases"].as_array().unwrap();
     assert!(cases.len() >= 10, "expected at least 10 cases, found {}", cases.len());

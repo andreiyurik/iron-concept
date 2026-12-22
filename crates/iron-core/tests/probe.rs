@@ -1,4 +1,4 @@
-use iron_core::ops::{self, Context, Scope};
+use iron_core::ops::{self, Context, EquipmentChanges, Scope};
 use iron_domain::probe::{Answer, Job, Scan, Scanner, Target};
 use iron_testkit::dir::TempDir;
 use serde_json::{json, Map, Value as Json};
@@ -25,9 +25,9 @@ fn project() -> TempDir {
     dir
 }
 
-fn probe(dir: &TempDir, args: &Json) -> ops::Outcome {
+fn probe(dir: &TempDir, args: &Json, equipment: EquipmentChanges) -> ops::Outcome {
     let op = ops::find("probe").unwrap();
-    let context = Context::new(Scope::Project(dir.path()), Some(level_device));
+    let context = Context::new(Scope::Project(dir.path()), Some(level_device), equipment);
     let args: Map<String, Json> = args.as_object().unwrap().clone();
     ops::run(op, &context, &args).unwrap()
 }
@@ -35,7 +35,7 @@ fn probe(dir: &TempDir, args: &Json) -> ops::Outcome {
 #[test]
 fn req_fld_004_a_configured_tag_is_ranked_in_engineering_units_through_its_scaling() {
     let dir = project();
-    let outcome = probe(&dir, &json!({ "host": "dev", "expect": "tank.level=51.3" }));
+    let outcome = probe(&dir, &json!({ "host": "dev", "expect": "tank.level=51.3" }), EquipmentChanges::Written);
     let pair = &outcome.json["pair"];
     assert_eq!(pair["registers"], json!([RAW_WORD]));
     assert_eq!(pair["best"]["order"], "BADC", "{pair:#}");
@@ -47,7 +47,7 @@ fn req_fld_004_a_configured_tag_is_ranked_in_engineering_units_through_its_scali
 #[test]
 fn req_fld_005_write_puts_the_scaled_match_s_order_on_the_tag_source() {
     let dir = project();
-    let outcome = probe(&dir, &json!({ "host": "dev", "expect": "tank.level=51.3", "write": true }));
+    let outcome = probe(&dir, &json!({ "host": "dev", "expect": "tank.level=51.3", "write": true }), EquipmentChanges::Written);
     assert!(outcome.ok, "{}", outcome.text);
     assert_eq!(outcome.json["written"], json!(["config/tags/tank.yaml"]));
     let written = std::fs::read_to_string(dir.join("config/tags/tank.yaml")).unwrap();
@@ -58,10 +58,25 @@ fn req_fld_005_write_puts_the_scaled_match_s_order_on_the_tag_source() {
 fn a_tag_on_another_host_names_the_probe_to_run_and_a_build_without_a_device_says_so() {
     let dir = project();
     let op = ops::find("probe").unwrap();
-    let context = Context::new(Scope::Project(dir.path()), Some(level_device));
+    let context = Context::new(Scope::Project(dir.path()), Some(level_device), EquipmentChanges::Written);
     let args = |v: Json| v.as_object().unwrap().clone();
     let other = ops::run(op, &context, &args(json!({ "host": "elsewhere", "expect": "tank.level=1" }))).unwrap_err();
     assert!(other.contains("iron probe dev --expect tank.level=VALUE"), "{other}");
-    let none = ops::run(op, &Context::new(Scope::Project(dir.path()), None), &args(json!({ "host": "dev" }))).unwrap_err();
+    let none = ops::run(op, &Context::new(Scope::Project(dir.path()), None, EquipmentChanges::Written), &args(json!({ "host": "dev" })))
+        .unwrap_err();
     assert!(none.contains("no device access"), "{none}");
+}
+
+#[test]
+fn req_agt_019_a_byte_order_a_rule_depends_on_is_left_to_a_person() {
+    let dir = project();
+    std::fs::create_dir_all(dir.join("config/commands")).unwrap();
+    let command = "tank:\n  drain:\n    target: modbus://dev/coil/1\n    type: bool\n    protection: \"overflow pipe\"\n    rules:\n      full: { when: \"tank.level > 90\", until: \"tank.level < 80\", value: true, release: false }\n";
+    std::fs::write(dir.join("config/commands/tank.yaml"), command).unwrap();
+    let args = json!({ "host": "dev", "expect": "tank.level=51.3", "write": true });
+    let outcome = probe(&dir, &args, EquipmentChanges::LeftToAPerson);
+    assert_eq!((&outcome.json["status"], &outcome.json["written"]), (&json!("needs_person"), &json!([])), "{}", outcome.text);
+    assert_eq!(outcome.json["equipment"][0]["commands"], json!(["tank.drain"]));
+    assert_eq!(outcome.json["apply"], "iron probe dev --expect tank.level=51.3 --write");
+    assert!(!std::fs::read_to_string(dir.join("config/tags/tank.yaml")).unwrap().contains("order="));
 }

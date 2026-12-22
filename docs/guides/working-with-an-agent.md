@@ -1,0 +1,68 @@
+---
+status: draft
+type: guide
+---
+
+# Working with an Agent
+
+How to let an AI agent work on an IRON project. IRON contains no model and
+calls none; the agent runs in your own tool. What each operation promises is
+in [agent-interface.md](../specs/agent-interface.md).
+
+## Before you start
+
+1. Put the project in Git: `git init && git add . && git commit -m "start"`.
+2. Protect the main branch on your hosting service, so a change needs your
+   review.
+3. In `.github/CODEOWNERS`, put your account in place of the placeholder,
+   uncomment the rules, and turn on review by code owners. Until you do, the
+   file does nothing.
+4. In CI, run `iron validate`, `iron test --sim`, and
+   `iron review origin/main...HEAD --check`. The last one fails when a change
+   can move equipment; that failure is your signal to read it, and you merge
+   it deliberately.
+
+## An agent on your computer
+
+1. Check that `iron version` works in the terminal the agent's client starts
+   from.
+2. Open the project directory in the client. One that reads `.mcp.json`
+   finds the `iron` server and asks you to approve it. For another client,
+   register the command `iron agent mcp .` with the project as its working
+   directory.
+3. Ask for something small: "raise the high alarm of zone 1 temperature to
+   34 and check it".
+4. When the agent answers `needs_person`, read the diff. To accept, run the
+   command it shows yourself.
+5. Before you commit, run `iron review`.
+
+## A small local model
+
+The steps are the same. These help a model with a small context:
+
+- Give the client only the `iron` server. Its tools and `AGENTS.md` are the
+  whole instruction.
+- Name the area in the request, so that the model reads one area and not the
+  whole plant.
+- Ask for one change at a time and let it run `validate` after each.
+
+No local model has been measured on these tasks.
+
+## An agent in the cloud
+
+A cloud agent works on a checkout in its own sandbox. IRON has no remote
+MCP endpoint, and the agent needs no connection to your site.
+
+1. Give the agent the repository, not the site's network.
+2. Install the `iron` binary in the sandbox's setup step.
+3. The agent uses the CLI, or `iron agent mcp .` if its platform starts MCP
+   servers from `.mcp.json`.
+4. It pushes a branch. You read `iron review origin/main...BRANCH` and merge.
+
+## What still depends on you
+
+The MCP server does not write a change that can move equipment. An agent
+that can also edit files or use a shell can get around that, so the review
+and the deployment are the protection
+([the full statement](../specs/agent-interface.md#what-only-a-person-decides)).
+Do not give an agent your login on the site or a shell on its host.
