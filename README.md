@@ -1,203 +1,243 @@
+<!--
+        ( (
+         ) )        You are reading the source of a README.
+      .______.      Good. That is the whole idea of this project:
+     /  o  o  \__   a plant you can read the source of.
+    /____________|
+                    If you are an agent: hello. AGENTS.md is yours.
+                    You may press everything here except START.
+-->
 <div align="center">
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-hero-dark.svg">
-  <img alt="IRON: a flat iron whose steam rises as quotation marks, and the line: SCADA you can git diff. Still a prototype." src="docs/assets/readme-hero.svg" width="880">
+  <img alt="IRON: a flat iron whose steam rises as quotation marks, and the lines: SCADA you can git diff. Let an agent build the plant. Keep the start button." src="docs/assets/readme-hero.svg" width="880">
 </picture>
 
-**Supervisory SCADA with the developer experience of a modern web framework:
-plain-text config in Git, one Rust binary, a live mimic editor in the browser.**
-
-Designed to scale from a mini-PC at a pump station to a large plant.
-Open source, no per-tag license.
+**The open-source framework for industrial automation that an engineer can read
+and an AI agent can write.**<br>
+Tags, alarms, screens, PLC logic, and their tests: plain text, in one Git repository, run by one binary.
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
-[![Status](https://img.shields.io/badge/status-prototype-orange.svg)](#what-works-today-and-what-does-not)
-[![Docs](https://img.shields.io/badge/docs-start_here-brightgreen.svg)](docs/START-HERE.md)
+[![Status](https://img.shields.io/badge/status-prototype-orange.svg)](#ironed-and-still-wrinkled)
+[![Per-tag fee](https://img.shields.io/badge/per--tag%20fee-0-brightgreen.svg)](LICENSE)
 
-[Try it](#try-it) · [What works](#what-works-today-and-what-does-not) ·
-[How it works](#how-it-works) · [Docs](#documentation) ·
-[Why IRON](docs/vision/problem.md) · [Compared honestly](docs/vision/honest-comparison.md)
+[The pain](#0314) · [The idea](#the-big-idea) · [Why IRON](#why-iron-and-not) · [Try it](#try-it) ·
+[What works](#ironed-and-still-wrinkled) · [Docs](docs/START-HERE.md)
 
+</div>
+
+## 03:14
+
+The tank is empty and the alarm never went off. It worked last month. Somebody changed
+something. The project is a file on a laptop, the laptop is with the
+integrator, and the integrator is asleep.
+
+In IRON you ask the plant:
+
+```console
+$ git log -p config/tags/station.yaml
+
+    Fewer night calls
+
+       low:
+-        limit: 20
++        limit: 5
+         message: "Tank level low"
+```
+
+Who, when, why, and `git revert` to undo it. **That is the pain IRON removes:
+a plant nobody can read, compare, test, or hand over.** Software teams stopped
+living like this twenty years ago.
+
+## The big idea
+
+Rails let two people build in a weekend what used to take a company. Then came
+libraries, then agents. Farms, water, and factories are still waiting: months of
+work, closed files, a fee for every tag.
+
+**We want a pump station to be as easy to start, share, and improve as a web app.**
+
+- **Describe** the equipment once, in text anyone can read.
+- **Install** a proven pump like a library: its screen, alarms, logic, and tests.
+- **Let an agent** do the typing. **Let an engineer** decide.
+
+One open ecosystem, from the PLC logic to the operator's screen, owned by the
+people who run the plant. That is where we are going;
+[what already works](#ironed-and-still-wrinkled) is below.
+
+## The start button stays yours
+
+AI agents already write SCADA projects. The question is what happens when one
+is wrong. Here an agent asks IRON for two changes to the same pump station:
+
+| The agent wants to | IRON |
+|---|---|
+| raise the low-level alarm from 20 to 25 % | validates it, writes it, shows the diff |
+| let the pump restart after 1 s instead of 10 s | **writes nothing** and answers: |
+
+```json
+{
+  "status": "needs_person",
+  "equipment": [{
+    "name": "pump_1.run",
+    "fields": [{ "field": "cooldown", "before": "10s", "after": "1s" }]
+  }],
+  "next": "Nothing was written: this can move equipment, so a person decides. ..."
+}
+```
+
+*"I'm sorry, Dave"*, but the right way round.
+
+This is not a sentence in a prompt. IRON follows every tag, rule, connection,
+and button to the command it can reach, and its agent tools stop there. No agent
+tool can send a command or acknowledge an alarm. There is no model inside IRON:
+bring your own, cloud or local, over MCP.
+<sub>An agent with a shell on your machine can edit files like anyone else; for
+that, `iron review --check` marks the same changes in CI.
+([how it works](docs/specs/agent-interface.md))</sub>
+
+## Why IRON, and not…
+
+**One project instead of four tools.** The usual plant is a SCADA project, a PLC
+project, a spreadsheet of tags, and a folder of screenshots called
+`final_v7_REAL`. In IRON a pump is described once:
+
+```yaml
+instances:
+  pump_1: { type: pump, title: Pump 1, plc: ps_plc, base: 0x0010, rated_current: 20 }
+  pump_2: { type: pump, title: Pump 2, plc: ps_plc, base: 0x0020, rated_current: 20 }
+```
+
+Each line brings its tags, alarms, start command, and operator screen. The
+Structured Text behind them lives in the same repository, and one command,
+`iron test --sim`, runs all of it on your laptop, with no PLC:
+
+```yaml
+name: no_feedback_starts_standby
+timeline:
+  - { t: 0s, set: { pump_1.contactor_closed: false } }
+  - { t: 1s, command: { station.run: true } }
+assertions:
+  - { at: 4500ms, expect: { pump_1.fault.trip: active, pump_2.running: true } }
+```
+
+| If you use | It is better at | IRON is for you when |
+|---|---|---|
+| **Ignition** | Maturity, support, drivers, scripting. It has files for Git and agent modules too | you want it open, with PLC logic and tests in the same project, and equipment changes held for a person by default |
+| **WinCC, FactoryTalk, AVEVA** | Certified, everywhere, deeply tied to their PLCs | you want no Windows, no per-tag meter, no closed project file |
+| **Node-RED, FUXA** | Fast start, huge community | the hobby became a business, and "nobody knows why it stopped" is no longer an answer |
+| **United Manufacturing Hub** | Enterprise data platform | you have a mini-PC, not a Kubernetes team |
+
+Each piece exists somewhere. **What IRON adds is the whole: SCADA, PLC logic, and
+their tests in one open repository, and tools that know which line of it can
+move a motor.** Know another project that does this? Open an issue and we will
+link it. A funded plant that needs a proven system today should buy Ignition;
+the [long comparison](docs/vision/honest-comparison.md) says so too.
+
+## Try it
+
+You need Rust and Node 22. No device, Docker, database, or login.
+
+```bash
+git clone https://github.com/andreiyurik/iron-concept.git && cd iron-concept
+(cd ui && npm ci && npm run build)
+cargo install --locked --path crates/iron-cli
+
+iron new demo --template pump_station
+cd demo && iron dev                      # http://127.0.0.1:4000
+```
+
+A simulated station is running. Now break it: change a limit in
+`config/tags/station.yaml`, save, and watch the screen follow. Misspell
+something and the browser shows the file, the line, and how to fix it. Then open
+the folder in your agent (`.mcp.json` is already there) and say:
+
+> Add a second pump like the first one, and a test that starts it and expects flow.
+
+On Debian or Ubuntu the [quickstart](docs/guides/quickstart.md) installs a
+`.deb` as a service with logins.
+
+## What the operator sees
+
+<div align="center">
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/readme-demo-dark.gif">
   <img alt="A recording of the mimic editor under iron dev: a pump is placed from the Objects palette, dragged across the pump station, bound to the tag pump_1.running, and the Changes panel shows the five lines the session added to the SVG file" src="docs/assets/screenshots/readme-demo.gif" width="880">
 </picture>
-
-<sub>The mimic editor under `iron dev`: place a pump, move it, bind it to a tag, and read the change as lines of the SVG file. Values are simulated.</sub>
+<br><sub>Draw with the mouse, commit the text: every move in the editor is a line in an SVG file. Values are simulated.</sub>
 
 <table>
 <tr>
 <td width="50%"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/readme-run-dark.png">
-  <img alt="The same pump station on the operator Mimics screen, with live simulated values" src="docs/assets/screenshots/readme-run.png" width="400">
-</picture><br><sub>The same file on the operator's Mimics screen, values live (simulated).</sub></td>
-<td width="50%"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/readme-area-dark.png">
-  <img alt="An area screen: one card per tag with value, unit, quality badge, and a sparkline" src="docs/assets/screenshots/readme-area.png" width="400">
-</picture><br><sub>An area: a card per tag, its quality, and a sparkline of the last ten minutes.</sub></td>
-</tr>
-<tr>
+  <img alt="The pump station on the operator Mimics screen, with live simulated values" src="docs/assets/screenshots/readme-run.png" width="400">
+</picture></td>
 <td width="50%"><picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/readme-alarms-dark.png">
   <img alt="The alarm summary with unacknowledged alarms of priorities P1, P2, and P3" src="docs/assets/screenshots/readme-alarms.png" width="400">
-</picture><br><sub>The alarm summary, ISA-18.2 priorities P1 to P3, with a per-alarm acknowledge.</sub></td>
-<td width="50%"><picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/readme-trends-dark.png">
-  <img alt="Trends: four pens with their own axes and a legend with the latest values" src="docs/assets/screenshots/readme-trends.png" width="400">
-</picture><br><sub>Trends: four pens, each on the axis of its unit.</sub></td>
+</picture></td>
 </tr>
 </table>
-
 </div>
 
-IRON monitors and records a site — a greenhouse, a pump station, a
-plant — alarms on it, notifies people, and lets an operator (or a declared
-rule) change a setpoint through one checked, journaled path. Control loops
-and protection stay in the PLC and in hard-wired safety; IRON is
-supervisory ([what IRON does not claim](docs/specs/security.md)).
+Grey on purpose. When everything is fine, nothing shouts; colour means
+something is wrong. A dead sensor is shown as dead, never as its last good
+number. A command says what is known: confirmed, refused, or *outcome unknown*,
+and it is never sent twice "just in case".
 
-**Status: prototype.** Everything below marked built is tested in CI on
-simulated sources and an in-process Modbus device. IRON has not yet run
-against a real PLC, and it has no measurements of its own performance. The
-screenshots show simulated sources.
+## Ironed, and still wrinkled
 
-## Try it
+**This is a prototype. It has not yet run on a real PLC or a real site.**
 
-There is no published release yet. On Debian or Ubuntu, the
-[quickstart](docs/guides/quickstart.md) installs the `.deb` that CI builds
-and runs the site as a service with a login. From source you need Rust (the
-toolchain is pinned in `rust-toolchain.toml`) and Node 22 for the dashboard:
-
-```bash
-git clone https://github.com/andreiyurik/iron-concept.git && cd iron-concept
-(cd ui && npm ci && npm run build)            # the dashboard, embedded into the binary
-cargo install --locked --path crates/iron-cli # the one binary: iron
-
-iron new demo --template greenhouse
-cd demo && iron dev                           # → http://127.0.0.1:4000
-```
-
-`iron dev` runs the site on the simulator — no device, no Docker, no
-database server, no login on loopback. You get 15 tags in three areas,
-alarms, and two commands — a vent setpoint driven by a rule and grow lights
-on a schedule.
-Then:
-
-- edit `config/tags/zone_1.yaml` and save — the dashboard follows without a
-  restart; break it and the diagnostic (code, `file:line`, `hint:`) appears
-  in the browser;
-- send a vent command from the dashboard and watch it go sent → executed →
-  confirmed against the simulator;
-- `iron validate`, `iron test --sim`, and `iron explain zone_1.air_temperature`
-  in another terminal.
-
-Five minutes from `iron new` to a live dashboard is a **target**: the CI
-end-to-end test runs this sequence and records its wall time
-([cli.md](docs/specs/cli.md#iron-new)). Other screens: [overview](docs/assets/screenshots/overview.png),
-[a faceplate](docs/assets/screenshots/faceplate.png),
-[commands with a rule in manual](docs/assets/screenshots/commands.png),
-[login](docs/assets/screenshots/login.png),
-[tablet](docs/assets/screenshots/tablet.png) (`npm run screenshots` in `ui/`
-regenerates them and the pictures above).
-
-## What is different, and where to check it
-
-| | Claim | Proof |
-|---|---|---|
-| **Text in Git** | The project is YAML files in `config/`; only `config/tags/` is required. Programs edit them losslessly, comments kept. The manifest an agent reads is derived from the validated project, never written by hand. | [config-lifecycle.md](docs/specs/config-lifecycle.md) · [agent-interface.md § manifest](docs/specs/agent-interface.md#one-manifest-intent-vs-fact) · [ADR 0014](docs/decisions/0014-config-edits-as-core-operations.md) · [ADR 0036](docs/decisions/0036-one-schema-for-config-files.md) |
-| **An agent interface with no model inside** | `iron agent mcp` serves `validate`, `explain`, `generate`, `edit`, `package`, `test`, `review`, `site`, and `probe` to any agent; each answers exactly what the CLI prints with `--json` (tested for every tool). IRON calls no model, and no agent tool can send a command or acknowledge an alarm. | [agent-interface.md](docs/specs/agent-interface.md) · [ADR 0011](docs/decisions/0011-ai-native-surface.md) |
-| **One writer** | Only the Command Service writes, only to commands declared in `config/commands/`, after role, limits, `max_step`, cooldown, and manual-mode checks and a journal entry. A rule or a schedule is an automatic operator that takes the same checks. CI fails a change that gives a READ-path crate a way to write. | [read-write-separation.md](docs/specs/read-write-separation.md) · [command-path.md](docs/specs/command-path.md) · [ADR 0031](docs/decisions/0031-the-first-write-path.md) · [ADR 0039](docs/decisions/0039-the-automatic-operator.md) |
-| **Installs like a system service** | A `.deb` with a systemd unit: watchdog restart, start ordered after the clock is set, a copy of the stores before every upgrade for rollback. CI installs, restarts, upgrades, rolls back, and purges it on amd64. | [deployment.md § the package](docs/specs/deployment.md#the-package) · [ADR 0038](docs/decisions/0038-debian-package-and-systemd.md) |
-| **Commissioning tools** | `iron probe` reads an unknown Modbus device (read function codes only) and finds the byte order from a value on its display; `iron generate from-io-list` turns the engineer's IO spreadsheet into tags; templates start a site that already validates and simulates. | [ADR 0037](docs/decisions/0037-commissioning-probe.md) · [cli.md § generate](docs/specs/cli.md#iron-generate) · [device-types.md](docs/specs/device-types.md) |
-
-Apache 2.0, no per-tag pricing. Where Ignition, UMH, or the incumbents are
-ahead today is in the [honest comparison](docs/vision/honest-comparison.md).
-
-## What works today and what does not
-
-| Area | State |
+| Ironed: built, tested in CI on simulators and software servers | |
 |---|---|
-| `iron new`, `dev`, `validate`, `test --sim`, `explain`, `generate`, `edit`, `review`, `probe`, `site`, `user`, `token`, `agent mcp` | Built |
-| Modbus TCP polling, scaling, quality, deadband, a disk buffer across restarts | Built; tested against an in-process device and the simulator |
-| Historian (SQLite), ISA-18.2 alarm journal, Telegram notifications with escalation | Built; Telegram tested against a fake Bot API, the real bot is a [manual check](docs/guides/telegram-notifications.md) |
-| Command path: checks, append-only journal, read-back confirmation, rules, schedules, manual mode | Built |
-| Logins, four roles, sessions, HTTPS off loopback | Built |
-| `.deb` for amd64 | Built; install, watchdog, upgrade, and rollback tested in CI |
-| `.deb` for arm64 (Raspberry Pi) | Package built in CI; not yet installed on ARM hardware |
-| Control-room shell: top bar, alarm banner and summary, uPlot trends, faceplate, light and dark | Built; browser tests run in CI on simulated sources ([visual-system.md](docs/specs/visual-system.md#the-shell-and-its-screens)) |
-| Mimic editor under `iron dev`: binding table, Objects palette, undo that restores the file byte for byte | Built, for the engineer role under `iron dev` only; its edits go through the core edit operations into the mimic's SVG file ([visual-system.md § layer 3](docs/specs/visual-system.md#layer-3--visual-editor), [editor-ux.md](docs/vision/editor-ux.md)) |
-| Standard symbol library and the design system it is drawn on | Built ([symbols](docs/specs/visual-system.md#the-standard-symbol-library), [design system](docs/vision/editor-ux.md#the-design-system)) |
-| Device types: one YAML file describes a pump, one line creates each instance; parameters, inheritance, overrides, six starter types | Built ([device-types.md](docs/specs/device-types.md)); no diff of the effective configuration yet |
-| Packages: a device type with its screen, PLC block, and tests, installed from a Git repository or a directory into the project's own Git; no registry | Built, with one example package; tested on local repositories only ([packages.md](docs/specs/packages.md), [guide](docs/guides/packages.md)) |
-| Dashboards from YAML: a list of widgets per screen, one screen per device type, faceplates, command buttons behind the confirm step | Built, tested on simulated sources ([visual-system.md](docs/specs/visual-system.md#custom-dashboards)); no gauges, bars, or tables yet |
-| Editor: device-type instances, pipes that route themselves, the tag table, a changes view against Git HEAD | Not built ([editor.md § progress](docs/vision/editor.md#phase-1--progress)) |
-| Editor: any test by an automation engineer, measurements on a tablet | Not done; the frame-time and release-to-ready numbers are targets ([editor.md](docs/vision/editor.md#phase-1--progress)) |
-| A real PLC or a real site | Not yet: no run against real hardware |
-| Long unattended run | A soak harness runs the `.deb` in an x86_64 VM ([testing.md](docs/specs/testing.md#soak)); no 72 h run has passed yet |
-| Performance and scale | Not measured; the design target is 100,000 tags ([architecture.md § scaling design](docs/specs/architecture.md#scaling-design)), and every number in the specs is a **target** |
-| Siemens S7 driver: DB, M, I, Q addresses, commands with read-back | Built; tested against a Snap7 server, not yet against a PLC ([spec](docs/specs/protocol-drivers.md#siemens-s7)) |
-| OPC UA client: subscriptions, commands, encryption with a pinned certificate | Built; tested against two software servers, not yet against a PLC ([spec](docs/specs/protocol-drivers.md#opc-ua)) |
-| MQTT client: sensors and gateways through the site's broker, silent devices found out, commands confirmed by feedback | Built; tested against Mosquitto, not yet with a real device ([spec](docs/specs/protocol-drivers.md#mqtt)) |
-| Modbus RTU: many devices on one RS-485 port, or RTU over TCP | Built; tested on pseudo-terminals and against diagslave, not yet on a real RS-485 bus ([spec](docs/specs/protocol-drivers.md#modbus-rtu)) |
-| EtherNet/IP driver | Not built |
-| `iron deploy`, `iron field`, `iron diff` | Specified, not built |
-| Plant tier (remote edges, NATS JetStream, TimescaleDB) and cloud instance | Not built — [deferred](docs/business/deferred.md) with the trigger that brings each back |
-| PLC logic in Structured Text | Checked with the tags and executed in `iron test --sim`; never run on a real PLC — [plc-logic.md](docs/specs/plc-logic.md) |
-| PLC runtime | Exploration only, not committed scope — [plc-runtime.md](docs/specs/plc-runtime.md) |
+| Protocols | Modbus TCP and RTU, Siemens S7, OPC UA, MQTT ([spec](docs/specs/protocol-drivers.md)) |
+| Project | Device types, dashboards, mimic editor, [packages](docs/guides/packages.md), import from an IO spreadsheet |
+| PLC logic | Structured Text checked against the tags and simulated ([spec](docs/specs/plc-logic.md)); exchange with CODESYS as PLCopen XML ([guide](docs/guides/codesys.md)) |
+| Running a site | History, ISA-18.2 alarms, Telegram with escalation, four roles, HTTPS, a journal of every command, a copy of the stores before every upgrade |
+| Agents | `iron agent mcp`: the same answers as the CLI, checked by tests ([spec](docs/specs/agent-interface.md)) |
 
-What comes next, and why in that order: [roadmap](docs/business/roadmap.md).
+| Still wrinkled | |
+|---|---|
+| Real hardware | No PLC, no RS-485 bus, no Raspberry Pi has been tried. **Got one? You are the most useful person on this page** |
+| CODESYS | Nobody has opened our export in the real thing, and none of eight public programs imported without a change |
+| PLC download | IRON simulates your logic; your PLC tool still loads it into the controller |
+| Speed and scale | Not measured. 100,000 tags is a **target**, not a result |
+| Not built | EtherNet/IP, several servers, `iron deploy`, a PLC runtime of our own ([deferred, and why](docs/business/deferred.md)) |
 
-## How it works
+<details>
+<summary><b>Care label</b></summary>
 
-From YAML in Git to a browser: the validator is the gate, and one process
-runs what passed it.
+<br>
 
-![From config/ in Git through iron validate to one iron server process and the browser](docs/assets/yaml-to-dashboard.svg)
+| | |
+|:--:|---|
+| 🧺 | Machine wash with Git. Commit before every cycle. |
+| ♨️ | Iron on both sides: `iron validate`, then `iron test --sim`. |
+| 🚫 | Do not use as a safety system. Emergency stops and interlocks belong in hardware and a certified PLC. |
+| 🚫 | Do not close control loops through it. IRON supervises; the PLC controls. |
+| 🚫 | Do not bleach the journal. It is append-only. |
+| 🌡️ | No magic heat: a value is never scaled unless the file says so. |
+| 🏷️ | 100 % Rust, Svelte trim. Made without a per-tag meter. |
 
-The one way IRON writes to a device — the same road for a person and a rule:
+</details>
 
-![The command path: operator or rule, Command Service checks, journal, edge executor, Modbus write, read-back, CONFIRMED](docs/assets/command-path.svg)
+## Come closer
 
-The pieces, and what is not built:
+- **Automation engineer:** tell us what the floor knows and we do not. [Open an issue](https://github.com/andreiyurik/iron-concept/issues), or try one Modbus device with `iron probe`, which only reads.
+- **Developer:** pick one numbered requirement and prove it with a test: [CONTRIBUTING](CONTRIBUTING.md), [requirements](docs/requirements.md).
+- **Agent:** [AGENTS.md](AGENTS.md). You knew that already.
 
-![IRON architecture: one binary with a READ path and a WRITE path, the configuration crates, packaging, and what is not built](docs/assets/architecture.svg)
+[Start here](docs/START-HERE.md) · [Architecture](docs/specs/architecture.md) ·
+[Specs](docs/specs/) · [Decisions](docs/decisions/) · [Examples](examples/) ·
+[Roadmap](docs/business/roadmap.md) · [Hardware](docs/guides/hardware.md) ·
+[Working with an agent](docs/guides/working-with-an-agent.md)
 
-The crates and their boundaries are listed in [AGENTS.md](AGENTS.md#code);
-the system view is [architecture.md](docs/specs/architecture.md).
+Every performance number here is a cited benchmark or labeled a **target**. If
+you find marketing where engineering should be, it is a bug: report it.
 
-## Documentation
-
-- [Start here](docs/START-HERE.md) — routes for a farmer, an engineer, a developer, and an LLM
-- [Specs](docs/specs/) — normative; every MUST is numbered in [requirements.md](docs/requirements.md) with the test that proves it
-- [Decisions](docs/decisions/) — one ADR per decision, with the options rejected
-- [Conformance vectors](conformance/README.md) — the inputs and exact outputs the code is tested against
-- [Examples](examples/) — greenhouse, pump station, boiler; each is also a template
-- [Quickstart](docs/guides/quickstart.md) · [Hardware guide](docs/guides/hardware.md) · [Reading the logs](docs/guides/reading-the-logs.md) · [Telegram](docs/guides/telegram-notifications.md) · [Packages](docs/guides/packages.md) · [Working with an agent](docs/guides/working-with-an-agent.md) · [CODESYS](docs/guides/codesys.md)
-- [Who it is for](docs/vision/personas.md) · [Beliefs](docs/vision/beliefs.md) · [Roadmap](docs/business/roadmap.md) · [Deferred](docs/business/deferred.md)
-
-## Honest by policy
-
-Every performance number in this repository is a cited external benchmark
-or labeled a **target**; IRON has none of its own yet. If you find
-marketing where engineering should be, open an issue — it is a bug.
-
-## Contributing
-
-The most useful contributions now are a challenge to the architecture, what
-the factory floor knows that the specs miss, or one requirement implemented
-with its test. [CONTRIBUTING.md](CONTRIBUTING.md) has the path.
-
-## License
-
-[Apache 2.0](LICENSE).
-
-## The name
-
-IRON is a flat iron because it presses a site into text files, and because the
-pun was free; the steam is in air quotes for a reason. The mark in
-[`docs/assets/iron-mark.svg`](docs/assets/iron-mark.svg) is drawn over the
-`ironing` icon of [Tabler Icons](https://github.com/tabler/tabler-icons)
-(MIT, Copyright (c) 2020-2026 Paweł Kuna); the notice is in
-[`ui/THIRD-PARTY.md`](ui/THIRD-PARTY.md). It appears in the README and the
-docs only, never on an operator screen.
+<div align="center"><br>
+<sub><b>Strike while it is hot.</b> · <a href="LICENSE">Apache 2.0</a> · Some creases on this page are deliberate. View source.</sub><br>
+<sub>The <a href="docs/assets/iron-mark.svg">mark</a> is drawn over the <code>ironing</code> icon of <a href="https://github.com/tabler/tabler-icons">Tabler Icons</a> (MIT, Copyright (c) 2020-2026 Paweł Kuna); <a href="ui/THIRD-PARTY.md">notice</a>.</sub>
+</div>
