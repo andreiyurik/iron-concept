@@ -998,6 +998,10 @@ fn generate_entry(call: &Call, request: &generate::Request, dry_run: bool) -> Re
     caused.describe(&mut json);
     let mut text = if landed.written.is_empty() { diff } else { format!("✅ {what} {name} added to {}\n", generated.file) };
     request.notes.iter().for_each(|note| _ = writeln!(text, "⚠️  {}", one_line(note)));
+    if let Some(checks) = &generated.checks {
+        json["checks"] = json!(checks);
+        let _ = writeln!(text, "   it checks {}; edit the file for another", one_line(checks));
+    }
     text.push_str(&caused.text());
     landed.describe(&mut json, &mut text);
     Ok(Outcome { json, text, ok: true })

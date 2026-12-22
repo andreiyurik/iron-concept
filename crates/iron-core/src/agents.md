@@ -95,6 +95,7 @@ iron generate type pump --starter centrifugal_pump
 iron generate instance pump_01 --type pump --params "plc: plc_01, base: 0x0100, rated_current: 12.0, rated_pressure: 4.0"
 iron generate dashboard pump_01
 iron generate scenario pressure_high
+iron generate from-io-list signals.xlsx --map "Tag No=name, Address=source"
 
 iron edit set site.pressure.alarms.high.limit 7 --dry-run
 iron edit set pump_01.current.alarms.high.limit 14
@@ -133,4 +134,6 @@ Plain YAML, restricted: block and one-line flow mappings and sequences,
 plain and quoted scalars, comments. No anchors, aliases, merge keys, tags,
 block scalars (`|`, `>`), or multiple documents. Keep the comments.
 
+`iron package add|update|remove|list` brings ready device types from Git or a directory.
+`iron site values|alarms|history|commands` reads the running site and changes nothing.
 `iron help` lists every command, `iron help COMMAND` explains one.

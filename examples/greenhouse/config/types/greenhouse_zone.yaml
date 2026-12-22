@@ -1,10 +1,10 @@
 description: Greenhouse zone with air climate, soil moisture, and the calculated vapour-pressure deficit
 params:
   plc: { type: text, description: "Connection of the zone's sensor node, from config/connections.yaml" }
-  base: { type: integer, default: 0, description: "First holding register of the zone's float32 values" }
+  base: { type: integer, description: "First holding register of the zone's float32 values" }
   frost: { type: number, default: 2, description: "Crop damage below this air temperature, °C" }
   cold: { type: number, default: 8, description: "Growth stalls below this air temperature, °C" }
-  hot: { type: number, default: 38, description: "Open the vents above this air temperature, °C" }
+  hot: { type: number, default: 38, description: "Too hot for the crop above this air temperature, °C" }
   dry: { type: number, default: 25, description: "Soil moisture that means irrigation failed, %" }
 
 tags:

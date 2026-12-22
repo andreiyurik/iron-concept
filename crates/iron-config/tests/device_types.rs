@@ -8,7 +8,7 @@ fn files(node: &Node) -> Files {
 }
 
 #[test]
-fn req_typ_007_to_013_014_015_device_type_vectors() {
+fn req_typ_007_to_013_014_015_028_device_type_vectors() {
     run_vectors("conformance/device-types.yaml", 18);
 }
 

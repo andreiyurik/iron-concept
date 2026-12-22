@@ -340,6 +340,7 @@ fn req_cli_036_a_project_without_scenarios_names_the_command_and_the_scenario_it
             assert!(out.contains("iron generate scenario NAME"), "{out}");
         }
         let (code, out, err) = iron_in(&dir, &["generate", "scenario", "first"]);
+        assert!(out.contains("it checks "), "{out}");
         assert_eq!(code, 0, "{template}: {out}{err}");
         let (code, out, _) = iron_in(&dir, &["test", "--sim"]);
         assert!(code == 0 && out.contains("✅ first"), "{template}: {out}");

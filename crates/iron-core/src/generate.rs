@@ -235,6 +235,7 @@ pub struct Generated {
     pub file: String,
     pub changed: Files,
     pub report: Report,
+    pub checks: Option<String>,
 }
 
 pub fn generate(files: &Files, request: &Request) -> Result<Generated, Report> {
@@ -258,7 +259,7 @@ pub fn generate(files: &Files, request: &Request) -> Result<Generated, Report> {
     let changed = edit::apply(files, std::slice::from_ref(&edit))?;
     let mut after = files.clone();
     after.extend(changed.clone());
-    Ok(Generated { file: edit.file().to_string(), changed, report: validate(&after) })
+    Ok(Generated { file: edit.file().to_string(), changed, report: validate(&after), checks: None })
 }
 
 fn new_type(files: &Files, request: &Request, file: String) -> Result<Generated, Report> {
@@ -272,7 +273,7 @@ fn new_type(files: &Files, request: &Request, file: String) -> Result<Generated,
     after.insert(file.clone(), request.starter.unwrap_or_default().to_string());
     after.extend(edit::apply(&after, &edits)?);
     let changed = Files::from([(file.clone(), after[&file].clone())]);
-    Ok(Generated { file, changed, report: validate(&after) })
+    Ok(Generated { file, changed, report: validate(&after), checks: None })
 }
 
 fn new_dashboard(files: &Files, request: &Request, location: Location) -> Result<Generated, Report> {
@@ -293,7 +294,7 @@ fn new_dashboard(files: &Files, request: &Request, location: Location) -> Result
     after.extend(changed.clone());
     let report = validate(&after);
     if report.is_valid() {
-        Ok(Generated { file, changed, report })
+        Ok(Generated { file, changed, report, checks: None })
     } else {
         Err(report)
     }
@@ -309,11 +310,11 @@ fn new_scenario(files: &Files, request: &Request) -> Result<Generated, Report> {
     if !report.is_valid() {
         return Err(report);
     }
-    let text = first_scenario::passing(files, &file, name).ok_or_else(|| {
+    let scenario = first_scenario::passing(files, &file, name).ok_or_else(|| {
         let hint = "Give the project one tag with a source, then run it again.";
         edit::refused_with(&file, "", Span::default(), name, "no tag here can be set by a scenario", hint)
     })?;
-    Ok(Generated { file: file.clone(), changed: Files::from([(file, text)]), report })
+    Ok(Generated { file: file.clone(), changed: Files::from([(file, scenario.text)]), report, checks: Some(scenario.checks) })
 }
 
 fn add_instance(files: &Files, name: String, entry: Value) -> Edit {

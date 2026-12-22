@@ -16,6 +16,19 @@ fn arguments(n: &Node) -> (String, String, BTreeMap<String, String>) {
 }
 
 #[test]
+fn req_typ_028_no_starter_gives_a_device_address_a_default() {
+    for (name, text) in STARTERS {
+        let files = Files::from([(format!("config/types/{name}.yaml"), (*text).to_string())]);
+        let project = iron_core::check(&files).project;
+        for (param, _) in project.types[name].params.iter().filter(|(_, p)| p.default.is_some()) {
+            let in_address =
+                |line: &str| line.contains("://") && (line.contains(&format!("{{{param}}}")) || line.contains(&format!("{{{param} ")));
+            assert!(!text.lines().any(in_address), "{name}: an address uses {param}, which has a default");
+        }
+    }
+}
+
+#[test]
 fn req_typ_017_every_starter_validates_with_one_instance_and_simulates_every_tag() {
     let arguments = |starter: &str| match starter {
         "motor" => ", rated_current: 12.0",

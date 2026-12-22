@@ -3,7 +3,8 @@ use super::origin::{Origin, Place, EXPANDED};
 use super::types::{argument, keys, Body, Field, Layer, Part, Resolved, INSTANCE_NAME};
 use super::Validator;
 use crate::diag;
-use crate::model::Instance;
+use crate::model::{Instance, Source};
+use crate::protocol::Address;
 use crate::schema::{in_package, INSTANCE_FIELDS};
 use crate::yaml::{Entry, Kind, Node, Span};
 use iron_domain::expr::{expand, template_names, Param};
@@ -140,6 +141,37 @@ impl<'a> Validator<'a> {
             let message = "no instance uses this type, so its tags and commands were not checked";
             self.report(diag::TYPE_UNUSED, &file, &name, Span::default(), message, &hint);
         }
+    }
+
+    pub(super) fn warn_of_one_device_twice(&mut self) {
+        let mut seen: BTreeMap<(&str, String), &str> = BTreeMap::new();
+        let mut twice = Vec::new();
+        for written in &self.instances {
+            let Some(instance) = self.project.instances.get(&written.name) else { continue };
+            let addresses = self.addresses_of(&written.name, instance);
+            if addresses.len() < 2 {
+                continue;
+            }
+            let first = *seen.entry((&instance.of, format!("{addresses:?}"))).or_insert(&written.name);
+            if first != written.name {
+                twice.push((written.file, written.name.clone(), written.key.span(), first.to_string()));
+            }
+        }
+        for (file, name, span, first) in twice {
+            let message = format!("'{name}' reads and writes the same addresses as '{first}', so it shows that device's values as its own");
+            let hint = "Give it the connection or the address of its own device, or remove one of the two.";
+            self.report(diag::SAME_DEVICE, file, &format!("instances.{name}"), span, &message, hint);
+        }
+    }
+
+    fn addresses_of(&self, name: &str, instance: &Instance) -> Vec<&Address> {
+        let tags = instance.tags.iter().filter_map(|tag| match &self.project.tags.get(format!("{name}.{tag}").as_str())?.source {
+            Some(Source::Device(address)) => Some(address),
+            _ => None,
+        });
+        let commands = instance.commands.iter();
+        let targets = commands.filter_map(|c| self.project.commands.get(format!("{name}.{c}").as_str())?.target.device());
+        tags.chain(targets).collect()
     }
 
     fn expand_instance(&mut self, index: usize, instance: &Written<'a>, of: &str, resolved: &Resolved<'a>) {

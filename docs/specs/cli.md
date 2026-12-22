@@ -458,8 +458,10 @@ iron generate scenario pressure_high
 
 - `generate scenario NAME` MUST write `test/sim/scenarios/NAME.yaml`, a small
   scenario that passes on the project as it is — an alarm normal, then
-  active, of the area NAME mentions if it mentions one; without alarms, one
-  tag's value — and never overwrite one.
+  active, or one tag's value where no alarm can be used — and never
+  overwrite one. It takes the area NAME mentions, if there is one, and there
+  the alarm whose name or direction NAME gives (`hot` is a high limit), and
+  the answer MUST say which alarm or tag it checks.
   `iron test --sim` without scenarios MUST name this command.
   `REQ-CLI-036 integration`
 

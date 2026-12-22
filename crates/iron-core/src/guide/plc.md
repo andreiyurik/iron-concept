@@ -12,7 +12,7 @@ against the tags and commands on that connection:
   the program computes is a `VAR_OUTPUT`.
 - An existing program keeps its names: `plc/<connection>/names.yaml` maps a tag
   or command to its variable, one line each: `pump_1.fault: xP1_Flt`. Any
-  variable of the program or a global one will do.
+  variable of the program or a global one will do. It is reviewed like the program.
 - The program assigns every bound `VAR_OUTPUT` and never a field `VAR_INPUT`. No
   `VAR_IN_OUT` of a block, no address without a name.
 - A `.st` file directly in `plc/`, or in a package's, is shared by every program.

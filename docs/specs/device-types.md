@@ -132,6 +132,11 @@ centrifugal_pump` the parameters and the instances.
   instances) and an instance (parameter values, overrides, what it expands
   to), and the manifest MUST list both under `types` and `instances`, with
   the instance's name on each tag and command it expands to. `REQ-TYP-018 integration`
+- Two instances of one type whose device addresses, two or more, are all the
+  same MUST be a warning (IRON-W101): one device would show as two. A single
+  shared address is not, since devices may share a sensor. A parameter that
+  gives a device's address SHOULD have no default, so that a forgotten one
+  is an error instead of another device's values. `REQ-TYP-028 unit`
 - Changing a type re-expands every instance. Reporting the difference of the
   effective configuration, so that a one-line type edit reaching 40 pumps is
   reviewed as exactly that, MUST be part of `iron validate`.
