@@ -8,6 +8,7 @@ use iron_config::dashboard::{Dashboard, Show, Widget};
 use iron_config::diag::plural;
 use iron_config::model::{Declaration, Project};
 use iron_config::schema::EVIDENCE;
+use iron_config::visible::one_line;
 use iron_config::yaml::Member;
 use iron_config::{check, file_hash, Files};
 use iron_domain::expr::Expr;
@@ -314,10 +315,10 @@ pub fn text(changes: &[Change]) -> String {
         };
         let commands = c.commands.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
         let why = if c.kind == Kind::Command || c.commands.is_empty() { String::new() } else { format!(" — reaches {commands}") };
-        let _ = writeln!(out, "  {kind} {} {how}  {}:{}{why}", c.name, c.file, c.line);
+        let _ = writeln!(out, "  {kind} {} {how}  {}:{}{}", one_line(&c.name), one_line(&c.file), c.line, one_line(&why));
         for f in &c.fields {
-            let side = |v: &Option<String>| v.clone().unwrap_or_else(|| "(none)".into());
-            let _ = writeln!(out, "    {}: {} → {}", f.field, side(&f.before), side(&f.after));
+            let side = |v: &Option<String>| one_line(v.as_deref().unwrap_or("(none)"));
+            let _ = writeln!(out, "    {}: {} → {}", one_line(&f.field), side(&f.before), side(&f.after));
         }
     }
     out

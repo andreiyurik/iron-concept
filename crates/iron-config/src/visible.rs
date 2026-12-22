@@ -62,6 +62,11 @@ pub fn visible(text: &str) -> String {
     out
 }
 
+#[must_use]
+pub fn one_line(text: &str) -> String {
+    visible(text).replace("\r\n", "\\r\\n").replace('\n', "\\n")
+}
+
 pub fn make_visible(value: &mut serde_json::Value) {
     use serde_json::Value as Json;
     match value {
@@ -79,13 +84,14 @@ pub fn make_visible(value: &mut serde_json::Value) {
 
 #[cfg(test)]
 mod tests {
-    use super::visible;
+    use super::{one_line, visible};
 
     #[test]
     fn req_agt_025_only_what_a_reader_cannot_see_is_escaped() {
         for plain in ["", "a\tb\r\nc\n", "⚠️ 21.5 °C — насос é", "❤️ 🏭️"] {
             assert_eq!(visible(plain), plain);
         }
+        assert_eq!(one_line("a\r\nb\nc\u{1b}\td"), "a\\r\\nb\\nc\\u{1b}\td");
         assert_eq!(visible("a\rb\r"), "a\\rb\\r");
         assert_eq!(visible("\u{1b}[2J\u{202e}\u{e0049}"), "\\u{1b}[2J\\u{202e}\\u{e0049}");
         assert_eq!(visible("a\u{fe0f}\u{fe01}\u{3164}\u{2800}\u{85}"), "a\\u{fe0f}\\u{fe01}\\u{3164}\\u{2800}\\u{85}");

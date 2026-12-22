@@ -1,3 +1,4 @@
+use crate::visible::one_line;
 use serde::Serialize;
 use std::fmt::Write;
 
@@ -214,9 +215,17 @@ impl Report {
         for d in &self.diagnostics {
             let mark = if d.severity == Severity::Error { "❌" } else { "⚠️ " };
             let l = &d.location;
-            let subject = if l.path.is_empty() { String::new() } else { format!("  {}", l.path) };
+            let subject = if l.path.is_empty() { String::new() } else { format!("  {}", one_line(&l.path)) };
             let rule = d.requirement.map_or_else(|| d.code.to_string(), |r| format!("{} · {r}", d.code));
-            let _ = write!(out, "{mark} {}:{}:{}{subject}\n   {}  [{rule}]\n   hint: {}\n", l.file, l.line, l.col, d.message, d.hint);
+            let _ = write!(
+                out,
+                "{mark} {}:{}:{}{subject}\n   {}  [{rule}]\n   hint: {}\n",
+                one_line(&l.file),
+                l.line,
+                l.col,
+                one_line(&d.message),
+                one_line(&d.hint)
+            );
         }
         let errors = self.errors();
         let warnings = self.diagnostics.len() - errors;

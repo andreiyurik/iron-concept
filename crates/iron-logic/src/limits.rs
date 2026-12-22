@@ -18,6 +18,7 @@ pub const PATH_STEPS: usize = 8;
 pub const ELEMENTS: u64 = 65_536;
 pub const SOURCE_BYTES: usize = 1 << 20;
 const TOKENS: usize = 250_000;
+const UNCLOSED_COMMENTS: usize = 16;
 const NAMES: usize = 5_000;
 
 #[derive(Default)]
@@ -55,6 +56,56 @@ pub fn too_large(sources: &[(&str, &str)]) -> Option<Problem> {
             ));
         }
         left -= text.len();
+    }
+    sources.iter().find_map(|(file, text)| {
+        let start = never_closed(text.as_bytes(), UNCLOSED_COMMENTS)?;
+        let span = SourceSpan { start, end: start + 2, file_id: FileId::from_string(file) };
+        let help = "Close the comment that starts here, and look for others like it.";
+        Some(Problem::ours(&span, format!("more than {UNCLOSED_COMMENTS} comments are never closed"), help))
+    })
+}
+
+fn never_closed(text: &[u8], allowed: usize) -> Option<usize> {
+    let (mut at, mut first, mut unclosed) = (0, None, 0);
+    while at < text.len() {
+        let end = match (text[at], text.get(at + 1)) {
+            (b'(', Some(b'*')) => end_of_comment(text, at + 2, b')'),
+            (b'/', Some(b'*')) => end_of_comment(text, at + 2, b'/'),
+            (b'/', Some(b'/')) => Some(text[at..].iter().position(|b| matches!(b, b'\r' | b'\n')).map_or(text.len(), |length| at + length)),
+            (quote @ (b'\'' | b'"'), _) => Some(end_of_string(text, at + 1, quote).unwrap_or(at + 1)),
+            _ => Some(at + 1),
+        };
+        if end.is_none() {
+            unclosed += 1;
+            first = first.or(Some(at));
+        }
+        if unclosed > allowed {
+            return first;
+        }
+        at = end.unwrap_or(at + 1);
+    }
+    None
+}
+
+fn end_of_comment(text: &[u8], mut at: usize, closing: u8) -> Option<usize> {
+    while at + 1 < text.len() {
+        match (text[at], text[at + 1]) {
+            (b'*', next) if next == closing => return Some(at + 2),
+            (b'*', _) => at += 2,
+            _ => at += 1,
+        }
+    }
+    None
+}
+
+fn end_of_string(text: &[u8], mut at: usize, quote: u8) -> Option<usize> {
+    while at < text.len() {
+        match text[at] {
+            b'$' if text.get(at + 1) == Some(&b'\n') => return None,
+            b'$' => at += 2,
+            b if b == quote => return Some(at + 1),
+            _ => at += 1,
+        }
     }
     None
 }

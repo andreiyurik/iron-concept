@@ -66,7 +66,7 @@ The rules are in [packages.md](../specs/packages.md).
 - "One line per device" holds for SCADA; the PLC program still names each
   device's variables by hand.
 - An update can leave the project invalid until it is corrected.
-- The limits of 100 files, 256 KiB, 100,000 values, and 20 s are guesses, not measurements.
+- The limits of 100 files, 256 KiB, 100,000 values, and 20 s, and those on what instances expand to, are guesses, not measurements.
 
 ## Revisit when
 

@@ -1,5 +1,6 @@
 use super::content::{select, texts, Entry, MAX_BYTES};
 use super::source::{Failure, Fetched};
+use super::AUTHORS_WORDS;
 use std::collections::hash_map::RandomState;
 use std::fs::File;
 use std::hash::BuildHasher;
@@ -165,7 +166,8 @@ impl Repository {
                 return Err(why);
             }
             if let Some(done) = done {
-                let failed = || format!("cannot fetch '{wanted}' from {url}: {}", own_words(&said));
+                let failed =
+                    || format!("cannot fetch '{wanted}' from {url}; {AUTHORS_WORDS} Git and the server said: {}", own_words(&said));
                 return done.success().then_some(()).ok_or_else(failed);
             }
             std::thread::sleep(POLL);

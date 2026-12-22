@@ -2,6 +2,8 @@ use crate::{Quality, Sample, Value};
 use std::fmt;
 
 pub const MAX_DEPTH: usize = 64;
+pub const MAX_EXPANDED_BYTES: usize = 10_000;
+const QUOTED_CHARS: usize = 60;
 pub const MAX_TOKENS: usize = 512;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -550,6 +552,14 @@ pub enum Param {
 }
 
 impl Param {
+    #[must_use]
+    pub fn written_length(&self) -> usize {
+        match self {
+            Param::Text(text) | Param::Number { written: Some(text), .. } => text.len(),
+            Param::Number { .. } | Param::Bool(_) => 0,
+        }
+    }
+
     fn value(&self) -> Option<Value> {
         match self {
             Param::Number { value, .. } => Some(Value::Number(*value)),
@@ -615,9 +625,17 @@ pub fn template_names(template: &str) -> Result<Vec<String>, ExprError> {
 
 pub fn expand(template: &str, params: &dyn Fn(&str) -> Option<Param>) -> Result<Param, ExprError> {
     let groups = groups(template)?;
+    let fits = |length: usize, pos: usize| {
+        if length > MAX_EXPANDED_BYTES {
+            return err(ErrorKind::TooLong, pos, format!("the expanded value is longer than {MAX_EXPANDED_BYTES} bytes"));
+        }
+        Ok(())
+    };
     if let [only] = groups.as_slice() {
         if template[..only.start].trim().is_empty() && template[only.end..].trim().is_empty() {
-            return substitute(only, params);
+            let param = substitute(only, params)?;
+            fits(param.written_length(), only.start)?;
+            return Ok(param);
         }
     }
     let mut out = String::new();
@@ -626,10 +644,12 @@ pub fn expand(template: &str, params: &dyn Fn(&str) -> Option<Param>) -> Result<
         out.push_str(&template[from..group.start]);
         from = group.end;
         let param = substitute(group, params)?;
+        fits(out.len() + param.written_length(), group.start)?;
         let negative = matches!(param, Param::Number { value, .. } if value.is_sign_negative());
         out.push_str(&if negative && out.trim_end().ends_with('-') { format!("({param})") } else { param.to_string() });
     }
     out.push_str(&template[from..]);
+    fits(out.len(), 0)?;
     Ok(Param::Text(out))
 }
 
@@ -641,7 +661,12 @@ fn substitute(group: &Group, params: &dyn Fn(&str) -> Option<Param>) -> Result<P
             None => return Err(fail(ErrorKind::UnknownReference, format!("unknown parameter '{name}'"))),
             Some(param) if *expr == Expr::Ref(name.to_string()) => return Ok(param),
             Some(Param::Text(text)) => {
-                return Err(fail(ErrorKind::TypeMismatch, format!("parameter '{name}' is the text '{text}' and cannot be computed with")))
+                let start: String = text.chars().take(QUOTED_CHARS).collect();
+                let more = if start.len() < text.len() { "…" } else { "" };
+                return Err(fail(
+                    ErrorKind::TypeMismatch,
+                    format!("parameter '{name}' is the text '{start}{more}' and cannot be computed with"),
+                ));
             }
             Some(_) => {}
         }

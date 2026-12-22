@@ -101,6 +101,10 @@ centrifugal_pump` the parameters and the instances.
   names are never substituted, and a parameter's own value holds no `{…}`.
   A `{…}` that does not parse, names something else, or was left without
   the quotes YAML needs MUST be an error (IRON-E108). `REQ-TYP-010 unit`
+- **Size.** One value expanded from `{…}` that is longer than 10,000 bytes, and
+  instances that together expand to more than 64 MiB of text or 2,000,000
+  values, MUST be errors (IRON-E108) at the value and at the instance that
+  crosses the limit, found before the memory is taken. `REQ-TYP-027 unit`
 - **Overrides.** `tags` and `commands` of an instance merge onto the
   type's: a mapping merges key by key, any other value replaces, and `null`
   removes. An override naming a tag or command the type lacks, and a `null`

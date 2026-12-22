@@ -250,7 +250,39 @@ fn req_pkg_022_a_package_that_would_take_long_to_check_is_refused_quickly() {
     let tags: String = (0..700).map(|i| format!("  t{i}: {{ source: \"sim://step:false:true:5s\", type: bool }}\n")).collect();
     let instances: String = (0..9_000).map(|i| format!("  i{i}: {{ type: fan }}\n")).collect();
     let keys: String = (0..30_000).map(|i| format!("k{i}:\n")).collect();
-    let bombs: [(&str, Files); 5] = [
+    let texts = |length: usize, message: String, alarms: &[String]| -> Files {
+        let messages: String =
+            alarms.iter().map(|name| format!("      {name}: {{ limit: 1, priority: 3, message: \"{message}\" }}\n")).collect();
+        let head = format!("params:\n  t: {{ default: {} }}\ntags:\n", "x".repeat(length));
+        let tag = "  s:\n    source: \"sim://sine:0:9:5s\"\n    type: float32\n    range: [0, 9]\n    alarms:\n";
+        let instances: String = (0..100).map(|i| format!("  i{i}: {{ type: fan }}\n")).collect();
+        [
+            ("config/types/fan.yaml".into(), format!("{head}{tag}{messages}")),
+            ("config/tags/b.yaml".into(), format!("instances:\n{instances}")),
+        ]
+        .into()
+    };
+    let instances_of_nothing: String = (0..5_000).map(|i| format!("  i{i}: {{ type: fan }}\n")).collect();
+    let bombs: [(&str, Files); 9] = [
+        ("one long text", texts(20_000, "{t}".repeat(3_000), &["high".to_string()])),
+        ("many texts", texts(9_000, "{t}".into(), &(0..300).map(|i| format!("a{i}")).collect::<Vec<_>>())),
+        (
+            "defaults",
+            [
+                ("config/types/fan.yaml".into(), format!("params:\n  t: {{ default: {} }}\ntags: {{}}\n", "x".repeat(100_000))),
+                ("config/tags/b.yaml".into(), format!("instances:\n{instances_of_nothing}")),
+            ]
+            .into(),
+        ),
+        (
+            "comments",
+            [
+                ("config/types/fan.yaml".into(), one.clone()),
+                ("plc/fan.st".into(), "(*".repeat(100_000)),
+                ("plc/bench/main.st".into(), String::new()),
+            ]
+            .into(),
+        ),
         ("open", [("config/types/fan.yaml".into(), format!("tags: {}", "[".repeat(10_000)))].into()),
         ("closed", [("config/types/fan.yaml".into(), format!("tags: {}{}", "[".repeat(5_000), "]".repeat(5_000)))].into()),
         ("anchors", [("config/types/fan.yaml".into(), format!("tags: [{}]", "&b 1,".repeat(40_000)))].into()),
@@ -284,4 +316,40 @@ fn req_plc_019_req_pkg_019_a_packages_block_goes_to_the_plc_tool_and_no_import_c
     assert_ne!(changed, xml);
     let refused = iron_core::plcopen::import(&files, "ps_plc", "back.xml", &changed).err().unwrap();
     assert_eq!(refused[0].location.file, "packages/protected_pump/plc/protected_pump.st");
+}
+
+#[test]
+fn req_typ_027_what_instances_expand_to_is_bounded_in_every_project() {
+    let project = |length: usize, alarms: usize, instances: usize| -> Files {
+        let alarms: String = (0..alarms).map(|i| format!("      a{i}: {{ limit: 1, priority: 3, message: \"{{t}}{{t}}\" }}\n")).collect();
+        let ty = format!(
+            "params:\n  t: {{ default: {} }}\ntags:\n  s:\n    source: \"sim://sine:0:9:5s\"\n    type: float32\n    range: [0, 9]\n    alarms:\n{alarms}",
+            "x".repeat(length)
+        );
+        let instances: String = (0..instances).map(|i| format!("  i{i}: {{ type: fan }}\n")).collect();
+        [("config/types/fan.yaml".to_string(), ty), ("config/tags/b.yaml".to_string(), format!("instances:\n{instances}"))].into()
+    };
+    let found = |files: &Files| iron_core::validate(files).diagnostics.into_iter().filter(|d| d.code == "IRON-E108").collect::<Vec<_>>();
+    assert_eq!(found(&project(5_000, 1, 1)), []);
+    let long = found(&project(5_001, 1, 1));
+    assert!(long[0].message.contains("longer than 10000 bytes"), "{long:#?}");
+    assert_eq!((long[0].location.file.as_str(), long[0].location.line), ("config/types/fan.yaml", 9));
+    let many = found(&project(5_000, 100, 100));
+    assert_eq!(many.len(), 1, "{many:#?}");
+    assert!(many[0].message.contains("the instances up to 'i66' expand to more than 64 MiB"), "{many:#?}");
+    assert_eq!((many[0].location.file.as_str(), many[0].location.line), ("config/tags/b.yaml", 68));
+}
+
+#[test]
+fn req_plc_023_comments_that_are_never_closed_are_refused_at_once_and_marks_in_strings_are_no_comments() {
+    let main = |body: &str| -> Files {
+        let text = format!("PROGRAM Main\nVAR s : STRING; END_VAR\n{body}\nEND_PROGRAM\nCONFIGURATION c RESOURCE r ON PLC TASK t (INTERVAL := T#100ms, PRIORITY := 1); PROGRAM p WITH t : Main; END_RESOURCE END_CONFIGURATION\n");
+        [("config/connections.yaml".to_string(), "p: { host: 192.0.2.1 }\n".to_string()), ("plc/p/main.st".to_string(), text)].into()
+    };
+    let started = std::time::Instant::now();
+    let refused = iron_core::validate(&main(&"(*".repeat(100_000))).diagnostics;
+    assert!(refused.iter().any(|d| d.message.contains("comments are never closed") && d.location.line == 3), "{refused:#?}");
+    assert!(started.elapsed() < std::time::Duration::from_secs(5), "{:?}", started.elapsed());
+    let kept = iron_core::validate(&main(&"s := '(*'; (* it's /* a \" note *) // (*\n".repeat(40)));
+    assert!(kept.is_valid(), "{}", kept.text());
 }

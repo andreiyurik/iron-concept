@@ -66,9 +66,10 @@ plc/
   types it uses included. A compiler that stops without a diagnostic MUST be
   an error, never the end of the process that asked. `REQ-PLC-016 unit`
 - The source of one PLC MUST be refused, at the place that exceeds it, above
-  1 MB, 250 000 words and signs, or 5 000 variables declared in one block,
-  structure, or configuration: the compiler's memory grows with the source and
-  its time with the square of the variables. `REQ-PLC-023 unit`
+  1 MB, 250 000 words and signs, 16 comments that are never closed, or 5 000
+  variables declared in one block, structure, or configuration: the compiler's
+  memory grows with the source and its time with the square of the variables
+  and of the open comments. `REQ-PLC-023 unit`
 - An address in the program (`AT %IX0.0`, `%QX0.1`) MUST be refused: the
   tag owns it, and nothing would drive it in a scenario. So MUST `VAR_IN_OUT`
   of a program or function block, which IronPLC does not execute; a

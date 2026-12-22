@@ -14,7 +14,7 @@ use crate::site::{self, Site};
 use crate::starters;
 use iron_config::diag::{plural, Diagnostic, Report, Severity};
 use iron_config::schema::{in_package, listed};
-use iron_config::visible::{first_invisible, make_visible, visible};
+use iron_config::visible::{first_invisible, make_visible, one_line, visible};
 use iron_config::Files;
 use iron_domain::source::Table;
 use serde_json::{json, Map, Value as Json};
@@ -648,7 +648,7 @@ impl Operation {
 }
 
 fn quoted(text: &str) -> String {
-    if first_invisible(text).is_some() {
+    if text.contains('\n') || first_invisible(text).is_some() {
         let escaped = |c: char| match c {
             '\\' | '\'' => format!("\\{c}"),
             '\n' => "\\n".to_string(),
@@ -766,7 +766,7 @@ fn io_list_file_as_name(op: &Operation, args: &Map<String, Json>) -> Map<String,
 }
 
 pub fn run(op: &Operation, context: &Context, args: &Map<String, Json>) -> Result<Outcome, String> {
-    let mut outcome = answer(op, context, args).map_err(|why| visible(&why))?;
+    let mut outcome = answer(op, context, args).map_err(|why| one_line(&why))?;
     make_visible(&mut outcome.json);
     outcome.text = visible(&outcome.text);
     Ok(outcome)
@@ -901,7 +901,7 @@ fn generate_entry(call: &Call, request: &generate::Request, dry_run: bool) -> Re
         "diagnostics": generated.report.diagnostics,
     });
     let mut text = if landed.written.is_empty() { diff } else { format!("✅ {what} {name} added to {}\n", generated.file) };
-    request.notes.iter().for_each(|note| _ = writeln!(text, "⚠️  {note}"));
+    request.notes.iter().for_each(|note| _ = writeln!(text, "⚠️  {}", one_line(note)));
     text.push_str(&generated.report.text());
     landed.describe(&mut json, &mut text);
     Ok(Outcome { json, text, ok: true })
@@ -989,7 +989,10 @@ fn export_program(call: &Call, connection: &str, file: &str, dry_run: bool) -> R
     });
     let mut text = if dry_run { String::new() } else { format!("✅ {file}: the program of {connection} as PLCopen XML\n") };
     text.push_str(&exported.text(file));
-    exported.diagnostics.iter().for_each(|d| _ = writeln!(text, "⚠️  {}:{} {}", d.location.file, d.location.line, d.message));
+    exported
+        .diagnostics
+        .iter()
+        .for_each(|d| _ = writeln!(text, "⚠️  {}:{} {}", one_line(&d.location.file), d.location.line, one_line(&d.message)));
     landed.describe(&mut json, &mut text);
     Ok(Outcome { json, text, ok: true })
 }
@@ -1028,7 +1031,7 @@ fn import_program(call: &Call, connection: &str, file: &str, dry_run: bool) -> R
         .diagnostics
         .iter()
         .chain(in_what_came)
-        .for_each(|d| _ = writeln!(text, "⚠️  {}:{} {}", d.location.file, d.location.line, d.message));
+        .for_each(|d| _ = writeln!(text, "⚠️  {}:{} {}", one_line(&d.location.file), d.location.line, one_line(&d.message)));
     report.diagnostics.extend(imported.diagnostics);
     json["diagnostics"] = json!(report.diagnostics);
     landed.describe(&mut json, &mut text);
@@ -1128,8 +1131,8 @@ fn simulate(files: &Files) -> Outcome {
     let passed = outcomes.len() - failed;
     let mut text = String::new();
     for o in &outcomes {
-        let _ = writeln!(text, "{} {}", if o.passed { "✅" } else { "❌" }, o.name);
-        o.failures.iter().for_each(|f| _ = writeln!(text, "   {f}"));
+        let _ = writeln!(text, "{} {}", if o.passed { "✅" } else { "❌" }, one_line(&o.name));
+        o.failures.iter().for_each(|f| _ = writeln!(text, "   {}", one_line(f)));
     }
     let summary = match (passed, failed) {
         (0, 0) => "no scenarios in test/sim/scenarios/; nothing was tested".to_string(),
@@ -1160,9 +1163,16 @@ fn review(root: &Path, range: Option<&str>, check: bool) -> Result<Outcome, Stri
         let version = |locked: &Option<Locked>| {
             locked.as_ref().map_or("(none)".to_string(), |l| l.at.as_ref().or(l.commit.as_ref()).unwrap_or(&l.hash).clone())
         };
-        let source = p.source.as_deref().unwrap_or("unknown source");
+        let source = one_line(p.source.as_deref().unwrap_or("unknown source"));
         let edited = if p.edited { "  ⚠️  its files are not the ones that were installed" } else { "" };
-        let _ = writeln!(text, "package {} {}  {} → {}  {source}{edited}", p.name, p.change, version(&p.from), version(&p.to));
+        let _ = writeln!(
+            text,
+            "package {} {}  {} → {}  {source}{edited}",
+            p.name,
+            p.change,
+            one_line(&version(&p.from)),
+            one_line(&version(&p.to))
+        );
     }
     text.push_str(&equipment::text(&changes));
     if changes.is_empty() {
@@ -1217,7 +1227,7 @@ fn import_io_list(
         });
         let mut text = String::from("Proposed columns (nothing written):\n");
         for (i, f) in &guess {
-            let _ = writeln!(text, "  {} → {}", sheet.headers[*i], f.name());
+            let _ = writeln!(text, "  {} → {}", one_line(&sheet.headers[*i]), f.name());
         }
         let _ = writeln!(text, "To import, confirm and pass:\n  --map \"{arg}\"");
         return Ok(Outcome { json, text, ok: true });
