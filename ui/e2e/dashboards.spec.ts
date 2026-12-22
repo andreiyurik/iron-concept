@@ -69,7 +69,7 @@ test('REQ-VIS-038 REQ-VIS-039: a button on a faceplate asks, sends nothing until
   await open(page, 'dashboard/pump_station');
   const start = page.getByTestId('widget-faceplate').getByTestId('button-pump_1.run');
   await start.getByTestId('ask-true').click();
-  await expect(start.getByRole('alertdialog')).toContainText(/: Start\. This writes to the device/);
+  await expect(start.getByRole('alertdialog')).toContainText(/: Start, writes On\. This writes to the device/);
   await start.getByRole('button', { name: 'Cancel' }).click();
   await expect(start.getByRole('alertdialog')).toHaveCount(0);
   expect(sent).toEqual([]);
@@ -231,4 +231,18 @@ test('REQ-VIS-040: a reload of the dashboards that fails is retried, and its mes
   } finally {
     site.write(SITE_SCREEN, original);
   }
+});
+
+test('REQ-VIS-039: the question names the button and the value it writes, whatever the label says', async ({ page }) => {
+  await page.route('**/api/v1/commands', async (route) => {
+    const answer = await route.fetch();
+    const body = await answer.json();
+    Object.assign(body.definitions.find((d: { command: string }) => d.command === 'pump_1.run'), { type: 'float32', unit: '%' });
+    await route.fulfill({ response: answer, json: body });
+  });
+  const buttons = [{ value: 100, label: 'Stop' }, { value: 0, label: 'Close' }];
+  await serve(page, [{ name: 'labels', title: null, widgets: [{ ...START, buttons, title: 'Valve' } as Widget] }]);
+  await open(page, 'dashboard/labels');
+  await page.getByTestId('ask-100').click();
+  await expect(page.getByRole('alertdialog')).toContainText('Valve: Stop, writes 100 %.');
 });

@@ -1,10 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { shown } from '../src/lib/command';
+import { feedbackText, shown } from '../src/lib/command';
 import { formatLimit, formatValue, humanize, mostUrgent, outstanding, tagLabel } from '../src/lib/display';
 import { FrameBatch } from '../src/lib/frame';
 import { bucketPoints, itemPoints } from '../src/lib/history';
 import { type Binding, geometryOf, look, paint, type Surface } from '../src/lib/mimic';
 import { align } from '../src/lib/trend';
+import type { CommandDefinition, TagState } from '../src/lib/types';
 import { alarmOf } from './inject';
 import { TAGS } from './shapes';
 
@@ -117,10 +118,35 @@ test('REQ-VIS-043: a reading has its tag\'s decimals on a card and in a mimic, a
   expect(formatValue(good(25), tag)).toBe('25.0');
   expect(formatValue(good(-0.04), tag)).toBe('0.0');
   expect(formatValue(good(25.583), undefined)).toBe('25.58');
-  expect(look(binding({ text: true }), good(25.583), 1).text).toBe('25.6');
-  expect(look(binding({ text: true, format: '%.0f %%' }), good(25.583), 1).text).toBe('26 %');
+  expect(look(binding({ text: true }), good(25.583), tag).text).toBe('25.6');
+  expect(look(binding({ text: true, format: '%.0f %%' }), good(25.583), tag).text).toBe('26 %');
   expect(formatLimit(28.125, tag)).toBe('28.125 bar');
   expect(shown(40.12345, '%')).toBe('40.12345 %');
+  expect(Number(shown(1e-7, null))).toBe(1e-7);
+  expect(shown(1200, 'rpm')).toBe('1,200 rpm');
+});
+
+test('REQ-VIS-043: a reading never shows an alarm limit it does not have', () => {
+  const alarms = [{ name: 'high', priority: 2, message: '', limit: 80 }, { name: 'low', priority: 2, message: '', limit: 0 }];
+  const tag = { ...TAGS[1], decimals: 1, alarms };
+  expect(formatValue(good(80.04), tag)).toBe('80.04');
+  expect(formatValue(good(79.996), tag)).toBe('79.996');
+  expect(formatValue(good(80.0000004), tag)).toBe('80.0000004');
+  expect(formatValue(good(80), tag)).toBe('80.0');
+  expect(formatValue(good(-0.04), tag)).toBe('-0.04');
+  expect(formatValue(good(81.04), tag)).toBe('81.0');
+  expect(look(binding({ text: true }), good(80.04), tag).text).toBe('80.04');
+});
+
+test('REQ-VIS-042: the feedback of a command names a quality other than GOOD, and a missing value', () => {
+  const def = { feedback_tag: TAGS[1].path, unit: 'bar' } as CommandDefinition;
+  const tags = new Map([[TAGS[1].path, TAGS[1]]]);
+  const now = (state: TagState | null) => feedbackText(def, { [TAGS[1].path]: state }, tags);
+  expect(now(good(2))).toBe('2.0 bar');
+  expect(now({ ...good(2), quality: 'UNCERTAIN' })).toBe('2.0 bar UNCERTAIN');
+  expect(now({ ...good(2), quality: 'BAD' })).toBe('BAD');
+  expect(now(null)).toBe('UNKNOWN');
+  expect(now(good(true))).toBe('On');
 });
 
 test('REQ-VIS-013: a BAD or missing value is named and resets fill, size, and classes; UNCERTAIN names its quality', () => {

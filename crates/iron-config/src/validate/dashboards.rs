@@ -274,10 +274,17 @@ impl<'a> Validator<'a> {
             self.report(diag::DASHBOARD, at.file, &path, span, "this widget needs `buttons`, a list", BUTTONS);
             return None;
         };
-        let mut buttons = Vec::with_capacity(items.len());
+        let mut buttons: Vec<Button> = Vec::with_capacity(items.len());
         for (i, item) in items.iter().enumerate() {
             let place = Place { path: format!("{}.buttons[{i}]", at.path), ..*at };
-            buttons.extend(self.button(&place, item, &command));
+            let Some(button) = self.button(&place, item, &command) else { continue };
+            if buttons.iter().any(|b| b.value == button.value) {
+                let message = format!("another button of this card sends {}", button.value);
+                let span = item.get("value").map_or(item.span, |n| n.span);
+                self.wrong(&place, diag::DASHBOARD, "value", span, &message, "Give each button of a card a value of its own.");
+                continue;
+            }
+            buttons.push(button);
         }
         (!buttons.is_empty()).then_some(Show::CommandButton { command, buttons })
     }

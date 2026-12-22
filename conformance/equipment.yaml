@@ -82,9 +82,26 @@ files:
     widgets:
       - { type: command_button, command: a.valve, buttons: [{ value: true, label: Open }] }
       - { type: faceplate, area: b, title: Tank B }
+  config/dashboards/c.yaml: |
+    title: Basin
+    widgets:
+      - { type: numeric, tag: c.level }
+  config/dashboards/d.yaml: |
+    widgets:
+      - { type: alarm_panel, areas: [c] }
+  config/dashboards/listed.yaml: |
+    widgets:
+      - { type: command_button, command: a.valve, buttons: [{ value: true, label: Open }] }
+      - { type: alarm_panel, areas: [c] }
+      - { type: faceplate, area: d }
+      - { type: alarm_panel, areas: [c], title: Basin alarms }
   config/tags/b.yaml: |
     b:
       level: { source: "modbus://logger/holding/30", type: float32, unit: m, range: [0, 4] }
+    c:
+      level: { source: "modbus://logger/holding/32", type: float32, unit: m, range: [0, 4] }
+    d:
+      level: { source: "modbus://logger/holding/34", type: float32, unit: m, range: [0, 4] }
   config/types/fan.yaml: |
     params:
       base: { type: integer }
@@ -200,11 +217,14 @@ cases:
   - name: the title a faceplate takes from its area's dashboard
     edits: [{ op: set, ref: title, value: Pump 1, file: config/dashboards/b.yaml }]
     expect: [[dashboard, header, changed, [widgets.1.b.title]]]
+  - name: the title an alarm panel takes from an area's dashboard, on the screen itself and inside a faceplate
+    edits: [{ op: set, ref: title, value: Pump 1, file: config/dashboards/c.yaml }]
+    expect: [[dashboard, listed, changed, [widgets.1.c.title, widgets.2.c.title]]]
   - name: the lists of a trend and an alarm panel, written as text on the command line
     edits:
       - { op: set, ref: widgets.2.tags, value: "[b.level, a.mean]", file: config/dashboards/header.yaml }
       - { op: set, ref: widgets.3.areas, value: "[a, b]", file: config/dashboards/header.yaml }
-    expect: [[dashboard, header, changed, [widgets.2, widgets.3]]]
+    expect: [[dashboard, header, changed, [widgets.2, widgets.3, widgets.3.b.title]]]
   - name: a type's screen loses its buttons
     edits: [{ op: remove, ref: dashboard, file: config/types/fan.yaml }]
     expect: [[dashboard, f1, removed, [title, widgets.0, widgets.1]], [dashboard, f2, removed, [title, widgets.0, widgets.1]], [dashboard, fans, changed, [widgets.0.f1, widgets.0.f1.title]]]

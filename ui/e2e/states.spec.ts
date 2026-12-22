@@ -131,3 +131,15 @@ test.describe('states the server reports, injected into the live WebSocket', () 
     expect(await style(acknowledged, 'border-left-color')).toBe(await resolved(page, '--p2'));
   });
 });
+
+test('REQ-VIS-042: the alarm table marks a value that is not GOOD', async ({ page }) => {
+  const alarms = [suspect, bad, absent].map((tag) => alarmOf(tag, 'injected', 1, true));
+  await injectMessages(page, (message) => {
+    const changed = rewrite(message);
+    return changed?.type === 'snapshot' ? { ...changed, alarms } : changed;
+  });
+  await page.goto('/#/alarms');
+  await expect(page.getByTestId(`alarm-${suspect}/injected`)).toContainText('44 % UNCERTAIN', { timeout: 20_000 });
+  await expect(page.getByTestId(`alarm-${bad}/injected`)).toContainText('BAD');
+  await expect(page.getByTestId(`alarm-${absent}/injected`)).toContainText('UNKNOWN');
+});

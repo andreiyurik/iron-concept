@@ -176,8 +176,10 @@ Every widget but `heading` takes `width`, and every one but `heading` and
   screen of its own in the navigation. `REQ-VIS-037 integration`
 - A faceplate MUST show the area's dashboard, or its automatic cards when it
   has none, and link to the area's screen. `REQ-VIS-038 integration`
-- A control widget MUST open the command confirm step and send nothing
-  before it is confirmed, and MUST be disabled, saying why, for a user the
+- A control widget MUST open the command confirm step, which shows the value
+  to be written with its unit beside any label, and send nothing before it is
+  confirmed. Two buttons of a card MUST NOT send one value (IRON-E160). It
+  MUST be disabled, saying why, for a user the
   command does not allow, where commands are off, and while the server's
   list of commands cannot be read. The buttons of a mimic follow the same
   rule. An open question MUST close when its screen is left.
@@ -189,7 +191,7 @@ Every widget but `heading` takes `width`, and every one but `heading` and
 
 - A control on a dashboard MUST name itself by its `title`, or a readable
   form of the command's path, and give the feedback tag's state in the words
-  of a `status` widget in the same list, else as value and unit. Paths of
+  of a `status` widget in the same list, else as value and unit, a bool as On or Off. Paths of
   tags, commands, and rules and the conditions of rules stay on the Commands
   screen, which a `setpoint` links to. A widget whose tag the page does not
   have MUST say which. `REQ-VIS-044 integration`
@@ -215,12 +217,15 @@ Normative:
 - Quality MUST be written on a value only when it is not `GOOD`, by one rule
   on every screen: normal is quiet, so that what is abnormal is found at a
   glance (ISA-101), and the absence of a mark means `GOOD`. A missing value is
-  never quiet: it reads `UNKNOWN`. `REQ-VIS-042 integration`
+  never quiet: it reads `UNKNOWN`. This holds in the alarm table and for a
+  command's feedback too. `REQ-VIS-042 integration`
 - A tag MUST have one number of decimals wherever its value is shown: 0 for
   an integer without `scaling`; else the fewest that resolve its `deadband`;
   else the fewest that resolve a thousandth of its `range`; at most 6. The
   server derives it ([api.md](api.md#tags)); only `data-iron-format` on a
-  mimic overrides it. A limit and a value being sent are never rounded to it.
+  mimic overrides it. A reading that would round onto an alarm limit it does
+  not have gets more digits, until the two differ. A limit and a value being
+  sent are never rounded.
   `REQ-VIS-043 unit`
 - Normal state MUST render in neutral greys only — a `GOOD` value, a live
   connection, a trend, an automatic rule, a successful command. Hue is

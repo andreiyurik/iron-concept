@@ -31,10 +31,10 @@ MCP server, which `.mcp.json` declares.
 A change can move equipment when it touches a command or its rules, a tag
 that a rule or a command's feedback reads, the connection behind either,
 anything in a mimic or a dashboard that has a command button, or a program
-under `plc/`. The MCP tools do not write such a change: they
-answer `needs_person` with the diff and the command to `apply` it. Show it
-and stop. Do not apply it through the CLI or by editing the file unless the
-person asked for that change; a review still has to approve it.
+under `plc/`. The MCP tools do not write such a change: they answer
+`needs_person` with the diff and the command to `apply` it. Show it and stop.
+Do not apply it through the CLI or by editing the file unless the person
+asked for that change; a review still has to approve it.
 
 ## Where things live
 
