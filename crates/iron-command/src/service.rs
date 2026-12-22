@@ -119,8 +119,8 @@ impl Commander {
         blocking(&self.journal, move |j| j.entry(&id).map_err(|e| e.to_string())).await?
     }
 
-    pub async fn latest_of(&self, identity: String) -> Result<Option<Entry>, String> {
-        blocking(&self.journal, move |j| j.latest_of(&identity).map_err(|e| e.to_string())).await?
+    pub async fn latest_since_manual(&self, rule: RulePath) -> Result<Option<Entry>, String> {
+        blocking(&self.journal, move |j| j.latest_since_manual(&rule).map_err(|e| e.to_string())).await?
     }
 
     #[must_use]

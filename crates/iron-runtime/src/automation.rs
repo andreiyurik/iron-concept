@@ -119,7 +119,7 @@ impl Automation {
 
     async fn catch_up(&self) {
         for rule in self.rules.iter().filter(|rule| self.commander.held_by(&rule.path).is_none()) {
-            match self.commander.latest_of(rule.path.actor().identity).await {
+            match self.commander.latest_since_manual(rule.path.clone()).await {
                 Ok(latest) => {
                     if let Some(verdict) = latest.as_ref().and_then(Verdict::on) {
                         self.alarms.catch_up(&rule.path, verdict).await;

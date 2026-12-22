@@ -4,7 +4,8 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use common::{add_user, eventually, fixture, get, get_as, login, options, post, post_as, Fixture};
-use iron_command::journal::NewCommand;
+use iron_command::journal::{Event, NewCommand};
+use iron_command::ManualChange;
 use iron_domain::auth::Role;
 use iron_domain::time::{Millis, Timestamp};
 use serde_json::Value;
@@ -175,6 +176,29 @@ async fn req_cmd_021_023_025_api_022_a_schedule_reasserts_its_window_once_at_sta
 
 const FAR_ALARM: &str = "/api/v1/alarms/_iron.server.rules.site.vent_far.hot/failed";
 
+fn command_journal(f: &Fixture) -> iron_command::Journal {
+    std::fs::create_dir_all(&f.data).unwrap();
+    iron_command::Journal::open(&f.data.join(iron_runtime::commands::COMMAND_JOURNAL_FILE)).unwrap()
+}
+
+fn far_command(request_id: &str) -> NewCommand {
+    let now = common::now_ms();
+    NewCommand {
+        request_id: request_id.into(),
+        command: "site.vent_far".into(),
+        value: iron_domain::Value::Number(40.0),
+        previous: None,
+        issued_at: Timestamp::from_epoch_ms(now),
+        ttl: Millis::from_secs(10),
+        deadline: Timestamp::from_epoch_ms(now + 60_000),
+        awaits_feedback: true,
+        config_hash: "old".into(),
+        identity: "rule:site.vent_far.hot".into(),
+        role: "operator".into(),
+        confirmed: false,
+    }
+}
+
 async fn rule_alarm(address: SocketAddr, rule: &str) -> Value {
     let tag = format!("_iron.server.rules.{rule}");
     let listed = get(address, "/api/v1/alarms").await.json();
@@ -250,25 +274,64 @@ async fn req_cmd_028_a_command_whose_feedback_never_comes_raises_the_alarm_of_it
 #[tokio::test(flavor = "multi_thread")]
 async fn req_cmd_028_a_rules_command_cut_off_by_a_crash_raises_the_alarm_at_the_next_start() {
     let f = site("automation-alarm-crash", "1h");
-    std::fs::create_dir_all(&f.data).unwrap();
-    let now = common::now_ms();
-    let in_flight = NewCommand {
-        request_id: "before-crash".into(),
-        command: "site.vent_far".into(),
-        value: iron_domain::Value::Number(40.0),
-        previous: None,
-        issued_at: Timestamp::from_epoch_ms(now),
-        ttl: Millis::from_secs(10),
-        deadline: Timestamp::from_epoch_ms(now + 60_000),
-        awaits_feedback: true,
-        config_hash: "old".into(),
-        identity: "rule:site.vent_far.hot".into(),
-        role: "operator".into(),
-        confirmed: false,
-    };
-    iron_command::Journal::open(&f.data.join(iron_runtime::commands::COMMAND_JOURNAL_FILE)).unwrap().issue(&in_flight).unwrap();
+    command_journal(&f).issue(&far_command("before-crash")).unwrap();
     let site = iron_runtime::start(options(&f)).await.unwrap();
     rule_alarm_becomes(site.address, "site.vent_far.hot", "UNACK_ACTIVE").await;
     assert_eq!(rule_alarm(site.address, "site.vent_setpoint.hot").await["state"], "NORMAL");
     site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_029_a_command_sent_before_manual_raises_nothing_at_a_start_after_manual_was_left() {
+    let f = site("automation-alarm-before-manual", "1h");
+    let mut journal = command_journal(&f);
+    let sent = far_command("before-manual");
+    journal.issue(&sent).unwrap();
+    for (manual, after) in [(true, 1), (false, 2)] {
+        let ts = sent.issued_at.saturating_add(Millis::from_ms(after));
+        let change =
+            ManualChange { scope: "site.vent_far".into(), manual, identity: "bo".into(), role: "operator".into(), reason: None, ts };
+        journal.change_manual(&change).unwrap();
+    }
+    drop(journal);
+    let site = iron_runtime::start(options(&f)).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    assert_eq!(rule_alarm(site.address, "site.vent_far.hot").await["state"], "NORMAL");
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_028_a_command_that_could_not_be_journaled_raises_the_alarm_of_its_rule() {
+    let f = site("automation-alarm-unjournaled", "0s");
+    let full = "CREATE TRIGGER full BEFORE INSERT ON commands BEGIN SELECT RAISE(ABORT, 'no room'); END;";
+    command_journal(&f).raw().execute_batch(full).unwrap();
+    let site = iron_runtime::start(options(&f)).await.unwrap();
+    rule_alarm_becomes(site.address, "site.vent_far.hot", "UNACK_ACTIVE").await;
+    assert!(sent_by_rules(site.address).await.is_empty());
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_029_a_success_recorded_as_the_server_stopped_clears_the_alarm_at_the_next_start() {
+    let f = site("automation-alarm-success", "0s");
+    let first = iron_runtime::start(options(&f)).await.unwrap();
+    rule_alarm_becomes(first.address, "site.vent_far.hot", "UNACK_ACTIVE").await;
+    first.shutdown().await.unwrap();
+    let mut journal = command_journal(&f);
+    let sent = far_command("as-it-stopped");
+    let id = journal.issue(&sent).unwrap();
+    let confirmed = Event {
+        state: "CONFIRMED".into(),
+        kind: "final".into(),
+        reason: None,
+        observed: None,
+        detail: None,
+        ts: sent.issued_at.saturating_add(Millis::ONE),
+    };
+    journal.append(&id, &confirmed).unwrap();
+    drop(journal);
+    std::fs::write(f.project.join("config/commands/vent.yaml"), commands("1h")).unwrap();
+    let second = iron_runtime::start(options(&f)).await.unwrap();
+    rule_alarm_becomes(second.address, "site.vent_far.hot", "UNACK_RTN").await;
+    second.shutdown().await.unwrap();
 }

@@ -367,7 +367,9 @@ are in [ADR 0048](../decisions/0048-a-rule-that-fails-raises-an-alarm.md).
 - The alarm MUST return to normal when a later command of the same rule
   takes effect, and when the rule, its command, or its area is put in
   manual: a person has taken over. While in manual it MUST NOT be raised.
-  Leaving manual does not raise it again, and a restart keeps it as it was.
+  Leaving manual does not raise it again, now or at a later start, for a
+  command sent before the rule was in manual, and a restart keeps it as it
+  was.
   A late result that corrects an unknown outcome (`REQ-CMD-010`) raises
   the `correction` alarm and leaves this one. `REQ-CMD-029 integration`
 

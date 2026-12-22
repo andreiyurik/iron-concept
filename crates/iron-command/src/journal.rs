@@ -2,6 +2,7 @@ use std::fmt;
 use std::path::Path;
 
 use iron_domain::command::{may_have_happened, Recorded, ISSUED, OUTCOME_UNKNOWN, READBACK_FAILED};
+use iron_domain::rule::RulePath;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::CommandState;
 use iron_domain::Value;
@@ -404,7 +405,16 @@ impl Journal {
         self.entry_where("request_id", request_id)
     }
 
-    pub fn latest_of(&self, identity: &str) -> Result<Option<Entry>, JournalError> {
+    pub fn latest_since_manual(&self, rule: &RulePath) -> Result<Option<Entry>, JournalError> {
+        let Some(latest) = self.latest_of(&rule.actor().identity)? else { return Ok(None) };
+        let [area, command, name] = rule.scopes();
+        let taken_over: Option<i64> =
+            self.conn.query_row("SELECT MAX(ts) FROM manual WHERE scope IN (?1, ?2, ?3)", [area, command, name], |r| r.get(0))?;
+        let superseded = taken_over.is_some_and(|ts| ts >= latest.request.issued_at.epoch_ms());
+        Ok((!superseded).then_some(latest))
+    }
+
+    fn latest_of(&self, identity: &str) -> Result<Option<Entry>, JournalError> {
         let latest: Option<String> = self
             .conn
             .query_row("SELECT id FROM commands WHERE identity = ?1 ORDER BY seq DESC LIMIT 1", [identity], |r| r.get(0))
