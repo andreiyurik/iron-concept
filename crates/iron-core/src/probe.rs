@@ -1,6 +1,8 @@
 use crate::edit::{self, Edit, Value};
 use crate::ops::Outcome;
-use iron_config::model::{Connection, Source, DEFAULT_ORDER, DEFAULT_PORT};
+use iron_config::model::Connection;
+use iron_config::protocol::modbus::{Settings, DEFAULT_ORDER, DEFAULT_PORT, DEFAULT_UNIT};
+use iron_config::protocol::Protocol;
 use iron_config::schema::TYPES;
 use iron_config::yaml::member;
 use iron_config::{Files, Project};
@@ -88,7 +90,10 @@ pub fn run(project: Result<Files, String>, args: &Args, device: Device) -> Resul
 fn plan(project: Option<&Project>, args: &Args) -> Result<Plan, String> {
     let connection = project.and_then(|p| p.connections.get(args.host.as_str()));
     let mut target = match connection {
-        Some(c) => Target { host: c.host.clone(), port: c.port, unit: c.unit, interval: Millis::ZERO, timeout: c.timeout },
+        Some(c) => {
+            let unit = modbus(&args.host, c)?.unit;
+            Target { host: c.host.clone(), port: c.port, unit, interval: Millis::ZERO, timeout: c.timeout }
+        }
         None => literal(&args.host)?,
     };
     if let Some(unit) = &args.unit_id {
@@ -118,8 +123,12 @@ fn plan(project: Option<&Project>, args: &Args) -> Result<Plan, String> {
     Ok(Plan { target, uri_host, job: Job { ranges, at }, ty, expected, tag })
 }
 
+fn modbus<'a>(host: &str, connection: &'a Connection) -> Result<&'a Settings, String> {
+    connection.settings.modbus().ok_or_else(|| format!("{host} is not a Modbus connection; probe reads Modbus TCP devices"))
+}
+
 fn literal(host: &str) -> Result<Target, String> {
-    let fallback = Connection::literal(host);
+    let fallback = Protocol::Modbus.literal(host);
     let (name, port) = match host.split_once(':') {
         Some((name, port)) => {
             let port = port.parse().map_err(|_| format!("{host}: write HOST or HOST:PORT, such as 192.168.1.50:502"))?;
@@ -130,7 +139,7 @@ fn literal(host: &str) -> Result<Target, String> {
     if name.is_empty() {
         return Err("give the device's host, such as 192.168.1.50, or a connection name from config/connections.yaml".into());
     }
-    Ok(Target { host: name.to_string(), port, unit: fallback.unit, interval: Millis::ZERO, timeout: fallback.timeout })
+    Ok(Target { host: name.to_string(), port, unit: DEFAULT_UNIT, interval: Millis::ZERO, timeout: fallback.timeout })
 }
 
 fn expected(text: &str) -> Result<f64, String> {
@@ -158,7 +167,7 @@ fn configured(
 ) -> Result<(Request, TagType, Configured), String> {
     let path = TagPath::parse(text).map_err(|e| format!("--expect {text}=…: {e}"))?;
     let tag = project.tags.get(&path).ok_or_else(|| format!("{path}: no such tag; `iron explain {path}` lists what is close"))?;
-    let Some(Source::Modbus(source)) = &tag.source else {
+    let Some(source) = tag.source.as_ref().and_then(|s| s.device()?.modbus()) else {
         return Err(format!("{path}: reads no Modbus source, so there is nothing to probe"));
     };
     if tag.ty == TagType::Bool {
@@ -173,7 +182,7 @@ fn configured(
         _ => return Err(format!("{path}: its source is not written as text")),
     };
     let count = u16::try_from(tag.ty.register_count()).map_err(|_| format!("{path}: too many registers"))?;
-    let order = source.order.or(connection.map(|c| c.order)).unwrap_or(DEFAULT_ORDER);
+    let order = source.order.or(connection.and_then(|c| c.settings.modbus()).map(|m| m.order)).unwrap_or(DEFAULT_ORDER);
     let configured = Configured { path, file: declaration.at().file.clone(), source: raw, order, scaling: tag.scaling };
     Ok((Request { table: source.table, start: source.address, count }, tag.ty, configured))
 }

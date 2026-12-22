@@ -1,12 +1,14 @@
-use super::{ModbusUse, Validator};
+use super::{ConnectionUse, Validator};
 use crate::diag::{self, Rule};
 use crate::model::{Declaration, Misplaced, Setting};
+use crate::protocol::{Access, Address, Protocol};
 use crate::schema::{self, FieldSpec, EVIDENCE, EVIDENCE_DOCUMENT, EVIDENCE_KEYS, EVIDENCE_QUOTE, QUOTE_MAX_CHARS};
 use crate::yaml::{Entry, Member, Node};
-use iron_domain::source::{parse_modbus, SourceError, Table};
 use iron_domain::TagType;
 
 pub(super) const SCHEMES: [&str; 10] = ["modbus", "modbus+rtu", "opcua", "s7", "mqtt", "i2c", "gpio", "1wire", "spi", "sim"];
+
+pub(crate) const DURATION_HINT: &str = "Write digits, an optional fraction, and a unit with nothing between: 500ms, 5s, 4.1m, 1h.";
 
 impl Validator<'_> {
     pub(super) fn declaration(
@@ -96,8 +98,7 @@ impl Validator<'_> {
     pub(super) fn durations(&mut self, file: &str, base: &str, node: &Node, keys: &[&str]) {
         for key in keys {
             if let Some(n) = node.get(key).filter(|n| n.as_millis().is_none()) {
-                let hint = "Write digits, an optional fraction, and a unit with nothing between: 500ms, 5s, 4.1m, 1h.";
-                self.report(diag::DURATION, file, &format!("{base}.{key}"), n.span, "not a duration", hint);
+                self.report(diag::DURATION, file, &format!("{base}.{key}"), n.span, "not a duration", DURATION_HINT);
             }
         }
     }
@@ -137,45 +138,44 @@ impl Validator<'_> {
         ty
     }
 
-    pub(super) fn source(&mut self, file: &str, path: &str, node: &Node, ty: Option<TagType>, writable: bool) {
-        let (rule, what) = if writable { (diag::COMMAND, "target") } else { (diag::UNKNOWN_SCHEME, "source") };
-        let scheme = node.as_str().and_then(|uri| uri.split_once("://")).map(|(s, _)| s);
-        if !scheme.is_some_and(|s| SCHEMES.contains(&s)) {
+    pub(super) fn source(&mut self, file: &str, path: &str, node: &Node, ty: Option<TagType>, access: Access) -> Option<Address> {
+        let (rule, what) = if access == Access::Write { (diag::COMMAND, "target") } else { (diag::UNKNOWN_SCHEME, "source") };
+        let uri = node.as_str().unwrap_or_default();
+        let scheme = uri.split_once("://").map(|(s, _)| s).filter(|s| SCHEMES.contains(s));
+        let Some(scheme) = scheme else {
             let hint = format!("Write a URI such as modbus://plc_01/holding/0x1000. Known schemes: {}.", SCHEMES.join(", "));
             self.report(rule, file, path, node.span, &format!("unknown {what} scheme"), &hint);
-            return;
-        }
-        if scheme == Some("sim") && !writable {
+            return None;
+        };
+        if scheme == "sim" && access == Access::Read {
             self.sim_source(file, path, node, ty);
-            return;
+            return None;
         }
-        if scheme != Some("modbus") {
-            return;
+        let Some(protocol) = Protocol::of_scheme(scheme) else {
+            if access == Access::Write {
+                let message = format!("no driver writes {scheme}:// targets yet");
+                let hint = if scheme == "sim" {
+                    "A command writes a device. Give the device's address; under --sim and iron dev the simulator stands in for it."
+                        .to_string()
+                } else {
+                    format!("Write commands to {} targets.", Protocol::schemes())
+                };
+                self.report(diag::COMMAND_TARGET, file, path, node.span, &message, &hint);
+            }
+            return None;
+        };
+        let address = match protocol.parse(uri) {
+            Ok(address) => address,
+            Err(p) => {
+                self.report(p.rule, file, path, node.span, &p.message, &p.hint);
+                return None;
+            }
+        };
+        let problems = address.misuse(ty, access);
+        for p in &problems {
+            self.report(p.rule, file, path, node.span, &p.message, &p.hint);
         }
-        match parse_modbus(node.as_str().unwrap_or_default()) {
-            Ok(m) => {
-                if m.bit.is_some() && ty.is_some_and(|t| t != TagType::Bool) {
-                    let hint = "Remove `?bit=` or make the tag `type: bool`.";
-                    self.report(diag::BAD_ADDRESS, file, path, node.span, "`bit` applies to bool tags only", hint);
-                }
-                if !writable {
-                    let width = ty.map(|t| if matches!(m.table, Table::Coil | Table::Discrete) { 1 } else { t.register_count() });
-                    self.modbus.push(ModbusUse { file: file.into(), path: path.into(), span: node.span, host: m.host.clone(), width });
-                }
-                if writable && !matches!(m.table, Table::Coil | Table::Holding) {
-                    let hint = "A command can write a `coil` or a `holding` register.";
-                    self.report(diag::COMMAND, file, path, node.span, "this Modbus table is read-only", hint);
-                }
-            }
-            Err(SourceError::DatasheetNotation { suggested }) => {
-                let hint = format!("Source addresses are zero-based protocol addresses. This one is most likely {suggested} (0x{suggested:04X}). If you mean the literal address, write it in hexadecimal.");
-                self.report(diag::DATASHEET_ADDR, file, path, node.span, "datasheet address notation is not accepted", &hint);
-            }
-            Err(SourceError::Syntax(message)) => {
-                let hint = "Expected modbus://<host>/<table>/<address>[?bit=<n>][&order=<order>].";
-                self.report(diag::BAD_ADDRESS, file, path, node.span, &message, hint);
-            }
-            Err(SourceError::Scheme) => {}
-        }
+        self.uses.push(ConnectionUse { file: file.into(), path: path.into(), span: node.span, address: address.clone(), ty, access });
+        (problems.is_empty() || access == Access::Read).then_some(address)
     }
 }

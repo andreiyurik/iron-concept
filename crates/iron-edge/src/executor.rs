@@ -3,19 +3,17 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use iron_config::model::{Project, Source};
+use iron_config::model::Project;
+use iron_config::protocol::{Address, Protocol};
 use iron_domain::command::{admit, CommandDef, Execution, READBACK_FAILED, SEEN_IDS_KEPT_FOR_TTLS};
-use iron_domain::decode::{decode, encode, ByteOrder};
 use iron_domain::path::{Alias, CommandPath, TagPath};
 use iron_domain::report::{quoted, Throttle, QUIET};
-use iron_domain::source::Table;
 use iron_domain::time::Millis;
 use iron_domain::time::Timestamp;
 use iron_domain::transport::{Command, CommandResult, CommandState};
 use iron_domain::{Sample, TagType, Value};
-use iron_drivers::modbus::frame::Reply;
-use iron_drivers::modbus::{WriteData, WriteOutcome, Writer};
 use iron_drivers::sim::{Actuation, Actuator, Motion};
+use iron_drivers::{Target, WriteHandle};
 use iron_transport::{Clock, EdgeCommands, ResultError};
 use tokio::sync::{mpsc, watch};
 use tokio::time::Instant;
@@ -31,7 +29,7 @@ pub type Feedback = BTreeMap<TagPath, Option<Sample>>;
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommandSpec {
     pub def: CommandDef,
-    pub target: Option<iron_domain::source::ModbusSource>,
+    pub target: Option<Address>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -48,13 +46,7 @@ impl Commands {
             .commands
             .iter()
             .filter(|(path, _)| owned(path))
-            .map(|(path, c)| {
-                let target = match &c.target {
-                    Source::Modbus(m) => Some(m.clone()),
-                    Source::Sim(_) | Source::Unsupported(_) => None,
-                };
-                (path.clone(), CommandSpec { def: c.def.clone(), target })
-            })
+            .map(|(path, c)| (path.clone(), CommandSpec { def: c.def.clone(), target: c.target.device().cloned() }))
             .collect();
         Commands { specs, simulated }
     }
@@ -80,13 +72,8 @@ impl fmt::Display for CommandError {
     }
 }
 
-enum Encoding {
-    Coil,
-    Registers { ty: TagType, order: ByteOrder },
-}
-
 enum Destination {
-    Modbus { writer: Writer, address: u16, encoding: Encoding },
+    Device(Box<dyn Target>),
     Sim { actuator: Actuator, point: Option<usize>, motion: Motion },
 }
 
@@ -107,7 +94,7 @@ fn simulated_motion(def: &CommandDef) -> Motion {
 }
 
 pub(crate) struct Wiring {
-    pub writers: HashMap<Alias, Writer>,
+    pub writers: HashMap<Alias, Box<dyn WriteHandle>>,
     pub actuator: Option<Actuator>,
 }
 
@@ -135,28 +122,25 @@ fn prepare(
             Destination::Sim { actuator, point, motion: simulated_motion(&spec.def) }
         } else {
             let Some(target) = &spec.target else {
-                errors.push(fail("only modbus:// targets can be written"));
+                errors.push(fail(&format!("only {} targets can be written", Protocol::schemes())));
                 continue;
             };
-            let alias =
-                project.connections.get_key_value(target.host.as_str()).map_or_else(|| Alias::of_host(&target.host), |(a, _)| a.clone());
-            let Some(modbus) = plan.modbus.iter().find(|m| m.config.alias == alias) else {
+            let (alias, _) = project.connection_of(target);
+            if !plan.connections.iter().any(|c| c.alias == alias) {
                 errors.push(fail(&format!("connection '{alias}' has no polled tag on this edge, so it is not open")));
                 continue;
-            };
-            let Some(writer) = wiring.writers.get(&alias).cloned() else {
+            }
+            let Some(writer) = wiring.writers.get(&alias) else {
                 errors.push(fail(&format!("connection '{alias}' has no write handle")));
                 continue;
             };
-            let encoding = match target.table {
-                Table::Coil => Encoding::Coil,
-                Table::Holding => Encoding::Registers { ty: spec.def.ty, order: target.order.unwrap_or(modbus.config.order) },
-                Table::Discrete | Table::Input => {
-                    errors.push(fail("a discrete input or input register cannot be written"));
+            match writer.target(target, spec.def.ty) {
+                Ok(target) => Destination::Device(target),
+                Err(reason) => {
+                    errors.push(fail(&reason));
                     continue;
                 }
-            };
-            Destination::Modbus { writer, address: target.address, encoding }
+            }
         };
         prepared.insert(path.clone(), Prepared { def: spec.def.clone(), destination });
     }
@@ -219,13 +203,6 @@ async fn next_command(handle: &mut Option<EdgeCommands>) -> Option<Command> {
     match handle {
         Some(h) => h.recv().await,
         None => std::future::pending().await,
-    }
-}
-
-fn registers_observed(ty: TagType, order: ByteOrder, words: &[u16], written: &[u16]) -> Execution {
-    match decode(ty, order, words, None) {
-        Ok(observed) => Execution::ReadBack { observed, matches: words == written },
-        Err(_) => Execution::ReadBackFailed,
     }
 }
 
@@ -400,30 +377,6 @@ async fn write(prepared: &Prepared, value: Value) -> Execution {
             }
             Execution::ReadBack { observed: value, matches: true }
         }
-        Destination::Modbus { writer, address, encoding } => {
-            let data = match (encoding, value) {
-                (Encoding::Coil, Value::Bool(on)) => WriteData::Coil(on),
-                (Encoding::Registers { ty, order }, v) => match encode(*ty, *order, v) {
-                    Ok(words) => WriteData::Registers(words),
-                    Err(_) => return Execution::Unencodable,
-                },
-                (Encoding::Coil, Value::Number(_)) => return Execution::Unencodable,
-            };
-            let written = data.clone();
-            match writer.write(*address, data).await {
-                WriteOutcome::ReadBack(Reply::Bits(bits)) => match (written, bits.first()) {
-                    (WriteData::Coil(on), Some(got)) => Execution::ReadBack { observed: Value::Bool(*got), matches: on == *got },
-                    _ => Execution::ReadBackFailed,
-                },
-                WriteOutcome::ReadBack(Reply::Registers(words)) => match (written, encoding) {
-                    (WriteData::Registers(sent), Encoding::Registers { ty, order }) => registers_observed(*ty, *order, &words, &sent),
-                    _ => Execution::ReadBackFailed,
-                },
-                WriteOutcome::ReadBack(Reply::Exception(_)) | WriteOutcome::ReadBackFailed => Execution::ReadBackFailed,
-                WriteOutcome::Exception(code) => Execution::Exception(code),
-                WriteOutcome::Down => Execution::Down,
-                WriteOutcome::Unknown => Execution::Unknown,
-            }
-        }
+        Destination::Device(target) => target.write(value).await,
     }
 }

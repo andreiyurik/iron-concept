@@ -746,6 +746,7 @@ dependencies = [
 name = "iron-drivers"
 version = "0.0.0"
 dependencies = [
+ "iron-config",
  "iron-domain",
  "iron-testkit",
  "tokio",

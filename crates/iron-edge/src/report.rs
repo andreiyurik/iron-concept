@@ -4,10 +4,9 @@ use std::time::Instant;
 use iron_domain::path::TagPath;
 use iron_domain::poll::Outcome;
 use iron_domain::report::{quoted, Change, Throttle, Transitions, BURST, QUIET};
-use iron_domain::source::Table;
 use iron_drivers::Event;
 
-use crate::plan::ModbusPlan;
+use crate::plan::ConnectionPlan;
 use crate::store::StoreError;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,27 +66,15 @@ fn suppressed(count: u32) -> String {
     }
 }
 
-fn table_name(table: Table) -> &'static str {
-    match table {
-        Table::Coil => "coil",
-        Table::Discrete => "discrete",
-        Table::Holding => "holding",
-        Table::Input => "input",
-    }
-}
-
 impl Report {
     #[must_use]
-    pub fn new(modbus: &[ModbusPlan]) -> Report {
-        let links = modbus
+    pub fn new(connections: &[ConnectionPlan]) -> Report {
+        let links = connections
             .iter()
-            .map(|m| {
-                let link = Link {
-                    target: format!("{}:{}", m.host, m.port),
-                    cause: Cause::Unreachable,
-                    transitions: Transitions::unknown(QUIET, BURST),
-                };
-                (m.config.alias.as_str().to_string(), link)
+            .map(|c| {
+                let link =
+                    Link { target: c.connection.endpoint(), cause: Cause::Unreachable, transitions: Transitions::unknown(QUIET, BURST) };
+                (c.alias.as_str().to_string(), link)
             })
             .collect();
         Report { links, repeats: Throttle::new(QUIET), buffer: Transitions::settled(QUIET, BURST, true), buffer_error: String::new() }
@@ -128,22 +115,15 @@ impl Report {
 
     pub fn driver_event(&mut self, event: &Event, tag: Option<&TagPath>, now: Instant) {
         match event {
-            Event::Exception { connection, table, start, count, code } => self.exception(connection, *table, *start, *count, *code, now),
+            Event::Notice { connection, what, detail } => self.notice(connection, what, detail, now),
             Event::Undecodable { connection, .. } => self.undecodable(connection, tag, now),
-            Event::UnitMismatch { connection, requested, answered } => self.unit_mismatch(connection, *requested, *answered),
-            _ => {}
+            Event::Reading { .. } => {}
         }
     }
 
-    pub fn exception(&mut self, connection: &str, table: Table, start: u16, count: u16, code: u8, now: Instant) {
-        let key = format!("exception {connection} {} {start} {count} {code}", table_name(table));
-        if let Some(admitted) = self.repeats.admit(&key, now) {
-            log::warn!(
-                "device exception alias={} table={} start={start} count={count} code={code}{}",
-                quoted(connection),
-                table_name(table),
-                suppressed(admitted.suppressed)
-            );
+    pub fn notice(&mut self, connection: &str, what: &str, detail: &str, now: Instant) {
+        if let Some(admitted) = self.repeats.admit(&format!("{what} {connection} {detail}"), now) {
+            log::warn!("{what} alias={} {detail}{}", quoted(connection), suppressed(admitted.suppressed));
         }
     }
 
@@ -152,10 +132,6 @@ impl Report {
         if let Some(admitted) = self.repeats.admit(&format!("undecodable {tag}"), now) {
             log::warn!("value undecodable alias={} tag={}{}", quoted(connection), quoted(tag), suppressed(admitted.suppressed));
         }
-    }
-
-    pub fn unit_mismatch(&self, connection: &str, requested: u8, answered: u8) {
-        log::warn!("unit id mismatch alias={} requested={requested} answered={answered}", quoted(connection));
     }
 
     pub fn restarted(&mut self, connection: &str, restarts: u32, now: Instant) {

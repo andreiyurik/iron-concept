@@ -11,8 +11,9 @@ use iron_domain::path::{AreaName, EdgeId};
 use iron_domain::time::Timestamp;
 use iron_domain::transport::{DataMessage, GapMarker, Ownership, SampleMessage};
 use iron_domain::{Quality, Value};
-use iron_drivers::modbus::Connector;
-use iron_edge::{EdgeConfig, ModbusPlan, Plan, Running, Uplink};
+use iron_drivers::modbus::{Connector, ModbusDriver};
+use iron_drivers::Driver;
+use iron_edge::{ConnectionPlan, EdgeConfig, Plan, Running, Uplink};
 use iron_testkit::modbus::{connect_in_memory, Shared};
 use iron_transport::{
     in_process, AlarmEvent, Bus, Clock, Config, DataReceiver, EdgeCommands, EdgeConnector, EdgeSession, Hello, Lane, SessionError,
@@ -65,6 +66,11 @@ pub fn project(files: &[(&str, &str)]) -> Project {
     let checked = check(&files);
     assert!(checked.report.is_valid(), "{:?}", checked.report.diagnostics);
     checked.project
+}
+
+pub fn modbus_over<C: Connector + Clone>(plan: &ConnectionPlan, connector: C) -> Box<dyn Driver> {
+    let settings = plan.connection.settings.modbus().expect("a Modbus connection");
+    Box::new(ModbusDriver::new(&plan.alias, &plan.connection, settings, &plan.points, connector))
 }
 
 #[derive(Clone)]
@@ -247,12 +253,9 @@ pub fn site(project: &Project, options: Options) -> Site {
     (options.config)(&mut config);
     let plan = Plan::new(project, &config).unwrap();
     let devices = options.devices;
-    let dial = move |m: &ModbusPlan| {
-        let device = devices
-            .iter()
-            .find(|(alias, _)| m.config.alias == alias.as_str())
-            .unwrap_or_else(|| panic!("no device for {}", m.config.alias));
-        InMemory(device.1.clone())
+    let dial = move |m: &ConnectionPlan| {
+        let device = devices.iter().find(|(alias, _)| m.alias == alias.as_str()).unwrap_or_else(|| panic!("no device for {}", m.alias));
+        modbus_over(m, InMemory(device.1.clone()))
     };
     let (tx, commands) = mpsc::unbounded_channel();
     let sink = options.hand_off_commands.then_some(tx);
@@ -266,7 +269,7 @@ pub async fn run_for(ms: u64) {
 
 pub fn start_edge(project: &Project, config: EdgeConfig, switch: &Switch, clock: Arc<PausedClock>) -> Running {
     let plan = Plan::new(project, &config).unwrap();
-    let dial = |m: &ModbusPlan| -> InMemory { panic!("no device for {}", m.config.alias) };
+    let dial = |m: &ConnectionPlan| -> Box<dyn Driver> { panic!("no device for {}", m.alias) };
     iron_edge::start(plan, config, clock, dial, switch.clone(), None).unwrap()
 }
 

@@ -1,15 +1,14 @@
-use super::shared::SCHEMES;
 use super::{FeedbackRef, Validator};
 use crate::diag;
 use crate::model::{
     Command, Field, Setting, Source, COMMAND_TTL, DEFAULT_FEEDBACK_TIMEOUT, DEFAULT_REQUIRES_CONFIRM, DEFAULT_REQUIRES_ROLE,
 };
+use crate::protocol::Access;
 use crate::schema::COMMAND_FIELDS;
 use crate::yaml::{Node, Value};
 use iron_domain::auth::Role;
 use iron_domain::command::{hold_value, CommandDef};
 use iron_domain::path::{CommandPath, TagPath};
-use iron_domain::source::parse_modbus;
 use iron_domain::time::Millis;
 use iron_domain::{TagType, Value as DomainValue};
 
@@ -32,10 +31,7 @@ impl Validator<'_> {
                 let get = |name: &str| cmd.value.get(name);
                 let ty = self.tag_type(diag::COMMAND, file, &path, cmd);
                 let target = match get("target") {
-                    Some(t) => {
-                        self.source(file, &at("target"), t, ty, true);
-                        self.command_target(file, &at("target"), t)
-                    }
+                    Some(t) => self.source(file, &at("target"), t, ty, Access::Write).map(Source::Device),
                     None => {
                         let hint = "Add `target:` with the writable address.";
                         self.report(diag::COMMAND, file, &path, cmd.key_span, "a command needs `target`", hint);
@@ -114,31 +110,6 @@ impl Validator<'_> {
                 self.project.commands.insert(command_path, command);
             }
         }
-    }
-
-    fn command_target(&mut self, file: &str, path: &str, node: &Node) -> Option<Source> {
-        let uri = node.as_str()?;
-        let (scheme, _) = uri.split_once("://")?;
-        if !SCHEMES.contains(&scheme) {
-            return None;
-        }
-        if scheme != "modbus" {
-            let message = format!("no driver writes {scheme}:// targets yet");
-            let hint = if scheme == "sim" {
-                "A command writes a device. Give the device's modbus:// address; under --sim and iron dev the simulator stands in for it."
-            } else {
-                "Write commands to modbus:// targets; the other drivers read only for now."
-            };
-            self.report(diag::COMMAND_TARGET, file, path, node.span, &message, hint);
-            return None;
-        }
-        let source = parse_modbus(uri).ok()?;
-        if source.bit.is_some() {
-            let hint = "Write a coil, or a whole holding register. IRON never read-modify-writes a register, because the device may change the other bits in between.";
-            self.report(diag::COMMAND_TARGET, file, path, node.span, "a command cannot write one bit of a register", hint);
-            return None;
-        }
-        Some(Source::Modbus(source))
     }
 
     fn command_shape(&mut self, file: &str, path: &str, node: &Node, ty: Option<TagType>, limits: Option<(f64, f64)>) {

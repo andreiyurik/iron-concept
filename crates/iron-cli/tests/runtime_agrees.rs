@@ -74,26 +74,26 @@ fn edge_differs(project: &Project, m: &Manifest) -> Option<Vec<String>> {
         }
         found.extend(alarms_differ(spec.path.as_str(), &shown, &spec.alarms));
     }
-    for modbus in &plan.modbus {
-        for (point, index) in modbus.points.iter().zip(&modbus.tags) {
+    for planned in &plan.connections {
+        for (point, index) in planned.points.iter().zip(&planned.tags) {
             let path = &plan.tags[*index].path;
             let shown = duration(&config(m, path.as_str())["scan_rate"]);
             if shown != Some(point.scan_rate) {
                 found.push(format!("{path}: scan_rate shown {shown:?}, edge polls every {:?}", point.scan_rate));
             }
         }
-        let Some(connection) = m.connections.get(modbus.config.alias.as_str()) else { continue };
+        let Some(connection) = m.connections.get(planned.alias.as_str()) else { continue };
         let c = connection.to_json()["config"].clone();
         let shown = (c["host"].as_str(), number(&c["port"]), number(&c["unit"]), duration(&c["timeout"]), number(&c["retries"]));
         let run = (
-            Some(modbus.host.as_str()),
-            Some(f64::from(modbus.port)),
-            Some(f64::from(modbus.config.unit)),
-            Some(modbus.config.timeout),
-            Some(f64::from(modbus.config.retries)),
+            Some(planned.connection.host.as_str()),
+            Some(f64::from(planned.connection.port)),
+            planned.connection.settings.modbus().map(|m| f64::from(m.unit)),
+            Some(planned.connection.timeout.to_duration()),
+            Some(f64::from(planned.connection.retries)),
         );
         if shown != run {
-            found.push(format!("connection {}: shown {shown:?}, edge runs {run:?}", modbus.config.alias));
+            found.push(format!("connection {}: shown {shown:?}, edge runs {run:?}", planned.alias));
         }
     }
     for (point, index) in plan.sim.iter().zip(&plan.sim_tags) {
@@ -177,10 +177,7 @@ fn commands_differ(project: &Project, m: &Manifest) -> Vec<String> {
     }
     for (name, connection) in &m.connections {
         for path in &connection.commands {
-            let targets = project
-                .commands
-                .get(path.as_str())
-                .is_some_and(|c| matches!(&c.target, iron_config::model::Source::Modbus(t) if t.host == *name));
+            let targets = project.commands.get(path.as_str()).is_some_and(|c| c.target.device().is_some_and(|t| t.host() == name));
             if !targets {
                 found.push(format!("connection {name} lists {path}, which does not target it"));
             }

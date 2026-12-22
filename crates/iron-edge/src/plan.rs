@@ -3,15 +3,15 @@ use std::fmt;
 use std::time::Duration;
 
 use iron_config::model::{Connection, Project, Source};
+use iron_config::protocol::Protocol;
 use iron_domain::alarm::NamedAlarm;
 use iron_domain::expr::Expr;
 use iron_domain::path::{Alias, EdgeId, TagPath};
-use iron_domain::poll::Limits;
 use iron_domain::scaling::Scaling;
 use iron_domain::sim::seed;
 use iron_domain::TagType;
-use iron_drivers::modbus::{ConnectionConfig, PointConfig};
 use iron_drivers::sim::SimPoint;
+use iron_drivers::{Driver, Point};
 
 use crate::config::EdgeConfig;
 
@@ -27,12 +27,18 @@ pub struct TagSpec {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub struct ModbusPlan {
-    pub host: String,
-    pub port: u16,
-    pub config: ConnectionConfig,
-    pub points: Vec<PointConfig>,
+pub struct ConnectionPlan {
+    pub alias: Alias,
+    pub connection: Connection,
+    pub points: Vec<Point>,
     pub tags: Vec<usize>,
+}
+
+impl ConnectionPlan {
+    #[must_use]
+    pub fn open(&self) -> Box<dyn Driver> {
+        iron_drivers::open(&self.alias, &self.connection, &self.points)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -40,7 +46,7 @@ pub struct Plan {
     pub edge: EdgeId,
     pub tags: Vec<TagSpec>,
     pub index: HashMap<TagPath, usize>,
-    pub modbus: Vec<ModbusPlan>,
+    pub connections: Vec<ConnectionPlan>,
     pub sim: Vec<SimPoint>,
     pub sim_tags: Vec<usize>,
     pub derived: Vec<usize>,
@@ -58,7 +64,7 @@ impl fmt::Display for PlanError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             PlanError::UnsupportedSource { tag, source } => {
-                write!(f, "{tag}: no driver for source '{source}' yet; the edge acquires modbus:// and sim:// sources")
+                write!(f, "{tag}: no driver for source '{source}' yet; the edge acquires {}, sim:// sources", Protocol::schemes())
             }
             PlanError::ZeroScanRate { tag } => write!(f, "{tag}: scan_rate must be at least 1ms"),
             PlanError::ProcessCycle { tag } => write!(f, "{tag}: process generators read each other in a cycle"),
@@ -80,17 +86,6 @@ fn spec(path: &TagPath, tag: &iron_config::model::Tag) -> TagSpec {
     }
 }
 
-fn connection_config(alias: &Alias, c: &Connection) -> ConnectionConfig {
-    ConnectionConfig {
-        alias: alias.clone(),
-        unit: c.unit,
-        order: c.order,
-        timeout: c.timeout.to_duration(),
-        retries: c.retries,
-        limits: Limits { max_block: c.max_block, max_gap: c.max_gap },
-    }
-}
-
 impl Plan {
     pub fn new(project: &Project, config: &EdgeConfig) -> Result<Plan, Vec<PlanError>> {
         let mut errors = Vec::new();
@@ -98,13 +93,13 @@ impl Plan {
             edge: config.edge.clone(),
             tags: Vec::new(),
             index: HashMap::new(),
-            modbus: Vec::new(),
+            connections: Vec::new(),
             sim: Vec::new(),
             sim_tags: Vec::new(),
             derived: Vec::new(),
             server_derived: Vec::new(),
         };
-        let mut modbus: BTreeMap<Alias, ModbusPlan> = BTreeMap::new();
+        let mut connections: BTreeMap<Alias, ConnectionPlan> = BTreeMap::new();
         for (path, tag) in project.tags.iter().filter(|(p, _)| p.in_any(&config.areas)) {
             let (Some(source), Some(scan_rate)) = (&tag.source, tag.scan_rate) else { continue };
             let scan_rate: Duration = scan_rate.to_duration();
@@ -114,26 +109,15 @@ impl Plan {
             }
             let index = plan.tags.len();
             match source {
-                Source::Modbus(m) => {
-                    let (alias, connection) = match project.connections.get_key_value(m.host.as_str()) {
-                        Some((alias, c)) => (alias.clone(), c.clone()),
-                        None => (Alias::of_host(&m.host), Connection::literal(&m.host)),
-                    };
-                    let entry = modbus.entry(alias.clone()).or_insert_with(|| ModbusPlan {
-                        host: connection.host.clone(),
-                        port: connection.port,
-                        config: connection_config(&alias, &connection),
+                Source::Device(address) => {
+                    let (alias, connection) = project.connection_of(address);
+                    let entry = connections.entry(alias.clone()).or_insert_with(|| ConnectionPlan {
+                        alias,
+                        connection,
                         points: Vec::new(),
                         tags: Vec::new(),
                     });
-                    entry.points.push(PointConfig {
-                        table: m.table,
-                        address: m.address,
-                        bit: m.bit,
-                        ty: tag.ty,
-                        order: m.order,
-                        scan_rate,
-                    });
+                    entry.points.push(Point { address: address.clone(), ty: tag.ty, scan_rate });
                     entry.tags.push(index);
                 }
                 Source::Sim(generator) => {
@@ -155,7 +139,7 @@ impl Plan {
             plan.index.insert(path.clone(), index);
             plan.tags.push(spec(path, tag));
         }
-        plan.modbus = modbus.into_values().collect();
+        plan.connections = connections.into_values().collect();
         if let Err(cyclic) = iron_drivers::sim::rank(&mut plan.sim) {
             errors.extend(cyclic.into_iter().map(|point| PlanError::ProcessCycle { tag: plan.tags[plan.sim_tags[point]].path.clone() }));
         }

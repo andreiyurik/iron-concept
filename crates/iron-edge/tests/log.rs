@@ -3,10 +3,10 @@ mod common;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use common::{areas, edge_id, project, InMemory};
+use common::{areas, edge_id, modbus_over, project, InMemory};
 use iron_domain::source::Table;
 use iron_domain::transport::Ownership;
-use iron_edge::{EdgeConfig, ModbusPlan, Plan};
+use iron_edge::{ConnectionPlan, EdgeConfig, Plan};
 use iron_testkit::modbus::device;
 use iron_transport::{in_process, Bus, Clock, Config, SystemClock};
 use log::{LevelFilter, Log, Metadata, Record};
@@ -65,7 +65,7 @@ async fn req_dep_015_req_dep_016_an_unreachable_device_is_one_line_however_many_
     let plan = Plan::new(&project(&files), &config).unwrap();
     let dial = {
         let plc = plc.clone();
-        move |_: &ModbusPlan| InMemory(plc.clone())
+        move |m: &ConnectionPlan| modbus_over(m, InMemory(plc.clone()))
     };
     let edge = iron_edge::start(plan, config, clock, dial, edges, None).unwrap();
     tokio::time::timeout(Duration::from_secs(15), async {

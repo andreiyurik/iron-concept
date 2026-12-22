@@ -17,10 +17,15 @@ use tokio::time::Instant;
 
 use super::client::Client;
 use super::frame::Reply;
-use super::write::{refuse_queued, refuse_while_down, serve_write, Writes};
+use super::write::{serve_write, WriteRequest, Writes};
 use crate::backoff::Backoff;
 use crate::driver::{Connection, Event};
 use crate::health::Health;
+use crate::supervise::{supervise, End, Link, Session};
+use crate::writes::{refuse_queued, refuse_while_down};
+
+pub const DEVICE_EXCEPTION: &str = "device exception";
+pub const UNIT_MISMATCH: &str = "unit id mismatch";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConnectionConfig {
@@ -110,22 +115,14 @@ struct Group {
     members: Vec<usize>,
 }
 
-struct Shared {
-    alias: Arc<str>,
+struct Shared<C> {
+    link: Link<WriteRequest>,
+    connector: C,
     config: ConnectionConfig,
     points: Vec<PointConfig>,
     groups: Vec<Group>,
     isolation: Mutex<Vec<Isolation>>,
     unit_reported: AtomicBool,
-    health: Arc<Health>,
-    events: mpsc::Sender<Event>,
-    writes: Writes,
-}
-
-enum End {
-    ConnectFailed,
-    Failed,
-    Closed,
 }
 
 pub fn spawn<C: Connector>(
@@ -148,18 +145,17 @@ pub fn spawn_writable<C: Connector>(
 ) -> Result<Connection, Vec<ConfigError>> {
     let groups = check(&config, &points)?;
     let health = Arc::new(Health::default());
-    let shared = Arc::new(Shared {
-        alias: Arc::from(config.alias.as_str()),
+    let link = Link { alias: Arc::from(config.alias.as_str()), points: points.len(), health: Arc::clone(&health), events, writes };
+    let shared = Shared {
+        link,
+        connector,
         isolation: Mutex::new(vec![Isolation::default(); points.len()]),
         unit_reported: AtomicBool::new(false),
         config,
         points,
         groups,
-        health: Arc::clone(&health),
-        events,
-        writes,
-    });
-    let task = tokio::spawn(supervise(shared, Arc::new(connector), backoff));
+    };
+    let task = tokio::spawn(supervise(Arc::new(shared), backoff));
     Ok(Connection::new(health, task))
 }
 
@@ -201,48 +197,6 @@ fn check(config: &ConnectionConfig, points: &[PointConfig]) -> Result<Vec<Group>
     Ok(groups)
 }
 
-struct AbortOnDrop(tokio::task::AbortHandle);
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        self.0.abort();
-    }
-}
-
-async fn supervise<C: Connector>(shared: Arc<Shared>, connector: Arc<C>, mut backoff: Backoff) {
-    let mut outage_reported = false;
-    while !shared.events.is_closed() {
-        let session = tokio::spawn(session(Arc::clone(&shared), Arc::clone(&connector)));
-        let guard = AbortOnDrop(session.abort_handle());
-        let end = session.await;
-        drop(guard);
-        if shared.health.went_down() {
-            backoff.reset();
-            outage_reported = false;
-        }
-        match end {
-            Ok(End::Closed) => return,
-            Ok(End::ConnectFailed) if !outage_reported => {
-                outage_reported = true;
-                let outcomes = (0..shared.points.len()).map(|i| (i, Outcome::Unreachable)).collect();
-                if !shared.emit_reading(Instant::now(), outcomes).await {
-                    return;
-                }
-            }
-            Ok(End::ConnectFailed | End::Failed) => {}
-            Err(e) if e.is_panic() => shared.health.restarted(),
-            Err(_) => return,
-        }
-        let mut inbox = shared.writes.requests.lock().await;
-        refuse_queued(&mut inbox);
-        tokio::select! {
-            () = shared.events.closed() => return,
-            () = tokio::time::sleep(backoff.next_delay()) => {}
-            () = refuse_while_down(&mut inbox) => {}
-        }
-    }
-}
-
 #[must_use]
 pub fn point_outcome(point: &PointConfig, order: ByteOrder, start: u16, reply: &Reply) -> Outcome {
     let offset = usize::from(point.address.wrapping_sub(start));
@@ -256,15 +210,7 @@ pub fn point_outcome(point: &PointConfig, order: ByteOrder, start: u16, reply: &
     value.map_or(Outcome::Undecodable, Outcome::Value)
 }
 
-impl Shared {
-    async fn emit(&self, event: Event) -> bool {
-        self.events.send(event).await.is_ok()
-    }
-
-    async fn emit_reading(&self, at: Instant, outcomes: Vec<(usize, Outcome)>) -> bool {
-        self.emit(Event::Reading { connection: Arc::clone(&self.alias), at, outcomes }).await
-    }
-
+impl<C: Connector> Shared<C> {
     fn isolation(&self) -> std::sync::MutexGuard<'_, Vec<Isolation>> {
         self.isolation.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -318,17 +264,11 @@ impl Shared {
 
     async fn report(&self, block: &Block, reply: &Reply, outcomes: &[(usize, Outcome)]) -> bool {
         if let Reply::Exception(code) = reply {
-            let exception = Event::Exception {
-                connection: Arc::clone(&self.alias),
-                table: block.table,
-                start: block.start,
-                count: block.count,
-                code: *code,
-            };
-            return self.emit(exception).await;
+            let detail = format!("table={} start={} count={} code={code}", block.table.name(), block.start, block.count);
+            return self.link.notice(DEVICE_EXCEPTION, detail).await;
         }
         for (point, _) in outcomes.iter().filter(|(_, o)| *o == Outcome::Undecodable) {
-            if !self.emit(Event::Undecodable { connection: Arc::clone(&self.alias), point: *point }).await {
+            if !self.link.emit(Event::Undecodable { connection: Arc::clone(&self.link.alias), point: *point }).await {
                 return false;
             }
         }
@@ -336,12 +276,24 @@ impl Shared {
     }
 }
 
-async fn session<C: Connector>(shared: Arc<Shared>, connector: Arc<C>) -> End {
+impl<C: Connector> Session for Shared<C> {
+    type Write = WriteRequest;
+
+    fn link(&self) -> &Link<WriteRequest> {
+        &self.link
+    }
+
+    fn run(self: Arc<Self>) -> impl Future<Output = End> + Send {
+        session(self)
+    }
+}
+
+async fn session<C: Connector>(shared: Arc<Shared<C>>) -> End {
     let config = &shared.config;
-    let mut inbox = shared.writes.requests.lock().await;
+    let mut inbox = shared.link.writes.requests.lock().await;
     refuse_queued(&mut inbox);
     let stream = tokio::select! {
-        connected = tokio::time::timeout(config.timeout, connector.connect()) => match connected {
+        connected = tokio::time::timeout(config.timeout, shared.connector.connect()) => match connected {
             Ok(Ok(stream)) => stream,
             _ => return End::ConnectFailed,
         },
@@ -361,7 +313,7 @@ async fn session<C: Connector>(shared: Arc<Shared>, connector: Arc<C>) -> End {
                     if !serve_write(&mut client, request).await {
                         return End::Failed;
                     }
-                    shared.health.answered();
+                    shared.link.health.answered();
                 }
                 () = tokio::time::sleep_until(origin + due[g]) => break,
             }
@@ -381,17 +333,17 @@ async fn session<C: Connector>(shared: Arc<Shared>, connector: Arc<C>) -> End {
                     }
                 }
                 let outcomes = (0..read.len()).filter(|&i| !read[i]).map(|i| (i, Outcome::Timeout)).collect();
-                if !shared.emit_reading(Instant::now(), outcomes).await {
+                if !shared.link.reading(Instant::now(), outcomes).await {
                     return End::Closed;
                 }
                 return End::Failed;
             };
             let at = Instant::now();
-            shared.health.answered();
+            shared.link.health.answered();
             if let Some(answered) = client.take_unit_mismatch() {
                 if !shared.unit_reported.swap(true, Ordering::SeqCst) {
-                    let mismatch = Event::UnitMismatch { connection: Arc::clone(&shared.alias), requested: config.unit, answered };
-                    if !shared.emit(mismatch).await {
+                    let detail = format!("requested={} answered={answered}", config.unit);
+                    if !shared.link.notice(UNIT_MISMATCH, detail).await {
                         return End::Closed;
                     }
                 }
@@ -410,13 +362,13 @@ async fn session<C: Connector>(shared: Arc<Shared>, connector: Arc<C>) -> End {
             for (i, _) in &outcomes {
                 read[*i] = true;
             }
-            if !shared.report(block, &reply, &outcomes).await || !shared.emit_reading(at, outcomes).await {
+            if !shared.report(block, &reply, &outcomes).await || !shared.link.reading(at, outcomes).await {
                 return End::Closed;
             }
         }
         let next = next_due(due[g], group.period, Instant::now() - origin);
         if next.skipped > 0 {
-            shared.health.overran(next.skipped);
+            shared.link.health.overran(next.skipped);
         }
         due[g] = next.due;
     }

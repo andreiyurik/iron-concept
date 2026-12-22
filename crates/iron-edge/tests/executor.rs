@@ -3,12 +3,12 @@ mod common;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use common::{areas, edge_id, project, InMemory};
+use common::{areas, edge_id, modbus_over, project, InMemory};
 use iron_domain::path::CommandPath;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{Command, CommandResult, CommandState, Issuer, Ownership};
 use iron_domain::Value;
-use iron_edge::{Commands, EdgeConfig, ModbusPlan, Plan};
+use iron_edge::{Commands, ConnectionPlan, EdgeConfig, Plan};
 use iron_testkit::modbus::{device, writes};
 use iron_transport::{in_process, Bus, CommandSender, Config, ManualClock, SessionStatus};
 use log::{LevelFilter, Log, Metadata, Record};
@@ -73,7 +73,7 @@ async fn req_cmd_005_req_cmd_010_the_executor_rejects_a_repeated_id_and_logs_a_r
     let plc = device();
     let dial = {
         let plc = plc.clone();
-        move |_: &ModbusPlan| InMemory(plc.clone())
+        move |m: &ConnectionPlan| modbus_over(m, InMemory(plc.clone()))
     };
     let _edge = iron_edge::start_commanding(plan, config, &project, &commands, clock.clone(), dial, edges).unwrap();
     for _ in 0..100 {

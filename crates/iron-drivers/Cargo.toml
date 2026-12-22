@@ -11,6 +11,7 @@ repository.workspace = true
 workspace = true
 
 [dependencies]
+iron-config = { path = "../iron-config" }
 iron-domain = { path = "../iron-domain" }
 tokio = { version = "1.54.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 

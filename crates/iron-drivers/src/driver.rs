@@ -1,18 +1,63 @@
+use std::fmt::Debug;
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 
+use iron_config::model::Connection as Declared;
+use iron_config::protocol::{Address, Settings};
+use iron_domain::command::Execution;
+use iron_domain::path::Alias;
 use iron_domain::poll::Outcome;
-use iron_domain::source::Table;
+use iron_domain::{TagType, Value};
+use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::health::Health;
+use crate::modbus::{ModbusDriver, Tcp};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Reading { connection: Arc<str>, at: Instant, outcomes: Vec<(usize, Outcome)> },
-    Exception { connection: Arc<str>, table: Table, start: u16, count: u16, code: u8 },
     Undecodable { connection: Arc<str>, point: usize },
-    UnitMismatch { connection: Arc<str>, requested: u8, answered: u8 },
+    Notice { connection: Arc<str>, what: &'static str, detail: String },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Point {
+    pub address: Address,
+    pub ty: TagType,
+    pub scan_rate: Duration,
+}
+
+pub trait Driver: Send {
+    fn start(&self, events: mpsc::Sender<Event>) -> Result<Connection, String>;
+    fn write_handle(&mut self) -> Box<dyn WriteHandle>;
+}
+
+pub trait WriteHandle: Send + Sync {
+    fn target(&self, address: &Address, ty: TagType) -> Result<Box<dyn Target>, String>;
+}
+
+pub type Executing<'a> = Pin<Box<dyn Future<Output = Execution> + Send + 'a>>;
+
+pub trait Target: Send + Sync {
+    fn write(&self, value: Value) -> Executing<'_>;
+}
+
+#[must_use]
+pub fn open(alias: &Alias, connection: &Declared, points: &[Point]) -> Box<dyn Driver> {
+    match &connection.settings {
+        Settings::Modbus(settings) => {
+            let tcp = Tcp { host: connection.host.clone(), port: connection.port };
+            Box::new(ModbusDriver::new(alias, connection, settings, points, tcp))
+        }
+    }
+}
+
+pub(crate) fn refusal<E: Debug>(errors: Vec<E>) -> String {
+    format!("{errors:?}")
 }
 
 pub struct Connection {

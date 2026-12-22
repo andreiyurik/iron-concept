@@ -191,7 +191,7 @@ pub fn simulate(project: &mut Project, sets: &[String]) -> Result<(), String> {
 
 pub fn declared_simulations(project: &mut Project) {
     for tag in project.tags.values_mut() {
-        if let (Some(Source::Modbus(_) | Source::Unsupported(_)), Some(generator)) = (&tag.source, &tag.simulate) {
+        if let (Some(Source::Device(_) | Source::Unsupported(_)), Some(generator)) = (&tag.source, &tag.simulate) {
             tag.source = Some(Source::Sim(generator.clone()));
         }
     }
@@ -250,7 +250,7 @@ pub fn prepare(options: &Options, files: &Files) -> Result<Prepared, Rejected> {
     let mut plan = Plan::new(&project, &EdgeConfig::new(&local.edge, local.areas, &hash))
         .map_err(|errors| Rejected::Refused(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")))?;
     if options.sim {
-        plan.modbus.clear();
+        plan.connections.clear();
     }
     Ok(Prepared { project, hash, plan })
 }

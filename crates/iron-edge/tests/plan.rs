@@ -12,7 +12,7 @@ north:
     unit: "l/s"
     range: [0, 100]
   remote:
-    source: opcua://plc_02/ns=3;s=Flow
+    source: spi://plc_02/flow
     type: float32
     unit: "l/s"
     range: [0, 100]
@@ -48,10 +48,7 @@ fn req_trn_018_an_edge_refuses_an_edge_id_that_is_not_a_path_segment() {
 fn req_edg_026_an_edge_refuses_a_source_it_has_no_driver_for_and_names_the_tag() {
     let project = project(&[("config/tags/t.yaml", TAGS)]);
     let errors = Plan::new(&project, &config("edge_01", &["north"])).unwrap_err();
-    assert_eq!(
-        errors,
-        [PlanError::UnsupportedSource { tag: TagPath::parse("north.remote").unwrap(), source: "opcua://plc_02/ns=3;s=Flow".into() }]
-    );
+    assert_eq!(errors, [PlanError::UnsupportedSource { tag: TagPath::parse("north.remote").unwrap(), source: "spi://plc_02/flow".into() }]);
 }
 
 #[test]
@@ -59,8 +56,11 @@ fn req_drv_019_an_edge_acquires_only_its_areas_and_names_literal_hosts_by_their_
     let project = project(&[("config/tags/t.yaml", TAGS)]);
     let plan = Plan::new(&project, &config("edge_02", &["south"])).unwrap();
     assert_eq!(plan.tags.iter().map(|t| t.path.as_str()).collect::<Vec<_>>(), ["south.flow"]);
-    assert_eq!(plan.modbus.len(), 1);
-    assert_eq!((plan.modbus[0].config.alias.as_str(), plan.modbus[0].host.as_str(), plan.modbus[0].port), ("ip_10_0_0_9", "10.0.0.9", 502));
+    assert_eq!(plan.connections.len(), 1);
+    assert_eq!(
+        (plan.connections[0].alias.as_str(), plan.connections[0].connection.endpoint()),
+        ("ip_10_0_0_9", "10.0.0.9:502".to_string())
+    );
     assert!(plan.sim.is_empty());
 }
 

@@ -11,7 +11,7 @@ use iron_domain::source::Table;
 use iron_domain::{TagType, Value};
 use iron_drivers::backoff::Backoff;
 use iron_drivers::health::system_tags;
-use iron_drivers::modbus::{spawn, ConfigError, ConnectionConfig, Event, PointConfig, Tcp};
+use iron_drivers::modbus::{spawn, ConfigError, ConnectionConfig, Event, PointConfig, Tcp, DEVICE_EXCEPTION, UNIT_MISMATCH};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -220,8 +220,11 @@ async fn req_drv_004_an_exception_isolates_the_block_and_names_the_address() {
     }
     connection.stop();
     assert_eq!(requests(&dev)[..6], [(3, 3, 3), (3, 3, 1), (3, 4, 1), (3, 5, 1), (3, 3, 1), (3, 4, 1)]);
-    let exception =
-        |start, count| Event::Exception { connection: "plc_01".into(), table: Table::Holding, start, count, code: ILLEGAL_DATA_ADDRESS };
+    let exception = |start, count| Event::Notice {
+        connection: "plc_01".into(),
+        what: DEVICE_EXCEPTION,
+        detail: format!("table=holding start={start} count={count} code={ILLEGAL_DATA_ADDRESS}"),
+    };
     assert_eq!(events[0], exception(3, 3));
     let Event::Reading { outcomes, .. } = &events[1] else { panic!("{:?}", events[1]) };
     assert_eq!(outcomes, &[0, 1, 2].map(|i| (i, Outcome::Exception(ILLEGAL_DATA_ADDRESS))));
@@ -530,7 +533,9 @@ async fn req_drv_022_a_busy_device_is_a_missed_scan_and_the_block_stays_whole() 
     let (requests, events) = block_with_exception(0x06).await;
     assert_eq!(requests, [(3, 3, 3), (3, 3, 3)]);
     assert_eq!(outcomes_of(&events, 0), [Outcome::Timeout, Outcome::Timeout]);
-    assert!(events.iter().any(|e| matches!(e, Event::Exception { code: 0x06, start: 3, count: 3, .. })));
+    assert!(events
+        .iter()
+        .any(|e| matches!(e, Event::Notice { what: DEVICE_EXCEPTION, detail, .. } if detail.contains("start=3 count=3 code=6"))));
 }
 
 #[tokio::test(start_paused = true)]
@@ -587,8 +592,11 @@ async fn req_drv_018_another_unit_id_is_accepted_and_reported_once() {
     connection.stop();
     let events = seen.lock().unwrap().clone();
     assert_eq!(outcomes_of(&events, 0), [Outcome::Value(Value::Number(42.0)); 3]);
-    let mismatches: Vec<&Event> = events.iter().filter(|e| matches!(e, Event::UnitMismatch { .. })).collect();
-    assert_eq!(mismatches, [&Event::UnitMismatch { connection: "plc_01".into(), requested: 1, answered: 0xFF }]);
+    let mismatches: Vec<&Event> = events.iter().filter(|e| matches!(e, Event::Notice { what: UNIT_MISMATCH, .. })).collect();
+    assert_eq!(
+        mismatches,
+        [&Event::Notice { connection: "plc_01".into(), what: UNIT_MISMATCH, detail: "requested=1 answered=255".into() }]
+    );
     assert_eq!(dev.lock().unwrap().connects.len(), 1);
 }
 

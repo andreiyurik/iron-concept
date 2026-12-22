@@ -111,7 +111,7 @@ fn req_drv_030_simulate_is_parsed_beside_the_source_and_misplaced_ones_are_iron_
     let codes: Vec<&str> = checked.report.diagnostics.iter().map(|d| d.code).collect();
     assert_eq!(codes, ["IRON-E026"], "{:#?}", checked.report.diagnostics);
     let tag = &checked.project.tags["a.t"];
-    assert!(matches!(tag.source, Some(iron_config::model::Source::Modbus(_))), "the device source stays the source");
+    assert!(matches!(tag.source, Some(iron_config::model::Source::Device(_))), "the device source stays the source");
     assert_eq!(tag.simulate, Some(iron_domain::sim::Generator::parse("walk:24:0.5:18:32").unwrap()));
 }
 
@@ -268,7 +268,10 @@ fn req_agt_006_a_declaration_carries_its_position_its_fields_as_written_and_the_
         .to_vec();
     assert_eq!(shown, want);
     let c = &project.connections["h"];
-    assert_eq!((c.host.as_str(), c.port, c.unit, c.timeout, c.retries), ("10.0.0.5", 502, 1, Millis::from_secs(2), 1));
+    assert_eq!(
+        (c.host.as_str(), c.port, c.settings.modbus().map(|m| m.unit), c.timeout, c.retries),
+        ("10.0.0.5", 502, Some(1), Millis::from_secs(2), 1)
+    );
 }
 
 #[test]
@@ -329,7 +332,7 @@ fn req_tag_006_a_tag_whose_path_has_an_empty_segment_is_refused_and_kept_out_of_
 
 #[test]
 fn req_cmd_012_a_command_becomes_a_typed_definition_with_its_defaults_recorded() {
-    use iron_config::model::{Field, Source, COMMAND_TTL, DEFAULT_FEEDBACK_TIMEOUT, DEFAULT_REQUIRES_CONFIRM, DEFAULT_REQUIRES_ROLE};
+    use iron_config::model::{Field, COMMAND_TTL, DEFAULT_FEEDBACK_TIMEOUT, DEFAULT_REQUIRES_CONFIRM, DEFAULT_REQUIRES_ROLE};
     use iron_domain::time::Millis;
     let mut files = Files::new();
     files.insert(
@@ -344,7 +347,9 @@ fn req_cmd_012_a_command_becomes_a_typed_definition_with_its_defaults_recorded()
     assert!(checked.report.is_valid(), "{}", checked.report.text());
     let command = &checked.project.commands["site.vent"];
     let def = &command.def;
-    assert!(matches!(&command.target, Source::Modbus(m) if m.address == 0x10 && m.order == Some(iron_domain::decode::ByteOrder::Cdab)));
+    assert!(
+        matches!(command.target.device().and_then(|a| a.modbus()), Some(m) if m.address == 0x10 && m.order == Some(iron_domain::decode::ByteOrder::Cdab))
+    );
     assert_eq!((def.requires_role, def.requires_confirm), (DEFAULT_REQUIRES_ROLE, DEFAULT_REQUIRES_CONFIRM));
     assert_eq!((def.cooldown, def.feedback_timeout, def.ttl), (Some(Millis::from_secs(2)), DEFAULT_FEEDBACK_TIMEOUT, COMMAND_TTL));
     assert_eq!(

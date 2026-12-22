@@ -132,6 +132,8 @@ rules! {
     MIMIC_DEPTH      = "IRON-E116", Some("REQ-VIS-008"), "specs/visual-system.md";
     MIMIC_NAMESPACE  = "IRON-E117", Some("REQ-VIS-028"), "specs/visual-system.md";
     MIMIC_DUPLICATE_ID = "IRON-E118", Some("REQ-VIS-028"), "specs/visual-system.md";
+    MIXED_PROTOCOLS  = "IRON-E120", Some("REQ-DRV-041"), "specs/protocol-drivers.md";
+    CONNECTION_FIELD = "IRON-E121", Some("REQ-DRV-041"), "specs/protocol-drivers.md";
     NOT_IMPLEMENTED  = "IRON-E900", None, "business/roadmap.md";
     MISSING_UNIT     = "IRON-W001", None, "specs/tag-model.md";
     RETENTION_ORDER  = "IRON-W002", Some("REQ-HIS-014"), "specs/historian.md";

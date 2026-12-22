@@ -425,7 +425,7 @@ async fn req_trn_011_edg_028_a_refused_message_is_dropped_and_acquisition_goes_o
     let mut config = iron_edge::EdgeConfig::new(&edge_id(), areas(&["a".to_string(), "b".to_string()]), "h");
     config.buffer_capacity = 1000;
     let plan = iron_edge::Plan::new(&project(&files), &config).unwrap();
-    let dial = |_: &iron_edge::ModbusPlan| -> iron_drivers::modbus::Tcp { unreachable!("no modbus sources") };
+    let dial = |_: &iron_edge::ConnectionPlan| -> Box<dyn iron_drivers::Driver> { unreachable!("no modbus sources") };
     let _edge = iron_edge::start(plan, config, clock, dial, edges, None).unwrap();
     let mut xs = 0;
     let mut refused = 0.0;
