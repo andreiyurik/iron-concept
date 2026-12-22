@@ -112,7 +112,8 @@ change.
 
 - Only these files are installed: `package.yaml`, `README.md`, a licence, and
   under `config/`, `plc/`, and `test/sim/scenarios/` the kinds IRON reads,
-  without notifications, historian, or users. Others, `AGENTS.md`,
+  without notifications, historian, or users; of the YAML under `plc/`, only a
+  bench's `names.yaml`. Others, `AGENTS.md`,
   `.mcp.json`, and CI files among them, are left out and listed. A package
   MUST be refused (IRON-E177) for a symbolic link, submodule, or special file
   in those places; a file name outside letters, digits, `_`, `-`, and `.`;

@@ -610,6 +610,39 @@ fn req_plc_026_what_no_task_reaches_is_left_out_by_name_and_what_one_reaches_ref
 }
 
 #[test]
+fn req_plc_024_025_a_shared_list_and_a_packages_list_are_named_like_the_programs_own() {
+    let own = "plc/fill_plc/GVL.st";
+    let moved = |to: &str| {
+        let mut files = with_the_foreign_program();
+        let list = files.remove(own).unwrap();
+        files.insert(to.to_string(), list);
+        files
+    };
+    let shared = moved("plc/GVL.st");
+    let outcomes = sim::test(&shared, sim::TIME_LIMIT).unwrap_or_else(|report| panic!("{}", report.text()));
+    assert!(outcomes.len() == 1 && outcomes[0].passed, "{outcomes:#?}");
+    let from_a_package = moved("packages/fill/plc/GVL.st");
+    let of_the_program = |files: &Files| {
+        let report = plc::validate(files);
+        report.diagnostics.into_iter().filter(|d| d.code.starts_with("IRON-E15")).map(|d| d.message).collect::<Vec<_>>()
+    };
+    assert_eq!(of_the_program(&from_a_package), Vec::<String>::new());
+    assert_eq!(plc::check(&from_a_package).logic.iter().map(|l| l.tags.len()).collect::<Vec<_>>(), [7]);
+
+    let xml = plcopen::export(&shared, "fill_plc").unwrap_or_else(|d| panic!("{d:#?}")).xml;
+    assert_eq!(plcopen::import(&shared, "fill_plc", XML, &xml).unwrap_or_else(|d| panic!("{d:#?}")).files, Files::new());
+    let edited = replaced(&xml.replace("rLevelFactor : REAL := 0.1", "rLevelFactor : REAL := 0.2"), "value=\"0.1\"", "value=\"0.2\"");
+    let back = plcopen::import(&shared, "fill_plc", XML, &edited).unwrap_or_else(|d| panic!("{d:#?}"));
+    assert_eq!(back.files.keys().collect::<Vec<_>>(), ["plc/GVL.st"]);
+    let refused = plcopen::import(&from_a_package, "fill_plc", XML, &edited).expect_err("an import changed a package");
+    assert_eq!(refused[0].location.file, "packages/fill/plc/GVL.st");
+
+    let mut twice = with_the_foreign_program();
+    twice.insert("plc/GVL.st".into(), "VAR_GLOBAL\n  other : INT;\nEND_VAR\n".into());
+    assert!(of_the_program(&twice)[0].contains("a list of global variables named GVL too"), "{:?}", of_the_program(&twice));
+}
+
+#[test]
 fn req_plc_024_a_wrong_name_is_an_error_at_its_line() {
     let said = |from: &str, to: &str, code: &str| {
         let mut files = with_the_foreign_program();

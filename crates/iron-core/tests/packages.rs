@@ -231,6 +231,27 @@ fn req_pkg_005_blocks_of_a_package_are_compiled_with_the_projects_program_and_it
 }
 
 #[test]
+fn req_pkg_012_req_plc_024_a_package_brings_the_names_of_its_bench_and_no_other_yaml_beside_a_program() {
+    let dir = TempDir::new("package-names");
+    let mut pump = project::load(&path("examples/protected_pump")).unwrap();
+    let bench = pump["plc/bench/bench.st"].replace("pump_running", "xRunning");
+    pump.insert("plc/bench/bench.st".into(), bench);
+    pump.insert("plc/bench/names.yaml".into(), "pump.running: xRunning\n".into());
+    pump.insert("plc/bench/notes.yaml".into(), "a: b\n".into());
+    write(&dir.join("pump"), &pump);
+    let site = dir.join("site");
+    write(&site, &[("config/tags/a.yaml".to_string(), ONE_TAG.to_string())].into());
+    let added = package_op(&site, &json!({ "action": "add", "name": "../pump" })).unwrap();
+    assert!(added.ok, "{}", added.text);
+    let installed = project::load(&site).unwrap();
+    assert!(installed.contains_key("packages/protected_pump/plc/bench/names.yaml"));
+    assert!(!installed.contains_key("packages/protected_pump/plc/bench/notes.yaml"));
+    assert_eq!(iron_core::validate(&installed).errors(), 0, "{}", iron_core::validate(&installed).text());
+    let outcomes = iron_core::sim::test(&installed, iron_core::sim::TIME_LIMIT).unwrap();
+    assert!(outcomes.len() == 5 && outcomes.iter().all(|o| o.passed), "{outcomes:#?}");
+}
+
+#[test]
 fn req_pkg_007_the_example_holds_the_example_package_as_it_is() {
     let station = project::load(&path("examples/booster_station")).unwrap();
     let pump = project::load(&path("examples/protected_pump")).unwrap();

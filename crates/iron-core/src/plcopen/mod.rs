@@ -615,7 +615,7 @@ impl Exported {
         let names = self.points.iter().map(|p| name(p).len()).max().unwrap_or(0);
         let types = self.points.iter().map(|p| p.ty.len()).max().unwrap_or(0);
         for p in &self.points {
-            out.push_str(&format!("  {:names$}  {:types$}  {}  {} {}, {}\n", name(p), p.ty, p.address, p.kind, p.path, p.flow));
+            out.push_str(&format!("  {:names$}  {:types$}  {}  {} {}, {}\n", name(p), p.ty, one_line(&p.address), p.kind, p.path, p.flow));
         }
         for c in &self.cycles {
             let Cycle { task, interval, priority, program } = c;
