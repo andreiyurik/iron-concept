@@ -1,6 +1,6 @@
 use super::{inline, path, wire, Edit, Value};
 use iron_config::mimic::is_mimic_file;
-use iron_config::schema::{self, FileKind, Location, Shape};
+use iron_config::schema::{self, FileKind, Kind, Location, Shape, INSTANCES, INSTANCE_FIELDS};
 use iron_config::yaml::{self, Node};
 use iron_config::{file_hash, Files};
 use serde_json::{Map, Value as Json};
@@ -80,12 +80,13 @@ fn deepest<'n>(root: &'n Node, wanted: &[String]) -> (usize, &'n Node) {
 
 fn shape_at(file: &str, path: &[String]) -> Option<Shape> {
     let kind = FileKind::of(file)?;
-    let entry = Shape::Mapping(kind.fields);
-    let entry_depth = match kind.location {
-        Location::Directory(_) => 2,
-        Location::File(_) => 1,
+    let (entry_depth, fields) = match kind.location {
+        _ if kind.kind == Kind::Types => (0, kind.fields),
+        _ if path.first().is_some_and(|first| first == INSTANCES) => (2, INSTANCE_FIELDS.as_slice()),
+        Location::Directory(_) => (2, kind.fields),
+        Location::File(_) => (1, kind.fields),
     };
-    path.get(entry_depth..)?.iter().try_fold(entry, |shape, key| match shape {
+    path.get(entry_depth..)?.iter().try_fold(Shape::Mapping(fields), |shape, key| match shape {
         Shape::Mapping(fields) => schema::find(fields, key).map(|f| f.shape),
         Shape::Named(fields) => Some(Shape::Mapping(fields)),
         Shape::Texts(_) => Some(Shape::Text),

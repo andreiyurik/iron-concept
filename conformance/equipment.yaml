@@ -33,6 +33,18 @@ files:
         protection: "end stops"
         rules:
           warm: { when: "a.mean > 50", until: "a.mean < 40", value: 10, release: 0 }
+  config/types/pump.yaml: |
+    params:
+      base: { type: integer }
+    tags:
+      running: { source: "modbus://plc_01/discrete/{base}", type: bool }
+      speed: { source: "modbus://logger/input/{base}", type: float32, unit: rpm, range: [0, 100] }
+    commands:
+      run: { target: "modbus://plc_01/coil/{base}", type: bool, feedback_tag: "{instance}.running" }
+  config/tags/pumps.yaml: |
+    instances:
+      p1: { type: pump, base: 20 }
+      p2: { type: pump, base: 30 }
   config/mimics/plant.svg: |
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><text id="t" data-iron-tag="a.mean" data-iron-format="%.0f">0</text><text id="caption" x="10">OPEN</text><g id="open" data-iron-command="a.valve" data-iron-command-value="true"><text>OPEN</text></g></svg>
   config/mimics/screen.svg: |
@@ -83,6 +95,18 @@ cases:
       - { op: set, ref: a.raw.alarms.high.limit, value: 70 }
       - { op: set, ref: a.raw.description, value: "Outlet" }
       - { op: set, file: config/mimics/screen.svg, element: t, attribute: data-iron-format, value: "%.1f" }
+    expect: []
+  - name: a device type's command, for every instance
+    edits: [{ op: set, ref: commands.run.cooldown, value: 5s, file: config/types/pump.yaml }]
+    expect: [[command, p1.run, changed, [cooldown]], [command, p2.run, changed, [cooldown]]]
+  - name: one instance's parameter, which moves its command and its feedback to other addresses
+    edits: [{ op: set, ref: instances.p1.base, value: 40 }]
+    expect: [[command, p1.run, changed, [target]], [tag, p1.running, changed, [source]]]
+  - name: a new instance brings its command
+    edits: [{ op: add, ref: instances.p3, value: "{ type: pump, base: 50 }" }]
+    expect: [[command, p3.run, added, [feedback_tag, feedback_timeout, requires_confirm, requires_role, target, type]], [tag, p3.running, added, [deadband, scan_rate, source, type]]]
+  - name: a device type's tag that no command reads
+    edits: [{ op: set, ref: tags.speed.range, value: "[0, 200]", file: config/types/pump.yaml }]
     expect: []
   - name: a tag and a connection no command reaches
     edits:

@@ -65,7 +65,6 @@ behaviour is in
 
 ## Revisit when
 
-- device types carry commands: the expansion must reach the comparison;
 - an agent platform without a sandbox needs the tools over a network;
 - people routinely start the server with `--allow-equipment-changes`: the
   gate is then too wide.
