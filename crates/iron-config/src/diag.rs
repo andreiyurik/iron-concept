@@ -114,6 +114,15 @@ rules! {
     SECRET_IN_CONFIG = "IRON-E091", Some("REQ-NTF-002"), "specs/notifications.md";
     MISSING_SECRET   = "IRON-E092", Some("REQ-NTF-024"), "specs/notifications.md";
     EVIDENCE         = "IRON-E100", Some("REQ-CFG-012"), "specs/config-lifecycle.md";
+    TYPE_FILE        = "IRON-E101", Some("REQ-TYP-007"), "specs/device-types.md";
+    TYPE_EXTENDS     = "IRON-E102", Some("REQ-TYP-008"), "specs/device-types.md";
+    INSTANCE         = "IRON-E103", Some("REQ-TYP-012"), "specs/device-types.md";
+    UNKNOWN_PARAM    = "IRON-E104", Some("REQ-TYP-009"), "specs/device-types.md";
+    MISSING_PARAM    = "IRON-E105", Some("REQ-TYP-009"), "specs/device-types.md";
+    PARAM_VALUE      = "IRON-E106", Some("REQ-TYP-009"), "specs/device-types.md";
+    OVERRIDE         = "IRON-E107", Some("REQ-TYP-011"), "specs/device-types.md";
+    SUBSTITUTION     = "IRON-E108", Some("REQ-TYP-010"), "specs/device-types.md";
+    INSTANCE_COLLISION = "IRON-E109", Some("REQ-TYP-013"), "specs/device-types.md";
     MIMIC_XML        = "IRON-E110", Some("REQ-VIS-008"), "specs/visual-system.md";
     MIMIC_UNSAFE     = "IRON-E111", Some("REQ-VIS-008"), "specs/visual-system.md";
     MIMIC_UNKNOWN_BINDING = "IRON-E112", Some("REQ-VIS-010"), "specs/visual-system.md";
@@ -129,6 +138,7 @@ rules! {
     BOOL_DEADBAND    = "IRON-W003", None, "specs/tag-model.md";
     NO_PROTECTION    = "IRON-W004", Some("REQ-CMD-022"), "specs/command-path.md";
     RULE_MAY_BE_REFUSED = "IRON-W090", Some("REQ-CMD-030"), "specs/command-path.md";
+    TYPE_UNUSED      = "IRON-W100", None, "specs/device-types.md";
     NOT_VALIDATED    = "IRON-W900", None, "business/roadmap.md";
 }
 

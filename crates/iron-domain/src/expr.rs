@@ -545,59 +545,113 @@ pub struct Evaluated {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Param {
     Number { value: f64, int: bool },
+    Bool(bool),
     Text(String),
 }
 
-pub fn expand(template: &str, params: &dyn Fn(&str) -> Option<Param>) -> Result<Param, ExprError> {
-    let number = |name: &str| match params(name) {
-        Some(Param::Number { value, int }) => Some((value, int)),
-        _ => None,
-    };
-    let mut out = String::new();
-    let mut sole = None;
-    let (mut rest, mut offset, mut groups) = (template, 0, 0);
-    while let Some(open) = rest.find('{') {
-        let Some(len) = rest[open..].find('}') else {
-            return err(ErrorKind::Syntax, offset + open, "missing closing brace");
-        };
-        let at = offset + open + 1;
-        let fail = |kind, message: String| ExprError { kind, pos: at, message };
-        let expr = parse(&rest[open + 1..open + len]).map_err(|e| ExprError { pos: e.pos + at, ..e })?;
-        out.push_str(&rest[..open]);
-        groups += 1;
-        offset += open + len + 1;
-        rest = &rest[open + len + 1..];
-        if let Expr::Ref(name) = &expr {
-            if let Some(Param::Text(text)) = params(name) {
-                out.push_str(&text);
-                continue;
-            }
+impl Param {
+    fn value(&self) -> Option<Value> {
+        match self {
+            Param::Number { value, .. } => Some(Value::Number(*value)),
+            Param::Bool(b) => Some(Value::Bool(*b)),
+            Param::Text(_) => None,
         }
-        for name in expr.refs() {
-            match params(name) {
-                Some(Param::Number { .. }) => {}
-                Some(Param::Text(_)) => {
-                    return Err(fail(ErrorKind::TypeMismatch, format!("parameter '{name}' is text and cannot be computed with")))
-                }
-                None => return Err(fail(ErrorKind::UnknownReference, format!("unknown parameter '{name}'"))),
-            }
-        }
-        expr.check(&|name| number(name).map(|_| Type::Number)).map_err(|e| fail(e.kind, e.message))?;
-        let Some(Value::Number(value)) = expr.value(&|name| number(name).map(|(v, _)| Value::Number(v))) else {
-            return Err(fail(ErrorKind::NoValue, "the expansion has no finite numeric value".into()));
-        };
-        let int = expr.is_int(&|name| number(name).is_some_and(|(_, i)| i)) && value.fract() == 0.0;
-        let mut text = format!("{value}");
-        if !int && !text.contains('.') {
-            text.push_str(".0");
-        }
-        out.push_str(&if value.is_sign_negative() { format!("({text})") } else { text });
-        sole = Some(Param::Number { value, int });
     }
-    out.push_str(rest);
-    let whole = template.trim();
-    match sole {
-        Some(n) if groups == 1 && whole.starts_with('{') && whole.find('}') == Some(whole.len() - 1) => Ok(n),
-        _ => Ok(Param::Text(out)),
+
+    fn expr_type(&self) -> Option<Type> {
+        self.value().map(|v| if matches!(v, Value::Bool(_)) { Type::Bool } else { Type::Number })
+    }
+}
+
+impl fmt::Display for Param {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Param::Number { value, int: false } if value.fract() == 0.0 => write!(f, "{value}.0"),
+            Param::Number { value, .. } => write!(f, "{value}"),
+            Param::Bool(b) => write!(f, "{b}"),
+            Param::Text(text) => f.write_str(text),
+        }
+    }
+}
+
+const EXPANDED_SIGNIFICANT_DIGITS: usize = 12;
+
+fn without_float_noise(value: f64) -> f64 {
+    format!("{value:.*e}", EXPANDED_SIGNIFICANT_DIGITS - 1).parse().unwrap_or(value)
+}
+
+struct Group {
+    start: usize,
+    end: usize,
+    expr: Expr,
+}
+
+fn groups(template: &str) -> Result<Vec<Group>, ExprError> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    while let Some(start) = template[from..].find('{').map(|i| from + i) {
+        let Some(close) = template[start..].find('}').map(|i| start + i) else {
+            return err(ErrorKind::Syntax, start, "missing closing brace");
+        };
+        let expr = parse(&template[start + 1..close]).map_err(|e| ExprError { pos: e.pos + start + 1, ..e })?;
+        from = close + 1;
+        out.push(Group { start, end: from, expr });
+    }
+    Ok(out)
+}
+
+pub fn template_names(template: &str) -> Result<Vec<String>, ExprError> {
+    let mut names: Vec<String> = Vec::new();
+    for group in groups(template)? {
+        for name in group.expr.refs() {
+            if !names.iter().any(|known| known == name) {
+                names.push(name.to_string());
+            }
+        }
+    }
+    Ok(names)
+}
+
+pub fn expand(template: &str, params: &dyn Fn(&str) -> Option<Param>) -> Result<Param, ExprError> {
+    let groups = groups(template)?;
+    if let [only] = groups.as_slice() {
+        if template[..only.start].trim().is_empty() && template[only.end..].trim().is_empty() {
+            return substitute(only, params);
+        }
+    }
+    let mut out = String::new();
+    let mut from = 0;
+    for group in &groups {
+        out.push_str(&template[from..group.start]);
+        from = group.end;
+        let param = substitute(group, params)?;
+        let negative = matches!(param, Param::Number { value, .. } if value.is_sign_negative());
+        out.push_str(&if negative && out.trim_end().ends_with('-') { format!("({param})") } else { param.to_string() });
+    }
+    out.push_str(&template[from..]);
+    Ok(Param::Text(out))
+}
+
+fn substitute(group: &Group, params: &dyn Fn(&str) -> Option<Param>) -> Result<Param, ExprError> {
+    let expr = &group.expr;
+    let fail = |kind, message: String| ExprError { kind, pos: group.start + 1, message };
+    for name in expr.refs() {
+        match params(name) {
+            None => return Err(fail(ErrorKind::UnknownReference, format!("unknown parameter '{name}'"))),
+            Some(param) if *expr == Expr::Ref(name.to_string()) => return Ok(param),
+            Some(Param::Text(text)) => {
+                return Err(fail(ErrorKind::TypeMismatch, format!("parameter '{name}' is the text '{text}' and cannot be computed with")))
+            }
+            Some(_) => {}
+        }
+    }
+    expr.check(&|name| params(name)?.expr_type()).map_err(|e| fail(e.kind, e.message))?;
+    match expr.value(&|name| params(name)?.value()) {
+        Some(Value::Bool(b)) => Ok(Param::Bool(b)),
+        Some(Value::Number(value)) => {
+            let int = expr.is_int(&|name| matches!(params(name), Some(Param::Number { int: true, .. }))) && value.fract() == 0.0;
+            Ok(Param::Number { value: if int { value } else { without_float_noise(value) }, int })
+        }
+        None => Err(fail(ErrorKind::NoValue, "the expansion has no finite numeric value".into())),
     }
 }

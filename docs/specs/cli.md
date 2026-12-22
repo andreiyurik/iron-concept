@@ -327,7 +327,7 @@ replaces "I hope nobody touched it since March".
 Adds configuration the way a person would write it, through the edit
 operations, so an integrator or an agent adds a primitive in one command.
 
-> **Status:** one entry (below) and `from-io-list` exist. Artifacts
+> **Status:** one entry (below), a device type, an instance, and `from-io-list` exist. Artifacts
 > derived from specs — `tests`, `scenarios`, `dashboard`, and `object
 > --template` — are not built; a dashboard generator waits for a
 > declarative dashboard file, which the UI does not have yet.
@@ -381,6 +381,27 @@ lists the fields of each kind and these examples. The vectors are in
   `float32` otherwise; the answer MUST name both as notes to check. A
   datasheet address without `--connection` is refused (exit 2).
   `REQ-CLI-016 integration`
+
+### A device type and its instances
+
+```bash
+iron generate type pump --starter centrifugal_pump
+iron generate type big_pump --extends pump
+iron generate instance pump_01 --type pump --params "plc: plc_01, base: 0x0100, rated_current: 12.0, rated_pressure: 4.0"
+```
+
+The rules above hold for both ([device-types.md](device-types.md)).
+
+- `generate type NAME` MUST write `config/types/NAME.yaml`: a copy of the
+  `--starter`, a child of the type `--extends` names, or a
+  minimal type to fill in; an existing type is never overwritten.
+  `REQ-CLI-019 integration`
+- `generate instance NAME` MUST add one line under `instances:` — in the
+  file that holds instances of the same type, else of any type, else
+  `config/tags/instances.yaml` — with `--params` holding the parameters as
+  they are written in YAML. An alarm or rule for a tag or command that comes
+  from a type MUST be refused, naming the type's file and the instance's
+  override as the two places for it. `REQ-CLI-020 integration`
 
 Alarm `priority` and `message`, a command's `limits`, and a tag's
 `simulate` have no generated default: each is a decision about the plant,

@@ -19,6 +19,7 @@ validator, and no mode relaxes a check.
 config/
   tags/          READ: what the plant measures — the only required directory
   commands/      WRITE: what an operator may change — always separate from tags/
+  types/         device types: one file per kind of equipment (optional)
   connections.yaml  host aliases and protocol parameters (optional)
 test/
   sim/scenarios/ simulation timelines; run them with `iron test --sim`
@@ -29,7 +30,7 @@ only when the site needs them; never add a file nothing requires.
 
 ## Adding an entry: `iron generate`
 
-Add a new tag, alarm, command, rule, or connection with `iron generate` (the MCP
+Add a new tag, alarm, command, rule, connection, device type, or instance with `iron generate` (the MCP
 `generate` tool) rather than by writing YAML: it puts the entry where it
 belongs, keeps every comment, and writes nothing unless the project still
 validates. Each field is a flag; `iron generate --help` lists them.
@@ -41,6 +42,8 @@ iron generate alarm site.pressure.high --limit 8 --priority 2 --message "Pressur
 iron generate command site.pump_speed --target modbus://plc_01/holding/20 --type float32 --limits "[0, 100]" --protection "motor overload relay"
 iron generate rule site.pump_speed.pressure_high --when "site.pressure > 8" --value 0
 iron generate rule site.pump_speed.night_stop --at 02:00 --days mon-fri --value 0
+iron generate type pump --starter centrifugal_pump
+iron generate instance pump_01 --type pump --params "plc: plc_01, base: 0x0100, rated_current: 12.0, rated_pressure: 4.0"
 ```
 
 `--dry-run` shows the diff first. Read the notes it prints (a converted
@@ -102,6 +105,53 @@ zone_1:
   `integrate:<expr>:<start>:<min>:<max>` (the expression is a rate per
   second), `calc:<expr>` (a number or bool). The expression reads other
   simulated tags by path; no cycles, no `scaling`.
+
+## Device types (`config/types/<name>.yaml`)
+
+Two or more of the same equipment: describe it once as a type, then write one
+line per device under `instances:` in any file of `config/tags/`. Read the
+project's own types first (`iron explain TYPE` lists parameters and
+instances).
+
+```yaml
+# config/types/pump.yaml: the file name is the type's name
+params:
+  plc: { type: text }                  # no default: required
+  base: { type: integer }              # number, integer, bool, or text
+  rated_current: { default: 12.0 }
+tags:
+  running: { source: "modbus://{plc}/discrete/{base}", type: bool }
+  current:
+    source: modbus://{plc}/input/{base + 0x10}
+    type: float32
+    unit: "A"
+    range: [0, "{rated_current * 8}"]
+    alarms:
+      high: { limit: "{rated_current * 1.1}", priority: 2, message: "{instance}: overcurrent" }
+commands:                              # expands into commands, never into tags
+  run: { target: "modbus://{plc}/coil/{base}", type: bool, feedback_tag: "{instance}.running" }
+```
+
+```yaml
+# config/tags/pumps.yaml
+instances:
+  pump_01: { type: pump, plc: plc_01, base: 0x0100 }       # gives pump_01.running, pump_01.current, pump_01.run
+  pump_02:
+    type: pump
+    plc: plc_01
+    base: 0x0200
+    tags: { current: { alarms: { high: { limit: 21 } } } }  # this pump only; null removes an entry
+```
+
+- `{…}` holds an expression over the parameters and `instance`, nothing else.
+  Quote a value that starts with it, and any inside `{ }` or `[ ]`. Name a
+  tag of the same device `{instance}.<tag>`, with the braces.
+- What all devices share goes into the type; what one device differs in goes
+  into its instance. A tag only one device has is written by hand under that
+  instance's name as the area.
+- `extends: pump` starts a type from another and overrides the same way.
+- After a change to a type, `iron explain --effective INSTANCE` shows what
+  one device became.
 
 ## Evidence: where a fact comes from
 
@@ -271,10 +321,11 @@ iron dev                 run the site on the simulator with a live dashboard on
 iron validate [--json]   check every spec against its invariants
 iron test --sim          run every simulation scenario
 iron explain TAG         where a tag comes from, what reads it, who owns it
+iron explain TYPE|INSTANCE   a device type's parameters and instances; an instance's values and overrides
 iron explain --area AREA everything about one area, and only names from others
 iron explain --effective [REF]   tags and commands with every default filled in,
                          read from the same validated model the site runs
-iron generate tag|alarm|command|rule|connection NAME --FIELD VALUE…   add one entry
+iron generate tag|alarm|command|rule|connection|type|instance NAME --FIELD VALUE…   add one entry
 iron generate from-io-list FILE --map "…"   import an IO list into config/tags/
 iron agent mcp           the same validate, explain, generate as MCP tools over stdio
 iron server --sim --data-dir DIR   the same site without the watcher, as a service runs it

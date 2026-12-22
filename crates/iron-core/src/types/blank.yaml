@@ -1,0 +1,9 @@
+params:
+  plc: { type: text, description: "Connection of the controller, from config/connections.yaml" }
+  base: { type: integer, description: "First address of the device's block" }
+
+tags:
+  running:
+    source: modbus://{plc}/discrete/{base}
+    simulate: "step:false:true:10s"
+    type: bool

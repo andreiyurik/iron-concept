@@ -1,0 +1,580 @@
+# Project files with device types in, the same project written by hand or the
+# diagnostics out. Spec: docs/specs/device-types.md.
+# `equals`: files of a project without types whose config hash is the same.
+# `expect`: every diagnostic, warnings included: `at` is file:line, and
+# `message` a part of its text.
+cases:
+  - name: one type, two instances, one with a deep override
+    requirement: REQ-TYP-007
+    files:
+      config/types/pump.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer }
+          rated: { default: 12.0 }
+        tags:
+          running:
+            source: modbus://{plc}/coil/{base}
+            type: bool
+          current:
+            source: modbus://{plc}/holding/{base + 0x10}
+            type: float32
+            unit: A
+            range: [0, "{rated * 1.5}"]
+            alarms:
+              high: { limit: "{rated * 1.1}", priority: 2, message: "{instance} overcurrent" }
+        commands:
+          start:
+            target: modbus://{plc}/coil/{base + 0x20}
+            type: bool
+            feedback_tag: "{instance}.running"
+      config/tags/line.yaml: |
+        instances:
+          pump_01: { type: pump, plc: plc_01, base: 0x0100 }
+          pump_02:
+            type: pump
+            plc: plc_01
+            base: 0x0200
+            rated: 18.0
+            tags:
+              current:
+                alarms:
+                  high: { limit: 21.0 }
+    equals:
+      config/tags/a.yaml: |
+        pump_01:
+          current:
+            source: modbus://plc_01/holding/272
+            type: float32
+            unit: A
+            range: [0, 18.0]
+            alarms:
+              high: { limit: 13.2, priority: 2, message: "pump_01 overcurrent" }
+          running: { source: modbus://plc_01/coil/256, type: bool }
+        pump_02:
+          current:
+            source: modbus://plc_01/holding/528
+            type: float32
+            unit: A
+            range: [0, 27.0]
+            alarms:
+              high: { limit: 21.0, priority: 2, message: "pump_02 overcurrent" }
+          running: { source: modbus://plc_01/coil/512, type: bool }
+      config/commands/a.yaml: |
+        pump_01:
+          start: { target: modbus://plc_01/coil/288, type: bool, feedback_tag: "pump_01.running" }
+        pump_02:
+          start: { target: modbus://plc_01/coil/544, type: bool, feedback_tag: "pump_02.running" }
+
+  - name: null removes what one instance does not have, and an override may use the parameters
+    requirement: REQ-TYP-011
+    files:
+      config/types/pump.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer }
+          rated: { default: 12.0 }
+        tags:
+          running:
+            source: modbus://{plc}/coil/{base}
+            type: bool
+          current:
+            source: modbus://{plc}/holding/{base + 0x10}
+            type: float32
+            unit: A
+            range: [0, "{rated * 1.5}"]
+            alarms:
+              high: { limit: "{rated * 1.1}", priority: 2, message: "{instance} overcurrent" }
+        commands:
+          start:
+            target: modbus://{plc}/coil/{base + 0x20}
+            type: bool
+            feedback_tag: "{instance}.running"
+      config/tags/line.yaml: |
+        instances:
+          pump_01:
+            type: pump
+            plc: plc_01
+            base: 0x0100
+            tags:
+              current: null
+              running: { source: "modbus://{plc}/discrete/{base}" }
+            commands: { start: null }
+    equals:
+      config/tags/a.yaml: |
+        pump_01:
+          running: { source: "modbus://plc_01/discrete/256", type: bool }
+
+  - name: a child type overrides, adds, and removes, and inherits the rest
+    requirement: REQ-TYP-008
+    files:
+      config/types/pump.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer }
+          rated: { default: 12.0 }
+        tags:
+          running:
+            source: modbus://{plc}/coil/{base}
+            type: bool
+          current:
+            source: modbus://{plc}/holding/{base + 0x10}
+            type: float32
+            unit: A
+            range: [0, "{rated * 1.5}"]
+            alarms:
+              high: { limit: "{rated * 1.1}", priority: 2, message: "{instance} overcurrent" }
+        commands:
+          start:
+            target: modbus://{plc}/coil/{base + 0x20}
+            type: bool
+            feedback_tag: "{instance}.running"
+      config/types/small_pump.yaml: |
+        extends: pump
+        params:
+          rated: { default: 4 }
+        tags:
+          current: { deadband: 0.1, alarms: { high: null } }
+          hours: { source: "modbus://{plc}/input/{base}", type: float32, unit: h, range: [0, 100000] }
+        commands:
+          start: null
+      config/tags/line.yaml: |
+        instances:
+          p: { type: small_pump, plc: plc_01, base: 1 }
+    equals:
+      config/tags/a.yaml: |
+        p:
+          running: { source: modbus://plc_01/coil/1, type: bool }
+          current: { source: modbus://plc_01/holding/17, type: float32, unit: A, range: [0, 6.0], alarms: {}, deadband: 0.1 }
+          hours: { source: "modbus://plc_01/input/1", type: float32, unit: h, range: [0, 100000] }
+
+  - name: tags written by hand join the area of an instance
+    requirement: REQ-TYP-013
+    files:
+      config/types/pump.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer }
+          rated: { default: 12.0 }
+        tags:
+          running:
+            source: modbus://{plc}/coil/{base}
+            type: bool
+          current:
+            source: modbus://{plc}/holding/{base + 0x10}
+            type: float32
+            unit: A
+            range: [0, "{rated * 1.5}"]
+            alarms:
+              high: { limit: "{rated * 1.1}", priority: 2, message: "{instance} overcurrent" }
+        commands:
+          start:
+            target: modbus://{plc}/coil/{base + 0x20}
+            type: bool
+            feedback_tag: "{instance}.running"
+      config/tags/line.yaml: |
+        instances:
+          pump_01: { type: pump, plc: plc_01, base: 0x0100 }
+      config/tags/extra.yaml: |
+        pump_01:
+          vibration: { source: "modbus://plc_01/holding/900", type: float32, unit: mm/s, range: [0, 50] }
+    expect:
+
+  - name: types that extend each other
+    requirement: REQ-TYP-008
+    files:
+      config/types/a.yaml: |
+        extends: b
+      config/types/b.yaml: |
+        extends: c
+      config/types/c.yaml: |
+        extends: a
+      config/tags/line.yaml: |
+        instances:
+          x: { type: a }
+    expect:
+      - { code: IRON-E102, at: "config/types/c.yaml:1", path: "c.extends", message: "a → b → c → a" }
+
+  - name: a type extending itself, and one extending nothing known
+    requirement: REQ-TYP-008
+    files:
+      config/types/a.yaml: |
+        extends: a
+      config/types/b.yaml: |
+        description: B
+        extends: pmup
+      config/tags/line.yaml: |
+        a: {}
+    expect:
+      - { code: IRON-E102, at: "config/types/a.yaml:1", path: "a.extends", message: "a → a" }
+      - { code: IRON-E102, at: "config/types/b.yaml:2", path: "b.extends", message: "unknown type 'pmup'" }
+
+  - name: missing and unknown parameters are named at the instance, once each
+    requirement: REQ-TYP-009
+    files:
+      config/types/pump.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer }
+          rated: { default: 12.0 }
+        tags:
+          running:
+            source: modbus://{plc}/coil/{base}
+            type: bool
+          current:
+            source: modbus://{plc}/holding/{base + 0x10}
+            type: float32
+            unit: A
+            range: [0, "{rated * 1.5}"]
+            alarms:
+              high: { limit: "{rated * 1.1}", priority: 2, message: "{instance} overcurrent" }
+        commands:
+          start:
+            target: modbus://{plc}/coil/{base + 0x20}
+            type: bool
+            feedback_tag: "{instance}.running"
+      config/tags/line.yaml: |
+        instances:
+          pump_01: { type: pump, plc: plc_01, base: 0x0100 }
+          pump_02: { type: pump, plc: plc_01, bsae: 0x0200 }
+    expect:
+      - { code: IRON-E104, at: "config/tags/line.yaml:3", path: "instances.pump_02.bsae", message: "no parameter 'bsae'" }
+      - { code: IRON-E105, at: "config/tags/line.yaml:3", path: "instances.pump_02", message: "needs base" }
+
+  - name: a parameter of the wrong type
+    requirement: REQ-TYP-009
+    files:
+      config/types/pump.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer }
+          rated: { default: 12.0 }
+        tags:
+          running:
+            source: modbus://{plc}/coil/{base}
+            type: bool
+          current:
+            source: modbus://{plc}/holding/{base + 0x10}
+            type: float32
+            unit: A
+            range: [0, "{rated * 1.5}"]
+            alarms:
+              high: { limit: "{rated * 1.1}", priority: 2, message: "{instance} overcurrent" }
+        commands:
+          start:
+            target: modbus://{plc}/coil/{base + 0x20}
+            type: bool
+            feedback_tag: "{instance}.running"
+      config/tags/line.yaml: |
+        instances:
+          pump_01:
+            type: pump
+            plc: plc_01
+            base: 0.5
+            rated: high
+    expect:
+      - { code: IRON-E106, at: "config/tags/line.yaml:5", path: "instances.pump_01.base", message: "expected integer, found '0.5'" }
+      - { code: IRON-E106, at: "config/tags/line.yaml:6", path: "instances.pump_01.rated", message: "expected number, found 'high'" }
+
+  - name: an unknown type and an instance without one
+    requirement: REQ-TYP-012
+    files:
+      config/types/pump.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer }
+          rated: { default: 12.0 }
+        tags:
+          running:
+            source: modbus://{plc}/coil/{base}
+            type: bool
+          current:
+            source: modbus://{plc}/holding/{base + 0x10}
+            type: float32
+            unit: A
+            range: [0, "{rated * 1.5}"]
+            alarms:
+              high: { limit: "{rated * 1.1}", priority: 2, message: "{instance} overcurrent" }
+        commands:
+          start:
+            target: modbus://{plc}/coil/{base + 0x20}
+            type: bool
+            feedback_tag: "{instance}.running"
+      config/tags/line.yaml: |
+        instances:
+          pump_01: { type: pump, plc: plc_01, base: 0x0100 }
+          pump_02: { type: pmup }
+          pump_03: { plc: plc_01 }
+    expect:
+      - { code: IRON-E103, at: "config/tags/line.yaml:3", path: "instances.pump_02", message: "unknown type 'pmup'" }
+      - { code: IRON-E103, at: "config/tags/line.yaml:4", path: "instances.pump_03", message: "needs `type`" }
+
+  - name: an override naming what the type lacks
+    requirement: REQ-TYP-011
+    files:
+      config/types/pump.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer }
+          rated: { default: 12.0 }
+        tags:
+          running:
+            source: modbus://{plc}/coil/{base}
+            type: bool
+          current:
+            source: modbus://{plc}/holding/{base + 0x10}
+            type: float32
+            unit: A
+            range: [0, "{rated * 1.5}"]
+            alarms:
+              high: { limit: "{rated * 1.1}", priority: 2, message: "{instance} overcurrent" }
+        commands:
+          start:
+            target: modbus://{plc}/coil/{base + 0x20}
+            type: bool
+            feedback_tag: "{instance}.running"
+      config/tags/line.yaml: |
+        instances:
+          pump_01:
+            type: pump
+            plc: plc_01
+            base: 0x0100
+            tags:
+              curent: { deadband: 1 }
+              current: { alarms: { low: null } }
+            commands:
+              stop: { cooldown: 5s }
+    expect:
+      - { code: IRON-E107, at: "config/tags/line.yaml:7", path: "instances.pump_01.tags.curent", message: "has no tag 'curent'" }
+      - { code: IRON-E107, at: "config/tags/line.yaml:8", path: "instances.pump_01.tags.current.alarms.low", message: "no 'low' to remove" }
+      - { code: IRON-E107, at: "config/tags/line.yaml:10", path: "instances.pump_01.commands.stop", message: "has no command 'stop'" }
+
+  - name: an instance collides with a tag written by hand, and with another instance
+    requirement: REQ-TYP-013
+    files:
+      config/types/pump.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer }
+          rated: { default: 12.0 }
+        tags:
+          running:
+            source: modbus://{plc}/coil/{base}
+            type: bool
+          current:
+            source: modbus://{plc}/holding/{base + 0x10}
+            type: float32
+            unit: A
+            range: [0, "{rated * 1.5}"]
+            alarms:
+              high: { limit: "{rated * 1.1}", priority: 2, message: "{instance} overcurrent" }
+        commands:
+          start:
+            target: modbus://{plc}/coil/{base + 0x20}
+            type: bool
+            feedback_tag: "{instance}.running"
+      config/tags/hand.yaml: |
+        pump_01:
+          running: { source: "modbus://plc_01/coil/0", type: bool }
+      config/tags/line.yaml: |
+        instances:
+          pump_01: { type: pump, plc: plc_01, base: 0x0100 }
+      config/tags/other.yaml: |
+        instances:
+          pump_01: { type: pump, plc: plc_01, base: 0x0100 }
+    expect:
+      - { code: IRON-E109, at: "config/tags/line.yaml:2", path: "instances.pump_01", message: "config/tags/hand.yaml:2" }
+      - { code: IRON-E109, at: "config/tags/other.yaml:2", path: "instances.pump_01", message: "config/tags/line.yaml:2" }
+
+  - name: an address only one instance gets wrong points at that instance argument
+    requirement: REQ-TYP-014
+    files:
+      config/types/pump.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer }
+          rated: { default: 12.0 }
+        tags:
+          running:
+            source: modbus://{plc}/coil/{base}
+            type: bool
+          current:
+            source: modbus://{plc}/holding/{base + 0x10}
+            type: float32
+            unit: A
+            range: [0, "{rated * 1.5}"]
+            alarms:
+              high: { limit: "{rated * 1.1}", priority: 2, message: "{instance} overcurrent" }
+        commands:
+          start:
+            target: modbus://{plc}/coil/{base + 0x20}
+            type: bool
+            feedback_tag: "{instance}.running"
+      config/tags/line.yaml: |
+        instances:
+          pump_01: { type: pump, plc: plc_01, base: 0x0100 }
+          pump_02:
+            type: pump
+            plc: plc_01
+            base: 70000
+    expect:
+      - { code: IRON-E012, at: "config/tags/line.yaml:6", path: "pump_02.current.source", message: "(instance pump_02, from config/types/pump.yaml:10)" }
+      - { code: IRON-E012, at: "config/tags/line.yaml:6", path: "pump_02.running.source", message: "(instance pump_02, from config/types/pump.yaml:7)" }
+      - { code: IRON-E012, at: "config/tags/line.yaml:6", path: "pump_02.start.target", message: "(instance pump_02, from config/types/pump.yaml:18)" }
+
+  - name: an address every instance gets wrong points at the type, once
+    requirement: REQ-TYP-014
+    files:
+      config/types/v.yaml: |
+        params:
+          base: { type: integer }
+        tags:
+          open: { source: "modbus://plc_01/coils/{base}", type: bool }
+          flow: { source: "modbus://plc_01/holding/{base + 0.5}", type: float32, unit: l, range: [0, 9] }
+      config/tags/line.yaml: |
+        instances:
+          v_1: { type: v, base: 1 }
+          v_2: { type: v, base: 2 }
+          v_3: { type: v, base: 3 }
+    expect:
+      - { code: IRON-E012, at: "config/types/v.yaml:4", path: "v_1.open.source", message: "(instance v_1 and 2 more)" }
+      - { code: IRON-E012, at: "config/types/v.yaml:5", path: "v_1.flow.source", message: "(instance v_1 and 2 more)" }
+
+  - name: a bad override points at the override
+    requirement: REQ-TYP-014
+    files:
+      config/types/pump.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer }
+          rated: { default: 12.0 }
+        tags:
+          running:
+            source: modbus://{plc}/coil/{base}
+            type: bool
+          current:
+            source: modbus://{plc}/holding/{base + 0x10}
+            type: float32
+            unit: A
+            range: [0, "{rated * 1.5}"]
+            alarms:
+              high: { limit: "{rated * 1.1}", priority: 2, message: "{instance} overcurrent" }
+        commands:
+          start:
+            target: modbus://{plc}/coil/{base + 0x20}
+            type: bool
+            feedback_tag: "{instance}.running"
+      config/tags/line.yaml: |
+        instances:
+          pump_01: { type: pump, plc: plc_01, base: 0x0100 }
+          pump_02:
+            type: pump
+            plc: plc_01
+            base: 0x0200
+            tags:
+              current:
+                alarms:
+                  high: { limit: 99 }
+                  low: { limit: 1 }
+    expect:
+      - { code: IRON-E042, at: "config/tags/line.yaml:10", path: "pump_02.current.alarms.high.limit", message: "(instance pump_02)" }
+      - { code: IRON-E041, at: "config/tags/line.yaml:11", path: "pump_02.current.alarms.low", message: "missing `priority` (instance pump_02)" }
+      - { code: IRON-E041, at: "config/tags/line.yaml:11", path: "pump_02.current.alarms.low", message: "missing `message` (instance pump_02)" }
+
+  - name: a sibling tag named without its instance
+    requirement: REQ-TYP-014
+    files:
+      config/types/v.yaml: |
+        tags:
+          open: { source: "modbus://plc_01/coil/0", type: bool }
+          closed: { derived: "!open", type: bool }
+      config/tags/line.yaml: |
+        instances:
+          v_1: { type: v }
+    expect:
+      - { code: IRON-E023, at: "config/types/v.yaml:3", path: "v_1.closed.derived", message: "unknown reference 'open' (instance v_1)" }
+
+  - name: substitution mistakes are reported in the type, once, however many instances there are
+    requirement: REQ-TYP-010
+    files:
+      config/types/v.yaml: |
+        params:
+          plc: { type: text }
+          rated: { type: number }
+        tags:
+          a: { source: "modbus://{plcs}/coil/0", type: bool }
+          b:
+            source: modbus://{plc}/holding/0
+            type: float32
+            unit: A
+            range: [0, {rated}]
+            alarms:
+              high: { limit: "{rated *}", priority: 2, message: m }
+          c: { source: "modbus://{plc}/holding/{plc + 1}", type: float32, unit: A, range: [0, 1] }
+          "{plc}_d": { source: "modbus://{plc}/coil/0", type: bool }
+      config/tags/line.yaml: |
+        instances:
+          v_1: { type: v, plc: p, rated: 5 }
+          v_2: { type: v, plc: p, rated: 6 }
+    expect:
+      - { code: IRON-E108, at: "config/types/v.yaml:5", path: "v.tags.a.source", message: "unknown parameter 'plcs'" }
+      - { code: IRON-E108, at: "config/types/v.yaml:10", path: "v.tags.b.range", message: "without quotes" }
+      - { code: IRON-E108, at: "config/types/v.yaml:12", path: "v.tags.b.alarms.high.limit", message: "unexpected end" }
+      - { code: IRON-E108, at: "config/types/v.yaml:13", path: "v_1.c.source", message: "'plc' is the text 'p'" }
+      - { code: IRON-E108, at: "config/types/v.yaml:14", path: "v.tags.{plc}_d", message: "a name cannot hold" }
+
+  - name: what a type file may hold
+    requirement: REQ-TYP-007
+    files:
+      config/types/v.yaml: |
+        name: v
+        params:
+          tags: {}
+          a: 5
+          b: { type: float }
+          c: { type: integer, default: x }
+        tags:
+          open: { source: "modbus://plc_01/coil/0", type: bool, target: "modbus://plc_01/coil/0" }
+        dashboard: []
+      config/tags/line.yaml: |
+        instances:
+          v_1: { type: v, b: 1, c: 2 }
+    expect:
+      - { code: IRON-E003, at: "config/types/v.yaml:1", path: "v.name", message: "unknown field" }
+      - { code: IRON-E101, at: "config/types/v.yaml:3", path: "v.params.tags", message: "cannot name a parameter" }
+      - { code: IRON-E101, at: "config/types/v.yaml:4", path: "v.params.a", message: "must be a mapping" }
+      - { code: IRON-E101, at: "config/types/v.yaml:5", path: "v.params.b.type", message: "unknown parameter type" }
+      - { code: IRON-E106, at: "config/types/v.yaml:6", path: "v.params.c.default", message: "expected integer" }
+      - { code: IRON-E016, at: "config/types/v.yaml:8", path: "v_1.open.target", message: "a tag cannot have a writable target (instance v_1)" }
+      - { code: IRON-E900, at: "config/types/v.yaml:9", path: "v.dashboard", message: "not implemented" }
+
+  - name: a type without instances is a warning, a type others extend is not
+    requirement: REQ-TYP-007
+    files:
+      config/types/pump.yaml: |
+        params:
+          plc: { type: text }
+          base: { type: integer }
+          rated: { default: 12.0 }
+        tags:
+          running:
+            source: modbus://{plc}/coil/{base}
+            type: bool
+          current:
+            source: modbus://{plc}/holding/{base + 0x10}
+            type: float32
+            unit: A
+            range: [0, "{rated * 1.5}"]
+            alarms:
+              high: { limit: "{rated * 1.1}", priority: 2, message: "{instance} overcurrent" }
+        commands:
+          start:
+            target: modbus://{plc}/coil/{base + 0x20}
+            type: bool
+            feedback_tag: "{instance}.running"
+      config/types/big.yaml: |
+        extends: pump
+      config/tags/line.yaml: |
+        a: {}
+    expect:
+      - { code: IRON-W100, at: "config/types/big.yaml:1", path: "big", message: "no instance uses this type" }

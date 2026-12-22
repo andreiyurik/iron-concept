@@ -1,0 +1,24 @@
+description: Modulating valve with a position setpoint and a position transmitter
+params:
+  plc: { type: text, description: "Connection of the controller, from config/connections.yaml" }
+  base: { type: integer, description: "First address of the valve's block; the offsets below are this file's convention" }
+  travel_time: { type: text, default: 60s, description: "Full stroke time" }
+
+tags:
+  position:
+    source: modbus://{plc}/input/{base}
+    simulate: "sine:0:100:10m"
+    type: float32
+    unit: "%"
+    deadband: 0.5
+    range: [0, 100]
+
+commands:
+  position_setpoint:
+    target: modbus://{plc}/holding/{base}
+    type: float32
+    unit: "%"
+    limits: [0, 100]
+    feedback_tag: "{instance}.position"
+    feedback_timeout: "{travel_time}"
+    feedback_tolerance: 2

@@ -13,48 +13,44 @@ only what differs. (Ignition users know this as UDTs; Rails users as models.)
 
 ## Defining a type
 
-```yaml
-# config/types/centrifugal_pump.yaml
-type: centrifugal_pump
-params:                          # filled in at instantiation
-  plc: {}                        # connection alias
-  base: {}                       # register base address
-  rated_current: { default: 12.0 }
+One file is one type, named by the file. This is
+`config/types/centrifugal_pump.yaml`, shortened:
 
-tags:
+```yaml
+description: Centrifugal pump on a direct-on-line motor
+params:                                   # what an instance fills in
+  plc: { type: text }                     # no default: required
+  base: { type: integer, description: "First address of the pump's block" }
+  rated_current: { default: 12.0 }        # optional; the default gives its type
+
+tags:                                     # the fields of config/tags/
   running:
-    source: "modbus://{plc}/coil/{base}"
+    source: modbus://{plc}/discrete/{base}
     type: bool
   current:
-    source: "modbus://{plc}/holding/{base + 0x10}"
+    source: modbus://{plc}/input/{base + 0x10}
     type: float32
     unit: "A"
-    range: [0, "{rated_current * 1.5}"]
-    deadband: 0.2
+    range: [0, "{rated_current * 8}"]     # a value that starts with {…} is quoted
     alarms:
       high:
         limit: "{rated_current * 1.1}"
         priority: 2
-        message: "Pump overcurrent"
+        message: "{instance}: motor current above rated"
 
-commands:                        # generated into config/commands/, never config/tags/
-  start:
-    target: "modbus://{plc}/coil/{base + 0x20}"
+commands:                                 # the fields of config/commands/, rules included
+  run:
+    target: modbus://{plc}/coil/{base}
     type: bool
-    requires_role: operator
     requires_confirm: true
     feedback_tag: "{instance}.running"
-    feedback_timeout: 5s
-
-dashboard:                       # default widget composition for one instance
-  - { type: status, tag: "{instance}.running" }
-  - { type: numeric, tag: "{instance}.current" }
 ```
 
 ## Instantiating
 
+In any file under `config/tags/`:
+
 ```yaml
-# config/tags/line_1.yaml
 instances:
   pump_01: { type: centrifugal_pump, plc: plc_01, base: 0x0100 }
   pump_02: { type: centrifugal_pump, plc: plc_01, base: 0x0200 }
@@ -62,35 +58,80 @@ instances:
     type: centrifugal_pump
     plc: plc_02
     base: 0x0100
-    rated_current: 18.0          # override per instance
+    rated_current: 18.0
     tags:
       current:
         alarms:
-          high: { limit: 21.0 }  # deep override when convention isn't enough
+          high: { limit: 21.0 }           # this pump alone
+    commands:
+      run: null                           # this pump has no remote start
 ```
 
-Three lines per pump instead of forty. `iron validate` expands instances and
-validates the result exactly as if the tags were written by hand — the
-expansion is deterministic and inspectable (`iron explain --effective pump_03` prints the
-resulting YAML).
+The instance's name is the area of its tags and commands:
+`pump_03.current`, `pump_01.run`. One line per pump; `iron explain
+--effective pump_03` prints the YAML it stands for, `iron explain
+centrifugal_pump` the parameters and the instances.
 
 ## Normative rules
 
-- A type MUST keep tags and commands in separate sections; expansion writes
-  them to separate config trees, preserving READ/WRITE separation. `REQ-TYP-001 unit pending`
-- Parameter substitution is explicit (`{…}`) and evaluated once, at
-  expansion, in the expansion context of the one expression language
-  ([expressions.md](expressions.md)) — the same grammar as derived tags,
-  with type parameters as the only names. Nothing Turing-complete, no second
-  templating syntax.
-- A type MAY contain derived tags. Substitution happens first, so
-  `derived: "{instance}.current / {rated_current} * 100"` expands to an
-  ordinary runtime expression over the instance's tags. Logic beyond that is
-  a plugin ([extensions.md](extensions.md)).
-- Types MAY extend other types (`extends: pump`), single inheritance only.
-- Changing a type re-expands all instances; `iron validate` reports the full
-  diff of effective configuration, so a one-line type edit that touches 40
-  pumps is reviewed as exactly that.
+- A type MUST keep tags and commands in separate sections; its `tags`
+  expand only into tags and its `commands` only into commands, so the
+  READ/WRITE separation holds inside a type as outside it. `REQ-TYP-001 unit`
+- A type file is `config/types/<name>.yaml`, the name one path segment, and
+  holds only `extends`, `description`, `params`, `tags`, and `commands`,
+  under the schemas of tags and commands. Anything else MUST be an error.
+  A type that no instance uses and no type extends MUST be reported as a
+  warning (IRON-W100): its content was not checked. `REQ-TYP-007 unit`
+- **Inheritance.** A type MAY extend one other (`extends: motor`). Its
+  sections merge onto the parent's by the rule for overrides below, and it
+  may add parameters, tags, and commands. An unknown parent and a cycle
+  MUST be errors (IRON-E102). `REQ-TYP-008 unit`
+- **Parameters.** A parameter has an optional `type` (`number`, `integer`,
+  `bool`, `text`), `default`, and `description`; without a default it is
+  required. A default without a `type` gives the parameter the type
+  `number`, `bool`, or `text`. A missing parameter (IRON-E105), one the type
+  lacks (IRON-E104), and a value of another type (IRON-E106) MUST be errors
+  at the instance. `REQ-TYP-009 unit`
+- **Substitution.** `{…}` in any value of a type or an override is replaced
+  once, at expansion, by the expansion context of the one expression
+  language ([expressions.md](expressions.md#expansion-context)); the names
+  are the type's parameters and `instance`. There is no other templating,
+  names are never substituted, and a parameter's own value holds no `{…}`.
+  A `{…}` that does not parse, names something else, or was left without
+  the quotes YAML needs MUST be an error (IRON-E108). `REQ-TYP-010 unit`
+- **Overrides.** `tags` and `commands` of an instance merge onto the
+  type's: a mapping merges key by key, any other value replaces, and `null`
+  removes. An override naming a tag or command the type lacks, and a `null`
+  with nothing to remove, MUST be errors (IRON-E107): a misspelt override
+  never passes silently. `REQ-TYP-011 unit`
+- An instance name MUST be one path segment and its `type` one that exists
+  (IRON-E103). `REQ-TYP-012 unit`
+- Tags and commands written by hand MAY share the area of an instance; that
+  is how one device gets a tag its type does not have. The same path from
+  both, and two instances of one name, MUST be errors (IRON-E109). `REQ-TYP-013 unit`
+- **Where an error points.** The expanded result passes the same validator
+  as hand-written files. A diagnostic on it MUST name the instance and point
+  at a line a person can change: at the override that wrote the value; at
+  the type, once, when every instance expanded from that line has the error;
+  otherwise at the parameter the instance passes. `REQ-TYP-014 unit`
+- Expansion happens in `iron-config` before validation. The project MUST
+  equal the one with the same tags and commands written by hand, config hash
+  included; no runtime crate knows a type exists. `REQ-TYP-015 unit`
+- A type MAY contain derived tags and process generators. Substitution
+  happens first, so `derived: "{instance}.current / {rated_current} * 100"`
+  becomes an ordinary runtime expression.
+- `iron explain` MUST answer for a type (parameters, tags, commands,
+  instances) and an instance (parameter values, overrides, what it expands
+  to), and the manifest MUST list both under `types` and `instances`, with
+  the instance's name on each tag and command it expands to. `REQ-TYP-018 integration`
+- Changing a type re-expands every instance. Reporting the difference of the
+  effective configuration, so that a one-line type edit reaching 40 pumps is
+  reviewed as exactly that, MUST be part of `iron validate`.
+  `REQ-TYP-016 integration pending`
+
+A type's `dashboard:` section is refused as not implemented (IRON-E900).
+Why the rules are these is
+[ADR 0049](../decisions/0049-device-types-expand-in-the-configuration-model.md).
 
 ## Importing the real world: IO lists
 
@@ -166,13 +207,16 @@ interactive mapping recognizes without asking twice, are:
   the mapping it would have proposed as a ready `--map` argument: a script
   never runs on a guess.
 
-Combined with device types (`--type-by "Equipment Type"` maps rows to
-instances), an integrator turns the project IO list into validated
-configuration in minutes — the single largest time sink in traditional SCADA
-engineering.
+Mapping rows to instances of device types (`--type-by "Equipment Type"`) is
+not built.
 
 ## Standard library
 
-IRON ships starter types: `centrifugal_pump`, `valve_onoff`, `control_valve`,
-`motor`, `tank`, `ahu`, `greenhouse_zone`. They are conventions to copy and
-adapt, not certified equipment models.
+`iron generate type NAME --starter STARTER` copies a starter into the project,
+where it is the project's own file: `motor`, `centrifugal_pump`,
+`valve_onoff`, `control_valve`, `tank`, `greenhouse_zone`. They are
+conventions to copy and adapt, not certified equipment models; their
+address offsets in particular are to be matched to the PLC's block.
+
+- Every starter MUST validate with one instance and give every tag a value
+  under `iron dev`. `REQ-TYP-017 integration`

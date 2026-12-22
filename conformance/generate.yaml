@@ -361,3 +361,116 @@ cases:
     generate: { what: alarm, name: site.pressure.high, limit: "8", state: "yes" }
     expect:
       error: "--state 'yes' is not true or false; hint: write true or false"
+
+  - name: the first instance starts config/tags/instances.yaml, its parameters as written
+    requirement: REQ-CLI-020
+    files:
+      config/types/pump.yaml: |
+        params: { plc: {}, base: {} }
+        tags:
+          running: { source: "modbus://{plc}/coil/{base}", type: bool }
+    generate: { what: instance, name: pump_01, type: pump, params: "plc: plc_01, base: 0x0100" }
+    expect:
+      notes: 0
+      files:
+        config/tags/instances.yaml: |
+          instances:
+            pump_01: { type: pump, plc: plc_01, base: 0x0100 }
+
+  - name: an instance joins the instances of its type, on one line
+    requirement: REQ-CLI-020
+    files:
+      config/types/fan.yaml: |
+        tags:
+          on: { source: "modbus://plc/coil/0", type: bool }
+      config/types/pump.yaml: |
+        params: { base: {} }
+        tags:
+          running: { source: "modbus://plc/coil/{base}", type: bool }
+      config/tags/fans.yaml: |
+        instances:
+          a_fan: { type: fan }
+      config/tags/pumps.yaml: |
+        instances:
+          # Pit 1
+          pump_01:
+            type: pump
+            base: 1
+        other:
+          t: { source: "modbus://plc/coil/9", type: bool }
+    generate: { what: instance, name: pump_02, type: pump, params: "base: 2" }
+    expect:
+      notes: 0
+      files:
+        config/tags/pumps.yaml: |
+          instances:
+            # Pit 1
+            pump_01:
+              type: pump
+              base: 1
+            pump_02: { type: pump, base: 2 }
+          other:
+            t: { source: "modbus://plc/coil/9", type: bool }
+
+  - name: an instance missing a parameter writes nothing
+    requirement: REQ-CLI-020
+    files:
+      config/types/pump.yaml: |
+        params: { plc: {}, base: {} }
+        tags:
+          running: { source: "modbus://{plc}/coil/{base}", type: bool }
+    generate: { what: instance, name: pump_01, type: pump, params: "plc: plc_01" }
+    expect:
+      diagnostics:
+        - { path: instances.pump_01, requirement: REQ-TYP-009 }
+
+  - name: an alarm on a tag that comes from a type is refused with the two places for it
+    requirement: REQ-CLI-020
+    files:
+      config/types/pump.yaml: |
+        tags:
+          running: { source: "modbus://plc/coil/0", type: bool }
+      config/tags/pumps.yaml: |
+        instances:
+          pump_01: { type: pump }
+    generate: { what: alarm, name: pump_01.running.stopped, state: "false", priority: "2", message: Stopped }
+    expect:
+      diagnostics:
+        - { path: instances.pump_01.tags.running }
+
+  - name: a child type
+    requirement: REQ-CLI-019
+    files:
+      config/types/pump.yaml: |
+        params: { plc: {}, base: {} }
+        tags:
+          running: { source: "modbus://{plc}/coil/{base}", type: bool }
+    generate: { what: type, name: big_pump, extends: pump }
+    expect:
+      notes: 0
+      files:
+        config/types/big_pump.yaml: |
+          extends: pump
+
+  - name: a type that exists is never overwritten
+    requirement: REQ-CLI-019
+    files:
+      config/types/pump.yaml: |
+        params: { plc: {}, base: {} }
+        tags:
+          running: { source: "modbus://{plc}/coil/{base}", type: bool }
+    generate: { what: type, name: pump, starter: motor }
+    expect:
+      diagnostics:
+        - { path: pump }
+
+  - name: parameters are only for an instance
+    requirement: REQ-CLI-012
+    files:
+      config/types/pump.yaml: |
+        params: { plc: {}, base: {} }
+        tags:
+          running: { source: "modbus://{plc}/coil/{base}", type: bool }
+    generate: { what: tag, name: a.b, params: "x: 1" }
+    expect:
+      error: "only for instance"

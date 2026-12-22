@@ -66,6 +66,27 @@ expansion:
     template: "x.y * -{k}"
     params: { k: -0.0 }
     expect: "x.y * -(-0.0)"
+  - name: a negative value is parenthesized only after a minus sign
+    template: "sine:{low}:{high}:60s"
+    params: { low: -5, high: 20 }
+    expect: "sine:-5:20:60s"
+  - name: a computed value carries no binary floating-point noise
+    requirement: REQ-TYP-010
+    template: "x.y > {rated_current * 1.1}"
+    params: { rated_current: 12.0 }
+    expect: "x.y > 13.2"
+  - name: a bool parameter selects a number
+    template: "{if(two_speed, 2, 1)}"
+    params: { two_speed: true }
+    expect: 2
+  - name: a whole value that is one bool parameter stays a bool
+    template: "{confirm}"
+    params: { confirm: false }
+    expect: false
+  - name: a text parameter cannot be computed with
+    template: "{plc + 1}"
+    params: { plc: plc_01 }
+    expect_error: true
   - name: a non-integer address is rejected
     requirement: REQ-EXP-004
     template: "modbus://{plc}/holding/{base + 0.5}"

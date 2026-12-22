@@ -3,23 +3,28 @@ mod commands;
 mod connections;
 mod expressions;
 mod historian;
+mod instances;
 mod mimics;
 mod notifications;
+mod origin;
 mod process;
 mod rule_reach;
 mod rules;
 mod shared;
 mod tags;
+mod types;
 
 use crate::diag::{self, Diagnostic, Location, Report, Rule};
 use crate::files::Files;
-use crate::model::{AlarmInfo, Project, Setting};
-use crate::schema::{self, FileKind, Kind, CONFIG_DIR, FILES};
-use crate::yaml::{self, Node, Span};
+use crate::model::{AlarmInfo, Position, Project, Setting};
+use crate::schema::{self, FileKind, Kind, CONFIG_DIR, FILES, TYPES};
+use crate::yaml::{self, Lines, Node, Span};
 use iron_domain::alarm::NamedAlarm;
 use iron_domain::expr::{Expr, Type};
 use iron_domain::TagType;
+use origin::Origins;
 use std::collections::{BTreeMap, BTreeSet};
+use types::{TypeFile, QUOTE_BRACES};
 
 pub use notifications::{missing_secrets, TELEGRAM_TOKEN_VARIABLE};
 
@@ -34,6 +39,7 @@ struct Pending {
 
 struct Validator<'a> {
     files: &'a Files,
+    lines: BTreeMap<&'a str, Lines<'a>>,
     diags: Vec<Diagnostic>,
     project: Project,
     pending: Vec<Pending>,
@@ -43,6 +49,10 @@ struct Validator<'a> {
     commands: BTreeSet<String>,
     max_blocks: BTreeMap<String, Option<Option<f64>>>,
     modbus: Vec<ModbusUse>,
+    types: BTreeMap<String, TypeFile<'a>>,
+    instances: Vec<instances::Written<'a>>,
+    instance_by_name: BTreeMap<String, usize>,
+    origins: Origins<'a>,
 }
 
 #[derive(Clone)]
@@ -89,6 +99,7 @@ pub fn check(files: &Files) -> Checked {
             None => {}
         }
     }
+    v.expand_instances();
     v.check_expressions();
     v.order_derived();
     v.check_processes();
@@ -96,6 +107,7 @@ pub fn check(files: &Files) -> Checked {
     v.check_rule_reach();
     v.check_modbus_connections();
     v.mimics();
+    v.report_expanded();
     v.diags.sort_by_key(|d| (d.location.file.clone(), d.location.line, d.location.col));
     let report = Report { tags: v.project.tags.len(), commands: v.commands.len(), diagnostics: v.diags };
     Checked { report, project: v.project }
@@ -105,6 +117,7 @@ impl<'a> Validator<'a> {
     fn new(files: &'a Files) -> Validator<'a> {
         Validator {
             files,
+            lines: files.iter().map(|(file, src)| (file.as_str(), Lines::of(src))).collect(),
             diags: Vec::new(),
             project: Project::default(),
             pending: Vec::new(),
@@ -114,16 +127,21 @@ impl<'a> Validator<'a> {
             commands: BTreeSet::new(),
             max_blocks: BTreeMap::new(),
             modbus: Vec::new(),
+            types: BTreeMap::new(),
+            instances: Vec::new(),
+            instance_by_name: BTreeMap::new(),
+            origins: Origins::default(),
         }
     }
 
-    fn file(&mut self, kind: Kind, file: &str, root: &Node) {
+    fn file(&mut self, kind: Kind, file: &'a str, root: &Node) {
         match kind {
             Kind::Tags => self.tag_file(file, root),
             Kind::Commands => self.command_file(file, root),
             Kind::Connections => self.connections(file, root),
             Kind::Historian => self.historian(file, root),
             Kind::Notifications => self.notifications(file, root),
+            Kind::Types => self.type_file(file, root),
         }
     }
 
@@ -133,10 +151,22 @@ impl<'a> Validator<'a> {
         self.report(diag::NOT_VALIDATED, file, "", Span::default(), "this file is not validated yet", &hint);
     }
 
+    fn line_col(&self, file: &str, offset: usize) -> (usize, usize) {
+        self.lines.get(file).map_or((1, 1), |lines| lines.line_col(offset))
+    }
+
+    fn position(&self, file: &str, span: Span) -> Position {
+        let (file, span) = self.origins.locate(file, span);
+        let (line, col) = self.line_col(file, span.start);
+        Position { file: file.into(), line, col }
+    }
+
     fn report(&mut self, rule: Rule, file: &str, path: &str, span: Span, message: &str, hint: &str) {
-        let src = self.files.get(file).map_or("", String::as_str);
-        let (line, col) = yaml::line_col(src, span.start);
-        let (end_line, end_col) = yaml::line_col(src, span.end.max(span.start));
+        if self.origins.defer(rule, file, path, span, message, hint) {
+            return;
+        }
+        let (line, col) = self.line_col(file, span.start);
+        let (end_line, end_col) = self.line_col(file, span.end.max(span.start));
         self.diags.push(Diagnostic {
             code: rule.code,
             severity: rule.severity(),
@@ -153,7 +183,10 @@ impl<'a> Validator<'a> {
         let clean = problems.is_empty();
         for p in problems {
             let (rule, hint) = if p.syntax {
-                (diag::YAML_SYNTAX, "Fix the YAML syntax; nothing else in this file was checked.")
+                (
+                    diag::YAML_SYNTAX,
+                    if TYPES.location.holds(file) { QUOTE_BRACES } else { "Fix the YAML syntax; nothing else in this file was checked." },
+                )
             } else {
                 (diag::YAML_SUBSET, "IRON reads a subset of YAML that programs can edit without losing comments. Write the value out in full; use a device type for repetition.")
             };

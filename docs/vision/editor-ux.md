@@ -53,7 +53,7 @@ Siemens [WinCC Unified readme](https://docs.tia.siemens.cloud/r/en-us/v20/readme
 
 `Does` → `Sees` → `Written` (to the mimic file). Steps are P1 unless marked;
 from P2 a tag of a device-type instance drops as the type's symbol (device
-types: [specified, not built](../specs/device-types.md), `REQ-TYP-001`).
+types are [built](../specs/device-types.md), their symbols are not).
 Grouping into a `g`, order, and copy and paste were brought forward from P3
 into P1's canvas part.
 

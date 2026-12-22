@@ -1,8 +1,8 @@
 use super::{ModbusUse, Validator};
 use crate::diag::{self, Rule};
-use crate::model::{Declaration, Misplaced, Position, Setting};
+use crate::model::{Declaration, Misplaced, Setting};
 use crate::schema::{self, FieldSpec, EVIDENCE, EVIDENCE_DOCUMENT, EVIDENCE_KEYS, EVIDENCE_QUOTE, QUOTE_MAX_CHARS};
-use crate::yaml::{self, Entry, Member, Node};
+use crate::yaml::{Entry, Member, Node};
 use iron_domain::source::{parse_modbus, SourceError, Table};
 use iron_domain::TagType;
 
@@ -16,11 +16,10 @@ impl Validator<'_> {
         defaults: Vec<Setting>,
         overrides: Vec<Setting>,
     ) -> Option<Declaration> {
-        let src = self.files.get(file).map_or("", String::as_str);
-        let (line, col) = yaml::line_col(src, entry.key_span.start);
+        let at = self.position(file, entry.key_span);
         let written =
             entry.value.entries().unwrap_or_default().iter().map(|e| Member { key: e.key.clone(), value: e.value.to_value() }).collect();
-        match Declaration::new(Position { file: file.into(), line, col }, written, defaults, overrides) {
+        match Declaration::new(at, written, defaults, overrides) {
             Ok(declaration) => Some(declaration),
             Err(Misplaced::NoParent(field) | Misplaced::NotWritten(field) | Misplaced::AlreadyWritten(field)) => {
                 let path = format!("{}.{}", entry.key, field.dotted());

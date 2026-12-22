@@ -3,6 +3,7 @@ use crate::generate::{self, Primitive, PRIMITIVES};
 use crate::io_list::{self, Field};
 use crate::probe::{self, Device};
 use crate::project;
+use crate::starters;
 use iron_config::diag::plural;
 use iron_config::schema::listed;
 use iron_config::Files;
@@ -122,9 +123,10 @@ pub const OPERATIONS: [Operation; 4] = [
     Operation {
         name: "explain",
         title: "Explain from the derived manifest",
-        summary: "give REF (a tag or a command), --area AREA (a context pack), --effective [REF] (YAML with defaults), or --manifest",
+        summary: "give REF (a tag, a command, a device type, or an instance), --area AREA (a context pack), --effective [REF] (YAML with defaults), or --manifest",
         description: "Answer from the plant manifest derived from the spec files. Give exactly one of: `ref` (a tag or command path: \
-                      where it comes from, what reads it, who owns it), `area` (a context pack for one area; neighbours appear by name \
+                      where it comes from, what reads it, who owns it; or a device type: its parameters and instances; or an \
+                      instance: its parameters and overrides), `area` (a context pack for one area; neighbours appear by name \
                       only), `effective` (tags and commands with defaults applied; `ref` may narrow it to an area, tag, or command), or \
                       `manifest` (the whole manifest).",
         params: &[
@@ -133,7 +135,7 @@ pub const OPERATIONS: [Operation; 4] = [
                 Cli::Positional,
                 Kind::Text,
                 "REF",
-                "A tag or command path such as zone_1.air_temperature; with `effective`, a scope.",
+                "A tag or command path such as zone_1.air_temperature, a device type, or an instance; with `effective`, a scope.",
             ),
             param("area", Cli::Named("--area"), Kind::Text, "AREA", "An area name: return its context pack."),
             param("effective", Cli::Named("--effective"), Kind::Flag, "", "Return the effective tags and commands."),
@@ -145,14 +147,16 @@ pub const OPERATIONS: [Operation; 4] = [
     },
     Operation {
         name: "generate",
-        title: "Generate a config entry, or tag specs from an IO list",
-        summary: "add one tag, alarm, command, rule, or connection with its fields as flags; from-io-list imports an IO list \
+        title: "Generate a config entry, a device type, or tag specs from an IO list",
+        summary: "add one tag, alarm, command, rule, connection, device type, or instance with its fields as flags; from-io-list imports an IO list \
                   (columns confirmed interactively unless --map is given)",
         description: "Add one new entry through IRON's edit operations where the conventions put it: a tag or command into the \
                       file that holds its area (else config/tags/AREA.yaml or config/commands/AREA.yaml), an alarm under its tag, a rule \
                       under its command, \
                       a connection into config/connections.yaml. Its fields are the flags listed below, one value each; a list is \
-                      written [0, 100]. Nothing is written when the entry exists or the project would not validate: the answer is \
+                      written [0, 100]. A `type` becomes config/types/NAME.yaml: a copy of the `starter`, a child \
+                      `extends` names, or a minimal type to fill in; an `instance` of `type`, with `params`, becomes one line under \
+                      `instances:` in config/tags/. Nothing is written when the entry exists or the project would not validate: the answer is \
                       then the diagnostics. `dry_run` shows the change as a diff and writes nothing. `from-io-list` imports an IO \
                       list (.xlsx, .xls, .ods) into config/tags/ instead: without `map` nothing is written and the answer is the \
                       proposed mapping of the sheet's columns, to be confirmed and passed back as `map`; existing tags are never \
@@ -163,9 +167,9 @@ pub const OPERATIONS: [Operation; 4] = [
                 cli: Cli::Positional,
                 kind: Kind::Text,
                 required: true,
-                choices: &["tag", "alarm", "command", "rule", "connection", "from-io-list"],
+                choices: &["tag", "alarm", "command", "rule", "connection", "type", "instance", "from-io-list"],
                 placeholder: "WHAT",
-                description: "What to generate: tag, alarm, command, rule, connection, or from-io-list.",
+                description: "What to generate: tag, alarm, command, rule, connection, type, instance, or from-io-list.",
             },
             Param {
                 name: "name",
@@ -174,10 +178,20 @@ pub const OPERATIONS: [Operation; 4] = [
                 required: true,
                 choices: &[],
                 placeholder: "NAME",
-                description: "The new entry: AREA.TAG, AREA.TAG.ALARM, AREA.COMMAND, AREA.COMMAND.RULE, or a connection's NAME; for from-io-list, \
+                description: "The new entry: AREA.TAG, AREA.TAG.ALARM, AREA.COMMAND, AREA.COMMAND.RULE, or the NAME of a connection, type, or instance; for from-io-list, \
                               the IO list file, relative to the project directory.",
             },
             param("connection", Cli::Named("--connection"), Kind::Text, "HOST", "The host for datasheet addresses such as 40012."),
+            Param {
+                name: "starter",
+                cli: Cli::Named("--starter"),
+                kind: Kind::Text,
+                required: false,
+                choices: &starters::NAMES,
+                placeholder: "NAME",
+                description: "type: the starter to copy: motor, centrifugal_pump, valve_onoff, control_valve, tank, or greenhouse_zone.",
+            },
+            param("params", Cli::Named("--params"), Kind::Text, "PARAMS", "instance: the type's parameters, such as \"plc: plc_01, base: 0x0100\"."),
             param("dry_run", Cli::Named("--dry-run"), Kind::Flag, "", "Show the change as a diff and write nothing."),
             param(
                 "map",
@@ -197,6 +211,8 @@ pub const OPERATIONS: [Operation; 4] = [
             "iron generate command site.pump_speed --target modbus://plc_01/holding/20 --type float32 --limits \"[0, 100]\" --protection \"motor overload relay\"",
             "iron generate rule site.pump_speed.pressure_high --when \"site.pressure > 8\" --value 0",
             "iron generate rule site.pump_speed.night_stop --at 02:00 --days mon-fri --value 0",
+            "iron generate type pump --starter centrifugal_pump",
+            "iron generate instance pump_01 --type pump --params \"plc: plc_01, base: 0x0100, rated_current: 12.0, rated_pressure: 4.0\"",
             "iron generate from-io-list IO_List.xlsx --area boiler --connection plc_01",
         ],
         effects: Effects::WRITES_PROJECT,

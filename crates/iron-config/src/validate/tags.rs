@@ -1,7 +1,7 @@
 use super::{Alarms, Pending, Validator};
 use crate::diag;
 use crate::model::{Field, Setting, Source, Tag, BOOL_DEADBAND, DEFAULT_DEADBAND, DEFAULT_SCAN_RATE};
-use crate::schema::TAG_FIELDS;
+use crate::schema::{INSTANCES, TAG_FIELDS};
 use crate::yaml::{Entry, Node, Value};
 use iron_domain::expr::Type;
 use iron_domain::path::TagPath;
@@ -11,12 +11,11 @@ use iron_domain::source::{parse_modbus, SourceError};
 use iron_domain::time::Millis;
 use iron_domain::TagType;
 
-impl Validator<'_> {
-    pub(super) fn tag_file(&mut self, file: &str, root: &Node) {
+impl<'a> Validator<'a> {
+    pub(super) fn tag_file(&mut self, file: &'a str, root: &Node) {
         for area in root.entries().unwrap_or_default() {
-            if area.key == "instances" {
-                let hint = "Write the tags out for now; device-type expansion is on the roadmap.";
-                self.report(diag::NOT_IMPLEMENTED, file, "instances", area.key_span, "device types are not implemented yet", hint);
+            if area.key == INSTANCES {
+                self.instances(file, area);
                 continue;
             }
             for tag in self.section(file, &area.key, area, "an area") {

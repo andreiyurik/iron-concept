@@ -32,10 +32,10 @@ const GREENHOUSE: ExampleFiles = example!("greenhouse":
 
 const PUMP_STATION: ExampleFiles = example!("pump_station":
     "config/connections.yaml",
-    "config/commands/pump_1.yaml",
     "config/mimics/pump_station.svg",
-    "config/tags/pump_1.yaml",
+    "config/tags/pumps.yaml",
     "config/tags/station.yaml",
+    "config/types/pump.yaml",
     "test/sim/scenarios/tank_draining.yaml",
 );
 
