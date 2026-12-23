@@ -4,7 +4,8 @@ mod session;
 mod subscription;
 mod value;
 
-use std::sync::Arc;
+use std::collections::BTreeSet;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use iron_config::model::Connection as Declared;
@@ -14,13 +15,13 @@ use iron_domain::command::Execution;
 use iron_domain::path::Alias;
 use iron_domain::{TagType, Value};
 use opcua_types::{NodeId, Variant};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, Notify};
 use tokio::time::Instant;
 
 pub use identity::{load_or_create, Identity, CERTIFICATE_FILE, DIRECTORY, KEY_FILE};
 
 use crate::backoff::Backoff;
-use crate::driver::{Connection, Driver, Event, Executing, Point, Site, Target, WriteHandle};
+use crate::driver::{Connection, Driver, Event, Executing, Point, ReadAgain, Site, Target, WriteHandle};
 use crate::health::Health;
 use crate::supervise::{supervise, Link};
 use crate::writes::{self, NotWritten, Refusable, Requests};
@@ -41,6 +42,29 @@ struct Monitored {
     node: NodeId,
     ty: TagType,
     scan_rate: Duration,
+}
+
+#[derive(Clone, Default)]
+struct Again {
+    points: Arc<Mutex<BTreeSet<usize>>>,
+    asked: Arc<Notify>,
+}
+
+impl Again {
+    fn ask(&self, points: &[usize]) {
+        self.points.lock().unwrap_or_else(PoisonError::into_inner).extend(points);
+        self.asked.notify_one();
+    }
+
+    async fn next(&self) -> Vec<usize> {
+        loop {
+            let points = std::mem::take(&mut *self.points.lock().unwrap_or_else(PoisonError::into_inner));
+            if !points.is_empty() {
+                return points.into_iter().collect();
+            }
+            self.asked.notified().await;
+        }
+    }
 }
 
 struct WriteRequest {
@@ -64,6 +88,7 @@ pub struct OpcuaDriver {
     site: Site,
     backoff: Backoff,
     ask_again: Duration,
+    again: Again,
     requests: Requests<WriteRequest>,
     writes: writes::Writes<WriteRequest>,
 }
@@ -80,6 +105,7 @@ impl OpcuaDriver {
             site: site.clone(),
             backoff: Backoff::for_connection(alias),
             ask_again: ASK_AGAIN_FOR_ABSENT_NODES,
+            again: Again::default(),
             requests,
             writes,
         }
@@ -112,23 +138,32 @@ impl Driver for OpcuaDriver {
         let link = Link { alias: Arc::from(self.alias.as_str()), points: points.len(), health: Arc::clone(&health), events };
         let login = self.site.login(self.settings.user.as_deref(), &password_variable(self.alias.as_str()))?;
         let session = session::OpcuaSession::new(link, &self.connection, &self.settings, points, login, &self.site)?
-            .asking_again_every(self.ask_again);
+            .asking_again_every(self.ask_again)
+            .reading_again_when(self.again.clone());
         let task = tokio::spawn(supervise(Arc::new(session), self.writes.clone(), self.backoff.clone()));
         Ok(Connection::new(health, task))
     }
 
     fn write_handle(&self) -> Box<dyn WriteHandle> {
-        Box::new(OpcuaWrites { requests: self.requests.clone() })
+        Box::new(OpcuaWrites { requests: self.requests.clone(), points: self.points.clone(), again: self.again.clone() })
     }
 }
 
 struct OpcuaWrites {
     requests: Requests<WriteRequest>,
+    points: Vec<Point>,
+    again: Again,
 }
 
 impl WriteHandle for OpcuaWrites {
     fn target(&self, address: &Address, ty: TagType) -> Result<Box<dyn Target>, String> {
         Ok(Box::new(OpcuaTarget { requests: self.requests.clone(), node: node(address)?, ty }))
+    }
+
+    fn read_again(&self, feedback: &Address) -> Option<ReadAgain> {
+        let points: Vec<usize> = (0..self.points.len()).filter(|&i| self.points[i].address == *feedback).collect();
+        let again = self.again.clone();
+        Some(Arc::new(move || again.ask(&points)))
     }
 }
 

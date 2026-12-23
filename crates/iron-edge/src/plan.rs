@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
 use std::time::Duration;
 
@@ -162,6 +162,19 @@ impl Plan {
         } else {
             Err(errors)
         }
+    }
+
+    #[must_use]
+    pub fn acquired_behind(&self, tag: usize) -> Vec<usize> {
+        let (mut waiting, mut acquired) = (vec![tag], BTreeSet::new());
+        while let Some(tag) = waiting.pop() {
+            if self.tags[tag].derived.is_some() {
+                waiting.extend(self.inputs(tag));
+            } else {
+                acquired.insert(tag);
+            }
+        }
+        acquired.into_iter().collect()
     }
 
     #[must_use]

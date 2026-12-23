@@ -285,13 +285,13 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
   `GOOD` and, for a numeric command, within `feedback_tolerance` of the
   written value, or for a bool equal to it. The cases are pinned in
   [`conformance/commands.yaml`](../../conformance/commands.yaml). `REQ-CMD-016 unit`
-- A value the edge read before the device answered the write MUST NOT confirm
-  the command: a pump that tripped since the last scan still reads as
-  running. A derived feedback tag counts as read when one of its inputs is.
-  An OPC UA value counts as read whenever the driver offers it again on a
-  live subscription, so a change the server has not sent yet can be missed.
-  So `feedback_timeout` has to be longer than the feedback tag's
-  `scan_rate`. `REQ-CMD-033 integration`
+- A value read before the device answered the write MUST NOT confirm the
+  command: a pump that tripped since the last scan still reads as running.
+  A polled value is as old as the request that read it, and a derived one as
+  old as its oldest input. An OPC UA server sends only changes, so after the
+  write the driver reads the feedback node once more, and only that value or
+  a later change confirms. So `feedback_timeout` has to be longer than the
+  `scan_rate` of the feedback's slowest input. `REQ-CMD-033 integration`
 
 ### A stop is never held back
 

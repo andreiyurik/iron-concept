@@ -185,6 +185,15 @@ async fn req_drv_008_a_nonstop_stream_of_commands_leaves_s7_polling_its_share() 
     running.polls_go_on_under_nonstop_commands().await;
 }
 
+#[tokio::test]
+async fn req_drv_011_an_s7_value_is_as_old_as_its_request_not_as_its_answer() {
+    let plc = plc([(block(1), vec![0, 0])]);
+    plc.lock().unwrap().answer_delays = vec![Duration::from_millis(200); 20].into();
+    let mut running = run(&plc, &[("DB1.DBW0", TagType::Int16)]).await;
+    let age = running.age_of_the_next_reading().await;
+    assert!(age >= Duration::from_millis(200), "{age:?}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn req_drv_082_a_late_or_fragmented_s7_answer_is_never_taken_for_the_answer_to_another_read() {
     let blocks = 1..=4u8;

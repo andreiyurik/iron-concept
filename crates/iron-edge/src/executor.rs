@@ -13,7 +13,7 @@ use iron_domain::time::Timestamp;
 use iron_domain::transport::{Command, CommandResult, CommandState};
 use iron_domain::{Sample, TagType, Value};
 use iron_drivers::sim::{Actuation, Actuator, Motion};
-use iron_drivers::{Target, WriteHandle};
+use iron_drivers::{ReadAgain, Target, WriteHandle};
 use iron_transport::{Clock, EdgeCommands, ResultError};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
@@ -80,12 +80,13 @@ impl fmt::Display for CommandError {
 }
 
 enum Destination {
-    Device { connection: Alias, target: Box<dyn Target> },
+    Device { device: String, target: Box<dyn Target> },
     Sim { actuator: Actuator, point: Option<usize>, motion: Motion },
 }
 
 struct Prepared {
     def: CommandDef,
+    read_feedback_again: Vec<ReadAgain>,
     destination: Destination,
 }
 
@@ -132,7 +133,7 @@ fn prepare(
                 errors.push(fail(&format!("only {} targets can be written", Protocol::schemes())));
                 continue;
             };
-            let (alias, _) = project.connection_of(target);
+            let (alias, connection) = project.connection_of(target);
             if !plan.connections.iter().any(|c| c.alias == alias) {
                 errors.push(fail(&format!("connection '{alias}' has no polled tag on this edge, so it is not open")));
                 continue;
@@ -143,14 +144,17 @@ fn prepare(
             };
             let feedback = spec.def.feedback_tag.as_ref().map(|tag| project.addresses_behind(tag.as_str())).unwrap_or_default();
             match writer.target_confirmed_by(target, spec.def.ty, &feedback) {
-                Ok(target) => Destination::Device { connection: alias, target },
+                Ok(target) => Destination::Device { device: connection.settings.device(), target },
                 Err(reason) => {
                     errors.push(fail(&reason));
                     continue;
                 }
             }
         };
-        prepared.insert(path.clone(), Prepared { def: spec.def.clone(), destination });
+        let sources = spec.def.feedback_tag.as_ref().map(|tag| project.addresses_behind(tag.as_str())).unwrap_or_default();
+        let read_again = |source: &&Address| wiring.writers.get(&project.connection_of(source).0)?.read_again(source);
+        let read_feedback_again = sources.iter().filter_map(read_again).collect();
+        prepared.insert(path.clone(), Prepared { def: spec.def.clone(), read_feedback_again, destination });
     }
     if errors.is_empty() {
         Ok(prepared)
@@ -179,23 +183,24 @@ async fn write_in_order(commands: Prepareds, mut jobs: mpsc::UnboundedReceiver<J
         let Some(prepared) = commands.get(&command.command) else { continue };
         let execution = write(prepared, value, until).await;
         let _ = written.send(Written { command, value, execution, at: Instant::now() });
+        prepared.read_feedback_again.iter().for_each(|read_again| read_again());
     }
 }
 
 struct Writers {
     commands: Prepareds,
-    lanes: HashMap<Option<Alias>, mpsc::UnboundedSender<Job>>,
+    lanes: HashMap<Option<String>, mpsc::UnboundedSender<Job>>,
     tasks: JoinSet<()>,
     done: mpsc::UnboundedSender<Written>,
 }
 
 impl Writers {
     fn write(&mut self, job: Job) {
-        let connection = match self.commands.get(&job.command.command).map(|p| &p.destination) {
-            Some(Destination::Device { connection, .. }) => Some(connection.clone()),
+        let device = match self.commands.get(&job.command.command).map(|p| &p.destination) {
+            Some(Destination::Device { device, .. }) => Some(device.clone()),
             Some(Destination::Sim { .. }) | None => None,
         };
-        let lane = self.lanes.entry(connection).or_insert_with(|| {
+        let lane = self.lanes.entry(device).or_insert_with(|| {
             let (lane, jobs) = mpsc::unbounded_channel();
             self.tasks.spawn(write_in_order(Arc::clone(&self.commands), jobs, self.done.clone()));
             lane
@@ -409,7 +414,7 @@ impl Executor {
         self.awaiting.retain(|a| {
             let Some(prepared) = self.commands.get(&a.command) else { return true };
             let reading = prepared.def.feedback_tag.as_ref().and_then(|tag| self.feedback.borrow().get(tag).copied().flatten());
-            let sample = reading.filter(|reading| reading.read_at > a.written_at).map(|reading| reading.sample);
+            let sample = reading.filter(|reading| reading.read_at >= a.written_at).map(|reading| reading.sample);
             if prepared.def.feedback_reached(a.written, sample) {
                 reached.push((a.id.clone(), sample.map(|s| s.value)));
                 false

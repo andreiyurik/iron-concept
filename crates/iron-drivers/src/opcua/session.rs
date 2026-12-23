@@ -23,8 +23,8 @@ use super::dial::Dial;
 use super::identity::{load_or_create, Identity, APPLICATION_NAME, APPLICATION_URI};
 use super::subscription::{Absent, Sequence};
 use super::{
-    value, Monitored, WriteRequest, CONNECTION_LOST, CONNECTION_REFUSED, NODE_STATUS, NOTIFICATION_LOST, NO_ENDPOINT, SERVER_NOT_TRUSTED,
-    SUBSCRIPTION_DEAD, WRITE_STATUS,
+    value, Again, Monitored, WriteRequest, CONNECTION_LOST, CONNECTION_REFUSED, NODE_STATUS, NOTIFICATION_LOST, NO_ENDPOINT,
+    SERVER_NOT_TRUSTED, SUBSCRIPTION_DEAD, WRITE_STATUS,
 };
 use crate::driver::{Event, Site};
 use crate::subscribed::Held;
@@ -87,6 +87,7 @@ impl Connected {
 }
 
 pub(super) struct OpcuaSession {
+    again: Again,
     ask_again: Duration,
     link: Link,
     host: String,
@@ -156,6 +157,7 @@ impl OpcuaSession {
     ) -> Result<OpcuaSession, String> {
         let identity = if settings.security == Security::None { None } else { Some(load_or_create(&site.data_dir)?) };
         Ok(OpcuaSession {
+            again: Again::default(),
             ask_again: Duration::MAX,
             link,
             host: settings.host.clone(),
@@ -172,6 +174,10 @@ impl OpcuaSession {
 
     pub fn asking_again_every(self, ask_again: Duration) -> OpcuaSession {
         OpcuaSession { ask_again, ..self }
+    }
+
+    pub fn reading_again_when(self, again: Again) -> OpcuaSession {
+        OpcuaSession { again, ..self }
     }
 
     fn url(&self, path: &str) -> String {
@@ -296,8 +302,8 @@ impl OpcuaSession {
         Ok(seen)
     }
 
-    async fn pushed(&self, live: &mut Live, point: usize, value: &DataValue, sent: DateTime) -> bool {
-        let (now, monitored) = (Instant::now(), &self.points[point]);
+    async fn pushed(&self, live: &mut Live, point: usize, value: &DataValue, (age, now): (Duration, Instant)) -> bool {
+        let monitored = &self.points[point];
         live.absent.noted(point, live.items[point].is_some(), value.status, now);
         if let Some(status) = value.status.filter(|s| !s.is_good()) {
             let detail = format!("node={:?} status={}", monitored.node.to_string(), status.sub_code().name());
@@ -310,13 +316,14 @@ impl OpcuaSession {
         {
             return false;
         }
-        let at = live.held.pushed(point, outcome, age(value, sent), now);
+        let at = live.held.pushed(point, outcome, age, now);
         self.link.reading(at, vec![(point, outcome)]).await
     }
 
     async fn answered(&self, live: &mut Live, seen: Seen) -> bool {
         for (point, value) in seen {
-            if !self.pushed(live, point, &value, value.server_timestamp.unwrap_or_default()).await {
+            let age = age(&value, value.server_timestamp.unwrap_or_default());
+            if !self.pushed(live, point, &value, (age, Instant::now())).await {
                 return false;
             }
         }
@@ -333,7 +340,8 @@ impl OpcuaSession {
             let Some(changes) = object.into_inner_as::<DataChangeNotification>() else { continue };
             for item in changes.monitored_items.into_iter().flatten() {
                 let Some(point) = (item.client_handle as usize).checked_sub(1).filter(|&i| i < self.points.len()) else { continue };
-                if !self.pushed(live, point, &item.value, notification.publish_time).await {
+                let age = age(&item.value, notification.publish_time);
+                if !self.pushed(live, point, &item.value, (age, Instant::now())).await {
                     return Ok(false);
                 }
             }
@@ -375,6 +383,14 @@ impl OpcuaSession {
                         }
                     }
                 }
+                points = self.again.next() => {
+                    let sent = Instant::now();
+                    for (point, value) in self.read(session, &points).await.map_err(failed)? {
+                        if !self.pushed(&mut live, point, &value, (Duration::ZERO, sent)).await {
+                            return Ok(End::Closed);
+                        }
+                    }
+                }
                 () = tokio::time::sleep_until(ask_at.unwrap_or_else(Instant::now)), if ask_at.is_some() => {
                     let absent = live.absent.ask(Instant::now());
                     let seen = self.observe(session, id, &mut live.items, &absent).await.map_err(failed)?;
@@ -387,7 +403,7 @@ impl OpcuaSession {
                     if live.held.dead(now) {
                         return Err((SUBSCRIPTION_DEAD, format!("silent_for={}s", silence.as_secs())));
                     }
-                    if !self.link.reading(now, live.held.due(now)).await {
+                    if !self.link.unchanged(now, live.held.due(now)).await {
                         return Ok(End::Closed);
                     }
                 }

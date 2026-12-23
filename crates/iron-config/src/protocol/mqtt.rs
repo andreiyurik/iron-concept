@@ -1,5 +1,5 @@
 use super::opcua::Fingerprint;
-use super::{Access, Clash, Problem, Section};
+use super::{same_host, Access, Clash, Problem, Section};
 use crate::diag;
 use crate::model::{Connection, MAX_PORT};
 use crate::schema::Shape::{Number, Text};
@@ -102,6 +102,11 @@ impl Settings {
 #[must_use]
 pub fn password_variable(alias: &str) -> String {
     format!("{PASSWORD_VARIABLE_PREFIX}{}", alias.to_ascii_uppercase())
+}
+
+#[must_use]
+pub fn device(settings: &Settings) -> String {
+    format!("mqtt {}:{}", same_host(&settings.host), settings.port)
 }
 
 #[must_use]
