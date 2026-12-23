@@ -19,7 +19,8 @@ use ironplc_vm::error::Trap;
 use ironplc_vm::{Clock, Vm, VmBuffers, VmRunning};
 use ironplc_vm_variables::{ReadOnlyReason, Value as StValue, ValueType, VarSection, Variable as StVariable, Variables};
 use std::collections::BTreeMap;
-use std::sync::mpsc::{sync_channel, RecvTimeoutError};
+use std::sync::mpsc::{sync_channel, Receiver, RecvTimeoutError, TryRecvError};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 pub const COMPILER: &str = "IronPLC 0.262.0";
@@ -107,6 +108,7 @@ pub enum Refused {
     CycleTime(Duration),
     CompilerStopped,
     TimeRanOut(Duration),
+    StillBusy,
     NoMemory,
 }
 
@@ -245,12 +247,23 @@ impl Clock for Unmeasured {
     }
 }
 
+type Abandoned = Mutex<Vec<Receiver<Result<Program, Refused>>>>;
+
+static ABANDONED: Abandoned = Mutex::new(Vec::new());
+
 impl Program {
     pub fn compile(sources: &[(&str, &str)]) -> Result<Program, Refused> {
-        Program::compile_within(COMPILER_TIME, sources)
+        Program::compile_within(COMPILER_TIME, &ABANDONED, sources)
     }
 
-    fn compile_within(time: Duration, sources: &[(&str, &str)]) -> Result<Program, Refused> {
+    fn compile_within(time: Duration, abandoned: &Abandoned, sources: &[(&str, &str)]) -> Result<Program, Refused> {
+        {
+            let mut running = abandoned.lock().unwrap_or_else(PoisonError::into_inner);
+            running.retain(|compiler| matches!(compiler.try_recv(), Err(TryRecvError::Empty)));
+            if !running.is_empty() {
+                return Err(Refused::StillBusy);
+            }
+        }
         let owned: Vec<(String, String)> = sources.iter().map(|(file, text)| ((*file).to_string(), (*text).to_string())).collect();
         let (answer, compiled) = sync_channel(1);
         let compiler = std::thread::Builder::new().stack_size(COMPILER_STACK_BYTES);
@@ -259,12 +272,14 @@ impl Program {
             drop(answer.send(Program::compile_here(&sources)));
         };
         compiler.spawn(compile).map_err(|_| Refused::NoMemory)?;
-        compiled.recv_timeout(time).unwrap_or_else(|silent| {
-            Err(match silent {
-                RecvTimeoutError::Timeout => Refused::TimeRanOut(time),
-                RecvTimeoutError::Disconnected => Refused::CompilerStopped,
-            })
-        })
+        match compiled.recv_timeout(time) {
+            Ok(answer) => answer,
+            Err(RecvTimeoutError::Disconnected) => Err(Refused::CompilerStopped),
+            Err(RecvTimeoutError::Timeout) => {
+                abandoned.lock().unwrap_or_else(PoisonError::into_inner).push(compiled);
+                Err(Refused::TimeRanOut(time))
+            }
+        }
     }
 
     fn compile_here(sources: &[(&str, &str)]) -> Result<Program, Refused> {
@@ -315,16 +330,16 @@ impl Program {
         }
         let compiled = ironplc_project::compile(&mut project, &EmptyLookup, Vec::new());
         let Some(container) = compiled.container else {
-            if compiled.diagnostics.iter().any(limits::is_out_of_a_jumps_reach) {
-                return Err(Refused::Source(vec![limits::too_much_code(&outlines)]));
+            if let Some(problem) = limits::broken_by_its_length(&compiled.diagnostics, &outlines) {
+                return Err(Refused::Source(vec![problem]));
             }
             return Err(Refused::Source(compiled.diagnostics.iter().map(Problem::of_the_compiler).collect()));
         };
         if limits::jumps_may_be_wrong(&container) {
-            return Err(Refused::Source(vec![limits::too_much_code(&outlines)]));
+            return Err(Refused::Source(vec![limits::too_much_code(&outlines, None)]));
         }
         if limits::constants_may_be_wrong(&container) {
-            return Err(Refused::Source(vec![limits::too_many_constants()]));
+            return Err(Refused::Source(vec![limits::too_many_constants(&outlines)]));
         }
         let instances = container.task_table.programs.len();
         if instances != 1 {
@@ -430,13 +445,79 @@ fn said_about_the_program(label: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{said_about_the_program, without_flags, Program, Refused};
+    use super::{said_about_the_program, without_flags, Abandoned, Problem, Program, Refused, COMPILER_TIME};
+    use std::sync::mpsc::sync_channel;
     use std::time::Duration;
+
+    const TASK: &str = "CONFIGURATION c RESOURCE r ON PLC TASK t(INTERVAL := T#100ms, PRIORITY := 1); PROGRAM m WITH t : Main; END_RESOURCE END_CONFIGURATION";
+
+    fn refused(declared: &str, body: &str) -> Problem {
+        let text = format!("PROGRAM Main\nVAR\n{declared}END_VAR\n{body}END_PROGRAM\n{TASK}\n");
+        match Program::compile_within(COMPILER_TIME * 10, &Abandoned::default(), &[("task.st", ""), ("main.st", &text)]) {
+            Err(Refused::Source(problems)) if problems.len() == 1 => problems[0].clone(),
+            other => panic!("{:?}", other.map(|_| "accepted")),
+        }
+    }
+
+    #[test]
+    fn req_plc_028_a_condition_whose_jump_would_land_inside_its_own_body_is_refused() {
+        let body = "x := y;\nr := r + 1.0;\n".repeat(4400);
+        let problem = refused("x : INT; y : INT; b : BOOL; r : REAL;\n", &format!("b := FALSE;\nIF b THEN\n{body}END_IF;\ny := 5;\n"));
+        assert!(problem.message.contains("too much code to simulate; the longest is Main"), "{problem:?}");
+    }
+
+    #[test]
+    fn req_plc_028_every_way_a_long_block_breaks_the_compiler_names_the_block() {
+        for (opening, closing, times) in [
+            ("FOR i := 1 TO 3 DO", "END_FOR;", 8300),
+            ("FOR i := 1 TO 3 DO", "END_FOR;", 12_000),
+            ("FOR i := 1 TO 3 DO", "END_FOR;", 20_000),
+            ("FOR i := 3 TO 1 BY -1 DO", "END_FOR;", 9100),
+            ("CASE i OF 1: IF b THEN", "END_IF; END_CASE;", 8700),
+            ("REPEAT", "UNTIL b END_REPEAT;", 10_000),
+        ] {
+            let body = format!("{opening}\n{}{closing}\n", "r := r + 1;\n".repeat(times));
+            let problem = refused("i : INT; b : BOOL; r : DINT;\n", &body);
+            assert!(problem.message.contains("the longest is Main"), "{opening} {times}: {problem:?}");
+            assert_eq!(problem.file, "main.st");
+        }
+    }
+
+    #[test]
+    fn req_plc_028_constants_beyond_the_last_number_are_refused() {
+        let mut next = 100_000..;
+        let mut sum = || format!("r := r + {};\n", next.by_ref().take(100).map(|n: i32| n.to_string()).collect::<Vec<_>>().join(" + "));
+        let blocks: String = (0..22)
+            .map(|k| {
+                format!("FUNCTION_BLOCK C{k}\nVAR r : DINT; END_VAR\n{}END_FUNCTION_BLOCK\n", (0..30).map(|_| sum()).collect::<String>())
+            })
+            .collect();
+        let declared: String = (0..22).map(|k| format!("c{k} : C{k};\n")).collect();
+        let calls: String = (0..22).map(|k| format!("c{k}();\n")).collect();
+        let text = format!("{blocks}PROGRAM Main\nVAR\n{declared}END_VAR\n{calls}END_PROGRAM\n{TASK}\n");
+        let answer = Program::compile_within(COMPILER_TIME * 10, &Abandoned::default(), &[("main.st", &text)]);
+        let Err(Refused::Source(problems)) = answer else { panic!("{:?}", answer.map(|_| "accepted")) };
+        assert!(problems[0].message.contains("65536 different constants; the most are in C"), "{problems:?}");
+        assert_eq!(problems[0].file, "main.st");
+    }
+
+    #[test]
+    fn req_plc_027_no_check_starts_while_an_abandoned_one_runs() {
+        let program = [("main.st", "PROGRAM Main\nEND_PROGRAM\n")];
+        let (abandoned_compiler, silent) = sync_channel(1);
+        let abandoned = Abandoned::new(vec![silent]);
+        assert_eq!(Program::compile_within(COMPILER_TIME, &abandoned, &program).unwrap_err(), Refused::StillBusy);
+        drop(abandoned_compiler);
+        assert_ne!(Program::compile_within(COMPILER_TIME, &abandoned, &program).unwrap_err(), Refused::StillBusy);
+        assert!(abandoned.lock().unwrap().is_empty());
+    }
 
     #[test]
     fn req_plc_027_a_compiler_that_does_not_end_is_left_and_refused() {
-        let refused = Program::compile_within(Duration::ZERO, &[("main.st", "PROGRAM Main\nEND_PROGRAM\n")]);
+        let abandoned = Abandoned::default();
+        let refused = Program::compile_within(Duration::ZERO, &abandoned, &[("main.st", "PROGRAM Main\nEND_PROGRAM\n")]);
         assert_eq!(refused.unwrap_err(), Refused::TimeRanOut(Duration::ZERO));
+        assert_eq!(abandoned.lock().unwrap().len(), 1);
     }
 
     #[test]

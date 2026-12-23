@@ -69,9 +69,9 @@ support are in [../specs/](../specs/).
 | [0061](0061-the-codesys-exchange.md) | PLC programs go to CODESYS and back as PLCopen XML; Git stays the source | Proposed |
 | [0062](0062-bringing-in-an-existing-program.md) | An existing PLC program keeps its own names; what cannot be executed is left out by name or refuses the import | Proposed |
 | [0063](0063-topics-an-agent-asks-for.md) | AGENTS.md holds what every task needs, and the rest is a topic an agent asks for | Proposed |
+| [0064](0064-the-compiler-runs-inside-limits.md) | The PLC compiler runs inside limits, in IRON's own process | Proposed |
 | [0068](0068-a-lost-connection-raises-an-alarm.md) | A lost connection raises an alarm nobody has to configure | Proposed |
 | [0069](0069-an-invented-value-is-never-good.md) | On a real server an invented value is never GOOD | Proposed |
-| [0064](0064-the-compiler-runs-inside-limits.md) | The PLC compiler runs inside limits, in IRON's own process | Proposed |
 
 ## Proposing a decision
 

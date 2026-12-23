@@ -43,7 +43,8 @@ stack overflow, a failed allocation, or an endless loop cannot.
   the fuzz target `structured_text` run again, and a new kind of input that
   exhausts memory is a crash until a limit is added.
 - Correct code with more than about 11 nested parentheses is refused.
-- In a long-running process a thread left behind uses a core until it finishes.
+- In a long-running process a thread left behind uses a core until it finishes,
+  and no program can be checked meanwhile. Otherwise each save would add one.
 - The memory check sees the limit of the process, not a container's or the
   system's: there the kernel still ends the process.
 

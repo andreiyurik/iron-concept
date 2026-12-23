@@ -233,6 +233,10 @@ fn refusals(sources: &[(&str, &str)], refused: &Refused) -> Vec<Diagnostic> {
             "there is not enough free memory to check this program".to_string(),
             "The compiler needs 256 MB of address space for its stack, and more for a large program: close other programs, or raise the process's memory limit.",
         ),
+        Refused::StillBusy => whole(
+            "this program was not checked: the check of an earlier one ran out of time and is still running".to_string(),
+            "Try again in a minute. Restarting this `iron` command ends the earlier check at once.",
+        ),
         Refused::TimeRanOut(time) => whole(
             format!("{COMPILER} did not finish checking this program in {} s", time.as_secs()),
             "Split its longest expressions, calls, and blocks, and leave out the blocks and libraries it does not use. If the computer is busy or slow, try again when it is free.",
