@@ -344,14 +344,12 @@ fn line_of(field: &str) -> (usize, usize, &str) {
     found.unwrap_or((TOGETHER.len(), 0, entry))
 }
 
-const NOT_REQUIRED_YET_ASKED: &str = "false (IRON's screens ask before sending all the same)";
+const WITHOUT_THE_GUARD: &str = " (the server accepts it unconfirmed, and a rule may send it if requires_role is operator)";
+const GUARD_REMOVED: &str =
+    " ⚠️  a guard is removed: the server no longer refuses an unconfirmed request, and a rule may now send it if requires_role is operator";
 
-fn told<'a>(kind: Kind, field: &str, value: &'a str) -> &'a str {
-    if (kind, field, value) == (Kind::Command, "requires_confirm", "false") {
-        NOT_REQUIRED_YET_ASKED
-    } else {
-        value
-    }
+fn unguarded(kind: Kind, field: &FieldChange) -> bool {
+    (kind, field.field.as_str(), field.after.as_deref()) == (Kind::Command, "requires_confirm", Some("false"))
 }
 
 fn what_a_new_one_does(change: &Change) -> String {
@@ -359,9 +357,10 @@ fn what_a_new_one_does(change: &Change) -> String {
     let mut lines: BTreeMap<_, BTreeMap<_, String>> = BTreeMap::new();
     for f in shown {
         let (line, within, entry) = line_of(&f.field);
-        let value = one_line(told(change.kind, &f.field, f.after.as_deref().unwrap_or_default()));
+        let value = one_line(f.after.as_deref().unwrap_or_default());
         let value = if value.contains(BETWEEN_FIELDS.trim()) && !value.starts_with('"') { format!("{value:?}") } else { value };
-        let said = format!("{}: {value}", one_line(&f.field));
+        let meaning = if unguarded(change.kind, f) { WITHOUT_THE_GUARD } else { "" };
+        let said = format!("{}: {value}{meaning}", one_line(&f.field));
         lines.entry((line, entry)).or_default().insert((within, f.field.as_str()), said);
     }
     let mut out = String::new();
@@ -405,8 +404,9 @@ pub fn text(changes: &[Change]) -> String {
             continue;
         }
         for f in &c.fields {
-            let side = |v: &Option<String>| one_line(v.as_deref().map_or("(none)", |v| told(c.kind, &f.field, v)));
-            let _ = writeln!(out, "    {}: {} → {}", one_line(&f.field), side(&f.before), side(&f.after));
+            let side = |v: &Option<String>| one_line(v.as_deref().unwrap_or("(none)"));
+            let meaning = if unguarded(c.kind, f) { GUARD_REMOVED } else { "" };
+            let _ = writeln!(out, "    {}: {} → {}{meaning}", one_line(&f.field), side(&f.before), side(&f.after));
         }
     }
     out

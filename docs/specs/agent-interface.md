@@ -202,9 +202,10 @@ valve opens is found. The vectors are
   except what cannot change what is written, how far, how often, or what
   counts as confirmed: a command's `description` and `evidence`, how a
   connection groups its reads, a drawing's hash, and widgets that only show
-  values. Those it names, and the JSON holds them. Beside
-  `requires_confirm: false` it says that IRON's screens ask before sending
-  all the same. `REQ-AGT-035 unit`
+  values. Those it names, and the JSON holds them. Of a
+  command that requires no confirmation it MUST say that the server accepts
+  an unconfirmed request and that a rule may send it, and when an edit takes
+  the confirmation away, that a guard is removed. `REQ-AGT-035 unit`
 - Over MCP an operation whose change can move equipment MUST NOT write
   anything: it answers `needs_person` with the diff, and `apply`, the CLI
   command by which a person makes exactly that change. No option of the
