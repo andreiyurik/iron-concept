@@ -9,7 +9,8 @@ At the end of this page IRON reads two values from one real Modbus device, and
 you know that the numbers are right.
 
 *Modbus* is a simple protocol that many sensors, meters, drives, and PLCs speak.
-A device keeps its values in numbered boxes called *registers*.
+A device keeps its values in numbered boxes called *registers*; this page reads its
+*holding* registers, the usual kind.
 
 > **Tried on a simulator only.** The answers below came from a program on the
 > same computer that behaves like a Modbus sensor, at `127.0.0.1`, port `1502`.
@@ -23,13 +24,17 @@ is traffic on a plant network.
 ## 1. Name the device
 
 ```bash
+cd ~/iron-projects
 iron new farm
 cd farm
+rm config/tags/site.yaml
 iron generate connection sensor_1 --host 127.0.0.1 --port 1502 --unit 1
 ```
 
-`sensor_1` is now the device's name in this project. `--port` can be left out
-when it is 502, the usual one. `--unit` is the device's Modbus number, often 1.
+The `rm` line removes an invented temperature that comes with a new project: this
+one shows a real device only. `sensor_1` is now the device's name in this project.
+`--port` can be left out when it is 502, the usual one. `--unit` is the device's
+Modbus number, often 1.
 
 ## 2. Look at the registers
 
@@ -50,14 +55,15 @@ holding 0–5
 ...
 ```
 
-The device answered, and it has values at 0 to 3. If you see `stopped` instead,
+The device answered, and it has values at 0 to 3. An *exception* is the device saying
+no: here, that it has no register 4. If you see `stopped` instead,
 the hint below it says what to check: address, port, or unit number.
 
 ## 3. Add a tag
 
 A *tag* is one named value: `tank.temperature` is the tag `temperature` in the
 area `tank`. The manual of this sensor says: register 40001 holds the
-temperature, as a whole number, in tenths of a degree.
+temperature, as a whole number, in tenths of a degree. Such a number is an `int16`:
 
 ```bash
 iron generate tag tank.temperature --source 40001 --connection sensor_1 --type int16 --unit "°C" --range "[0, 100]"
@@ -66,7 +72,7 @@ iron generate tag tank.temperature --source 40001 --connection sensor_1 --type i
 ```text
 ✅ tag tank.temperature added to config/tags/tank.yaml
 ⚠️  converted datasheet address 40001 to modbus://sensor_1/holding/0 (zero-based)
-✅ 2 tags, 0 commands — valid
+✅ 1 tag, 0 commands — valid
 ```
 
 Manuals count registers from 40001, and the protocol counts from 0. IRON
@@ -114,15 +120,13 @@ You gave the number on the display with `--expect`, and only one order matches i
 needs a user. Keep its data outside the project folder:
 
 ```bash
-rm config/tags/site.yaml
 iron user add admin --role admin --data-dir ~/farm-data
 iron server --data-dir ~/farm-data
 ```
 
-The first line removes `site.temperature`, an invented value that came with the new
-project: on a real site it would look like a measured one. Type a new password
-twice, at least 8 characters, then open <http://127.0.0.1:4000>, log in as `admin`,
-and choose **Tank**: 21.5 °C and 2.53 bar.
+Type a new password twice, at least 8 characters, then open
+<http://127.0.0.1:4000>, log in as `admin`, and choose **Tank**: 21.5 °C and 2.53
+bar.
 
 Now unplug the device. Within seconds both values are gone and the screen says
 **BAD**. Every value in IRON has a *quality*:
@@ -133,27 +137,30 @@ Now unplug the device. Within seconds both values are gone and the screen says
 | `UNCERTAIN` | One answer was missed, or the value is outside its scaling or range, as with a broken wire | Check the sensor |
 | `BAD` | The device does not answer or refuses. There is no value | Check the device and the cable; the server's terminal names the connection |
 
-An old number is never shown as if it were new.
+An old number is never shown as if it were new. Ctrl-C in the terminal stops the
+server. [Save your work](first-project.md#6-test-it-and-save-the-change) with Git.
 
 ## The same device over RS-485
 
 *Modbus RTU* is the same protocol over a two-wire cable (RS-485), through a USB
-adapter. Only the connection changes; tags and steps stay the same. Find the
-adapter's name with `ls /dev/serial/by-id/`, take the speed and parity from the
-manual, and write one entry per device on the cable:
+adapter. Only the connection changes; tags and steps stay the same. Plug the adapter
+in and run `ls /dev/serial/by-id/`: that name stays the same after a restart, which
+`/dev/ttyUSB0` does not. Take the speed and parity from the manual, and add one entry
+per device on the cable to `config/connections.yaml`:
 
 ```yaml
 soil_1:
-  serial: /dev/ttyUSB0
+  serial: /dev/serial/by-id/NAME-FROM-THE-LIST
   baud: 9600
   parity: none
   unit: 2
 ```
 
-Then run `iron probe soil_1 --holding 0-3`. Stop `iron server` first, because one
-program at a time can use the port. This too was tried on a simulated cable
-only, not on a real RS-485 bus. All the settings:
-[Modbus RTU](../specs/protocol-drivers.md#modbus-rtu).
+Then stop `iron server`, because one program at a time can use the port, and run
+`iron probe soil_1 --holding 0-3`. If the answer is "Permission denied", on Debian
+and Ubuntu run `sudo usermod -aG dialout $USER`, log out, and log in again. This
+too was tried on a simulated cable only, not on a real RS-485 bus. All the
+settings: [Modbus RTU](../specs/protocol-drivers.md#modbus-rtu).
 
 ## Other protocols
 
@@ -165,4 +172,4 @@ The steps are the same, but `iron probe` reads Modbus only.
 | OPC UA | `opcua://plc_opc/ns=3;s=Reactor.Temp` | [OPC UA](../specs/protocol-drivers.md#opc-ua): encryption and login |
 | MQTT | `mqtt://broker/tele/barn/SENSOR?field=DS18B20.Temperature` | [MQTT](../specs/protocol-drivers.md#mqtt): sensors behind a broker |
 
-Next: [Alarms and commands](alarms-and-commands.md).
+Next: [A pump and ten more](a-pump-and-ten-more.md).

@@ -12,8 +12,16 @@ IRON contains no AI. You bring an agent, a program such as Claude Code or Codex,
 and it uses IRON's tools through *MCP*, a common way to give an agent tools. The
 answers of IRON below are from a real run; the words of your agent will differ.
 
-You need the `my_station` project from [Your first project](first-project.md),
-with everything committed: then `git diff` shows exactly what the agent did.
+You need the `my_station` project from [Your first project](first-project.md). Go to
+it and commit everything, so that `git diff` shows exactly what the agent did:
+
+```bash
+cd ~/iron-projects/my_station
+git add --all
+git commit --quiet --message "Before the agent"
+```
+
+"Nothing to commit" is a good answer too: everything was saved already.
 
 ## 1. The first change
 
@@ -31,7 +39,7 @@ git diff
 ```text
 ...
        high:
--        limit: 85
+-        limit: 45
 +        limit: 90
          priority: 2
 ...
@@ -79,60 +87,10 @@ that you read `iron review` before a commit, and that the agent has no login to 
 running site and no terminal on its computer. A change to a file moves nothing
 until a person puts it on the site.
 
-The exact list: [what only a person decides](../specs/agent-interface.md#what-only-a-person-decides).
+The exact list: [what only a person
+decides](../specs/agent-interface.md#what-only-a-person-decides).
 
-## 4. When several people share the project
+## Next
 
-Put the project on GitHub or a similar service, let the agent push branches only,
-and make the service enforce the review:
-
-1. Protect the main branch, so that every change needs a review.
-2. In `.github/CODEOWNERS` write your account in place of `@OWNER`, remove the
-   `#` before each rule, and turn on *Require review from Code Owners*. Until then
-   the file does nothing.
-3. Run these in *CI*, the service's automatic checks. Install `iron` there
-   [as on your computer](first-project.md#1-install), and check out the full
-   history, not only the last commit:
-
-```bash
-iron validate
-iron test --sim
-iron review origin/main...HEAD --check
-```
-
-The last one fails when the branch can move equipment. Do not make it pass: it is
-the signal to read that change with care and to merge it on purpose. So do not
-make it a required check, or nobody can merge.
-
-## 5. Let it read the running site
-
-An agent can help to find a fault if it sees values, alarms, history, and the
-command journal. Give it a *read token*, a password that can only read. On the
-site's computer, as the user the server runs as:
-
-```bash
-iron token add agent
-```
-
-It prints the token once. Save it on your computer in a file outside the project
-that only you can read (`chmod 600`), and set these before you start the agent:
-
-```bash
-export IRON_SITE_URL=https://HOST:PORT
-export IRON_SITE_TOKEN_FILE=~/site-token
-iron site values --area station
-```
-
-```text
-age_s=3  quality=GOOD  tag=station.discharge_pressure  unit=bar  value=0.5
-age_s=3  quality=GOOD  tag=station.flow  unit=m³/h  value=0.0
-...
-```
-
-If the site made its own certificate, copy `tls/cert.pem` from the server's data
-folder and name the copy in `IRON_SITE_CERT`. `iron token list` shows when the
-token was last used, and `iron token revoke agent` ends it. `iron dev` on your own
-computer needs no token.
-
-An agent in the cloud works on a copy of the repository. Install `iron` in its
-setup, let it push a branch, and give it neither the site's network nor a token.
+Several people on one project, checks on every change, and an agent that reads the
+running site: [Share a site](share-a-site.md).

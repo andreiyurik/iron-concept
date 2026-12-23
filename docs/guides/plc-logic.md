@@ -8,9 +8,10 @@ type: guide
 At the end of this page you have a small PLC program beside its tags, a test
 that proves it, and a file to import into CODESYS.
 
-*Structured Text* (ST) is the text language of PLCs (IEC 61131-3). A PLC runs
-the whole program again and again, for example every 100 ms: it reads the
-inputs, computes, and sets the outputs. One such round is a *cycle*.
+A *PLC* is the small computer that controls a machine, and *Structured Text* (ST)
+is its text language (IEC 61131-3). A PLC runs the whole program again and again,
+for example every 100 ms: it reads the inputs, computes, and sets the outputs. One
+such round is a *cycle*.
 
 > **IRON does not run your PLC.** It checks the program and simulates it. The
 > program has never run on a real PLC that way, and nobody has opened the
@@ -26,21 +27,24 @@ A pit fills with water and a pump empties it. The PLC reads the level and
 switches the pump:
 
 ```bash
+cd ~/iron-projects
 iron new sump_site
 cd sump_site
+rm config/tags/site.yaml
 iron generate connection ps_plc --host 192.168.60.10
 iron generate tag sump.level --source modbus://ps_plc/input/0 --type float32 --unit "%" --range "[0, 100]"
 iron generate tag sump.pump --source modbus://ps_plc/discrete/0 --type bool
 ```
 
-The last answer ends with `✅ 3 tags, 0 commands — valid`.
+The `rm` line removes the sample value of a new project. A *tag* is one named value,
+here `sump.level`. The last answer ends with `✅ 2 tags, 0 commands — valid`.
 
 ## 2. Write the program
 
-Make the folder `plc/ps_plc`, named after the connection, and write two files in
-it. The first starts the pump above 80 % and stops it below 30 %:
+Make a folder named after the connection: `mkdir -p plc/ps_plc`. It gets two files.
+The first, `plc/ps_plc/sump.st`, starts the pump above 80 % and stops it below 30 %:
 
-```iecst title="plc/ps_plc/sump.st"
+```iecst
 PROGRAM Sump
 VAR_INPUT
   sump_level : REAL;
@@ -62,9 +66,9 @@ END_PROGRAM
 - `:=` means "becomes". Between 30 and 80 no line applies, so the pump stays as
   it was. That keeps it from starting and stopping all the time.
 
-A second file says how often the program runs:
+The second, `plc/ps_plc/task.st`, says how often the program runs:
 
-```iecst title="plc/ps_plc/task.st"
+```iecst
 CONFIGURATION sump_plc
   RESOURCE cpu ON PLC
     TASK main_task(INTERVAL := T#100ms, PRIORITY := 1);
@@ -74,7 +78,7 @@ END_CONFIGURATION
 ```
 
 Now `iron validate` compiles the program and compares it with the tags. The answer is
-again `✅ 3 tags, 0 commands — valid`. Had you typed
+again `✅ 2 tags, 0 commands — valid`. Had you typed
 `sump_leval`, it would be:
 
 ```text
@@ -86,9 +90,10 @@ again `✅ 3 tags, 0 commands — valid`. Had you typed
 ## 3. Test it
 
 A *scenario* sets the level at given seconds and says what the pump must do. Make
-the folder `test/sim/scenarios` and write:
+its folder with `mkdir -p test/sim/scenarios`, and in it the file
+`test/sim/scenarios/pump_cycle.yaml`:
 
-```yaml title="test/sim/scenarios/pump_cycle.yaml"
+```yaml
 name: pump_cycle
 timeline:
   - { t: 0s, set: { sump.level: 50 } }
@@ -116,12 +121,7 @@ executes the program: `iron dev` does not.
 
 ## 4. Break it
 
-Change 30 to 80, an easy mistake, and test again:
-
-```diff title="plc/ps_plc/sump.st"
--  ELSIF sump_level < 30.0 THEN
-+  ELSIF sump_level < 80.0 THEN
-```
+In `plc/ps_plc/sump.st` change `30.0` to `80.0`, an easy mistake, and test again:
 
 ```text
 ❌ pump_cycle
@@ -152,8 +152,13 @@ Mapping, building, and downloading stay yours, in CODESYS or TwinCAT. The steps,
 the way back, and a program you already have:
 [Working in CODESYS](codesys.md).
 
-Commit `plc/` and `test/`. `iron review` lists every later change of the program
-as one that can move equipment.
+Save your work. `iron review` lists every later change of the program as one that can
+move equipment:
+
+```bash
+git add --all
+git commit --quiet --message "Sump pump logic with its test"
+```
 
 ## Next
 

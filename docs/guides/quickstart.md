@@ -90,4 +90,5 @@ Open <http://127.0.0.1:4000> (through the tunnel) and log in as `admin`.
 A site keeps its project in Git and updates it the way
 [deployment.md](../specs/deployment.md#the-package) describes; users and
 roles are in [security.md](../specs/security.md); the log is read as in
-[reading-the-logs.md](reading-the-logs.md).
+[reading-the-logs.md](reading-the-logs.md). Several people or an agent work on it:
+[share-a-site.md](share-a-site.md).
