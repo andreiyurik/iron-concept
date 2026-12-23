@@ -42,8 +42,8 @@ Full specification: [read-write-separation.md](read-write-separation.md).
 The broker carries both data and command subjects, so broker authorization is
 a security boundary, not a configuration detail:
 
-- Every connecting identity (each edge agent, iron-server, Command Service,
-  each plugin) has its own credentials (NKeys / mTLS client certs),
+- Every connecting identity (each edge agent, iron-server, Command Service)
+  has its own credentials (NKeys / mTLS client certs),
   individually revocable.
 - Subject roots and what travels on each are defined in
   [transport.md](transport.md). Permissions per identity, for a site `plant`
@@ -54,7 +54,6 @@ a security boundary, not a configuration detail:
 | Edge `edge_line1` | `data.plant.line1.>` · `alarm.plant.line1.>` · `result.plant.line1.>` · `edge.plant.edge_line1.>` | `cmd.plant.line1.>` |
 | Command Service | `cmd.>` — the only identity that can | `result.>` |
 | Server READ path (tag engine, historian, alarms) | derived-tag results on `data.>` · `alarm.>` for server-detected alarms | `data.>` · `alarm.>` · `edge.>` · `result.>` |
-| Plugin | the data subjects its declaration names | the data subjects its declaration names |
 
 - An edge cannot read another area's commands or forge another area's data.
 - No stream may capture `cmd.>`: commands are never stored by the broker.

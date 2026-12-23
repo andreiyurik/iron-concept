@@ -27,13 +27,17 @@ exists already and that IRON itself or its users depend on every day.
 |---|---|---|---|
 | **Package** | equipment: types, screens, PLC blocks, tests | the project's own files ([packages.md](../specs/packages.md)) | text IRON checks, no program |
 | **Protocol** | values: a driver, a calculation, a model, a gateway | MQTT, OPC UA, or Modbus, with IRON as the client | nothing: a separate program |
-| **Interface** | tools: reports, dashboards, editors, agents | HTTP API with a read token, `iron … --json`, MCP | nothing: a separate program |
+| **Interface** | tools: reports, editors, agents | HTTP API with a read token, `iron … --json`, MCP | nothing: a separate program |
 
 - **The core uses the same doors.** A starter pump has the form of a package's
-  pump, the operator screen uses the HTTP API, and the CLI and MCP share one
+  pump, the operator screen reads the same HTTP API, and the CLI and MCP share one
   registry. What we cannot build through a door is a defect of the door.
-- **No door reaches equipment.** A package that can move equipment waits for a
-  person; a protocol only delivers values; a read token cannot write.
+- **No door gives a program the right to issue a command through IRON.** A
+  package that can move equipment waits for a person, and a read token cannot
+  write.
+- **A program is still trusted with what it touches.** A driver speaks to its
+  device itself, and a value steers the rules a person has let read it. IRON
+  shows when the program is gone; it cannot tell when it lies.
 - **A program is not installed by a package.** It has its own installer and its
   own service. A package may say in its README which program it needs.
 - **Compatibility is a promise per door**, in
@@ -53,6 +57,9 @@ exists already and that IRON itself or its users depend on every day.
 ## Trade-offs
 
 - A small calculation that an expression cannot do needs an MQTT broker.
+- A dashboard in the browser needs its own server, and a token polls: neither
+  another site's page nor a token may use the WebSocket.
+- Package names are one flat list: a project cannot hold two authors' `pump`.
 - A new notification channel or a new widget still means changing IRON.
 - Someone who wants "install one thing" gets two steps when equipment needs
   both a package and a program.

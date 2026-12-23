@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub const FORMAT: u32 = 1;
 pub const OWNER: &str = "single-process";
-pub const NOT_IMPLEMENTED: [&str; 5] = ["plugins", "historian", "adjustments", "edge_targets", "command_journal"];
+pub const NOT_IMPLEMENTED: [&str; 4] = ["historian", "adjustments", "edge_targets", "command_journal"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Evaluated {

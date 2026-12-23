@@ -101,7 +101,7 @@ docs/
     field-verification.md  iron field — commissioning as a product
     testing.md             unit / integration / simulation / field
     deployment.md          lite / dev / local / cloud / edge
-    extensions.md          plugins in any language (separate processes) — WASM modules later
+    extensions.md          how packages, programs, and tools of others join
     agent-interface.md     CLI/MCP parity, context packs, diagnostics, no LLM in runtime
     operations.md          observability, format version, backup, engineering gates
     plc-logic.md           PLC programs in Structured Text, checked and simulated
