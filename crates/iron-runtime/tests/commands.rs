@@ -205,8 +205,11 @@ async fn req_cmd_017_req_api_016_017_req_cli_005_under_sim_a_command_reaches_the
     assert_eq!(confirmed["state"], "CONFIRMED", "{confirmed:#}");
     let states: Vec<&str> = confirmed["events"].as_array().unwrap().iter().map(|e| e["state"].as_str().unwrap()).collect();
     assert_eq!(states, vec!["ISSUED", "DELIVERED", "EXECUTED", "CONFIRMED"]);
-    let position = common::current(address, "site.vent_position").await["value"].as_f64().unwrap();
-    assert!((position - 40.0).abs() <= 1.0, "the simulated vent moved to the setpoint: {position}");
+    eventually("the vent at its setpoint on the server", || async {
+        let position = common::current(address, "site.vent_position").await["value"].as_f64().unwrap();
+        ((position - 40.0).abs() <= 1.0).then_some(position)
+    })
+    .await;
 
     let again = post(address, "/api/v1/commands", &body("40", "sim-1")).await;
     assert_eq!((again.status, again.json()["duplicate"].clone()), (200, Value::Bool(true)));
