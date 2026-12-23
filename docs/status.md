@@ -6,7 +6,7 @@ servers; none of it has run on a real PLC or a real site.
 
 | Area | State |
 |---|---|
-| `iron new`, `dev`, `validate`, `test --sim`, `explain`, `generate`, `edit`, `review`, `probe`, `site`, `user`, `token`, `agent mcp` | Built |
+| `iron new`, `dev`, `validate`, `test --sim`, `explain`, `generate`, `edit`, `review`, `probe`, `site`, `user`, `token`, `package`, `plc`, `agent mcp` | Built |
 | Modbus TCP polling, scaling, quality, deadband, a disk buffer across restarts | Built; tested against an in-process device and the simulator |
 | Historian (SQLite), ISA-18.2 alarm journal, Telegram notifications with escalation | Built; Telegram tested against a fake Bot API, the real bot is a [manual check](guides/telegram-notifications.md) |
 | Command path: checks, append-only journal, read-back confirmation, rules, schedules, manual mode | Built |
