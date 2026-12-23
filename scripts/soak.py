@@ -28,6 +28,7 @@ HISTORY_TAG = "zone_1.air_temperature"
 RULE_DRIVER = "zone_1.air_temperature=sine:22:32:10m"
 DROP_IN = "/etc/systemd/system/iron.service.d/soak.conf"
 SSH_READY_SECONDS = 300
+SUCCESSFUL_ENDS = ("CONFIRMED", "EXECUTED")
 CSV_COLUMNS = (
     "elapsed_s", "running", "restarts", "watchdog", "rss_kib", "memory_bytes", "cpu_percent", "fds",
     "data_bytes", "wal_bytes", "alarms_active", "history_values", "history_gaps", "log_errors", "log_warnings",
@@ -260,7 +261,8 @@ def growth(samples, key, warmup_s):
 def checks(samples, bounds):
     windows = [s["history"] for s in samples if s.get("history") is not None]
     outcomes = command_outcomes(samples)
-    unconfirmed = sorted(i for i, (state, final) in outcomes.items() if final and state != "CONFIRMED")
+    ended = {command_id: state for command_id, (state, final) in outcomes.items() if final}
+    unsuccessful = sorted(command_id for command_id, state in ended.items() if state not in SUCCESSFUL_ENDS)
     rss = growth(samples, "rss_kib", bounds.warmup_s)
     fds = growth(samples, "fds", bounds.warmup_s)
     sampled = [s for s in samples if "unreachable" not in s and "failure" not in s]
@@ -270,7 +272,7 @@ def checks(samples, bounds):
         (f"RSS grew at most {bounds.rss_growth_kib} KiB after warm-up", rss is not None and rss <= bounds.rss_growth_kib, f"growth {rss} KiB"),
         (f"open fds grew at most {bounds.fd_growth} after warm-up", fds is not None and fds <= bounds.fd_growth, f"growth {fds}"),
         ("history is continuous", bool(windows) and all(w["value"] > 0 and w["gap"] == 0 and w["lapse"] == 0 for w in windows), f"{len(windows)} windows, {sum(w['value'] for w in windows)} values"),
-        ("rule commands were issued and every finished one CONFIRMED", bool(outcomes) and not unconfirmed, f"{len(outcomes)} issued, not confirmed: {unconfirmed}"),
+        ("rule commands were confirmed and none ended otherwise", "CONFIRMED" in ended.values() and not unsuccessful, f"{len(outcomes)} issued, unsuccessful: {unsuccessful}"),
         ("no error in the process log", bool(sampled) and sampled[-1]["log_errors"] == 0, f"{sampled[-1]['log_errors'] if sampled else '?'} error lines"),
     ]
 

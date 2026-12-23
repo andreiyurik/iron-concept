@@ -328,9 +328,10 @@ It needs a host with KVM and is run by hand, never in CI.
   service not running; when systemd restarted it or its watchdog fired;
   when resident memory or open file descriptors, after a warm-up, grew
   beyond the bounds the run states; when a history window between two
-  samples holds a gap, a lapse, or no value; when no rule command was
-  issued, or one ended in any state but `CONFIRMED`; or when the process
-  log holds an error line. `REQ-TST-011 ci`
+  samples holds a gap, a lapse, or no value; when no command of a
+  rule or a schedule was `CONFIRMED`, or one ended in any state but that and
+  `EXECUTED`, the last state of a command without feedback; or when the
+  process log holds an error line. `REQ-TST-011 ci`
 - A soak result MUST be published as a measurement of the environment it
   names — host CPU, hypervisor, VM size, guest OS, image, and package
   version, as `report.md` lists them — and never as the performance of
