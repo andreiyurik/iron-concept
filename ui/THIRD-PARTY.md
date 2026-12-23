@@ -96,8 +96,8 @@ governing permissions and limitations under the License.
 ## The word IRON: Hubot Sans (SIL Open Font License 1.1)
 
 `docs/assets/iron-wordmark.svg`, `iron-wordmark-dark.svg`, and `iron-icon.svg`
-are outlines of letters of Hubot Sans, Copyright GitHub
-(https://github.com/github/hubot-sans). The project's site also serves the font
+are outlines of letters of Hubot Sans, Copyright 2021 The Hubot Sans Project
+Authors (https://github.com/github/hubot-sans), with Reserved Font Name "Hubot". The project's site also serves the font
 for its headings, from the package `@fontsource-variable/hubot-sans`, which
 carries the licence. The application UI does not use the font.
 
