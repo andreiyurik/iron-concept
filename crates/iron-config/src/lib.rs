@@ -3,6 +3,7 @@ pub mod canonical;
 pub mod dashboard;
 pub mod diag;
 pub mod files;
+mod layout;
 pub mod mimic;
 pub mod model;
 pub mod protocol;

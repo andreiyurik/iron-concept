@@ -680,6 +680,10 @@ for commands, `field`, or `deploy`. Contract and v1 scope:
 ## Conventions all commands follow
 
 - Exit code 0 = success, 1 = validation/test failure, 2 = environment error.
+- When the program reading its output leaves (`iron explain | head`), `iron`
+  MUST finish quietly with the exit code it would have had; output that could
+  not be written for another reason, such as a full disk, MUST end with exit
+  code 2. `REQ-CLI-041 integration`
 - `--json` on every read command for scripting and AI consumption.
 - Destructive or write-capable operations require explicit flags; nothing
   writes to a PLC without `iron field` authorization or a deployed command

@@ -50,9 +50,9 @@ Pi 4) when the site may be offline: without one, timestamps stay marked
 suspect until NTP syncs ([why](../specs/deployment.md#the-clock)).
 
 A 5-greenhouse farm: one Pi + five ESP32 nodes ≈ $700–1,000 (a comparable
-Siemens setup starts around $5,000). Direct sensor connection without Modbus
-works too — `i2c://`, `gpio://`, `1wire://`, `spi://` sources via
-`linux-embedded-hal` (see [tag model](../specs/tag-model.md)).
+Siemens setup starts around $5,000). A sensor wired straight to the Pi
+(I²C, GPIO, 1-Wire, SPI) is not read yet: connect it to a node that speaks
+Modbus or MQTT (see the [schemes](../specs/tag-model.md#source-uri-schemes)).
 
 **IRON is not the greenhouse's controller.** It monitors, records, alarms,
 and lets a person change a setpoint. For a site whose nodes run no logic

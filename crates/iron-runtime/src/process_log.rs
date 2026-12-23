@@ -262,7 +262,7 @@ pub fn install(level: LevelFilter, output: Output, secrets: Vec<String>) -> Resu
             log::logger().flush();
         }
         if panic_straight_to_stderr(to_stderr, error_enabled) {
-            eprint!("{}", line(style, Level::Error, "runtime", &redact(&message, &hidden)));
+            aside(line(style, Level::Error, "runtime", &redact(&message, &hidden)));
         }
         if !to_stderr {
             previous(info);
@@ -281,8 +281,13 @@ pub fn fatal(message: &str) {
         log::error!("{message}");
         flush();
     } else {
-        eprintln!("iron: {message}");
+        aside(format_args!("iron: {message}\n"));
     }
+}
+
+pub fn aside(text: impl std::fmt::Display) {
+    let mut reader = std::io::stderr().lock();
+    let _reader_may_have_left = write!(reader, "{text}").and_then(|()| reader.flush());
 }
 
 #[cfg(test)]

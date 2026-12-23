@@ -15,7 +15,7 @@ mod shared;
 mod tags;
 mod types;
 
-use crate::diag::{self, Diagnostic, Location, Report, Rule};
+use crate::diag::{self, Diagnostic, Location, Report, Rule, Severity};
 use crate::files::Files;
 use crate::model::{AlarmInfo, Connection, Position, Project, Setting};
 use crate::protocol::{Access, Address};
@@ -134,6 +134,7 @@ pub fn check(files: &Files) -> Checked {
     v.warn_of_one_device_twice();
     v.check_rule_reach();
     v.check_connections();
+    v.check_commanded_connections();
     v.mimics();
     v.check_dashboards();
     v.report_expanded();
@@ -165,6 +166,10 @@ impl<'a> Validator<'a> {
             expanded: instances::Expanded::default(),
             dashboards: BTreeMap::new(),
         }
+    }
+
+    fn has_errors(&self) -> bool {
+        self.diags.iter().any(|d| d.severity == Severity::Error) || self.origins.hold_an_error()
     }
 
     fn file(&mut self, kind: Kind, file: &'a str, root: &Node) {
@@ -224,7 +229,7 @@ impl<'a> Validator<'a> {
             } else {
                 (diag::YAML_SUBSET, "IRON reads a subset of YAML that programs can edit without losing comments. Write the value out in full; use a device type for repetition.")
             };
-            self.report(rule, file, &p.path, p.span, &p.message, hint);
+            self.report(rule, file, &p.path, p.span, &p.message, p.hint.as_deref().unwrap_or(hint));
         }
         root.filter(|_| clean)
     }

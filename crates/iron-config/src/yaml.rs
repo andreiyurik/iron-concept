@@ -1,3 +1,4 @@
+use crate::layout;
 use iron_domain::time::Millis;
 use std::collections::BTreeSet;
 use yaml_edit::{TextPosition, YamlFile, YamlKind, YamlNode};
@@ -60,6 +61,7 @@ pub struct Problem {
     pub path: String,
     pub message: String,
     pub syntax: bool,
+    pub hint: Option<String>,
 }
 
 impl Node {
@@ -190,7 +192,7 @@ const PROBLEMS_SHOWN: usize = 100;
 
 #[must_use]
 pub fn parse(src: &str) -> (Option<Node>, Vec<Problem>) {
-    let problem = |span, message: &str, syntax| Problem { span, path: String::new(), message: message.into(), syntax };
+    let problem = |span, message: &str, syntax| Problem { span, path: String::new(), message: message.into(), syntax, hint: None };
     let parsed = YamlFile::parse(src);
     let mut problems: Vec<Problem> =
         parsed.positioned_errors().iter().map(|e| problem(span_of(&e.range), &format!("YAML syntax error: {}", e.message), true)).collect();
@@ -221,6 +223,12 @@ pub fn parse(src: &str) -> (Option<Node>, Vec<Problem>) {
     if node.is_deeper_than(DEEPEST) {
         problems.push(problem(node.span, &format!("nested deeper than {DEEPEST} levels"), false));
     }
+    if problems.is_empty() {
+        problems.extend(layout::problem(src, &node));
+        if !problems.is_empty() {
+            return (None, problems);
+        }
+    }
     for p in problems.iter_mut().filter(|p| p.path.is_empty()) {
         p.path = node.path_at(p.span.start, "");
     }
@@ -235,7 +243,7 @@ fn lexical(src: &str) -> Vec<Problem> {
         let indent = body.len() - body.trim_start_matches([' ', '\t']).len();
         let mut flag = |at: usize, message: &str, syntax| {
             let span = Span { start: offset + at, end: offset + at + 1 };
-            out.push(Problem { span, path: String::new(), message: message.into(), syntax });
+            out.push(Problem { span, path: String::new(), message: message.into(), syntax, hint: None });
         };
         if body[..indent].contains('\t') {
             flag(0, "YAML syntax error: tabs cannot be used for indentation", true);
@@ -290,7 +298,7 @@ fn span_of(r: &TextPosition) -> Span {
 }
 
 fn violation(problems: &mut Vec<Problem>, span: Span, path: &str, message: &str) {
-    problems.push(Problem { span, path: path.into(), message: message.into(), syntax: false });
+    problems.push(Problem { span, path: path.into(), message: message.into(), syntax: false, hint: None });
 }
 
 fn one_line(src: &str, flow: bool, span: Span, path: &str, problems: &mut Vec<Problem>) {

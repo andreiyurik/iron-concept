@@ -1,12 +1,12 @@
 use super::{ConnectionUse, Validator};
-use crate::diag::{self, Diagnostic};
+use crate::diag::{self, Diagnostic, Severity};
 use crate::files::Files;
 use crate::model::{Connection, Project};
 use crate::protocol::{Access, Clash, Problem, Protocol, Section};
 use crate::schema::{self, CONNECTIONS, CONNECTION_FIELDS};
 use crate::yaml::{self, Node};
 use iron_domain::path::{is_path_segment, Alias};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
 
 #[must_use]
@@ -56,12 +56,15 @@ impl Validator<'_> {
             let Section { defaults, problems, .. } = section;
             let concerns = if problems.is_empty() { connection.settings.concerns(&c.key) } else { Vec::new() };
             if problems.is_empty() {
-                let clash = sound.iter().find_map(|(name, other)| connection.settings.clash(&other.settings, name));
+                let is_error = |clash: &Clash| clash.problem.rule.severity() == Severity::Error;
+                let clashes = sound.iter().filter_map(|(name, other)| connection.settings.clash(&other.settings, name));
+                let clash = clashes.reduce(|worst, next| if is_error(&next) && !is_error(&worst) { next } else { worst });
+                if clash.as_ref().is_none_or(|c| !is_error(c)) {
+                    sound.push((&c.key, connection.clone()));
+                }
                 if let Some(Clash { field, problem: p }) = clash {
                     let span = c.value.get(field).map_or(c.key_span, |node| node.span);
                     self.report(p.rule, file, &format!("{}.{field}", c.key), span, &p.message, &p.hint);
-                } else {
-                    sound.push((&c.key, connection.clone()));
                 }
             }
             for (field, span, p) in problems {
@@ -78,6 +81,24 @@ impl Validator<'_> {
                     self.project.declared.connections.insert(alias, declaration);
                 }
             }
+        }
+    }
+
+    pub(super) fn check_commanded_connections(&mut self) {
+        if self.has_errors() {
+            return;
+        }
+        let alias = |u: &ConnectionUse| {
+            let host = u.address.host();
+            self.connections.get_key_value(host).map_or_else(|| Alias::of_host(host).into_string(), |(alias, _)| alias.clone())
+        };
+        let read: BTreeSet<String> = self.uses.iter().filter(|u| u.access == Access::Read).map(alias).collect();
+        let alone = self.uses.iter().filter(|u| u.access == Access::Write && !read.contains(&alias(u)));
+        let found: Vec<_> = alone.map(|u| (u.file.clone(), u.path.clone(), u.span, u.address.host().to_string())).collect();
+        for (file, path, span, host) in found {
+            let message = format!("no tag reads `{host}`, so IRON would not connect to it and could not send this command");
+            let hint = "Add a tag whose `source` is on the same connection: best, the value this command changes.";
+            self.report(diag::COMMAND_ALONE, &file, &path, span, &message, hint);
         }
     }
 

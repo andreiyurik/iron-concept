@@ -58,6 +58,8 @@ impl<'a> Section<'a> {
         if host.contains('@') {
             let hint = "Write only the address in `host:`. A password never belongs in configuration.";
             self.problem("host", Problem::new(diag::CONNECTION, "`host` holds a user or a password", hint));
+        } else if let Some(problem) = super::host::problem(&host) {
+            self.problem("host", problem);
         }
         host
     }

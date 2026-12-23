@@ -106,6 +106,8 @@ files:
       level: { source: "modbus://logger/holding/32", type: float32, unit: m, range: [0, 4] }
     d:
       level: { source: "modbus://logger/holding/34", type: float32, unit: m, range: [0, 4] }
+    e:
+      drained: { source: "opcua://vessel/ns=2;s=Drained", type: bool }
   config/types/fan.yaml: |
     params:
       base: { type: integer }

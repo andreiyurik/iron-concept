@@ -602,40 +602,31 @@ mod tests {
     #[test]
     fn req_cfg_007_fuzz_set_of_a_valueless_flow_key_stays_in_its_entry() {
         let set = |at: &str, text: &str| Edit::Set { file: String::new(), path: path(at), value: Value::Text(text.into()) };
-        let src = "a:\n  t: { source: \"sim://sine:0:10:60s\", typ\", type: xg unit: m, range: [0, 10] }\n";
-        let want = "a:\n  t: { source: \"sim://sine:0:10:60s\", typ\": \"7\", type: xg unit: m, range: [0, 10] }\n";
+        let src = "a:\n  t: { source: \"sim://sine:0:10:60s\", typ\", type: xg unit, range: [0, 10] }\n";
+        let want = "a:\n  t: { source: \"sim://sine:0:10:60s\", typ\": \"7\", type: xg unit, range: [0, 10] }\n";
         assert_eq!(edit_text(src, &set("a.t.typ\"", "7")).unwrap(), want);
         assert_eq!(edit_text("a: { x, y: 1 }\n", &set("a.x", "b")).unwrap(), "a: { x: b, y: 1 }\n");
         assert_eq!(edit_text("a: [{ x }]\nb: { x }\n", &set("b.x", "c")).unwrap(), "a: [{ x }]\nb: { x: c }\n");
     }
 
     #[test]
-    fn req_cfg_007_fuzz_an_edit_never_moves_an_entry_it_does_not_name() {
-        let src = "line_1:\n  t_101_pt:\n    source: modbus://plc_01/discrete/0\n  g type: bool\n    signal: dry-contact\n";
-        let (root, problems) = yaml::parse(src);
-        assert_eq!(problems, vec![]);
-        assert!(root.unwrap().get("line_1").unwrap().get("signal").is_some());
-        let edit = Edit::Remove { file: String::new(), path: path("line_1.g type") };
-        assert!(edit_text(src, &edit).unwrap_err().2.contains("does not name"));
-    }
-
-    #[test]
-    fn req_cfg_007_fuzz_a_set_value_reads_back_or_is_refused() {
-        let src = "a:\n  x: : int16, range: [0, 1] }\n";
-        let (_, problems) = yaml::parse(src);
-        assert_eq!(problems, vec![]);
-        let edit = Edit::Set { file: String::new(), path: path("a.x"), value: Value::Text("7".into()) };
-        assert!(edit_text(src, &edit).unwrap_err().2.contains("read back"));
-    }
-
-    #[test]
-    fn req_cfg_007_fuzz_a_removal_never_takes_a_sequence_with_it() {
-        let src = "a:\n  3000 sour cezs\"is://\u{fffd}mine:0:10:60s\"y ,tpe: floa\u{4}\0\u{1}limit\u{1}\u{6}x10\0plc_01:*  host: 10.somece: modbus://plc_01\0c_01:\n \u{fffd}host32&, unit: m, rangt: 10.0.0.1\ne: [0, 10] m\n";
-        let (root, problems) = yaml::parse(src);
-        assert_eq!(problems, vec![]);
-        assert!(root.unwrap().get("e").is_some());
-        let edit = Edit::Remove { file: String::new(), path: path("a") };
-        assert!(edit_text(src, &edit).unwrap_err().2.contains("does not name"));
+    fn req_cfg_007_fuzz_a_file_that_is_not_well_formed_is_not_edited() {
+        let sources = [
+            ("line_1:\n  t_101_pt:\n    source: modbus://plc_01/discrete/0\n  g type: bool\n    signal: dry-contact\n", "line_1.g type", 5),
+            ("a:\n  x: : int16, range: [0, 1] }\n", "a.x", 2),
+            ("a:\n  3000 sour cezs\"is://\u{fffd}mine:0:10:60s\"y ,tpe: floa\u{4}\0\u{1}limit\u{1}\u{6}x10\0plc_01:*  host: 10.somece: modbus://plc_01\0c_01:\n \u{fffd}host32&, unit: m, rangt: 10.0.0.1\ne: [0, 10] m\n", "a", 2),
+        ];
+        for (src, at, line) in sources {
+            let (root, problems) = yaml::parse(src);
+            assert!(root.is_none() && problems.iter().all(|p| p.syntax), "{problems:?}");
+            assert_eq!(yaml::line_col(src, problems[0].span.start).0, line, "{problems:?}");
+            for edit in [
+                Edit::Remove { file: String::new(), path: path(at) },
+                Edit::Set { file: String::new(), path: path(at), value: Value::Text("7".into()) },
+            ] {
+                assert!(edit_text(src, &edit).is_err(), "{src:?}");
+            }
+        }
     }
 
     #[test]
