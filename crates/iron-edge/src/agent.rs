@@ -20,7 +20,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 use crate::buffer::{Buffer, Flight, Key};
-use crate::config::{EdgeConfig, SYNC_PERIODS_UNTIL_BEHIND, SYSTEM_PERIOD};
+use crate::config::{EdgeConfig, ARRIVAL_AFTER_STOP, LONGEST_ARRIVAL, SYNC_PERIODS_UNTIL_BEHIND, SYSTEM_PERIOD};
 use crate::executor::{plan_executor, CommandError, Commands, Feedback, Reading, Wiring};
 
 const LINK_ONLINE: Leaf = Leaf::new("link.online");
@@ -376,7 +376,7 @@ fn open_buffer(config: &EdgeConfig, clock: &dyn Clock) -> (Buffer, Option<Persis
         buffer.restore_changes(batch.changes);
     }
     let period = config.buffer_sync.max(Millis::ONE);
-    let persistence = Persistence { store: Some(store), writing: None, last_cut: now, covered: now, healthy, period };
+    let persistence = Persistence { store: Some(store), writing: None, last_cut: now, committed_cut: now, healthy, period };
     (buffer, Some(persistence), status)
 }
 
@@ -390,14 +390,14 @@ struct Persistence {
     store: Option<Store>,
     writing: Option<JoinHandle<Written>>,
     last_cut: Timestamp,
-    covered: Timestamp,
+    committed_cut: Timestamp,
     healthy: bool,
     period: Millis,
 }
 
 impl Persistence {
     fn persistent(&self, now: Timestamp) -> bool {
-        self.healthy && now.saturating_since(self.covered) <= self.period.saturating_mul(SYNC_PERIODS_UNTIL_BEHIND)
+        self.healthy && now.saturating_since(self.committed_cut) <= self.period.saturating_mul(SYNC_PERIODS_UNTIL_BEHIND)
     }
 }
 
@@ -548,25 +548,29 @@ impl Agent {
                 () = tokio::time::sleep_until(reconnect), if reconnect_at.is_some() => {}
                 () = tokio::time::sleep_until(next_sync), if self.persistence.is_some() => {
                     next_sync = following(next_sync, sync_period, Instant::now());
-                    self.sync(false);
+                    self.sync(None);
                 }
                 done = written(&mut self.persistence) => self.written(done),
                 () = shutdown_requested(&mut shutdown) => {
                     self.report.shutdown();
-                    self.flush().await;
+                    self.flush(&mut events, &names).await;
                     return;
                 }
             }
         }
     }
 
-    fn sync(&mut self, clean: bool) {
+    fn sync(&mut self, stopped_at: Option<Timestamp>) {
         let now = self.clock.now();
         let Some(persistence) = &mut self.persistence else { return };
         let Some(store) = persistence.store.take() else { return };
-        let covered_until = if clean { now } else { persistence.last_cut.min(now) };
         persistence.last_cut = now;
-        let batch = Batch { changes: self.buffer.take_changes(), pending_gap: self.buffer.pending_gap().cloned(), covered_until, clean };
+        let batch = Batch {
+            changes: self.buffer.take_changes(),
+            pending_gap: self.buffer.pending_gap().cloned(),
+            covered_until: stopped_at.unwrap_or_else(|| now.saturating_sub(LONGEST_ARRIVAL)),
+            clean: stopped_at.is_some(),
+        };
         persistence.writing = Some(write_off_loop(store, batch));
     }
 
@@ -584,17 +588,29 @@ impl Agent {
         self.report.buffer_written(&result, std::time::Instant::now());
         persistence.healthy = result.is_ok();
         if persistence.healthy {
-            persistence.covered = batch.covered_until;
+            persistence.committed_cut = persistence.last_cut;
         } else {
             self.buffer.restore_changes(batch.changes);
         }
     }
 
-    async fn flush(&mut self) {
-        if let Some(done) = written_now(&mut self.persistence).await {
-            self.written(done);
+    async fn flush(&mut self, events: &mut mpsc::Receiver<Event>, names: &HashMap<String, usize>) {
+        let stopped_at = self.clock.now();
+        let last_arrival = Instant::now() + ARRIVAL_AFTER_STOP;
+        loop {
+            let writing = self.persistence.as_ref().is_some_and(|p| p.writing.is_some());
+            tokio::select! {
+                biased;
+                () = tokio::time::sleep_until(last_arrival), if !writing => break,
+                done = written(&mut self.persistence), if writing => self.written(done),
+                Some(event) = events.recv() => self.event(event, names),
+            }
         }
-        self.sync(true);
+        for _ in 0..events.len() {
+            let Ok(event) = events.try_recv() else { break };
+            self.event(event, names);
+        }
+        self.sync(Some(stopped_at));
         if let Some(done) = written_now(&mut self.persistence).await {
             self.written(done);
         }
@@ -781,18 +797,18 @@ mod tests {
     }
 
     #[test]
-    fn req_edg_030_the_buffer_stops_counting_as_persistent_when_its_store_falls_four_intervals_behind_or_fails() {
+    fn req_edg_030_the_buffer_stops_counting_as_persistent_when_its_store_falls_three_intervals_behind_or_fails() {
         let at = Timestamp::from_epoch_ms;
-        let persistence = |healthy, covered| Persistence {
+        let persistence = |healthy, committed_cut| Persistence {
             store: None,
             writing: None,
-            last_cut: covered,
-            covered,
+            last_cut: committed_cut,
+            committed_cut,
             healthy,
             period: Millis::from_secs(1),
         };
-        assert!(persistence(true, at(10_000)).persistent(at(14_000)));
-        assert!(!persistence(true, at(10_000)).persistent(at(14_001)));
+        assert!(persistence(true, at(10_000)).persistent(at(13_000)));
+        assert!(!persistence(true, at(10_000)).persistent(at(13_001)));
         assert!(!persistence(false, at(10_000)).persistent(at(10_000)));
     }
 
