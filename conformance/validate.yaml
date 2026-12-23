@@ -938,6 +938,22 @@ cases:
     expect:
       - { severity: error, path: site.setpoint.feedback_timeout, requirement: REQ-CMD-012 }
 
+  - name: a feedback read no more often than the command waits for it
+    files:
+      config/tags/t.yaml: |
+        site:
+          raw: { source: "modbus://plc/holding/0x000E", type: float32, unit: "%", range: [0, 100], scan_rate: 5s }
+          often: { source: "modbus://plc/holding/0x0010", type: float32, unit: "%", range: [0, 100], scan_rate: 1s }
+          position: { derived: "site.raw + site.often", type: float32, unit: "%", range: [0, 200] }
+      config/commands/c.yaml: |
+        site:
+          as_often: { target: "modbus://plc/holding/0x0012", type: float32, unit: "%", feedback_tag: site.position, feedback_timeout: 5s }
+          longer: { target: "modbus://plc/holding/0x0014", type: float32, unit: "%", feedback_tag: site.position, feedback_timeout: 6s }
+          fresh: { target: "modbus://plc/holding/0x0016", type: float32, unit: "%", feedback_tag: site.often, feedback_timeout: 2s }
+          by_default: { target: "modbus://plc/holding/0x0018", type: float32, unit: "%", feedback_tag: site.position }
+    expect: []
+    warnings: [site.as_often.feedback_tag]
+
   - name: a command that may stay without a result longer than its result is remembered
     files:
       config/tags/t.yaml: |

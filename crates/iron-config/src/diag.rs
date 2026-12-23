@@ -176,6 +176,7 @@ rules! {
     RETENTION_ORDER  = "IRON-W002", Some("REQ-HIS-014"), "specs/historian.md";
     BOOL_DEADBAND    = "IRON-W003", None, "specs/tag-model.md";
     NO_PROTECTION    = "IRON-W004", Some("REQ-CMD-022"), "specs/command-path.md";
+    FEEDBACK_TOO_RARE = "IRON-W005", Some("REQ-CMD-033"), "specs/command-path.md";
     RULE_MAY_BE_REFUSED = "IRON-W090", Some("REQ-CMD-030"), "specs/command-path.md";
     TYPE_UNUSED      = "IRON-W100", None, "specs/device-types.md";
     SAME_DEVICE      = "IRON-W101", Some("REQ-TYP-028"), "specs/device-types.md";

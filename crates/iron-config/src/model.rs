@@ -372,15 +372,20 @@ pub struct Declarations {
 impl Project {
     #[must_use]
     pub fn addresses_behind(&self, tag: &str) -> Vec<&Address> {
-        let (mut waiting, mut seen, mut addresses) = (vec![tag], BTreeSet::new(), Vec::new());
+        self.device_tags_behind(tag).into_iter().map(|(_, _, address)| address).collect()
+    }
+
+    #[must_use]
+    pub fn device_tags_behind(&self, tag: &str) -> Vec<(&TagPath, &Tag, &Address)> {
+        let (mut waiting, mut seen, mut read) = (vec![tag], BTreeSet::new(), Vec::new());
         while let Some(path) = waiting.pop() {
-            let Some(tag) = self.tags.get(path).filter(|_| seen.insert(path)) else { continue };
+            let Some((path, tag)) = self.tags.get_key_value(path).filter(|(path, _)| seen.insert(*path)) else { continue };
             if let Some(Source::Device(address)) = &tag.source {
-                addresses.push(address);
+                read.push((path, tag, address));
             }
             waiting.extend(tag.derived.iter().flat_map(|derived| derived.refs()));
         }
-        addresses
+        read
     }
 
     #[must_use]
