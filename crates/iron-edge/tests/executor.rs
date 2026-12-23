@@ -288,26 +288,42 @@ async fn req_cmd_033_a_derived_feedback_is_as_old_as_its_oldest_input() {
     assert_eq!(states.await, NEVER_CONFIRMED);
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum AfterTheWrite {
+    OffersTheHeldValue,
+    DeliversASampleFromBefore,
+    ReadsAgain,
+}
+
 #[derive(Clone)]
 struct Subscribed {
-    reads_again: bool,
+    then: AfterTheWrite,
     asked: Arc<Notify>,
 }
 
 impl Driver for Subscribed {
     fn start(&self, events: mpsc::Sender<Event>) -> Result<Connection, String> {
-        let Subscribed { reads_again, asked } = self.clone();
-        let (connection, outcomes): (Arc<str>, _) = ("fast".into(), vec![(0, Outcome::Value(Value::Number(40.0)))]);
+        let Subscribed { then, asked } = self.clone();
+        let says = move |sampled: Option<Instant>, value: f64| {
+            let outcomes = vec![(0, Outcome::Value(Value::Number(value)))];
+            let event = Event::Reading { connection: "fast".into(), at: Instant::now(), sampled, outcomes };
+            let events = events.clone();
+            async move { events.send(event).await.unwrap() }
+        };
         let task = tokio::spawn(async move {
-            let mut read = true;
+            let mut held = if then == AfterTheWrite::DeliversASampleFromBefore { 7.0 } else { 40.0 };
+            says(Some(Instant::now()), held).await;
             loop {
-                let (connection, at, outcomes) = (Arc::clone(&connection), Instant::now(), outcomes.clone());
-                let event = if read { Event::Reading { connection, at, outcomes } } else { Event::Unchanged { connection, at, outcomes } };
-                events.send(event).await.unwrap();
-                read = tokio::select! {
-                    () = asked.notified(), if reads_again => true,
-                    () = tokio::time::sleep(Duration::from_secs(1)) => false,
+                let sampled = tokio::select! {
+                    () = asked.notified() => match then {
+                        AfterTheWrite::OffersTheHeldValue => None,
+                        AfterTheWrite::DeliversASampleFromBefore => Some(Instant::now() - Duration::from_millis(800)),
+                        AfterTheWrite::ReadsAgain => Some(Instant::now()),
+                    },
+                    () = tokio::time::sleep(Duration::from_secs(1)) => None,
                 };
+                held = if sampled.is_some() { 40.0 } else { held };
+                says(sampled, held).await;
             }
         });
         Ok(Connection::new(Arc::default(), task))
@@ -336,15 +352,19 @@ impl Target for Subscribed {
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_cmd_033_a_held_value_offered_again_does_not_confirm_a_command_and_one_read_again_does() {
+async fn req_cmd_033_only_a_value_sampled_after_the_write_confirms_not_one_held_or_delivered_late() {
     let tags = format!("site:\n{}", holding(1, "shown", "fast", "1s"));
     let files = [
         ("config/tags/site.yaml", tags.as_str()),
         ("config/commands/site.yaml", CONFIRMED_BY_SHOWN),
         ("config/connections.yaml", FAST_AND_SLOW),
     ];
-    for (reads_again, end) in [(false, CommandState::Failed), (true, CommandState::Confirmed)] {
-        let driver = Subscribed { reads_again, asked: Arc::default() };
+    for (then, end) in [
+        (AfterTheWrite::OffersTheHeldValue, CommandState::Failed),
+        (AfterTheWrite::DeliversASampleFromBefore, CommandState::Failed),
+        (AfterTheWrite::ReadsAgain, CommandState::Confirmed),
+    ] {
+        let driver = Subscribed { then, asked: Arc::default() };
         let Site { mut sender, _edge, .. } =
             site_of(&project(&files), |_: &ConnectionPlan| Box::new(driver.clone()) as Box<dyn Driver>).await;
         tokio::time::sleep(Duration::from_secs(3)).await;

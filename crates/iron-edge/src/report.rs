@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Instant;
 
 use iron_domain::path::TagPath;
@@ -45,7 +45,7 @@ struct Link {
 
 pub struct Report {
     links: BTreeMap<String, Link>,
-    repeats: Throttle<String>,
+    repeats: HashMap<String, Throttle<String>>,
     buffer: Transitions<bool>,
     buffer_error: String,
 }
@@ -77,7 +77,7 @@ impl Report {
                 (c.alias.as_str().to_string(), link)
             })
             .collect();
-        Report { links, repeats: Throttle::new(QUIET), buffer: Transitions::settled(QUIET, BURST, true), buffer_error: String::new() }
+        Report { links, repeats: HashMap::new(), buffer: Transitions::settled(QUIET, BURST, true), buffer_error: String::new() }
     }
 
     pub fn reading(&mut self, connection: &str, outcomes: &[(usize, Outcome)], now: Instant) {
@@ -119,12 +119,16 @@ impl Report {
                 self.notice(connection, what, (detail, payload.as_deref()), *repeats, now);
             }
             Event::Undecodable { connection, .. } => self.undecodable(connection, tag, now),
-            Event::Reading { .. } | Event::Unchanged { .. } | Event::Checkpoint(_) => {}
+            Event::Reading { .. } | Event::Checkpoint(_) => {}
         }
     }
 
+    fn repeats_of(&mut self, connection: &str) -> &mut Throttle<String> {
+        self.repeats.entry(connection.to_string()).or_insert_with(|| Throttle::new(QUIET))
+    }
+
     pub fn notice(&mut self, connection: &str, what: &str, (detail, payload): (&str, Option<&str>), repeats: u32, now: Instant) {
-        if let Some(admitted) = self.repeats.admit_with(&format!("{what} {connection} {detail}"), repeats, now) {
+        if let Some(admitted) = self.repeats_of(connection).admit_with(&format!("{what} {detail}"), repeats, now) {
             let payload = payload.map(|p| format!(" payload={}", quoted(p))).unwrap_or_default();
             log::warn!("{what} alias={} {detail}{payload}{}", quoted(connection), suppressed(admitted.suppressed));
         }
@@ -132,13 +136,13 @@ impl Report {
 
     pub fn undecodable(&mut self, connection: &str, tag: Option<&TagPath>, now: Instant) {
         let tag = tag.map_or("unknown", TagPath::as_str);
-        if let Some(admitted) = self.repeats.admit(&format!("undecodable {tag}"), now) {
+        if let Some(admitted) = self.repeats_of(connection).admit(&format!("undecodable {tag}"), now) {
             log::warn!("value undecodable alias={} tag={}{}", quoted(connection), quoted(tag), suppressed(admitted.suppressed));
         }
     }
 
     pub fn restarted(&mut self, connection: &str, restarts: u32, now: Instant) {
-        if let Some(admitted) = self.repeats.admit(&format!("restart {connection}"), now) {
+        if let Some(admitted) = self.repeats_of(connection).admit(&"restart".to_string(), now) {
             log::error!(
                 "connection task stopped and was restarted alias={} restarts={restarts}{}",
                 quoted(connection),
@@ -193,10 +197,20 @@ mod tests {
             report.driver_event(&event, None, now);
         }
         assert_eq!(
-            report.repeats.forget(&"not understood broker topic=t cause=\"not a number\"".to_string()),
+            report.repeats_of("broker").forget(&"not understood topic=t cause=\"not a number\"".to_string()),
             Some(598),
             "what the driver held back is counted too"
         );
+    }
+
+    #[test]
+    fn req_dep_016_a_flood_on_one_connection_hides_nothing_of_another() {
+        let (now, mut report) = (Instant::now(), Report::new(&[]));
+        for n in 0..3000 {
+            report.notice("broker", "not understood", (&format!("topic=t{n}"), None), 0, now);
+        }
+        report.notice("plc", "server certificate not trusted", ("sha256=1", None), 0, now);
+        assert_eq!(report.repeats_of("plc").forget(&"server certificate not trusted sha256=1".to_string()), Some(0), "it was written");
     }
 
     #[test]

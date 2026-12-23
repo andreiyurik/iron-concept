@@ -64,10 +64,10 @@ impl Running {
         seen
     }
 
-    pub async fn age_of_the_next_reading(&mut self) -> Duration {
+    pub async fn lag_of_the_next_reading(&mut self) -> Duration {
         loop {
-            if let Event::Reading { at, .. } = next_event(&mut self.events).await {
-                return at.elapsed();
+            if let Event::Reading { at, sampled: Some(sampled), .. } = next_event(&mut self.events).await {
+                return at - sampled;
             }
         }
     }

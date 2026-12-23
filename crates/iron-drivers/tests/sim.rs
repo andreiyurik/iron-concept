@@ -39,7 +39,7 @@ async fn req_drv_015_016_017_edg_014_the_simulator_steps_each_scan_rate_and_hand
     let mut readings = Vec::new();
     for _ in 0..7 {
         let reading = tokio::time::timeout(Duration::from_secs(60), rx.recv()).await.expect("a reading").expect("open");
-        let Event::Reading { connection, at, outcomes } = reading else { panic!("not a reading") };
+        let Event::Reading { connection, at, outcomes, .. } = reading else { panic!("not a reading") };
         assert_eq!(&*connection, CONNECTION);
         readings.push(((at - start).as_millis() as u64, outcomes));
     }

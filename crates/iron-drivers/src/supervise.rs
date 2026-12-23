@@ -29,11 +29,15 @@ impl Link {
     }
 
     pub async fn reading(&self, at: Instant, outcomes: Vec<(usize, Outcome)>) -> bool {
-        self.emit(Event::Reading { connection: Arc::clone(&self.alias), at, outcomes }).await
+        self.sampled(at, Some(at), outcomes).await
     }
 
     pub async fn unchanged(&self, at: Instant, outcomes: Vec<(usize, Outcome)>) -> bool {
-        self.emit(Event::Unchanged { connection: Arc::clone(&self.alias), at, outcomes }).await
+        self.sampled(at, None, outcomes).await
+    }
+
+    pub async fn sampled(&self, at: Instant, sampled: Option<Instant>, outcomes: Vec<(usize, Outcome)>) -> bool {
+        self.emit(Event::Reading { connection: Arc::clone(&self.alias), at, sampled, outcomes }).await
     }
 
     pub async fn notice(&self, what: &'static str, detail: String) -> bool {
