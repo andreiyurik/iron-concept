@@ -207,22 +207,26 @@ class TestFuzzing(unittest.TestCase):
             steps,
         )
 
-    def fuzz_with(self, behaviour):
+    def fuzz_with(self, behaviour, targets="abcde"):
         script = textwrap.dedent(self.fuzz.split("- name: Fuzz every target for 60 s")[1].split("run: |\n")[1].split("      - name:")[0])
         with tempfile.TemporaryDirectory() as folder:
             cargo = os.path.join(folder, "cargo")
             with open(cargo, "w") as file:
-                file.write(f"#!/bin/sh\nif [ $3 = list ]; then printf 'a\\nb\\nc\\nd\\ne\\n'; exit; fi\necho $6 >> {folder}/ran\n{behaviour}\n")
+                file.write(f"#!/bin/sh\nif [ $3 = list ]; then printf '%s' '{chr(10).join(targets)}'; exit; fi\necho $6 >> {folder}/ran\n{behaviour}\n")
             os.chmod(cargo, 0o755)
             env = dict(os.environ, PATH=f"{folder}:{os.environ['PATH']}", RUNNER_TEMP=folder, NIGHTLY="nightly")
             done = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
-            with open(os.path.join(folder, "ran")) as file:
+            ran = os.path.join(folder, "ran")
+            open(ran, "a").close()
+            with open(ran) as file:
                 return done, sorted(file.read().split())
 
     def test_req_tst_002_one_failing_target_fails_the_job_and_the_others_still_run(self):
         done, ran = self.fuzz_with("echo 'Done 9 runs in 61 second(s)'")
         self.assertEqual((done.returncode, ran), (0, list("abcde")), done.stderr)
-        for behaviour in ("[ $6 != b ] || exit 77; echo 'Done 9 runs in 61 second(s)'", "[ $6 = b ] || echo 'Done 9 runs in 61 second(s)'"):
+        self.assertNotEqual(self.fuzz_with("echo 'Done 9 runs in 61 second(s)'", targets="")[0].returncode, 0)
+        done_then_leak = "echo 'Done 9 runs in 61 second(s)'; [ $6 != b ] || exit 77"
+        for behaviour in (done_then_leak, "[ $6 != b ] || exit 77; echo 'Done 9 runs in 61 second(s)'", "[ $6 = b ] || echo 'Done 9 runs in 61 second(s)'"):
             done, ran = self.fuzz_with(behaviour)
             self.assertNotEqual(done.returncode, 0)
             self.assertEqual(ran, list("abcde"))
