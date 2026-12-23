@@ -126,7 +126,7 @@ fn req_cmd_013_the_command_service_checks_every_request_before_issuing_it() {
     let doc = vector("commands.yaml");
     let base = &doc["request"]["definition"];
     let cases = doc["request"]["cases"].as_array().unwrap();
-    assert!(cases.len() >= 15);
+    assert!(cases.len() >= 22);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let def = definition(&merged(base, &case["definition"]));
@@ -136,12 +136,18 @@ fn req_cmd_013_the_command_service_checks_every_request_before_issuing_it() {
             role: Role::parse(r["role"].as_str().unwrap()).unwrap(),
             confirmed: r["confirmed"].as_bool().unwrap_or(false),
             feedback: sample(&r["feedback"]),
-            last_issued_at: (!r["last_issued"].is_null()).then(|| seconds(&r["last_issued"])),
+            cooldown_since: r["issued"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|issue| CommandDef::cooldown_covers(value(&issue["value"])))
+                .map(|issue| seconds(&issue["at"]))
+                .max(),
             now: if r["now"].is_null() { Timestamp::from_epoch_ms(1_000_000) } else { seconds(&r["now"]) },
         };
         let got = check(&def, &request);
         match (&case["expect"]["accepted"], case["expect"]["refused"].as_str()) {
-            (J::Number(n), None) => assert_eq!(got, Ok(Value::Number(n.as_f64().unwrap())), "{name}"),
+            (accepted @ (J::Number(_) | J::Bool(_)), None) => assert_eq!(got, Ok(value(accepted)), "{name}"),
             (_, Some(code)) => assert_eq!(got.map_err(|r| r.code()), Err(code), "{name}"),
             other => panic!("{name}: bad expectation {other:?}"),
         }

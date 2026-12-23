@@ -1,3 +1,4 @@
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -6,12 +7,12 @@ use iron_command::{Journal, Running, Settings, SubmitError, SubmitRequest, Submi
 use iron_domain::auth::Actor;
 use iron_domain::command::CommandDef;
 use iron_domain::path::{AreaName, CommandPath, EdgeId};
-use iron_domain::rule::NamedRule;
+use iron_domain::rule::{NamedRule, RulePath};
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{Hello, Ownership, PROTOCOL_VERSION};
 use iron_domain::{TagType, Value};
 use iron_testkit::dir::TempDir;
-use iron_transport::{in_process, Bus, CommandSender, Config, SystemClock};
+use iron_transport::{in_process, Bus, Clock, CommandSender, Config, SystemClock};
 
 fn new_command(request_id: &str) -> NewCommand {
     NewCommand {
@@ -105,7 +106,7 @@ async fn req_cmd_002_a_command_that_cannot_be_journaled_is_refused_and_never_sen
 #[tokio::test(flavor = "multi_thread")]
 async fn req_cmd_023_the_command_service_refuses_a_rule_in_manual_and_the_journal_keeps_manual_across_reopening() {
     use iron_command::{ManualError, ManualRequest};
-    use iron_domain::rule::{Condition, RuleDef, RulePath, Trigger};
+    use iron_domain::rule::{Condition, RuleDef, Trigger};
     let dir = TempDir::new("command-journal-manual");
     let path = dir.join("commands.db");
     let Bus { commands, .. } = in_process(Config::new("site", "h", Vec::new()), Arc::new(SystemClock)).unwrap();
@@ -146,4 +147,59 @@ async fn req_cmd_023_the_command_service_refuses_a_rule_in_manual_and_the_journa
     let cleared = commander.change_manual(manual("site", false), &Actor::local()).await;
     assert_eq!(cleared, Ok(Vec::new()), "a scope left in manual by a removed rule can always be taken out of it");
     assert!(commander.in_manual().is_empty());
+}
+
+struct SetClock(AtomicI64);
+
+impl Clock for SetClock {
+    fn now(&self) -> Timestamp {
+        Timestamp::from_epoch_ms(self.0.load(Ordering::SeqCst))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_013_a_stop_passes_the_cooldown_for_a_person_and_a_rule_and_starts_stay_apart_across_a_restart() {
+    let dir = TempDir::new("command-journal-cooldown");
+    let path = dir.join("commands.db");
+    let clock = Arc::new(SetClock(AtomicI64::new(1_000_000)));
+    let start = || {
+        let mut def = CommandDef::new(TagType::Bool);
+        def.cooldown = Some(Millis::from_secs(10));
+        let definition = iron_command::Definition::new(def, Millis::from_secs(9));
+        let definitions = [(CommandPath::parse("pump_1.run").unwrap(), definition)].into_iter().collect();
+        let Bus { commands, .. } = in_process(Config::new("site", "h", Vec::new()), clock.clone()).unwrap();
+        let settings = Settings { config_hash: "h".into(), retention: Millis::from_mins(10) };
+        let journal = Journal::open(&path).unwrap();
+        iron_command::start(definitions, journal, commands, clock.clone(), Arc::new(|_: &str| None), Arc::new(|_| {}), settings).unwrap()
+    };
+    let rule = RulePath::parse("pump_1.run.demand").unwrap().actor();
+    let mut running = start();
+    let steps = [
+        (0, true, Actor::local(), None),
+        (1, false, Actor::local(), None),
+        (2, false, rule.clone(), None),
+        (3, true, Actor::local(), Some("cooldown")),
+        (4, true, rule.clone(), Some("cooldown")),
+        (5, false, Actor::local(), None),
+        (10, true, rule.clone(), None),
+        (11, false, rule, None),
+        (19, true, Actor::local(), Some("cooldown")),
+        (20, true, Actor::local(), None),
+    ];
+    for (second, value, actor, refused) in steps {
+        if second == 4 {
+            running.task.abort();
+            let _ = running.task.await;
+            running = start();
+        }
+        clock.0.store(1_000_000 + second * 1_000, Ordering::SeqCst);
+        let request =
+            SubmitRequest { command: "pump_1.run".into(), value: Value::Bool(value), request_id: format!("r-{second}"), confirmed: true };
+        let code = match running.commander.submit(request, actor).await.unwrap() {
+            Submitted::Issued(_) => None,
+            Submitted::Refused { code, .. } => Some(code),
+            other => panic!("second {second}: {other:?}"),
+        };
+        assert_eq!(code.as_deref(), refused, "second {second}, value {value}");
+    }
 }

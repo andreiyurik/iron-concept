@@ -4,7 +4,9 @@ The only path that writes to equipment. A command needs a `target` and a
 `type`; it may add `limits`, `max_step`, `requires_role`, `requires_confirm`,
 `cooldown`, and a `feedback_tag` that reads back what happened, with
 `feedback_timeout` (10s by default) and `feedback_tolerance` (1 % of the
-limits by default). `max_step` is measured from the feedback tag, so it needs
+limits by default). A bool command's `cooldown` runs from start to start and
+never holds back `false`, so make `true` the value that starts the machine.
+`max_step` is measured from the feedback tag, so it needs
 one. A tag never has a `target`; a command is never a tag.
 
 ```yaml
