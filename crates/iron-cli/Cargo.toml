@@ -25,4 +25,5 @@ iron-domain = { path = "../iron-domain" }
 iron-edge = { path = "../iron-edge" }
 iron-server = { path = "../iron-server" }
 iron-testkit = { path = "../iron-testkit" }
+iron-transport = { path = "../iron-transport" }
 tokio = { version = "1.54.1", default-features = false, features = ["macros", "net", "rt", "rt-multi-thread", "time"] }

@@ -118,3 +118,71 @@ fn req_agt_015_a_run_stops_at_its_time_limit_and_says_so() {
     assert!(!stopped[0].passed && stopped[0].failures[0].contains("time limit"), "{stopped:?}");
     assert!(sim::test(&files, sim::TIME_LIMIT).unwrap()[0].passed);
 }
+
+const SUPPRESSED_BY_A_STOPPED_PUMP: &str = "\
+pump:
+  running: { source: \"sim://step:false:true:1h\", type: bool }
+  pressure:
+    source: \"sim://walk:5:1:0:10\"
+    type: float32
+    unit: bar
+    range: [0, 10]
+    alarms:
+      low: { limit: 2, on_delay: 10s, priority: 2, message: Low, suppressed_when: \"!pump.running\" }
+";
+
+fn run_pump(scenario: &str) -> sim::Outcome {
+    let checked = check(&Files::from([("config/tags/pump.yaml".to_string(), SUPPRESSED_BY_A_STOPPED_PUMP.to_string())]));
+    assert!(checked.report.is_valid(), "{:#?}", checked.report.diagnostics);
+    sim::run("test/sim/scenarios/s.yaml", scenario, &checked.project, &[])
+}
+
+#[test]
+fn req_tst_013_a_suppressed_alarm_is_neither_active_nor_normal() {
+    let o = run_pump(
+        "\
+timeline:
+  - { t: 0s, set: { pump.running: false, pump.pressure: 0.5 } }
+  - { t: 40s, set: { pump.running: true } }
+assertions:
+  - { at: 9s, expect: { pump.pressure.low: normal } }
+  - { at: 30s, expect: { pump.pressure.low: suppressed } }
+  - { at: 49s, expect: { pump.pressure.low: suppressed } }
+  - { at: 50s, expect: { pump.pressure.low: active } }
+",
+    );
+    assert!(o.passed, "{:#?}", o.failures);
+}
+
+#[test]
+fn req_tst_013_a_condition_without_a_value_does_not_suppress() {
+    let o = run_pump(
+        "\
+timeline:
+  - { t: 0s, set: { pump.pressure: 0.5 } }
+assertions:
+  - { at: 10s, expect: { pump.pressure.low: active } }
+",
+    );
+    assert!(o.passed, "{:#?}", o.failures);
+}
+
+#[test]
+fn req_tst_013_a_mismatch_names_the_state_it_got_and_a_wrong_state_the_allowed_ones() {
+    let o = run_pump(
+        "\
+timeline:
+  - { t: 0s, set: { pump.running: false, pump.pressure: 0.5 } }
+assertions:
+  - { at: 30s, expect: { pump.pressure.low: normal } }
+  - { at: 31s, expect: { pump.pressure.low: silenced } }
+",
+    );
+    assert_eq!(
+        o.failures,
+        [
+            "at 30s: expected pump.pressure.low normal, got suppressed (pump.pressure = 0.5, quality Good)",
+            "at 31s: 'pump.pressure.low' must be `active`, `normal`, or `suppressed`",
+        ]
+    );
+}

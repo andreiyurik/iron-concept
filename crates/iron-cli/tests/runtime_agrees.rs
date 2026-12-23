@@ -2,12 +2,19 @@ use iron_config::model::Project;
 use iron_config::{check, Files};
 use iron_core::manifest::{self, Manifest};
 use iron_domain::alarm::{Condition, NamedAlarm};
-use iron_domain::path::{EdgeId, Segment};
+use iron_domain::path::{EdgeId, Segment, TagPath};
 use iron_domain::time::Millis;
+use iron_domain::transport::{DataMessage, SampleMessage};
+use iron_domain::{Quality, Value};
 use iron_edge::{EdgeConfig, Plan};
-use iron_server::TagEngine;
+use iron_server::{AlarmJournal, Server, TagEngine};
 use iron_testkit::repo;
+use iron_testkit::time::{at, SECOND, T0};
+use iron_transport::ManualClock;
 use serde_json::Value as Json;
+use std::collections::BTreeSet;
+use std::fmt::Write;
+use std::sync::Arc;
 use std::time::Duration;
 
 const EDGE: Segment = Segment::new("edge_01");
@@ -224,4 +231,81 @@ fn req_agt_006_007_req_cmd_012_the_runtime_runs_the_values_the_manifest_shows() 
     }
     assert!(on_edge >= 20 && on_server >= 20, "only {on_edge} edge plans and {on_server} server engines compared");
     assert!(on_commands >= 3, "only {on_commands} commands compared");
+}
+
+const TWO_SUPPRESSED_ALARMS: &str = r#"
+pump:
+  standby: { source: modbus://plc/coil/0, type: bool }
+  flow: { source: modbus://plc/holding/0, type: float32, range: [0, 100] }
+  speed: { source: modbus://plc/holding/2, type: float32, range: [0, 100] }
+  per_turn:
+    derived: "pump.flow / pump.speed"
+    type: float64
+    range: [0, 100]
+    alarms:
+      low: { limit: 5, on_delay: 3s, priority: 2, message: Low, suppressed_when: pump.standby }
+  doubled:
+    derived: "pump.flow * 2"
+    type: float64
+    range: [0, 200]
+    alarms:
+      low: { limit: 10, on_delay: 3s, priority: 2, message: Low, suppressed_when: "pump.per_turn < 4" }
+"#;
+
+const STANDBY_FLOW_SPEED_BY_SECOND: [(i64, bool, f64, f64); 9] = [
+    (0, true, 2.0, 1.0),
+    (10, false, 2.0, 1.0),
+    (12, false, 2.0, 0.0),
+    (20, false, 2.0, 1.0),
+    (25, true, 2.0, 1.0),
+    (30, false, 2.0, 1.0),
+    (35, false, 2.0, 0.0),
+    (45, false, 2.0, 1.0),
+    (50, false, 50.0, 1.0),
+];
+
+#[test]
+fn req_tst_013_req_alm_018_a_scenario_and_the_server_tell_the_operator_the_same() {
+    let files = Files::from([
+        ("config/connections.yaml".to_string(), "plc: { host: 127.0.0.1 }\n".to_string()),
+        ("config/tags/pump.yaml".to_string(), TWO_SUPPRESSED_ALARMS.to_string()),
+    ]);
+    let checked = check(&files);
+    assert!(checked.report.is_valid(), "{:#?}", checked.report.diagnostics);
+    let clock = Arc::new(ManualClock::new(at(T0)));
+    let journal = AlarmJournal::open_in_memory(&checked.project).unwrap();
+    let server = Server::new(&checked.project, &[], HEARTBEAT, journal, clock.clone());
+    let (mut timeline, mut assertions, mut told) = ("timeline:\n".to_string(), Vec::new(), BTreeSet::new());
+    for second in 0..60 {
+        let now = at(T0 + second * SECOND);
+        clock.set(now);
+        let step = STANDBY_FLOW_SPEED_BY_SECOND.iter().find(|(at, ..)| *at == second);
+        if let Some((_, standby, flow, speed)) = step {
+            let values = [("standby", Value::Bool(*standby)), ("flow", Value::Number(*flow)), ("speed", Value::Number(*speed))];
+            let samples = values.map(|(name, value)| {
+                let tag = TagPath::parse(&format!("pump.{name}")).unwrap();
+                DataMessage::Sample(SampleMessage { tag, value: Some(value), quality: Quality::Good, ts: now, clock_suspect: false })
+            });
+            server.ingest_own(&samples).unwrap();
+            writeln!(timeline, "  - {{ t: {second}s, set: {{ pump.standby: {standby}, pump.flow: {flow}, pump.speed: {speed} }} }}")
+                .unwrap();
+        } else {
+            server.tick().unwrap();
+        }
+        for tag in ["pump.per_turn", "pump.doubled"] {
+            let state = server.journal().alarm(&TagPath::parse(tag).unwrap(), "low").unwrap().state;
+            let says = match (state.active, state.annunciated()) {
+                (false, _) => "normal",
+                (true, true) => "active",
+                (true, false) => "suppressed",
+            };
+            told.insert((tag, says));
+            assertions.push(format!("  - {{ at: {second}s, expect: {{ {tag}.low: {says} }} }}\n"));
+        }
+    }
+    assert_eq!(told.len(), 6, "both alarms pass through all three states: {told:?}");
+    for asked in assertions.iter().cloned().chain([assertions.concat()]) {
+        let outcome = iron_core::sim::run("s.yaml", &format!("{timeline}assertions:\n{asked}"), &checked.project, &[]);
+        assert!(outcome.passed, "{:#?}", outcome.failures);
+    }
 }

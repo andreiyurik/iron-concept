@@ -107,12 +107,19 @@ assertions:
 
 A scenario sets tags in **engineering units** and refers to an alarm as
 `<tag path>.<alarm name>`. The timeline takes `set` and, with a PLC program,
-`command`; an assertion expects an alarm state (`active` or `normal`) or a tag's
-value. A project's PLC program in Structured Text runs inside the same scenarios
+`command`; an assertion expects an alarm state or a tag's value. A project's PLC program in Structured Text runs inside the same scenarios
 ([plc-logic.md](plc-logic.md#executing-it-in-a-scenario)). Only then do `sim://`
 sources and `simulate:` generators
 ([protocol-drivers.md](protocol-drivers.md#simulator-addressing)) feed a scenario; without a program a tag has a value once the timeline sets it.
 Injected faults are *deferred* ([deferred.md](../business/deferred.md)).
+
+- An assertion MUST tell what the operator is told, by the server's own rules
+  for `suppressed_when`
+  ([alarm-engine.md](alarm-engine.md#suppression-at-the-server)). An alarm is
+  `normal` while it is not raised, suppressed or not; `active` when it is raised
+  and not suppressed; `suppressed` when it is raised and suppressed. A failed
+  assertion names the state it got, and an unknown state is refused with these
+  three. `REQ-TST-013 unit`
 
 ```bash
 iron test --sim

@@ -21,7 +21,12 @@ assertions:
 - `set` gives a tag a value from then on. A derived tag, or one a PLC program
   computes, cannot be set.
 - `expect` takes a tag with its value, or an alarm (`AREA.TAG.ALARM`) as
-  `active` or `normal`. An alarm with `on_delay` is active only after it.
+  `active`, `normal`, or `suppressed`. An alarm with `on_delay` is active only
+  after it.
+- `suppressed`: the limit is crossed, but `suppressed_when` keeps the alarm from
+  the operator. It lasts one more `on_delay` after the condition ends, then the
+  alarm is `active`. A condition that reads a tag with no value does not
+  suppress: `set` its tags too.
 - With a program under `plc/`, `command: { pump_1.run: true }` in the timeline
   sends a command to it, and the tags no `set` has named follow their
   `simulate:`. Without one, a command is an error and a tag has no value until
