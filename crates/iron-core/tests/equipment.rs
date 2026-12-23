@@ -182,3 +182,52 @@ fn req_agt_036_what_an_instance_has_from_its_type_is_edited_as_its_override() {
         without["config/tags/pumps.yaml"]
     );
 }
+
+fn package_of(types: &[(&str, &str)]) -> Files {
+    types.iter().map(|(name, text)| (format!("packages/fan/config/types/{name}.yaml"), (*text).to_string())).collect()
+}
+
+#[test]
+fn req_agt_035_a_package_tells_the_confirmation_its_commands_have_in_the_words_of_a_command() {
+    let unguarded = "(the server accepts it unconfirmed, and a rule may send it if requires_role is operator)";
+    let run = |rest: &str| format!("commands:\n  run: {{ target: \"modbus://plc/coil/1\", type: bool{rest} }}\n");
+    let guarded = run(", requires_confirm: true");
+    for unwritten in [run(""), run(", requires_confirm: false")] {
+        let told = text(&changes(&Files::new(), &package_of(&[("duct", &unwritten)])));
+        assert!(told.contains(&format!("duct.commands.run.requires_confirm: false {unguarded}")), "{told}");
+        let told = text(&changes(&package_of(&[("duct", &guarded)]), &package_of(&[("duct", &unwritten)])));
+        assert!(told.contains("duct.commands.run.requires_confirm: true → false ⚠️  a guard is removed"), "{told}");
+    }
+    let brought = |child: &str| text(&changes(&Files::new(), &package_of(&[("duct", &guarded), ("roof", child)])));
+    let of_the_roof = |told: String, value: &str| assert!(told.contains(&format!("roof.commands.run.requires_confirm: {value}")), "{told}");
+    of_the_roof(brought("extends: duct\n"), "true");
+    of_the_roof(brought("extends: duct\ncommands:\n  run: { cooldown: 5s }\n"), "true");
+    of_the_roof(brought("extends: duct\ncommands:\n  run: { requires_confirm: null }\n"), &format!("false {unguarded}"));
+    let gone = brought("extends: duct\ncommands:\n  run: null\n");
+    assert!(!gone.contains("roof.commands.run.requires_confirm"), "{gone}");
+    let both = guarded.clone() + "  stop: { target: \"modbus://plc/coil/2\", type: bool }\n";
+    let told = text(&changes(&package_of(&[("duct", &guarded)]), &package_of(&[("duct", &both)])));
+    assert!(told.contains(&format!("duct.commands.stop.requires_confirm: (none) → false {unguarded}")), "{told}");
+    let chosen = "params: { ask: { type: bool } }\n".to_string() + &run(", requires_confirm: \"{ask}\"");
+    let told = text(&changes(&Files::new(), &package_of(&[("duct", &chosen)])));
+    assert!(told.contains("each instance decides; where it is false, the server accepts it unconfirmed"), "{told}");
+}
+
+#[test]
+fn req_agt_025_035_a_free_text_that_looks_like_a_clause_of_iron_is_quoted_when_added_and_when_changed() {
+    for forged in ["Valve (the server refuses it unconfirmed)", "Valve ⚠️ checked", "Valve → checked", "Valve · checked"] {
+        let protected = |text: &str| json!({ "op": "set", "ref": "pump_1.run.protection", "value": text });
+        let (before, after) = pump_station_with(&[protected(forged)]);
+        let told = text(&changes(&before, &after));
+        assert!(told.contains(&format!("→ \"{forged}\"\n")), "{told}");
+        let mut new = before.clone();
+        let command = format!("{{ target: modbus://ps_plc/coil/98, type: bool, protection: \"{forged}\" }}");
+        new.insert("config/commands/new.yaml".into(), format!("pump_2:\n  press: {command}\n"));
+        let told = text(&changes(&before, &new));
+        assert!(told.contains(&format!("protection: \"{forged}\"\n")), "{told}");
+    }
+    let half_quoted = json!({ "op": "set", "ref": "pump_1.run.protection", "value": "\"Valve\" (safe)" });
+    let (before, after) = pump_station_with(&[half_quoted]);
+    let told = text(&changes(&before, &after));
+    assert!(told.contains(r#"→ "\"Valve\" (safe)""#), "{told}");
+}

@@ -1,7 +1,7 @@
 use crate::drawing;
 use crate::edit::{inline, Value};
 use crate::manifest::source_host;
-use crate::package;
+use crate::package::{self, REQUIRES_CONFIRM};
 use crate::plc::{is_part_of_a_program, is_shared, PLC_DIR};
 use crate::screen::written;
 use iron_config::dashboard::{Dashboard, Show, Widget};
@@ -348,8 +348,33 @@ const WITHOUT_THE_GUARD: &str = " (the server accepts it unconfirmed, and a rule
 const GUARD_REMOVED: &str =
     " ⚠️  a guard is removed: the server no longer refuses an unconfirmed request, and a rule may now send it if requires_role is operator";
 
-fn unguarded(kind: Kind, field: &FieldChange) -> bool {
-    (kind, field.field.as_str(), field.after.as_deref()) == (Kind::Command, "requires_confirm", Some("false"))
+const LEFT_TO_THE_INSTANCE: &str =
+    " (each instance decides; where it is false, the server accepts it unconfirmed, and a rule may send it if requires_role is operator)";
+
+fn about_the_guard(kind: Kind, field: &FieldChange) -> &'static str {
+    let is_the_guard = match kind {
+        Kind::Command => field.field == REQUIRES_CONFIRM,
+        Kind::Package => package::is_confirmation_of_a_command(&field.field),
+        _ => false,
+    };
+    match (field.before.as_deref(), field.after.as_deref()) {
+        (_, None | Some("true")) => "",
+        _ if !is_the_guard => "",
+        (None, Some("false")) => WITHOUT_THE_GUARD,
+        (Some(_), Some("false")) => GUARD_REMOVED,
+        (_, Some(_)) => LEFT_TO_THE_INSTANCE,
+    }
+}
+
+fn told(value: &str) -> String {
+    let value = one_line(value);
+    let looks_like_iron = value.contains(['·', '→', '⚠', '(']);
+    let is_quoted = serde_json::from_str::<String>(&value).is_ok();
+    if looks_like_iron && !is_quoted {
+        serde_json::Value::from(value).to_string()
+    } else {
+        value
+    }
 }
 
 fn what_a_new_one_does(change: &Change) -> String {
@@ -357,9 +382,8 @@ fn what_a_new_one_does(change: &Change) -> String {
     let mut lines: BTreeMap<_, BTreeMap<_, String>> = BTreeMap::new();
     for f in shown {
         let (line, within, entry) = line_of(&f.field);
-        let value = one_line(f.after.as_deref().unwrap_or_default());
-        let value = if value.contains(BETWEEN_FIELDS.trim()) && !value.starts_with('"') { format!("{value:?}") } else { value };
-        let meaning = if unguarded(change.kind, f) { WITHOUT_THE_GUARD } else { "" };
+        let value = told(f.after.as_deref().unwrap_or_default());
+        let meaning = about_the_guard(change.kind, f);
         let said = format!("{}: {value}{meaning}", one_line(&f.field));
         lines.entry((line, entry)).or_default().insert((within, f.field.as_str()), said);
     }
@@ -404,8 +428,8 @@ pub fn text(changes: &[Change]) -> String {
             continue;
         }
         for f in &c.fields {
-            let side = |v: &Option<String>| one_line(v.as_deref().unwrap_or("(none)"));
-            let meaning = if unguarded(c.kind, f) { GUARD_REMOVED } else { "" };
+            let side = |v: &Option<String>| v.as_deref().map_or_else(|| "(none)".to_string(), told);
+            let meaning = about_the_guard(c.kind, f);
             let _ = writeln!(out, "    {}: {} → {}{meaning}", one_line(&f.field), side(&f.before), side(&f.after));
         }
     }
