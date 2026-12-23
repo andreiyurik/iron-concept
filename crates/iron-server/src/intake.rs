@@ -6,10 +6,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use iron_config::model::{historian_full_tag, Project, HISTORIAN_FULL_ALARM};
-use iron_domain::alarm_state::Action;
+use iron_domain::alarm_state::{Action, SuppressionGate};
 use iron_domain::path::TagPath;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{DataMessage, Ownership};
+use iron_domain::Quality;
 use iron_historian::{write_retrying, Storage};
 use iron_transport::{Clock, DataReceiver, Delivery};
 
@@ -76,11 +77,40 @@ struct Observed {
     suppression: Vec<Suppression>,
 }
 
+struct Suppressing {
+    condition: Condition,
+    on_delay: Millis,
+    holds: bool,
+    gate: SuppressionGate,
+}
+
+impl Suppressing {
+    fn new(condition: Condition, project: &Project) -> Suppressing {
+        let alarms = project.tags.get(&condition.alarm.tag).map(|tag| tag.alarms.as_slice()).unwrap_or_default();
+        let on_delay = alarms.iter().find(|a| a.name == condition.alarm.alarm).map_or(Millis::ZERO, |a| a.def.on_delay);
+        Suppressing { condition, on_delay, holds: false, gate: SuppressionGate::default() }
+    }
+
+    fn reads_any(&self, tags: &BTreeSet<TagPath>) -> bool {
+        self.condition.suppressed_when.refs().iter().any(|r| tags.contains(*r))
+    }
+
+    fn judge(&mut self, engine: &TagEngine, reevaluate: bool, now: Timestamp) -> Option<Suppression> {
+        if reevaluate {
+            self.holds = engine.suppresses(&self.condition.suppressed_when);
+        }
+        let alarm = &self.condition.alarm;
+        let readable = engine.current(alarm.tag.as_str()).is_some_and(|state| state.value.is_some() && state.quality != Quality::Bad);
+        let suppressed = self.gate.judge(now, self.holds, readable, self.on_delay)?;
+        Some(Suppression { alarm: alarm.clone(), suppressed })
+    }
+}
+
 pub struct Server {
     clock: Arc<dyn Clock>,
     owners: Vec<Ownership>,
     full_signal: Mutex<FullSignal>,
-    conditions: Vec<Condition>,
+    suppressing: Mutex<Vec<Suppressing>>,
     first_batch: AtomicBool,
     commits: Mutex<()>,
     engine: Mutex<TagEngine>,
@@ -102,7 +132,7 @@ impl Server {
             clock,
             owners: ownership.to_vec(),
             full_signal: Mutex::new(FullSignal::new()),
-            conditions: journal.conditions(),
+            suppressing: Mutex::new(journal.conditions().into_iter().map(|c| Suppressing::new(c, project)).collect()),
             first_batch: AtomicBool::new(true),
             commits: Mutex::new(()),
             engine: Mutex::new(TagEngine::new(project, ownership, heartbeat)),
@@ -191,13 +221,12 @@ impl Server {
         messages.extend(applied.produced);
         messages.extend(ticked.produced);
         let every = self.first_batch.swap(false, Ordering::SeqCst);
-        let suppression = self
-            .conditions
-            .iter()
-            .filter(|c| {
-                every || c.suppressed_when.refs().iter().any(|r| applied.changed.contains(*r) || applied.became_unknown.contains(*r))
+        let suppression = locked(&self.suppressing)
+            .iter_mut()
+            .filter_map(|s| {
+                let reevaluate = every || s.reads_any(&applied.changed) || s.reads_any(&applied.became_unknown);
+                s.judge(&engine, reevaluate, now)
             })
-            .map(|c| Suppression { alarm: c.alarm.clone(), suppressed: engine.suppresses(&c.suppressed_when) })
             .collect();
         Observed { messages, changed: applied.changed, unknown: applied.became_unknown, suppression }
     }

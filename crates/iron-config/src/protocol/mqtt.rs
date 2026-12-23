@@ -88,6 +88,17 @@ pub struct Settings {
     pub max_age: Millis,
 }
 
+impl Settings {
+    #[must_use]
+    pub fn max_age_of(&self, address: &Address) -> Option<Millis> {
+        match address.max_age {
+            Some(MaxAge::Unlimited) => None,
+            Some(MaxAge::Limit(limit)) => Some(limit),
+            None => Some(self.max_age),
+        }
+    }
+}
+
 #[must_use]
 pub fn password_variable(alias: &str) -> String {
     format!("{PASSWORD_VARIABLE_PREFIX}{}", alias.to_ascii_uppercase())

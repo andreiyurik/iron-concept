@@ -71,7 +71,7 @@ async fn req_agt_020_023_a_running_site_is_read_with_a_token_from_a_file_and_nev
     })
     .await;
     let level = &values["values"][0];
-    assert_eq!((&level["tag"], &level["quality"], &level["unit"]), (&json!("plant.level"), &json!("GOOD"), &json!("%")));
+    assert_eq!((&level["tag"], &level["quality"], &level["unit"]), (&json!("plant.level"), &json!("UNCERTAIN"), &json!("%")));
     assert!(level["age_s"].as_i64().unwrap() < 60 && values["page"]["of"] == 1, "{values:#}");
     let first = read(&["values", "--limit", "1"]);
     assert_eq!(first["page"], json!({ "offset": 0, "shown": 1, "of": 2, "next_offset": 1 }));

@@ -24,6 +24,7 @@ pub struct TagSpec {
     pub deadband: f64,
     pub alarms: Vec<NamedAlarm>,
     pub derived: Option<Expr>,
+    pub invented: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -83,6 +84,7 @@ fn spec(path: &TagPath, tag: &iron_config::model::Tag) -> TagSpec {
         deadband: tag.deadband,
         alarms: tag.alarms.clone(),
         derived: tag.derived.clone(),
+        invented: false,
     }
 }
 

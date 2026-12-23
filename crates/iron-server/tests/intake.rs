@@ -95,9 +95,9 @@ fn req_eng_011_a_subscription_starts_with_the_current_state() {
     let first: Vec<Update> = std::iter::from_fn(|| sub.try_next()).map(|d| d.update).collect();
     assert!(matches!(&first[0], Update::Tag { tag, .. } if tag == "zone_1.temp"));
     let alarms: Vec<_> = first[1..].iter().filter_map(|u| if let Update::Alarm(v) = u { Some(v) } else { None }).collect();
-    assert_eq!(alarms.len(), 5, "every configured alarm and the historian's own");
+    assert_eq!(alarms.len(), 9, "4 configured alarms, the historian's own, and 2 for each of the 2 connections");
     assert_eq!(alarms.iter().find(|v| v.tag == "zone_1.temp" && v.alarm == "high").unwrap().lifecycle(), Lifecycle::UnackActive);
-    assert_eq!(first.len(), 6, "no state for a tag that never reported");
+    assert_eq!(first.len(), 10, "no state for a tag that never reported");
 }
 
 #[test]

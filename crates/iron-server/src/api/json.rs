@@ -1,4 +1,4 @@
-use iron_config::model::{Project, Tag};
+use iron_config::model::{Project, Source, Tag};
 use iron_domain::alarm::Condition;
 use iron_domain::history::{Bucket, Item, Stored};
 use iron_domain::path::{AreaName, TagPath};
@@ -54,6 +54,7 @@ fn tag(path: &TagPath, tag: &Tag) -> Json {
         "range": tag.range.map(|(lo, hi)| json!([lo, hi])),
         "decimals": tag.decimals(),
         "origin": if tag.derived.is_some() { "derived" } else { "source" },
+        "simulated": matches!(tag.source, Some(Source::Sim(_))),
         "alarms": alarms,
     })
 }

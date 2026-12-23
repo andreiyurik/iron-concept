@@ -54,9 +54,18 @@ pub struct SystemTag {
     pub value: Value,
 }
 
+fn connection_tag(edge: &EdgeId, alias: &Alias) -> TagPath {
+    TagPath::system(edge).leaf(CONNECTIONS).segment(alias)
+}
+
+#[must_use]
+pub fn online_tag(edge: &EdgeId, alias: &Alias) -> TagPath {
+    connection_tag(edge, alias).leaf(ONLINE)
+}
+
 #[must_use]
 pub fn system_tags(edge: &EdgeId, alias: &Alias, health: &Health) -> [SystemTag; 2] {
-    let connection = TagPath::system(edge).leaf(CONNECTIONS).segment(alias);
+    let connection = connection_tag(edge, alias);
     [
         SystemTag { path: connection.leaf(ONLINE), ty: TagType::Bool, value: Value::Bool(health.online()) },
         SystemTag { path: connection.leaf(OVERRUNS), ty: TagType::Uint32, value: Value::Number(f64::from(health.overruns())) },

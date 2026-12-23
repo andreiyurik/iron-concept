@@ -143,6 +143,27 @@ pub struct AlarmState {
     pub shelved_until: Option<Timestamp>,
     pub out_of_service: bool,
     pub suppressed: bool,
+    pub untold: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SuppressionGate {
+    free_since: Option<Timestamp>,
+}
+
+impl SuppressionGate {
+    pub fn judge(&mut self, now: Timestamp, condition_holds: bool, tag_readable: bool, on_delay: Millis) -> Option<bool> {
+        if condition_holds {
+            self.free_since = None;
+            return Some(true);
+        }
+        if !tag_readable {
+            self.free_since = None;
+            return None;
+        }
+        let since = *self.free_since.insert(self.free_since.map_or(now, |since| since.min(now)));
+        (now.saturating_since(since) >= on_delay).then_some(false)
+    }
 }
 
 impl AlarmState {
@@ -177,7 +198,11 @@ impl AlarmState {
         }
         let activation = transition == AlarmTransition::Active;
         if activation {
+            self.untold = !late && self.suppressed && (self.untold || !self.unacknowledged);
             self.unacknowledged = true;
+        }
+        if !self.active && self.suppressed && self.untold {
+            (self.unacknowledged, self.untold) = (false, false);
         }
         Applied { change: Change::Event { transition, ts, late }, annunciate: activation && self.annunciated() }
     }
@@ -192,7 +217,7 @@ impl AlarmState {
                 if !self.unacknowledged {
                     return Err(Refusal::NotUnacknowledged);
                 }
-                self.unacknowledged = false;
+                (self.unacknowledged, self.untold) = (false, false);
                 Change::Acknowledged
             }
             Action::Shelve { duration, reason } => {
@@ -258,6 +283,8 @@ impl AlarmState {
         if suppressed {
             Some(Applied { change: Change::Suppressed, annunciate: false })
         } else {
+            self.unacknowledged |= self.active;
+            self.untold = false;
             Some(Applied { change: Change::Unsuppressed, annunciate: self.demands_attention() })
         }
     }

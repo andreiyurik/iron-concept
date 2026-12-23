@@ -5,7 +5,7 @@
 #   event: { transition, ts }        an alarm event, as an edge or the server's detection sends it
 #   act: { action, role, duration, reason }
 #                                    acknowledge | shelve | unshelve | remove | return
-#   suppressed: true | false         the alarm's suppressed_when, as the server evaluated it
+#   suppressed: true | false         the alarm enters or leaves suppression (see `suppression` below)
 #   tick: true                       time passing alone
 # `expect` after the step: `state`, and when given `annunciated` (the alarm is shown and
 # notified), `shelved_until` (null: not shelved), `out_of_service`, `suppressed`; `entries`,
@@ -157,7 +157,7 @@ cases:
       - { now: 1300, act: { action: remove, role: engineer, reason: maintenance }, expect: { state: NORMAL, out_of_service: true, entries: [{ kind: removed_from_service }] } }
       - { now: 1400, act: { action: shelve, role: operator, duration: 60000, reason: nuisance }, expect: { state: NORMAL, refused: out_of_service } }
 
-  - name: suppression by design silences, and leaving it shows what is unacknowledged
+  - name: suppression by design silences, and an alarm still active when it ends is announced
     requirement: REQ-ALM-018
     priority: 2
     steps:
@@ -166,12 +166,109 @@ cases:
       - { now: 1200, event: { transition: ACTIVE, ts: 1150 }, expect: { state: UNACK_ACTIVE, annunciated: false, entries: [{ kind: event }] } }
       - { now: 1300, suppressed: false, expect: { state: UNACK_ACTIVE, suppressed: false, annunciated: true, entries: [{ kind: unsuppressed, annunciate: true }] } }
 
+  - name: an activation that began and ended under suppression was nobody's alarm and leaves nothing to acknowledge
+    requirement: REQ-ALM-023
+    priority: 2
+    steps:
+      - { now: 1000, suppressed: true, expect: { state: NORMAL, entries: [{ kind: suppressed }] } }
+      - { now: 1200, event: { transition: ACTIVE, ts: 1150 }, expect: { state: UNACK_ACTIVE, annunciated: false, entries: [{ kind: event }] } }
+      - { now: 1300, event: { transition: RTN, ts: 1250 }, expect: { state: NORMAL, annunciated: false, entries: [{ kind: event }] } }
+      - { now: 1400, suppressed: false, expect: { state: NORMAL, annunciated: true, entries: [{ kind: unsuppressed }] } }
+
+  - name: an activation announced before suppression still waits for its acknowledgment
+    requirement: REQ-ALM-018
+    priority: 2
+    steps:
+      - { now: 1000, event: { transition: ACTIVE, ts: 900 }, expect: { state: UNACK_ACTIVE, entries: [{ kind: event, annunciate: true }] } }
+      - { now: 1100, suppressed: true, expect: { state: UNACK_ACTIVE, entries: [{ kind: suppressed }] } }
+      - { now: 1200, event: { transition: RTN, ts: 1150 }, expect: { state: UNACK_RTN, entries: [{ kind: event }] } }
+      - { now: 1300, suppressed: false, expect: { state: UNACK_RTN, entries: [{ kind: unsuppressed, annunciate: true }] } }
+
+  - name: an alarm acknowledged before suppression and still active after it is a new activation
+    requirement: REQ-ALM-023
+    priority: 2
+    steps:
+      - { now: 1000, event: { transition: ACTIVE, ts: 900 }, expect: { state: UNACK_ACTIVE, entries: [{ kind: event, annunciate: true }] } }
+      - { now: 1100, act: { action: acknowledge, role: operator }, expect: { state: ACK_ACTIVE, entries: [{ kind: acknowledged }] } }
+      - { now: 1200, suppressed: true, expect: { state: ACK_ACTIVE, entries: [{ kind: suppressed }] } }
+      - { now: 1300, suppressed: false, expect: { state: UNACK_ACTIVE, entries: [{ kind: unsuppressed, annunciate: true }] } }
+
   - name: leaving suppression with nothing unacknowledged is not annunciated
     requirement: REQ-ALM-019
     priority: 2
     steps:
       - { now: 1000, suppressed: true, expect: { state: NORMAL, entries: [{ kind: suppressed }] } }
       - { now: 1100, suppressed: false, expect: { state: NORMAL, entries: [{ kind: unsuppressed }] } }
+
+# When an alarm enters and leaves suppression. At server time `now` (ms) `condition` is whether
+# its suppressed_when holds and `readable` whether its own tag has a value that is not BAD.
+# `suppressed` is the alarm after the step; it starts as `stored`, what the journal kept.
+suppression:
+  - name: a pump starts, and its low-current alarm has its whole on_delay to clear
+    requirement: REQ-ALM-018
+    on_delay: 10000
+    stored: false
+    steps:
+      - { now: 0, condition: true, readable: true, suppressed: true }
+      - { now: 60000, condition: false, readable: true, suppressed: true }
+      - { now: 69999, condition: false, readable: true, suppressed: true }
+      - { now: 70000, condition: false, readable: true, suppressed: false }
+
+  - name: a condition that holds again starts the time over
+    requirement: REQ-ALM-018
+    on_delay: 10000
+    stored: false
+    steps:
+      - { now: 0, condition: true, readable: true, suppressed: true }
+      - { now: 1000, condition: false, readable: true, suppressed: true }
+      - { now: 9000, condition: true, readable: true, suppressed: true }
+      - { now: 12000, condition: false, readable: true, suppressed: true }
+      - { now: 21999, condition: false, readable: true, suppressed: true }
+      - { now: 22000, condition: false, readable: true, suppressed: false }
+
+  - name: without on_delay it ends at once
+    requirement: REQ-ALM-018
+    on_delay: 0
+    stored: false
+    steps:
+      - { now: 0, condition: true, readable: true, suppressed: true }
+      - { now: 1000, condition: false, readable: true, suppressed: false }
+
+  - name: a dead controller does not announce the alarms of a stopped pump
+    requirement: REQ-ALM-018
+    on_delay: 10000
+    stored: false
+    steps:
+      - { now: 0, condition: true, readable: true, suppressed: true }
+      - { now: 1000, condition: false, readable: false, suppressed: true }
+      - { now: 900000, condition: false, readable: false, suppressed: true }
+      - { now: 901000, condition: true, readable: true, suppressed: true }
+
+  - name: after a restart a suppressed alarm waits for the first values
+    requirement: REQ-ALM-018
+    on_delay: 10000
+    stored: true
+    steps:
+      - { now: 0, condition: false, readable: false, suppressed: true }
+      - { now: 1000, condition: false, readable: true, suppressed: true }
+      - { now: 1200, condition: true, readable: true, suppressed: true }
+
+  - name: an alarm that was not suppressed is not suppressed by the wait
+    requirement: REQ-ALM-018
+    on_delay: 10000
+    stored: false
+    steps:
+      - { now: 0, condition: false, readable: false, suppressed: false }
+      - { now: 1000, condition: false, readable: true, suppressed: false }
+
+  - name: a clock that steps back counts from its new time
+    requirement: REQ-ALM-018
+    on_delay: 10000
+    stored: true
+    steps:
+      - { now: 3600000, condition: false, readable: true, suppressed: true }
+      - { now: 1000, condition: false, readable: true, suppressed: true }
+      - { now: 11000, condition: false, readable: true, suppressed: false }
 
 # Flood: each step journals annunciated alarm-event entries of one area at the given server
 # times, or lets time pass to `tick`; `in_flood` is the area's state after the step, and

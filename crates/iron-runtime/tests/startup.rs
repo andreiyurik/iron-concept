@@ -214,3 +214,31 @@ async fn req_cli_037_the_start_names_the_tags_nothing_simulates_and_how_to_give_
         site.shutdown().await.unwrap();
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_drv_087_req_api_004_on_a_real_server_an_invented_value_is_never_good_and_the_start_names_it() {
+    let tags = "a:\n  made_up: { source: \"sim://step:7:7:1s\", type: float64, range: [0, 50], scan_rate: 100ms }\n  twice: { derived: \"a.made_up * 2\", type: float64, range: [0, 100] }\n  real: { source: \"modbus://plc_01/holding/0\", type: float32, range: [0, 50] }\n";
+    let f = fixture("invented", &[("config/tags/a.yaml", tags), ("config/connections.yaml", &connections(9))]);
+    common::add_user(&f, "anna", iron_domain::auth::Role::Operator);
+    for (sim, quality) in [(false, "UNCERTAIN"), (true, "GOOD")] {
+        let mut o = options(&f);
+        o.sim = sim;
+        let site = iron_runtime::start(o).await.unwrap();
+        let cookie = common::login(site.address, "anna").await;
+        for (tag, value) in [("a.made_up", 7.0), ("a.twice", 14.0)] {
+            let state = common::eventually(tag, || async {
+                let current = common::get_as(site.address, &cookie, &format!("/api/v1/current?tag={tag}")).await.json();
+                Some(current["tags"][tag].clone()).filter(|state| !state["value"].is_null())
+            })
+            .await;
+            assert_eq!((state["value"].as_f64(), state["quality"].as_str()), (Some(value), Some(quality)), "{tag} sim={sim}");
+        }
+        let named = site.warnings.iter().filter(|w| w.contains("1 tag reads no device") && w.contains("a.made_up")).count();
+        assert_eq!(named, usize::from(!sim), "{:?}", site.warnings);
+        let listed = common::get_as(site.address, &cookie, "/api/v1/tags").await.json();
+        let simulated: Vec<_> =
+            listed["tags"].as_array().unwrap().iter().filter(|t| t["simulated"] == true).map(|t| t["path"].clone()).collect();
+        assert_eq!(simulated, vec!["a.made_up"]);
+        site.shutdown().await.unwrap();
+    }
+}
