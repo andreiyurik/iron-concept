@@ -110,8 +110,9 @@ Type 4003 to write this change, anything else to leave it:
 Read the change, type the number **you** see, and press Enter. The number is new each
 time, so that nobody accepts such a change without looking.
 
-One line says `requires_confirm: false`. The screen asks a person to confirm every
-command all the same; `false` lets a rule send this one, as in section 7.
+Among the new lines is `requires_confirm: false`. IRON's screens ask a person to confirm
+every command all the same; `false` means the server does not insist on it, so a rule can
+send it too, as in section 7.
 
 `--simulate` says how the value moves under `iron dev`. `step:60:10:20s` is 60 at first
 and 10 after 20 seconds; `sine:20:80:60s` swings between 20 and 80 once a minute. Here
@@ -185,8 +186,8 @@ The rule needs a good value. If the level sensor fails, the rule does nothing an
 valve stays as it is, so a rule never replaces the overflow pipe. After a restart of the
 server a rule whose condition is still true sends its command again.
 
-`iron review` lists what you changed since the last commit and can move equipment. Read
-it, then save:
+`iron review` shows what you changed since the last commit: what can move equipment, and
+the alarms. Read it, then save:
 
 ```bash
 git add --all
