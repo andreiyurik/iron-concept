@@ -1,0 +1,14 @@
+---
+const pairs = [
+  ['rails new', 'iron new'],
+  ['rails server', 'iron dev'],
+  ['rails generate', 'iron generate'],
+  ['rails test', 'iron test --sim'],
+  ['bundle add', 'iron package add'],
+];
+---
+
+<table class="rails">
+  <thead><tr><th scope="col">On the web with Rails</th><th scope="col">On a pump station with IRON</th></tr></thead>
+  <tbody>{pairs.map(([rails, iron]) => <tr><td><code>{rails}</code></td><td><code>{iron}</code></td></tr>)}</tbody>
+</table>

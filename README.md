@@ -5,10 +5,10 @@
   <img alt="IRON" src="docs/assets/iron-wordmark.svg" width="300">
 </picture>
 
-### Automation you can read, test, and undo
+### Build a pump station like a web app
 
-**The open-source framework for industrial automation that an engineer can read
-and an AI agent can write.**<br>
+**The AI-first, open-source framework for industrial automation. Inspired by Ruby on Rails:
+an AI agent can write it, an engineer can read it, test it, and undo it.**<br>
 Tags, alarms, screens, PLC logic, and their tests: plain text, in one Git repository, checked and simulated by one binary.
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
@@ -22,8 +22,8 @@ Tags, alarms, screens, PLC logic, and their tests: plain text, in one Git reposi
 
 ## 03:14
 
-The tank is empty and the alarm never went off. It worked last month. Somebody changed
-something. The project is a file on a laptop, the laptop is with the
+The phone rings: the tank is nearly empty. Last month there was still an early
+warning at 20 %. Somebody changed something. The project is a file on a laptop, the laptop is with the
 integrator, and the integrator is asleep.
 
 In IRON you ask the plant:

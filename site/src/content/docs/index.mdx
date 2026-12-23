@@ -1,6 +1,6 @@
 ---
-title: Automation you can read, test, and undo
-description: Open-source SCADA as text in Git, with the PLC logic beside it. See who changed what, test before you run, and keep the start button.
+title: Build a pump station like a web app
+description: The AI-first, open-source framework for industrial automation. Inspired by Ruby on Rails, made for developer happiness.
 template: splash
 head:
   - tag: meta
@@ -8,57 +8,77 @@ head:
       property: og:image
       content: https://andreiyurik.github.io/iron-concept/assets/site-card.png
 hero:
-  title: Automation you can read, test, and undo
-  tagline: Open-source SCADA for pumps, tanks, and small sites. Tags, alarms, screens, and PLC logic are text files. IRON checks them, simulates them, and shows them to the operator.
+  title: Build a pump station like a web app
+  tagline: IRON is the AI-first framework for industrial automation. Inspired by Ruby on Rails, open source, and made for the happiness of the people who build with it.
   image:
-    html: '<div class="stage"><img class="when-light" src="./assets/screenshots/site-mimic.webp" width="1600" height="850" alt="The operator screen of a simulated pump station: a tank at 41 percent, a running pump, pressure and flow"><img class="when-dark" src="./assets/screenshots/site-mimic-dark.webp" width="1600" height="850" alt="The operator screen of a simulated pump station: a tank at 34 percent, a running pump, pressure and flow"><pre class="stage-text" aria-label="The text file behind the tank on the screen"><span>config/tags/station.yaml</span><code><b>tank_level:</b>&#10;  unit: "%"&#10;  alarms:&#10;    low:&#10;      limit: 20&#10;      message: "Tank level low"</code></pre></div>'
+    html: '<div class="stage"><img class="when-light" src="./assets/screenshots/site-mimic.webp" width="1120" height="940" alt="The operator screen of a simulated pump station: a half-full tank, a running pump, pressure and flow"><img class="when-dark" src="./assets/screenshots/site-mimic-dark.webp" width="1120" height="940" alt="The operator screen of a simulated pump station: a half-full tank, a running pump, pressure and flow"><div class="stage-text"><span>You ask your AI agent</span><p>Warn me when the discharge pressure is too low while pump 1 is running, below 2 bar for 10 seconds.</p><span>It writes</span><pre><code><b>low:</b>&#10;  limit: 2&#10;  on_delay: 10s&#10;  suppressed_when: "!pump_1.running"</code></pre></div></div>'
   actions:
-    - text: Run your first station
+    - text: Build your first station
       link: ./guides/first-project/
       icon: right-arrow
-    - text: See what is different
-      link: '#the-alarm-that-never-came'
+    - text: See an agent build
+      link: '#say-what-you-need-your-agent-writes-it'
       variant: minimal
 ---
 
 import Architecture from '../../components/Architecture.astro';
 import Compare from '../../components/Compare.astro';
+import Rails from '../../components/Rails.astro';
 import Shot from '../../components/Shot.astro';
 
-<p class="prototype">IRON is a prototype. It has never run on a real PLC or a real site. Everything on this page is the output of a simulated station. [What works today](./status/)</p>
+<p class="prototype">IRON is young: a prototype that has never run on a real PLC or a real site. Today you learn, try ideas, and build with it on the simulator. Every screen and answer below comes from there. [What works today](./status/)</p>
 
-## The alarm that never came
-
-03:14. The tank is almost empty and nobody was warned. It worked last month. Somebody changed something. The project is a file on a laptop, and its owner is asleep. In IRON you ask the plant.
+## Two commands, <br/>and your station is alive
 
 <div class="beside">
 
-```diff frame="code" title="git log -p config/tags/station.yaml"
-  Author: Sam Miller
-  Date:   Thu Nov 26 16:42:10 2026
+```text wrap frame="code" title="Your terminal"
+$ iron new my_station --template pump_station
+✅ my_station: 10 files from the 'pump_station' template
+✅ a Git repository was started in it
 
-      Fewer night calls
-
-        low:
--         limit: 20
-+         limit: 12
-          message: "Tank level low"
+$ cd my_station && iron dev
+✅ my_station serving http://127.0.0.1:4000 — data in ./.iron
+watching config/ — save a file to apply it; stop with Ctrl-C
 ```
 
-```text wrap frame="code" title="iron test --sim" del={1-2}
-❌ tank_draining
-   at 15s: expected station.tank_level.low active, got normal (station.tank_level = 18, quality Good)
+<Rails />
 
-0 passed, 1 failed
+</div>
+
+<p class="caption">Tanks, pumps, alarms, screens, history, and tests in one folder of plain text. **No controller, no licence, no account.** If you know Rails, you already know your way around.</p>
+
+## Say what you need. <br/>Your agent writes it.
+
+You bring Claude Code, Codex, or another agent. IRON gives it tools to read the plant, change it, check it, and test it.
+
+<div class="beside">
+
+```text wrap frame="code" title="You ask"
+Warn me when the discharge pressure is too low while pump 1 is running, below 2 bar for 10 seconds. Then add a test that proves it.
+```
+
+```diff wrap frame="code" title="The agent writes config/tags/station.yaml"
++     low:
++       limit: 2
++       priority: 2
++       message: Discharge pressure low while pump 1 is running
++       deadband: 0.3
++       on_delay: 10s
++       suppressed_when: "!pump_1.running"
+
+  ✅ discharge_pressure_low
+  ✅ tank_draining
+  2 passed
 ```
 
 </div>
 
-<p class="caption">**Who, when, and why**, and `git revert` to undo it. With the test beside it, the change **turns red before it reaches the site**.</p>
+<p class="caption">A real run. The agent read the plant, found the signal that says the pump is running, and tied the alarm to it. Its first test covered the pressure, not yet the pump, and it said so. **Everything it writes is text you can read, test, and undo.**</p>
 
-## An agent may type.<br/>Only you can move the pump.
+## An agent may type. <br/>The pump waits for a person.
 
-The same AI agent asks for two changes to the same station.
+A change that could move equipment is a different matter.
 
 <div class="beside">
 
@@ -81,9 +101,38 @@ Nothing was written: this can move equipment, so only a person can accept it. �
 
 </div>
 
+<Architecture />
+
 <p class="caption">A “yes” in the chat accepts nothing: a person types a number in their own terminal. This guards IRON's own agent tools. An agent that can edit your files directly can go around them, and `iron review` marks the same changes before you commit. [How it works](./guides/working-with-an-agent/)</p>
 
-## Break a protection.<br/>The test fails, not the pump.
+## Make a mistake. <br/>It tells you, and keeps running.
+
+<div class="beside">
+
+```diff wrap frame="code" title="You save a typo in config/tags/station.yaml"
+        low:
+-         limit: 20
++         limt: 20
+          priority: 3
+          message: "Tank level low"
+```
+
+```text wrap frame="code" title="iron dev" del={1-2}
+❌ config/tags/station.yaml:18:9  station.tank_level.alarms.low.limt
+   unknown field 'limt'  [IRON-E003]
+   hint: Known fields: limit, state, priority, message, …
+
+❌ not applied — the site keeps running the last valid configuration
+
+You fix it and save:
+✅ the files match the running configuration again
+```
+
+</div>
+
+<p class="caption">The file, the line, and a hint. Fix it, save, and it is live again. You learn by trying, and trying costs nothing.</p>
+
+## Break a protection. <br/>The test fails, not the pump.
 
 Somebody removes the dry-run protection from the PLC program. `iron validate` finds nothing wrong: it is still correct Structured Text.
 
@@ -94,11 +143,14 @@ Somebody removes the dry-run protection from the PLC program. `iron validate` fi
 +  IF no_feedback.Q OR overcurrent.Q THEN
 ```
 
-```text wrap frame="code" title="iron test --sim" del={1-2}
+```text wrap frame="code" title="iron test --sim" del={1-2,5-6}
 ❌ dry_run_trips
    at 7.5s: expected pump.contactor false, got true
 ✅ no_feedback_trips
 ✅ overcurrent_trips
+❌ reset_does_not_restart
+   at 11.5s: expected pump.fault.trip active, got normal …
+✅ starts_and_stops
 
 3 passed, 2 failed
 ```
@@ -107,7 +159,7 @@ Somebody removes the dry-run protection from the PLC program. `iron validate` fi
 
 <p class="caption">The test knows that the pump is running dry. You need a laptop and no controller. [Write your first protection](./guides/learn/)</p>
 
-## Describe a pump once.<br/>The next one is a line.
+## Describe a pump once. <br/>The next one is a line.
 
 <div class="beside">
 
@@ -116,19 +168,11 @@ Somebody removes the dry-run protection from the PLC program. `iron validate` fi
 + pump_2: { type: pump, title: Pump 2, plc: ps_plc, base: 0x0020, rated_current: 20 }
 ```
 
-<Shot name="site-pump-2" width="1600" height="760" alt="The screen of Pump 2 in the simulation: running, protection healthy, start and stop buttons, motor current" />
+<Shot name="site-pump-2" width="1120" height="940" alt="The screen of Pump 2 in the simulation: running, protection healthy, start and stop buttons, motor current" />
 
 </div>
 
-<p class="caption">That line brought its tags, its alarm, its start and stop command, and this screen. Correct the description, and every pump gets the correction. Share it with others as a [package](./guides/packages/).</p>
-
-## Looking can never move anything
-
-What shows, records, and warns has no way to write to equipment. A command has one path:
-
-<Architecture />
-
-<p class="caption">CI checks on every change that [no other path exists](./specs/read-write-separation/). And when a sensor goes silent, its last number is blanked or marked, never shown as if it were fresh.</p>
+<p class="caption">That line brought its tags, its alarm, its start and stop command, and this screen. Correct the description, and every pump gets the correction. Share it as a [package](./guides/packages/), the way Ruby developers share a gem.</p>
 
 ## How it compares
 
@@ -136,9 +180,9 @@ What shows, records, and warns has no way to write to equipment. A command has o
 
 <p class="caption">**Need a proven system today? Buy Ignition or stay with your vendor.** Choose IRON to learn, to try an idea, or to build a small site with us. It is Apache 2.0, and the project stays readable without IRON. [More systems, and where each is better](./vision/honest-comparison/)</p>
 
-## Where this is going
+## What Rails did for the web, <br/>for the things that move water
 
-**We want a pump station to be as easy to start, share, and improve as a web app.**
+Building software became a joy when the tools got out of the way. Farms, water, and factories are still waiting for that. **We want a pump station to be as easy to start, share, and improve as a web app.**
 
 <ol class="road">
 <li>**Today** A station on your laptop, simulated and tested.</li>
@@ -149,11 +193,13 @@ What shows, records, and warns has no way to write to equipment. A command has o
 
 [Why IRON, and who should not use it yet](./vision/why/) · [Roadmap](./business/roadmap/)
 
-## Choose your way in
+## Your first station is waiting
+
+<p class="start"><a href="./guides/first-project/">Build your first station</a></p>
 
 <ul class="ways">
 <li>**I look after equipment** [Run a simulated station](./guides/first-project/), then [read a real sensor](./guides/connect-a-device/)</li>
-<li>**I program PLCs** [Structured Text with tests](./guides/plc-logic/) and [the way to CODESYS](./guides/codesys/)</li>
+<li>**I program PLCs** [Structured Text with tests](./guides/plc-logic/) and [the way to CODESYS](./guides/codesys/), not yet tried in CODESYS itself</li>
 <li>**I learn or teach** [Five lessons](./guides/learn/), from a blinking lamp to a pump station</li>
 <li>**I work with an AI agent** [Let it write the project](./guides/working-with-an-agent/), and keep what moves equipment</li>
 </ul>
