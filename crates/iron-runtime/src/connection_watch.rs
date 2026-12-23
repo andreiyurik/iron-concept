@@ -20,36 +20,34 @@ use crate::unseen::{Judged, Unseen};
 
 pub const LOOK_EVERY: Duration = Duration::from_secs(1);
 pub const OFFLINE_AFTER: Duration = Duration::from_secs(60);
-pub const OUTAGE_OVER_AFTER: Duration = Duration::from_secs(30);
 pub const SILENT_AFTER: Duration = Duration::from_secs(5 * 60);
 const TAGS_NAMED: usize = 5;
 
-#[derive(Default)]
 struct Outage {
-    since: Option<Instant>,
-    online_since: Option<Instant>,
+    down_more_than_up: Duration,
     raised: bool,
 }
 
 impl Outage {
-    fn standing(raised: bool, now: Instant) -> Outage {
-        Outage { since: raised.then_some(now), online_since: None, raised }
+    fn standing(raised: bool) -> Outage {
+        Outage { down_more_than_up: if raised { OFFLINE_AFTER } else { Duration::ZERO }, raised }
     }
 
-    fn judge(&mut self, now: Instant, online: bool) -> Option<AlarmTransition> {
-        if !online {
-            self.online_since = None;
-            let since = *self.since.get_or_insert(now);
-            let announce = !self.raised && now.duration_since(since) >= OFFLINE_AFTER;
-            self.raised |= announce;
-            return announce.then_some(AlarmTransition::Active);
+    fn judge(&mut self, elapsed: Duration, online: bool) -> Option<AlarmTransition> {
+        self.down_more_than_up = if online {
+            self.down_more_than_up.saturating_sub(elapsed)
+        } else {
+            self.down_more_than_up.saturating_add(elapsed).min(OFFLINE_AFTER)
+        };
+        if !self.raised && self.down_more_than_up == OFFLINE_AFTER {
+            self.raised = true;
+            return Some(AlarmTransition::Active);
         }
-        let online_since = *self.online_since.get_or_insert(now);
-        if self.since.is_none() || now.duration_since(online_since) < OUTAGE_OVER_AFTER {
-            return None;
+        if self.raised && self.down_more_than_up.is_zero() {
+            self.raised = false;
+            return Some(AlarmTransition::Rtn);
         }
-        self.since = None;
-        std::mem::take(&mut self.raised).then_some(AlarmTransition::Rtn)
+        None
     }
 }
 
@@ -111,7 +109,7 @@ impl ConnectionWatch {
                     online: online_tag(&plan.edge, &planned.alias),
                     offline,
                     silent: silent_alarm(&planned.alias),
-                    outage: Outage::standing(raised, now),
+                    outage: Outage::standing(raised),
                     online_time: now,
                     devices: devices(planned, plan),
                     unseen: Unseen::default(),
@@ -134,11 +132,8 @@ impl ConnectionWatch {
         let now = Instant::now();
         let elapsed = now.duration_since(std::mem::replace(&mut self.looked, now));
         for connection in &mut self.connections {
-            let Some(Value::Bool(online)) = self.server.current(connection.online.as_str()).and_then(|state| state.value) else {
-                connection.outage.online_since = None;
-                continue;
-            };
-            if let Some(transition) = connection.outage.judge(now, online) {
+            let Some(Value::Bool(online)) = self.server.current(connection.online.as_str()).and_then(|state| state.value) else { continue };
+            if let Some(transition) = connection.outage.judge(elapsed, online) {
                 self.alarms.report(connection.offline.clone(), Verdict { transition, ts: self.clock.now() }).await;
             }
             if !online {
@@ -283,14 +278,13 @@ site:
         site.reads("site.level", Value::Number(5.0), Quality::Good);
         site.after(5).await;
         site.online("plc", false);
-        site.after(50).await;
+        site.after(20).await;
         site.online("plc", true);
-        site.after(35).await;
-        site.online("plc", false);
-        site.after(58).await;
-        assert_eq!(site.raised(), Vec::<String>::new(), "a lost poll and a short break wake nobody");
         site.after(5).await;
-        site.after(600).await;
+        site.online("plc", false);
+        site.after(20).await;
+        assert_eq!(site.raised(), Vec::<String>::new(), "a lost poll and a short break wake nobody");
+        site.after(625).await;
         assert_eq!(site.raised().len(), 1, "{:?}", site.raised());
         assert!(site.active(offline_alarm(&alias("plc"))));
 
@@ -306,8 +300,34 @@ site:
         let mut site = Site::open(&dir);
         site.online("plc", true);
         site.reads("site.level", Value::Number(5.0), Quality::Good);
-        site.after(35).await;
+        site.after(65).await;
         assert!(!site.active(offline_alarm(&alias("plc"))), "it came back while the server was down");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn req_alm_024_a_restart_keeps_the_alarm_at_its_full_minute_and_forgets_a_count_that_raised_nothing() {
+        let dir = TempDir::new("connection-restart");
+        let offline = |site: &Site| site.active(offline_alarm(&alias("plc")));
+        let mut site = Site::open(&dir);
+        site.online("plc", false);
+        site.after(40).await;
+        drop(site);
+        let mut site = Site::open(&dir);
+        site.online("plc", false);
+        site.after(55).await;
+        assert!(!offline(&site), "40 s before the restart do not count");
+        site.after(10).await;
+        assert!(offline(&site));
+        site.online("plc", true);
+        site.after(30).await;
+        drop(site);
+        let mut site = Site::open(&dir);
+        site.online("plc", true);
+        site.after(55).await;
+        assert!(offline(&site), "a standing alarm needs its whole minute online after a restart");
+        site.after(10).await;
+        assert!(!offline(&site));
+        assert_eq!(site.raised().len(), 1);
     }
 
     #[tokio::test(start_paused = true)]
@@ -365,22 +385,38 @@ site:
     }
 
     #[tokio::test(start_paused = true)]
-    async fn req_alm_024_a_link_that_flaps_is_one_outage_until_it_stays_online_for_half_a_minute() {
-        let dir = TempDir::new("connection-flaps");
-        let mut site = Site::open(&dir);
-        site.reads("site.level", Value::Number(5.0), Quality::Good);
-        for _ in 0..10 {
-            site.online("plc", false);
-            site.after(55).await;
-            site.online("plc", true);
-            site.after(3).await;
+    async fn req_alm_024_a_link_down_more_than_up_is_one_alarm_and_short_breaks_never_add_up() {
+        struct Case {
+            what: &'static str,
+            periods: usize,
+            down: u64,
+            up: u64,
+            raised: usize,
+            active: bool,
         }
-        assert_eq!(site.raised(), vec!["_iron.server.connections.plc/offline"], "one outage, one alarm");
-        assert!(site.active(offline_alarm(&alias("plc"))));
-        site.after(26).await;
-        assert!(site.active(offline_alarm(&alias("plc"))), "29 s online is not over yet");
-        site.after(3).await;
-        assert!(!site.active(offline_alarm(&alias("plc"))));
+        let cases = [
+            Case { what: "a plain outage", periods: 1, down: 62, up: 0, raised: 1, active: true },
+            Case { what: "a plain outage, 55 s after its end", periods: 1, down: 62, up: 55, raised: 1, active: true },
+            Case { what: "a plain outage, a minute after its end", periods: 1, down: 62, up: 62, raised: 1, active: false },
+            Case { what: "an outage of under a minute", periods: 1, down: 58, up: 0, raised: 0, active: false },
+            Case { what: "two short outages with a short break", periods: 2, down: 20, up: 5, raised: 0, active: false },
+            Case { what: "55 s down, 3 s up", periods: 40, down: 55, up: 3, raised: 1, active: true },
+            Case { what: "59 s down, 31 s up", periods: 40, down: 59, up: 31, raised: 1, active: true },
+            Case { what: "1 s down, 29 s up, for an hour", periods: 120, down: 1, up: 29, raised: 0, active: false },
+            Case { what: "40 s down, 35 s up, twice", periods: 2, down: 40, up: 35, raised: 0, active: false },
+        ];
+        for Case { what, periods, down, up, raised, active } in cases {
+            let dir = TempDir::new("connection-flaps");
+            let mut site = Site::open(&dir);
+            site.reads("site.level", Value::Number(5.0), Quality::Good);
+            for _ in 0..periods {
+                site.online("plc", false);
+                site.after(down).await;
+                site.online("plc", true);
+                site.after(up).await;
+            }
+            assert_eq!((site.raised().len(), site.active(offline_alarm(&alias("plc")))), (raised, active), "{what}");
+        }
     }
 
     #[tokio::test(start_paused = true)]
