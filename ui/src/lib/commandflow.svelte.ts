@@ -81,10 +81,11 @@ export class CommandFlow {
     this.received = result.entry;
     this.sending = false;
     if (result.transportFailed) {
+      if (result.arrivedLate) unsettled.drop(sent.requestId);
       if (result.outcomeUnknown) unsettled.add(sent, (entry) => this.learn(sent, entry));
       return;
     }
-    unsettled.drop(sent.requestId);
+    if (!result.serverFailed) unsettled.drop(sent.requestId);
     this.pending = null;
     if (result.entry) void this.follow(result.entry.id);
   }

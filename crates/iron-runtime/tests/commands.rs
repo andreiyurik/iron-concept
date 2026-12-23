@@ -2,6 +2,8 @@ mod common;
 
 use common::{add_user, eventually, fixture, get, get_as, login, options, post, post_as, request, Fixture};
 use iron_domain::auth::Role;
+use iron_domain::time::Timestamp;
+use iron_transport::{ManualClock, Mark, SystemClock};
 use serde_json::Value;
 
 const TAGS: &str = r#"
@@ -189,6 +191,42 @@ async fn req_cmd_017_req_api_016_017_req_cli_005_under_sim_a_command_reaches_the
     let correction = alarms["alarms"].as_array().unwrap().iter().find(|a| a["tag"] == "_iron.server.commands.site.vent_setpoint");
     assert_eq!(correction.map(|a| a["alarm"].clone()), Some(Value::from("correction")), "the correction alarm is registered");
     assert!(f.data.join(iron_runtime::commands::COMMAND_JOURNAL_FILE).exists());
+    site.shutdown().await.unwrap();
+}
+
+fn with_mark(request: &str, mark: &str) -> String {
+    let mut request: Value = serde_json::from_str(request).unwrap();
+    request["mark"] = mark.into();
+    request.to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_api_033_034_a_late_request_is_answered_as_unsent_and_an_unreadable_record_as_unknown() {
+    let f = site("commands-late");
+    let site = iron_runtime::start(options(&f)).await.unwrap();
+    let address = site.address;
+    eventually("vent_position", || async { Some(common::current(address, "site.vent_position").await).filter(|s| !s.is_null()) }).await;
+    let old = Mark::now(&ManualClock::new(Timestamp::from_epoch_ms(common::now_ms() - 11_000))).to_string();
+    let fresh = || Mark::now(&SystemClock).to_string();
+    let refused = post(address, "/api/v1/commands", &with_mark(&body("40", "late-1"), &old)).await;
+    assert_eq!((refused.status, refused.json()["error"]["code"].clone()), (409, Value::from("late")));
+    assert!(refused.body.contains("nothing was sent"), "{}", refused.body);
+    let manual = post(address, "/api/v1/manual", &with_mark(r#"{"scope":"site","manual":true}"#, &old)).await;
+    assert_eq!((manual.status, manual.json()["error"]["code"].clone()), (409, Value::from("late")));
+    assert!(manual.body.contains("nothing changed"), "{}", manual.body);
+    assert_eq!(get(address, "/api/v1/commands").await.json()["commands"], Value::Array(Vec::new()));
+    let again = post(address, "/api/v1/commands", &with_mark(&body("40", "late-1"), &fresh())).await;
+    assert_eq!(again.status, 202, "{}", again.body);
+
+    let journal = iron_command::Journal::open(&f.data.join(iron_runtime::commands::COMMAND_JOURNAL_FILE)).unwrap();
+    let unreadable = "CREATE TRIGGER unreadable AFTER INSERT ON commands
+        BEGIN INSERT INTO events (id, state, kind, ts) VALUES (NEW.id, x'00', 'issued', 0); END";
+    journal.raw().execute_batch(unreadable).unwrap();
+    let unknown = post(address, "/api/v1/commands", &body("45", "unread-1")).await;
+    assert_eq!((unknown.status, unknown.json()["error"]["code"].clone()), (503, Value::from("outcome_unknown")));
+    assert_eq!(unknown.json()["request_id"], "unread-1");
+    assert!(unknown.json()["id"].is_string(), "{}", unknown.body);
+    assert!(!unknown.body.contains("not sent") && !unknown.body.contains("nothing was sent"), "{}", unknown.body);
     site.shutdown().await.unwrap();
 }
 

@@ -12,7 +12,7 @@ use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{Hello, Ownership, PROTOCOL_VERSION};
 use iron_domain::{TagType, Value};
 use iron_testkit::dir::TempDir;
-use iron_transport::{in_process, Bus, Clock, CommandSender, Config, SystemClock};
+use iron_transport::{in_process, Bus, Clock, CommandSender, Config, EdgeSession, ManualClock, Mark, SystemClock};
 
 fn new_command(request_id: &str) -> NewCommand {
     NewCommand {
@@ -40,6 +40,29 @@ fn vent_service(rules: Vec<NamedRule>, journal: &std::path::Path, commands: Comm
     let feedback: iron_command::FeedbackSource = Arc::new(|_: &str| None);
     let notice: iron_command::CorrectionNotice = Arc::new(|_: &iron_command::Entry| {});
     iron_command::start(definitions, Journal::open(journal).unwrap(), commands, Arc::new(SystemClock), feedback, notice, settings).unwrap()
+}
+
+fn vent_site(journal: &std::path::Path) -> (Running, EdgeSession) {
+    let edge = EdgeId::parse("edge_01").unwrap();
+    let ownership = vec![Ownership { edge: edge.clone(), areas: vec![AreaName::parse("site").unwrap()] }];
+    let Bus { commands, edges, .. } = in_process(Config::new("site", "h", ownership), Arc::new(SystemClock)).unwrap();
+    let session = edges.connect(Hello { edge, protocol_version: PROTOCOL_VERSION, config_hash: "h".into() }).unwrap();
+    (vent_service(Vec::new(), journal, commands), session)
+}
+
+fn to_vent(value: f64, request_id: &str, mark: Option<String>) -> SubmitRequest {
+    SubmitRequest {
+        command: "site.vent_setpoint".into(),
+        value: Value::Number(value),
+        request_id: request_id.into(),
+        confirmed: true,
+        mark,
+    }
+}
+
+fn heard_ago(age: Millis) -> Option<String> {
+    let then = ManualClock::new(Timestamp::from_epoch_ms(SystemClock.now().epoch_ms() - age.as_ms()));
+    Some(Mark::now(&then).to_string())
 }
 
 #[test]
@@ -82,17 +105,8 @@ fn req_cmd_015_a_request_id_is_unique_in_the_store_across_reopening() {
 async fn req_cmd_002_a_command_that_cannot_be_journaled_is_refused_and_never_sent() {
     let dir = TempDir::new("command-journal-failure");
     let path = dir.join("commands.db");
-    let edge = EdgeId::parse("edge_01").unwrap();
-    let ownership = vec![Ownership { edge: edge.clone(), areas: vec![AreaName::parse("site").unwrap()] }];
-    let Bus { commands, edges, .. } = in_process(Config::new("site", "h", ownership), Arc::new(SystemClock)).unwrap();
-    let mut session = edges.connect(Hello { edge, protocol_version: PROTOCOL_VERSION, config_hash: "h".into() }).unwrap();
-    let running = vent_service(Vec::new(), &path, commands);
-    let request = |id: &str| SubmitRequest {
-        command: "site.vent_setpoint".into(),
-        value: Value::Number(40.0),
-        request_id: id.into(),
-        confirmed: true,
-    };
+    let (running, mut session) = vent_site(&path);
+    let request = |id: &str| to_vent(40.0, id, None);
     assert!(matches!(running.commander.submit(request("works"), Actor::local()).await, Ok(Submitted::Issued(_))));
     assert!(session.commands.try_recv().is_some(), "a journaled command is handed over");
     let breaker = rusqlite::Connection::open(&path).unwrap();
@@ -120,14 +134,19 @@ async fn req_cmd_023_the_command_service_refuses_a_rule_in_manual_and_the_journa
     let running = vent_service(vec![NamedRule { name: "hot".into(), def: rule }], &path, commands);
     let command = CommandPath::parse("site.vent_setpoint").unwrap();
     let rule = RulePath::new(&command, "hot");
-    let manual = |scope: &str, manual: bool| ManualRequest { scope: scope.into(), manual, reason: Some("maintenance".into()) };
+    let manual = |scope: &str, manual: bool| ManualRequest { scope: scope.into(), manual, reason: Some("maintenance".into()), mark: None };
     let commander = &running.commander;
     let unknown = commander.change_manual(manual("site.other", true), &Actor::local()).await;
     assert_eq!(unknown, Err(ManualError::UnknownScope));
     let now = commander.change_manual(manual("site.vent_setpoint", true), &Actor::local()).await.unwrap();
     assert_eq!(now.iter().map(|c| c.scope.as_str()).collect::<Vec<_>>(), ["site.vent_setpoint"]);
-    let request =
-        |id: &str| SubmitRequest { command: command.to_string(), value: Value::Number(40.0), request_id: id.into(), confirmed: false };
+    let request = |id: &str| SubmitRequest {
+        command: command.to_string(),
+        value: Value::Number(40.0),
+        request_id: id.into(),
+        confirmed: false,
+        mark: None,
+    };
     let Ok(Submitted::Refused { code, entry, .. }) = commander.submit(request("r-1"), rule.actor()).await else {
         panic!("a rule in manual must be refused")
     };
@@ -193,8 +212,13 @@ async fn req_cmd_013_a_stop_passes_the_cooldown_for_a_person_and_a_rule_and_star
             running = start();
         }
         clock.0.store(1_000_000 + second * 1_000, Ordering::SeqCst);
-        let request =
-            SubmitRequest { command: "pump_1.run".into(), value: Value::Bool(value), request_id: format!("r-{second}"), confirmed: true };
+        let request = SubmitRequest {
+            command: "pump_1.run".into(),
+            value: Value::Bool(value),
+            request_id: format!("r-{second}"),
+            confirmed: true,
+            mark: None,
+        };
         let code = match running.commander.submit(request, actor).await.unwrap() {
             Submitted::Issued(_) => None,
             Submitted::Refused { code, .. } => Some(code),
@@ -202,4 +226,42 @@ async fn req_cmd_013_a_stop_passes_the_cooldown_for_a_person_and_a_rule_and_star
         };
         assert_eq!(code.as_deref(), refused, "second {second}, value {value}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_034_a_late_request_sends_nothing_leaves_no_record_and_its_id_can_be_used_again() {
+    let dir = TempDir::new("command-journal-late");
+    let (running, mut session) = vent_site(&dir.join("commands.db"));
+    let commander = &running.commander;
+    let stop = commander.submit(to_vent(0.0, "stop", heard_ago(Millis::ZERO)), Actor::local()).await;
+    assert!(matches!(stop, Ok(Submitted::Issued(_))), "{stop:?}");
+    assert!(session.commands.try_recv().is_some());
+    let start = commander.submit(to_vent(100.0, "start", heard_ago(Millis::from_secs(11))), Actor::local()).await;
+    assert_eq!(start, Err(SubmitError::Late));
+    assert!(session.commands.try_recv().is_none(), "an old start never runs after a newer stop");
+    assert_eq!(commander.recent(10).await.unwrap().len(), 1, "a late request leaves no record");
+    let again = commander.submit(to_vent(100.0, "start", heard_ago(Millis::ZERO)), Actor::local()).await;
+    assert!(matches!(again, Ok(Submitted::Issued(_))), "{again:?}");
+    let repeated = commander.submit(to_vent(100.0, "start", heard_ago(Millis::from_secs(11))), Actor::local()).await;
+    assert!(matches!(repeated, Ok(Submitted::Duplicate(_))), "a request already carried out is answered with its record: {repeated:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_035_a_command_whose_record_cannot_be_read_after_sending_is_unknown_not_unsent() {
+    let dir = TempDir::new("command-journal-unreadable");
+    let path = dir.join("commands.db");
+    let (running, mut session) = vent_site(&path);
+    let breaker = rusqlite::Connection::open(&path).unwrap();
+    breaker
+        .execute_batch(
+            "CREATE TRIGGER unreadable AFTER INSERT ON commands
+             BEGIN INSERT INTO events (id, state, kind, ts) VALUES (NEW.id, x'00', 'issued', 0); END",
+        )
+        .unwrap();
+    let answer = running.commander.submit(to_vent(40.0, "r-1", None), Actor::local()).await;
+    let sent = session.commands.try_recv().expect("the command was sent").id;
+    assert_eq!(answer, Err(SubmitError::OutcomeUnknown { request_id: "r-1".into(), id: Some(sent) }));
+    let again = running.commander.submit(to_vent(40.0, "r-1", None), Actor::local()).await;
+    assert_eq!(again, Err(SubmitError::OutcomeUnknown { request_id: "r-1".into(), id: None }));
+    assert!(session.commands.try_recv().is_none(), "a repeat never writes twice");
 }
