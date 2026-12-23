@@ -49,8 +49,8 @@ against a pure `Buffer` and must stay one implementation.
    `<path>.quarantined-<UTC ms>` with its WAL and replaced; any other open failure
    leaves the file alone and runs memory-only (`buffer.unavailable`,
    `Running::buffer_store`). Acquisition starts either way (`REQ-EDG-033`).
-6. **A clean stop** (`Running::shutdown`) waits for the commit in flight
-   and commits once more with the clean-stop flag; `Running::kill` skips
+6. **A clean stop** (`Running::shutdown`) takes in arriving readings until the
+   commit in flight ends, at least 100 ms, and commits once more with the clean-stop flag; `Running::kill` skips
    it, which is how tests simulate a power cut.
 
 ## Alternatives
