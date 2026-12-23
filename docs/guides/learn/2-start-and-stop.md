@@ -109,7 +109,7 @@ right line back.
 
 On a real machine a stop button is wired the other way round: its signal is true until
 somebody presses it. Then a broken wire looks like a pressed button, and the machine
-stops. An emergency stop is not a line of this program at all; it cuts the power in
+stops. The line then ends with `AND room_stop`, without the `NOT`. An emergency stop is not a line of this program at all; it cuts the power in
 hardware.
 
 ## Exercise

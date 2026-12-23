@@ -103,8 +103,10 @@ END_PROGRAM
   only without a fault.
 - The timers wait 3 and 2 seconds, because a contactor needs a moment and a float
   switch moves with the waves.
-- The fault is *latched*: once true, it stays true until the reset.
-- `R_TRIG` is true for one cycle, when the button goes down. A reset button that is
+- The fault is *latched*: once true, it stays true until the reset. A power cut or a
+  restart of the PLC forgets it, and the pump may then start by itself. A real program
+  keeps the fault in memory that survives (`RETAIN`) and waits for a person to start.
+- `R_TRIG` is true for one cycle: the one in which its input changes from false to true. A reset button that is
   stuck cannot clear the next fault.
 
 ```bash
@@ -122,8 +124,13 @@ iron test --sim
 5 passed
 ```
 
-`heavy_rain` is the exercise of lesson 3. Look at 31 s in `dry_run`: after the reset the pump starts **at once**, because the level
-is still high. Whoever presses reset must know that and stand clear.
+`heavy_rain` is the exercise of lesson 3. 
+Look at 31 s in `dry_run`: after the reset the pump starts **at once**, because the level
+is still high. That keeps the lesson short, and it is wrong for a real machine: there a
+reset only clears the fault, and the pump waits for a new start command.
+
+**Before anyone touches a pump, switch off its power and lock the switch.** A stop by
+the program is not enough.
 
 ## 4. Break it
 

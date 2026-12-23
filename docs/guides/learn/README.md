@@ -17,7 +17,7 @@ machine.
 > simulates it. No program from these pages has run on a real PLC, and nobody has
 > opened an exported file in CODESYS yet. A passed test proves the logic, not the
 > wiring or the protection of people and machines. Do not connect a motor to
-> anything here.
+> these programs as they are.
 
 | Lesson | The new idea |
 |---|---|
