@@ -18,8 +18,8 @@ integrator for any configuration change. The historian loses data when the
 Windows service crashes every few weeks.
 
 **IRON for Arman:** YAML configuration he owns, in Git. A CLI that validates
-his tag definitions before they touch the plant. A historian built on
-PostgreSQL — a technology with 30 years of documentation. No vendor to call
+his tag definitions before they touch the plant. A historian in SQLite, a file
+any tool can open. No vendor to call
 at 2am, because nothing about his system is a secret to him.
 Entry level: 2 (YAML). He never has to learn Rust.
 
@@ -35,8 +35,8 @@ her client relationship.
 **IRON for Zarina:** `iron new` during the first client meeting — live
 dashboard before the coffee is finished. [Device types](../specs/device-types.md)
 and [IO-list import](../specs/device-types.md) turn project setup from weeks
-into days. [`iron field`](../specs/field-verification.md) turns commissioning
-paperwork into a Git-versioned report. She sells implementation and support
+into days. [`iron field`](../specs/field-verification.md) (not built yet) will turn
+commissioning paperwork into a Git-versioned report. She sells implementation and support
 instead of licenses — and her clients own their systems outright.
 The integrator economics: [business/model.md](../business/model.md).
 

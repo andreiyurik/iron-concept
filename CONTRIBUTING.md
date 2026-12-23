@@ -1,110 +1,83 @@
 # Contributing to IRON
 
-IRON is in the **concept and architecture phase**.
-There is no code yet. This is intentional.
+IRON is a working prototype that has never met a real plant. Two kinds of help
+matter most: someone who knows the plant floor, and someone who can prove or
+break one requirement with a test.
 
-Code written without architectural conviction becomes technical debt on day one.
-The first goal is conviction — shared, tested, argued over.
+To use IRON rather than change it, begin at
+[docs/START-HERE.md](docs/START-HERE.md).
 
-Orientation: [docs/START-HERE.md](docs/START-HERE.md) maps the knowledge base.
-The normative specifications live in [docs/specs/](docs/specs/); technology
-choices are recorded in [docs/decisions/](docs/decisions/) — including how to
-propose a new decision. Documentation conventions (one fact in one place,
-frontmatter, claims-as-targets) are at the bottom of START-HERE.
+## Ways to help
 
----
+You do not need Rust for the first four.
 
-## What we need most right now
+| You have | What helps | Start with |
+|---|---|---|
+| Plant experience | Tell us what is wrong or missing | [An issue](https://github.com/andreiyurik/iron-concept/issues): what you did, what you expected |
+| A Modbus, S7, OPC UA, or MQTT device | Try to read it. `iron probe` only reads Modbus and never writes | [Connect a device](docs/guides/connect-a-device.md) |
+| CODESYS or TwinCAT | Open an exported program and tell us what happened | [CODESYS](docs/guides/codesys.md) |
+| Equipment you know well | A package: a device type with its screen, logic, and tests | [Packages](docs/guides/packages.md) |
+| Rust, Svelte, or Python | One requirement marked `pending` or `untested` | [The specs](docs/specs/), then the rules below |
 
-### Domain expertise
+A program of your own, in any language, can work beside IRON without changing it:
+[Extend IRON](docs/guides/extend-iron.md).
 
-If you have worked in industrial automation — PLC programming, process engineering,
-system integration, OT security — your feedback is worth more than any pull request.
+## Build and check
 
-Tell us what we got wrong. Tell us what constraints we haven't considered.
-Tell us what a real plant deployment looks like from your experience.
+You need the Rust toolchain ([rust-toolchain.toml](rust-toolchain.toml) selects
+the version), Node 22, Python 3, and a C compiler.
 
-Open an Issue with label `domain-expertise`.
+```bash
+(cd ui && npm ci && npm run build)
+cargo build
+scripts/check --fast     # every rule CI enforces, without the full tests
+scripts/check            # the same with them; run it before a pull request
+```
 
-### Architectural challenges
+The rules for code, specs, and tests are in [AGENTS.md](AGENTS.md). They are
+the same for people and agents. The three that surprise people:
 
-Every decision in this architecture has trade-offs.
-We would rather discover them in a GitHub discussion than after 50,000 lines of code.
+- The spec comes first. Behavior is a numbered requirement, and a test names it.
+- Code carries no comments. Names, types, and tests carry the meaning.
+- Every performance number is measured, with its conditions, or labeled a
+  **target**.
 
-Open an Issue with label `architecture` if you believe:
-- A technology choice is wrong
-- A principle breaks under a specific condition
-- There is a simpler solution we missed
+A decision with lasting consequences gets a record:
+[how to propose one](docs/decisions/README.md).
 
-### Proof of concept components
+## Find your way
 
-If you want to validate a specific component:
+Read [architecture](docs/specs/architecture.md), then
+[READ/WRITE separation](docs/specs/read-write-separation.md), then the spec of
+the part you want to change. What each crate does is in
+[AGENTS.md](AGENTS.md#code).
 
-| Component | Description |
+| Folder | Holds |
 |---|---|
-| Rust Edge Agent | Modbus TCP reader → deadband filter → NATS publisher |
-| Tag Engine | Rust sharded tag state + per-subscription WebSocket fan-out |
-| Svelte Widgets | Gauge / trend / alarm panel against the widget contract, quality rendered |
-| MCP Server | `iron validate` exposed as an MCP tool with CLI parity |
-| Visual Editor | Drag-and-drop widget placement on a canvas |
-| Simulator | Mock PLC generating realistic industrial data |
-| TimescaleDB Schema | Hypertables + continuous aggregates + retention policies |
+| `crates/`, `ui/` | The program and its browser interface |
+| `docs/guides/` | For users: one task per page |
+| `docs/specs/` | How IRON must behave; every MUST has a number ([index](docs/requirements.md)) |
+| `docs/decisions/` | Why it is built this way, one decision per file |
+| `docs/vision/`, `docs/business/` | Where it is going, and [what waits](docs/business/deferred.md) |
+| `conformance/` | Inputs and required outputs that tests read ([README](conformance/README.md)) |
+| `examples/` | Complete projects that must always be valid |
 
-Open an Issue first to discuss scope. A working PoC for any one component is extremely valuable.
+From web development? Most habits transfer:
 
-### The contribution ladder (once there is code)
+| Rails | IRON | The difference |
+|---|---|---|
+| Model | Tag | One value with quality, time, and history |
+| Model method | Derived tag | A formula checked before it runs, not code |
+| View | Dashboard, mimic | Shows values and never computes them |
+| Controller action | Command | Authorized, journaled, and the only way to write |
+| Active Record | Tag engine and historian | Live state and time series, not CRUD |
 
-Most people who can make IRON better will never write Rust — and should not
-have to. Each rung is a real contribution; pick the one that matches what you
-already know:
+Documentation has one topic per file and one place per fact: link, do not copy.
 
-| Rung | You contribute | You need to know | Example first step |
-|---|---|---|---|
-| 1 | A **template** or **device type** (YAML) | your plant, not programming | the IO list of a greenhouse you run, as `iron new --template` material |
-| 2 | A **symbol** for the mimic library (SVG with `data-iron-*`) | Inkscape / Figma | a pump that turns green when `running` is true |
-| 3 | A **program** in any language beside IRON | Python, or anything with an MQTT client | [a dew-point calculator](docs/guides/extend-iron.md); a driver for a sensor we don't support |
-| 4 | A **core driver or domain change** in Rust | Rust, tests, the specs | a protocol many sites need |
+## Language and conduct
 
-Rungs 1–3 need no OT background *and* no Rust; rung 4 needs both.
-How they join IRON: [docs/specs/extensions.md](docs/specs/extensions.md).
+Files are in English. Issues may be in English or Russian.
 
-### Evangelism
-
-If this resonates with you — share it.
-Industrial software people are not always on GitHub.
-LinkedIn, industry forums, local automation communities.
-
-The idea needs to reach the people who understand the problem firsthand.
-
----
-
-## Principles for contribution
-
-**Honest over optimistic.** If something is hard or unsolved, say so.
-This architecture has real challenges. Document them, don't hide them.
-
-**Simple over complete.** A deployed system beats a theoretically perfect one.
-Resist adding components.
-
-**Both audiences.** Every decision should consider both the automation engineer
-who does not know Rust and the developer who does not know Modbus.
-
----
-
-## Language
-
-Documentation is English; issues and discussions in English or Russian are
-welcome. Code uses English identifiers and carries no comments ([AGENTS.md](AGENTS.md)).
-
----
-
-## Code of conduct
-
-Be respectful. Domain experts and software generalists often talk past each other.
-The goal of IRON is to bridge that gap.
-
-If you are a developer: the automation engineer has seen failure modes
-that would never occur to you. Listen first.
-
-If you are an automation engineer: the developer has practices
-that will make your work more reliable and maintainable. Stay curious.
+Be respectful. An automation engineer has seen failures a developer would not
+imagine, and a developer has habits that make a plant easier to maintain.
+Listen first.

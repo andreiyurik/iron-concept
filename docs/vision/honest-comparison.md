@@ -8,8 +8,8 @@ type: vision
 A comparison that only beats up strawmen is marketing, not analysis. Here is
 where IRON actually stands against the systems people really use — including
 where those systems are better today and will remain better for years.
-(Reminder: IRON is a concept; everything here compares *designs*, and every
-IRON capability is a target until a prototype exists.)
+(Reminder: IRON is a prototype that has never run on a real plant.
+[What works today](../status.md).)
 
 ## Ignition (Inductive Automation)
 
@@ -24,14 +24,14 @@ runs on Linux. Credit where due — and accuracy where due:
 
 Where IRON differs by design, not by claim of superiority:
 
-| | Ignition | IRON (target) |
+| | Ignition | IRON |
 |---|---|---|
 | License | Proprietary, ~$10k+ per server, modules priced separately | Apache 2.0, $0 |
 | Core workflow | Designer GUI first; files underneath | CLI and plain text first; GUI on top |
 | Scripting | Jython 2.7 embedded throughout — far more expressive than anything IRON offers in-process | One small expression language for computed values (no loops, no state); a separate program in any language for everything else |
-| Edge | Java gateway (Edge product) | Single Rust binary, SQLite buffer |
-| Architecture | Monolithic gateway | Separated edge/broker/server, READ/WRITE split |
-| Commissioning | Not addressed | [`iron field`](../specs/field-verification.md) |
+| Edge | Java gateway (Edge product) | One Rust binary with an SQLite buffer; a separate edge computer is not built |
+| Architecture | Monolithic gateway | Reading and commanding are separate paths |
+| Commissioning | Not addressed | `iron probe` for Modbus today; [`iron field`](../specs/field-verification.md) is specified, not built |
 | Who owns the deployment | Vendor relationship required | Client owns everything |
 
 Honest bottom line: a funded plant choosing between a mature, supported
@@ -76,8 +76,8 @@ object/asset model, and **InTouch Unlimited** (2023) removed the old per-tag
 ceiling, with the **AVEVA Flex** subscription (credit-based, cloud + on-prem)
 modernizing how it's bought. Credit where due. The design differences remain:
 **Windows-only**, proprietary, QuickScript, and a subscription cost structure
-that grows with the enterprise. IRON targets the opposite end — one CLI, two
-containers, a $150 box — for the engineer and integrator who will never run an
+that grows with the enterprise. IRON targets the opposite end — one
+program on a $150 box — for the engineer and integrator who will never run an
 enterprise license manager.
 
 ### Schneider Electric (EcoStruxure Geo SCADA · AVEVA Plant SCADA)
@@ -157,24 +157,24 @@ everyone knows *and* the modern/open stacks that share its architecture. Read
 it with the legend in mind — and read the **last row first**.
 
 **Legend:** ✅ shipping today · ⚠️ partial or with real caveats · ❌ no ·
-🟢 IRON *design target* — a concept-stage intention, not existing software.
+🟢 built in IRON and tested on simulators only, never on a real plant.
 
 | Capability | IRON | Ignition | WinCC Unified | AVEVA | Schneider | FactoryTalk | UMH | Node-RED |
 |---|:--:|:--:|:--:|:--:|:--:|:--:|:--:|:--:|
 | **Cost & licensing** | | | | | | | | |
 | Open source, self-hostable free | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ✅ |
 | No per-tag / per-point / per-client meter | ✅ | ✅ | ❌ | ⚠️ | ❌ | ⚠️ | ✅ | ✅ |
-| Free at single-device / hobby scale | 🟢 | ✅ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ✅ |
+| Free at single-device / hobby scale | ✅ | ✅ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ✅ |
 | **Platform** | | | | | | | | |
 | Server runs on Linux | 🟢 | ✅ | ⚠️ | ❌ | ❌ | ❌ | ✅ | ✅ |
-| Runs on ARM / Raspberry Pi | 🟢 | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
-| No Windows required anywhere (incl. engineering) | 🟢 | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
+| Runs on ARM / Raspberry Pi | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
+| No Windows required anywhere (incl. engineering) | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
 | **Architecture & workflow** | | | | | | | | |
 | Config as reviewable text in Git | 🟢 | ✅ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ |
 | CLI-first, no mandatory GUI | 🟢 | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ |
 | Simulation-first as a core workflow | 🟢 | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ |
-| Edge store-and-forward | 🟢 | ✅ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ❌ |
-| Broker-centric / Unified Namespace | 🟢 | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ✅ | ✅ |
+| Edge store-and-forward | ⚠️ | ✅ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ❌ |
+| Broker-centric / Unified Namespace | ❌ | ✅ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ✅ | ✅ |
 | READ/WRITE separation as architecture | 🟢 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | Audited command path (authn+authz+log on every write) | 🟢 | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ |
 | Open agent interface (MCP) with CLI parity, no LLM inside the product | 🟢 | ⚠️ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ |
@@ -182,24 +182,23 @@ it with the legend in mind — and read the **last row first**.
 | ISA-18.2-grade alarm management | 🟢 | ✅ | ✅ | ✅ | ✅ | ✅ | ❌ | ❌ |
 | Historian with full / open SQL | 🟢 | ✅ | ⚠️ | ⚠️ | ✅ | ⚠️ | ✅ | ❌ |
 | Modern web UI, no browser plugins | 🟢 | ✅ | ✅ | ⚠️ | ⚠️ | ⚠️ | ✅ | ✅ |
-| Field verification / commissioning workflow | 🟢 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| Field verification / commissioning workflow | ⚠️ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | **Ownership & maturity** | | | | | | | | |
 | You own it — no vendor / distributor gatekeeper | ✅ | ⚠️ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
 | **Production-proven & supported today** | ❌ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 How to read this table honestly:
 
-- **The IRON column is almost entirely 🟢.** Those are intentions backed by a
-  detailed design, not features you can run. The only ✅ IRON earns today come
-  from its *license* (Apache 2.0, no meter) and the fact that you own it — not
-  from working software.
+- **🟢 is not ✅.** The feature exists and CI tests it, but no plant has relied
+  on it. The ✅ marks come from the license and from owning the files.
+- **IRON's ⚠️ and ❌, one by one.** The ARM package is built and tested in CI but
+  was never installed on a board. IRON needs no Windows, but the tool that
+  loads your PLC may. The buffer survives restarts on one computer; a separate
+  edge computer and a broker are not built. Of commissioning, only `iron probe`
+  exists.
 - **The last row is ❌ for IRON on purpose.** Every incumbent here is proven,
-  supported, and certified; IRON is a concept. If maturity is your deciding
-  factor, every other column wins today. That is the honest state of things.
-- **Two rows are IRON-alone by design:** READ/WRITE separation as architecture,
-  and field verification as a product. Those are the rows worth building first —
-  the capabilities no incumbent offers, not the ones where IRON merely catches
-  up.
+  supported, and certified. If maturity is your deciding factor, every other
+  column wins today.
 - **The agent-interface row is about openness, not "has AI".** Several
   vendors ship embedded copilots; those are closed assistants inside a GUI.
   The row asks whether an external agent can drive the platform through an

@@ -5,7 +5,7 @@ type: business
 
 # Roadmap
 
-How IRON gets from a documented concept to a platform used in production by
+How IRON gets from a prototype to a platform used in production by
 factories, farms, and integrators. Phases overlap; milestones — not calendar
 dates — define completion.
 
@@ -98,7 +98,7 @@ The vertical slice, deliberately narrow:
   CI; the buffer persists to SQLite across restarts and power cuts within
   a stated window ([edge-agent.md](../specs/edge-agent.md#persistence)).
   `iron dev` adds hot reload and the diagnostics overlay on the simulator.
-  No authentication (loopback only), and nothing has run on a real PLC
+  Logins and HTTPS are built; nothing has run on a real PLC
 - The expression evaluator in `iron-domain` and derived tags
   ([expressions.md](../specs/expressions.md)) — small, and the first thing a
   real site asks for after its first dashboard
