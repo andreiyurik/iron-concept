@@ -1,10 +1,11 @@
 use crate::equipment::{flatten, FieldChange, How};
-use iron_config::diag::plural;
-use iron_config::model::{Instance, Notifications, Project, Tag};
+use iron_config::diag::{plural, Diagnostic, Severity};
+use iron_config::model::{AlarmInfo, Instance, Notifications, Project, Tag};
 use iron_config::schema::NOTIFICATIONS;
+use iron_config::system_alarms::system_alarms;
 use iron_config::visible::one_line;
-use iron_config::{check, Files};
-use iron_domain::alarm::{Condition, NamedAlarm};
+use iron_config::{check, Checked, Files};
+use iron_domain::alarm::{AlarmKey, Condition, NamedAlarm};
 use iron_domain::time::Millis;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,15 +14,38 @@ use std::fmt::Write;
 const SHOWN: usize = 3;
 const WATCHED: [&str; 6] = ["source", "derived", "type", "unit", "range", "scaling"];
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Verdict {
+    Weaker,
+    Check,
+    NotWeaker,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct AlarmChange {
-    pub change: How,
-    pub weaker: bool,
+    pub verdict: Verdict,
     pub causes: Vec<String>,
+    pub change: How,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub because: Option<&'static str>,
-    pub fields: Vec<AlarmField>,
+    pub fields: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub weaker_by: Vec<String>,
+    pub count: usize,
+    pub values: Vec<Values>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct Values {
     pub alarms: Vec<String>,
+    pub fields: Vec<AlarmField>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Unreadable {
+    pub version: &'static str,
+    pub first_error: Diagnostic,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -34,6 +58,7 @@ pub struct AlarmField {
 
 #[derive(PartialEq)]
 enum Watch {
+    OnlyText,
     Unjudged,
     Level(f64),
     Told(BTreeMap<String, Millis>),
@@ -68,6 +93,18 @@ impl<'a> Side<'a> {
         self.project.tags.iter().flat_map(of_tag).collect()
     }
 
+    fn system_alarms(&self) -> BTreeMap<String, Facts> {
+        let notified =
+            |(key, info): (AlarmKey, AlarmInfo)| (format!("{}.{}", key.tag, key.alarm), self.notified(info.priority).into_iter().collect());
+        system_alarms(self.project).into_iter().map(notified).collect()
+    }
+
+    fn notified(&self, priority: u8) -> Option<(String, Fact)> {
+        let told = told(self.project.notifications.as_ref()?, priority);
+        let fact = Fact { value: Some(told_text(&told)), watch: Watch::Told(told), weaker: "somebody is told later or not at all" };
+        Some(("notified".to_string(), fact))
+    }
+
     fn defined_in(&self, tag: &str) -> BTreeSet<&'a str> {
         let Some((_, instance)) = self.instances.get(tag) else {
             return self.project.declared.tags.get(tag).map(|d| d.at().file.as_str()).into_iter().collect();
@@ -97,15 +134,11 @@ impl<'a> Side<'a> {
         say("deadband", Some(alarm.def.deadband.to_string()), Watch::Unjudged, "");
         if let Some(info) = tag.alarm_info.get(&alarm.name) {
             say("priority", Some(info.priority.to_string()), Watch::Level(-f64::from(info.priority)), "less urgent");
-            say("message", Some(info.message.clone()), Watch::Unjudged, "");
-            say("cause", info.cause.clone(), Watch::Unjudged, "");
-            say("consequence", info.consequence.clone(), Watch::Unjudged, "");
-            say("operator_action", info.operator_action.clone(), Watch::Unjudged, "");
+            say("message", Some(info.message.clone()), Watch::OnlyText, "");
+            say("cause", info.cause.clone(), Watch::OnlyText, "");
+            say("consequence", info.consequence.clone(), Watch::OnlyText, "");
+            say("operator_action", info.operator_action.clone(), Watch::OnlyText, "");
             say("adjustable", Some(info.adjustable.to_string()), Watch::Unjudged, "");
-            if let Some(notifications) = &self.project.notifications {
-                let told = told(notifications, info.priority);
-                say("notified", Some(told_text(&told)), Watch::Told(told), "somebody is told later or not at all");
-            }
         }
         let mut written = BTreeMap::new();
         let declared = self.project.declared.tags.get(path);
@@ -119,6 +152,7 @@ impl<'a> Side<'a> {
         say("tag.deadband", Some(tag.deadband.to_string()), Watch::Level(-tag.deadband), "only larger changes of the value are seen");
         let (value, watch) = tag.scan_rate.map_or((None, Watch::Unjudged), later);
         say("tag.scan_rate", value, watch, "read less often");
+        facts.extend(tag.alarm_info.get(&alarm.name).and_then(|info| self.notified(info.priority)));
         facts
     }
 
@@ -168,25 +202,42 @@ fn told_text(told: &BTreeMap<String, Millis>) -> String {
     }
 }
 
-fn is_weaker(before: &Watch, after: &Watch) -> bool {
+fn verdict(before: &Watch, after: &Watch) -> Verdict {
+    let weaker = |weaker: bool| if weaker { Verdict::Weaker } else { Verdict::NotWeaker };
     match (before, after) {
-        (Watch::Level(before), Watch::Level(after)) => after < before,
-        (Watch::Told(before), Watch::Told(after)) => before.iter().any(|(who, at)| after.get(who).is_none_or(|later| later > at)),
-        (Watch::Told(before), Watch::Unjudged) => !before.is_empty(),
-        _ => false,
+        (Watch::Level(before), Watch::Level(after)) if before != after => weaker(after < before),
+        (Watch::Told(before), Watch::Told(after)) => weaker(before.iter().any(|(who, at)| after.get(who).is_none_or(|later| later > at))),
+        (Watch::Told(before), _) => weaker(!before.is_empty()),
+        (_, Watch::Told(_)) | (Watch::OnlyText, _) | (_, Watch::OnlyText) => Verdict::NotWeaker,
+        _ => Verdict::Check,
     }
 }
 
-fn differences(before: &Facts, after: &Facts) -> Vec<AlarmField> {
+struct Difference {
+    verdict: Verdict,
+    fields: Vec<AlarmField>,
+    weakened: Vec<f64>,
+}
+
+fn difference(before: &Facts, after: &Facts) -> Option<Difference> {
     let nothing = Fact { value: None, watch: Watch::Unjudged, weaker: "" };
     let names: BTreeSet<&String> = before.keys().chain(after.keys()).collect();
-    let differing = names.into_iter().filter_map(|name| {
+    let mut difference = Difference { verdict: Verdict::NotWeaker, fields: Vec::new(), weakened: Vec::new() };
+    for name in names {
         let (old, new) = (before.get(name).unwrap_or(&nothing), after.get(name).unwrap_or(&nothing));
-        let weaker = is_weaker(&old.watch, &new.watch).then_some(old.weaker);
+        if old.value == new.value {
+            continue;
+        }
+        let verdict = verdict(&old.watch, &new.watch);
         let field = FieldChange { field: name.clone(), before: old.value.clone(), after: new.value.clone() };
-        (old.value != new.value).then_some(AlarmField { field, weaker })
-    });
-    differing.collect()
+        difference.fields.push(AlarmField { field, weaker: (verdict == Verdict::Weaker).then_some(old.weaker) });
+        difference.verdict = difference.verdict.min(verdict);
+        difference.weakened.push(match (&old.watch, &new.watch) {
+            (Watch::Level(before), Watch::Level(after)) => before - after,
+            _ => 0.0,
+        });
+    }
+    (!difference.fields.is_empty()).then_some(difference)
 }
 
 fn what_it_was(facts: &Facts, change: How) -> Vec<AlarmField> {
@@ -232,77 +283,148 @@ fn causes(tag: &str, alarm: &str, fields: &[AlarmField], [before, after]: [&Side
     }
 }
 
-#[must_use]
-pub fn alarm_changes(before: &Files, after: &Files) -> Vec<AlarmChange> {
-    let projects = [check(before).project, check(after).project];
-    let sides = [&Side::new(before, &projects[0]), &Side::new(after, &projects[1])];
+type Weakened = Vec<f64>;
+type ByValues = BTreeMap<Vec<AlarmField>, (Weakened, Vec<String>)>;
+
+#[derive(Default)]
+struct Groups(BTreeMap<AlarmChange, ByValues>);
+
+impl Groups {
+    fn add(&mut self, alarm: String, group: AlarmChange, fields: Vec<AlarmField>, weakened: Weakened) {
+        let names = |wanted: &dyn Fn(&AlarmField) -> bool| fields.iter().filter(|f| wanted(f)).map(|f| f.field.field.clone()).collect();
+        let group = AlarmChange { fields: names(&|_| true), weaker_by: names(&|f| f.weaker.is_some()), ..group };
+        self.0.entry(group).or_default().entry(fields).or_insert_with(|| (weakened, Vec::new())).1.push(alarm);
+    }
+
+    fn told(self) -> Vec<AlarmChange> {
+        let told = self.0.into_iter().map(|(group, values)| {
+            let mut values: Vec<_> = values.into_iter().collect();
+            values.sort_by(|(_, (a, first)), (_, (b, second))| {
+                b.partial_cmp(a).unwrap_or(std::cmp::Ordering::Equal).then_with(|| first.cmp(second))
+            });
+            let count = values.iter().map(|(_, (_, alarms))| alarms.len()).sum();
+            AlarmChange { count, values: values.into_iter().map(|(fields, (_, alarms))| Values { alarms, fields }).collect(), ..group }
+        });
+        told.collect()
+    }
+}
+
+fn readable(version: &'static str, files: &Files) -> (Project, Option<Unreadable>) {
+    let Checked { project, report } = check(files);
+    let first_error = report.diagnostics.into_iter().find(|d| d.severity == Severity::Error).filter(|_| !files.is_empty());
+    (project, first_error.map(|first_error| Unreadable { version, first_error }))
+}
+
+pub fn alarm_changes(before: &Files, after: &Files) -> Result<Vec<AlarmChange>, Vec<Unreadable>> {
+    let ((before_project, unreadable_before), (after_project, unreadable_after)) = (readable("earlier", before), readable("later", after));
+    let unreadable: Vec<Unreadable> = unreadable_before.into_iter().chain(unreadable_after).collect();
+    if !unreadable.is_empty() {
+        return Err(unreadable);
+    }
+    let sides = [&Side::new(before, &before_project), &Side::new(after, &after_project)];
     let [old, new] = [sides[0].alarms(), sides[1].alarms()];
-    let mut groups: BTreeMap<AlarmChange, Vec<String>> = BTreeMap::new();
+    let mut groups = Groups::default();
     for key in old.keys().chain(new.keys()).collect::<BTreeSet<_>>() {
         let (path, name) = *key;
         let facts = |side: &Side, found: Option<&(&Tag, &NamedAlarm)>| found.map(|(tag, alarm)| side.facts(path, tag, alarm));
-        let (change, fields) = match (facts(sides[0], old.get(key)), facts(sides[1], new.get(key))) {
-            (Some(was), None) => (How::Removed, what_it_was(&was, How::Removed)),
-            (None, Some(is)) => (How::Added, what_it_was(&is, How::Added)),
-            (Some(was), Some(is)) => (How::Changed, differences(&was, &is)),
+        let whole =
+            |facts: &Facts, change, verdict| (change, Difference { verdict, fields: what_it_was(facts, change), weakened: Vec::new() });
+        let (change, difference) = match (facts(sides[0], old.get(key)), facts(sides[1], new.get(key))) {
+            (Some(was), None) => whole(&was, How::Removed, Verdict::Weaker),
+            (None, Some(is)) => whole(&is, How::Added, Verdict::NotWeaker),
+            (Some(was), Some(is)) => match difference(&was, &is) {
+                Some(difference) => (How::Changed, difference),
+                None => continue,
+            },
             (None, None) => continue,
         };
-        if change == How::Changed && fields.is_empty() {
-            continue;
-        }
         let instance = sides[0].instances.get(path).map(|(instance, _)| *instance);
         let because = match change {
-            How::Removed if instance.is_some_and(|i| !projects[1].instances.contains_key(i)) => Some("its instance is gone"),
-            How::Removed if !projects[1].tags.contains_key(path) => Some("its tag is gone"),
+            How::Removed if instance.is_some_and(|i| !after_project.instances.contains_key(i)) => Some("its instance is gone"),
+            How::Removed if !after_project.tags.contains_key(path) => Some("its tag is gone"),
             _ => None,
         };
-        let weaker = change == How::Removed || fields.iter().any(|f| f.weaker.is_some());
-        let causes = causes(path, name, &fields, sides);
-        let group = AlarmChange { change, weaker, causes, because, fields, alarms: Vec::new() };
-        groups.entry(group).or_default().push(format!("{path}.{name}"));
+        let causes = causes(path, name, &difference.fields, sides);
+        let group = group(difference.verdict, causes, change, because);
+        groups.add(format!("{path}.{name}"), group, difference.fields, difference.weakened);
     }
-    let mut changes: Vec<AlarmChange> = groups.into_iter().map(|(group, alarms)| AlarmChange { alarms, ..group }).collect();
-    changes.sort_by(|a, b| (b.weaker, &a.causes, &a.alarms).cmp(&(a.weaker, &b.causes, &b.alarms)));
-    changes
+    let [old, new] = [sides[0].system_alarms(), sides[1].system_alarms()];
+    for (name, was) in &old {
+        if let Some(difference) = new.get(name).and_then(|is| difference(was, is)) {
+            let group = group(difference.verdict, vec![NOTIFICATIONS.location.path().to_string()], How::Changed, None);
+            groups.add(name.clone(), group, difference.fields, difference.weakened);
+        }
+    }
+    Ok(groups.told())
+}
+
+fn group(verdict: Verdict, causes: Vec<String>, change: How, because: Option<&'static str>) -> AlarmChange {
+    AlarmChange { verdict, causes, change, because, fields: Vec::new(), weaker_by: Vec::new(), count: 0, values: Vec::new() }
 }
 
 #[must_use]
-pub fn text(changes: &[AlarmChange]) -> String {
+pub fn text(changes: &Result<Vec<AlarmChange>, Vec<Unreadable>>) -> String {
     let mut out = String::new();
-    for (weaker, mark, what) in [(true, "⚠️  ", "weaker or gone"), (false, "", "new or changed, none of them weaker")] {
-        let told: Vec<_> = changes.iter().filter(|c| c.weaker == weaker).collect();
+    let changes = match changes {
+        Ok(changes) => changes,
+        Err(unreadable) => {
+            for Unreadable { version, first_error } in unreadable {
+                let (file, line) = (one_line(&first_error.location.file), first_error.location.line);
+                let message = one_line(&first_error.message);
+                let _ = writeln!(
+                    out,
+                    "⚠️  alarms are not compared: the {version} version has errors, the first in {file}:{line}: {message} [{}]",
+                    first_error.code
+                );
+            }
+            return out;
+        }
+    };
+    for (verdict, title) in [
+        (Verdict::Weaker, "⚠️  {} weaker or gone:"),
+        (Verdict::Check, "⚠️  {} changed, check whether they still do their job:"),
+        (Verdict::NotWeaker, "{} new, or changed and not weaker:"),
+    ] {
+        let told: Vec<_> = changes.iter().filter(|c| c.verdict == verdict).collect();
         if told.is_empty() {
             continue;
         }
-        let _ = writeln!(out, "{mark}{} {what}:", plural(told.iter().map(|c| c.alarms.len()).sum(), "alarm"));
+        let _ = writeln!(out, "{}", title.replace("{}", &plural(told.iter().map(|c| c.count).sum(), "alarm")));
         for change in told {
-            out.push_str(&group(change));
+            out.push_str(&told_group(change));
         }
     }
     out
 }
 
-fn group(change: &AlarmChange) -> String {
+fn told_group(change: &AlarmChange) -> String {
     let how = match change.change {
         How::Added => "added",
         How::Removed => "removed",
         How::Changed => "changed",
     };
     let because = change.because.map(|why| format!(", {why}")).unwrap_or_default();
-    let more = change.alarms.len().saturating_sub(SHOWN);
-    let more = if more == 0 { String::new() } else { format!(" and {more} more (--json names them)") };
-    let named = change.alarms.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
-    let count = plural(change.alarms.len(), "alarm");
-    let mut out = format!("  {}: {count} {how}{because}: {}{more}\n", one_line(&change.causes.join(", ")), one_line(&named));
-    for AlarmField { field, weaker } in &change.fields {
-        let side = |value: &Option<String>| one_line(value.as_deref().unwrap_or("(none)"));
-        let values = match change.change {
-            How::Added => side(&field.after),
-            How::Removed => side(&field.before),
-            How::Changed => format!("{} → {}", side(&field.before), side(&field.after)),
-        };
-        let weaker = weaker.map(|why| format!("  weaker: {why}")).unwrap_or_default();
-        let _ = writeln!(out, "    {}: {values}{weaker}", one_line(&field.field));
+    let mut out = format!("  {}: {} {how}{because}", one_line(&change.causes.join(", ")), plural(change.count, "alarm"));
+    for (at, values) in change.values.iter().take(SHOWN).enumerate() {
+        let more = values.alarms.len().saturating_sub(SHOWN);
+        let more = if more == 0 { String::new() } else { format!(" and {more} more (--json names them)") };
+        let named = values.alarms.iter().take(SHOWN).cloned().collect::<Vec<_>>().join(", ");
+        let before = if at == 0 { ": " } else { "  " };
+        let _ = writeln!(out, "{before}{}{more}", one_line(&named));
+        for AlarmField { field, weaker } in &values.fields {
+            let side = |value: &Option<String>| one_line(value.as_deref().unwrap_or("(none)"));
+            let shown = match change.change {
+                How::Added => side(&field.after),
+                How::Removed => side(&field.before),
+                How::Changed => format!("{} → {}", side(&field.before), side(&field.after)),
+            };
+            let weaker = weaker.map(|why| format!("  weaker: {why}")).unwrap_or_default();
+            let _ = writeln!(out, "    {}: {shown}{weaker}", one_line(&field.field));
+        }
+    }
+    if change.values.len() > SHOWN {
+        let shown: usize = change.values.iter().take(SHOWN).map(|v| v.alarms.len()).sum();
+        let _ = writeln!(out, "  and {} more with other values (--json lists them)", change.count - shown);
     }
     out
 }

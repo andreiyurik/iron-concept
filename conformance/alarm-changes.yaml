@@ -1,10 +1,13 @@
 # Two versions of a project in, the alarms that changed out.
 # Spec: docs/specs/cli.md, "iron review".
 # `edits` are applied to the project under `files`, and `replaced` files, which
-# no edit may touch, are put in place of its own. `expect` lists the groups
-# in order: what happened, the files that caused it, why it is gone, the
-# alarms, and each field as [before, after] with, when the alarm became weaker
-# by it, the reason. `weaker` is true for a group with a weaker or lost alarm.
+# no edit may touch, are put in place of its own. `expect` lists the groups in
+# order: the verdict, what happened, the files that caused it, why it is gone,
+# and the alarms with each field as [before, after] and, when the alarm became
+# weaker by it, the reason; `values` when the values differ within a group.
+# The verdict is `weaker`, `check` when a change that affects when an alarm is
+# raised cannot be judged, or `not_weaker`. `not_compared` is the code of the
+# first error when the later version does not validate.
 files:
   config/connections.yaml: |
     plc_01: { host: 10.0.0.1 }
@@ -31,7 +34,7 @@ files:
   config/tags/site.yaml: |
     site:
       service: { source: "modbus://plc_01/coil/1", type: bool, description: Service switch }
-      door: { source: "modbus://plc_01/coil/2", type: bool, alarms: { open: { state: true, priority: 3, message: Door open } } }
+      door: { source: "modbus://plc_01/coil/2", type: bool, alarms: { open: { state: true, priority: 3, message: Door open, suppressed_when: site.service } } }
       level: { source: "modbus://plc_01/holding/100", type: float32, unit: m, range: [0, 10], alarms: { high: { limit: 8, priority: 1, message: High } } }
   config/notifications.yaml: |
     recipients:
@@ -51,7 +54,7 @@ cases:
       - { op: add, ref: tags.air.alarms.low_low.on_delay, value: 1h, file: config/types/zone.yaml }
     expect:
       - change: changed
-        weaker: true
+        verdict: weaker
         causes: [config/types/zone.yaml]
         alarms: [zone_1.air.low_low, zone_10.air.low_low, zone_2.air.low_low]
         fields:
@@ -64,17 +67,17 @@ cases:
       - { op: set, ref: instances.zone_10.frost, value: 5 }
     expect:
       - change: changed
-        weaker: true
+        verdict: weaker
         causes: [config/tags/zones.yaml, config/types/zone.yaml]
         alarms: [zone_10.air.high]
         fields: { limit: ["38", "60", raised further from normal] }
       - change: changed
-        weaker: true
+        verdict: weaker
         causes: [config/types/zone.yaml]
         alarms: [zone_1.air.high, zone_2.air.high]
         fields: { limit: ["38", "60", raised further from normal] }
       - change: changed
-        weaker: false
+        verdict: not_weaker
         causes: [config/tags/zones.yaml, config/types/zone.yaml]
         alarms: [zone_10.air.low_low]
         fields: { limit: ["3", "5"] }
@@ -83,7 +86,7 @@ cases:
       - { op: set, ref: zone_2.air.alarms.low_low.limit, value: -10 }
     expect:
       - change: changed
-        weaker: true
+        verdict: weaker
         causes: [config/tags/zones.yaml]
         alarms: [zone_2.air.low_low]
         fields: { limit: ["2", "-10", raised further from normal] }
@@ -92,7 +95,7 @@ cases:
       - { op: remove, ref: zone_1.air.alarms.high }
     expect:
       - change: removed
-        weaker: true
+        verdict: weaker
         causes: [config/tags/zones.yaml]
         alarms: [zone_1.air.high]
         fields: { limit: ["38", null], on_delay: ["1m", null], priority: ["2", null] }
@@ -101,7 +104,7 @@ cases:
       - { op: add, ref: site.level.alarms.high.suppressed_when, value: site.service }
     expect:
       - change: changed
-        weaker: true
+        verdict: weaker
         causes: [config/tags/site.yaml]
         alarms: [site.level.high]
         fields: { suppressed_when: [null, site.service, silent while this is true] }
@@ -112,24 +115,24 @@ cases:
       - { op: remove, ref: instances.zone_10 }
     expect:
       - change: removed
-        weaker: true
+        verdict: weaker
         causes: [config/tags/site.yaml]
         alarms: [site.door.open]
-        fields: { priority: ["3", null], state: ["true", null] }
+        fields: { priority: ["3", null], state: ["true", null], suppressed_when: [site.service, null] }
       - change: removed
-        weaker: true
+        verdict: weaker
         causes: [config/tags/site.yaml]
         because: its tag is gone
         alarms: [site.level.high]
         fields: { limit: ["8", null], priority: ["1", null] }
       - change: removed
-        weaker: true
+        verdict: weaker
         causes: [config/tags/zones.yaml]
         because: its instance is gone
         alarms: [zone_10.air.high]
         fields: { limit: ["38", null], on_delay: ["1m", null], priority: ["2", null] }
       - change: removed
-        weaker: true
+        verdict: weaker
         causes: [config/tags/zones.yaml]
         because: its instance is gone
         alarms: [zone_10.air.low_low]
@@ -150,16 +153,14 @@ cases:
             - notify: [op]
     expect:
       - change: changed
-        weaker: true
+        verdict: weaker
         causes: [config/notifications.yaml]
-        alarms: [site.level.high, zone_1.air.low_low, zone_10.air.low_low, zone_2.air.low_low]
-        fields:
-          notified: ["op (telegram 42), boss (telegram 77) after 5m", "op (telegram 43), boss (telegram 77) after 5m", somebody is told later or not at all]
-      - change: changed
-        weaker: true
-        causes: [config/notifications.yaml]
-        alarms: [zone_1.air.high, zone_10.air.high, zone_2.air.high]
-        fields: { notified: ["op (telegram 42)", "op (telegram 43)", somebody is told later or not at all] }
+        values:
+          - alarms: [site.level.high, zone_1.air.low_low, zone_10.air.low_low, zone_2.air.low_low, _iron.server.historian.full.full]
+            fields:
+              notified: ["op (telegram 42), boss (telegram 77) after 5m", "op (telegram 43), boss (telegram 77) after 5m", somebody is told later or not at all]
+          - alarms: [zone_1.air.high, zone_10.air.high, zone_2.air.high]
+            fields: { notified: ["op (telegram 42)", "op (telegram 43)", somebody is told later or not at all] }
   - name: what the alarm watches
     edits:
       - { op: set, ref: site.level.unit, value: cm }
@@ -167,7 +168,7 @@ cases:
       - { op: add, ref: site.level.scan_rate, value: 10m }
     expect:
       - change: changed
-        weaker: true
+        verdict: weaker
         causes: [config/tags/site.yaml]
         alarms: [site.level.high]
         fields:
@@ -179,7 +180,7 @@ cases:
       - { op: set, ref: tags.air.alarms.high.message, value: "{instance}: warm", file: config/types/zone.yaml }
     expect:
       - change: changed
-        weaker: false
+        verdict: not_weaker
         causes: [config/types/zone.yaml]
         alarms: [zone_1.air.high, zone_10.air.high, zone_2.air.high]
         fields: { message: ["{instance}: hot", "{instance}: warm"] }
@@ -188,7 +189,7 @@ cases:
       - { op: add, ref: site.level.alarms.low, value: "{ limit: 1, priority: 2, message: Low }" }
     expect:
       - change: added
-        weaker: false
+        verdict: not_weaker
         causes: [config/tags/site.yaml]
         alarms: [site.level.low]
         fields: { limit: [null, "1"], priority: [null, "2"] }
@@ -197,3 +198,45 @@ cases:
       - { op: set, ref: tags.air.alarms.high.on_delay, value: 1m, file: config/types/zone.yaml }
       - { op: set, ref: site.service.description, value: Key switch }
     expect: []
+  - name: a condition that silences an alarm becomes another one
+    edits:
+      - { op: set, ref: site.door.alarms.open.suppressed_when, value: "!site.service" }
+    expect:
+      - change: changed
+        verdict: check
+        causes: [config/tags/site.yaml]
+        alarms: [site.door.open]
+        fields: { suppressed_when: [site.service, '"!site.service"'] }
+  - name: what cannot be judged is never called not weaker, though the limit beside it came closer
+    edits:
+      - { op: set, ref: site.level.unit, value: cm }
+      - { op: set, ref: site.level.alarms.high.limit, value: 7 }
+      - { op: add, ref: site.door.alarms.open.off_delay, value: 5s }
+    expect:
+      - change: changed
+        verdict: check
+        causes: [config/tags/site.yaml]
+        alarms: [site.level.high]
+        fields: { limit: ["8", "7"], tag.unit: [m, cm] }
+      - change: changed
+        verdict: check
+        causes: [config/tags/site.yaml]
+        alarms: [site.door.open]
+        fields: { off_delay: ["0s", "5s"] }
+  - name: a limit that a parameter decides is one change with many values, the weakest first
+    edits:
+      - { op: set, ref: tags.air.alarms.high.limit, value: '"{base + 40}"', file: config/types/zone.yaml }
+    expect:
+      - change: changed
+        verdict: weaker
+        causes: [config/types/zone.yaml]
+        values:
+          - { alarms: [zone_10.air.high], fields: { limit: ["38", "60", raised further from normal] } }
+          - { alarms: [zone_2.air.high], fields: { limit: ["38", "50", raised further from normal] } }
+          - { alarms: [zone_1.air.high], fields: { limit: ["38", "40", raised further from normal] } }
+  - name: a version with an error is not compared, and names no alarm as gone
+    replaced:
+      config/tags/site.yaml: |
+        site:
+          level: { source: "modbus://plc_01/holding/100", type: float32, unit: m, range: [0, 10], alarms: { high: { limit: 80, priority: 1, message: High } } }
+    not_compared: IRON-E042

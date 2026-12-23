@@ -531,7 +531,7 @@ const REVIEW: Operation = Operation {
     summary: "show which changes can move equipment: the uncommitted ones, or a Git range",
     description: "Compare two versions of the project and list the changes that can move equipment: a command or its rules, the \
                   tags its rules and feedback read, the connections those use, the command buttons of mimics and dashboards, PLC \
-                  programs, and packages. `alarms` lists the alarms that became weaker, went, came, or changed; they need no \
+                  programs, and packages. `alarms` lists the alarms that became weaker, went, came, or changed, each with a verdict; they need no \
                   acceptance. Without `range`: the files as they are against the last commit.",
     params: &[
         param("range", Cli::Positional, Kind::Text, "COMMIT|FROM..TO", "A commit to compare the files with, or a Git range."),
@@ -1305,9 +1305,12 @@ fn review(root: &Path, range: Option<&str>, check: bool) -> Result<Outcome, Stri
         "from": range.from,
         "to": range.to,
         "equipment": changes,
-        "alarms": alarms,
+        "alarms": alarms.as_ref().ok(),
         "invalid": invalid,
     });
+    if let Err(unreadable) = &alarms {
+        json["alarms_not_compared"] = json!(unreadable);
+    }
     if !packages.is_empty() {
         json["packages"] = json!(packages);
     }
