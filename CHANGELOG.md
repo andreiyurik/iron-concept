@@ -13,3 +13,19 @@ IRON has never run on a real PLC or a real site.
   ([guide](https://github.com/andreiyurik/iron-concept/blob/main/docs/guides/backup.md)).
 - Two IRON processes can no longer share one data directory: the second
   refuses to start.
+- **Before you upgrade a site that is older than 90 days:** 1-minute averages
+  are now kept for 90 days and 5-minute averages for 365, both were 730.
+  Hourly and daily averages, raw values, and alarms are kept as before.
+  Older 1-minute and 5-minute averages are deleted right after the first
+  start, unless `config/historian.yaml` sets its own periods. To keep them,
+  write this file before the upgrade:
+
+  ```yaml
+  retention:
+    aggregates_1m: 730d
+    aggregates_5m: 730d
+  ```
+
+  A project that sets only `aggregates_1m` to more than 365 days now gets a
+  warning; set `aggregates_5m` too. The config hash of every project changes
+  once, because it covers the defaults.

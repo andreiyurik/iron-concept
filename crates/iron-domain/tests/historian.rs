@@ -172,6 +172,9 @@ fn req_his_011_a_long_held_value_spans_every_bucket_it_covers() {
 fn req_his_013_014_retention_defaults_and_checks() {
     let r = Retention::default();
     assert_eq!(r.raw, Keep::For(Millis::from_days(90)));
+    assert_eq!(r.aggregates_1m, Keep::For(Millis::from_days(90)));
+    assert_eq!(r.aggregates_5m, Keep::For(Millis::from_days(365)));
+    assert_eq!(r.aggregates_1h, Keep::For(Millis::from_days(1825)));
     assert_eq!(r.aggregates_1d, Keep::Forever);
     assert!(r.raw_outlives_widest_bucket());
     assert!(r.shorter_than_finer().is_empty());
