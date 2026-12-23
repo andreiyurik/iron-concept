@@ -116,7 +116,7 @@
     {#if entry}
       <p class="state" class:fault-text={unsuccessful(entry)} aria-live="polite" data-testid="command-state" data-state={entry.state}>
         <Badge tone={unsuccessful(entry) ? 'fault' : 'neutral'}>{COMMAND_STATE_WORDS[entry.state]}</Badge>
-        {shown(entry.value, def.unit)} · {describe(entry, refusal)}{#if entry.corrections > 0}<Badge tone="fault">{entry.corrections} correction(s) arrived later — see the journal</Badge>{/if}
+        {shown(entry.value, def.unit)} · {describe(entry, mistake === '' && flow.tells(entry))}{#if entry.corrections > 0}<Badge tone="fault">{entry.corrections} correction(s) arrived later — see the journal</Badge>{/if}
       </p>
     {/if}
   {/if}

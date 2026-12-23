@@ -221,8 +221,8 @@ Normative:
 - Quality MUST be written on a value only when it is not `GOOD`, by one rule
   on every screen: normal is quiet, so that what is abnormal is found at a
   glance (ISA-101), and the absence of a mark means `GOOD`. A missing value is
-  never quiet: it reads `UNKNOWN`. This holds in the alarm table and for a
-  command's feedback too. `REQ-VIS-042 integration`
+  never quiet: it reads `UNKNOWN`. This holds in the alarm table, for a
+  command's feedback, and for the latest value and the value at the cursor under a trend too. `REQ-VIS-042 integration`
 - A tag MUST have one number of decimals wherever its value is shown: 0 for
   an integer without `scaling`; else the fewest that resolve its `deadband`;
   else the fewest that resolve a thousandth of its `range`; at most 6. The
@@ -362,7 +362,7 @@ is the screen's address. No project needs one
 | `data-iron-fill` + `data-iron-range` | `vertical` or `horizontal`, and `[min, max]` | a `rect` with numeric `x`, `y`, `width`, `height` is sized by a numeric tag: vertical grows from the bottom, horizontal from the left |
 | `data-iron-color-map` | two or more `value:#rrggbb` stops, values ascending | the fill, interpolated linearly between stops and clamped outside them |
 | `data-iron-visible-true` / `-false` | empty or `true` | the element is shown only while a bool tag has that value |
-| `data-iron-quality` | a tag path | the element shows that tag's quality: a `text` names it unless it is `GOOD` or a value text of that tag already does |
+| `data-iron-quality` | a tag path | the element shows that tag's quality: a `text` names it unless it is `GOOD`, or `SIMULATED` beside a value text of that tag |
 | `data-iron-command` + `data-iron-command-value` | a command path; a number or `true`/`false` | a click asks for confirmation, then sends the value |
 
 Mechanics: one `Mimic` Svelte component parses the SVG once, indexes the
@@ -424,7 +424,8 @@ Normative:
   animation reset, a dashed stroke in the fault colour, its inner detail
   left readable; an `UNCERTAIN` value MUST be shown with its quality named
   beside it (`SIMULATED` for an invented one, `REQ-VIS-053`) — never a plausible stale number.
-  A quality text whose tag a value text of the same mimic shows stays empty, so the word stands once, at the value. `REQ-VIS-013 integration`
+  A quality text always says `BAD`, `UNCERTAIN`, or `NO VALUE`; it stays empty only for `SIMULATED` when the same
+  mimic has a value text of that tag, which says it already. `REQ-VIS-013 integration`
 - Where the UI draws a mimic, the paint the mimic leaves unset MUST follow
   the theme: the drawing inherits the UI's text colour as its default
   `fill` and as `currentColor`, so an unpainted text or shape, and a

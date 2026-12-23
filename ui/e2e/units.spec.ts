@@ -55,9 +55,9 @@ test('REQ-VIS-018: a rollup bucket of bad quality is a gap, not its average', ()
       { start: 120_000, avg: null, quality: 'UNCERTAIN' },
     ]),
   ).toEqual([
-    { ts: 0, value: 5 },
-    { ts: 60_000, value: null },
-    { ts: 120_000, value: null },
+    { ts: 0, value: 5, quality: 'GOOD' },
+    { ts: 60_000, value: null, quality: 'BAD' },
+    { ts: 120_000, value: null, quality: 'UNCERTAIN' },
   ]);
 });
 
@@ -165,6 +165,14 @@ test('REQ-VIS-052: a trend axis names the day where it is not today', () => {
   expect(axisTime(now - 2 * hour, null, now)).toBe('23:00\n2026-12-22');
   expect(axisTime(now - 1.5 * hour, now - 2 * hour, now)).toBe('23:30');
   expect(axisTime(now, now - 1.5 * hour, now)).toBe('01:00');
+});
+
+test('REQ-VIS-013: a quality text beside a value says every quality but the SIMULATED the value already says', () => {
+  const beside = binding({ tag: null, quality: 'a.b', text: true, besideValue: true });
+  const invented = { simulated: true } as TagInfo;
+  const uncertain = { ...good(1), quality: 'UNCERTAIN' as const };
+  const said = [look(beside, null), look(beside, { ...good(1), quality: 'BAD' }), look(beside, uncertain), look(beside, uncertain, invented), look(beside, good(1))];
+  expect(said.map((l) => l.text)).toEqual(['NO VALUE', 'BAD', 'UNCERTAIN', '', '']);
 });
 
 test('REQ-VIS-013: a BAD or missing value is named and resets fill, size, and classes; UNCERTAIN names its quality', () => {

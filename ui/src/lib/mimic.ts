@@ -3,6 +3,7 @@ import type { TagInfo, TagState } from './types';
 
 const PREFIX = 'data-iron-';
 const TEXT_NODE = 3;
+const SIMULATED = 'SIMULATED';
 
 export type Direction = 'vertical' | 'horizontal';
 export type Stop = { at: number; rgb: [number, number, number] };
@@ -128,8 +129,7 @@ function bind(element: SVGElement): Bound {
 
 export function collect(root: Element): Bound[] {
   const bounds = [...root.querySelectorAll<SVGElement>('*')].filter((e) => [...e.attributes].some((a) => a.name.startsWith(PREFIX))).map(bind);
-  const shown = ({ text, visible }: Binding) => text && !visible.true && !visible.false;
-  const written = new Set(bounds.filter((b) => shown(b.binding)).map((b) => b.binding.tag));
+  const written = new Set(bounds.filter((b) => b.binding.text).map((b) => b.binding.tag));
   for (const { binding } of bounds) binding.besideValue = binding.tag === null && binding.quality !== null && written.has(binding.quality);
   return bounds;
 }
@@ -180,7 +180,7 @@ function rgb(channels: [number, number, number]): string {
 
 function qualityWord(state: TagState | null, tag: TagInfo | undefined): string {
   if (state === null) return 'NO VALUE';
-  return invented(state, tag) ? 'SIMULATED' : state.quality;
+  return invented(state, tag) ? SIMULATED : state.quality;
 }
 
 function animationClass(name: string | null): string[] {
@@ -204,7 +204,10 @@ function geometryAt(fill: Fill, value: number, original: Record<string, string>)
 
 function textFor(binding: Binding, state: TagState | null, tag: TagInfo | undefined): string | null {
   if (!binding.text) return null;
-  if (binding.tag === null) return state?.quality === 'GOOD' || binding.besideValue ? '' : qualityWord(state, tag);
+  if (binding.tag === null) {
+    const word = qualityWord(state, tag);
+    return word === 'GOOD' || (binding.besideValue && word === SIMULATED) ? '' : word;
+  }
   if (!usable(state)) return qualityWord(state, tag);
   const plain = typeof state.value === 'number' && binding.format === null;
   const body = plain ? formatReading(state.value as number, tag) : formatPrintf(binding.format ?? '%s', state.value);
