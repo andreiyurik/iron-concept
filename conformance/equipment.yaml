@@ -255,7 +255,7 @@ cases:
     replaced:
       packages/fan/config/types/fan_duct.yaml: "params: { base: { default: 7 } }\ntags: {}\ncommands:\n  run: { target: \"modbus://plc_01/coil/{base}\", type: bool }\n"
       packages/meter/config/types/meter.yaml: "tags:\n  power: { source: \"modbus://logger/input/0\", type: float32, unit: kW, range: [0, 9] }\n"
-    expect: [[package, fan, added, [fan_duct.commands.run.target, fan_duct.commands.run.type, fan_duct.params.base.default]]]
+    expect: [[package, fan, added, [fan_duct.commands.run.requires_confirm, fan_duct.commands.run.target, fan_duct.commands.run.type, fan_duct.params.base.default]]]
   - name: a package that brings a block every PLC program can use, beside a program of its bench
     edits: []
     replaced:
