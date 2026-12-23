@@ -1455,6 +1455,7 @@ dependencies = [
  "iron-runtime",
  "iron-server",
  "iron-testkit",
+ "iron-transport",
  "serde_json",
  "tokio",
 ]

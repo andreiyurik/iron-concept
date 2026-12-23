@@ -17,7 +17,7 @@ const WHAT_A_WORD_IS_ABOUT: &[(&str, &str)] =
     &[("hot", "temp"), ("cold", "temp"), ("frost", "temp"), ("dry", "moisture"), ("full", "level"), ("empty", "level")];
 const STATE_WORDS: &[&str] = &["trip", "trips", "fault", "fails", "stopped"];
 const FORM: &str =
-    "# `set` gives tags the values their devices would measure from time `t` on; `expect` checks\n# an alarm as active or normal, or a tag's value. Run it with `iron test --sim`.\n";
+    "# `set` gives tags the values their devices would measure from time `t` on; `expect` checks\n# an alarm as active, normal, or suppressed, or a tag's value. Run it with `iron test --sim`.\n";
 
 struct Moment {
     second: i64,

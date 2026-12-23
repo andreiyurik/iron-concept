@@ -2,12 +2,14 @@ use crate::package;
 use crate::plant::Plant;
 use crate::plc::{self, Logic};
 use iron_config::diag::{Report, Severity};
-use iron_config::model::Project;
+use iron_config::model::{Project, Tag};
 use iron_config::schema::SCENARIOS_DIR;
 use iron_config::yaml::{self, Node};
 use iron_config::Files;
-use iron_domain::alarm::{AlarmDef, AlarmKey, Detector};
+use iron_domain::alarm::{AlarmDef, AlarmKey, Detector, NamedAlarm};
+use iron_domain::alarm_state::SuppressionGate;
 use iron_domain::command::check_value;
+use iron_domain::expr::Expr;
 use iron_domain::path::TagPath;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::{Quality, Sample, TagType, Value};
@@ -62,7 +64,68 @@ const NUMBERS_EQUAL_WITHIN: f64 = 1e-6;
 
 pub(crate) struct Engine {
     pub(crate) samples: BTreeMap<String, Sample>,
-    alarms: BTreeMap<AlarmKey, (AlarmDef, Detector)>,
+    alarms: BTreeMap<AlarmKey, Watched>,
+}
+
+struct Watched {
+    def: AlarmDef,
+    detector: Detector,
+    suppression: Option<Suppression>,
+}
+
+struct Suppression {
+    condition: Expr,
+    gate: SuppressionGate,
+    holds: bool,
+    tag_readable: bool,
+    suppressed: bool,
+}
+
+impl Suppression {
+    fn judge(&mut self, t: Timestamp, on_delay: Millis) {
+        self.suppressed = self.gate.judge(t, self.holds, self.tag_readable, on_delay).unwrap_or(self.suppressed);
+    }
+}
+
+impl Watched {
+    fn new(tag: &Tag, alarm: &NamedAlarm) -> Watched {
+        let condition = tag.alarm_info.get(&alarm.name).and_then(|info| info.suppressed_when.clone());
+        let suppression = condition.map(|condition| Suppression {
+            condition,
+            gate: SuppressionGate::default(),
+            holds: false,
+            tag_readable: false,
+            suppressed: false,
+        });
+        Watched { def: alarm.def, detector: Detector::default(), suppression }
+    }
+
+    fn update(&mut self, t: Timestamp, sample: Option<Sample>, inputs: &dyn Fn(&str) -> Option<Sample>) {
+        self.poll(t);
+        let readable = sample.filter(|s| s.quality != Quality::Bad);
+        let seen = readable.unwrap_or(Sample { value: Value::Number(0.0), quality: Quality::Bad });
+        let _ = self.detector.update(&self.def, t, seen.value, seen.quality);
+        if let Some(suppression) = &mut self.suppression {
+            suppression.holds = suppression.condition.suppresses(inputs);
+            suppression.tag_readable = readable.is_some();
+            suppression.judge(t, self.def.on_delay);
+        }
+    }
+
+    fn poll(&mut self, t: Timestamp) {
+        let _ = self.detector.poll(&self.def, t);
+        if let Some(suppression) = &mut self.suppression {
+            suppression.judge(t, self.def.on_delay);
+        }
+    }
+
+    fn state(&self) -> &'static str {
+        match (self.detector.active, &self.suppression) {
+            (false, _) => "normal",
+            (true, Some(suppression)) if suppression.suppressed => "suppressed",
+            (true, _) => "active",
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -129,7 +192,7 @@ fn run_until(file: &str, src: &str, project: &Project, logic: &[Logic], deadline
     steps.sort_by_key(|(t, step, _)| (*t, *step));
 
     let alarms = project.tags.iter().flat_map(|(path, tag)| {
-        tag.alarms.iter().map(move |a| (AlarmKey { tag: path.clone(), alarm: a.name.clone() }, (a.def, Detector::default())))
+        tag.alarms.iter().map(move |a| (AlarmKey { tag: path.clone(), alarm: a.name.clone() }, Watched::new(tag, a)))
     });
     let mut engine = Engine { samples: BTreeMap::new(), alarms: alarms.collect() };
     let mut memories: Vec<_> = logic.iter().map(|l| l.program.memory()).collect();
@@ -218,21 +281,18 @@ impl Engine {
                 None => drop(self.samples.remove(path.as_str())),
             }
         }
-        let bad = Sample { value: Value::Number(0.0), quality: Quality::Bad };
-        for (key, (def, detector)) in &mut self.alarms {
-            let sample = self.samples.get(key.tag.as_str()).copied().unwrap_or(bad);
-            let _ = detector.update(def, t, sample.value, sample.quality);
+        let current = |name: &str| self.samples.get(name).copied();
+        for (key, watched) in &mut self.alarms {
+            watched.update(t, current(key.tag.as_str()), &current);
         }
     }
 
     fn expect(&mut self, t: Timestamp, at: &str, body: &Node, project: &Project, failures: &mut Vec<String>) {
-        for (def, detector) in self.alarms.values_mut() {
-            detector.poll(def, t);
-        }
+        self.alarms.values_mut().for_each(|watched| watched.poll(t));
         for e in body.entries().unwrap_or_default() {
             let key =
                 e.key.rsplit_once('.').and_then(|(tag, alarm)| Some(AlarmKey { tag: TagPath::parse(tag).ok()?, alarm: alarm.to_string() }));
-            let Some((tag, detector)) = key.and_then(|k| Some((k.tag.to_string(), &self.alarms.get(&k)?.1))) else {
+            let Some((tag, watched)) = key.and_then(|k| Some((k.tag.to_string(), self.alarms.get(&k)?))) else {
                 match project.tags.get(e.key.as_str()) {
                     Some(tag) => failures.extend(self.differs(&e.key, tag.ty, &e.value).map(|message| format!("{at}: {message}"))),
                     None => {
@@ -241,10 +301,10 @@ impl Engine {
                 }
                 continue;
             };
-            let got = if detector.active { "active" } else { "normal" };
+            let got = watched.state();
             match e.value.as_str() {
-                Some(want @ ("active" | "normal")) if want == got => {}
-                Some(want @ ("active" | "normal")) => {
+                Some(want) if want == got => {}
+                Some(want @ ("active" | "normal" | "suppressed")) => {
                     let seen = self.samples.get(&tag).map_or_else(
                         || "has no value".to_string(),
                         |s| match s.value {
@@ -254,7 +314,7 @@ impl Engine {
                     );
                     failures.push(format!("{at}: expected {} {want}, got {got} ({tag} {seen})", e.key));
                 }
-                _ => failures.push(format!("{at}: '{}' must be `active` or `normal`", e.key)),
+                _ => failures.push(format!("{at}: '{}' must be `active`, `normal`, or `suppressed`", e.key)),
             }
         }
     }
