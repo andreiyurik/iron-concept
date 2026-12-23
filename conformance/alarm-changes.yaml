@@ -156,10 +156,10 @@ cases:
         verdict: weaker
         causes: [config/notifications.yaml]
         values:
-          - alarms: [site.level.high, zone_1.air.low_low, zone_10.air.low_low, zone_2.air.low_low, _iron.server.historian.full.full]
+          - alarms: [site.level.high, zone_1.air.low_low, zone_10.air.low_low, zone_2.air.low_low, _iron.server.connections.plc_01.offline, _iron.server.historian.full.full]
             fields:
               notified: ["op (telegram 42), boss (telegram 77) after 5m", "op (telegram 43), boss (telegram 77) after 5m", somebody is told later or not at all]
-          - alarms: [zone_1.air.high, zone_10.air.high, zone_2.air.high]
+          - alarms: [zone_1.air.high, zone_10.air.high, zone_2.air.high, _iron.server.connections.plc_01.silent]
             fields: { notified: ["op (telegram 42)", "op (telegram 43)", somebody is told later or not at all] }
   - name: what the alarm watches
     edits:
