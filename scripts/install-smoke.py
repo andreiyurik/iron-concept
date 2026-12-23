@@ -15,7 +15,7 @@ from dataclasses import dataclass
 HERE = os.path.dirname(os.path.abspath(__file__))
 INSTALLER = os.path.join(os.path.dirname(HERE), "packaging", "install.sh")
 CASE_SECONDS = 240
-WITH_CURL = "RUN apt-get update -qq && apt-get install -y -qq curl ca-certificates sudo && useradd -m plain"
+WITH_CURL = "RUN apt-get update -qq && apt-get install -y -qq curl wget ca-certificates sudo systemd && useradd -m plain && useradd -m -s /bin/bash keeper && echo 'keeper ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/keeper"
 PREPARED = {"debian:12", "ubuntu:24.04"}
 AS_PLAIN = "su plain -c"
 PROJECT = "cd /tmp && iron new demo --template pump_station >/dev/null && cd demo && iron validate && iron test --sim"
@@ -47,8 +47,16 @@ CASES = (
     Case("damaged archive", "debian:12", f"{piped('--user')}; code=$?; test -e /root/.local/bin/iron && echo INSTALLED; exit $code", "does not match its checksum", fails=True, folder="damaged"),
     Case("older than the installed one", "debian:12", f"{NEWER_SITE}; {piped()}; code=$?; grep newer /var/lib/iron/history || exit 0; exit $code", "run this again with --downgrade", fails=True),
     Case("older, as asked", "debian:12", f"{NEWER_SITE}; {piped('--downgrade')}; dpkg-query -W iron | grep -vF 9.0.0 && cat /var/lib/iron/history", "older"),
+    Case("removed, its data newer", "debian:12", f"{NEWER_SITE}; apt-get remove -y iron >/dev/null 2>&1; {piped()}; code=$?; test -e /usr/bin/iron && echo INSTALLED; exit $code", "was written by version 9.0.0", fails=True),
+    Case("no internet, and an older personal copy", "debian:12", f"mkdir -p /root/.local/bin && printf '#!/bin/sh\\n' > /root/.local/bin/iron && chmod +x /root/.local/bin/iron && echo '127.0.0.1 deb.debian.org' >> /etc/hosts && export PATH=/root/.local/bin:/bin:$PATH && {piped()} && /usr/bin/iron version", "Another copy, /root/.local/bin/iron"),
+    Case("its own folder first by another name", "debian:12", f"export PATH=/bin:$PATH && ({piped()}) > said && ! grep 'Another copy' said && cat said", "Installed: iron"),
+    Case("an administrator with sudo", "debian:12", f"su keeper -c '{piped()}' && dpkg-query -W iron", "Installed: iron"),
+    Case("only wget", "debian:12", "rm /usr/bin/curl && sh /install.sh --user && /root/.local/bin/iron version", "Installed: iron"),
+    Case("the advice about the short name works", "debian:12", "su keeper -c 'sh /install.sh --user > ~/said; grep \"^  echo\" ~/said | sh; bash -ic \"command -v iron\"' 2>/dev/null", "/home/keeper/.local/bin/iron"),
+    Case("disk nearly full", "debian:12", "mkdir /small && mount -t tmpfs -o size=5m none /small 2>/dev/null; df() { echo x; echo a b c 5000; }; export TMPDIR=/tmp; . /install.sh", "needs 100 MB", fails=True),
+    Case("two answers to which version", "debian:12", "IRON_VERSION=0.1.0 sh /install.sh", "leave IRON_VERSION out", fails=True),
     Case("package fails halfway", "debian:12", f"{REPACK} && printf '#!/bin/sh\\nexit 1\\n' > p/DEBIAN/postinst && mkdir m && dpkg-deb -Zgzip -z1 -b p m/iron_amd64.deb >/dev/null && cp /install.sh m && (cd m && sha256sum iron_amd64.deb > SHA256SUMS) && export IRON_BASE_URL=file:///root/m && sh /install.sh", "stopped halfway: version 9.0.0", fails=True),
-    Case("no right to use sudo", "debian:12", f"{AS_PLAIN} 'sh /install.sh' </dev/null", "run this again with --user", fails=True),
+    Case("no right to use sudo", "debian:12", f"{AS_PLAIN} 'sh /install.sh' </dev/null", "may not install system packages", fails=True),
     Case("nothing published", "debian:12", f"export IRON_BASE_URL=$IRON_BASE_URL/none && sh /install.sh", "cannot download", fails=True),
 )
 

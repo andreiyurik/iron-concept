@@ -7,7 +7,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import tomllib
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INSTALLER = os.path.join(ROOT, "packaging", "install.sh")
@@ -45,6 +44,8 @@ def assets_of(deb, out):
 
 
 def tag_problem(tag):
+    import tomllib
+
     with open(os.path.join(ROOT, "Cargo.toml"), "rb") as manifest:
         version = tomllib.load(manifest)["workspace"]["package"]["version"]
     return None if tag == f"v{version}" else f"release-assets: the tag {tag} does not name the workspace's version {version}"
