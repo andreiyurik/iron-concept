@@ -84,16 +84,14 @@ for (const source of published) {
   writeFileSync(file, pageOf(source).page);
 }
 for (const copy of [join(OUT, 'assets'), join(PUBLIC, 'assets')]) cpSync(join(REPO, 'docs', 'assets'), copy, { recursive: true });
-const mark = readFileSync(join(REPO, 'docs', 'assets', 'iron-mark.svg'), 'utf8');
+const wordmark = readFileSync(join(REPO, 'docs', 'assets', 'iron-wordmark.svg'), 'utf8');
 mkdirSync(LOGOS, { recursive: true });
-writeFileSync(join(LOGOS, 'mark-light.svg'), mark);
-writeFileSync(join(LOGOS, 'mark-dark.svg'), mark.replaceAll(INK, PAPER));
-writeFileSync(join(PUBLIC, 'favicon.svg'), mark);
+writeFileSync(join(LOGOS, 'wordmark-light.svg'), wordmark);
+writeFileSync(join(LOGOS, 'wordmark-dark.svg'), wordmark.replaceAll(INK, PAPER));
 const listed = published.filter((source) => !source.startsWith('docs/decisions/')).map((source) => ({ ...pageOf(source), url: `${SITE}/${routeOf(source)}` }));
 writeFileSync(
   join(PUBLIC, 'llms.txt'),
   `# IRON\n\n> Open-source SCADA as text in Git. A prototype: it has never run on a real PLC or a real site.\n\n${listed.map(({ title, url, description }) => `- [${title}](${url}): ${description}`).join('\n')}\n`,
 );
 console.log(`${published.length} pages from docs/`);
-const night = `<style>path{fill:${INK}}@media (prefers-color-scheme:dark){path{fill:${PAPER}}}</style>`;
-writeFileSync(join(PUBLIC, 'favicon.svg'), mark.replace('</title>', `</title>${night}`));
+cpSync(join(REPO, 'docs', 'assets', 'iron-icon.svg'), join(PUBLIC, 'favicon.svg'));

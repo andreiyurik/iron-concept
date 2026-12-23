@@ -12,11 +12,10 @@ export default defineConfig({
     starlight({
       title: 'IRON',
       description: 'Open-source SCADA as text in Git: tags, alarms, screens, PLC logic, and their tests, run by one program.',
-      favicon: '/favicon.svg',
-      logo: { light: './src/assets/mark-light.svg', dark: './src/assets/mark-dark.svg', alt: '' },
+      logo: { light: './src/assets/wordmark-light.svg', dark: './src/assets/wordmark-dark.svg', alt: 'IRON', replacesTitle: true },
       expressiveCode: { defaultProps: { frame: 'none' } },
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/andreiyurik/iron-concept' }],
-      customCss: ['./src/styles/site.css'],
+      customCss: ['@fontsource-variable/hubot-sans/standard.css', './src/styles/site.css'],
       sidebar: [
         {
           label: 'Start',

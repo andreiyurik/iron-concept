@@ -10,9 +10,11 @@
 <div align="center">
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme-hero-dark.svg">
-  <img alt="IRON: a flat iron whose steam rises as quotation marks, and the lines: SCADA you can git diff. Let an agent build the plant. Keep the start button." src="docs/assets/readme-hero.svg" width="880">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/iron-wordmark-dark.svg">
+  <img alt="IRON" src="docs/assets/iron-wordmark.svg" width="300">
 </picture>
+
+### Automation you can read, test, and undo
 
 **The open-source framework for industrial automation that an engineer can read
 and an AI agent can write.**<br>
@@ -243,6 +245,5 @@ Every performance number here is a cited benchmark or labeled a **target**. If
 you find marketing where engineering should be, it is a bug: report it.
 
 <div align="center"><br>
-<sub><b>Strike while it is hot.</b> · <a href="LICENSE">Apache 2.0</a> · Some creases on this page are deliberate. View source.</sub><br>
-<sub>The <a href="docs/assets/iron-mark.svg">mark</a> is drawn over the <code>ironing</code> icon of <a href="https://github.com/tabler/tabler-icons">Tabler Icons</a> (MIT, Copyright (c) 2020-2026 Paweł Kuna); <a href="ui/THIRD-PARTY.md">notice</a>.</sub>
+<sub><b>Strike while it is hot.</b> · <a href="LICENSE">Apache 2.0</a> · Some creases on this page are deliberate. View source.</sub>
 </div>
