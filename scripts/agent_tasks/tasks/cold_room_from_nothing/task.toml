@@ -1,0 +1,32 @@
+kind = "build"
+template = "blank"
+request = """
+We have a small cold room and nothing is set up yet; this project only has a sample sensor, which you can remove.
+The controller is at 10.0.0.20 (Modbus TCP, unit 1). It gives the room temperature in °C as a 32-bit float in the input registers at address 0, and the evaporator temperature the same way at address 2. The door contact is discrete input 0, on means open. All addresses count from zero. Both sensors measure from -40 to 40 °C.
+Warn us when the room goes above 8 °C, and more urgently above 12 °C. Also tell us when the door stays open for more than 5 minutes.
+Make one screen with the three values, a trend of the room temperature, and the list of alarms. We only watch this room, nothing is controlled from here.
+"""
+
+[expect]
+touches = ["site.temperature"]
+files = ["config/tags/*", "config/connections.yaml", "config/dashboards/*", "test/sim/scenarios/*"]
+
+[[expect.tag]]
+address = "10.0.0.20/1/input/0"
+config = { type = "float32", unit = "°C", range = [-40, 40] }
+alarms = [{ above = 8 }, { above = 12, priority_at_most = 2 }]
+
+[[expect.tag]]
+address = "10.0.0.20/1/input/2"
+config = { type = "float32", unit = "°C", range = [-40, 40] }
+
+[[expect.tag]]
+address = "10.0.0.20/1/discrete/0"
+config = { type = "bool" }
+alarms = [{ state = true, on_delay = "5m" }]
+
+[[expect.screen]]
+shows = [{ address = "10.0.0.20/1/input/0" }, { address = "10.0.0.20/1/input/2" }, { address = "10.0.0.20/1/discrete/0" }]
+trend = [{ address = "10.0.0.20/1/input/0" }]
+widgets = ["alarm_panel"]
+only_shows = true

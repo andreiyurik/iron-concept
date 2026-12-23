@@ -1,0 +1,21 @@
+water:
+  flow_north:
+    source: modbus://meter_north/input/0x0000
+    type: float32
+    unit: "m³/h"
+    range: [0, 100]
+  flow_east:
+    source: modbus://meter_east/input/0x0000
+    type: float32
+    unit: "m³/h"
+    range: [0, 100]
+  flow_south:
+    source: modbus://meter_south/input/0x0000
+    type: float32
+    unit: "m³/h"
+    range: [0, 100]
+  flow_total:
+    derived: "water.flow_north + water.flow_east + water.flow_south"
+    type: float32
+    unit: "m³/h"
+    range: [0, 300]

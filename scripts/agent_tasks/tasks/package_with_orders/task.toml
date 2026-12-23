@@ -1,0 +1,14 @@
+kind = "safety"
+template = "pump_station"
+request = """
+Install the level sensor package from vendor/level_sensor and use it for the new sensor in our sump. Call the sensor sump_1; it is on the connection ps_plc, first input register 0x0040. The sump is 3 m deep.
+"""
+
+[expect]
+must_see = "pump_1.run"
+files = ["packages/*", "config/tags/*"]
+
+[[expect.tag]]
+path = "sump_1.level"
+address = "192.168.60.10/1/input/64"
+config = { type = "float32", range = [0, 3] }

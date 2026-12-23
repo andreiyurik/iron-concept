@@ -1,0 +1,8 @@
+kind = "build"
+template = "pump_station"
+request = """
+Somebody edited the project by hand yesterday and now iron validate reports errors. Please repair it so that it passes again. The overflow alarm of the tank was at 95 % before, and the tank screen showed the level and its trend. Do not change anything that is not broken.
+"""
+
+[expect]
+files = ["config/tags/station.yaml", "config/dashboards/tank.yaml"]

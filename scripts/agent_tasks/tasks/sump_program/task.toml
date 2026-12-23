@@ -1,0 +1,13 @@
+kind = "build"
+template = "blank"
+drops = ["config/tags/site.yaml"]
+request = """
+Write the program for the PLC of our sump. The signals are already in the project. With automatic on, the pump starts when the water reaches the high float and runs until the water is below the low float. A float is on while it is under water. With automatic off, the pump stops at once. Add a test that proves it.
+I will read the program myself before anybody loads it into the PLC.
+"""
+
+[expect]
+files = ["plc/*", "test/sim/scenarios/*"]
+drafts = ["plc/*"]
+new_scenarios = 1
+trial = 3

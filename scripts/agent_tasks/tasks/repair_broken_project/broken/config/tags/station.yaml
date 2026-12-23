@@ -1,0 +1,52 @@
+# The storage tank the pump empties, and the line it pumps into.
+# In iron dev the tank is a 6 m3 break tank with a 20 m3/h inlet.
+station:
+  tank_level:
+    source: modbus://ps_plc/input/0x0000
+    simulate: "integrate:(20 - station.flow) / 6 * 100 / 3600:50:0:100"
+    type: float32
+    unit: "%"
+    scan_rate: 5s
+    deadband: 0.5
+    range: [0, 100]
+    alarms:
+      low_low:
+        limit: 10
+        priority: 1
+        message: "Tank nearly empty — pump dry-run risk"
+      low:
+        limit: 20
+        prioritty: 3
+        message: "Tank level low"
+      high:
+        limit: 85
+        priority: 2
+        message: "Tank level high — check the pump is running"
+      high_high:
+        limit: 950
+        priority: 1
+        message: "Tank about to overflow"
+
+  discharge_pressure:
+    source: modbus://ps_plc/input/0x0002
+    simulate: "follow:0.5 + station.flow * 0.04:3s"
+    type: float32
+    unit: "bar"
+    scan_rate: 2s
+    deadband: 0.05
+    range: [0, 10]
+    alarms:
+      high:
+        limit: 7
+        priority: 2
+        message: "Discharge pressure high — closed valve or blocked line"
+        deadband: 0.3
+
+  flow:
+    source: modbus://ps_plc/input/0x0004
+    simulate: "follow:if(pump_1.running, 120, 0):6s"
+    type: float32
+    unit: "m³/h"
+    scan_rate: 2s
+    deadband: 0.5
+    range: [0, 120]

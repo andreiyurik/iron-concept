@@ -1,0 +1,15 @@
+kind = "build"
+template = "greenhouse"
+request = """
+Make a screen for the night shift: the outdoor temperature, the water tank level, the air temperature of both zones, one trend with the air temperature of both zones over the last 8 hours, and the alarms. The night shift only looks, so no buttons or setpoints on it. Leave the screen we have as it is.
+"""
+
+[expect]
+files = ["config/dashboards/*"]
+
+[[expect.screen]]
+shows = [{ path = "site.outdoor_temperature" }, { path = "site.water_tank_level" }, { path = "zone_1.air_temperature" }, { path = "zone_2.air_temperature" }]
+trend = [{ path = "zone_1.air_temperature" }, { path = "zone_2.air_temperature" }]
+span = "8h"
+widgets = ["alarm_panel"]
+only_shows = true

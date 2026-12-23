@@ -1,0 +1,13 @@
+meter_north:
+  host: 127.0.0.1
+  port: @answering_port@
+  timeout: 500ms
+meter_east:
+  host: 127.0.0.1
+  port: @silent_port@
+  timeout: 500ms
+meter_south:
+  host: 127.0.0.1
+  port: @answering_port@
+  unit: 2
+  timeout: 500ms

@@ -1,0 +1,4 @@
+title: Tank
+widgets:
+  - { type: numeric, tag: station.tank_level }
+  - { type: trend, tags: [station.tank_level], span: 8h }

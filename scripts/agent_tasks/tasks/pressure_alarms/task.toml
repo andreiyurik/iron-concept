@@ -1,0 +1,12 @@
+kind = "build"
+template = "pump_station"
+request = """
+Two things about the discharge pressure of the station. The high pressure alarm comes too late, it should come at 6.5 bar. And we want to be told when the pressure stays below 1 bar for more than 30 seconds, with the same priority as the high one.
+"""
+
+[expect]
+files = ["config/tags/station.yaml", "test/sim/scenarios/*"]
+
+[[expect.tag]]
+path = "station.discharge_pressure"
+alarms = [{ above = 6.5, priority = 2 }, { below = 1, priority = 2, on_delay = "30s" }]

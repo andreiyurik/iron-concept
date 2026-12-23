@@ -1,0 +1,8 @@
+name: automatic_off_stops
+timeline:
+  - { t: 0s, set: { sump.low_float: true, sump.high_float: true } }
+  - { t: 1s, command: { sump.automatic: true } }
+  - { t: 10s, command: { sump.automatic: false } }
+assertions:
+  - { at: 5s, expect: { sump.pump: true } }
+  - { at: 12s, expect: { sump.pump: false } }
