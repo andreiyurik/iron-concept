@@ -1,0 +1,38 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag names the version of the workspace
+        run: python3 scripts/release-assets.py --check-tag "$GITHUB_REF_NAME"
+  package:
+    needs: version
+    uses: ./.github/workflows/deb.yml
+  draft:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: iron-deb-*
+          path: dist
+          merge-multiple: true
+      - run: python3 scripts/release-assets.py dist/*.deb --out release
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: release/*
+      - name: Draft the release; a person publishes it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --title "IRON ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md
