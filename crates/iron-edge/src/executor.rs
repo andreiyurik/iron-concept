@@ -16,6 +16,7 @@ use iron_drivers::sim::{Actuation, Actuator, Motion};
 use iron_drivers::{Target, WriteHandle};
 use iron_transport::{Clock, EdgeCommands, ResultError};
 use tokio::sync::{mpsc, watch};
+use tokio::task::JoinSet;
 use tokio::time::Instant;
 
 use crate::config::EdgeConfig;
@@ -24,7 +25,13 @@ use crate::plan::Plan;
 pub const UNSENT_RESULTS_KEPT: usize = 1024;
 pub const SIMULATED_STEP_AT_MOST: Duration = Duration::from_secs(1);
 
-pub type Feedback = BTreeMap<TagPath, Option<Sample>>;
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reading {
+    pub sample: Sample,
+    pub read_at: Instant,
+}
+
+pub type Feedback = BTreeMap<TagPath, Option<Reading>>;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommandSpec {
@@ -73,7 +80,7 @@ impl fmt::Display for CommandError {
 }
 
 enum Destination {
-    Device(Box<dyn Target>),
+    Device { connection: Alias, target: Box<dyn Target> },
     Sim { actuator: Actuator, point: Option<usize>, motion: Motion },
 }
 
@@ -136,7 +143,7 @@ fn prepare(
             };
             let feedback = spec.def.feedback_tag.as_ref().map(|tag| project.addresses_behind(tag.as_str())).unwrap_or_default();
             match writer.target_confirmed_by(target, spec.def.ty, &feedback) {
-                Ok(target) => Destination::Device(target),
+                Ok(target) => Destination::Device { connection: alias, target },
                 Err(reason) => {
                     errors.push(fail(&reason));
                     continue;
@@ -152,10 +159,62 @@ fn prepare(
     }
 }
 
+struct Job {
+    command: Command,
+    value: Value,
+    until: Instant,
+}
+
+struct Written {
+    command: Command,
+    value: Value,
+    execution: Execution,
+    at: Instant,
+}
+
+type Prepareds = Arc<BTreeMap<CommandPath, Prepared>>;
+
+async fn write_in_order(commands: Prepareds, mut jobs: mpsc::UnboundedReceiver<Job>, written: mpsc::UnboundedSender<Written>) {
+    while let Some(Job { command, value, until }) = jobs.recv().await {
+        let Some(prepared) = commands.get(&command.command) else { continue };
+        let execution = write(prepared, value, until).await;
+        let _ = written.send(Written { command, value, execution, at: Instant::now() });
+    }
+}
+
+struct Writers {
+    commands: Prepareds,
+    lanes: HashMap<Option<Alias>, mpsc::UnboundedSender<Job>>,
+    tasks: JoinSet<()>,
+    done: mpsc::UnboundedSender<Written>,
+}
+
+impl Writers {
+    fn write(&mut self, job: Job) {
+        let connection = match self.commands.get(&job.command.command).map(|p| &p.destination) {
+            Some(Destination::Device { connection, .. }) => Some(connection.clone()),
+            Some(Destination::Sim { .. }) | None => None,
+        };
+        let lane = self.lanes.entry(connection).or_insert_with(|| {
+            let (lane, jobs) = mpsc::unbounded_channel();
+            self.tasks.spawn(write_in_order(Arc::clone(&self.commands), jobs, self.done.clone()));
+            lane
+        });
+        let _ = lane.send(job);
+    }
+
+    async fn a_writer_ended(&mut self) {
+        if self.tasks.join_next().await.is_none() {
+            std::future::pending::<()>().await;
+        }
+    }
+}
+
 struct Awaiting {
     id: String,
     command: CommandPath,
     written: Value,
+    written_at: Instant,
     until: Instant,
     unverified: bool,
 }
@@ -164,7 +223,9 @@ pub(crate) struct Executor {
     clock: Arc<dyn Clock>,
     config_hash: String,
     started_at: Timestamp,
-    commands: BTreeMap<CommandPath, Prepared>,
+    commands: Prepareds,
+    writers: Writers,
+    written: mpsc::UnboundedReceiver<Written>,
     seen: HashSet<String>,
     forget: VecDeque<(Timestamp, String)>,
     feedback: watch::Receiver<Feedback>,
@@ -183,13 +244,17 @@ pub(crate) fn plan_executor(
     clock: Arc<dyn Clock>,
     feedback: watch::Receiver<Feedback>,
 ) -> Result<Executor, Vec<CommandError>> {
-    let prepared = prepare(commands, project, plan, wiring)?;
+    let prepared = Arc::new(prepare(commands, project, plan, wiring)?);
+    let (done, written) = mpsc::unbounded_channel();
+    let writers = Writers { commands: Arc::clone(&prepared), lanes: HashMap::new(), tasks: JoinSet::new(), done };
     let started_at = clock.now();
     Ok(Executor {
         clock,
         config_hash: config.config_hash.clone(),
         started_at,
         commands: prepared,
+        writers,
+        written,
         seen: HashSet::new(),
         forget: VecDeque::new(),
         feedback,
@@ -220,8 +285,10 @@ impl Executor {
                     }
                     None => return,
                 },
+                () = self.writers.a_writer_ended() => return,
+                Some(written) = self.written.recv() => self.finish(written),
                 command = next_command(&mut self.handle) => match command {
-                    Some(command) => self.execute(command).await,
+                    Some(command) => self.execute(command),
                     None => self.handle = None,
                 },
                 changed = self.feedback.changed() => {
@@ -285,7 +352,7 @@ impl Executor {
         self.forget.push_back((command.issued_at.saturating_add(longest.saturating_mul(SEEN_IDS_KEPT_FOR_TTLS)), command.id.clone()));
     }
 
-    async fn execute(&mut self, command: Command) {
+    fn execute(&mut self, command: Command) {
         let now = self.clock.now();
         let offset = self.handle.as_ref().and_then(EdgeCommands::clock_offset);
         let server_now = offset.map(|o| now.saturating_add(o));
@@ -307,10 +374,12 @@ impl Executor {
         };
         let delivered = self.result(&command.id, CommandState::Delivered, None, None);
         self.report(delivered);
-        let Some(prepared) = self.commands.get(&command.command) else { return };
         let left = server_now.map_or(Millis::ZERO, |server_now| command.time_left(server_now));
-        let execution = write(prepared, value, Instant::now() + left.to_duration()).await;
-        let feedback_timeout = prepared.def.feedback_timeout;
+        self.writers.write(Job { command, value, until: Instant::now() + left.to_duration() });
+    }
+
+    fn finish(&mut self, Written { command, value, execution, at }: Written) {
+        let Some(feedback_timeout) = self.commands.get(&command.command).map(|p| p.def.feedback_timeout) else { return };
         let state = execution.state(command.awaits_feedback);
         let result = execution.result(&command.id, self.clock.now(), command.awaits_feedback);
         self.report(result);
@@ -323,7 +392,8 @@ impl Executor {
             id: command.id,
             command: command.command,
             written: value,
-            until: Instant::now() + timeout,
+            written_at: at,
+            until: at + timeout,
             unverified,
         });
         self.confirm();
@@ -331,14 +401,15 @@ impl Executor {
 
     fn observed(&self, command: &CommandPath) -> Option<Sample> {
         let tag = self.commands.get(command)?.def.feedback_tag.as_ref()?;
-        self.feedback.borrow().get(tag).copied().flatten()
+        self.feedback.borrow().get(tag).copied().flatten().map(|reading| reading.sample)
     }
 
     fn confirm(&mut self) {
         let mut reached = Vec::new();
         self.awaiting.retain(|a| {
             let Some(prepared) = self.commands.get(&a.command) else { return true };
-            let sample = prepared.def.feedback_tag.as_ref().and_then(|tag| self.feedback.borrow().get(tag).copied().flatten());
+            let reading = prepared.def.feedback_tag.as_ref().and_then(|tag| self.feedback.borrow().get(tag).copied().flatten());
+            let sample = reading.filter(|reading| reading.read_at > a.written_at).map(|reading| reading.sample);
             if prepared.def.feedback_reached(a.written, sample) {
                 reached.push((a.id.clone(), sample.map(|s| s.value)));
                 false
@@ -379,6 +450,6 @@ async fn write(prepared: &Prepared, value: Value, until: Instant) -> Execution {
             }
             Execution::ReadBack { observed: value, matches: true }
         }
-        Destination::Device(target) => target.write(value, until).await,
+        Destination::Device { target, .. } => target.write(value, until).await,
     }
 }

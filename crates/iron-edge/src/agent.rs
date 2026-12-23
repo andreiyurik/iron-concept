@@ -21,7 +21,7 @@ use tokio::time::Instant;
 
 use crate::buffer::{Buffer, Flight, Key};
 use crate::config::{EdgeConfig, SYNC_PERIODS_UNTIL_BEHIND, SYSTEM_PERIOD};
-use crate::executor::{plan_executor, CommandError, Commands, Feedback, Wiring};
+use crate::executor::{plan_executor, CommandError, Commands, Feedback, Reading, Wiring};
 
 const LINK_ONLINE: Leaf = Leaf::new("link.online");
 const LINK_REFUSED: Leaf = Leaf::new("link.refused");
@@ -631,20 +631,18 @@ impl Agent {
         let ts = self.wall(at);
         let messages = self.pipeline.batch(ts, &outcomes, self.suspect());
         self.publish(messages);
-        self.watch_feedback();
+        self.watch_feedback(at);
     }
 
-    fn watch_feedback(&self) {
+    fn watch_feedback(&self, read_at: Instant) {
         let Some(watched) = &self.feedback else { return };
         let pipeline = &self.pipeline;
         watched.sender.send_if_modified(|feedback| {
             let mut changed = false;
-            for (index, tag) in &watched.tags {
-                let now = pipeline.current(*index).and_then(|r| r.value.map(|value| iron_domain::Sample { value, quality: r.quality }));
-                if feedback.get(tag).copied().flatten() != now {
-                    feedback.insert(tag.clone(), now);
-                    changed = true;
-                }
+            for (index, tag) in watched.tags.iter().filter(|(index, _)| pipeline.refreshed_by_the_last_batch(*index)) {
+                let sample = pipeline.current(*index).and_then(|r| r.value.map(|value| iron_domain::Sample { value, quality: r.quality }));
+                feedback.insert(tag.clone(), sample.map(|sample| Reading { sample, read_at }));
+                changed = true;
             }
             changed
         });
