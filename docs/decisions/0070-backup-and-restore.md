@@ -47,7 +47,13 @@ not, or a restore that leaves half of the old data, is worse than none.
    events since the backup may be lost. The command journal is not touched: a
    command in flight becomes an unknown outcome at the start, as after a
    crash.
-6. **`site.lock`** in the data directory is held by the running site and by a
+6. **Root lends its rights to nobody.** Under `sudo` the commands switch to
+   the data directory's owner while they open anything in it, and to the
+   owner of the surrounding folder while they restore into it. Checking each
+   path for links instead would miss the ones SQLite opens itself. The
+   working directory is new each time, and a folder other users can change is
+   refused.
+7. **`site.lock`** in the data directory is held by the running site and by a
    restore. It replaces SQLite's exclusive lock on the edge buffer, which
    kept a backup from reading it, and stops two sites from sharing a
    directory. It also records what a backup must know: site, config hash,
@@ -81,6 +87,11 @@ New dependency: `tar` (MIT or Apache-2.0), which brings `filetime`.
 - A user removed or a token revoked after the backup is back; so is an
   automatic rule a person had put in manual since. The answer says so; IRON
   cannot know what changed.
+- When `IRON_BUFFER_PATH` keeps the buffer elsewhere, the restore cannot
+  finish alone: `sudo` does not see the service's environment. It prints the
+  one command that is left.
+- A disk mounted so that everyone can write to it is refused until it is
+  mounted for one user.
 - Reading the file back proves what the system would return, not what a
   failing stick keeps.
 - `site.lock` is new behaviour: a second site on one directory is refused,

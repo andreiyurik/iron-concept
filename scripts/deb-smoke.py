@@ -137,6 +137,16 @@ def watchdog_restarts_a_hung_process():
     expect(int(unit("NRestarts")) == restarts + 1, "exactly one restart")
 
 
+def a_link_of_the_service_user_is_not_followed_by_root():
+    lock, kept = os.path.join(DATA, "site.lock"), os.path.join(DATA, "site.lock.kept")
+    os.rename(lock, kept)
+    os.symlink("/root/made-through-a-link", lock)
+    refused = run("iron", "restore", SAVED, check=False)
+    expect(refused.returncode == 2, "a restore refuses a lock that is a link")
+    expect(not os.path.exists("/root/made-through-a-link"), "and creates nothing through it")
+    os.rename(kept, lock)
+
+
 def backup_and_restore_the_running_site():
     run("iron", "backup", SAVED)
     expect(running(), "the site runs on through a backup")
@@ -144,6 +154,7 @@ def backup_and_restore_the_running_site():
     expect(refused.returncode == 2 and "sudo systemctl stop iron" in refused.stderr, "a restore under a running site is refused")
     mark("written-after-backup")
     run("systemctl", "stop", "iron.service")
+    a_link_of_the_service_user_is_not_followed_by_root()
     restored = run("iron", "restore", SAVED).stdout
     expect("the configuration here is the one the backup was taken under" in restored, "the configuration was compared")
     owner = pwd.getpwnam("iron").pw_uid

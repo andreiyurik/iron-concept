@@ -1,5 +1,5 @@
 use crate::storage::{Error, Maintained, Storage, Written};
-use iron_domain::history::{Bucket, History, InForce, Item, Lost, Retention, Stored, Width};
+use iron_domain::history::{Bucket, History, InForce, Item, Keep, Lost, Retention, Stored, Width};
 use iron_domain::path::{AreaName, TagPath};
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
@@ -263,6 +263,36 @@ fn read_bucket(r: &rusqlite::Row<'_>) -> rusqlite::Result<Bucket> {
         count: u64::try_from(r.get::<_, i64>(6)?).unwrap_or(0),
         quality: quality_of(r.get(7)?),
     })
+}
+
+pub fn outlived(path: &Path, retention: &Retention, now: Timestamp) -> Result<Vec<(&'static str, Keep)>, Error> {
+    let conn = iron_sqlite::open(path, Profile::RECORD, MIGRATIONS)?;
+    let mut found = Vec::new();
+    if let Some(horizon) = retention.raw.horizon(now) {
+        let mut older = conn.prepare("SELECT count(*) FROM (SELECT 1 FROM samples WHERE tag_id = ?1 AND ts <= ?2 LIMIT 2)")?;
+        for tag in all_tags(&conn)? {
+            let one_is_still_in_force = older.query_row(params![tag.id, horizon.epoch_ms()], |r| r.get::<_, i64>(0))? < 2;
+            if !one_is_still_in_force {
+                found.push(("raw", retention.raw));
+                break;
+            }
+        }
+    }
+    for (width, key) in Width::ALL.into_iter().zip(["aggregates_1m", "aggregates_5m", "aggregates_1h", "aggregates_1d"]) {
+        let keep = retention.aggregates(width);
+        let Some(cut) = keep.horizon(now) else { continue };
+        let last = cut.saturating_sub(width.span()).epoch_ms();
+        let query = "SELECT EXISTS (SELECT 1 FROM rollups WHERE width = ?1 AND start <= ?2)";
+        if conn.query_row(query, params![width_ms(width), last], |r| r.get(0))? {
+            found.push((key, keep));
+        }
+    }
+    if let Some(cut) = retention.alarms.horizon(now) {
+        if conn.query_row("SELECT EXISTS (SELECT 1 FROM alarm_events WHERE ts < ?1)", params![cut.epoch_ms()], |r| r.get(0))? {
+            found.push(("alarms", retention.alarms));
+        }
+    }
+    Ok(found)
 }
 
 impl SqliteHistorian {

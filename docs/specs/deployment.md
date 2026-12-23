@@ -51,7 +51,8 @@ defaults that let it run with no configuration beyond `config/tags/`:
   it runs, and MUST refuse to start when another process holds it: a second
   site there, or a restore. The file also names the site, the config hash,
   and the buffer's path of the last run, which `iron backup` reads. On a
-  file system without locks the process starts with a warning. `REQ-DEP-028 integration`
+  file system without locks the process starts with a warning; when the lock
+  cannot be taken for any other reason, it refuses to start. `REQ-DEP-028 integration`
 - The site id is the name of the project directory.
 - The server's clock work runs on a schedule: the alarm journal and the
   lapse of current values (`REQ-ALM-017`, `REQ-ENG-013`) are brought up to

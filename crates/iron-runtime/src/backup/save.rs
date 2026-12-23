@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 use std::fs::{self, File};
-use std::io;
+use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
@@ -10,15 +10,17 @@ use iron_notify::text::utc;
 use iron_sqlite::{owner_only_file, Snapshot};
 
 use super::archive::{self, Manifest, Writer};
-use super::places::{am_root, content, parent_of, Content, Place};
+use super::places::{content, parent_of, Content, Place};
+use super::trust::{open_regular, refuse_a_folder_others_can_change, ActingAs, Owner};
 use super::{
-    make_private_directory, now, plain, reason, rename_to_a_free_name, room_for, short, size, suffixed, sync_directory, Failure,
-    KnownStore, While, CERTIFICATES, KNOWN,
+    is_a_certificate, make_private_directory, now, plain, reason, rename_to_a_free_name, room_for, size, sync_directory, Failure,
+    KnownStore, While, CERTIFICATE_FOLDERS, KNOWN,
 };
 use crate::site_lock::{LastRun, SITE_LOCK_FILE};
-use crate::{Error, BUFFER_FILE};
+use crate::{short_hash, Error, BUFFER_FILE};
 
-const UNFINISHED: &str = ".unfinished";
+const UNFINISHED: &str = ".unfinished-";
+const LARGEST_CERTIFICATE: u64 = 1 << 20;
 const UNFINISHED_ARCHIVE: &str = "backup.tar";
 const UNFINISHED_COPY: &str = "copy.db";
 const EXAMPLE_NAME: &str = "iron-backup.tar";
@@ -46,13 +48,13 @@ impl fmt::Display for Saved {
         writeln!(f, "   it holds {}", self.holds.join(", "))?;
         writeln!(f, "   it does not hold the configuration: config/ is text you keep in Git")?;
         if let Some(hash) = &self.config_hash {
-            writeln!(f, "   the site last ran configuration {}", short(hash))?;
+            writeln!(f, "   the site last ran configuration {}", short_hash(hash))?;
         }
         if self.without_buffer {
             writeln!(f, "⚠️  buffer.db was not found, so values not yet in the history are missing from the backup")?;
         }
         if !self.left_out.is_empty() {
-            writeln!(f, "⚠️  left out, because IRON does not know them: {}", self.left_out.join(", "))?;
+            writeln!(f, "⚠️  left out, because IRON does not know them or they are not plain files: {}", self.left_out.join(", "))?;
         }
         if self.readable_by_others {
             writeln!(f, "⚠️  this disk cannot hide the file from others, and it holds password hashes: keep the disk in a safe place")?;
@@ -70,49 +72,75 @@ struct Workshop {
 }
 
 impl Workshop {
-    fn open(target: &Path) -> Result<Workshop, Failure> {
-        let dir = suffixed(target, UNFINISHED);
+    fn open(target: &Path, tell: &mut dyn FnMut(&str)) -> Result<Workshop, Failure> {
         let doing = || format!("cannot write in {}", plain(parent_of(target)));
-        match make_private_directory(&dir) {
-            Err(e) if e.kind() != io::ErrorKind::AlreadyExists => return Err(e).while_(doing),
-            _ => {}
+        let mut prefix = target.file_name().unwrap_or_default().to_os_string();
+        prefix.push(UNFINISHED);
+        clear_what_a_killed_backup_left(target, &prefix, tell)?;
+        for attempt in 0_u32.. {
+            let mut name = prefix.clone();
+            name.push(format!("{}-{attempt}", std::process::id()));
+            let dir = parent_of(target).join(name);
+            match make_private_directory(&dir) {
+                Err(e) if e.kind() == io::ErrorKind::AlreadyExists && attempt < 100 => {}
+                made => {
+                    made.while_(doing)?;
+                    let lock = File::open(&dir).while_(doing)?;
+                    let _ = lock.try_lock();
+                    return Ok(Workshop { dir, _lock: lock });
+                }
+            }
         }
-        let lock = File::open(&dir).while_(doing)?;
-        if matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)) {
-            return Err(Failure::new(format!("another `iron backup` is writing {} now; wait until it is done", plain(target))));
-        }
-        let workshop = Workshop { dir, _lock: lock };
-        workshop.sweep();
-        Ok(workshop)
-    }
-
-    fn sweep(&self) {
-        for name in [UNFINISHED_ARCHIVE, UNFINISHED_COPY] {
-            let _ = fs::remove_file(self.dir.join(name));
-        }
+        unreachable!("the last attempt returns")
     }
 }
 
 impl Drop for Workshop {
     fn drop(&mut self) {
-        self.sweep();
-        let _ = fs::remove_dir(&self.dir);
+        let _ = fs::remove_dir_all(&self.dir);
     }
 }
 
-fn check_target(file: &Path, place: &Place, overwrite: bool) -> Result<(), Failure> {
+fn clear_what_a_killed_backup_left(target: &Path, prefix: &std::ffi::OsStr, tell: &mut dyn FnMut(&str)) -> Result<(), Failure> {
+    use std::os::unix::ffi::OsStrExt;
+    let entries = fs::read_dir(parent_of(target)).into_iter().flatten().flatten();
+    for left in entries.filter(|entry| entry.file_name().as_bytes().starts_with(prefix.as_bytes())).map(|entry| entry.path()) {
+        let ours = fs::symlink_metadata(&left).is_ok_and(|found| found.is_dir() && found.uid() == nix::unistd::geteuid().as_raw());
+        let removed = ours && {
+            let lock = File::open(&left).while_(|| format!("cannot open {}", plain(&left)))?;
+            if matches!(lock.try_lock(), Err(fs::TryLockError::WouldBlock)) {
+                return Err(Failure::new(format!("another `iron backup` is writing {} now; wait until it is done", plain(target))));
+            }
+            fs::remove_dir_all(&left).is_ok()
+        };
+        if !removed {
+            tell(&format!("{} looks like it is left from a backup that was interrupted; delete it if you know it", plain(&left)));
+        }
+    }
+    Ok(())
+}
+
+fn check_target(file: &Path, place: &Place, overwrite: bool) -> Result<PathBuf, Failure> {
     let shown = plain(file);
     let parent = parent_of(file);
-    let folder =
-        parent.canonicalize().map_err(|e| Failure::new(format!("cannot write into the folder {}: {}", plain(parent), reason(&e))))?;
+    let folder = parent.canonicalize().map_err(|e| match e.kind() {
+        io::ErrorKind::NotFound => Failure::new(format!(
+            "the folder {} does not exist. If it is on a USB stick, plug the stick in and mount it first; `lsblk` shows where it is",
+            plain(parent)
+        )),
+        _ => Failure::new(format!("cannot write into the folder {}: {}", plain(parent), reason(&e))),
+    })?;
     if folder.starts_with(&place.dir) {
         return Err(Failure::new(format!(
             "{shown} is inside the data directory it would save. Choose another folder, best on another disk"
         )));
     }
-    let Ok(found) = fs::symlink_metadata(file) else {
-        return if file.file_name().is_some() { Ok(()) } else { Err(Failure::new(format!("{shown} is not a file name"))) };
+    let target = match file.file_name() {
+        Some(name) => folder.join(name),
+        None if file.is_dir() => folder,
+        None => return Err(Failure::new(format!("{shown} is not a file name"))),
     };
+    let Ok(found) = fs::symlink_metadata(&target) else { return Ok(target) };
     if found.is_dir() {
         let example = plain(&file.join(EXAMPLE_NAME));
         return Err(Failure::new(format!("{shown} is a folder. Add a file name: {}iron backup {example}", place.sudo())));
@@ -128,7 +156,7 @@ fn check_target(file: &Path, place: &Place, overwrite: bool) -> Result<(), Failu
             "{shown} exists already and was not touched. Choose another name, or add --overwrite to replace it"
         )));
     }
-    Ok(())
+    Ok(target)
 }
 
 fn no_site_here(place: &Place) -> Failure {
@@ -141,8 +169,28 @@ fn no_site_here(place: &Place) -> Failure {
 
 struct Pinned {
     store: &'static KnownStore,
-    snapshot: Snapshot,
+    snapshot: OwnersSnapshot,
     bytes: u64,
+}
+
+struct OwnersSnapshot {
+    open: Option<Snapshot>,
+    owner: Option<Owner>,
+}
+
+impl Drop for OwnersSnapshot {
+    fn drop(&mut self) {
+        let _as_owner = ActingAs::owner(self.owner);
+        self.open.take();
+    }
+}
+
+impl std::ops::Deref for OwnersSnapshot {
+    type Target = Snapshot;
+
+    fn deref(&self) -> &Snapshot {
+        self.open.as_ref().expect("a snapshot is open until it is dropped")
+    }
 }
 
 fn identity(dir: &Path) -> io::Result<(u64, u64)> {
@@ -166,9 +214,9 @@ fn pin_every_store(dir: &Path, buffer: &Path, mut between_pins: impl FnMut()) ->
                 found.while_(|| format!("cannot read {}", plain(&path)))?;
             }
         }
-        File::open(&path).while_(|| format!("cannot read {}", plain(&path)))?;
+        open_regular(&path).while_(|| format!("cannot read {}", plain(&path)))?;
         let doing = || format!("cannot read {}", plain(&path));
-        let snapshot = Snapshot::pin(&path).while_(doing)?;
+        let snapshot = OwnersSnapshot { open: Some(Snapshot::pin(&path).while_(doing)?), owner: Owner::of(dir) };
         let bytes = snapshot.bytes().while_(doing)?;
         pinned.push(Pinned { store, snapshot, bytes });
         between_pins();
@@ -179,7 +227,7 @@ fn pin_every_store(dir: &Path, buffer: &Path, mut between_pins: impl FnMut()) ->
 fn unknown_entries(dir: &Path) -> Vec<String> {
     let expected = |name: &str| {
         let known = |base: &str| base == SITE_LOCK_FILE || KNOWN.iter().any(|store| store.file == base);
-        let folder = |name: &str| CERTIFICATES.iter().any(|file| file.split_once('/').is_some_and(|(folder, _)| folder == name));
+        let folder = |name: &str| CERTIFICATE_FOLDERS.contains(&name);
         let side_file = ["-wal", "-shm", ".lock"].iter().any(|suffix| name.strip_suffix(suffix).is_some_and(known));
         known(name) || side_file || folder(name) || name == ".gitignore"
     };
@@ -190,22 +238,37 @@ fn unknown_entries(dir: &Path) -> Vec<String> {
     names
 }
 
-fn certificates(dir: &Path) -> Result<Vec<(&'static str, Vec<u8>)>, Failure> {
-    let mut found = Vec::new();
-    for name in CERTIFICATES {
-        match fs::read(dir.join(name)) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            read => found.push((name, read.while_(|| format!("cannot read {}", plain(&dir.join(name))))?)),
-        }
-    }
-    Ok(found)
+#[derive(Default)]
+struct Certificates {
+    files: Vec<(String, Vec<u8>)>,
+    left_out: Vec<String>,
 }
 
-fn hand_to_the_person_behind_sudo(file: &Path) {
-    let id = |name: &str| std::env::var(name).ok()?.parse::<u32>().ok();
-    if let (true, Some(uid), Some(gid)) = (am_root(), id("SUDO_UID"), id("SUDO_GID")) {
-        let _ = std::os::unix::fs::chown(file, Some(uid), Some(gid));
+fn certificates(dir: &Path) -> Result<Certificates, Failure> {
+    let mut found = Certificates::default();
+    for folder in CERTIFICATE_FOLDERS {
+        let reading = || format!("cannot read {}", plain(&dir.join(folder)));
+        let entries = match fs::read_dir(dir.join(folder)) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            entries => entries.while_(reading)?,
+        };
+        for entry in entries {
+            let entry = entry.while_(reading)?;
+            let name = format!("{folder}/{}", entry.file_name().to_string_lossy());
+            let plain_and_small = entry.metadata().is_ok_and(|meta| meta.is_file() && meta.len() <= LARGEST_CERTIFICATE);
+            if !plain_and_small || !is_a_certificate(&name) || dir.join(&name) != entry.path() {
+                found.left_out.push(name);
+                continue;
+            }
+            let mut bytes = Vec::new();
+            let reading = || format!("cannot read {}", plain(&entry.path()));
+            open_regular(&entry.path()).and_then(|file| file.take(LARGEST_CERTIFICATE).read_to_end(&mut bytes)).while_(reading)?;
+            found.files.push((name, bytes));
+        }
     }
+    found.files.sort();
+    found.left_out.sort();
+    Ok(found)
 }
 
 pub fn save(file: &Path, data_dir: Option<&Path>, overwrite: bool, tell: &mut dyn FnMut(&str)) -> Result<Saved, Error> {
@@ -218,7 +281,9 @@ fn save_to(file: &Path, place: &Place, overwrite: bool, tell: &mut dyn FnMut(&st
     if content(dir).while_(reading)? != Content::ASite {
         return Err(no_site_here(place));
     }
-    check_target(file, place, overwrite)?;
+    let target = check_target(file, place, overwrite)?;
+    refuse_a_folder_others_can_change(parent_of(&target))?;
+    let as_owner = ActingAs::owner_of(dir)?;
     let before = identity(dir).while_(reading)?;
     let last_run = LastRun::read(dir);
     let buffer = last_run.as_ref().map_or_else(|| dir.join(BUFFER_FILE), |run| dir.join(&run.buffer));
@@ -228,8 +293,12 @@ fn save_to(file: &Path, place: &Place, overwrite: bool, tell: &mut dyn FnMut(&st
         return Err(Failure::new("the data directory was replaced while it was read, by a restore; run the backup again".into()));
     }
     let certificates = certificates(dir)?;
+    let mut left_out = unknown_entries(dir);
+    left_out.extend(certificates.left_out);
+    drop(as_owner);
+
     let mut files: BTreeMap<String, u64> = stores.iter().map(|pinned| (pinned.store.file.to_string(), pinned.bytes)).collect();
-    files.extend(certificates.iter().map(|(name, bytes)| ((*name).to_string(), bytes.len() as u64)));
+    files.extend(certificates.files.iter().map(|(name, bytes)| (name.clone(), bytes.len() as u64)));
     let manifest = Manifest {
         format: archive::SNAPSHOT_FORMAT,
         iron: env!("CARGO_PKG_VERSION").to_string(),
@@ -237,20 +306,21 @@ fn save_to(file: &Path, place: &Place, overwrite: bool, tell: &mut dyn FnMut(&st
         config_hash: last_run.as_ref().map(|run| run.config_hash.clone()),
         site: last_run.map(|run| run.site),
         taken_at: taken_at.epoch_ms(),
+        buffer_was_at: (buffer.parent() != Some(dir.as_path())).then(|| buffer.to_string_lossy().into_owned()),
         files,
     };
     let largest = stores.iter().map(|pinned| pinned.bytes).max().unwrap_or(0);
-    let on_the_same_disk = identity(parent_of(file)).is_ok_and(|(disk, _)| disk == before.0);
-    room_for(manifest.bytes() + largest, parent_of(file), on_the_same_disk)?;
-    tell(&format!("saving {}; the site keeps running", size(manifest.bytes())));
-    let holds = stores.iter().map(|pinned| pinned.store.holds).chain((!certificates.is_empty()).then_some("certificates")).collect();
+    let on_the_same_disk = identity(parent_of(&target)).is_ok_and(|(disk, _)| disk == before.0);
+    room_for(manifest.bytes().saturating_add(largest), parent_of(&target), on_the_same_disk)?;
+    let holds = stores.iter().map(|pinned| pinned.store.holds).chain((!certificates.files.is_empty()).then_some("certificates")).collect();
     let without_buffer = !manifest.files.contains_key(BUFFER_FILE);
 
-    let workshop = Workshop::open(file)?;
+    let workshop = Workshop::open(&target, tell)?;
+    tell(&format!("saving {}; the site keeps running", size(manifest.bytes())));
     let unfinished = workshop.dir.join(UNFINISHED_ARCHIVE);
-    let writing = || format!("cannot write the backup into {}", plain(parent_of(file)));
-    let archive = owner_only_file().create_new(true).open(&unfinished).while_(writing)?;
-    let mut writer = Writer::begin(archive, &manifest).while_(writing)?;
+    let writing = || format!("cannot write the backup into {}", plain(parent_of(&target)));
+    let archive = owner_only_file().read(true).create_new(true).open(&unfinished).while_(writing)?;
+    let mut writer = archive.try_clone().and_then(|file| Writer::begin(file, &manifest)).while_(writing)?;
     for Pinned { store, snapshot, bytes } in stores {
         let copy = workshop.dir.join(UNFINISHED_COPY);
         snapshot.copy_checked(&copy).while_(|| format!("cannot copy {}, so nothing was saved", store.file))?;
@@ -258,32 +328,39 @@ fn save_to(file: &Path, place: &Place, overwrite: bool, tell: &mut dyn FnMut(&st
         File::open(&copy).and_then(|from| writer.add(store.file, from, bytes)).while_(writing)?;
         fs::remove_file(&copy).while_(writing)?;
     }
-    for (name, bytes) in &certificates {
+    for (name, bytes) in &certificates.files {
         writer.add(name, bytes.as_slice(), bytes.len() as u64).while_(writing)?;
     }
     writer.finish().while_(writing)?;
-    archive::read_checked(&unfinished, &manifest, |_| Ok(io::sink()))
-        .while_(|| "the backup did not read back as it was written, so it was thrown away".to_string())?;
-    hand_to_the_person_behind_sudo(&unfinished);
-    let published = if overwrite { fs::rename(&unfinished, file) } else { rename_to_a_free_name(&unfinished, file) };
-    published.and_then(|()| sync_directory(parent_of(file))).while_(writing)?;
+    read_back_and_publish(&archive, &manifest, &unfinished, &target, overwrite)?;
     drop(workshop);
 
-    let written = fs::metadata(file).while_(|| format!("cannot read {}", plain(file)))?;
-    let shown = fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let written = archive.metadata().while_(|| format!("cannot read {}", plain(&target)))?;
     Ok(Saved {
-        restore_command: format!("{}iron restore {}{}", place.sudo(), plain(&shown), place.option()),
-        file: shown,
+        restore_command: format!("{}iron restore {}{}", place.sudo(), plain(&target), place.option()),
+        file: target,
         bytes: written.len(),
         taken_at,
         site: manifest.site,
         config_hash: manifest.config_hash,
         holds,
         without_buffer,
-        left_out: unknown_entries(dir),
+        left_out,
         readable_by_others: written.mode() & 0o077 != 0,
         on_the_same_disk,
     })
+}
+
+fn read_back_and_publish(archive: &File, manifest: &Manifest, unfinished: &Path, target: &Path, overwrite: bool) -> Result<(), Failure> {
+    archive::read_checked(archive, manifest, |_| Ok(io::sink()))
+        .while_(|| "the backup did not read back as it was written, so it was thrown away".to_string())?;
+    if let Some(person) = Owner::behind_sudo() {
+        let _ = person.take(archive);
+    }
+    let published = if overwrite { fs::rename(unfinished, target) } else { rename_to_a_free_name(unfinished, target) };
+    published
+        .and_then(|()| sync_directory(parent_of(target)))
+        .while_(|| format!("cannot write the backup into {}", plain(parent_of(target))))
 }
 
 #[cfg(test)]
@@ -331,5 +408,36 @@ mod tests {
         let entries = single_i64(&copy("alarms.db"), "SELECT count(*) FROM journal");
         assert!(single_i64(&copy("commands.db"), "SELECT count(*) FROM commands") <= entries, "no command is held whose alarm is lost");
         assert!(single_i64(&copy("notify.db"), "SELECT value FROM marks") >= entries, "the queue has seen every entry held");
+    }
+
+    #[test]
+    fn req_ops_020_a_backup_that_does_not_read_back_is_never_published() {
+        let dir = TempDir::new("read-back");
+        let (unfinished, target) = (dir.join("unfinished.tar"), dir.join("farm.tar"));
+        let manifest = Manifest {
+            format: archive::SNAPSHOT_FORMAT,
+            iron: "0.0.0".to_string(),
+            config_format: archive::CONFIG_FORMAT,
+            config_hash: None,
+            site: None,
+            taken_at: 0,
+            buffer_was_at: None,
+            files: [("tls/cert.pem".to_string(), 4)].into(),
+        };
+        let file = owner_only_file().read(true).create_new(true).open(&unfinished).unwrap();
+        let mut writer = Writer::begin(file.try_clone().unwrap(), &manifest).unwrap();
+        writer.add("tls/cert.pem", b"cert".as_slice(), 4).unwrap();
+        writer.finish().unwrap();
+        let good = fs::read(&unfinished).unwrap();
+        let at = good.windows(4).rposition(|bytes| bytes == b"cert").unwrap();
+        let mut spoiled = good.clone();
+        spoiled[at] ^= 1;
+        fs::write(&unfinished, spoiled).unwrap();
+        let refused = read_back_and_publish(&file, &manifest, &unfinished, &target, false).unwrap_err();
+        assert!(refused.to_string().contains("did not read back"), "{refused}");
+        assert!(!target.exists());
+        fs::write(&unfinished, good).unwrap();
+        read_back_and_publish(&file, &manifest, &unfinished, &target, false).unwrap();
+        assert!(target.exists());
     }
 }

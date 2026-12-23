@@ -66,6 +66,13 @@ never the first. How to use the two commands:
   read back, and checked against its checksums before it is renamed to
   FILE, so a FILE that exists is whole. An existing FILE MUST NOT be
   replaced without `--overwrite`. `REQ-OPS-020 integration`
+- Both commands run as root over a directory another user owns. What they
+  open in the data directory they MUST open with that owner's rights, and
+  only plain files, so a link there reaches nothing its owner could not.
+  They MUST work in a new directory of their own and refuse a folder that
+  other users of the computer can change. `REQ-OPS-024 integration`
+- Every plain file in `tls/` and `opcua/` is saved. What is not saved is
+  named in the answer.
 - `iron restore FILE` MUST refuse a snapshot of a newer binary, snapshot
   format, configuration format, or store schema, and MUST verify every
   checksum, the presence of every store, and each store's `quick_check`
@@ -86,6 +93,14 @@ never the first. How to use the two commands:
   unacknowledged in the restored journal; and the restored edge buffer
   counts as an unclean stop, so the start annunciates that alarm events
   since the backup may be lost. `REQ-OPS-022 integration`
+- A snapshot records where the edge buffer was when `IRON_BUFFER_PATH` kept
+  it outside the data directory. The restore MUST then print the command
+  that puts the restored buffer there, and MUST NOT announce a gap that only
+  that buffer can mark. It refuses while an old buffer is still at that
+  path. `REQ-OPS-023 integration`
+- The answer names the history the next start deletes because it is older
+  than its retention, and how to keep it. A start that deletes history
+  writes one line about it to the process log.
 - Restored users, passwords, and read tokens are those of the backup;
   sessions are not restored, so everyone logs in again. Rules in manual are
   those of the backup too, and the answer lists them: a rule switched since
