@@ -162,7 +162,9 @@ fn pin_every_store(dir: &Path, buffer: &Path, mut between_pins: impl FnMut()) ->
                     store.holds
                 )))
             }
-            found => drop(found.while_(|| format!("cannot read {}", plain(&path)))?),
+            found => {
+                found.while_(|| format!("cannot read {}", plain(&path)))?;
+            }
         }
         File::open(&path).while_(|| format!("cannot read {}", plain(&path)))?;
         let doing = || format!("cannot read {}", plain(&path));
