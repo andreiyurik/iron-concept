@@ -72,7 +72,11 @@ ExecStart=
 ExecStart=/usr/bin/iron server --project /etc/iron/project --listen 192.168.1.10:4000
 ```
 
-The connection is encrypted with a certificate that the site makes for this address.
+From then on every screen opens the site at `https://192.168.1.10:4000`; the old
+address `http://127.0.0.1:4000` no longer answers.
+
+The connection is encrypted with a certificate that the site makes once, for this
+address. If the address changes, delete the folder `tls` in the data folder and restart.
 Copy the file `tls/cert.pem` from its data folder (`/var/lib/iron` for the service, and
 there it needs `sudo`) to the agent's computer as `~/site-cert.pem`.
 
