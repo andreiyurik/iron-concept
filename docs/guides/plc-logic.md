@@ -162,6 +162,9 @@ git commit --quiet --message "Sump pump logic with its test"
 
 ## Next
 
+New to PLC programming? [Five lessons](learn/README.md) start with a blinking lamp and end
+with a station of two pumps.
+
 A real pump also needs a contactor check, a current limit, and a reset. See them
 with their tests in the [two-pump example](../../examples/pump_logic/README.md),
 or install a finished block: [Packages](packages.md).

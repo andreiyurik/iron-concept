@@ -26,6 +26,10 @@ connecting a device.
 6. [Run a site as a service](guides/quickstart.md): logins, history, start at
    boot.
 
+**Never programmed a controller, or teaching it?** Do step 1, then
+[five lessons](guides/learn/README.md) from a blinking lamp to a station with two
+pumps.
+
 | When you need it | Guide |
 |---|---|
 | Choose a computer and an adapter | [Hardware](guides/hardware.md) |
