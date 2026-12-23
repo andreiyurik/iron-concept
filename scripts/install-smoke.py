@@ -46,7 +46,7 @@ CASES = (
     Case("damaged package", "debian:12", f"{piped()}; code=$?; test -e /usr/bin/iron && echo INSTALLED; exit $code", "does not match its checksum", fails=True, folder="damaged"),
     Case("damaged archive", "debian:12", f"{piped('--user')}; code=$?; test -e /root/.local/bin/iron && echo INSTALLED; exit $code", "does not match its checksum", fails=True, folder="damaged"),
     Case("older than the installed one", "debian:12", f"{NEWER_SITE}; {piped()}; code=$?; grep newer /var/lib/iron/history || exit 0; exit $code", "run this again with --downgrade", fails=True),
-    Case("older, as asked", "debian:12", f"{NEWER_SITE}; {piped('--downgrade')}; dpkg-query -W iron | grep -v 9.0.0 && cat /var/lib/iron/history", "older"),
+    Case("older, as asked", "debian:12", f"{NEWER_SITE}; {piped('--downgrade')}; dpkg-query -W iron | grep -vF 9.0.0 && cat /var/lib/iron/history", "older"),
     Case("package fails halfway", "debian:12", f"{REPACK} && printf '#!/bin/sh\\nexit 1\\n' > p/DEBIAN/postinst && mkdir m && dpkg-deb -Zgzip -z1 -b p m/iron_amd64.deb >/dev/null && cp /install.sh m && (cd m && sha256sum iron_amd64.deb > SHA256SUMS) && export IRON_BASE_URL=file:///root/m && sh /install.sh", "stopped halfway: version 9.0.0", fails=True),
     Case("no right to use sudo", "debian:12", f"{AS_PLAIN} 'sh /install.sh' </dev/null", "run this again with --user", fails=True),
     Case("nothing published", "debian:12", f"export IRON_BASE_URL=$IRON_BASE_URL/none && sh /install.sh", "cannot download", fails=True),
