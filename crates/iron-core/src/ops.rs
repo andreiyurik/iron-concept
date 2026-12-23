@@ -766,9 +766,9 @@ impl Caused {
         let known = said_before(before);
         let Report { tags, commands, diagnostics } = crate::validate(after);
         let (earlier, new): (Vec<_>, Vec<_>) = diagnostics.into_iter().partition(|d| known.contains(&said(d)));
-        let (still_needed, warnings) = new.into_iter().partition(|d| d.severity == Severity::Error);
+        let (still_needed, caused) = new.into_iter().partition(|d| d.code == diag::PLC_VARIABLE.code);
         let earlier_errors = earlier.iter().filter(|d| d.severity == Severity::Error).count();
-        let report = Report { tags, commands, diagnostics: warnings };
+        let report = Report { tags, commands, diagnostics: caused };
         Caused { report, earlier_warnings: earlier.len() - earlier_errors, still_needed, earlier_errors }
     }
 
@@ -777,8 +777,13 @@ impl Caused {
             return self.report.text();
         }
         let counts = format!("{}, {}", plural(self.report.tags, "tag"), plural(self.report.commands, "command"));
-        let mut text =
-            format!("{}{counts} — this change is right by itself; `iron validate` fails until this is done:\n", self.report.problems());
+        let verdict = match (self.report.errors(), self.still_needed.is_empty()) {
+            (0, true) => "not valid yet:".to_string(),
+            (0, false) => "this change is right by itself; `iron validate` fails until this is done:".to_string(),
+            (errors, true) => plural(errors, "error"),
+            (errors, false) => format!("{}; the PLC program also lacks:", plural(errors, "error")),
+        };
+        let mut text = format!("{}{counts} — {verdict}\n", self.report.problems());
         for d in &self.still_needed {
             let _ = writeln!(text, "→ {}  [{}]\n   {}", one_line(&d.message), d.code, one_line(&d.hint));
         }

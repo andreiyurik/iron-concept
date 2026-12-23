@@ -502,6 +502,50 @@ fn req_cfg_008_an_edit_names_what_the_plc_program_still_lacks_and_calls_nothing_
 }
 
 #[test]
+fn req_cfg_008_an_edit_that_breaks_a_working_program_is_an_error_in_every_answer_and_never_called_right() {
+    let dir = copy_of_pump_logic("broken-by-edit");
+    let edits = json!([
+        { "op": "set", "ref": "station.reset.type", "value": "int16" },
+        { "op": "set", "ref": "station.reset.target", "value": "modbus://ps_plc/holding/5" },
+    ]);
+    let answer = tool_results(&dir, &[("edit", json!({ "edits": edits }))])[0]["structuredContent"].clone();
+    assert_eq!((&answer["status"], &answer["still_needed"]), (&json!("needs_person"), &Json::Null), "{answer:#}");
+    assert_eq!(
+        (&answer["diagnostics"][0]["code"], &answer["diagnostics"][0]["severity"]),
+        (&json!("IRON-E153"), &json!("error")),
+        "{answer:#}"
+    );
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_iron"));
+    command.current_dir(dir.path()).args(["edit", "--edits", &edits.to_string()]);
+    let asked = person_answers(&command, |_| "no\n".to_string()).screen;
+    assert!(asked.contains("❌") && asked.contains("IRON-E153") && !asked.contains("right by itself"), "{asked}");
+
+    let tag = [
+        "generate",
+        "tag",
+        "station.fresh",
+        "--source",
+        "modbus://ps_plc/holding/9",
+        "--type",
+        "int16",
+        "--unit",
+        "m",
+        "--range",
+        "[0, 9]",
+        "--dry-run",
+    ];
+    let out = Command::new(env!("CARGO_BIN_EXE_iron")).args(tag).current_dir(dir.path()).output().unwrap();
+    assert!(String::from_utf8(out.stdout).unwrap().contains("right by itself"));
+    let program = dir.join("plc/ps_plc/station.st");
+    let source = std::fs::read_to_string(&program).unwrap();
+    std::fs::write(&program, source.replacen("VAR_OUTPUT", "VAR_OUTPUT\n    station_fresh : BOOL;", 1)).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_iron")).args(tag).current_dir(dir.path()).output().unwrap();
+    let said = String::from_utf8(out.stdout).unwrap();
+    assert!(said.contains("❌") && said.contains("IRON-E153") && !said.contains("right by itself"), "{said}");
+}
+
+#[test]
 fn req_plc_013_022_the_program_goes_out_as_a_file_and_comes_back_only_by_a_person() {
     let dir = copy_of_pump_logic("plc-exchange");
     let by_tool = tool_results(&dir, &[("plc", json!({ "what": "export" }))])[0]["structuredContent"].clone();
