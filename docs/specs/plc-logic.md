@@ -260,7 +260,7 @@ program; and tasks that only serve the tool's visualization are left out.
 - `iron explain` on a bound tag or command MUST name the program, the
   variable, its type, and its direction. `REQ-PLC-011 unit`
 - `iron validate` (also over MCP) answers with the diagnostics above. The only
-  MCP tool that can write a `.st` file is `plc`, and only for a person.
+  MCP tool that can write a `.st` file is `plc`, and only a person accepts it.
 - A change under `plc/` can move equipment, so the review operation MUST list
   every one and require a person's approval, as it does for commands and
   rules. `REQ-PLC-012 unit`

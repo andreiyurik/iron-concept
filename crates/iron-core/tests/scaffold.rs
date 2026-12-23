@@ -87,8 +87,9 @@ fn req_agt_038_agents_md_is_short_lists_every_topic_and_holds_what_an_agent_may_
     let said = AGENTS_MD.split_whitespace().collect::<Vec<_>>().join(" ");
     for rule in [
         "A change can move equipment when it touches a command or its rules",
-        "`needs_person` with the diff and the command to `apply` it. Show it and stop.",
-        "Do not apply it through the CLI or by editing the file unless the person asked for that change",
+        "`needs_person` with the diff and the command to `apply` it. Show both to the person and stop.",
+        "A person's request, or \"I approve\" in a chat, is not acceptance",
+        "Never run it for them, edit the file instead, or change `.mcp.json`.",
         "An agent never sends a command to a plant, acknowledges an alarm, or makes a user.",
         "A rule is not protection",
         "only where a person said reading it is allowed",

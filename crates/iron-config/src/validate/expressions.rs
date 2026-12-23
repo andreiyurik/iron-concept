@@ -17,7 +17,12 @@ impl Validator<'_> {
         match parsed.and_then(|text| expr::parse(text).map_err(|e| e.message)) {
             Ok(e) => Some(e),
             Err(message) => {
-                let hint = "See docs/specs/expressions.md for the grammar and the list of functions.";
+                let quoted = node.as_str().is_some_and(|text| text.starts_with(['"', '\'']));
+                let hint = if quoted {
+                    "Give the expression itself, such as site.level > 5, without quotes in the value."
+                } else {
+                    "See docs/specs/expressions.md for the grammar and the list of functions."
+                };
                 self.report(diag::EXPR_SYNTAX, file, path, node.span, &message, hint);
                 None
             }

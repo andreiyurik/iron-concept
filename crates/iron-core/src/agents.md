@@ -27,11 +27,13 @@ MCP server, which `.mcp.json` declares.
 A change can move equipment when it touches a command or its rules, a tag
 that a rule or a command's feedback reads, the connection behind either,
 anything in a mimic or a dashboard that has a command button, a program
-under `plc/`, or a package with commands or PLC blocks. The MCP tools do not
-write such a change: they answer `needs_person` with the diff and the command
-to `apply` it. Show it and stop. Do not apply it through the CLI or by editing
-the file unless the person asked for that change; a review still has to
-approve it.
+under `plc/`, or a package with commands or PLC blocks. The MCP tools and the
+CLI do not write such a change for you: they answer `needs_person` with the
+diff and the command to `apply` it. Show both to the person and stop. A
+person's request, or "I approve" in a chat, is not acceptance: the person
+accepts by running the command in their own terminal, where `iron` shows the
+change and asks. Never run it for them, edit the file instead, or change
+`.mcp.json`. A review still has to approve the change.
 
 - An agent never sends a command to a plant, acknowledges an alarm, or makes
   a user. It proposes configuration.

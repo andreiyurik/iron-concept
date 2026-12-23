@@ -83,7 +83,7 @@ is wrong. Here an agent asks IRON for two changes to the same pump station:
     "name": "pump_1.run",
     "fields": [{ "field": "cooldown", "before": "10s", "after": "1s" }]
   }],
-  "next": "Nothing was written: this can move equipment, so a person decides. ..."
+  "next": "Nothing was written: this can move equipment, so only a person can accept it. ..."
 }
 ```
 
@@ -93,6 +93,7 @@ This is not a sentence in a prompt. IRON follows every tag, rule, connection,
 and button to the command it can reach, and its agent tools stop there. No agent
 tool can send a command or acknowledge an alarm. There is no model inside IRON:
 bring your own, cloud or local, over MCP.
+You accept such a change in your own terminal, where IRON shows it and asks.
 <sub>An agent with a shell on your machine can edit files like anyone else; for
 that, `iron review --check` marks the same changes in CI.
 ([how it works](docs/specs/agent-interface.md))</sub>

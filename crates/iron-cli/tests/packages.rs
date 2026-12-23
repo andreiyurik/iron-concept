@@ -1,6 +1,7 @@
 use iron_testkit::dir::TempDir;
 use iron_testkit::git::{commit_all, git};
 use iron_testkit::repo;
+use iron_testkit::terminal::person_accepts;
 use serde_json::{json, Value as Json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -53,7 +54,7 @@ impl World {
     }
 
     fn iron(&self, args: &[&str]) -> (i32, String, String) {
-        let out = Command::new(env!("CARGO_BIN_EXE_iron")).current_dir(&self.site).args(args).stdin(Stdio::null()).output().unwrap();
+        let out = person_accepts(Command::new(env!("CARGO_BIN_EXE_iron")).current_dir(&self.site).args(args));
         (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
     }
 
@@ -240,7 +241,7 @@ fn req_pkg_014_015_fetching_runs_no_hook_and_leaves_nothing_behind() {
             .env("GIT_CONFIG_GLOBAL", &config)
             .env("TMPDIR", &temporary)
             .env("GIT_DIR", world.dir.join("elsewhere"));
-        iron.args(["package", "add", source]).stdin(Stdio::null()).output().unwrap()
+        person_accepts(iron.args(["package", "add", source]))
     };
     let helper = add(&format!("ext::touch {}", ran.display()));
     assert_eq!(helper.status.code(), Some(2));
@@ -459,7 +460,7 @@ fn req_pkg_015_a_local_repository_runs_no_hook_of_the_users_git_and_ssh_never_as
     let add = |source: &str| {
         let mut iron = Command::new(env!("CARGO_BIN_EXE_iron"));
         iron.current_dir(&world.site).env("GIT_CONFIG_GLOBAL", &config).env_remove("GIT_SSH_COMMAND");
-        iron.args(["package", "add", source]).stdin(Stdio::null()).output().unwrap()
+        person_accepts(iron.args(["package", "add", source]))
     };
     let done = add(&world.url());
     assert_eq!(done.status.code(), Some(0), "{}", String::from_utf8_lossy(&done.stderr));

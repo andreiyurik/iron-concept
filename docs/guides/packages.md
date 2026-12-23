@@ -15,7 +15,7 @@ directory; a Git address with `--at v1.2.0` works the same way.
 ```bash
 cd my_station                                       # beside protected_pump/
 iron package add ../protected_pump --dry-run        # read the diff first
-iron package add ../protected_pump
+iron package add ../protected_pump                  # asks first: it has commands
 iron explain protected_pump                         # its parameters
 ```
 
