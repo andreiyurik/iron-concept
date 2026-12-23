@@ -1,0 +1,9 @@
+---
+const { name, width, height, alt } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, '');
+---
+
+<div class="shot">
+  <img class="when-light" src={`${base}/assets/screenshots/${name}.webp`} {width} {height} {alt} loading="lazy" />
+  <img class="when-dark" src={`${base}/assets/screenshots/${name}-dark.webp`} {width} {height} {alt} loading="lazy" />
+</div>
