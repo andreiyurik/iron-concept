@@ -18,12 +18,26 @@ iron generate tag room.stop --source modbus://plc/discrete/2 --type bool
 iron generate tag room.light --source modbus://plc/discrete/3 --type bool
 ```
 
-A button is true only while a finger is on it. `iron validate` now names three variables
-that the program does not have yet. Step 3 adds them.
+A button is true only while a finger is on it. Now give the program these names, in
+`plc/plc/room.st`. Above `VAR_OUTPUT` add what it reads:
+
+```iecst
+VAR_INPUT
+  room_start : BOOL;
+  room_stop : BOOL;
+END_VAR
+```
+
+Under `room_signal : BOOL;` add `room_light : BOOL;`, and above `END_PROGRAM` a light that
+is always off:
+
+```iecst
+  room_light := FALSE;
+```
 
 ## 2. Say what must happen
 
-This time write the test first. Create `test/sim/scenarios/light.yaml`:
+Write the test before the logic. Create `test/sim/scenarios/light.yaml`:
 
 ```yaml
 name: light
@@ -35,56 +49,39 @@ timeline:
   - { t: 5s, set: { room.stop: false } }
   - { t: 7s, set: { room.start: true, room.stop: true } }
 assertions:
-  - { at: 0s, expect: { room.light: false } }
   - { at: 3s, expect: { room.light: true } }
   - { at: 6s, expect: { room.light: false } }
   - { at: 8s, expect: { room.light: false } }
 ```
 
-`timeline` is what the finger does, `assertions` is what the light must do. At 3 s nobody
-presses anything and the light must still be on. At 8 s both buttons are pressed:
-**stop wins**, because off is the safe side.
+`timeline` is what the finger does. At 3 s nobody presses anything and the light must
+still be on. At 8 s both buttons are pressed: **stop wins**, because off is the safe side.
+`iron test --sim` fails, as it must:
 
-## 3. Write the program
-
-In `plc/plc/room.st` add the buttons above `VAR_OUTPUT`:
-
-```iecst
-VAR_INPUT
-  room_start : BOOL;
-  room_stop : BOOL;
-END_VAR
+```text
+✅ blink
+❌ light
+   at 3s: expected room.light true, got false
+1 passed, 1 failed
 ```
 
-`VAR_INPUT` is what the program reads. Under `room_signal : BOOL;` add the light:
+## 3. Make it pass
 
-```iecst
-  room_light : BOOL;
-```
-
-And above `END_PROGRAM` the one line that does the work:
+Replace `room_light := FALSE;` with the one line that does the work:
 
 ```iecst
   room_light := (room_start OR room_light) AND NOT room_stop;
 ```
 
-Read it aloud: the light is on if start is pressed **or it was already on**, and stop is
-not pressed. The old value of `room_light` is the memory. Electricians call this a
-*seal-in* circuit.
-
-```bash
-iron validate
-iron test --sim
-```
+The light is on if start is pressed **or it was already on**, and stop is not pressed. The
+old value of `room_light` is the memory. Electricians call this a *seal-in* circuit.
+`iron test --sim` now answers:
 
 ```text
-✅ 4 tags, 0 commands — valid
 ✅ blink
 ✅ light
 2 passed
 ```
-
-`blink` still passes, so the new line did not disturb the old lamp.
 
 ## 4. Break it
 
@@ -109,14 +106,14 @@ right line back.
 
 On a real machine a stop button is wired the other way round: its signal is true until
 somebody presses it. Then a broken wire looks like a pressed button, and the machine
-stops. The line then ends with `AND room_stop`, without the `NOT`. An emergency stop is not a line of this program at all; it cuts the power in
-hardware.
+stops. The line then ends with `AND room_stop`, without the `NOT`. An emergency stop is
+not a line of this program at all; it cuts the power in hardware.
 
 ## Exercise
 
 The room gets a second stop button at the door, `room.door_stop`, address
-`modbus://plc/discrete/4`. Add the tag, then this test as
-`test/sim/scenarios/door.yaml`:
+`modbus://plc/discrete/4`. Add the tag, and its variable under `room_stop : BOOL;`. Then
+create `test/sim/scenarios/door.yaml`:
 
 ```yaml
 name: door
@@ -130,7 +127,7 @@ assertions:
   - { at: 6s, expect: { room.light: false } }
 ```
 
-`iron validate` tells you which variable is missing. You are done when `iron test --sim`
-answers `3 passed`.
+The test fails at 6 s: the light is still on. Change the last line of the program until
+the answer is `3 passed`.
 
 Next: [A pit and a pump](3-a-pit-and-a-pump.md).

@@ -10,8 +10,8 @@ and empties by itself, and the program and the pit answer each other.
 
 ## 1. Make the pump work
 
-Do steps 1 to 4 of [PLC logic](../plc-logic.md#1-describe-the-signals); if you have the
-project `sump_site`, you did them already. The pump starts above 80 % and stops below
+Do steps 1 to 4 of [PLC logic](../plc-logic.md#1-describe-the-signals), stop there, and
+come back; if you have the project `sump_site`, you did them already. The pump starts above 80 % and stops below
 30 %. The gap between the two numbers is called *hysteresis*. Step 4 there shows what
 happens without it.
 
@@ -26,17 +26,15 @@ iron edit add sump.pump.simulate "step:false:false:0s"
 iron edit add sump.level.simulate "integrate:sump.rain - if(sump.pump, 5, 0):50:0:100"
 ```
 
-`iron edit` shows each line it adds, marked with `+`.
-
 - `simulate` says how a value moves when there is no real plant. A real site ignores it.
-- `sump.rain` is the water that flows in, 2 % of the pit each second. It is not in the
-  PLC: only the simulation has it.
+- `sump.rain` is the water that flows in; only the simulation has it. `step:2:2:0s` is
+  "2 before, 2 after, change at 0 s": always 2 % of the pit each second.
 - The level starts at 50 and stays between 0 and 100. Each second it gains the rain and
   loses 5 if the pump runs. `integrate` means "add it up over time".
 - The pump gets a start value only, off. In a test the program computes it.
 
-Now the level depends on the pump, and the pump on the level. This circle is called a
-*closed loop*.
+Level and pump now depend on each other. This circle is called a *closed loop*. A value
+that a test sets wins over the simulation, so `pump_cycle` still tests what it did.
 
 ## 3. Let it run
 
@@ -51,8 +49,6 @@ assertions:
   - { at: 40s, expect: { sump.pump: false } }
   - { at: 60s, expect: { sump.pump: true } }
 ```
-
-There is no `timeline`: nobody touches anything.
 
 ```bash
 iron test --sim
@@ -77,10 +73,8 @@ To see a number, expect a wrong one. Add this line at the end, and test again:
 1 passed, 1 failed
 ```
 
-The level was 50.5 % on its way down. Remove the line.
-
-This pit is a drawing, not a measurement: a real one has waves, a slow sensor, and a
-pump that gets weaker. A real sensor also breaks, which is the next lesson.
+The level was 50.5 % on its way down. Remove the line. A real pit also has waves and a
+sensor that breaks, which is the next lesson.
 
 ## Exercise
 
@@ -97,8 +91,14 @@ assertions:
   - { at: 30s, expect: { sump.pump: true, sump.level.high: active } }
 ```
 
-Add the alarm `sump.level.high` with a limit of 95.
-[Alarms and commands](../alarms-and-commands.md#1-add-an-alarm) shows the command for
-another tag. You are done when the answer is `3 passed`.
+The test fails: there is no such alarm. Add it, and the answer is `3 passed`. Priority 1
+is the most urgent, 4 the least; the message is what the person on shift reads.
+
+```bash
+iron generate alarm sump.level.high --limit 95 --priority 1 --message "Pit nearly full: call the pump service"
+```
+
+Now work out on paper in which second the level reaches 95. Check it with two more lines:
+`normal` one second before, `active` one second after.
 
 Next: [Protection](4-protection.md).

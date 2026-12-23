@@ -7,7 +7,8 @@ type: guide
 
 Five lessons, from a blinking lamp to a station with two pumps. For a student, a
 teacher, or anyone who has never programmed a controller. You need a computer with
-Linux and the `iron` program, nothing else.
+Linux, a browser, Git, and the `iron` program, and the internet to install them and for
+lesson 5.
 
 A *PLC* is the small computer that controls a machine. You write its program in
 *Structured Text*, the text language that most PLC tools share, and a test plays the
@@ -33,12 +34,18 @@ them yet.
 ## Before you start
 
 1. [Install `iron`](../first-project.md#1-install). `iron version` must print a version.
-2. Make the folder for your projects: `mkdir -p ~/iron-projects`.
+2. Git keeps the history of your files. Tell it your name and email, once: the two
+   `git config` lines in [Make a project](../first-project.md#2-make-a-project).
+3. Make the folder for your projects: `mkdir -p ~/iron-projects`.
 
 The first box of a step is what you type or write into a file. The box after it is
 what you see. Every file is plain text; any editor will do. Spaces at the start of a
 line matter in the files that end with `.yaml`.
 
 Each lesson ends with an exercise and a test for it. Write the test first and see it
-fail, then change the program until it passes.
-[Save your work](../first-project.md#6-test-it-and-save-the-change) after each lesson.
+fail, then make it pass. After each lesson save your work, in the folder of the project:
+
+```bash
+git add --all
+git commit --quiet --message "Lesson 1"
+```
