@@ -317,7 +317,7 @@ A numeric command's cooldown covers every value, `0` included: IRON cannot
 know which number stops a machine. For equipment that must stop at any
 moment, declare a bool command to run it, beside the setpoint.
 
-While the device is busy, a stop overtakes the start it cancels
+While the device is busy, a stop drops the waiting start it cancels
 (`REQ-EDG-036`), so a pulse sent as `true` and then `false` of one command
 may be shortened to `false`: a pulse belongs in the PLC.
 
@@ -326,7 +326,8 @@ contact, a bypass that opens on `false` — `cooldown` does not hold that
 start back, and it does hold back the `true` that stops it. Make `true` the
 start: invert the signal in the PLC, or give the PLC a run bit of its own.
 Where that cannot be done, set no `cooldown` and let the PLC limit the
-starts.
+starts. For such a command the `true` that a later `false` drops while the
+device is busy is the stop; the last order given still wins.
 
 ### In simulation
 

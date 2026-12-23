@@ -202,15 +202,15 @@ const BUSY_DRIVE: &str = "site:
   other: { target: \"modbus://drive/holding/10\", type: uint16 }
   control: { target: \"modbus://drive/holding/20\", type: uint16 }
   run: { target: \"modbus://drive/coil/30\", type: bool }
-  jog: { target: \"modbus://drive/coil/30\", type: bool }
+  jog: { target: \"modbus://same_drive/coil/30\", type: bool }
 ";
 
 async fn written_after_waiting(waiting: &[(&str, Value)]) -> (Vec<(u16, u16)>, Vec<usize>) {
     let drive = device();
-    let tags = "site:\n  speed: { source: \"modbus://drive/holding/1\", type: int16, range: [0, 100] }\n";
-    let connections = "drive: { host: 10.0.0.1, timeout: 5s }\n";
+    let tags = "site:\n  speed: { source: \"modbus://drive/holding/1\", type: int16, range: [0, 100] }\n  same_speed: { source: \"modbus://same_drive/holding/1\", type: int16, range: [0, 100] }\n";
+    let connections = "drive: { host: 10.0.0.1, timeout: 5s }\nsame_drive: { host: 10.0.0.1, timeout: 5s }\n";
     let files = [("config/tags/site.yaml", tags), ("config/commands/site.yaml", BUSY_DRIVE), ("config/connections.yaml", connections)];
-    let Site { mut sender, _edge, .. } = site_of(&project(&files), over(&[("drive", &drive)])).await;
+    let Site { mut sender, _edge, .. } = site_of(&project(&files), over(&[("drive", &drive), ("same_drive", &drive)])).await;
     polled(&drive, 1).await;
     drive.lock().unwrap().delay = Duration::from_millis(400);
     sender.send(command("busy", "site.busy", START, false)).unwrap();
@@ -235,10 +235,10 @@ async fn written_after_waiting(waiting: &[(&str, Value)]) -> (Vec<(u16, u16)>, V
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_edg_036_a_stop_takes_the_place_of_the_waiting_start_of_the_same_command() {
+async fn req_edg_036_a_stop_drops_every_waiting_start_of_the_same_command_and_overtakes_nothing() {
     let (on, off, number) = (Value::Bool(true), Value::Bool(false), Value::Number);
     let (written, superseded) = written_after_waiting(&[("run", on), ("other", number(5.0)), ("run", on), ("run", off)]).await;
-    assert_eq!((written, superseded), (vec![(30, 0), (10, 5)], vec![0, 2]), "no start is left to run after the stop");
+    assert_eq!((written, superseded), (vec![(10, 5), (30, 0)], vec![0, 2]), "no start is left to run after the stop");
 }
 
 #[tokio::test(start_paused = true)]
@@ -251,7 +251,7 @@ async fn req_edg_036_a_waiting_stop_or_number_is_never_dropped_and_keeps_its_pla
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_edg_036_a_stop_stays_behind_another_command_that_writes_the_same_target() {
+async fn req_edg_036_a_stop_stays_behind_another_command_to_the_same_coil_through_another_name_of_the_device() {
     let (on, off) = (Value::Bool(true), Value::Bool(false));
     let (written, superseded) = written_after_waiting(&[("run", on), ("jog", on), ("run", off)]).await;
     assert_eq!((written, superseded), (vec![(30, 1), (30, 0)], vec![0]), "the stop has the last word");
