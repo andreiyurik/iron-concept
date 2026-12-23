@@ -143,9 +143,18 @@ async fn req_eng_008_010_the_intake_loop_acknowledges_batches_and_ends_on_a_fail
     let store = h.store.clone();
     let mut data = h.bus.data;
     let server = Arc::new(h.server);
-    let ran = tokio::time::timeout(Duration::from_millis(200), run(&mut data, server.clone(), 2)).await;
-    assert!(ran.is_err(), "the loop keeps running while the transport is open");
-    assert_eq!(std::iter::from_fn(|| session.data.try_ack()).count(), 5);
+    let mut acknowledged = 0;
+    let all_acknowledged = async {
+        while acknowledged < 5 {
+            acknowledged += std::iter::from_fn(|| session.data.try_ack()).count();
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        ended = run(&mut data, server.clone(), 2) => panic!("the loop ended while the transport is open: {ended:?}"),
+        waited = tokio::time::timeout(Duration::from_secs(60), all_acknowledged) => waited.expect("every message is acknowledged"),
+    }
+    assert_eq!(acknowledged, 5);
     store.fail_with(Some(StoreError::Failed("disk broken".into())));
     session.data.try_send(iron_transport::Lane::Live, sample("zone_1.temp", 31.0, T0 + 10)).unwrap();
     let ended = tokio::time::timeout(Duration::from_secs(5), run(&mut data, server.clone(), 2)).await.unwrap();
