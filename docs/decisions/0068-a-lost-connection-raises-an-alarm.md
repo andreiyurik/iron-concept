@@ -18,8 +18,10 @@ only to someone who was looking, and no alarm can be configured on an
 - **Every connection a tag reads through has two built-in alarms**,
   `offline` and `silent`, in the one list of system alarms the journal and
   the notifier already share. No file, no field.
-- **`offline`** (priority 1) follows the driver's own `online` tag, 60 s on
-  and 10 s off. One lost poll or a switch that restarts wakes nobody.
+- **`offline`** (priority 1) follows the driver's own `online` tag: 60 s of
+  outage raise it, 30 s online without a break end it. One lost poll or a
+  switch that restarts wakes nobody, and a link that flaps cannot hide
+  behind its short returns.
 - **`silent`** (priority 2) covers what `online` cannot: a dead sensor
   behind a healthy broker, a dead slave behind a gateway. A device is an
   MQTT topic, or else the whole connection, because nothing in the
@@ -27,8 +29,8 @@ only to someone who was looking, and no alarm can be configured on an
   not a lost plant.
 - **They are evaluated at the server**, beside the rule alarms, from the
   values it already holds, and never act.
-- **A restart** continues `offline` from the journal, and starts the times
-  of `silent` over.
+- **A restart** continues both from the journal, and starts the times of
+  `silent` over.
 
 The rules are in
 [alarm-engine.md](../specs/alarm-engine.md#a-lost-connection).

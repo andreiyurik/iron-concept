@@ -3,10 +3,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iron_config::system_alarms::{offline_alarm, silent_alarm};
-use iron_domain::alarm::{AlarmKey, Delays, Detector};
+use iron_domain::alarm::AlarmKey;
 use iron_domain::path::{Alias, TagPath};
 use iron_domain::report::quoted;
-use iron_domain::time::{Millis, Timestamp};
+use iron_domain::time::Millis;
 use iron_domain::transport::AlarmTransition;
 use iron_domain::{Quality, Value};
 use iron_drivers::health::online_tag;
@@ -19,9 +19,39 @@ use crate::system_alarms::{SystemAlarms, Verdict};
 use crate::unseen::{Judged, Unseen};
 
 pub const LOOK_EVERY: Duration = Duration::from_secs(1);
-pub const OFFLINE_DELAYS: Delays = Delays { on: Millis::from_secs(60), off: Millis::from_secs(10) };
+pub const OFFLINE_AFTER: Duration = Duration::from_secs(60);
+pub const OUTAGE_OVER_AFTER: Duration = Duration::from_secs(30);
 pub const SILENT_AFTER: Duration = Duration::from_secs(5 * 60);
 const TAGS_NAMED: usize = 5;
+
+#[derive(Default)]
+struct Outage {
+    since: Option<Instant>,
+    online_since: Option<Instant>,
+    raised: bool,
+}
+
+impl Outage {
+    fn standing(raised: bool, now: Instant) -> Outage {
+        Outage { since: raised.then_some(now), online_since: None, raised }
+    }
+
+    fn judge(&mut self, now: Instant, online: bool) -> Option<AlarmTransition> {
+        if !online {
+            self.online_since = None;
+            let since = *self.since.get_or_insert(now);
+            let announce = !self.raised && now.duration_since(since) >= OFFLINE_AFTER;
+            self.raised |= announce;
+            return announce.then_some(AlarmTransition::Active);
+        }
+        let online_since = *self.online_since.get_or_insert(now);
+        if self.since.is_none() || now.duration_since(online_since) < OUTAGE_OVER_AFTER {
+            return None;
+        }
+        self.since = None;
+        std::mem::take(&mut self.raised).then_some(AlarmTransition::Rtn)
+    }
+}
 
 struct Device {
     tags: Vec<TagPath>,
@@ -33,7 +63,8 @@ struct Watched {
     online: TagPath,
     offline: Option<AlarmKey>,
     silent: Option<AlarmKey>,
-    link: Detector,
+    outage: Outage,
+    online_time: Instant,
     devices: BTreeMap<String, Device>,
     unseen: Unseen<String>,
 }
@@ -42,7 +73,7 @@ pub struct ConnectionWatch {
     server: Arc<Server>,
     clock: Arc<dyn Clock>,
     alarms: SystemAlarms,
-    since: Instant,
+    looked: Instant,
     connections: Vec<Watched>,
 }
 
@@ -67,6 +98,7 @@ fn readable(state: Option<TagState>) -> bool {
 impl ConnectionWatch {
     #[must_use]
     pub fn new(plan: &Plan, server: &Arc<Server>, clock: Arc<dyn Clock>) -> ConnectionWatch {
+        let now = Instant::now();
         let connections = plan
             .connections
             .iter()
@@ -79,13 +111,14 @@ impl ConnectionWatch {
                     online: online_tag(&plan.edge, &planned.alias),
                     offline,
                     silent: silent_alarm(&planned.alias),
-                    link: Detector::resumed(raised, None),
+                    outage: Outage::standing(raised, now),
+                    online_time: now,
                     devices: devices(planned, plan),
                     unseen: Unseen::default(),
                 }
             })
             .collect();
-        ConnectionWatch { server: server.clone(), clock, alarms: SystemAlarms::new(server), since: Instant::now(), connections }
+        ConnectionWatch { server: server.clone(), clock, alarms: SystemAlarms::new(server), looked: now, connections }
     }
 
     pub async fn run(mut self) {
@@ -99,20 +132,26 @@ impl ConnectionWatch {
 
     async fn look(&mut self) {
         let now = Instant::now();
-        let at = Timestamp::EPOCH.saturating_add(Millis::from_duration(now.duration_since(self.since)));
+        let elapsed = now.duration_since(std::mem::replace(&mut self.looked, now));
         for connection in &mut self.connections {
-            let Some(Value::Bool(online)) = self.server.current(connection.online.as_str()).and_then(|state| state.value) else { continue };
-            for change in connection.link.settle(OFFLINE_DELAYS, at, |_| Some(!online)).into_iter().flatten() {
-                let transition = if change.active { AlarmTransition::Active } else { AlarmTransition::Rtn };
+            let Some(Value::Bool(online)) = self.server.current(connection.online.as_str()).and_then(|state| state.value) else {
+                connection.outage.online_since = None;
+                continue;
+            };
+            if let Some(transition) = connection.outage.judge(now, online) {
                 self.alarms.report(connection.offline.clone(), Verdict { transition, ts: self.clock.now() }).await;
             }
+            if !online {
+                continue;
+            }
+            connection.online_time += elapsed;
             let silent: BTreeMap<String, Duration> = connection
                 .devices
                 .iter()
-                .filter(|(_, device)| online && !device.tags.iter().any(|tag| readable(self.server.current(tag.as_str()))))
+                .filter(|(_, device)| !device.tags.iter().any(|tag| readable(self.server.current(tag.as_str()))))
                 .map(|(name, device)| (name.clone(), device.announce_after))
                 .collect();
-            let Some(judged) = connection.unseen.check(now, &silent) else { continue };
+            let Some(judged) = connection.unseen.check(connection.online_time, &silent) else { continue };
             if let Judged::Announce(names) = &judged {
                 for device in names.iter().filter_map(|name| connection.devices.get(name)) {
                     let named: Vec<&str> = device.tags.iter().take(TAGS_NAMED).map(TagPath::as_str).collect();
@@ -133,7 +172,10 @@ impl ConnectionWatch {
 mod tests {
     use super::*;
 
+    use iron_domain::alarm_state::Action;
+    use iron_domain::auth::{Actor, Role};
     use iron_domain::path::AreaName;
+    use iron_domain::time::Timestamp;
     use iron_domain::transport::{DataMessage, SampleMessage};
     use iron_edge::EdgeConfig;
     use iron_server::{AlarmJournal, Record};
@@ -243,7 +285,7 @@ site:
         site.online("plc", false);
         site.after(50).await;
         site.online("plc", true);
-        site.after(5).await;
+        site.after(35).await;
         site.online("plc", false);
         site.after(58).await;
         assert_eq!(site.raised(), Vec::<String>::new(), "a lost poll and a short break wake nobody");
@@ -264,7 +306,7 @@ site:
         let mut site = Site::open(&dir);
         site.online("plc", true);
         site.reads("site.level", Value::Number(5.0), Quality::Good);
-        site.after(15).await;
+        site.after(35).await;
         assert!(!site.active(offline_alarm(&alias("plc"))), "it came back while the server was down");
     }
 
@@ -304,6 +346,84 @@ site:
         assert!(site.active(silent_alarm(&alias("plc"))), "the gateway answers, the device behind it does not");
         site.online("plc", false);
         site.after(130).await;
-        assert!(!site.active(silent_alarm(&alias("plc"))) && site.active(offline_alarm(&alias("plc"))), "one alarm for one failure");
+        assert!(
+            site.active(silent_alarm(&alias("plc"))) && site.active(offline_alarm(&alias("plc"))),
+            "silent stands while the link is lost"
+        );
+    }
+
+    async fn silent_and_acknowledged(dir: &TempDir) -> Site {
+        let mut site = Site::open(dir);
+        site.online("plc", true);
+        site.reads("site.level", Value::Number(5.0), Quality::Bad);
+        site.after(400).await;
+        assert_eq!(site.raised().len(), 1);
+        let key = silent_alarm(&alias("plc")).unwrap();
+        let operator = Actor { identity: "ana".into(), role: Role::Operator };
+        site.server.act(&key.tag, &key.alarm, &Action::Acknowledge, &operator).unwrap();
+        site
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn req_alm_024_a_link_that_flaps_is_one_outage_until_it_stays_online_for_half_a_minute() {
+        let dir = TempDir::new("connection-flaps");
+        let mut site = Site::open(&dir);
+        site.reads("site.level", Value::Number(5.0), Quality::Good);
+        for _ in 0..10 {
+            site.online("plc", false);
+            site.after(55).await;
+            site.online("plc", true);
+            site.after(3).await;
+        }
+        assert_eq!(site.raised(), vec!["_iron.server.connections.plc/offline"], "one outage, one alarm");
+        assert!(site.active(offline_alarm(&alias("plc"))));
+        site.after(26).await;
+        assert!(site.active(offline_alarm(&alias("plc"))), "29 s online is not over yet");
+        site.after(3).await;
+        assert!(!site.active(offline_alarm(&alias("plc"))));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn req_alm_025_a_blip_of_the_link_neither_repeats_a_silent_alarm_nor_undoes_its_acknowledgment() {
+        let dir = TempDir::new("connection-blip");
+        let mut site = silent_and_acknowledged(&dir).await;
+        for _ in 0..5 {
+            site.online("plc", false);
+            site.after(1).await;
+            site.online("plc", true);
+            site.after(400).await;
+        }
+        assert_eq!(site.raised().len(), 1, "{:?}", site.raised());
+        let key = silent_alarm(&alias("plc")).unwrap();
+        assert!(!site.server.journal().alarm(&key.tag, &key.alarm).unwrap().state.unacknowledged);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn req_alm_025_a_restart_does_not_clear_a_silent_alarm_that_is_still_true() {
+        let dir = TempDir::new("connection-silent-restart");
+        drop(silent_and_acknowledged(&dir).await);
+        let mut site = Site::open(&dir);
+        site.online("plc", false);
+        site.after(2).await;
+        site.online("plc", true);
+        site.after(120).await;
+        assert!(site.active(silent_alarm(&alias("plc"))));
+        site.reads("site.level", Value::Number(5.0), Quality::Good);
+        site.after(61).await;
+        assert!(!site.active(silent_alarm(&alias("plc"))));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn req_alm_025_the_time_a_connection_was_lost_does_not_make_its_devices_silent() {
+        let dir = TempDir::new("connection-returns");
+        let mut site = Site::open(&dir);
+        site.online("plc", true);
+        site.reads("site.level", Value::Number(5.0), Quality::Bad);
+        site.after(2).await;
+        site.online("plc", false);
+        site.after(900).await;
+        site.online("plc", true);
+        site.after(120).await;
+        assert!(!site.active(silent_alarm(&alias("plc"))), "its devices get their 5 minutes after the return");
     }
 }
