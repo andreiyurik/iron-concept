@@ -154,7 +154,7 @@ fn req_his_013_014_historian_retention_is_loaded_with_defaults_and_checked() {
     assert!(without.report.diagnostics.is_empty(), "{:#?}", without.report.diagnostics);
     assert_eq!(without.project.historian, Retention::default());
 
-    files.insert("config/historian.yaml".into(), "retention:\n  raw: 30d\n  aggregates_5m: 100d\n".into());
+    files.insert("config/historian.yaml".into(), "retention:\n  raw: 30d\n  aggregates_5m: 60d\n".into());
     let with = iron_config::check(&files);
     assert_eq!(with.project.historian.raw, Keep::For(Millis::from_days(30)));
     assert_eq!(with.project.historian.aggregates_1m, Retention::default().aggregates_1m);

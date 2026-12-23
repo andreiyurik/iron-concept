@@ -79,7 +79,7 @@ cases:
         a:
           temp: { source: "modbus://h/holding/0", type: float32, unit: C, range: [0, 200] }
       config/historian.yaml: |
-        retention: { raw: 90d, audit: forever }
+        retention: { raw: 90d, aggregates_1m: 90d, aggregates_5m: 365d, audit: forever }
 
   - name: a notification default written out or left to the model
     requirement: REQ-CFG-014
