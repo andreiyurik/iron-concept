@@ -21,11 +21,12 @@ who changed it.
 
 **Windows is not required.**
 It never was. It was a choice the industry made in 1995 and never revisited.
-IRON runs on a Raspberry Pi, a $150 mini-PC, or any Linux server.
+IRON runs on Linux, on a server or a $150 mini-PC. A package for the Raspberry Pi
+is built, and not yet tried on one.
 
 **Per-tag licensing is exploitation.**
 You pay more as your factory grows. The software becomes a tax on operational
-visibility. IRON has unlimited tags. Growth is never punished.
+visibility. IRON has no fee per tag. Growth is never punished.
 
 **A $150 computer is enough.**
 Reliability comes from redundancy, not from a price tag: a spare $150 mini-PC
@@ -38,7 +39,7 @@ safety systems — IRON doesn't play; see
 
 **You should be able to demo before the client signs.**
 `iron new myplant` + `iron dev` + a laptop: a working dashboard with simulated
-data in five minutes. If you cannot show something working before the
+data in minutes. If you cannot show something working before the
 contract, you are selling faith, not software.
 
 **The automation engineer and the developer deserve equal respect.**
@@ -47,14 +48,14 @@ than the developer who knows Rust. IRON serves both, and neither should have
 to learn the other's tools to do their job:
 
 ```
-Level 1 — Mouse only         visual dashboard builder, no files, no code
+Level 1 — Mouse only         visual dashboard builder, no files, no code (not built)
 Level 2 — YAML               tags, alarms, objects as text in Git
 Level 3 — Code               packages, programs in any language beside IRON
 ```
 
-These are not separate modes — they are layers of one system. A Level 1 user
-sees the dashboard a Level 3 developer built; a Level 2 user's YAML is what
-the Level 1 user's screen shows.
+These are not separate modes but layers of one system: what one level makes,
+the others can read and change. Today IRON has levels 2 and 3, and an editor for
+process pictures.
 
 **The simulator is not optional.**
 A developer should never need physical access to a PLC to build a screen, test
@@ -74,7 +75,7 @@ to earn its place on the plant floor.
 **Happiness lives in the tooling, not in the guarantees.**
 This is where the Rails analogy stops. A Rails deploy failure is an exception
 page; an OT failure is physical. IRON optimizes for joy in the development
-loop — the CLI, the simulator, the five-minute first dashboard — and for
+loop — the CLI, the simulator, the quick first dashboard — and for
 boring, conservative, explicit behavior in the runtime: quality flags,
 buffered delivery, audited commands, alarms that never depend on the happy
 path. Fun to build with. Dull and predictable in production. Both, deliberately.
