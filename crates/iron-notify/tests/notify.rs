@@ -1,8 +1,8 @@
 mod common;
 
 use common::{
-    at, closed_port, ms, telegram, timeouts, CountingPing, FakeTelegram, Reply, Request, Site, TempDir, DB, HOUR, MINUTE, NOTIFICATIONS,
-    SECOND, T0, TOKEN,
+    at, closed_port, ms, telegram, telegram_for_a_bot_that_hangs, timeouts, CountingPing, FakeTelegram, Reply, Request, Site, TempDir, DB,
+    HOUR, MINUTE, NOTIFICATIONS, SECOND, T0, TOKEN,
 };
 use iron_domain::alarm_state::Action;
 use iron_domain::path::TagPath;
@@ -357,7 +357,7 @@ fn req_ntf_016_flood_control_holds_the_chat_for_retry_after() {
 #[test]
 fn req_ntf_017_server_errors_and_timeouts_back_off_a_bad_token_keeps_the_queue_and_a_bad_chat_is_undeliverable() {
     let tg = FakeTelegram::start();
-    let mut site = Site::new("backoff", NOTIFICATIONS, telegram(&tg.base()), Settings::default());
+    let mut site = Site::new("backoff", NOTIFICATIONS, telegram_for_a_bot_that_hangs(&tg.base()), Settings::default());
     for _ in 0..3 {
         tg.reply(Reply::Status(502, r#"{"ok":false,"error_code":502,"description":"Bad Gateway"}"#.into()));
     }
@@ -555,7 +555,7 @@ fn req_ntf_018_the_published_health_tags_are_the_ones_the_manifest_names() {
 #[test]
 fn req_ntf_020_the_token_and_the_ping_url_never_appear_in_errors_events_or_files() {
     let tg = FakeTelegram::start();
-    let mut site = Site::new("secret", NOTIFICATIONS, telegram(&tg.base()), Settings::default());
+    let mut site = Site::new("secret", NOTIFICATIONS, telegram_for_a_bot_that_hangs(&tg.base()), Settings::default());
     tg.reply(Reply::Status(401, format!(r#"{{"ok":false,"error_code":401,"description":"Unauthorized: /bot{TOKEN}/sendMessage"}}"#)));
     tg.reply(Reply::Hang);
     tg.reply(Reply::Close);

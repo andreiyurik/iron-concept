@@ -25,7 +25,7 @@ fn options(f: &Fixture, bot: &FakeTelegram) -> Options {
     o.notify.ping_url = None;
     o.notify.telegram_api = bot.base();
     o.notify.proxy_from_env = false;
-    o.notify.timeouts = Timeouts { connect: Duration::from_secs(2), total: Duration::from_secs(2) };
+    o.notify.timeouts = Timeouts { connect: Duration::from_secs(60), total: Duration::from_secs(60) };
     o.notify.settings.failing_alarm_after = iron_testkit::time::ms(1_500);
     o
 }

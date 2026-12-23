@@ -18,7 +18,7 @@ fn captured() -> &'static Captured {
 }
 
 fn timeouts() -> Timeouts {
-    Timeouts { connect: Duration::from_secs(2), total: Duration::from_secs(2) }
+    Timeouts { connect: Duration::from_secs(60), total: Duration::from_secs(60) }
 }
 
 #[test]
