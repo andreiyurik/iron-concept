@@ -66,6 +66,10 @@ A proprietary SCADA you cannot inspect is not more secure because it is
 certified. When the vendor raises prices or goes bankrupt, the factory is
 hostage. IRON is Apache 2.0: read it, audit it, fork it, run it forever.
 
+**Simple beats complete.**
+A deployed system beats a theoretically perfect one. Every added component has
+to earn its place on the plant floor.
+
 **Happiness lives in the tooling, not in the guarantees.**
 This is where the Rails analogy stops. A Rails deploy failure is an exception
 page; an OT failure is physical. IRON optimizes for joy in the development
