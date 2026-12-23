@@ -15,7 +15,7 @@
 
   let { flow, name, unitOf = () => null, labelOf }: Props = $props();
 
-  onDestroy(() => flow.stop());
+  onDestroy(() => flow.close());
 </script>
 
 {#snippet target(command: string)}{#if name}{name(command)}{:else}<code>{command}</code>{/if}{/snippet}

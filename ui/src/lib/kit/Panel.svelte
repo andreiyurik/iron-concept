@@ -1,8 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { dateTime } from '../display';
-  import { link } from '../link.svelte';
-  import Badge from './Badge.svelte';
+  import NotCurrent from '../NotCurrent.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
@@ -29,7 +27,7 @@
     {:else}
       <h3 class="title">{title}</h3>
     {/if}
-    {#if plantData && link.blind && link.lastKnown !== null}<span class="since"><Badge tone="fault" testid="not-current">NOT CURRENT · {dateTime(link.lastKnown, Date.now())}</Badge></span>{/if}
+    {#if plantData}<span class="since"><NotCurrent /></span>{/if}
     {#if actions}<span class="actions">{@render actions()}</span>{/if}
   </header>
   {#if open}

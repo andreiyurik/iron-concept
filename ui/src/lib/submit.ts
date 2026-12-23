@@ -5,6 +5,7 @@ export interface Submitted {
   entry: CommandEntry | null;
   refusal: string;
   transportFailed: boolean;
+  outcomeUnknown?: boolean;
 }
 
 export async function submitCommand(command: string, value: number | boolean, requestId: string): Promise<Submitted> {
@@ -24,6 +25,6 @@ export async function submitCommand(command: string, value: number | boolean, re
 }
 
 function unknownOutcome(what: string): Submitted {
-  const refusal = `${what}: the outcome is unknown, and the command may still be carried out. Check the command journal before sending again; Confirm repeats this same request and never writes twice.`;
-  return { entry: null, refusal, transportFailed: true };
+  const refusal = `${what}: the outcome is unknown, and the command may still be carried out. Confirm repeats this same request and never writes twice; Cancel does not recall it.`;
+  return { entry: null, refusal, transportFailed: true, outcomeUnknown: true };
 }

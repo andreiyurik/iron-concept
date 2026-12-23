@@ -12,7 +12,7 @@
   {:else}
     <span>This screen shows the state at <b data-testid="last-known">{dateTime(link.lastKnown, now)}</b>. What has happened since, alarms included, is not known.</span>
   {/if}
-  <span>Commands are off until the connection returns.</span>
+  <span>Commands are off until the connection returns. If something must stop now, use the stop at the equipment.</span>
 </div>
 
 <style>

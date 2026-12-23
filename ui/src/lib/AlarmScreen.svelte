@@ -47,6 +47,7 @@
     try {
       for (const alarm of unacknowledgedShown) {
         const acknowledged = await onacknowledge(alarm).catch(() => false);
+        if (link.blind) break;
         if (!acknowledged) failedAcknowledgements++;
       }
     } finally {

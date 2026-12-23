@@ -22,6 +22,7 @@
   import Nav from './lib/Nav.svelte';
   import Overview from './lib/Overview.svelte';
   import TopBar from './lib/TopBar.svelte';
+  import UnsettledStrip from './lib/UnsettledStrip.svelte';
   import TrendScreen from './lib/TrendScreen.svelte';
 
   interface Session {
@@ -74,6 +75,7 @@
       site={live.site}
       now={live.now}
       connection={live.connection}
+      loading={live.loading}
       dev={live.dev}
       identity={session.identity}
       role={session.role}
@@ -81,6 +83,7 @@
       onlogout={logout}
     />
     {#if link.blind && live.connection !== 'connecting'}<BlindStrip now={live.now} />{/if}
+    <UnsettledStrip />
     <AlarmBanner {alarms} flood={live.flood} now={live.now} />
     {#if live.dev && live.dev.status !== 'ok'}
       <DevOverlay dev={live.dev} />

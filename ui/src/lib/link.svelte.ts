@@ -1,6 +1,7 @@
 import type { CommandEntry, Point, TagState } from './types';
 
 export const SILENCE_MS = 6000;
+export const LOADING_LIMIT_MS = 30_000;
 
 class Link {
   blind = $state(true);
@@ -47,8 +48,10 @@ export function knownStates(states: Record<string, TagState | null>): Record<str
 }
 
 export function knownSeries(series: Record<string, Point[]>): Record<string, Point[]> {
-  const until = link.lastKnown;
-  if (!link.blind || until === null) return series;
+  return link.blind && link.lastKnown !== null ? endedAt(series, link.lastKnown) : series;
+}
+
+export function endedAt(series: Record<string, Point[]>, until: number): Record<string, Point[]> {
   return Object.fromEntries(Object.entries(series).map(([path, points]) => [path, [...points, { ts: Math.max(until, points.at(-1)?.ts ?? until), value: null }]]));
 }
 

@@ -1,7 +1,7 @@
 import { alarmKey } from './display';
 import { fetchPoints } from './history';
-import { knownSeries, knownStates, link, post, SILENCE_MS } from './link.svelte';
-import { getInBackground, READ_LIMIT_MS, SESSION_ENDED, sessionEnded } from './session';
+import { endedAt, knownSeries, knownStates, link, LOADING_LIMIT_MS, post, SILENCE_MS } from './link.svelte';
+import { getInBackground, SESSION_ENDED, sessionEnded } from './session';
 import type { AlarmView, Dashboard, DevStatus, Point, ServerMessage, TagInfo, TagState } from './types';
 
 export const WINDOW_MS = 10 * 60 * 1000;
@@ -40,7 +40,9 @@ export class Live {
   private retry = FIRST_RETRY_MS;
   private attempt = 0;
   private heardTick = performance.now();
+  loading = $state(false);
   private heardAt: number | null = null;
+  private endedAt: number | null = null;
   private clockOffset = Date.now() - performance.now();
   private announcedRestart: ReturnType<typeof setTimeout> | undefined;
   private restartExpectedUntil = 0;
@@ -59,7 +61,7 @@ export class Live {
     window.addEventListener('online', () => {
       if (link.blind) void this.reconnect(0);
     });
-    if (await this.loadTags((path) => fetch(path, { signal: AbortSignal.timeout(READ_LIMIT_MS) }), this.attempt)) this.connect();
+    if (await this.loadTags((path) => fetch(path, { signal: AbortSignal.timeout(LOADING_LIMIT_MS) }), this.attempt)) this.connect();
   }
 
   private async loadTags(get: (path: string) => Promise<Response>, attempt: number): Promise<boolean> {
@@ -115,6 +117,7 @@ export class Live {
     const socket = new WebSocket(`${scheme}://${location.host}/api/v1/ws`);
     this.socket?.close();
     this.socket = socket;
+    this.loading = true;
     this.heardTick = performance.now();
     socket.onmessage = (event) => {
       if (this.socket !== socket || this.dropWhenSilent()) return;
@@ -135,6 +138,8 @@ export class Live {
 
   private awaitRestart(): void {
     this.socket = null;
+    this.loading = false;
+    this.endedAt ??= this.heardAt;
     this.connection = Date.now() < this.restartExpectedUntil ? 'applying' : 'reconnecting';
     this.announcedRestart ??= setTimeout(() => {
       this.connection = 'reconnecting';
@@ -154,6 +159,8 @@ export class Live {
   private release(): void {
     const socket = this.socket;
     this.socket = null;
+    this.loading = false;
+    this.endedAt ??= this.heardAt;
     socket?.close();
     this.endGrace();
     link.lose(this.heardAt);
@@ -169,7 +176,7 @@ export class Live {
     const offset = Date.now() - tick;
     const slept = Math.abs(offset - this.clockOffset) > SILENCE_MS;
     this.clockOffset = offset;
-    if (this.socket === null || (!slept && tick - this.heardTick <= SILENCE_MS)) return false;
+    if (this.socket === null || (!slept && tick - this.heardTick <= (this.loading ? LOADING_LIMIT_MS : SILENCE_MS))) return false;
     this.drop();
     return true;
   }
@@ -177,7 +184,7 @@ export class Live {
   private async reconnect(wait: number): Promise<void> {
     const attempt = ++this.attempt;
     await new Promise((r) => setTimeout(r, wait));
-    if (await this.loadTags(getInBackground, attempt)) this.connect();
+    if (await this.loadTags((path) => getInBackground(path, LOADING_LIMIT_MS), attempt)) this.connect();
   }
 
   private receive(message: ServerMessage): void {
@@ -199,6 +206,8 @@ export class Live {
         this.socket?.send(JSON.stringify({ type: 'subscribe', tags: this.tags.map((t) => t.path), alarms: true }));
         return;
       case 'snapshot':
+        this.loading = false;
+        if (this.endedAt !== null) this.receivedSeries = endedAt(this.receivedSeries, this.endedAt);
         this.receivedStates = message.tags;
         this.alarms = Object.fromEntries((message.alarms ?? []).map((a) => [alarmKey(a), a]));
         this.flood = message.flood ?? [];
@@ -207,7 +216,8 @@ export class Live {
         link.open();
         this.retry = FIRST_RETRY_MS;
         this.restartExpectedUntil = 0;
-        void this.loadHistory(message.now);
+        void this.loadHistory(message.now, this.endedAt);
+        this.endedAt = null;
         return;
       case 'tag':
         this.receivedStates[message.tag] = message.state;
@@ -240,19 +250,20 @@ export class Live {
     this.receivedSeries[tag] = [...kept, point];
   }
 
-  private async loadHistory(to: number): Promise<void> {
+  private async loadHistory(to: number, endedAt: number | null): Promise<void> {
     const from = to - WINDOW_MS;
     await Promise.all(
       this.tags.map(async (tag) => {
         const history = await fetchPoints(tag.path, from, to + 1, 'raw');
         const newest = history ? (history[history.length - 1]?.ts ?? 0) : to;
-        const live = (this.receivedSeries[tag.path] ?? []).filter((p) => p.ts > newest);
+        const live = (this.receivedSeries[tag.path] ?? []).filter((p) => p.ts > newest && !(p.value === null && p.ts === endedAt));
         this.receivedSeries[tag.path] = [...(history ?? []), ...live];
       }),
     );
   }
 
   async act(alarm: AlarmView, action: 'acknowledge'): Promise<boolean> {
+    if (link.blind) return false;
     const path = `/api/v1/alarms/${encodeURIComponent(alarm.tag)}/${encodeURIComponent(alarm.alarm)}/${action}`;
     try {
       const answer = await post(path, {});
@@ -264,7 +275,7 @@ export class Live {
       }
       this.problem = `Could not ${action} ${alarm.tag} ${alarm.alarm}: ${body.error?.message ?? answer.status}`;
     } catch (e) {
-      this.problem = `Could not ${action} ${alarm.tag} ${alarm.alarm}: ${String(e)}`;
+      this.problem = `No answer came for ${action} ${alarm.tag} ${alarm.alarm}: it is not known whether the server recorded it.`;
     }
     return false;
   }

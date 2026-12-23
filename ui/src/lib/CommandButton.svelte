@@ -6,6 +6,7 @@
   import { CommandFlow } from './commandflow.svelte';
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
+  import NotCurrent from './NotCurrent.svelte';
   import type { CommandChoice, TagInfo, TagState, Words } from './types';
 
   interface Props {
@@ -34,6 +35,7 @@
 <article class="card" data-testid="button-{command}">
   <header>
     <h4>{title}</h4>
+    <NotCurrent />
     {#each def?.rules ?? [] as rule (rule.rule)}
       <Badge tone={rule.manual ? 'inverted' : 'neutral'} title={rule.rule}>{rule.manual ? 'MANUAL' : 'AUTO'}</Badge>
     {/each}
