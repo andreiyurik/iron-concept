@@ -24,7 +24,7 @@ pub enum Port {
 }
 
 pub enum PortStream {
-    Serial { port: SerialPort, _held: File },
+    Serial { port: SerialPort, _held: Held },
     Gateway(TcpStream),
 }
 
@@ -65,22 +65,44 @@ impl Connector for Port {
 
     async fn connect(&self) -> io::Result<PortStream> {
         match self {
-            Port::Serial(line) => {
-                let ours_until_it_stops = is_held_with_other_settings(line);
-                open_serial(line).map_err(|e| match e.kind() {
-                    io::ErrorKind::WouldBlock if ours_until_it_stops => HANDED_OVER_LATER.into(),
-                    _ => e,
-                })
-            }
+            Port::Serial(line) => open_serial(line),
             Port::Gateway(tcp) => tcp.connect().await.map(PortStream::Gateway),
         }
     }
 }
 
+static HELD_BY_THIS_PROCESS: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub struct Held {
+    file: File,
+    path: String,
+}
+
+impl Held {
+    fn take(file: File, path: &str) -> io::Result<Held> {
+        let mut held = HELD_BY_THIS_PROCESS.lock().unwrap_or_else(PoisonError::into_inner);
+        match file.try_lock().map_err(io::Error::from) {
+            Ok(()) => {
+                held.push(path.to_string());
+                Ok(Held { file, path: path.to_string() })
+            }
+            Err(e) if e.kind() == io::ErrorKind::WouldBlock && held.iter().any(|ours| ours == path) => Err(HANDED_OVER_LATER.into()),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let mut held = HELD_BY_THIS_PROCESS.lock().unwrap_or_else(PoisonError::into_inner);
+        let _closing_unlocks_too = self.file.unlock();
+        held.retain(|path| *path != self.path);
+    }
+}
+
 fn open_serial(line: &SerialLine) -> io::Result<PortStream> {
     let untouched = serial2::SerialPort::open(&line.path, KeepSettings)?;
-    let held = File::from(untouched.as_fd().try_clone_to_owned()?);
-    held.try_lock()?;
+    let held = Held::take(File::from(untouched.as_fd().try_clone_to_owned()?), &line.path)?;
     let port = SerialPort::open(&line.path, |mut settings: Settings| {
         settings.set_raw();
         settings.set_baud_rate(line.baud)?;
@@ -123,12 +145,6 @@ pub fn explain(port: &Port, error: &io::Error) -> Option<String> {
 }
 
 static IN_USE: Mutex<Vec<Weak<Bus<Port>>>> = Mutex::new(Vec::new());
-
-fn is_held_with_other_settings(line: &SerialLine) -> bool {
-    let in_use = IN_USE.lock().unwrap_or_else(PoisonError::into_inner);
-    let mut ports = in_use.iter().filter_map(Weak::upgrade);
-    ports.any(|bus| matches!(bus.connector(), Port::Serial(other) if other.path == line.path && other != line))
-}
 
 #[must_use]
 pub fn shared_bus(port: Port) -> Arc<Bus<Port>> {
