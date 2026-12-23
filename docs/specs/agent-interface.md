@@ -201,7 +201,9 @@ valve opens is found. The vectors are
   except what cannot change what is written, how far, how often, or what
   counts as confirmed: a command's `description` and `evidence`, how a
   connection groups its reads, a drawing's hash, and widgets that only show
-  values. Those it names, and the JSON holds them. `REQ-AGT-035 unit`
+  values. Those it names, and the JSON holds them. Beside
+  `requires_confirm: false` it says that IRON's screens ask before sending
+  all the same. `REQ-AGT-035 unit`
 - Over MCP an operation whose change can move equipment MUST NOT write
   anything: it answers `needs_person` with the diff, and `apply`, the CLI
   command by which a person makes exactly that change. No option of the

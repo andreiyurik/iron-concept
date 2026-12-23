@@ -35,7 +35,7 @@ reactor_01:
     target: modbus://plc_01/coil/0x0020
     type: bool
     requires_role: operator
-    requires_confirm: true     # UI confirmation dialog
+    requires_confirm: true     # refused unless the request says it was confirmed
     cooldown: 10s              # at most one start per 10s; it never holds back a stop
     feedback_tag: pump_01.running   # expected state confirmation
     feedback_timeout: 5s
@@ -54,7 +54,7 @@ reactor_01:
 | `target` | Writable address: a Modbus coil or whole holding register value, an S7 address, an OPC UA node, or an MQTT topic — [protocol-drivers.md](protocol-drivers.md#writes) |
 | `type` | The value's type, as for a tag; required |
 | `requires_role` | Minimum role, default `operator`, never `viewer` ([security.md](security.md#roles)) |
-| `requires_confirm` | Explicit confirmation before send, default `false` |
+| `requires_confirm` | The Command Service refuses a request that was not confirmed, and no rule may send the command (`IRON-E057`); default `false`. IRON's own screens ask before every command either way ([visual-system.md](visual-system.md#custom-dashboards)) |
 | `cooldown` | Minimum interval between issues of this command; for a bool command between issues of `true`, and `false` is never held back ([below](#a-stop-is-never-held-back)); none by default |
 | `limits` | Server-side bounds `[low, high]` for a numeric write |
 | `max_step` | Largest change from the feedback tag's current value; needs `feedback_tag` |
