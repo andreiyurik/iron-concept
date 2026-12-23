@@ -18,10 +18,10 @@ only to someone who was looking, and no alarm can be configured on an
 - **Every connection a tag reads through has two built-in alarms**,
   `offline` and `silent`, in the one list of system alarms the journal and
   the notifier already share. No file, no field.
-- **`offline`** (priority 1) follows the driver's own `online` tag: 60 s of
-  outage raise it, 30 s online without a break end it. One lost poll or a
-  switch that restarts wakes nobody, and a link that flaps cannot hide
-  behind its short returns.
+- **`offline`** (priority 1) follows the driver's own `online` tag through
+  one count from 0 to 60 s: time offline adds, time online takes away; full
+  raises it, empty ends it. One lost poll or a switch that restarts wakes
+  nobody, and a link that is down more than up is one alarm.
 - **`silent`** (priority 2) covers what `online` cannot: a dead sensor
   behind a healthy broker, a dead slave behind a gateway. A device is an
   MQTT topic, or else the whole connection, because nothing in the
@@ -50,6 +50,8 @@ The rules are in
 
 - A PLC lost for less than a minute leaves no alarm, only its `BAD` values
   in history.
+- A link down less than half of the time raises no `offline`; its `BAD`
+  values show it, and `silent` a device that stays without a value.
 - A PLC switched off on purpose is announced; the operator shelves
   nothing at priority 1, an engineer takes the alarm out of service.
 - An MQTT device is announced late: its values turn `BAD` after `max_age`,

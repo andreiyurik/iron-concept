@@ -193,7 +193,9 @@ than its `on_delay` may still be active, and is announced, when the
 `on_delay` ends: give a suppressed alarm an `off_delay` no longer than its
 `on_delay`. An alarm without `on_delay` can still be announced at a motor
 start, because it leaves suppression at once. The time is the server's wall
-clock, so a clock stepped forward can end the wait early.
+clock, so a clock stepped forward can end the wait early. A count paused by
+a `BAD` tag survives a long gap, so a motor that was restarted unseen in
+that gap may be announced early.
 
 ### A lost connection
 
@@ -204,15 +206,17 @@ system tag `_iron.server.connections.<alias>`, held by the journal and
 [notified](notifications.md) like a configured alarm. The choices are in
 [ADR 0068](../decisions/0068-a-lost-connection-raises-an-alarm.md).
 
-- The server MUST raise the alarm `offline`, priority 1, when the
-  connection's `online` tag
-  ([protocol-drivers.md](protocol-drivers.md#system-tags)) has been
-  `false` for 60 s, and return it to normal when the outage is over: when
-  the tag has been `true` for 30 s without a break. A shorter return
-  neither starts the 60 s over nor clears the alarm, so a link that flaps
-  is one outage. It is one alarm for the connection, however many tags it carries.
-  A restart neither clears nor repeats one that stands, and raises one for
-  a connection that is still dead 60 s after the start. `REQ-ALM-024 integration`
+- The server MUST keep one count for each connection, from its `online` tag
+  ([protocol-drivers.md](protocol-drivers.md#system-tags)): time `false`
+  adds to it, time `true` takes away, never below 0 and never above 60 s.
+  It raises the alarm `offline`, priority 1, when the count reaches 60 s,
+  and returns it to normal when the count is back at 0. A plain outage is
+  therefore announced after 60 s and over 60 s after a steady return, a
+  link that is down more than it is up is one alarm, and short breaks never
+  add up. It is one alarm for the connection, however many tags it carries.
+  A restart keeps the alarm: the count starts at 60 s where it stands and
+  at 0 where it does not, so a connection still dead is announced 60 s
+  after the start, and a standing one is not repeated. `REQ-ALM-024 integration`
 - While the connection is online, the server MUST raise the alarm
   `silent`, priority 2, when no tag of one device behind it has had a
   value that is not `BAD` for 5 minutes, or for the longest `max_age` of
@@ -225,6 +229,9 @@ system tag `_iron.server.connections.<alias>`, held by the journal and
   as it is, acknowledgment included, and the times stand still. A restart
   does not clear it, but starts the times over, so a device still silent
   after it is announced again. `REQ-ALM-025 unit`
+
+A link that is down less than half of the time raises no `offline`: the
+`BAD` values show it, and `silent` a device that stays without a value.
 
 A lost network switch gives one alarm for each connection behind it, not one
 for the switch. With `--sim` no connection is opened, so neither is raised.
