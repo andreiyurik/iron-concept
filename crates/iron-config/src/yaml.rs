@@ -1,4 +1,4 @@
-use crate::layout;
+use crate::layout::{self, BYTE_ORDER_MARK};
 use iron_domain::time::Millis;
 use std::collections::BTreeSet;
 use yaml_edit::{TextPosition, YamlFile, YamlKind, YamlNode};
@@ -193,9 +193,13 @@ const PROBLEMS_SHOWN: usize = 100;
 #[must_use]
 pub fn parse(src: &str) -> (Option<Node>, Vec<Problem>) {
     let problem = |span, message: &str, syntax| Problem { span, path: String::new(), message: message.into(), syntax, hint: None };
+    if let Some(at) = lone_carriage_return(src) {
+        let message = "YAML syntax error: a line ends with a lone carriage return (CR), as old Mac programs write it";
+        let hint = "Save the file with LF or CRLF line ends: most editors have a setting for it.".to_string();
+        return (None, vec![Problem { hint: Some(hint), ..problem(Span { start: at, end: at + 1 }, message, true) }]);
+    }
     let parsed = YamlFile::parse(src);
-    let mut problems: Vec<Problem> =
-        parsed.positioned_errors().iter().map(|e| problem(span_of(&e.range), &format!("YAML syntax error: {}", e.message), true)).collect();
+    let mut problems: Vec<Problem> = parsed.positioned_errors().iter().map(|e| syntax_error(span_of(&e.range), &e.message)).collect();
     problems.extend(lexical(src));
     if problems.iter().any(|p| p.syntax) {
         problems.sort_by_key(|p| !p.syntax);
@@ -209,7 +213,7 @@ pub fn parse(src: &str) -> (Option<Node>, Vec<Problem>) {
     }
     let blank = |l: &str| matches!(l.trim(), "" | "---" | "...") || l.trim_start().starts_with('#');
     let Some(root) = file.document().and_then(|d| d.as_mapping()) else {
-        if !src.lines().all(blank) {
+        if !src.trim_start_matches(BYTE_ORDER_MARK).lines().all(blank) {
             problems.push(problem(Span::default(), "the top level of a spec file must be a mapping", true));
         }
         return (None, problems);
@@ -235,12 +239,29 @@ pub fn parse(src: &str) -> (Option<Node>, Vec<Problem>) {
     (Some(node), problems)
 }
 
+fn syntax_error(span: Span, message: &str) -> Problem {
+    let left_over = message.strip_prefix("Content after the document could not be parsed: ").map(|text| text.trim_matches('"'));
+    let (message, hint) = match left_over {
+        Some(text) => (
+            format!("YAML syntax error: `{text}` is neither a `name: value` nor a part of the line above"),
+            Some("Write `name: value`, or indent the line deeper to continue the text above it.".to_string()),
+        ),
+        None => (format!("YAML syntax error: {message}"), None),
+    };
+    Problem { span, path: String::new(), message, syntax: true, hint }
+}
+
+fn lone_carriage_return(src: &str) -> Option<usize> {
+    src.match_indices('\r').map(|(at, _)| at).find(|at| !src[at + 1..].starts_with('\n'))
+}
+
 fn lexical(src: &str) -> Vec<Problem> {
     let mut out = Vec::new();
     let mut offset = 0;
     for line in src.split_inclusive('\n') {
         let body = line.trim_end_matches(['\n', '\r']);
-        let indent = body.len() - body.trim_start_matches([' ', '\t']).len();
+        let text = if offset == 0 { body.trim_start_matches(BYTE_ORDER_MARK) } else { body };
+        let indent = body.len() - text.trim_start_matches([' ', '\t']).len();
         let mut flag = |at: usize, message: &str, syntax| {
             let span = Span { start: offset + at, end: offset + at + 1 };
             out.push(Problem { span, path: String::new(), message: message.into(), syntax, hint: None });
@@ -248,7 +269,7 @@ fn lexical(src: &str) -> Vec<Problem> {
         if body[..indent].contains('\t') {
             flag(0, "YAML syntax error: tabs cannot be used for indentation", true);
         }
-        if body.starts_with('%') {
+        if text.starts_with('%') {
             flag(0, "directives are outside IRON's YAML subset", false);
         }
         let bytes = body.as_bytes();
