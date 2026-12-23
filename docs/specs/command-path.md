@@ -36,7 +36,7 @@ reactor_01:
     type: bool
     requires_role: operator
     requires_confirm: true     # UI confirmation dialog
-    cooldown: 10s              # at most one start per 10s; a stop always passes
+    cooldown: 10s              # at most one start per 10s; it never holds back a stop
     feedback_tag: pump_01.running   # expected state confirmation
     feedback_timeout: 5s
   setpoint_temperature:
@@ -265,7 +265,10 @@ A cooldown protects a motor from starts that follow each other too closely;
 nothing is protected by refusing to stop it. So a bool command's cooldown
 runs from the last `true` it issued to the next one, whatever was issued
 between them — start, stop, start is still one start per cooldown — and
-`false` passes at any moment, for a person, a rule, and a schedule alike.
+the cooldown never refuses `false`, sent by a person, a rule, or a schedule.
+The role, the confirmation, and manual mode still apply to it. A rule's
+start that falls inside the cooldown is refused and not sent again later, and
+the rule's alarm says so.
 A numeric command's cooldown covers every value, `0` included: IRON cannot
 know which number stops a machine. For equipment that must stop at any
 moment, declare a bool command to run it, beside the setpoint.

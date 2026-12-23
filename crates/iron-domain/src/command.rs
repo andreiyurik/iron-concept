@@ -52,8 +52,8 @@ impl CommandDef {
     }
 
     #[must_use]
-    pub fn cooldown_covers(value: Value) -> bool {
-        value != Value::Bool(false)
+    pub fn cooldown_covers(&self, value: Value) -> bool {
+        self.ty != TagType::Bool || value == Value::Bool(true)
     }
 
     #[must_use]
@@ -192,7 +192,7 @@ pub fn check(def: &CommandDef, request: &Request) -> Result<Value, Refusal> {
     if def.requires_confirm && !request.confirmed {
         return Err(Refusal::ConfirmationRequired);
     }
-    if let (Some(cooldown), Some(last)) = (def.cooldown.filter(|_| CommandDef::cooldown_covers(request.value)), request.cooldown_since) {
+    if let (Some(cooldown), Some(last)) = (def.cooldown.filter(|_| def.cooldown_covers(request.value)), request.cooldown_since) {
         let elapsed = request.now.saturating_since(last);
         if elapsed < cooldown {
             return Err(Refusal::Cooldown { ty: def.ty, remaining: cooldown.saturating_sub(elapsed) });
