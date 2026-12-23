@@ -18,12 +18,15 @@ impl Validator<'_> {
             Ok(e) => Some(e),
             Err(message) => {
                 let quoted = node.as_str().is_some_and(|text| text.starts_with(['"', '\'']));
-                let hint = if quoted {
-                    "Give the expression itself, such as site.level > 5, without quotes in the value."
-                } else {
-                    "See docs/specs/expressions.md for the grammar and the list of functions."
+                let word = node.as_str().and_then(expr::word_for_an_operator);
+                let hint = match word {
+                    _ if quoted => "Give the expression itself, such as site.level > 5, without quotes in the value.".to_string(),
+                    Some((word, operator)) => {
+                        format!("Write `{operator}` in place of `{word}`: the logical operators are `&&`, `||`, and `!`.")
+                    }
+                    None => "See docs/specs/expressions.md for the grammar and the list of functions.".to_string(),
                 };
-                self.report(diag::EXPR_SYNTAX, file, path, node.span, &message, hint);
+                self.report(diag::EXPR_SYNTAX, file, path, node.span, &message, &hint);
                 None
             }
         }

@@ -112,3 +112,23 @@ fn req_edg_036_two_names_for_one_device_are_the_same_device() {
     let behind_one_address = |port| device("s7://plc/DB1.DBW0", &format!("host: gateway, port: {port}, rack: 0, slot: 1"));
     assert_ne!(behind_one_address(10201), behind_one_address(10202));
 }
+
+#[test]
+fn a_word_in_place_of_a_logical_operator_is_answered_with_the_operator() {
+    let hint = |derived: &str| {
+        let tags =
+            format!("a:\n  q: {{ source: \"modbus://10.0.0.5/coil/0\", type: bool }}\n  p: {{ derived: \"{derived}\", type: bool }}\n");
+        let report = iron_config::validate(&Files::from([("config/tags/a.yaml".to_string(), tags)]));
+        report.diagnostics.iter().find(|d| d.code == "IRON-E020").unwrap_or_else(|| panic!("{derived}: {report:?}")).hint.clone()
+    };
+    for (derived, instead) in [
+        ("a.q and a.q", "`&&` in place of `and`"),
+        ("(a.q OR a.q)", "`||` in place of `or`"),
+        ("not a.q", "`!` in place of `not`"),
+        ("not(a.q)", "`!` in place of `not`"),
+        ("if(a.q and a.q, a.q, a.q)", "`&&` in place of `and`"),
+    ] {
+        assert!(hint(derived).contains(instead), "{derived}: {}", hint(derived));
+    }
+    assert!(hint("a.q a.q").contains("expressions.md"));
+}

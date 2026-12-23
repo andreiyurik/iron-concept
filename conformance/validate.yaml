@@ -247,6 +247,15 @@ cases:
     expect:
       - { severity: error, path: a.k.derived, requirement: REQ-TAG-015 }
 
+  - name: words in place of the logical operators
+    files:
+      config/tags/a.yaml: |
+        a:
+          p: { derived: "a.q and a.q", type: bool }
+          q: { source: "modbus://10.0.0.5/coil/0", type: bool }
+    expect:
+      - { severity: error, path: a.p.derived }
+
   - name: cycle among derived tags
     files:
       config/tags/a.yaml: |
