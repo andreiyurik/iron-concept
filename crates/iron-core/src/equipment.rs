@@ -350,6 +350,8 @@ const GUARD_REMOVED: &str =
 
 const LEFT_TO_THE_INSTANCE: &str =
     " (each instance decides; where it is false, the server accepts it unconfirmed, and a rule may send it if requires_role is operator)";
+const GUARD_WEAKENED: &str =
+    " ⚠️  a guard is weakened: where it is false, the server no longer refuses an unconfirmed request, and a rule may now send it if requires_role is operator";
 
 fn about_the_guard(kind: Kind, field: &FieldChange) -> &'static str {
     let is_the_guard = match kind {
@@ -360,6 +362,7 @@ fn about_the_guard(kind: Kind, field: &FieldChange) -> &'static str {
     match (field.before.as_deref(), field.after.as_deref()) {
         (_, None | Some("true")) => "",
         _ if !is_the_guard => "",
+        (Some("true"), Some(after)) if after != "false" || field.field.ends_with(".default") => GUARD_WEAKENED,
         (None, Some("false")) => WITHOUT_THE_GUARD,
         (Some(_), Some("false")) => GUARD_REMOVED,
         (_, Some(_)) => LEFT_TO_THE_INSTANCE,

@@ -211,6 +211,20 @@ fn req_agt_035_a_package_tells_the_confirmation_its_commands_have_in_the_words_o
     let chosen = "params: { ask: { type: bool } }\n".to_string() + &run(", requires_confirm: \"{ask}\"");
     let told = text(&changes(&Files::new(), &package_of(&[("duct", &chosen)])));
     assert!(told.contains("each instance decides; where it is false, the server accepts it unconfirmed"), "{told}");
+    let weakened = "⚠️  a guard is weakened: where it is false, the server no longer refuses an unconfirmed request, and a rule may now send it if requires_role is operator";
+    let by_default = |ask: &str| format!("params: {{ ask: {{ type: bool, default: {ask} }} }}\n") + &run(", requires_confirm: \"{ask}\"");
+    let (before, after) = (by_default("true"), by_default("false"));
+    let update = |before: &str, after: &str| {
+        let with_child = |parent: &str| package_of(&[("duct", parent), ("roof", "extends: duct\n")]);
+        text(&changes(&with_child(before), &with_child(after)))
+    };
+    let told = update(&before, &after);
+    for ty in ["duct", "roof"] {
+        assert!(told.contains(&format!("{ty}.commands.run.requires_confirm.default: true → false {weakened}")), "{told}");
+    }
+    assert!(!update(&after, &before).contains("guard"));
+    let told = update(&guarded, &before);
+    assert!(told.contains(&format!("requires_confirm: true → \"{{ask}}\" {weakened}")), "{told}");
 }
 
 #[test]
