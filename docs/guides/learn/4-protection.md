@@ -124,8 +124,7 @@ iron test --sim
 5 passed
 ```
 
-`heavy_rain` is the exercise of lesson 3. 
-Look at 31 s in `dry_run`: after the reset the pump starts **at once**, because the level
+`heavy_rain` is the exercise of lesson 3. Look at 31 s in `dry_run`: after the reset the pump starts **at once**, because the level
 is still high. That keeps the lesson short, and it is wrong for a real machine: there a
 reset only clears the fault, and the pump waits for a new start command.
 

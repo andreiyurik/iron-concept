@@ -88,7 +88,7 @@ no contactor feedback or motor overcurrent* appears.
 
 **Reset…** clears a fault, and **Release…** lets the button go again; without it the next
 reset does nothing, because the program waits for a change. In a real station a reset
-while *Start* is still on starts a pump from far away: look first who is there.
+while *Start* is still on can start a pump from far away: look first who is there.
 
 Pump 1 still says *Running*, and pump 2 does not take over. **The screen does not run your
 program**; it shows simulated values, so that you can try the buttons and the alarms. That
@@ -117,8 +117,8 @@ IRON's part ends here. Still to be done by you, in CODESYS:
 1. Make a project for your PLC, import the file, and check the task.
 2. Connect each variable of the list to a real input, output, or register.
 3. Build it. Another compiler may refuse what this one accepted.
-4. Add what this example lacks: protection against a dry run, and a fault that survives
-   a power cut. The times and limits here are examples; yours come from the motor and
+4. Add what this example lacks: protection against a dry run, a fault that survives a
+   power cut, and a reset that starts no pump. The times and limits here are examples; yours come from the motor and
    the pump.
 5. Download it together with a person who is qualified for that machine. Test first with
    lamps in place of the motors, then every protection at the machine, with the motor
