@@ -253,16 +253,16 @@ Normative:
   sends it again by itself: only a person's press of Confirm repeats it, under
   the same `request_id` (`REQ-CMD-015`). Asking for another command opens its
   dialog in place of the one that waits, so a Stop is never held back by an
-  unknown Start; only a request on its way at that moment blocks, for at most
-  10 s, and the buttons show it. The unknown command stays named on every
-  screen with the time it was sent, through Cancel, a next command, a change of
+  unknown Start; a request on its way blocks only the same command, for at most
+  10 s, and its buttons show it, and it never blocks `false` of a bool command. The unknown command stays named on every
+  screen with who sent it and when, through Cancel, a next command, a change of
   screen, and a reload of the tab, with the note that Cancel does not recall
   it, until the journal knows that `request_id` or a person dismisses it; then
   the journal's result is the only one shown. Only the journal's record, or a
   refusal that says nothing was sent, ends the unknown. The strip sends a person who must stop something now to the stop
   at the equipment. `REQ-VIS-046 integration`
 - A command or a switch of automatic control that the server refused MUST stay
-  explained on the screen, in an operator's words, until the next attempt. When
+  explained on the screen, in an operator's words, until the next attempt at the same command or switch. When
   a command is refused as late twice in a row, the page says that the
   connection is too slow for commands and points to the stop at the equipment. `REQ-VIS-047 integration`
 - The alarm list MUST show each alarm's priority as text (`P1`–`P4`) in a

@@ -35,7 +35,9 @@
   let mistake = $state('');
   let mine = $derived(flow.about === def.command);
   let asked = $derived(flow.pending?.command === def.command ? flow.pending : null);
-  let refusal = $derived(mistake || (mine ? flow.refusal : ''));
+  let stopOffered = $derived(def.type === 'bool' && asked !== null && (flow.sending || unsettled.names(asked.requestId)));
+  let locked = $derived(asked !== null && !stopOffered);
+  let refusal = $derived(mistake || (flow.refusals[def.command] ?? ''));
   let followed = $derived(mine ? flow.entry : null);
   let latest = $derived(unsettled.covers(def.command) ? null : (commands.find((c) => c.command === def.command) ?? null));
   let entry = $derived(followed ? (commands.find((c) => c.id === followed.id) ?? followed) : latest);
@@ -82,18 +84,18 @@
       <label>
         Setpoint
         {#if def.type === 'bool'}
-          <Select label="Setpoint" options={BOOL_CHOICES} value={String(draft ?? '')} onchange={(v) => (draft = v)} testid="setpoint-input" disabled={asked !== null || flow.sending} />
+          <Select label="Setpoint" options={BOOL_CHOICES} value={String(draft ?? '')} onchange={(v) => (draft = v)} testid="setpoint-input" disabled={locked} />
         {:else}
           <span class="k-field" data-size="md">
-            <input class="k-input" type="number" step="any" min={def.limits?.[0]} max={def.limits?.[1]} bind:value={draft} data-testid="setpoint-input" disabled={asked !== null || flow.sending} />
+            <input class="k-input" type="number" step="any" min={def.limits?.[0]} max={def.limits?.[1]} bind:value={draft} data-testid="setpoint-input" disabled={locked} />
           </span>
         {/if}
         {#if def.unit}<span class="muted">{def.unit}</span>{/if}
       </label>
       {#if def.limits}<span class="muted">limits {def.limits[0]}–{def.limits[1]}</span>{/if}
       {#if def.max_step !== null}<span class="muted">max step {def.max_step}</span>{/if}
-      {#if !asked}
-        <Button onclick={() => ask()} disabled={flow.sending} testid="send-button">Send…</Button>
+      {#if !asked || (stopOffered && parsed() === false && asked.value !== false)}
+        <Button onclick={() => ask()} disabled={flow.blocks(def.command, parsed() ?? 0)} testid="send-button">Send…</Button>
       {/if}
     </div>
     {#if asked}

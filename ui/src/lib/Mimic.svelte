@@ -12,7 +12,7 @@
     tags: Map<string, TagInfo>;
     onask: Ask;
     interactive?: boolean;
-    refusal?: (command: string) => string;
+    refusal?: (command: string, value: number | boolean) => string;
     onrender?: (root: SVGSVGElement) => void;
   }
 
@@ -73,7 +73,7 @@
   });
 
   $effect(() => {
-    for (const [element, command] of commands) arm(element, command, refusal(command.name));
+    for (const [element, command] of commands) arm(element, command, refusal(command.name, command.value));
   });
 
   function commandAt(target: EventTarget | null): NonNullable<Binding['command']> | undefined {
@@ -87,7 +87,7 @@
   function ask(target: EventTarget | null): void {
     if (!interactive) return;
     const command = commandAt(target);
-    if (command && refusal(command.name) === '') onask(command.name, command.value);
+    if (command && refusal(command.name, command.value) === '') onask(command.name, command.value);
   }
 
   $effect(() => {

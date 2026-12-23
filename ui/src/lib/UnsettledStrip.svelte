@@ -1,16 +1,18 @@
 <script lang="ts">
   import { commandLabel, describe, shown } from './command';
-  import { clockTime } from './display';
+  import { dateTime } from './display';
   import Button from './kit/Button.svelte';
   import { knownOutcome } from './link.svelte';
   import { unsettled } from './unsettled.svelte';
+
+  let { now }: { now: number } = $props();
 </script>
 
-{#each unsettled.list as { sent, sentAt, entry } (sent.requestId)}
+{#each unsettled.list as { sent, sentAt, sentBy, entry } (sent.requestId)}
   <div class="banner unsettled" role="alert" data-testid="unsettled" data-command={sent.command}>
     <span>
       <b>{commandLabel(sent.command)} → {shown(sent.value, null)}:</b>
-      {#if entry}{describe(knownOutcome(entry))}.{:else}sent at {clockTime(sentAt)}, outcome unknown: no answer came. It may still be carried out, and Cancel does not recall it. Check the equipment and the command journal.{/if}
+      sent by {sentBy} at {dateTime(sentAt, now)}, {#if entry}{describe(knownOutcome(entry))}.{:else}outcome unknown: no answer came. It may still be carried out, and Cancel does not recall it. Check the equipment and the command journal.{/if}
     </span>
     <Button size="sm" onclick={() => unsettled.drop(sent.requestId)} testid="unsettled-dismiss">Dismiss</Button>
   </div>

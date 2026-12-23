@@ -263,7 +263,9 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
   computer that slept, and a mark that cannot be read are all refused. A
   command MUST also be refused when its mark is older than the last issue of
   the same command, or than the start of the Command Service, except `false` of
-  a bool command: this rule never holds a stop back. The answer to an issued
+  a bool command: this rule never holds a stop back. Where `false` starts or
+  opens something, an old `false` may still run up to 10 s late, so author the
+  command with `true` as the start. The answer to an issued
   command carries a new mark, so one person's next setpoint is not refused. A
   `request_id` already journaled is answered as `REQ-CMD-015` says, whatever
   its mark. What this guarantees: of the requests that carry a mark, none that

@@ -16,6 +16,7 @@ export interface Sent {
 interface Kept {
   sent: Sent;
   sentAt: number;
+  sentBy: string;
 }
 
 interface Unanswered extends Kept {
@@ -33,6 +34,7 @@ function restored(): Kept[] {
 }
 
 class Unsettled {
+  sender = '';
   private kept = restored();
   list = $state.raw<Unanswered[]>(this.kept.map((k) => ({ ...k, entry: null })));
   private claims = new Map<string, Claim>();
@@ -44,7 +46,7 @@ class Unsettled {
 
   begin(sent: Sent): void {
     if (this.kept.some((k) => k.sent.requestId === sent.requestId)) return;
-    this.keep([...this.kept, { sent, sentAt: Date.now() }]);
+    this.keep([...this.kept, { sent, sentAt: Date.now(), sentBy: this.sender }]);
   }
 
   add(sent: Sent, claim: Claim): void {
