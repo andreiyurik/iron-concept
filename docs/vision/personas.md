@@ -46,7 +46,8 @@ The integrator economics: [business/model.md](../business/model.md).
 temperature, humidity, CO₂, soil moisture. Logs everything manually, twice a
 day. Budget: $2,000 total.
 
-**IRON for Bakyt:** A Raspberry Pi with the edge agent, a dashboard on his
+**IRON for Bakyt:** (the aim: no Raspberry Pi has been tried yet, see
+[status](../status.md)) A Raspberry Pi with the edge agent, a dashboard on his
 phone, a Telegram alert when the temperature drops at night. 40 sensors cost
 the same as 4 — nothing. He doesn't know what Rust is and never needs to. What
 IRON will not do for him is run the greenhouse: the vents and irrigation are

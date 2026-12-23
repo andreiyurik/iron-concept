@@ -14,7 +14,7 @@ You do not need Rust for the first four.
 | You have | What helps | Start with |
 |---|---|---|
 | Plant experience | Tell us what is wrong or missing | [An issue](https://github.com/andreiyurik/iron-concept/issues): what you did, what you expected |
-| A Modbus, S7, OPC UA, or MQTT device | Try to read it. `iron probe` only reads Modbus and never writes | [Connect a device](docs/guides/connect-a-device.md) |
+| A Modbus, S7, OPC UA, or MQTT device | Try to read it. `iron probe` reads a Modbus device and never writes to it | [Connect a device](docs/guides/connect-a-device.md) |
 | CODESYS or TwinCAT | Open an exported program and tell us what happened | [CODESYS](docs/guides/codesys.md) |
 | Equipment you know well | A package: a device type with its screen, logic, and tests | [Packages](docs/guides/packages.md) |
 | Rust, Svelte, or Python | One requirement marked `pending` or `untested` | [The specs](docs/specs/), then the rules below |
@@ -30,17 +30,20 @@ the version), Node 22, Python 3, and a C compiler.
 ```bash
 (cd ui && npm ci && npm run build)
 cargo build
-scripts/check --fast     # every rule CI enforces, without the full tests
+scripts/check --fast     # the repository's own checks, without the full tests
 scripts/check            # the same with them; run it before a pull request
 ```
+
+CI adds the browser tests, the package on Debian and Ubuntu, the dependency
+check, and the protocol servers.
 
 The rules for code, specs, and tests are in [AGENTS.md](AGENTS.md). They are
 the same for people and agents. The three that surprise people:
 
 - The spec comes first. Behavior is a numbered requirement, and a test names it.
 - Code carries no comments. Names, types, and tests carry the meaning.
-- Every performance number is measured, with its conditions, or labeled a
-  **target**.
+- Every performance number is a cited external benchmark or labeled a
+  **target**; IRON has no published measurement of itself yet.
 
 A decision with lasting consequences gets a record:
 [how to propose one](docs/decisions/README.md).
@@ -58,7 +61,7 @@ the part you want to change. What each crate does is in
 | `docs/guides/` | For users: one task per page |
 | `docs/specs/` | How IRON must behave; every MUST has a number ([index](docs/requirements.md)) |
 | `docs/decisions/` | Why it is built this way, one decision per file |
-| `docs/vision/`, `docs/business/` | Where it is going, and [what waits](docs/business/deferred.md) |
+| `docs/vision/`, `docs/business/` | [The problem](docs/vision/problem.md), [what we believe](docs/vision/beliefs.md), [for whom](docs/vision/personas.md), and [what waits](docs/business/deferred.md) |
 | `conformance/` | Inputs and required outputs that tests read ([README](conformance/README.md)) |
 | `examples/` | Complete projects that must always be valid |
 
@@ -73,6 +76,8 @@ From web development? Most habits transfer:
 | Active Record | Tag engine and historian | Live state and time series, not CRUD |
 
 Documentation has one topic per file and one place per fact: link, do not copy.
+A word means what the [glossary](docs/glossary.md) says. How to write a site's tests
+first: [test first](docs/guides/tdd.md).
 
 ## Language and conduct
 
