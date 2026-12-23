@@ -15,8 +15,8 @@ from dataclasses import dataclass
 HERE = os.path.dirname(os.path.abspath(__file__))
 INSTALLER = os.path.join(os.path.dirname(HERE), "packaging", "install.sh")
 CASE_SECONDS = 240
-APT_CURL = "apt-get update -qq >/dev/null && apt-get install -y -qq curl ca-certificates >/dev/null 2>&1"
-PLAIN_USER = "useradd -m plain"
+WITH_CURL = "RUN apt-get update -qq && apt-get install -y -qq curl ca-certificates sudo && useradd -m plain"
+PREPARED = {"debian:12", "ubuntu:24.04"}
 AS_PLAIN = "su plain -c"
 PROJECT = "cd /tmp && iron new demo --template pump_station >/dev/null && cd demo && iron validate && iron test --sim"
 
@@ -35,15 +35,21 @@ def piped(arguments=""):
     return f"curl -fsSL $IRON_BASE_URL/install.sh | sh -s -- {arguments}"
 
 
+REPACK = "cd /root && curl -fsSO $IRON_BASE_URL/iron_amd64.deb && dpkg-deb -R iron_amd64.deb p && sed -i 's/^Version: .*/Version: 9.0.0/' p/DEBIAN/control && sed -i \"s/^VERSION=.*/VERSION='9.0.0'/\" p/DEBIAN/preinst"
+NEWER_SITE = f"mkdir -p /var/lib/iron && {REPACK} && dpkg-deb -Zgzip -z1 -b p newer.deb >/dev/null && apt-get install -y ./iron_amd64.deb >/dev/null 2>&1 && echo older > /var/lib/iron/history && apt-get install -y ./newer.deb >/dev/null 2>&1 && echo newer > /var/lib/iron/history"
 CASES = (
-    Case("debian 12, package", "debian:12", f"{APT_CURL} && {piped()} && {PROJECT} && dpkg -s iron | grep Status && {piped()} && apt-get remove -y iron >/dev/null && ! test -e /usr/bin/iron && echo removed", "removed"),
-    Case("ubuntu 24.04, package", "ubuntu:24.04", f"{APT_CURL} && {piped()} && {PROJECT}", "1 passed"),
-    Case("debian 12, no administrator", "debian:12", f"{APT_CURL} && {PLAIN_USER} && {AS_PLAIN} '{piped()} && export PATH=$HOME/.local/bin:$PATH && {PROJECT}'".replace("$HOME", "/home/plain"), "1 passed"),
+    Case("debian 12, package", "debian:12", f"{piped()} && {PROJECT} && dpkg -s iron | grep Status && {piped()} && apt-get remove -y iron >/dev/null && ! test -e /usr/bin/iron && echo removed", "removed"),
+    Case("ubuntu 24.04, package", "ubuntu:24.04", f"{piped()} && {PROJECT}", "1 passed"),
+    Case("debian 12, no administrator", "debian:12", f"{AS_PLAIN} '{piped('--user')} && export PATH=$HOME/.local/bin:$PATH && {PROJECT}'".replace("$HOME", "/home/plain"), "1 passed"),
     Case("fedora 42, not Debian", "fedora:42", f"{piped()} && export PATH=/root/.local/bin:$PATH && {PROJECT}", "1 passed"),
     Case("debian 11, too old", "debian:11", "sh /install.sh", "IRON needs Debian 12", fails=True),
-    Case("damaged package", "debian:12", f"{APT_CURL} && {piped()}; code=$?; test -e /usr/bin/iron && echo INSTALLED; exit $code", "does not match its checksum", fails=True, folder="damaged"),
-    Case("damaged archive", "debian:12", f"{APT_CURL} && {piped('--user')}; code=$?; test -e /root/.local/bin/iron && echo INSTALLED; exit $code", "does not match its checksum", fails=True, folder="damaged"),
-    Case("nothing published", "debian:12", f"{APT_CURL} && export IRON_BASE_URL=$IRON_BASE_URL/none && sh /install.sh", "cannot download", fails=True),
+    Case("damaged package", "debian:12", f"{piped()}; code=$?; test -e /usr/bin/iron && echo INSTALLED; exit $code", "does not match its checksum", fails=True, folder="damaged"),
+    Case("damaged archive", "debian:12", f"{piped('--user')}; code=$?; test -e /root/.local/bin/iron && echo INSTALLED; exit $code", "does not match its checksum", fails=True, folder="damaged"),
+    Case("older than the installed one", "debian:12", f"{NEWER_SITE}; {piped()}; code=$?; grep newer /var/lib/iron/history || exit 0; exit $code", "run this again with --downgrade", fails=True),
+    Case("older, as asked", "debian:12", f"{NEWER_SITE}; {piped('--downgrade')}; dpkg-query -W iron | grep -v 9.0.0 && cat /var/lib/iron/history", "older"),
+    Case("package fails halfway", "debian:12", f"{REPACK} && printf '#!/bin/sh\\nexit 1\\n' > p/DEBIAN/postinst && mkdir m && dpkg-deb -Zgzip -z1 -b p m/iron_amd64.deb >/dev/null && cp /install.sh m && (cd m && sha256sum iron_amd64.deb > SHA256SUMS) && export IRON_BASE_URL=file:///root/m && sh /install.sh", "stopped halfway: version 9.0.0", fails=True),
+    Case("no right to use sudo", "debian:12", f"{AS_PLAIN} 'sh /install.sh' </dev/null", "run this again with --user", fails=True),
+    Case("nothing published", "debian:12", f"export IRON_BASE_URL=$IRON_BASE_URL/none && sh /install.sh", "cannot download", fails=True),
 )
 
 
@@ -61,11 +67,17 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
         return
 
 
-def run(case, address):
+def prepare(image):
+    name = f"iron-install-smoke-{image.replace(':', '-')}"
+    subprocess.run(["docker", "build", "-q", "-t", name, "-"], input=f"FROM {image}\n{WITH_CURL}\n", text=True, check=True, stdout=subprocess.DEVNULL)
+    return image, name
+
+
+def run(case, address, images):
     begin = time.monotonic()
     command = [
         "docker", "run", "--rm", "--network", "host", "-v", f"{INSTALLER}:/install.sh:ro",
-        "-e", f"IRON_BASE_URL={address}/{case.folder}", case.image, "timeout", str(CASE_SECONDS), "sh", "-c", case.script,
+        "-e", f"IRON_BASE_URL={address}/{case.folder}", images.get(case.image, case.image), "timeout", str(CASE_SECONDS), "sh", "-c", case.script,
     ]
     result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     passed = (result.returncode != 0) == case.fails and case.expected in result.stdout and "INSTALLED" not in result.stdout
@@ -87,7 +99,8 @@ def main():
         threading.Thread(target=server.serve_forever, daemon=True).start()
         address = f"http://127.0.0.1:{server.server_port}"
         with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-            results = list(pool.map(lambda case: run(case, address), CASES))
+            images = dict(pool.map(prepare, sorted(PREPARED)))
+            results = list(pool.map(lambda case: run(case, address, images), CASES))
         server.shutdown()
     for case, passed, output, seconds in results:
         print(f"{'ok  ' if passed else 'FAIL'} {case.name} ({seconds:.0f} s)")

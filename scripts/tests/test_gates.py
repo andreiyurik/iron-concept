@@ -452,7 +452,7 @@ class TestPackageDeb(unittest.TestCase):
     def test_req_dep_025_ci_installs_a_local_release_in_clean_containers_both_ways_and_sees_each_refusal(self):
         self.assertIn("scripts/release-assets.py dist/*.deb --out release && python3 scripts/install-smoke.py release", text(".github/workflows/deb.yml"))
         refused = {case.expected for case in install_smoke.CASES if case.fails}
-        self.assertEqual(refused, {"does not match its checksum", "IRON needs Debian 12", "cannot download"})
+        self.assertEqual(refused, {"does not match its checksum", "IRON needs Debian 12", "cannot download", "run this again with --downgrade", "stopped halfway: version 9.0.0", "run this again with --user"})
         self.assertLessEqual({"debian:12", "ubuntu:24.04", "fedora:42"}, {case.image for case in install_smoke.CASES if not case.fails})
 
     def test_req_dep_026_the_package_carries_the_notice_of_every_browser_package_in_the_binary(self):

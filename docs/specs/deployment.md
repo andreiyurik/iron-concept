@@ -235,7 +235,10 @@ makes the files of a release from the packages, under names without a version.
 
 - The installer MUST install nothing when the file does not match
   `SHA256SUMS`, when the system is older than the binary needs, or when a
-  download fails, and MUST say which of these it was. CI MUST run it against a
+  download fails, and MUST say which of these it was. It MUST
+  change nothing when the installed package is newer, unless `--downgrade` asks
+  for it: going back restores the older data. When a package stops halfway it
+  says which version is in place. CI MUST run it against a
   local copy of the release in clean containers, both ways in, on every
   change. `REQ-DEP-025 ci`
 - The files of a release MUST carry the licence texts of the crates and of the

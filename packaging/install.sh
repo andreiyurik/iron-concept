@@ -4,10 +4,14 @@ set -eu
 main() {
     base=${IRON_BASE_URL:-https://github.com/andreiyurik/iron-concept/releases/${IRON_VERSION:+download/v$IRON_VERSION}}
     [ -n "${IRON_BASE_URL:-}" ] || [ -n "${IRON_VERSION:-}" ] || base=${base}latest/download
+    [ -z "${IRON_BASE_URL:-}" ] || [ -z "${IRON_VERSION:-}" ] ||
+        stop "IRON_BASE_URL already holds one version; leave IRON_VERSION out"
     way=auto
+    downgrade=no
     for argument in "$@"; do
         case $argument in
             --user) way=user ;;
+            --downgrade) downgrade=yes ;;
             --help) usage; return 0 ;;
             *) usage >&2; stop "unknown option $argument" ;;
         esac
@@ -19,6 +23,7 @@ main() {
         aarch64 | arm64) deb=iron_arm64.deb archive=iron-linux-aarch64.tar.gz ;;
         *) stop "IRON needs a 64-bit Intel, AMD, or ARM system; this one is $(uname -m)" ;;
     esac
+    [ "$(getconf LONG_BIT 2>/dev/null)" = 64 ] || stop "this system runs 32-bit programs; IRON needs a 64-bit Linux"
     new_enough_glibc || stop "IRON needs Debian 12, Ubuntu 22.04, or another Linux with glibc 2.34 or later"
     for tool in sha256sum tar; do
         has "$tool" || stop "the program $tool is missing; install it and run this again"
@@ -32,7 +37,7 @@ main() {
 
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
-    trap 'exit 130' INT TERM
+    trap 'exit 130' HUP INT TERM
     echo "Downloading $file"
     fetch "$file"
     fetch SHA256SUMS
@@ -54,6 +59,8 @@ Install or upgrade IRON.
   sh install.sh          Debian and Ubuntu: the system package, with sudo.
                          Any other Linux: the same as --user.
   sh install.sh --user   one program in ~/.local/bin; no administrator needed
+  sh install.sh --downgrade
+                         also accept a version older than the installed one
 
 Environment: IRON_VERSION=0.1.0 picks a version; IRON_BASE_URL is another
 place to download from, such as a folder served inside the plant.
@@ -91,22 +98,53 @@ fetch() {
 install_package() {
     chmod 755 "$work"
     chmod 644 "$work/$deb"
-    set -- apt-get install -y --allow-downgrades "$work/$deb"
+    offered=$(dpkg-deb --field "$work/$deb" Version)
+    installed=$(installed_version)
+    if [ -n "$installed" ] && dpkg --compare-versions "$offered" lt "$installed"; then
+        [ "$downgrade" = yes ] || stop "version $installed is installed and this is the older $offered, so nothing was changed. Going back also brings back the data as it was before the upgrade and sets newer history aside in /var/backups/iron. To do that, run this again with --downgrade"
+    fi
+    set -- apt-get install -y --no-install-recommends --allow-downgrades "$work/$deb"
     if [ "$(id -u)" != 0 ]; then
         echo "Installing a system package needs your administrator password."
         set -- sudo "$@"
     fi
-    "$@" || stop "the package was not installed; the lines above say why"
+    "$@" || package_failed
     run=iron
+    found=$(command -v iron || true)
+    if [ "$found" != /usr/bin/iron ]; then
+        run=/usr/bin/iron
+        [ -z "$found" ] || echo "Another copy, $found, answers to the short name iron. Remove it to use the new one."
+    fi
     echo
     echo "Installed: $(/usr/bin/iron version). To remove it: sudo apt remove iron"
+    has git || echo "Git is not installed. It keeps the history of a project's files: sudo apt install git"
+}
+
+installed_version() {
+    dpkg-query --show --showformat='${Version}' iron 2>/dev/null || true
+}
+
+package_failed() {
+    state=$(dpkg-query --show --showformat='${Status}' iron 2>/dev/null || true)
+    now=$(installed_version)
+    if [ "$now" = "$installed" ] && { [ -z "$now" ] || [ "$state" = "install ok installed" ]; }; then
+        hint=
+        [ "$(id -u)" = 0 ] || hint=". Without administrator rights, run this again with --user"
+        stop "nothing was changed; the lines above say why$hint"
+    fi
+    stop "the installation stopped halfway: version $now is in place, state '$state'. A running site may be stopped. The lines above say why; see also: journalctl -u iron. To finish it: sudo dpkg --configure -a"
 }
 
 install_for_user() {
+    [ -n "${HOME:-}" ] || stop "the variable HOME is not set, so there is no personal folder to install into"
     target=$HOME/.local/bin
+    [ ! -d "$target/iron" ] || stop "$target/iron is a folder; move it away and run this again"
     mkdir -p "$target"
-    tar -xzf "$work/$archive" -C "$work"
-    cp "$work/iron/iron" "$target/iron.new"
+    tar -xzf "$work/$archive" -C "$work" || stop "cannot unpack $archive in $work, so nothing was installed; is the disk full?"
+    cp "$work/iron/iron" "$target/iron.new" || {
+        rm -f "$target/iron.new"
+        stop "cannot write to $target, so nothing was installed; is the disk full?"
+    }
     chmod 755 "$target/iron.new"
     "$target/iron.new" version >/dev/null || {
         rm -f "$target/iron.new"
@@ -123,4 +161,4 @@ install_for_user() {
     fi
 }
 
-main "$@"
+{ main "$@"; exit; }

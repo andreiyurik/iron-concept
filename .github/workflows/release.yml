@@ -2,12 +2,14 @@ name: release
 on:
   push:
     tags: ["v*"]
+permissions:
+  contents: read
 jobs:
   version:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
       - name: The tag names the version of the workspace
         run: python3 scripts/release-assets.py --check-tag "$GITHUB_REF_NAME"
   package:
@@ -22,17 +24,17 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: iron-deb-*
           path: dist
           merge-multiple: true
-      - run: python3 scripts/release-assets.py dist/*.deb --out release
+      - run: python3 scripts/release-assets.py dist/*.deb --out release && python3 scripts/release-assets.py --notes > notes.md
       - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
         with:
           subject-path: release/*
       - name: Draft the release; a person publishes it
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --title "IRON ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md
+        run: gh release create "$GITHUB_REF_NAME" release/* --draft --verify-tag --title "IRON ${GITHUB_REF_NAME#v}" --notes-file notes.md $(case "$GITHUB_REF_NAME" in *-*) echo --prerelease ;; esac)
