@@ -58,6 +58,6 @@
 </script>
 
 {#if problem}<p class="banner fault-text" role="alert">{problem}</p>{/if}
-<Mimic {svg} {states} {tags} onask={flow.ask} refusal={(command) => (flow.sending ? 'A command is being sent.' : board.refusal(command))} onrender={drawn} />
+<Mimic {svg} {states} {tags} onask={flow.ask} refusal={(command, value) => (flow.blocks(command, value) ? 'This command is being sent.' : board.refusal(command))} onrender={drawn} />
 {#each refusals as why (why)}<p class="muted" data-testid="mimic-refusal">Buttons are off: {why}</p>{/each}
 <CommandConfirm {flow} name={commandLabel} unitOf={(command) => board.definition(command)?.unit ?? null} />

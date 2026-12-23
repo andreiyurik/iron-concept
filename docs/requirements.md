@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-595 requirements: 537 implemented, 36 pending, 7 untested, 7 review-only, 8 retired.
+598 requirements: 540 implemented, 36 pending, 7 untested, 7 review-only, 8 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
