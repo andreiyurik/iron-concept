@@ -6,7 +6,7 @@ use iron_domain::time::Timestamp;
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
 use iron_domain::{Quality, Value};
 use iron_edge::buffer::Changes;
-use iron_edge::store::{join_areas, quarantine_path, split_areas, Batch, Store, SCHEMA_VERSION};
+use iron_edge::store::{join_areas, quarantine_path, split_areas, Batch, Store, StoreError, SCHEMA_VERSION};
 
 fn sample(tag: &str, value: Option<Value>, quality: Quality, ts: i64, clock_suspect: bool) -> DataMessage {
     DataMessage::Sample(SampleMessage { tag: TagPath::parse(tag).unwrap(), value, quality, ts: at(ts), clock_suspect })
@@ -156,4 +156,15 @@ fn req_edg_029_gap_areas_round_trip_whatever_they_contain() {
     let recovered = Store::open(&path, at(0)).unwrap().recovered;
     assert_eq!(recovered.image.entries, [(1, DataMessage::Gap(empty))]);
     assert_eq!(recovered.image.pending_gap, Some(weird));
+}
+
+#[test]
+fn req_edg_021_one_agent_owns_the_store_and_a_reader_does_not_need_it_to_stop() {
+    let dir = TempDir::new("store-owner");
+    let path = dir.join("buffer.db");
+    let owner = Store::open(&path, at(0)).unwrap();
+    assert!(matches!(Store::open(&path, at(1)), Err(StoreError::Unavailable(_))));
+    assert_eq!(iron_testkit::store::single_i64(&path, "SELECT count(*) FROM state"), 1);
+    drop(owner);
+    Store::open(&path, at(2)).unwrap();
 }
