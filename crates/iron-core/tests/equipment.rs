@@ -107,7 +107,7 @@ fn req_agt_035_a_new_entry_shows_every_value_that_decides_what_is_written_and_wh
         "limits: [0, 90]",
         "max_step: 40",
         "cooldown: 0s",
-        "requires_confirm: false",
+        "requires_confirm: false (IRON's screens ask before sending all the same)",
         "requires_role: operator",
         "feedback_tag: pump_2.back",
         "feedback_timeout: 9m",
@@ -128,6 +128,14 @@ fn req_agt_035_a_new_entry_shows_every_value_that_decides_what_is_written_and_wh
     }
     assert!(told.contains("also sets description (--json") && !told.contains("Quiet"), "{told}");
     assert!(told.lines().count() <= 16, "{told}");
+}
+
+#[test]
+fn req_agt_035_a_command_that_no_longer_requires_a_confirmation_is_told_with_what_the_screens_still_do() {
+    let (before, after) = pump_station_with(&[json!({ "op": "set", "ref": "pump_1.run.requires_confirm", "value": "false" })]);
+    let line = "requires_confirm: true → false (IRON's screens ask before sending all the same)";
+    let told = text(&changes(&before, &after));
+    assert!(told.contains(line), "{told}");
 }
 
 #[test]
