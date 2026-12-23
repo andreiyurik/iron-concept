@@ -69,7 +69,7 @@ pub enum ManualError {
 pub enum SubmitError {
     RequestReused(Box<Entry>),
     Late,
-    Superseded,
+    Superseded { restarted: bool },
     Journal(String),
     OutcomeUnknown { request_id: String, id: Option<String> },
     Stopped,
@@ -337,8 +337,12 @@ impl Service {
         self.fetch(id).await
     }
 
+    fn last_issue_of(&self, command: &str) -> Option<&Mark> {
+        self.last_issue.iter().find(|(path, _)| path.as_str() == command).map(|(_, mark)| mark)
+    }
+
     fn superseded(&self, request: &SubmitRequest) -> bool {
-        let last = self.last_issue.iter().find(|(path, _)| path.as_str() == request.command).map_or(&self.started, |(_, mark)| mark);
+        let last = self.last_issue_of(&request.command).unwrap_or(&self.started);
         let stop = request.value == Value::Bool(false);
         !stop && request.mark.as_ref().is_some_and(|heard| !last.precedes(heard))
     }
@@ -366,7 +370,7 @@ impl Service {
         }
         if self.superseded(&request) {
             log::warn!("request older than the last issue of its command refused, nothing sent request_id={}", quoted(&request.request_id));
-            return Err(SubmitError::Superseded);
+            return Err(SubmitError::Superseded { restarted: self.last_issue_of(&request.command).is_none() });
         }
         let now = self.clock.now();
         let mut new = self.new_command(&request, actor, now);

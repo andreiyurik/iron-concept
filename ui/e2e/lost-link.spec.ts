@@ -356,11 +356,11 @@ async function answerPosts(page: Page, answers: ((route: Route) => Promise<void>
 
 const cutOff = (route: Route) => route.abort();
 const late = (route: Route) => route.continue({ postData: { ...route.request().postDataJSON(), mark: '0.0.0' } });
-const refusedWith = (status: number, code: string) => (route: Route) => route.fulfill({ status, json: { error: { code, message: 'injected' } } });
+const refusedWith = (status: number, code: string, message = 'injected') => (route: Route) => route.fulfill({ status, json: { error: { code, message } } });
 
 test('REQ-VIS-046: a retry refused as late ends the unknown, and one the server could not take does not', async ({ page }) => {
   await start(quiet);
-  await answerPosts(page, [cutOff, refusedWith(503, 'stopped'), late, refusedWith(409, 'superseded')]);
+  await answerPosts(page, [cutOff, refusedWith(503, 'stopped'), late, refusedWith(409, 'superseded', 'Nothing was sent: look at the value and confirm again.')]);
   await open(page, 'commands');
   const control = await askForVent(page, '40');
   const error = control.getByTestId('command-error');
@@ -376,7 +376,7 @@ test('REQ-VIS-046: a retry refused as late ends the unknown, and one the server 
   await expect(warning).toHaveCount(0);
   await expect(page.locator('body')).not.toContainText('may still be carried out');
   await control.getByTestId('confirm-button').click();
-  await expect(error).toContainText('Look at the value and confirm again');
+  await expect(error).toContainText('look at the value and confirm again');
   await control.getByTestId('confirm-button').click();
   await expect(control.getByTestId('command-state')).toContainText('40 %', { timeout: 10_000 });
 });
@@ -411,6 +411,81 @@ test('REQ-VIS-046: another button opens its own dialog while a command waits for
   await expect(page.getByTestId('mimic-command-state')).toContainText('0 %', { timeout: 10_000 });
 });
 
+const mainsSwitch = 'site.irrigation';
+
+async function startWithSwitch(): Promise<void> {
+  const project = copyExample('greenhouse');
+  const commands = ['site:', '  irrigation:', '    target: modbus://gh_node_1/holding/0x0020', '    type: bool', '    protection: "Dry-run relay"', ''];
+  writeFileSync(join(project, 'config/commands/irrigation.yaml'), commands.join('\n'));
+  mkdirSync(join(project, 'config/mimics'), { recursive: true });
+  const button = (id: string, value: boolean, y: number) =>
+    `<g id="${id}" data-iron-command="${mainsSwitch}" data-iron-command-value="${value}"><rect x="10" y="${y}" width="90" height="36"/></g>`;
+  writeFileSync(
+    join(project, 'config/mimics/overview.svg'),
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 200">${button('on', true, 10)}${button('off', false, 60)}</svg>`,
+  );
+  site = await runDev(project, set(quiet));
+}
+
+function hanging(): { route: (route: Route) => Promise<void>; arrive: () => void } {
+  let arrive = () => {};
+  const arrived = new Promise<void>((r) => (arrive = r));
+  return {
+    arrive,
+    route: async (route) => {
+      await arrived;
+      const answer = await route.fetch();
+      await route.fulfill({ response: answer });
+    },
+  };
+}
+
+async function issued(command: string): Promise<(number | boolean)[]> {
+  const { commands } = (await (await fetch(`${site.base}/api/v1/commands`)).json()) as { commands: { command: string; value: number | boolean }[] };
+  return commands.filter((c) => c.command === command).map((c) => c.value);
+}
+
+test('REQ-VIS-046: a Stop on a mimic is sent while its own Start hangs, and the Start that arrives later is refused', async ({ page }) => {
+  await startWithSwitch();
+  const start = hanging();
+  await answerPosts(page, [start.route]);
+  await open(page, 'mimics');
+  await expect(page.locator('#on')).toHaveClass(/iron-command(\s|$)/, { timeout: 20_000 });
+  await page.locator('#on').click();
+  await page.getByTestId('mimic-confirm-button').click();
+  await expect(page.locator('#on')).toHaveClass(/iron-command-refused/);
+  await page.locator('#off').click();
+  await page.getByTestId('mimic-confirm-button').click();
+  await expect(page.getByTestId('mimic-command-state')).toContainText('Off');
+  start.arrive();
+  await expect(page.getByTestId('mimic-command-error')).toContainText('The earlier On: Nothing was sent: this command was changed');
+  await expect(page.getByTestId('mimic-command-error')).toContainText('stop at the equipment');
+  expect(await issued(mainsSwitch)).toEqual([false]);
+});
+
+test('REQ-VIS-046: on the commands screen a hanging command blocks neither its Off nor another command, and its refusal stays', async ({ page }) => {
+  await startWithSwitch();
+  const start = hanging();
+  await answerPosts(page, [start.route]);
+  await open(page, 'commands');
+  const control = page.getByTestId(`command-${mainsSwitch}`);
+  await control.getByTestId('setpoint-input').selectOption('true');
+  await control.getByTestId('send-button').click();
+  await control.getByTestId('confirm-button').click();
+  await control.getByTestId('setpoint-input').selectOption('false');
+  await control.getByTestId('send-button').click();
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-state')).toContainText('Off');
+  start.arrive();
+  await expect(control.getByTestId('command-error')).toContainText('The earlier On');
+  const other = await askForVent(page, '40');
+  await expect(control.getByTestId('command-error')).toContainText('The earlier On');
+  await other.getByTestId('confirm-button').click();
+  await expect(other.getByTestId('command-state')).toContainText('40 %', { timeout: 10_000 });
+  await expect(control.getByTestId('command-error')).toContainText('The earlier On');
+  expect(await issued(mainsSwitch)).toEqual([false]);
+});
+
 test('REQ-VIS-046: an unknown command is still named with its time after a reload, and the journal is asked for it by its request_id', async ({ page }) => {
   await start(quiet);
   let requestId = '';
@@ -424,9 +499,9 @@ test('REQ-VIS-046: an unknown command is still named with its time after a reloa
   const control = await askForVent(page, '40');
   await control.getByTestId('confirm-button').click();
   const warning = page.getByTestId('unsettled');
-  await expect(warning).toContainText(/sent at \d\d:\d\d:\d\d/);
+  await expect(warning).toContainText(/sent by local at \d\d:\d\d:\d\d/);
   await page.reload();
-  await expect(warning).toContainText(/40.*sent at \d\d:\d\d:\d\d, outcome unknown/);
+  await expect(warning).toContainText(/40.*sent by local at \d\d:\d\d:\d\d, outcome unknown/);
   const headers = { 'Content-Type': 'application/json' };
   await fetch(`${site.base}/api/v1/commands`, { method: 'POST', headers, body: command(40, requestId, await markHeard()) });
   await expect(warning).toContainText('succeeded', { timeout: 40_000 });

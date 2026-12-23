@@ -28,7 +28,9 @@
     </ConfirmStep>
   </div>
 {/if}
-{#if flow.refusal}<p class="banner fault-text" role="alert" data-testid="mimic-command-error">{flow.refusal}</p>{/if}
+{#each Object.entries(flow.refusals).filter(([, refusal]) => refusal) as [command, refusal] (command)}
+  <p class="banner fault-text" role="alert" data-testid="mimic-command-error" data-command={command}>{#if command !== flow.about}{@render target(command)}:{' '}{/if}{refusal}</p>
+{/each}
 {#if flow.entry}
   <p class="state" class:fault-text={unsuccessful(flow.entry)} aria-live="polite" data-testid="mimic-command-state" data-state={flow.entry.state}>
     <Badge tone={unsuccessful(flow.entry) ? 'fault' : 'neutral'}>{COMMAND_STATE_WORDS[flow.entry.state]}</Badge>

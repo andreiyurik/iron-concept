@@ -234,11 +234,11 @@ async fn submit(
         )
             .into_response(),
         Err(SubmitError::Late) => unsent(&commander, "late", &format!("nothing was sent, because this request arrived late: {}", why_late())),
-        Err(SubmitError::Superseded) => unsent(
-            &commander,
-            "superseded",
-            "nothing was sent: this command was changed, or the server restarted, since your screen last heard from the server; look at the value and confirm again",
-        ),
+        Err(SubmitError::Superseded { restarted }) => {
+            let what = if restarted { "the server restarted" } else { "this command was changed" };
+            let message = format!("Nothing was sent: {what} since your screen last heard from the server. Look at the value and confirm again. If something must stop now, use the stop at the equipment.");
+            unsent(&commander, "superseded", &message)
+        }
         Err(SubmitError::OutcomeUnknown { request_id, id }) => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({ "error": { "code": "outcome_unknown", "message": "the outcome is unknown: the command may have been sent, and its record cannot be read; check the equipment, and send this same request_id again to learn more, which never writes twice" }, "request_id": request_id, "id": id })),

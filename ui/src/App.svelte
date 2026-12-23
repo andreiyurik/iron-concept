@@ -22,6 +22,7 @@
   import Nav from './lib/Nav.svelte';
   import Overview from './lib/Overview.svelte';
   import TopBar from './lib/TopBar.svelte';
+  import { unsettled } from './lib/unsettled.svelte';
   import UnsettledStrip from './lib/UnsettledStrip.svelte';
   import TrendScreen from './lib/TrendScreen.svelte';
 
@@ -37,6 +38,7 @@
   async function enter(): Promise<void> {
     const answer = await fetch('/api/v1/session');
     session = answer.ok ? ((await answer.json()) as Session) : null;
+    unsettled.sender = session?.identity ?? '';
     if (session) void live.start();
   }
   void enter();
@@ -83,7 +85,7 @@
       onlogout={logout}
     />
     {#if link.blind && live.connection !== 'connecting'}<BlindStrip now={live.now} />{/if}
-    <UnsettledStrip />
+    <UnsettledStrip now={live.now} />
     <AlarmBanner {alarms} flood={live.flood} now={live.now} />
     {#if live.dev && live.dev.status !== 'ok'}
       <DevOverlay dev={live.dev} />

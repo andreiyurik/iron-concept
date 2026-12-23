@@ -14,7 +14,6 @@ interface Answer {
 }
 
 const LATE = 'Nothing was sent: the request reached the server too late. Look at the plant again, then confirm again.';
-const SUPERSEDED = 'Nothing was sent: this command was changed since your screen last heard from the server. Look at the value and confirm again.';
 export const TOO_SLOW = 'Nothing was sent: the connection is too slow for commands. If something must stop now, use the stop at the equipment.';
 
 export async function submitCommand(command: string, value: number | boolean, requestId: string): Promise<Outcome> {
@@ -33,7 +32,7 @@ function outcomeOf(status: number, body: Answer | null): Outcome {
   const { command, error } = body ?? {};
   if (command) return { kind: 'journaled', entry: command, refusal: error ? `${error.code}: ${error.message}` : '' };
   if (error?.code === 'late') return { kind: 'unsent', refusal: LATE, late: true };
-  if (error?.code === 'superseded') return { kind: 'unsent', refusal: SUPERSEDED, late: false };
+  if (error?.code === 'superseded') return { kind: 'unsent', refusal: error.message, late: false };
   if (error?.code === 'outcome_unknown') return unknown('The server cannot read the record of this command');
   if (error) return { kind: 'failed', refusal: `${error.code}: ${error.message}` };
   if (status >= 400 && status < 500) return { kind: 'failed', refusal: `HTTP ${status}: the server sent no readable error.` };

@@ -272,14 +272,16 @@ async fn req_cmd_034_a_late_request_sends_nothing_leaves_no_record_and_its_id_ca
 #[tokio::test(flavor = "multi_thread")]
 async fn req_cmd_034_a_request_confirmed_before_the_last_issue_of_its_command_sends_nothing() {
     let dir = TempDir::new("command-journal-superseded");
+    let before = heard_ago(Millis::ZERO);
     let (running, mut session) = vent_site(&dir.join("commands.db"));
     let commander = &running.commander;
+    assert_eq!(commander.submit(to_vent(100.0, "before", before), Actor::local()).await, Err(SubmitError::Superseded { restarted: true }));
     let (first_screen, second_screen) = (heard_ago(Millis::ZERO), heard_ago(Millis::ZERO));
     let stop = commander.submit(to_vent(0.0, "stop", first_screen), Actor::local()).await;
     assert!(matches!(stop, Ok(Submitted::Issued(_))), "{stop:?}");
     assert!(session.commands.try_recv().is_some());
     let start = commander.submit(to_vent(100.0, "start", second_screen), Actor::local()).await;
-    assert_eq!(start, Err(SubmitError::Superseded));
+    assert_eq!(start, Err(SubmitError::Superseded { restarted: false }));
     assert!(session.commands.try_recv().is_none(), "an old start never runs after a newer stop");
     assert_eq!(commander.recent(10).await.unwrap().len(), 1, "it leaves no record");
     let again = commander.submit(to_vent(100.0, "start", Some(commander.mark())), Actor::local()).await;
@@ -297,7 +299,10 @@ async fn req_cmd_034_false_of_a_bool_command_is_never_held_back_by_a_newer_issue
     assert!(matches!(start, Ok(Submitted::Issued(_))), "{start:?}");
     let stop = commander.submit(request(false, "stop", old), Actor::local()).await;
     assert!(matches!(stop, Ok(Submitted::Issued(_))), "{stop:?}");
-    assert_eq!(commander.submit(request(true, "late start", older), Actor::local()).await, Err(SubmitError::Superseded));
+    assert_eq!(
+        commander.submit(request(true, "late start", older), Actor::local()).await,
+        Err(SubmitError::Superseded { restarted: false })
+    );
     let sent = [session.commands.try_recv(), session.commands.try_recv(), session.commands.try_recv()];
     assert_eq!(sent.map(|c| c.map(|c| c.value)), [Some(Value::Bool(true)), Some(Value::Bool(false)), None]);
 }

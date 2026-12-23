@@ -21,7 +21,7 @@
     states: Record<string, TagState | null>;
     tags: Map<string, TagInfo>;
     onask: (command: string, value: number | boolean) => void;
-    refusal: (command: string) => string;
+    refusal: (command: string, value: number | boolean) => string;
     onmenu: (client: Point) => void;
   }
 

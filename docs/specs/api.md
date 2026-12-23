@@ -271,7 +271,9 @@ source of a first mark.
   accepts ([command-path.md](command-path.md#the-command-service)) MUST be
   answered 409 `late` with a message that nothing was sent, or nothing changed,
   and why; one older than the last issue of the same command, 409 `superseded`
-  with a message to look at the value and confirm again. The same `request_id`
+  with a message to look at the value and confirm again, which says when the
+  cause was a restart and points to the stop at the equipment; `false` of a
+  bool command is never `superseded`. The same `request_id`
   may be sent again with a newer `mark`. A `request_id` already journaled is
   the exception: it is answered 200 with its record, or 409
   `request_id_reused`, however old the `mark`. `REQ-API-033 integration`
