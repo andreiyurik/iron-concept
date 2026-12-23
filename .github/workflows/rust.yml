@@ -63,7 +63,7 @@ jobs:
             echo "::error::the diagslave test skipped itself; IRON_DIAGSLAVE was not set"
             exit 1
           fi
-          for test in req_drv_003_010_011_interoperate_with_diagslave req_drv_032_033_write_and_read_back_against_diagslave req_drv_076_rtu_over_a_pseudo_terminal_interoperates_with_diagslave req_drv_076_rtu_over_tcp_interoperates_with_diagslave; do
+          for test in _interoperate_with_diagslave _write_and_read_back_against_diagslave _rtu_over_a_pseudo_terminal_interoperates_with_diagslave _rtu_over_tcp_interoperates_with_diagslave; do
             if ! grep -q "$test ... ok" "$RUNNER_TEMP/diagslave.log"; then
               echo "::error::the diagslave test $test did not report ok"
               exit 1
@@ -102,7 +102,7 @@ jobs:
           sudo apt-get install -y -qq --no-install-recommends mosquitto
           sudo systemctl stop mosquitto
           export IRON_MOSQUITTO=/usr/sbin/mosquitto
-          test=req_drv_068_069_070_071_072_074_interoperate_with_mosquitto
+          test=interoperate_with_mosquitto
           cargo test --locked -p iron-drivers --test mqtt "$test" -- --nocapture 2>&1 | tee "$RUNNER_TEMP/mosquitto.log"
           if grep -q "skipped:" "$RUNNER_TEMP/mosquitto.log" || ! grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/mosquitto.log"; then
             echo "::error::the Mosquitto test did not run and pass"
@@ -121,7 +121,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/asyncua"
           "$RUNNER_TEMP/asyncua/bin/pip" install --quiet asyncua==3.0.0
           export IRON_ASYNCUA_PYTHON="$RUNNER_TEMP/asyncua/bin/python"
-          test=req_drv_012_044_047_048_049_interoperate_with_asyncua
+          test=interoperate_with_asyncua
           cargo test --locked -p iron-drivers --test opcua "$test" -- --nocapture 2>&1 | tee "$RUNNER_TEMP/asyncua.log"
           if grep -q "skipped:" "$RUNNER_TEMP/asyncua.log" || ! grep -q "test result: ok. 1 passed" "$RUNNER_TEMP/asyncua.log"; then
             echo "::error::the asyncua test did not run and pass"
