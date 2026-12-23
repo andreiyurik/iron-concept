@@ -112,6 +112,59 @@ async fn req_sec_005_018_020_outside_sim_a_command_reaches_the_device_only_throu
     site.shutdown().await.unwrap();
 }
 
+const PUMP_TAGS: &str = r#"
+site:
+  running:
+    source: modbus://plc_01/coil/1
+    type: bool
+    scan_rate: 100ms
+"#;
+
+const PUMP_COMMANDS: &str = r#"
+site:
+  run:
+    target: modbus://plc_01/coil/1
+    type: bool
+    cooldown: 1m
+    feedback_tag: site.running
+    feedback_timeout: 20s
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_004_req_edg_036_a_stop_inside_the_cooldown_reaches_a_slow_device_after_its_start_and_is_confirmed() {
+    let device = iron_testkit::modbus::device();
+    device.lock().unwrap().delay = std::time::Duration::from_millis(300);
+    let port = iron_testkit::modbus::listen(device.clone()).await.port();
+    let connections = format!("plc_01: {{ host: 127.0.0.1, port: {port}, timeout: 5s }}\n");
+    let files =
+        [("config/tags/site.yaml", PUMP_TAGS), ("config/commands/run.yaml", PUMP_COMMANDS), ("config/connections.yaml", &connections)];
+    let f = fixture("commands-stop", &files);
+    add_user(&f, "anna", Role::Operator);
+    let mut o = options(&f);
+    o.sim = false;
+    let site = iron_runtime::start(o).await.unwrap();
+    let a = site.address;
+    let anna = login(a, "anna").await;
+    eventually("the first poll", || async { (!iron_testkit::modbus::requests(&device).is_empty()).then_some(()) }).await;
+    let run = |value: bool, id: &str| format!(r#"{{"command":"site.run","value":{value},"request_id":"{id}"}}"#);
+    let started = post_as(a, &anna, "/api/v1/commands", &run(true, "r-1")).await;
+    assert_eq!(started.status, 202, "{}", started.body);
+    let stopped = post_as(a, &anna, "/api/v1/commands", &run(false, "r-2")).await;
+    assert_eq!(stopped.status, 202, "{}", stopped.body);
+    let again = post_as(a, &anna, "/api/v1/commands", &run(true, "r-3")).await;
+    assert_eq!((again.status, again.json()["error"]["code"].clone()), (422, Value::from("cooldown")), "{}", again.body);
+    let id = stopped.json()["command"]["id"].as_str().unwrap().to_string();
+    let ended = eventually("the stop to end", || async {
+        let state = get_as(a, &anna, &format!("/api/v1/commands/{id}")).await.json()["command"]["state"].clone();
+        ["CONFIRMED", "FAILED", "EXPIRED", "REJECTED"].iter().any(|s| state == *s).then_some(state)
+    })
+    .await;
+    assert_eq!(ended, "CONFIRMED");
+    let written: Vec<Vec<u16>> = iron_testkit::modbus::writes(&device).into_iter().map(|(_, _, values)| values).collect();
+    assert_eq!(written, [[1], [0]], "each is written once, the stop last");
+    site.shutdown().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn req_sec_018_019_under_sim_a_session_acts_as_its_user_and_none_as_local_admin() {
     let f = site("commands-actors");

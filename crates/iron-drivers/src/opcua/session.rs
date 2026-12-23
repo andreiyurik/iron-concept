@@ -302,7 +302,8 @@ impl OpcuaSession {
         Ok(seen)
     }
 
-    async fn pushed(&self, live: &mut Live, point: usize, value: &DataValue, (age, now): (Duration, Instant)) -> bool {
+    async fn pushed(&self, live: &mut Live, point: usize, value: &DataValue, (age, sampled): (Duration, Option<Instant>)) -> bool {
+        let now = Instant::now();
         let monitored = &self.points[point];
         live.absent.noted(point, live.items[point].is_some(), value.status, now);
         if let Some(status) = value.status.filter(|s| !s.is_good()) {
@@ -317,13 +318,13 @@ impl OpcuaSession {
             return false;
         }
         let at = live.held.pushed(point, outcome, age, now);
-        self.link.reading(at, vec![(point, outcome)]).await
+        self.link.sampled(at, sampled, vec![(point, outcome)]).await
     }
 
     async fn answered(&self, live: &mut Live, seen: Seen) -> bool {
         for (point, value) in seen {
             let age = age(&value, value.server_timestamp.unwrap_or_default());
-            if !self.pushed(live, point, &value, (age, Instant::now())).await {
+            if !self.pushed(live, point, &value, (age, Instant::now().checked_sub(age))).await {
                 return false;
             }
         }
@@ -341,7 +342,7 @@ impl OpcuaSession {
             for item in changes.monitored_items.into_iter().flatten() {
                 let Some(point) = (item.client_handle as usize).checked_sub(1).filter(|&i| i < self.points.len()) else { continue };
                 let age = age(&item.value, notification.publish_time);
-                if !self.pushed(live, point, &item.value, (age, Instant::now())).await {
+                if !self.pushed(live, point, &item.value, (age, Instant::now().checked_sub(age))).await {
                     return Ok(false);
                 }
             }
@@ -386,7 +387,7 @@ impl OpcuaSession {
                 points = self.again.next() => {
                     let sent = Instant::now();
                     for (point, value) in self.read(session, &points).await.map_err(failed)? {
-                        if !self.pushed(&mut live, point, &value, (Duration::ZERO, sent)).await {
+                        if !self.pushed(&mut live, point, &value, (Duration::ZERO, Some(sent))).await {
                             return Ok(End::Closed);
                         }
                     }

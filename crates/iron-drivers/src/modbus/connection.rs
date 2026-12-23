@@ -351,7 +351,7 @@ async fn session<M: Medium>(shared: &Shared<M>, line: M::Line, inbox: &mut Inbox
                 }
             }
             let block = &block;
-            let (at, reply) = match read_between_writes(&shared.link, &mut client, inbox, block).await {
+            let (sent, reply) = match read_between_writes(&shared.link, &mut client, inbox, block).await {
                 Ok(answered) => answered,
                 Err(Interrupted::ByAWrite) => return End::Failed,
                 Err(Interrupted::ByTheRead(error)) => {
@@ -381,6 +381,7 @@ async fn session<M: Medium>(shared: &Shared<M>, line: M::Line, inbox: &mut Inbox
                     return End::Failed;
                 }
             };
+            let at = Instant::now();
             shared.link.health.answered();
             if let Some(answered) = client.take_unit_mismatch() {
                 if !shared.unit_reported.swap(true, Ordering::SeqCst) {
@@ -404,7 +405,7 @@ async fn session<M: Medium>(shared: &Shared<M>, line: M::Line, inbox: &mut Inbox
             for (i, _) in &outcomes {
                 read[*i] = true;
             }
-            if !shared.report(block, &reply, &outcomes).await || !shared.link.reading(at, outcomes).await {
+            if !shared.report(block, &reply, &outcomes).await || !shared.link.sampled(at, Some(sent), outcomes).await {
                 return End::Closed;
             }
         }

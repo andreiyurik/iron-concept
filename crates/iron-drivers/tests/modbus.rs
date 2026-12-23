@@ -279,13 +279,14 @@ async fn req_drv_018_an_answer_that_comes_after_the_timeout_is_never_the_answer_
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_drv_011_a_modbus_value_is_as_old_as_its_request_not_as_its_answer() {
+async fn req_cmd_033_a_modbus_value_is_stamped_when_it_arrives_and_is_as_old_as_its_request() {
     let dev = device();
     dev.lock().unwrap().delay = Duration::from_millis(300);
     let (tx, mut rx) = mpsc::channel(64);
     let _connection = spawn(config(), vec![point(Table::Holding, 0, TagType::Uint16)], InMemory(dev.clone()), tx, quick()).unwrap();
-    let (at, _) = next_reading(&mut rx).await;
-    assert_eq!(at, dev.lock().unwrap().requests[0].at);
+    let Event::Reading { at, sampled, .. } = next_event(&mut rx).await else { panic!("not a reading") };
+    let sent = dev.lock().unwrap().requests[0].at;
+    assert_eq!((at, sampled), (sent + Duration::from_millis(300), Some(sent)));
 }
 
 #[tokio::test]

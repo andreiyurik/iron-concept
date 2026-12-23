@@ -212,7 +212,7 @@ struct Hooks {
 
 struct Watched {
     tags: Vec<FeedbackTag>,
-    read_at: HashMap<usize, Instant>,
+    sampled: HashMap<usize, Instant>,
     sender: watch::Sender<Feedback>,
 }
 
@@ -223,8 +223,8 @@ struct FeedbackTag {
 }
 
 impl Watched {
-    fn oldest_reading(&self, tag: &FeedbackTag) -> Option<Instant> {
-        tag.read_from.iter().map(|input| self.read_at.get(input).copied()).min().flatten()
+    fn oldest_sample(&self, tag: &FeedbackTag) -> Option<Instant> {
+        tag.read_from.iter().map(|input| self.sampled.get(input).copied()).min().flatten()
     }
 }
 
@@ -264,7 +264,7 @@ where
     let executor = plan_executor(commands, project, &plan, &wiring, &config, clock.clone(), feedback)
         .map_err(|errors| StartError::Commands { errors })?;
     let (sink, sessions) = mpsc::unbounded_channel();
-    let hooks = Hooks { actuations: actuations.clone(), feedback: Some(Watched { tags, read_at: HashMap::new(), sender }) };
+    let hooks = Hooks { actuations: actuations.clone(), feedback: Some(Watched { tags, sampled: HashMap::new(), sender }) };
     let mut running = launch(plan, config, clock, devices, uplink, Some(sink), hooks)?;
     running.executor = Task(Some(tokio::spawn(executor.run(sessions))));
     running._actuations = actuations;
@@ -630,20 +630,15 @@ impl Agent {
             seen.mark();
             return;
         }
-        let (connection, at, outcomes, just_read) = match event {
-            Event::Reading { connection, at, outcomes } => (connection, at, outcomes, true),
-            Event::Unchanged { connection, at, outcomes } => (connection, at, outcomes, false),
-            event => {
-                let tag = match &event {
-                    Event::Undecodable { connection, point } => names
-                        .get(&**connection)
-                        .and_then(|&d| self.drivers[d].tags.get(*point))
-                        .map(|&t| &self.pipeline.plan().tags[t].path),
-                    _ => None,
-                };
-                self.report.driver_event(&event, tag, now);
-                return;
-            }
+        let Event::Reading { connection, at, sampled, outcomes } = event else {
+            let tag = match &event {
+                Event::Undecodable { connection, point } => {
+                    names.get(&**connection).and_then(|&d| self.drivers[d].tags.get(*point)).map(|&t| &self.pipeline.plan().tags[t].path)
+                }
+                _ => None,
+            };
+            self.report.driver_event(&event, tag, now);
+            return;
         };
         self.report.reading(&connection, &outcomes, now);
         let Some(&driver) = names.get(&*connection) else { return };
@@ -652,14 +647,14 @@ impl Agent {
         let ts = self.wall(at);
         let messages = self.pipeline.batch(ts, &outcomes, self.suspect());
         self.publish(messages);
-        self.watch_feedback(&outcomes, just_read.then_some(at));
+        self.watch_feedback(&outcomes, sampled);
     }
 
-    fn watch_feedback(&mut self, outcomes: &[(usize, Outcome)], read_at: Option<Instant>) {
+    fn watch_feedback(&mut self, outcomes: &[(usize, Outcome)], sampled: Option<Instant>) {
         let Some(watched) = &mut self.feedback else { return };
-        if let Some(at) = read_at {
+        if let Some(at) = sampled {
             let valued = outcomes.iter().filter(|(_, o)| matches!(o, Outcome::Value(_) | Outcome::Uncertain(_)));
-            watched.read_at.extend(valued.map(|(tag, _)| (*tag, at)));
+            watched.sampled.extend(valued.map(|(tag, _)| (*tag, at)));
         }
         let pipeline = &self.pipeline;
         watched.sender.send_if_modified(|feedback| {
@@ -667,7 +662,7 @@ impl Agent {
             for tag in &watched.tags {
                 let sample =
                     pipeline.current(tag.index).and_then(|r| r.value.map(|value| iron_domain::Sample { value, quality: r.quality }));
-                let reading = sample.zip(watched.oldest_reading(tag)).map(|(sample, read_at)| Reading { sample, read_at });
+                let reading = sample.zip(watched.oldest_sample(tag)).map(|(sample, at)| Reading { sample, at });
                 if feedback.get(&tag.path).copied().flatten() != reading {
                     feedback.insert(tag.path.clone(), reading);
                     changed = true;

@@ -109,10 +109,7 @@ impl Watched {
     }
 
     async fn outcome(&mut self, point: usize, wanted: Outcome) {
-        let is = |e: &Event| {
-            matches!(e, Event::Reading { outcomes, .. } | Event::Unchanged { outcomes, .. } if outcomes.contains(&(point, wanted)))
-                .then_some(())
-        };
+        let is = |e: &Event| matches!(e, Event::Reading { outcomes, .. } if outcomes.contains(&(point, wanted))).then_some(());
         self.until(&format!("{wanted:?} for point {point}"), is).await;
     }
 
@@ -337,7 +334,7 @@ async fn a_held_value_is_offered_again_as_unchanged_and_read_again_on_demand(kin
     let mut watched = Watched::over(&driver);
     watched.outcome(0, number(1.0)).await;
     let offered = |e: &Event| match e {
-        Event::Unchanged { outcomes, .. } => Some(outcomes.clone()),
+        Event::Reading { sampled: None, outcomes, .. } => Some(outcomes.clone()),
         _ => None,
     };
     for _ in 0..3 {
@@ -347,7 +344,7 @@ async fn a_held_value_is_offered_again_as_unchanged_and_read_again_on_demand(kin
     let asked = Instant::now();
     read_again();
     let read = |e: &Event| match e {
-        Event::Reading { at, outcomes, .. } if *at >= asked => Some(outcomes.clone()),
+        Event::Reading { sampled: Some(at), outcomes, .. } if *at >= asked => Some(outcomes.clone()),
         _ => None,
     };
     let outcomes = watched.until("value read after it was asked for", read).await;
@@ -358,6 +355,27 @@ async fn a_held_value_is_offered_again_as_unchanged_and_read_again_on_demand(kin
 #[tokio::test]
 async fn req_cmd_033_an_opc_ua_value_is_offered_again_as_unchanged_and_read_again_on_demand() {
     a_held_value_is_offered_again_as_unchanged_and_read_again_on_demand(&Kind::InProcess).await;
+}
+
+#[tokio::test]
+async fn req_cmd_033_a_notification_sampled_before_a_command_never_counts_as_sampled_after_it() {
+    let dir = TempDir::new("opcua-late");
+    let server = start(&Kind::InProcess, dir.path(), free_port()).await;
+    let mut watched = Plc::open(server.port).watch(&[("Steady", TagType::Int16)]);
+    watched.outcome(0, number(42.0)).await;
+    let held = |e: &Event| matches!(e, Event::Reading { sampled: None, .. }).then_some(());
+    watched.until("held value", held).await;
+    for (value, age) in [(43i16, Duration::from_millis(800)), (44, Duration::from_secs(600))] {
+        let told = Instant::now();
+        server.tell("Steady", value, age);
+        let found = |e: &Event| match e {
+            Event::Reading { sampled: Some(sampled), outcomes, .. } if outcomes[..] == [(0, number(f64::from(value)))] => Some(*sampled),
+            _ => None,
+        };
+        let sampled = watched.until("late notification", found).await;
+        assert!(sampled < told, "{value} was sampled {age:?} before it was told");
+    }
+    server.stop().await;
 }
 
 async fn commands_nonstop(kind: &Kind<'_>) {
