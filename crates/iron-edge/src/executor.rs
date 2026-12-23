@@ -282,11 +282,20 @@ pub(crate) fn plan_executor(
     clock: Arc<dyn Clock>,
     feedback: watch::Receiver<Feedback>,
 ) -> Result<Executor, Vec<CommandError>> {
-    let prepared = Arc::new(prepare(commands, project, plan, wiring)?);
+    Ok(executor_of(prepare(commands, project, plan, wiring)?, config, clock, feedback))
+}
+
+fn executor_of(
+    prepared: BTreeMap<CommandPath, Prepared>,
+    config: &EdgeConfig,
+    clock: Arc<dyn Clock>,
+    feedback: watch::Receiver<Feedback>,
+) -> Executor {
+    let prepared = Arc::new(prepared);
     let (done, written) = mpsc::unbounded_channel();
     let writers = Writers { commands: Arc::clone(&prepared), lanes: HashMap::new(), tasks: JoinSet::new(), done };
     let started_at = clock.now();
-    Ok(Executor {
+    Executor {
         clock,
         config_hash: config.config_hash.clone(),
         started_at,
@@ -300,7 +309,7 @@ pub(crate) fn plan_executor(
         handle: None,
         unsent: VecDeque::new(),
         refusals: Throttle::new(QUIET),
-    })
+    }
 }
 
 async fn next_command(handle: &mut Option<EdgeCommands>) -> Option<Command> {
@@ -489,5 +498,128 @@ async fn write(prepared: &Prepared, value: Value, until: Instant) -> Execution {
             Execution::ReadBack { observed: value, matches: true }
         }
         Destination::Device { target, .. } => target.write(value, until).await,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use iron_domain::path::{AreaName, EdgeId};
+    use iron_domain::transport::{Hello, Issuer, Ownership, PROTOCOL_VERSION};
+    use iron_drivers::Executing;
+    use iron_transport::{in_process, Bus, CommandSender, Config, EdgeConnector, EdgeSession, ManualClock};
+
+    use super::*;
+
+    const START: Timestamp = Timestamp::from_epoch_ms(1_700_000_000_000);
+    const OURS: &str = "ours";
+
+    #[derive(Clone, Default)]
+    struct Coil(Arc<Mutex<Vec<Value>>>);
+
+    impl Target for Coil {
+        fn write(&self, value: Value, _: Instant) -> Executing<'_> {
+            self.0.lock().unwrap().push(value);
+            Box::pin(async move { Execution::ReadBack { observed: value, matches: true } })
+        }
+    }
+
+    struct Bench {
+        executor: Executor,
+        coil: Coil,
+        sender: CommandSender,
+        edges: EdgeConnector,
+        clock: Arc<ManualClock>,
+        _feedback: watch::Sender<Feedback>,
+    }
+
+    fn edge() -> EdgeId {
+        EdgeId::parse("edge_01").unwrap()
+    }
+
+    fn run() -> CommandPath {
+        CommandPath::parse("site.run").unwrap()
+    }
+
+    fn bench() -> Bench {
+        let areas = vec![AreaName::parse("site").unwrap()];
+        let clock = Arc::new(ManualClock::new(START));
+        let bus = Config::new("site", OURS, vec![Ownership { edge: edge(), areas: areas.clone() }]);
+        let Bus { commands: sender, edges, .. } = in_process(bus, clock.clone()).unwrap();
+        let coil = Coil::default();
+        let destination = Destination::Device { device: "plc".to_string(), target: Box::new(coil.clone()) };
+        let prepared = Prepared { def: CommandDef::new(TagType::Bool), read_feedback_again: Vec::new(), destination };
+        let (feedback, watched) = watch::channel(Feedback::new());
+        let config = EdgeConfig::new(&edge(), areas, OURS);
+        let executor = executor_of(BTreeMap::from([(run(), prepared)]), &config, clock.clone(), watched);
+        Bench { executor, coil, sender, edges, clock, _feedback: feedback }
+    }
+
+    impl Bench {
+        fn session(&self, config_hash: &str) -> EdgeSession {
+            self.edges.connect(Hello { edge: edge(), protocol_version: PROTOCOL_VERSION, config_hash: config_hash.to_string() }).unwrap()
+        }
+    }
+
+    fn start(id: &str, issued_at: Timestamp, config_hash: &str) -> Command {
+        Command {
+            id: id.to_string(),
+            command: run(),
+            value: Value::Bool(true),
+            issued_at,
+            ttl: Millis::from_secs(10),
+            config_hash: config_hash.to_string(),
+            issuer: Issuer { identity: "anna".into(), role: "operator".into() },
+            awaits_feedback: false,
+        }
+    }
+
+    async fn next(sender: &mut CommandSender) -> (CommandState, Option<String>) {
+        let result = tokio::time::timeout(Duration::from_secs(5), sender.next_result()).await.expect("a result").expect("open");
+        (result.state, result.reason)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn req_cmd_005_006_a_command_of_another_configuration_or_from_before_the_start_is_not_written() {
+        let Bench { executor, coil, mut sender, edges, clock, _feedback } = bench();
+        let foreign = Hello { edge: edge(), protocol_version: PROTOCOL_VERSION, config_hash: "theirs".to_string() };
+        let session = edges.connect(foreign).unwrap();
+        let (sessions, handed) = mpsc::unbounded_channel();
+        sessions.send(session.commands).unwrap();
+        tokio::spawn(executor.run(handed));
+        sender.send(start("foreign", clock.now(), "theirs")).unwrap();
+        assert_eq!(next(&mut sender).await, (CommandState::Rejected, Some("config_mismatch".to_string())));
+        sender.send(start("earlier", START.saturating_sub(Millis::from_ms(1)), "theirs")).unwrap();
+        assert_eq!(next(&mut sender).await, (CommandState::Rejected, Some("duplicate".to_string())));
+        assert!(coil.0.lock().unwrap().is_empty(), "neither was written");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn req_cmd_001_a_command_whose_age_cannot_be_judged_is_not_written() {
+        let Bench { mut executor, coil, _feedback, .. } = bench();
+        executor.execute(start("ageless", START, OURS));
+        let told: Vec<_> = executor.unsent.iter().map(|r| (r.state, r.reason.as_deref())).collect();
+        assert_eq!(told, [(CommandState::Expired, Some("no_clock_estimate"))]);
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        assert!(coil.0.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn req_cmd_010_a_result_the_ended_session_did_not_take_is_delivered_in_the_next_one() {
+        let mut bench = bench();
+        let mut first = bench.session(OURS).commands;
+        bench.sender.send(start("written", START, OURS)).unwrap();
+        let command = first.recv().await.unwrap();
+        bench.executor.handle = Some(first);
+        bench.executor.execute(command);
+        assert_eq!(next(&mut bench.sender).await, (CommandState::Delivered, None));
+        let second = bench.session(OURS).commands;
+        let written = bench.executor.written.recv().await.unwrap();
+        bench.executor.finish(written);
+        assert_eq!(bench.sender.try_result(), None, "the first session has ended and takes nothing");
+        let (sessions, handed) = mpsc::unbounded_channel();
+        sessions.send(second).unwrap();
+        tokio::spawn(bench.executor.run(handed));
+        assert_eq!(next(&mut bench.sender).await, (CommandState::Executed, None));
+        assert_eq!(*bench.coil.0.lock().unwrap(), [Value::Bool(true)], "and it was written once");
     }
 }

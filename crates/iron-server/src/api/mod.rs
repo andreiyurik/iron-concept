@@ -14,6 +14,7 @@ use std::future::Future;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use axum::body::{Body, Bytes};
 use axum::extract::{Path, RawQuery, Request, State};
 use axum::http::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HOST, ORIGIN, UPGRADE};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
@@ -309,18 +310,29 @@ fn host_and_origin(api: &Api, headers: &HeaderMap, post: bool) -> Result<(), Res
     Ok(())
 }
 
-async fn guard(State(api): State<Arc<Api>>, mut request: Request, next: Next) -> Response {
+async fn admitted_once_it_has_arrived(api: &Api, request: Request) -> Result<Request, Response> {
+    let (mut parts, mut body) = request.into_parts();
+    let mut admitted = session::admit(api, &parts).await?;
+    if !matches!(parts.method, Method::GET | Method::HEAD) {
+        body = Body::from(whole(body).await?);
+        admitted = session::admit(api, &parts).await?;
+    }
+    admitted.sign(&mut parts.extensions);
+    Ok(Request::from_parts(parts, body))
+}
+
+async fn guard(State(api): State<Arc<Api>>, request: Request, next: Next) -> Response {
     if request.uri().scheme().is_some() || request.uri().authority().is_some() {
         return refuse(StatusCode::BAD_REQUEST, "absolute_uri", "request a path such as /api/v1/health, not an absolute URI");
     }
     if let Err(refused) = host_and_origin(&api, request.headers(), request.method() == Method::POST) {
         return refused;
     }
-    if let Err(refused) = session::admit(&api, &mut request).await {
-        return refused;
-    }
-    let api = request.uri().path().starts_with("/api/");
-    let mut response = enveloped(next.run(request).await).await;
+    let is_api = request.uri().path().starts_with("/api/");
+    let mut response = match admitted_once_it_has_arrived(&api, request).await {
+        Ok(request) => enveloped(next.run(request).await).await,
+        Err(refused) => refused,
+    };
     let headers = response.headers_mut();
     headers.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
     headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
@@ -330,7 +342,7 @@ async fn guard(State(api): State<Arc<Api>>, mut request: Request, next: Next) ->
             "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
         ),
     );
-    if api {
+    if is_api {
         headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     }
     response
@@ -447,13 +459,16 @@ fn action(name: &str, body: &JsonValue) -> Result<Action, String> {
     }
 }
 
-async fn read_object(body: axum::body::Body) -> Result<JsonValue, Response> {
-    let bytes = match tokio::time::timeout(BODY_READ_TIMEOUT, axum::body::to_bytes(body, MAX_BODY_BYTES)).await {
-        Ok(Ok(bytes)) => bytes,
-        Ok(Err(_)) => return Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "a request body is at most 64 KiB")),
-        Err(_) => return Err(refuse(StatusCode::REQUEST_TIMEOUT, "timeout", "the request body did not arrive within 10 s")),
-    };
-    match serde_json::from_slice(&bytes) {
+async fn whole(body: Body) -> Result<Bytes, Response> {
+    match tokio::time::timeout(BODY_READ_TIMEOUT, axum::body::to_bytes(body, MAX_BODY_BYTES)).await {
+        Ok(Ok(bytes)) => Ok(bytes),
+        Ok(Err(_)) => Err(refuse(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "a request body is at most 64 KiB")),
+        Err(_) => Err(refuse(StatusCode::REQUEST_TIMEOUT, "timeout", "the request body did not arrive within 10 s")),
+    }
+}
+
+fn object(body: &[u8]) -> Result<JsonValue, Response> {
+    match serde_json::from_slice(body) {
         Ok(object @ JsonValue::Object(_)) => Ok(object),
         _ => Err(refuse(StatusCode::BAD_REQUEST, "bad_body", "the body must be a JSON object")),
     }
@@ -463,9 +478,9 @@ async fn act(
     State(api): State<Arc<Api>>,
     Extension(actor): Extension<Actor>,
     Path((tag, alarm, name)): Path<(String, String, String)>,
-    body: axum::body::Body,
+    body: Bytes,
 ) -> Response {
-    let body = match read_object(body).await {
+    let body = match object(&body) {
         Ok(body) => body,
         Err(refused) => return refused,
     };

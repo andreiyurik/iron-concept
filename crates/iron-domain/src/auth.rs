@@ -63,7 +63,7 @@ pub enum Session {
 impl Session {
     #[must_use]
     pub fn at(role: Role, login: Timestamp, activity: Timestamp, now: Timestamp) -> Session {
-        if now.saturating_since(login) >= LIFETIME {
+        if now < login || now.saturating_since(login) >= LIFETIME {
             Session::Lifetime
         } else if role.permits(Role::Operator) && now.saturating_since(activity) >= IDLE_LIMIT {
             Session::Idle

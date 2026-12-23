@@ -1,9 +1,11 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use axum::extract::{Request, State};
+use axum::body::Bytes;
+use axum::extract::State;
 use axum::http::header::{AUTHORIZATION, COOKIE, RETRY_AFTER, SET_COOKIE, UPGRADE};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
+use axum::http::request::Parts;
+use axum::http::{Extensions, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use iron_auth::{source_key, Attempt, Auth, ReadToken, Reading, Refused, Token};
@@ -13,7 +15,7 @@ use serde_json::{json, Value as JsonValue};
 use tokio::sync::Semaphore;
 use tokio_rustls::TlsAcceptor;
 
-use super::{read_object, refuse, Api};
+use super::{object, refuse, Api};
 use crate::api::serve::Peer;
 
 pub const MAX_HASHING: usize = 2;
@@ -63,9 +65,26 @@ impl Access {
     }
 }
 
-fn open_without_session(request: &Request) -> bool {
-    let path = request.uri().path();
-    !path.starts_with("/api/") || path == "/api/v1/health" || (path == "/api/v1/login" && request.method() == Method::POST)
+#[derive(Default)]
+pub(super) struct Admitted {
+    actor: Option<Actor>,
+    token: Option<Token>,
+}
+
+impl Admitted {
+    fn acting_as(actor: Actor) -> Admitted {
+        Admitted { actor: Some(actor), token: None }
+    }
+
+    pub(super) fn sign(self, request: &mut Extensions) {
+        self.actor.map(|actor| request.insert(actor));
+        self.token.map(|token| request.insert(token));
+    }
+}
+
+fn open_without_session(request: &Parts) -> bool {
+    let path = request.uri.path();
+    !path.starts_with("/api/") || path == "/api/v1/health" || (path == "/api/v1/login" && request.method == Method::POST)
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Response> {
@@ -107,8 +126,8 @@ pub(super) async fn until_ended(auth: Arc<Auth>, clock: Arc<dyn Clock>, token: T
     }
 }
 
-async fn admit_reader(api: &Api, request: &mut Request, claimed: Option<ReadToken>) -> Result<(), Response> {
-    let source = request.extensions().get::<Peer>().map(|peer| source_key(peer.0.ip())).unwrap_or_default();
+async fn admit_reader(api: &Api, request: &Parts, claimed: Option<ReadToken>) -> Result<Admitted, Response> {
+    let source = request.extensions.get::<Peer>().map(|peer| source_key(peer.0.ip())).unwrap_or_default();
     let (auth, now, from) = (api.access.auth.clone(), api.clock.now(), source.clone());
     let reading = blocking(move || auth.read_with(claimed.as_ref(), &from, now)).await?;
     let actor = match reading.map_err(|e| refuse(StatusCode::SERVICE_UNAVAILABLE, "auth", &e.to_string()))? {
@@ -125,18 +144,17 @@ async fn admit_reader(api: &Api, request: &mut Request, claimed: Option<ReadToke
             return Err(with_retry_after(refuse(StatusCode::TOO_MANY_REQUESTS, "token_throttled", &message), secs));
         }
     };
-    if request.method() != Method::GET || request.headers().contains_key(UPGRADE) {
+    if request.method != Method::GET || request.headers.contains_key(UPGRADE) {
         log::warn!("a read token tried more than reading and was refused identity={} source={source}", actor.identity);
         let message = "a read token only reads with GET; a person sends commands and acts on alarms, logged in";
         return Err(refuse(StatusCode::FORBIDDEN, "read_only_token", message));
     }
-    request.extensions_mut().insert(actor);
-    Ok(())
+    Ok(Admitted::acting_as(actor))
 }
 
-pub(super) async fn admit(api: &Api, request: &mut Request) -> Result<(), Response> {
+pub(super) async fn admit(api: &Api, request: &Parts) -> Result<Admitted, Response> {
     let claimed: Vec<Option<ReadToken>> = request
-        .headers()
+        .headers
         .get_all(AUTHORIZATION)
         .iter()
         .filter_map(|value| ReadToken::claimed(value.as_bytes()))
@@ -147,22 +165,19 @@ pub(super) async fn admit(api: &Api, request: &mut Request) -> Result<(), Respon
         [one] => return admit_reader(api, request, one.clone()).await,
         _ => return admit_reader(api, request, None).await,
     }
-    let token = api.access.token(request.headers());
+    let token = api.access.token(&request.headers);
     let session = match token.clone() {
-        Some(token) => session_at(api.access.auth.clone(), &api.clock, token, asked(request.headers())).await?,
+        Some(token) => session_at(api.access.auth.clone(), &api.clock, token, asked(&request.headers)).await?,
         None => None,
     };
     if let (Some(actor), Some(token)) = (session, token) {
-        request.extensions_mut().insert(actor);
-        request.extensions_mut().insert(token);
-        return Ok(());
+        return Ok(Admitted { actor: Some(actor), token: Some(token) });
     }
     if api.access.local {
-        request.extensions_mut().insert(Actor::local());
-        return Ok(());
+        return Ok(Admitted::acting_as(Actor::local()));
     }
     if open_without_session(request) {
-        return Ok(());
+        return Ok(Admitted::default());
     }
     Err(refuse(StatusCode::UNAUTHORIZED, "unauthenticated", "log in first: POST /api/v1/login with {\"user\", \"password\"}"))
 }
@@ -182,8 +197,8 @@ fn with_retry_after(mut response: Response, secs: i64) -> Response {
     response
 }
 
-pub(super) async fn login(State(api): State<Arc<Api>>, Extension(peer): Extension<Peer>, body: axum::body::Body) -> Response {
-    let body = match read_object(body).await {
+pub(super) async fn login(State(api): State<Arc<Api>>, Extension(peer): Extension<Peer>, body: Bytes) -> Response {
+    let body = match object(&body) {
         Ok(body) => body,
         Err(refused) => return refused,
     };

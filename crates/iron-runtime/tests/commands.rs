@@ -5,6 +5,7 @@ use iron_domain::auth::Role;
 use iron_domain::time::Timestamp;
 use iron_transport::{ManualClock, Mark, SystemClock};
 use serde_json::Value;
+use tokio::io::AsyncWriteExt;
 
 const TAGS: &str = r#"
 site:
@@ -343,5 +344,157 @@ async fn req_cmd_014_a_restarted_site_journals_a_command_in_flight_as_outcome_un
         (r["state"].clone(), r["reason"].clone(), r["outcome_unknown"].clone()),
         (Value::from("FAILED"), Value::from("outcome_unknown"), Value::Bool(true))
     );
+    site.shutdown().await.unwrap();
+}
+
+const RULED: &str = r#"
+site:
+  speed_setpoint:
+    target: modbus://plc_01/holding/1
+    type: uint16
+    limits: [0, 100]
+    rules:
+      fast: { when: "site.speed > 90", value: 5 }
+"#;
+
+const ALARMED: &str = r#"
+site:
+  speed:
+    source: modbus://plc_01/holding/0
+    type: uint16
+    scan_rate: 100ms
+    range: [0, 100]
+    alarms:
+      high: { limit: 50, priority: 2, message: "Fast" }
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_sec_018_a_session_that_ends_or_loses_its_role_while_the_body_arrives_changes_nothing() {
+    let device = iron_testkit::modbus::device();
+    device.lock().unwrap().holding[0] = 60;
+    let port = iron_testkit::modbus::listen(device.clone()).await.port();
+    let files = [
+        ("config/tags/site.yaml", ALARMED),
+        ("config/commands/speed.yaml", RULED),
+        ("config/connections.yaml", &common::connections(port)),
+    ];
+    let f = fixture("commands-ended-session", &files);
+    add_user(&f, "keeper", Role::Admin);
+    let mut o = options(&f);
+    o.sim = false;
+    let site = iron_runtime::start(o).await.unwrap();
+    let a = site.address;
+    let keeper = login(a, "keeper").await;
+    let alarm = || async { common::plant_alarms(&get_as(a, &keeper, "/api/v1/alarms").await.json())[0].clone() };
+    eventually("the alarm", || async { (alarm().await["state"] == "UNACK_ACTIVE").then_some(()) }).await;
+    let command = speed(40, "begun-before");
+    let requests = [
+        ("/api/v1/commands", command.as_str(), 422),
+        ("/api/v1/manual", r#"{"scope":"site","manual":true}"#, 409),
+        ("/api/v1/alarms/site.speed/high/shelve", r#"{"duration_ms":600000,"reason":"work"}"#, 409),
+        ("/api/v1/alarms/site.speed/high/acknowledge", r#"{ }"#, 409),
+    ];
+    type Change = fn(&mut iron_auth::Store);
+    let changes: [(&str, Option<Change>); 4] = [
+        ("logout", None),
+        ("role", Some(|users| users.set_role("anna", Role::Viewer).unwrap())),
+        ("passwd", Some(|users| users.set_password("anna", "a-new-long-phrase").unwrap())),
+        ("remove", Some(|users| users.remove("anna").unwrap())),
+    ];
+    let mut users = iron_auth::Store::open(&f.data.join(iron_auth::AUTH_FILE)).unwrap();
+    let stranger = tokio::net::TcpStream::connect(a).await.unwrap();
+    let text = common::http_text(&a.to_string(), "POST", "/api/v1/commands", &[("Content-Type", "application/json")], Some(&command));
+    let headers_only = text.strip_suffix(command.as_str()).unwrap();
+    let unheard = tokio::time::timeout(iron_server::api::BODY_READ_TIMEOUT / 2, common::exchange(stranger, headers_only)).await;
+    assert_eq!(unheard.expect("a stranger's body is not waited for").status, 401);
+    let mut admitted = Vec::new();
+    for (what, change) in changes {
+        for (path, body, refused_to_a_viewer) in requests {
+            let _ = users.remove("anna");
+            users.add("anna", Role::Operator, common::PASSWORD).unwrap();
+            let anna = login(a, "anna").await;
+            let headers = [("Content-Type", "application/json"), ("Cookie", anna.as_str())];
+            let text = common::http_text(&a.to_string(), "POST", path, &headers, Some(body));
+            let (begun, rest) = text.split_at(text.len() - 1);
+            let mut stream = tokio::net::TcpStream::connect(a).await.unwrap();
+            stream.write_all(begun.as_bytes()).await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            match change {
+                Some(change) => change(&mut users),
+                None => assert_eq!(post_as(a, &anna, "/api/v1/logout", "{}").await.status, 200),
+            }
+            let answer = common::exchange(stream, rest).await;
+            let expected = if what == "role" { refused_to_a_viewer } else { 401 };
+            if answer.status != expected {
+                admitted.push(format!("{what} during {path}: {} {}", answer.status, answer.body));
+            }
+        }
+    }
+    assert_eq!(admitted, Vec::<String>::new());
+    let listed = get_as(a, &keeper, "/api/v1/commands").await.json();
+    assert_eq!(listed["manual"], serde_json::json!([]));
+    assert_eq!(alarm().await["state"], "UNACK_ACTIVE");
+    assert!(iron_testkit::modbus::writes(&device).is_empty(), "nothing reached the device");
+    let sent = post_as(a, &keeper, "/api/v1/commands", &speed(40, "of-a-session")).await;
+    assert_eq!(sent.status, 202, "{}", sent.body);
+    site.shutdown().await.unwrap();
+}
+
+const GUARDED: &str = r#"
+site:
+  speed_setpoint:
+    target: modbus://plc_01/holding/1
+    type: uint16
+    limits: [0, 100]
+    max_step: 50
+    requires_confirm: true
+    feedback_tag: site.speed
+    feedback_timeout: 2s
+"#;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_013_an_unconfirmed_request_and_a_step_from_a_lapsed_feedback_write_nothing() {
+    let device = iron_testkit::modbus::device();
+    device.lock().unwrap().holding[0] = 20;
+    let port = iron_testkit::modbus::listen(device.clone()).await.port();
+    let files = [
+        ("config/tags/site.yaml", DEVICE_TAGS),
+        ("config/commands/speed.yaml", GUARDED),
+        ("config/connections.yaml", &common::connections(port)),
+    ];
+    let f = fixture("commands-guarded", &files);
+    add_user(&f, "anna", Role::Operator);
+    let mut o = options(&f);
+    o.sim = false;
+    let site = iron_runtime::start(o).await.unwrap();
+    let a = site.address;
+    let anna = login(a, "anna").await;
+    let feedback = || async { get_as(a, &anna, "/api/v1/current?tag=site.speed").await.json()["tags"]["site.speed"].clone() };
+    let good = eventually("the feedback", || async { Some(feedback().await).filter(|s| s["quality"] == "GOOD") }).await;
+    assert_eq!(good["value"], 20.0);
+    let send = |value: u16, confirmed: Option<bool>, id: &'static str| {
+        let mut request: Value = serde_json::from_str(&speed(value, id)).unwrap();
+        if let Some(confirmed) = confirmed {
+            request["confirmed"] = confirmed.into();
+        }
+        let anna = &anna;
+        async move {
+            let answer = post_as(a, anna, "/api/v1/commands", &request.to_string()).await;
+            (answer.status, answer.json()["error"]["code"].as_str().map(str::to_string))
+        }
+    };
+    let refused = |code: &str| (422, Some(code.to_string()));
+    assert_eq!(send(40, None, "unsaid").await, refused("confirmation_required"));
+    assert_eq!(send(40, Some(false), "denied").await, refused("confirmation_required"));
+    assert_eq!(send(90, Some(true), "leap").await, refused("max_step"));
+    device.lock().unwrap().hang = true;
+    let lapsed = eventually("the feedback to lapse", || async { Some(feedback().await).filter(|s| s["quality"] != "GOOD") }).await;
+    assert_eq!(lapsed["value"], 20.0, "the last value is still shown");
+    assert_eq!(send(40, Some(true), "blind").await, refused("feedback_unknown"));
+    assert!(iron_testkit::modbus::writes(&device).is_empty(), "nothing reached the device");
+    device.lock().unwrap().hang = false;
+    eventually("the feedback again", || async { Some(feedback().await).filter(|s| s["quality"] == "GOOD") }).await;
+    assert_eq!(send(40, Some(true), "confirmed").await, (202, None));
+    eventually("the write", || async { (!iron_testkit::modbus::writes(&device).is_empty()).then_some(()) }).await;
     site.shutdown().await.unwrap();
 }

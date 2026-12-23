@@ -275,6 +275,9 @@ pub fn hold_value(ty: TagType, value: Value) -> Result<Value, Refusal> {
 
 pub fn check_value(def: &CommandDef, value: Value) -> Result<Value, Refusal> {
     let held = hold_value(def.ty, value)?;
+    if held == Value::Number(0.0) && value != held {
+        return Err(Refusal::OutOfType { ty: def.ty });
+    }
     if let (Some((low, high)), Value::Number(n)) = (def.limits, held) {
         if n < low || n > high {
             return Err(Refusal::OutOfLimits { low, high });
