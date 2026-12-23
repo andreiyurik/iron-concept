@@ -305,7 +305,7 @@ cases:
     query: manifest
     expect:
       json:
-        not_implemented: [plugins, historian, adjustments, edge_targets, command_journal]
+        not_implemented: [historian, adjustments, edge_targets, command_journal]
       absent: [a_plugin, entries]
 
   - name: a mimic's bindings, buttons, labels, and the tags of its areas it does not show

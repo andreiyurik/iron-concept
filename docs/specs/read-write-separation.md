@@ -33,8 +33,8 @@ Stated precisely, because the precise form is the one that can be tested:
 
 Consequences that follow from it:
 
-- A display widget, a trend, an alarm, a derived tag, an expression, a
-  plugin, the historian, the fallback page, and the agent interface have no
+- A display widget, a trend, an alarm, a derived tag, an expression,
+  the historian, the fallback page, and the agent interface have no
   way to cause a write — not by bug, not by misconfiguration.
 - The set of everything a site can write is a reviewable list of files.
 
@@ -77,7 +77,7 @@ These hold in the default single-process deployment and in plant mode alike.
   that host the alarm engine are READ-path or shared, so none can reach a
   WRITE-path crate or name a command handle. `REQ-RWS-004 ci`
 - No expression context exists on the WRITE path
-  ([expressions.md](expressions.md)), and no plugin or adjustment schema has
+  ([expressions.md](expressions.md)), and no adjustment schema has
   a field that can name a command.
 
 ```yaml
@@ -119,8 +119,8 @@ also a property of transport authorization, not only of code:
   edge's credentials MUST NOT permit publishing on `cmd.>` — a compromised
   edge device cannot inject commands into another area. `REQ-RWS-005 integration pending`
 - Only the Command Service identity may publish on `cmd.>`. No other
-  component — not the dashboard, not the alarm engine, not the historian,
-  not a plugin — holds publish rights there.
+  component — not the dashboard, not the alarm engine, not the historian —
+  holds publish rights there.
 - All broker connections MUST use TLS; edge credentials SHOULD be per-device
   keys (mTLS or NATS NKeys), individually revocable. `REQ-RWS-006 integration pending`
 

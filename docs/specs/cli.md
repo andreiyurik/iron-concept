@@ -147,8 +147,7 @@ No `docker-compose.yml` by default: the default deployment is one binary
 **The complexity budget, stated normatively: a project containing only
 `config/tags/` is a complete project.** It runs, renders an auto-dashboard
 ([visual-system.md](visual-system.md)), records history, and raises alarms.
-Everything else — commands, device types, custom dashboards, mimics,
-plugins — is an optional layer a site adds when it needs it, and no future
+Everything else — commands, device types, custom dashboards, mimics — is an optional layer a site adds when it needs it, and no future
 feature may introduce a new *required* file. Complexity grows with the
 plant, never greets the newcomer.
 
@@ -544,7 +543,7 @@ iron explain --manifest > plant.json
 > who may issue it (role and confirmation), its limits and `max_step`, its
 > feedback tag and tolerance, and which defaults were applied; the feedback
 > tag's answer names the commands it confirms. The example above also shows
-> plugins, historian retention, and adjustments; none of those is
+> historian retention and adjustments; none of those is
 > built, so the current output lists them as not implemented instead
 > ([agent-interface.md](agent-interface.md), REQ-AGT-008).
 

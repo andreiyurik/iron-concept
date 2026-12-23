@@ -46,8 +46,7 @@ alive next to the process. Management lives at the server because it needs
 humans, history, and routing.
 
 One exception, stated rather than hidden: an alarm on a tag that no single
-edge owns — a derived tag whose inputs span several edges, or a tag
-published by a plugin — is detected by the server, because no edge sees it ([tag-model.md](tag-model.md)). Such an alarm does not
+edge owns — a derived tag whose inputs span several edges — is detected by the server, because no edge sees it ([tag-model.md](tag-model.md)). Such an alarm does not
 survive loss of the server, and `iron validate` warns when it is priority 1.
 
 - The server MUST detect the alarms of every derived tag it evaluates

@@ -266,7 +266,6 @@ iron explain --area reactor_01
 #   alarms, commands (READ and WRITE specs, clearly separated)
 #   dashboards and mimics that reference these tags
 #   the device type and parameters, when the area is an instance
-#   plugins reading these tags
 #   who each alarm notifies, and after how long
 #   nothing about line_2
 ```
@@ -322,7 +321,7 @@ intent   config/**/*.yaml in Git        what the plant should run
          │
          ▼  iron-core: parse → expand device types → resolve refs → graph
 manifest machine-readable, derived      tags · alarms · commands · dashboards ·
-         (iron explain --manifest)      mimics · plugins · targets
+         (iron explain --manifest)      mimics · targets
          │
          ├─ iron validate           manifest ↔ invariants
          ├─ iron explain <ref>      manifest ↔ one question
@@ -340,8 +339,8 @@ Normative rules:
   not the YAML directly — so every tool sees the same effective configuration
   ([device-types.md](device-types.md) expansion happens once).
 - `iron explain <ref>` answers, for a tag: source and scan rate, effective
-  deadband, alarms and priorities, which dashboards/mimics show it, which
-  plugins consume it, historian retention; for a dashboard: every bound
+  deadband, alarms and priorities, which dashboards/mimics show it,
+  historian retention; for a dashboard: every bound
   tag and command; for a command: who may issue it, the feedback tag, the
   timeout, the journal location. With `--json` the output is the manifest
   subgraph; without it, the same facts as compact text, one per line.
@@ -406,7 +405,7 @@ what exists now:
   every area ([transport.md](transport.md)), and the manifest names that
   owner `single-process`.
 - A part of the manifest whose subsystem is not built —
-  plugins, historian retention, adjustments, edge
+  historian retention, adjustments, edge
   targets, the command journal — MUST NOT be guessed: the manifest lists it
   under `not_implemented` and carries no data for it. `REQ-AGT-008 integration`
 - `iron explain <ref>` answers for a tag or a command path, a device type,
