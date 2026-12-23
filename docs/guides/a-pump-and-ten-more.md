@@ -17,8 +17,10 @@ alarms, and commands. An *instance* is one real machine of that type.
 ## 1. Take a ready pump
 
 ```bash
+cd ~/iron-projects
 iron new water
 cd water
+rm config/tags/site.yaml
 iron generate connection ps_plc --host 192.168.60.10
 iron generate type pump --starter centrifugal_pump
 iron explain pump
@@ -37,10 +39,11 @@ commands    run
 ...
 ```
 
-A warning that no instance uses the type is expected: that is step 2. The file is
-`config/types/pump.yaml`, and it is yours to change. `param` is what
-differs from pump to pump, and every instance must give it. Here `base` is the
-first address of the pump's block in the PLC.
+The `rm` line removes the sample value of a new project. A warning that no
+instance uses the type is expected: that is step 2. The file is
+`config/types/pump.yaml`, and it is yours to change. `param` is what differs from
+pump to pump, and every instance must give it. Here `base` is the first address of
+the pump's block in the PLC.
 
 There are six starters: `motor`, `centrifugal_pump`, `valve_onoff`,
 `control_valve`, `tank`, and `greenhouse_zone`. Their addresses are a
@@ -54,7 +57,7 @@ iron generate instance pump_1 --type pump --params "plc: ps_plc, base: 0x0100, r
 
 ```text
 ✅ instance pump_1 added to config/tags/instances.yaml
-✅ 5 tags, 1 command — valid
+✅ 4 tags, 1 command — valid
 ⚠️  2 changes can move equipment:
   command pump_1.run added  config/types/pump.yaml:59
     target: modbus://ps_plc/coil/0x0100 · type: bool
@@ -62,14 +65,15 @@ iron generate instance pump_1 --type pump --params "plc: ps_plc, base: 0x0100, r
 ```
 
 One line gave four tags, their alarms, and one command. IRON also lists what can
-move equipment: here, a new command that can start a motor.
+move equipment: here, a new command that can start a motor. A *coil* is a
+register that is only on or off. *Cooldown* is the shortest time between two starts.
 
 ## 3. Add ten more
 
-Open `config/tags/instances.yaml` and add a line per pump. In this PLC each pump
-has a block of 16 addresses (`0x10`):
+Open `config/tags/instances.yaml` and replace its content with one line per pump.
+In this PLC each pump has a block of 16 addresses (`0x10`):
 
-```yaml title="config/tags/instances.yaml"
+```yaml
 instances:
   pump_1: { type: pump, plc: ps_plc, base: 0x0100, rated_current: 12.0, rated_pressure: 4.0 }
   pump_2: { type: pump, plc: ps_plc, base: 0x0110, rated_current: 12.0, rated_pressure: 4.0 }
@@ -92,14 +96,13 @@ iron validate
 ⚠️  config/tags/instances.yaml:12:3  instances.pump_11
    'pump_11' reads and writes the same addresses as 'pump_10', so it shows that device's values as its own  [IRON-W101 · REQ-TYP-028]
    hint: Give it the connection or the address of its own device, or remove one of the two.
-✅ 45 tags, 11 commands — valid, 1 warning
+✅ 44 tags, 11 commands — valid, 1 warning
 ```
 
 A copied line kept its old address, and IRON found it. Give `pump_11` its own:
 
-```diff title="config/tags/instances.yaml"
--  pump_11: { type: pump, plc: ps_plc, base: 0x0190, rated_current: 12.0, rated_pressure: 4.0 }
-+  pump_11: { type: pump, plc: ps_plc, base: 0x01A0, rated_current: 12.0, rated_pressure: 4.0 }
+```yaml
+  pump_11: { type: pump, plc: ps_plc, base: 0x01A0, rated_current: 12.0, rated_pressure: 4.0 }
 ```
 
 ## 4. One pump is different
@@ -125,24 +128,24 @@ stands for, run `iron explain --effective pump_3`.
 
 ## 5. Give them a screen
 
-Add a `dashboard:` section at the end of `config/types/pump.yaml`. `{instance}`
-becomes the name of each pump:
+Add this at the end of `config/types/pump.yaml`. `{instance}` becomes the name of each
+pump:
 
-```diff title="config/types/pump.yaml"
-+
-+dashboard:
-+  title: "{instance}"
-+  widgets:
-+    - { type: status, tag: "{instance}.running", when_true: Running, when_false: Stopped }
-+    - { type: status, tag: "{instance}.fault", when_true: Tripped, when_false: Healthy }
-+    - { type: numeric, tag: "{instance}.current" }
-+    - { type: command_button, command: "{instance}.run", buttons: [{ value: true, label: Start }, { value: false, label: Stop }] }
-+    - { type: trend, tags: ["{instance}.current", "{instance}.discharge_pressure"], width: full }
+```yaml
+dashboard:
+  title: "{instance}"
+  widgets:
+    - { type: status, tag: "{instance}.running", when_true: Running, when_false: Stopped }
+    - { type: status, tag: "{instance}.fault", when_true: Tripped, when_false: Healthy }
+    - { type: numeric, tag: "{instance}.current" }
+    - { type: command_button, command: "{instance}.run", buttons: [{ value: true, label: Start }, { value: false, label: Stop }] }
+    - { type: trend, tags: ["{instance}.current", "{instance}.discharge_pressure"], width: full }
 ```
 
-Then make one screen for the whole station, `config/dashboards/station.yaml`:
+Then make one screen for the whole station. Create the folder with
+`mkdir -p config/dashboards`, and in it the file `config/dashboards/station.yaml`:
 
-```yaml title="config/dashboards/station.yaml"
+```yaml
 title: Station
 widgets:
   - { type: alarm_panel }
@@ -153,10 +156,16 @@ widgets:
 
 Run `iron dev` and open <http://127.0.0.1:4000>. Every pump has the same screen
 under **Areas**, and **Station** shows two of them side by side. After ten seconds
-the simulated pumps start, and each raises "motor current low" for a second or two:
-the current is still rising. Open **Alarms** and press **Acknowledge all visible**
-to clear the list. All widgets:
+the simulated pumps start, and no alarm appears: "motor current low" waits ten
+seconds for the current to rise. All widgets:
 [dashboards](../specs/visual-system.md#custom-dashboards).
+
+Stop it with Ctrl-C, and save your work:
+
+```bash
+git add --all
+git commit --quiet --message "Eleven pumps with a screen"
+```
 
 ## Or install a pump someone else has made
 

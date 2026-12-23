@@ -8,8 +8,9 @@ type: guide
 At the end of this page you have a simulated pump station running on your own
 computer, one change of your own in it, and that change saved in its history.
 
-It takes about ten minutes after the installation. You need no PLC and no
-device. Every step was run on Linux. The first box of a step is what you type in
+It takes about ten minutes after the installation. You need no
+device and no PLC, the small computer in a cabinet that controls a machine. Every
+step was run on Linux. The first box of a step is what you type in
 a terminal; the box after it is what you see. A line with only `...` stands for
 lines left out.
 
@@ -44,9 +45,12 @@ found", close the terminal and open a new one.
 
 ## 2. Make a project
 
-A project is a folder of text files that describe one site.
+A project is a folder of text files that describe one site. Keep all your projects
+side by side in one folder:
 
 ```bash
+mkdir -p ~/iron-projects
+cd ~/iron-projects
 iron new my_station --template pump_station
 cd my_station
 ```
@@ -65,9 +69,12 @@ nothing when it worked.
 ```bash
 git config --global user.name "Your Name"
 git config --global user.email "you@example.com"
-git add .
+git add --all
 git commit --quiet --message "Start from the pump station template"
 ```
+
+The last two lines save everything, new files included. Use the same two every time,
+with your own words after `--message`.
 
 ## 3. Run it
 
@@ -85,23 +92,24 @@ filling and its level moves. Find the card **Pump 1**, press **Start…**, then
 **Confirm**. The card says *Confirmed*, the pump runs, and the level begins to fall.
 
 Nothing here is real: `iron dev` reads only a simulator and never opens a
-connection to a device. Leave it running, and open a second terminal in the
-same folder for the next steps.
+connection to a device. The pump empties the tank in about two minutes, and alarms
+appear: press **Stop…**, **Confirm**, and it fills again. Leave the program running.
+For the next steps open a second terminal and type `cd ~/iron-projects/my_station`.
 
 ## 4. Change one thing
 
-The tank warns when it is 85 % full. You want to know earlier. Open
-`config/tags/station.yaml` in any text editor, find `high:`, and change its
-limit:
+The tank warns when it is 85 % full. You want to know earlier. Open the file in a
+text editor, for example `nano config/tags/station.yaml` (Ctrl-O and Enter save,
+Ctrl-X closes). Under `tank_level:` find `high:` and change its limit from 85 to 45:
 
-```diff title="config/tags/station.yaml"
-       high:
--        limit: 85
-+        limit: 45
+```yaml
+      high:
+        limit: 45
 ```
 
 The file is YAML: a name, a colon, a value. The spaces at the start of a line
-matter: they show what belongs to what.
+matter: they show what belongs to what. `tank_level` is a *tag*, one named value
+of the plant.
 
 Save the file. The first terminal prints `applied configuration 2`, and if the
 tank is more than 45 % full, the alarm appears in the browser at once. Nobody
@@ -109,13 +117,8 @@ restarted anything.
 
 ## 5. Break it
 
-Now make a mistake on purpose: write `limt` instead of `limit`, and save.
-
-```diff title="config/tags/station.yaml"
-       high:
--        limit: 45
-+        limt: 45
-```
+Now make a mistake on purpose: in the same line write `limt` instead of `limit`,
+and save.
 
 The browser shows the error and the station keeps running with the last good
 files. You can ask for the same check at any time:
@@ -153,13 +156,15 @@ iron test --sim
 ```
 
 `git diff` shows what you changed since the last commit: one line out, one line in.
-Commit it:
+If it fills the terminal, press `q` to leave. Commit:
 
 ```bash
-git commit --quiet --all --message "Warn earlier when the tank fills"
+git add --all
+git commit --quiet --message "Warn earlier when the tank fills"
 ```
 
-`git log` now shows both commits. `git revert HEAD` would undo the last one.
+`git log` now shows both commits (`q` leaves it too). `git revert --no-edit HEAD`
+would undo the last one.
 Stop the station with Ctrl-C in the first terminal.
 
 ## Next

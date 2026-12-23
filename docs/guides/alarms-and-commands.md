@@ -15,9 +15,9 @@ obeyed.
 > on a real PLC; this page was run on the simulator, and its failures on a
 > program that pretends to be a PLC.
 
-You need the `my_station` project from [Your first project](first-project.md).
-Start `iron dev` in it, open <http://127.0.0.1:4000>, and type the commands in a
-second terminal in the same folder.
+You need the `my_station` project from [Your first project](first-project.md). Open
+two terminals and type `cd ~/iron-projects/my_station` in both. Run `iron dev` in the
+first, open <http://127.0.0.1:4000>, and type the commands of this page in the second.
 
 ## 1. Add an alarm
 
@@ -34,20 +34,23 @@ sees at night: say what happened **and what to do**.
 
 ## 2. See it, acknowledge it, clear it
 
-1. Open **Pump station**, press **Start…**, then **Confirm**. After about 15
-   seconds the bar at the top shows your message with an orange **P2**, and the
-   state is *Active, unacknowledged*.
-2. Open **Alarms** and press **Acknowledge**. It means "I have seen it", and
-   nothing more: the pump still runs. The state is *Active, acknowledged*.
+1. Open **Pump station**, press **Start…**, then **Confirm**. Open **Alarms**: after
+   about 15 seconds your message is in the list, *Active, unacknowledged*. The bar at
+   the top has room for one alarm only and may show one about the tank.
+2. Press **Acknowledge** in its row. It means "I have seen it", and nothing more: the
+   pump still runs. The state is *Active, acknowledged*.
 3. Go back and press **Stop…**, then **Confirm**. The flow falls and the alarm
    leaves the list.
+
+If you wait more than a minute, the pump nearly empties the tank, and the template's
+own alarms appear, the most urgent one red. They are right: stop the pump.
 
 An alarm that clears before anyone acknowledged it stays in the list as
 *Returned to normal, unacknowledged*, so the next shift knows that it happened.
 
-**A silent PLC raises no alarm.** When a device stops answering, its values turn
-`BAD` on the screens, and its alarms stay as they were. Look at **Tags not good**
-on **Overview**.
+**A silent PLC raises an alarm by itself.** You do not write it: IRON has one for
+every connection. The values of that PLC turn `BAD`, and its other alarms stay as
+they were.
 
 ## 3. Stop it chattering
 
@@ -61,9 +64,10 @@ iron edit set station.flow.alarms.high.deadband 5
 
 `on_delay`: the flow must stay high for 5 seconds first. `deadband`: the alarm
 clears only below 95, which is 100 minus 5. Prove both with a test, a file that
-plays a flow and says what the alarm must do:
+plays a flow and says what the alarm must do. Create
+`test/sim/scenarios/flow_high.yaml`:
 
-```yaml title="test/sim/scenarios/flow_high.yaml"
+```yaml
 name: flow_high
 timeline:
   - { t: 0s, set: { station.flow: 90 } }
@@ -85,6 +89,7 @@ assertions:
 
 A valve needs two entries: a tag that reads its position, and a command that
 asks for a new one. The addresses are examples; yours come from the PLC program.
+`float32` is a number with a decimal point.
 
 ```bash
 iron generate tag station.inlet_position --source modbus://ps_plc/input/0x0006 --type float32 --unit "%" --range "[0, 100]" --simulate "step:100:100:0s"
@@ -101,7 +106,7 @@ more than the valve's real travel time. Every field:
 
 Add two lines at the end of `config/dashboards/pump_station.yaml`, then save:
 
-```yaml title="config/dashboards/pump_station.yaml"
+```yaml
   - { type: setpoint, command: station.inlet_valve, title: Inlet valve, width: third }
   - { type: command_button, command: station.inlet_valve, title: Inlet valve buttons, width: third, buttons: [{ value: 0, label: Close }, { value: 100, label: Open }] }
 ```
@@ -117,7 +122,7 @@ nothing was written*. These are the cases a person on shift must tell apart:
 
 | The card says | What happened | What to do |
 |---|---|---|
-| **Rejected** (refused) | IRON did not send it. The reason is in brackets: `out_of_limits`, or `cooldown` when it is too soon after the last one | Correct it, or wait, and send again |
+| **Rejected** (refused) | IRON did not send it. The reason is in brackets: `out_of_limits`, or `cooldown`: too soon after the last start | Correct it, or wait, and send again |
 | **Failed** (`connection_down`) | The PLC does not answer. Nothing was sent | Operate locally; call whoever looks after the PLC |
 | **Failed** (`feedback_timeout`): unconfirmed | The PLC **took** the value, but the equipment did not follow in time. It may still move | Go and look: a stuck valve, local mode, a dead sensor |
 | **Failed**, *outcome unknown* | The answer was lost. The PLC may or may not have the value | Look at the equipment **before** you send anything again |
@@ -125,22 +130,23 @@ nothing was written*. These are the cases a person on shift must tell apart:
 A command that has ended is never sent again by itself, not even after a restart.
 **Commands** lists every one, with its result and who sent it.
 
-A `cooldown` holds back **every** value of its command. The template's pump has 10
-seconds, so **Stop…** is refused just after **Start…**. To stop at once, use the
-stop button on the equipment.
+A *cooldown* is the shortest time between two starts; it protects the motor. The
+template's pump has 10 seconds. **Stop…** is never held back by it.
 
 ## 7. Let a rule do it, and take over by hand
 
 A *rule* sends a command when a condition becomes true, as an operator would.
 Close the valve when the tank is nearly full. IRON asks what protects the
-equipment if the rule is wrong, so name that first:
+equipment if the rule is wrong, so name that first. The rule below closes the valve
+(`--value 0`) above 80 %, and **opens it again by itself** (`--release 100`) when the
+level is under 70 %:
 
 ```bash
 iron edit add station.inlet_valve.protection "Overflow pipe at the top of the tank"
 iron generate rule station.inlet_valve.tank_full --when "station.tank_level > 80" --until "station.tank_level < 70" --value 0 --release 100
 ```
 
-Restart `iron dev` with a tank that jumps to 90 %:
+Stop `iron dev` with Ctrl-C and start it with a tank that jumps to 90 %:
 
 ```bash
 iron dev --set "station.tank_level=step:50:90:15s"
@@ -151,7 +157,12 @@ manual**: the card shows **MANUAL**, the rule sends nothing, and you still can.
 **Resume automation** gives it back. That sends nothing by itself: the rule acts at
 its next change.
 
-`iron review` lists everything here that can move equipment. Read it, then commit.
+`iron review` lists everything here that can move equipment. Read it, then save:
+
+```bash
+git add --all
+git commit --quiet --message "Flow alarm, inlet valve, and its rule"
+```
 
 Next: [PLC logic](plc-logic.md), or
 [alarms on your phone](telegram-notifications.md).
