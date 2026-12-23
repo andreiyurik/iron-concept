@@ -2,6 +2,7 @@ use iron_core::scaffold::Template;
 use iron_testkit::dir::TempDir;
 use iron_testkit::git::git;
 use iron_testkit::repo;
+use iron_testkit::terminal::person_accepts;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -108,6 +109,11 @@ fn iron_in(dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
     (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
 }
 
+fn accepted_in(dir: &std::path::Path, args: &[&str]) -> (i32, String, String) {
+    let out = person_accepts(Command::new(env!("CARGO_BIN_EXE_iron")).args(args).current_dir(dir));
+    (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap(), String::from_utf8(out.stderr).unwrap())
+}
+
 #[test]
 fn req_typ_002_003_005_imports_an_io_list() {
     let dir = site_project("cli-import");
@@ -167,7 +173,7 @@ fn req_cli_013_014_every_help_example_runs_on_a_new_project_once_and_it_validate
     for example in &examples {
         let args: Vec<&str> = example[1..].iter().map(String::as_str).collect();
         let line = example.join(" ");
-        let (code, out, err) = iron_in(&dir, &args);
+        let (code, out, err) = accepted_in(&dir, &args);
         assert_eq!(code, 0, "{line}\n{out}{err}");
         assert!(out.contains(&format!("{} {} added to", args[1], args[2])), "{out}");
         let shown = |doc: &str| doc.lines().any(|l| words(l) == *example);
@@ -303,7 +309,7 @@ fn project_with_a_pump(label: &str) -> (TempDir, PathBuf) {
         &["generate", "type", "pump", "--starter", "motor"],
         &["generate", "instance", "pump_1", "--type", "pump", "--params", "plc: plc_01, base: 0, rated_current: 12"],
     ] {
-        let (code, out, err) = iron_in(&dir, args);
+        let (code, out, err) = accepted_in(&dir, args);
         assert_eq!(code, 0, "{out}{err}");
     }
     (tmp, dir)
@@ -321,7 +327,7 @@ fn req_cli_034_an_instance_without_parameters_is_answered_with_the_whole_command
     let (code, unedited, _) = iron_in(&dir, &args);
     assert_eq!(code, 1, "placeholders must not validate: {unedited}");
     let filled: Vec<String> = args.iter().map(|a| a.replace("PLC", "plc_01").replace("RATED_CURRENT", "9")).collect();
-    let (code, out, err) = iron_in(&dir, &filled.iter().map(String::as_str).collect::<Vec<_>>());
+    let (code, out, err) = accepted_in(&dir, &filled.iter().map(String::as_str).collect::<Vec<_>>());
     assert_eq!(code, 0, "{out}{err}");
 }
 
@@ -342,7 +348,7 @@ fn req_cli_035_a_change_shows_its_own_warnings_and_counts_the_earlier_ones() {
     let package = iron_testkit::repo::path("examples/protected_pump");
     let (code, out, err) = iron_in(&dir, &["package", "add", package.to_str().unwrap(), "--dry-run"]);
     assert!(code == 0 && out.contains("from before this change") && !out.contains("IRON-W100"), "{out}{err}");
-    assert_eq!(iron_in(&dir, &["package", "add", package.to_str().unwrap()]).0, 0);
+    assert_eq!(accepted_in(&dir, &["package", "add", package.to_str().unwrap()]).0, 0);
     let edited = dir.join("packages/protected_pump/config/types/protected_pump.yaml");
     std::fs::write(&edited, std::fs::read_to_string(&edited).unwrap() + "\n").unwrap();
     assert!(iron_in(&dir, &["validate"]).1.contains("IRON-W170"));
@@ -478,7 +484,7 @@ fn req_cli_022_023_review_shows_what_can_move_equipment_in_the_files_and_in_a_ra
     assert_eq!(review(&["--check"]).0, 0, "an alarm limit moves nothing");
     let command = iron_core::manifest::build(&iron_core::project::load(&dir).unwrap()).unwrap().commands.keys().next().unwrap().clone();
     let reference = format!("{command}.cooldown");
-    assert_eq!(iron_in(&dir, &["edit", "set", &reference, "7s"]).0, 0);
+    assert_eq!(accepted_in(&dir, &["edit", "set", &reference, "7s"]).0, 0);
     let (code, doc, _) = review(&["--check"]);
     assert_eq!((code, &doc["equipment"][0]["name"]), (1, &serde_json::json!(command)), "{doc:#}");
     assert_eq!(review(&[]).0, 0, "without --check it only shows");

@@ -123,6 +123,8 @@ the command runs as its user: `sudo -u iron iron token add report --data-dir
 
 A tool that changes a project's files uses `iron edit`, `iron generate`, or
 [MCP](working-with-an-agent.md), so comments stay and the result is checked.
+A change that can move equipment is written only when a person accepts it at a
+terminal; without one the answer is `needs_person`.
 
 ## Let people find it
 

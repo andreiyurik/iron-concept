@@ -7,11 +7,11 @@ use console::{complain, say, show};
 use iron_config::diag::plural;
 use iron_config::visible::{one_line, visible};
 use iron_core::git::{self, NewRepository};
-use iron_core::ops::{self, Cli, EquipmentChanges, Kind, Operation};
+use iron_core::ops::{self, Answer, Cli, EquipmentChanges, Kind, Operation};
 use iron_core::{io_list, scaffold};
 use iron_runtime::process_log;
 use serde_json::{Map, Value as Json};
-use std::io::IsTerminal;
+use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
@@ -120,7 +120,8 @@ fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
         }
         _ => return Err(format!("too many arguments; usage: {}", op.usage())),
     };
-    let context = ops::Context::new(ops::Scope::Cli(&root), Some(iron_runtime::probe::probe), EquipmentChanges::Written);
+    let context =
+        ops::Context::new(ops::Scope::Cli(&root), Some(iron_runtime::probe::probe), EquipmentChanges::AcceptedBy(at_the_terminal));
     let mut outcome = ops::run(op, &context, &args)?;
     if outcome.json["status"] == "proposal" && !json {
         let map = outcome.json["map"].as_str().unwrap_or_default().to_string();
@@ -409,6 +410,20 @@ fn stopped(result: Result<(), iron_runtime::Error>) -> ExitCode {
             process_log::fatal(&e.to_string());
             ExitCode::from(e.exit_code())
         }
+    }
+}
+
+fn at_the_terminal(shown: &str) -> Answer {
+    let Ok(mut terminal) = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty") else {
+        return Answer::NobodyToAsk;
+    };
+    if write!(terminal, "{shown}Type yes to write this change, anything else to leave it: ").is_err() {
+        return Answer::NobodyToAsk;
+    }
+    let mut answer = String::new();
+    match std::io::BufReader::new(terminal).read_line(&mut answer) {
+        Ok(_) if answer.trim() == "yes" => Answer::Accepted,
+        _ => Answer::Declined,
     }
 }
 

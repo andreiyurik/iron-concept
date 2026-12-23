@@ -1,6 +1,7 @@
 use iron_testkit::dir::TempDir;
 use iron_testkit::json::contains;
 use iron_testkit::repo::{self, vector};
+use iron_testkit::terminal::{person_accepts, person_answers};
 use serde_json::{json, Value as Json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -348,9 +349,9 @@ fn req_agt_018_019_a_change_that_can_move_equipment_is_left_to_a_person_who_can_
     let on_path = Path::new(env!("CARGO_BIN_EXE_iron")).parent().unwrap();
     let path = format!("{}:{}", on_path.display(), std::env::var("PATH").unwrap());
     for apply in [apply, siren["apply"].as_str().unwrap()] {
-        let run = Command::new("sh").args(["-c", apply]).current_dir(dir.path()).env("PATH", &path).output().unwrap();
-        assert!(run.status.success(), "{apply}: {}", String::from_utf8_lossy(&run.stderr));
-        assert!(String::from_utf8(run.stdout).unwrap().contains("can move equipment"), "{apply}");
+        let run = person_answers(Command::new("sh").args(["-c", apply]).current_dir(dir.path()).env("PATH", &path), |_| "yes");
+        assert!(run.output.status.success(), "{apply}: {}", String::from_utf8_lossy(&run.output.stderr));
+        assert!(run.screen.contains("can move equipment"), "{apply}");
     }
     let shown = cli_json(&dir, &["explain", &command, "--json"]);
     assert_eq!(shown["commands"][&command]["config"]["description"], "It's open");
@@ -365,6 +366,37 @@ fn req_agt_018_019_a_change_that_can_move_equipment_is_left_to_a_person_who_can_
     let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
     let allowed: Json = serde_json::from_str(out.lines().nth(1).unwrap()).unwrap();
     assert_eq!(allowed["result"]["structuredContent"]["status"], "ok", "{allowed:#}");
+}
+
+#[test]
+fn req_agt_019_the_instructions_say_what_acceptance_is_before_a_client_cuts_them() {
+    let (replies, _) = session(&repo::path("examples/greenhouse"), &[handshake()]);
+    let reply: Json = serde_json::from_str(&replies[0]).unwrap();
+    let kept: String = reply["result"]["instructions"].as_str().unwrap().chars().take(512).collect();
+    for said in
+        ["needs_person", "then stop", "is not acceptance", "in their own terminal", "Never run it for them", "look for another way."]
+    {
+        assert!(kept.contains(said), "{said}: {kept}");
+    }
+}
+
+#[test]
+fn req_cmd_027_a_quoted_value_is_refused_with_a_hint_that_shows_what_to_send() {
+    let dir = copy_of_greenhouse("quoted");
+    let edit = |field: &str, value: &str| {
+        let edit = json!({ "op": "set", "ref": format!("site.grow_lights.rules.daylight.{field}"), "value": value, "dry_run": true });
+        tool_results(&dir, &[("edit", edit)])[0]["structuredContent"].clone()
+    };
+    let refused = edit("from", "\"05:30\"");
+    let hint = refused["diagnostics"][0]["hint"].as_str().unwrap();
+    assert_eq!(refused["diagnostics"][0]["code"], "IRON-E058", "{refused:#}");
+    assert!(hint.contains("such as 05:30, without quotes") && !hint.contains('"'), "{hint}");
+    assert_eq!(edit("from", "05:30")["status"], "dry-run");
+    let quoted =
+        json!({ "op": "add", "ref": "site.grow_lights.rules.dark", "value": { "when": "\"zone_1.air_temperature > 5\"", "value": true } });
+    let refused = tool_results(&dir, &[("edit", quoted)])[0]["structuredContent"].clone();
+    assert_eq!(refused["diagnostics"][0]["code"], "IRON-E020", "{refused:#}");
+    assert!(refused["diagnostics"][0]["hint"].as_str().unwrap().contains("without quotes"), "{refused:#}");
 }
 
 #[test]
@@ -478,7 +510,8 @@ fn req_plc_013_022_the_program_goes_out_as_a_file_and_comes_back_only_by_a_perso
     assert!(proposal["diff"].as_str().unwrap().contains("T#4s"), "{proposal:#}");
     assert_eq!(tree(&dir), before);
     let apply: Vec<&str> = proposal["apply"].as_str().unwrap().split_whitespace().skip(1).collect();
-    assert_eq!(cli_json(&dir, &[&apply[..], &["--json"]].concat())["written"], json!(["plc/ps_plc/pump.st"]));
+    let run = person_accepts(Command::new(env!("CARGO_BIN_EXE_iron")).current_dir(dir.path()).args(apply).arg("--json"));
+    assert_eq!(serde_json::from_slice::<Json>(&run.stdout).unwrap()["written"], json!(["plc/ps_plc/pump.st"]));
 
     let broken = edited.replace("END_IF", "END_CASE");
     std::fs::write(dir.join("ps_plc.xml"), broken).unwrap();

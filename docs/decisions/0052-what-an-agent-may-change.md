@@ -26,9 +26,12 @@ behaviour is in
 - **One gate, at the one place that writes.** `edit`, `generate`, the IO
   list import, and `probe --write` share it, so a new writing tool inherits
   it.
-- **MCP refuses by default; the CLI warns.** The MCP client is a program; the
-  CLI's user is presumed to be a person. The refusal carries the exact
-  command to run, so approving costs one paste.
+- **MCP refuses by default; the CLI asks at the terminal.** The refusal
+  carries the exact command to run, so accepting costs one paste and a
+  `yes`. The CLI only warned at first, and agents that had been asked for the
+  change ran the command themselves. It now asks on the controlling
+  terminal, as `sudo` does, and has no option to skip that: an agent would
+  use it.
 - **It is a guard rail, and the docs say so.** An agent with a shell can go
   around it. The boundary for that agent is review of the branch and a
   deployment a person starts; `iron review --check` makes the review hard to
@@ -70,8 +73,9 @@ behaviour is in
   the colour of a mimic with a button, also needs a person. Over-reporting is the safe side.
 - When a side does not validate, the comparison sees only what resolved, so
   `--check` fails on it instead of guessing.
-- Whoever uses the CLI is trusted as a person, which an agent with a shell
-  is not.
+- A script cannot apply such a change with the CLI, and whoever types `yes`
+  at a terminal is trusted as a person, which an agent with a shell can
+  imitate.
 
 ## Revisit when
 
