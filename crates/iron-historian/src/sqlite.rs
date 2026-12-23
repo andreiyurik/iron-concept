@@ -1,6 +1,6 @@
 use crate::storage::{Error, Maintained, Storage, Written};
 use iron_domain::history::{Bucket, History, InForce, Item, Keep, Lost, Retention, Stored, Width};
-use iron_domain::path::{AreaName, TagPath};
+use iron_domain::path::{AreaName, EdgeId, PathError, TagPath};
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker, SampleMessage};
 use iron_domain::{Quality, Value};
@@ -213,8 +213,22 @@ struct TagRow {
 }
 
 fn tag_path(row: &rusqlite::Row<'_>, column: usize) -> rusqlite::Result<TagPath> {
-    let text: String = row.get(column)?;
-    TagPath::parse(&text).map_err(|e| rusqlite::Error::FromSqlConversionFailure(column, rusqlite::types::Type::Text, Box::new(e)))
+    named(column, TagPath::parse(&row.get::<_, String>(column)?))
+}
+
+fn named<T>(column: usize, parsed: Result<T, PathError>) -> rusqlite::Result<T> {
+    parsed.map_err(|e| rusqlite::Error::FromSqlConversionFailure(column, rusqlite::types::Type::Text, Box::new(e)))
+}
+
+fn gap_marker(row: &rusqlite::Row<'_>) -> rusqlite::Result<GapMarker> {
+    let areas: String = row.get(1)?;
+    Ok(GapMarker {
+        edge: named(0, EdgeId::parse(&row.get::<_, String>(0)?))?,
+        areas: areas.split(',').map(|area| named(1, AreaName::parse(area))).collect::<rusqlite::Result<_>>()?,
+        from: at(row, 2)?,
+        to: at(row, 3)?,
+        alarm_events_lost: row.get(4)?,
+    })
 }
 
 fn all_tags(conn: &Connection) -> Result<Vec<TagRow>, Error> {
@@ -553,13 +567,29 @@ impl Batch<'_, '_> {
         Ok(())
     }
 
+    fn replace_open_gap(&mut self, g: &GapMarker, areas: &[AreaName], joined: &str) -> Result<(), Error> {
+        let (from, open) = (g.from.epoch_ms(), Lost::STILL_OPEN.epoch_ms());
+        let replaced = self.tx.execute(
+            "DELETE FROM gaps WHERE edge = ?1 AND areas = ?2 AND from_ts >= ?3 AND to_ts = ?4",
+            params![g.edge.as_str(), joined, from, open],
+        )?;
+        if replaced > 0 {
+            for a in areas {
+                self.tx
+                    .execute("DELETE FROM area_gaps WHERE area = ?1 AND from_ts >= ?2 AND to_ts = ?3", params![a.as_str(), from, open])?;
+            }
+        }
+        Ok(())
+    }
+
     fn gap(&mut self, g: &GapMarker) -> Result<(), Error> {
+        let areas = areas_key(g);
+        let joined = areas.iter().map(AreaName::as_str).collect::<Vec<_>>().join(",");
+        self.replace_open_gap(g, &areas, &joined)?;
         if self.horizons.raw.is_some_and(|h| g.to < h) {
             self.written.discarded += 1;
             return Ok(());
         }
-        let areas = areas_key(g);
-        let joined = areas.iter().map(AreaName::as_str).collect::<Vec<_>>().join(",");
         let (from, to) = (g.from.epoch_ms(), g.to.epoch_ms());
         let inserted = self.tx.execute(
             "INSERT OR IGNORE INTO gaps (edge, areas, from_ts, to_ts, alarm_events_lost) VALUES (?1, ?2, ?3, ?4, ?5)",
@@ -646,6 +676,13 @@ impl Storage for SqliteHistorian {
             })?
             .collect::<Result<Vec<_>, _>>()?;
         Ok(events)
+    }
+
+    fn open_gaps(&self) -> Result<Vec<GapMarker>, Error> {
+        let mut stmt =
+            self.conn.prepare("SELECT edge, areas, from_ts, to_ts, alarm_events_lost FROM gaps WHERE to_ts = ?1 ORDER BY edge, areas")?;
+        let gaps = stmt.query_map(params![Lost::STILL_OPEN.epoch_ms()], gap_marker)?.collect::<Result<Vec<_>, _>>()?;
+        Ok(gaps)
     }
 
     fn maintain(&mut self, now: Timestamp) -> Result<Maintained, Error> {

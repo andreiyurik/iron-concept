@@ -2,7 +2,7 @@ mod common;
 
 use common::{alarm, at, forever, gap, in_force, ms, open, open_with, sample, sample_with, At, TempDir, DB, HOUR};
 use iron_domain::history::{Bucket, Item, Keep, Lost, Retention, Stored, Width};
-use iron_domain::transport::AlarmTransition;
+use iron_domain::transport::{AlarmTransition, DataMessage};
 use iron_domain::{Quality, Value};
 use iron_historian::{Error, Limits, SqliteHistorian, Storage, SCHEMA_VERSION};
 use iron_testkit::repo::vector;
@@ -492,4 +492,28 @@ fn req_his_009_015_retention_drops_a_lapsed_sample_at_the_horizon() {
     h.maintain_at(now).unwrap();
     assert!(h.raw_at(TAG, i64::MIN, i64::MAX).unwrap().is_empty());
     assert_eq!(values(&h.raw_at("a.y", horizon, horizon + 1).unwrap()), vec![(horizon, Some(2.0))]);
+}
+
+#[test]
+fn req_his_012_020_an_open_gap_corrects_stored_buckets_and_the_closed_one_replaces_it() {
+    let dir = TempDir::new("open-gap");
+    let mut h = open(&dir, forever());
+    h.write(&[sample(TAG, 0, 5.0)]).unwrap();
+    h.maintain_at(5 * MINUTE).unwrap();
+    let covered = |h: &SqliteHistorian| -> Vec<(i64, i64)> {
+        let buckets = h.rollups_at(TAG, Width::OneMinute, 0, 5 * MINUTE).unwrap();
+        buckets.iter().map(|b| (b.start.epoch_ms(), b.covered.as_ms())).collect()
+    };
+    assert_eq!(covered(&h).len(), 5);
+    let still_open = i64::MAX;
+    h.write(&[gap(&["a"], 2 * MINUTE, still_open)]).unwrap();
+    h.write(&[gap(&["a"], MINUTE, still_open)]).unwrap();
+    assert_eq!(covered(&h), [(0, MINUTE)]);
+    h.maintain_at(5 * MINUTE).unwrap();
+    assert_eq!(covered(&h), [(0, MINUTE)]);
+    let open_gaps = h.open_gaps().unwrap();
+    assert_eq!(open_gaps.into_iter().map(DataMessage::Gap).collect::<Vec<_>>(), [gap(&["a"], MINUTE, still_open)]);
+    h.write(&[gap(&["a"], MINUTE, 3 * MINUTE), sample(TAG, 4 * MINUTE, 6.0)]).unwrap();
+    assert_eq!(h.open_gaps().unwrap(), []);
+    assert_eq!(covered(&h), [(0, MINUTE), (4 * MINUTE, MINUTE)]);
 }

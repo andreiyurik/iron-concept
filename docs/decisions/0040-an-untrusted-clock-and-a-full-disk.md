@@ -35,6 +35,12 @@ as if right.
   acknowledged. A priority-1 system alarm says so and is notified; the
   first write that succeeds again stores a gap over the hole
   ([historian.md](../specs/historian.md#when-the-data-disk-is-nearly-full)).
+- **The gap is opened when history stops, not remembered.** An open gap in
+  `historian.db` is stored below the reserve before the first message it
+  covers is acknowledged, so a restart, a kill, or a power cut cannot turn
+  the hole into a held value (`REQ-HIS-020`). It is an ordinary gap row whose
+  end is the largest timestamp: no new table, and a backup carries it with
+  the history it belongs to.
 
 ## Alternatives
 
@@ -47,6 +53,14 @@ as if right.
 - **Call `adjtimex` directly** — needs `unsafe`, which is forbidden.
 - **Prune the oldest history to fit the disk** — a second retention
   policy keyed on size, competing with the declared one.
+- **Derive the hole at the start from the last stored sample** — nothing to
+  write, but a healthy stop looks the same, so every restart would widen its
+  gap, and a refused replay older than that sample would stay hidden.
+- **Record the hole in the alarm journal** — a second store to agree with the
+  first across a crash and a backup, and history read while the disk is
+  still full would show the last value until it lapsed.
+- **Reserve a page in advance** — the write-ahead log needs room as well, so
+  it guarantees nothing that the reserve does not already make likely.
 - **Leave batches unacknowledged while full** — the edge buffer on the
   same disk would fill next, and alarm events would wait with samples.
 
@@ -56,6 +70,11 @@ as if right.
   rollups read `UNCERTAIN`; that is the truth, and an RTC fixes it.
 - Data taken while history is paused is lost from history; alarms and
   their journal are not.
+- A disk that goes from above the reserve to no free byte at all between two
+  batches can refuse the open gap too. The server then stops with nothing
+  acknowledged; the alarm journal could not have recorded the `full` alarm on
+  that disk either.
+- An IRON from before the open gap reads it as a gap that never ends.
 - The reserve is not configurable; a site that needs another one waits
   for a measured case.
 - Shelve expiry stays a wall-clock time ([alarm-engine.md](../specs/alarm-engine.md#operator-actions)).

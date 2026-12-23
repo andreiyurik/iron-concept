@@ -483,7 +483,9 @@ async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::Tcp
     bus.longest_command_window = commands::longest_window(&commands::definitions(&project));
     let Bus { data, edges, commands: sender, .. } = in_process(bus, clock.clone()).map_err(|e| Error::Refused(format!("{e:?}")))?;
     let server = Arc::new(Server::new(&project, &owners, DEFAULT_PUBLISH_HEARTBEAT, stores.journal, clock.clone()));
-    server.add_store(Box::new(disk::ReservedHistorian::new(stores.writer, &dir, disk::data_disk)));
+    server
+        .add_store(Box::new(disk::ReservedHistorian::new(stores.writer, &dir, disk::data_disk)))
+        .map_err(|e| Error::Refused(format!("cannot read {}: {e}", dir.join(HISTORIAN_FILE).display())))?;
     let notifications = notify::attach(&project, &options.notify, &dir, &server, clock.clone())?;
     let (notifying, notifications) = notifications.map(|n| (n.summary, n.subsystem)).unzip();
     let mut config = EdgeConfig::new(&local.edge, local.areas, hash);

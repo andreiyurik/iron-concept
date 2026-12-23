@@ -9,7 +9,7 @@ use iron_config::model::{historian_full_tag, Project, HISTORIAN_FULL_ALARM};
 use iron_domain::alarm_state::{Action, SuppressionGate};
 use iron_domain::path::TagPath;
 use iron_domain::time::{Millis, Timestamp};
-use iron_domain::transport::{DataMessage, Ownership};
+use iron_domain::transport::{DataMessage, GapMarker, Ownership};
 use iron_domain::Quality;
 use iron_historian::{write_retrying, Storage};
 use iron_transport::{Clock, DataReceiver, Delivery};
@@ -26,18 +26,42 @@ pub enum StoreError {
     Failed(String),
 }
 
+impl From<iron_historian::Error> for StoreError {
+    fn from(e: iron_historian::Error) -> StoreError {
+        match e {
+            iron_historian::Error::Full(_) => StoreError::Full(e.to_string()),
+            _ => StoreError::Failed(e.to_string()),
+        }
+    }
+}
+
+impl fmt::Display for StoreError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StoreError::Full(why) | StoreError::Failed(why) => f.write_str(why),
+        }
+    }
+}
+
 pub trait Store: Send {
     fn write(&mut self, messages: &[DataMessage]) -> Result<(), StoreError>;
+    fn open_gaps(&self) -> Result<Vec<GapMarker>, StoreError>;
+    fn store_open_gaps(&mut self, gaps: &[GapMarker]) -> Result<(), StoreError>;
 }
 
 pub struct HistorianStore<S>(pub S);
 
 impl<S: Storage + Send> Store for HistorianStore<S> {
     fn write(&mut self, messages: &[DataMessage]) -> Result<(), StoreError> {
-        write_retrying(&mut self.0, messages).map(|_| ()).map_err(|e| match e {
-            iron_historian::Error::Full(_) => StoreError::Full(e.to_string()),
-            _ => StoreError::Failed(e.to_string()),
-        })
+        write_retrying(&mut self.0, messages).map(|_| ()).map_err(StoreError::from)
+    }
+
+    fn open_gaps(&self) -> Result<Vec<GapMarker>, StoreError> {
+        self.0.open_gaps().map_err(StoreError::from)
+    }
+
+    fn store_open_gaps(&mut self, gaps: &[GapMarker]) -> Result<(), StoreError> {
+        self.write(&gaps.iter().cloned().map(DataMessage::Gap).collect::<Vec<_>>())
     }
 }
 
@@ -144,8 +168,9 @@ impl Server {
         }
     }
 
-    pub fn add_store(&self, store: Box<dyn Store>) {
-        locked(&self.stores).push(WatchedStore::new(store));
+    pub fn add_store(&self, store: Box<dyn Store>) -> Result<(), StoreError> {
+        locked(&self.stores).push(WatchedStore::new(store)?);
+        Ok(())
     }
 
     pub fn add_notifier(&self, notifier: Box<dyn Notifier>) {
