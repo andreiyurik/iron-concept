@@ -11,7 +11,7 @@ hero:
   title: Build a pump station like a web app
   tagline: IRON is the AI-first framework for industrial automation. Inspired by Ruby on Rails, open source, and made for the happiness of the people who build with it.
   image:
-    html: '<div class="stage"><img class="when-light" src="./assets/screenshots/site-mimic.webp" width="1120" height="940" alt="The operator screen of a simulated pump station: a half-full tank, a running pump, pressure and flow"><img class="when-dark" src="./assets/screenshots/site-mimic-dark.webp" width="1120" height="940" alt="The operator screen of a simulated pump station: a half-full tank, a running pump, pressure and flow"><div class="stage-text"><span>You ask your AI agent</span><p>Warn me when the discharge pressure is too low while pump 1 is running, below 2 bar for 10 seconds.</p><span>It writes</span><pre><code><b>low:</b>&#10;  limit: 2&#10;  on_delay: 10s&#10;  suppressed_when: "!pump_1.running"</code></pre></div></div>'
+    html: '<div class="stage"><img class="when-light" src="./assets/screenshots/site-mimic.webp" width="1120" height="940" alt="The operator screen of a simulated pump station: a half-full tank, a running pump, pressure and flow"><img class="when-dark" src="./assets/screenshots/site-mimic-dark.webp" width="1120" height="940" alt="The operator screen of a simulated pump station: a half-full tank, a running pump, pressure and flow"><div class="stage-text"><span>You ask your AI agent</span><p>Warn me when the discharge pressure is too low while pump 1 is running, below 2 bar for 10 seconds.</p><span>It writes</span><pre><code><b>pump_1_low_pressure:</b>&#10;  derived: pump_1.running &amp;&amp;&#10;    station.discharge_pressure &lt; 2&#10;  alarms:&#10;    active: { on_delay: 10s, … }</code></pre></div></div>'
   actions:
     - text: Build your first station
       link: ./guides/first-project/
@@ -46,7 +46,7 @@ watching config/ — save a file to apply it; stop with Ctrl-C
 
 </div>
 
-<p class="caption">Tanks, pumps, alarms, screens, history, and tests in one folder of plain text. **No controller, no licence, no account.** If you know Rails, you already know your way around.</p>
+<p class="caption">Tanks, pumps, alarms, screens, and tests in one folder of plain text. **No controller, no licence fee, no account.** If you know Rails, it will feel familiar.</p>
 
 ## Say what you need. <br/>Your agent writes it.
 
@@ -59,22 +59,37 @@ Warn me when the discharge pressure is too low while pump 1 is running, below 2 
 ```
 
 ```diff wrap frame="code" title="The agent writes config/tags/station.yaml"
-+     low:
-+       limit: 2
-+       priority: 2
-+       message: Discharge pressure low while pump 1 is running
-+       deadband: 0.3
-+       on_delay: 10s
-+       suppressed_when: "!pump_1.running"
-
-  ✅ discharge_pressure_low
-  ✅ tank_draining
-  2 passed
++  pump_1_low_pressure:
++    derived: pump_1.running && station.discharge_pressure < 2
++    type: bool
++    alarms:
++      active:
++        state: true
++        on_delay: 10s
++        priority: 2
++        message: Discharge pressure below 2 bar while pump 1 is running
 ```
 
 </div>
 
-<p class="caption">A real run. The agent read the plant, found the signal that says the pump is running, and tied the alarm to it. Its first test covered the pressure, not yet the pump, and it said so. **Everything it writes is text you can read, test, and undo.**</p>
+<div class="beside">
+
+```text wrap frame="code" title="What the agent said its test proves"
+- There is no warning while the pump is stopped, even with low pressure.
+- After the pump starts, the warning isn't raised within the first 9 seconds.
+- An 8-second dip raises nothing.
+- It clears when the pressure recovers or the pump stops.
+```
+
+```text wrap frame="code" title="iron test --sim" ins={1-2}
+✅ discharge_pressure_low
+✅ tank_draining
+2 passed
+```
+
+</div>
+
+<p class="caption">A real run with Claude Code, its answer shortened. **You asked in plain words. You got an alarm, and a test that proves it.** All of it is text you can read, change, and undo.</p>
 
 ## An agent may type. <br/>The pump waits for a person.
 
@@ -117,20 +132,20 @@ Nothing was written: this can move equipment, so only a person can accept it. �
           message: "Tank level low"
 ```
 
-```text wrap frame="code" title="iron dev" del={1-2}
+```text wrap frame="code" title="iron dev" del={1-5}
+❌ config/tags/station.yaml:17:7  station.tank_level.alarms.low
+   an alarm on a numeric tag needs `limit` and no `state`  [IRON-E041]
+   hint: Write `limit:` with the threshold in engineering units.
 ❌ config/tags/station.yaml:18:9  station.tank_level.alarms.low.limt
    unknown field 'limt'  [IRON-E003]
    hint: Known fields: limit, state, priority, message, …
-
+6 tags, 1 command — 2 errors, 0 warnings
 ❌ not applied — the site keeps running the last valid configuration
-
-You fix it and save:
-✅ the files match the running configuration again
 ```
 
 </div>
 
-<p class="caption">The file, the line, and a hint. Fix it, save, and it is live again. You learn by trying, and trying costs nothing.</p>
+<p class="caption">The file, the line, and a hint. Fix it, save, and IRON answers “the files match the running configuration again”. You learn by trying, and trying costs nothing.</p>
 
 ## Break a protection. <br/>The test fails, not the pump.
 
@@ -172,7 +187,7 @@ Somebody removes the dry-run protection from the PLC program. `iron validate` fi
 
 </div>
 
-<p class="caption">That line brought its tags, its alarm, its start and stop command, and this screen. Correct the description, and every pump gets the correction. Share it as a [package](./guides/packages/), the way Ruby developers share a gem.</p>
+<p class="caption">That line brought its tags, its alarm, its start and stop command, and this screen. Correct the description, and every pump gets the correction. Share it as a [package](./guides/packages/) from a Git repository.</p>
 
 ## How it compares
 
