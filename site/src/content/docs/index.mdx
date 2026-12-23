@@ -2,135 +2,158 @@
 title: Automation you can read, test, and undo
 description: Open-source SCADA as text in Git, with the PLC logic beside it. See who changed what, test before you run, and keep the start button.
 template: splash
+head:
+  - tag: meta
+    attrs:
+      property: og:image
+      content: https://andreiyurik.github.io/iron-concept/assets/site-card.png
 hero:
   title: Automation you can read, test, and undo
-  tagline: IRON is open-source SCADA. Tags, alarms, screens, and PLC logic are plain text in one folder with a history. One program checks them, simulates them, and runs the site.
+  tagline: Open-source SCADA for pumps, tanks, and small sites. Tags, alarms, screens, and PLC logic are text files. IRON checks them, simulates them, and shows them to the operator.
   image:
-    html: '<img src="./assets/screenshots/readme-run.png" width="1600" height="900" alt="The operator screen of a simulated pump station, with a tank, a pump, and three valves">'
+    html: '<div class="stage"><img class="when-light" src="./assets/screenshots/site-mimic.webp" width="1600" height="850" alt="The operator screen of a simulated pump station: a tank at 41 percent, a running pump, pressure and flow"><img class="when-dark" src="./assets/screenshots/site-mimic-dark.webp" width="1600" height="850" alt="The operator screen of a simulated pump station: a tank at 34 percent, a running pump, pressure and flow"><pre class="stage-text" aria-label="The text file behind the tank on the screen"><span>config/tags/station.yaml</span><code><b>tank_level:</b>&#10;  unit: "%"&#10;  alarms:&#10;    low:&#10;      limit: 20&#10;      message: "Tank level low"</code></pre></div>'
   actions:
     - text: Run your first station
       link: ./guides/first-project/
       icon: right-arrow
-    - text: How it compares
-      link: '#how-it-compares'
+    - text: See what is different
+      link: '#the-alarm-that-never-came'
       variant: minimal
 ---
 
-import { Card, CardGrid } from '@astrojs/starlight/components';
-import { Image } from 'astro:assets';
-import alarms from '../../../../docs/assets/screenshots/readme-alarms.png';
 import Architecture from '../../components/Architecture.astro';
+import Compare from '../../components/Compare.astro';
+import Shot from '../../components/Shot.astro';
 
-<p class="prototype">IRON is a prototype. It has never run on a real PLC or a real site. [What works today](./status/)</p>
+<p class="prototype">IRON is a prototype. It has never run on a real PLC or a real site. Everything on this page is the output of a simulated station. [What works today](./status/)</p>
 
-## 03:14
+## The alarm that never came
 
-The tank is empty and the alarm never went off. It worked last month. Somebody changed something. The project is a file on a laptop, and its owner is asleep. In IRON you ask the plant:
+03:14. The tank is almost empty and nobody was warned. It worked last month. Somebody changed something. The project is a file on a laptop, and its owner is asleep. In IRON you ask the plant.
 
 <div class="beside">
 
 ```diff frame="code" title="git log -p config/tags/station.yaml"
-    Fewer night calls
+  Author: Sam Miller
+  Date:   Thu Nov 26 16:42:10 2026
 
-       low:
--        limit: 20
-+        limit: 5
-         message: "Tank level low"
+      Fewer night calls
+
+        low:
+-         limit: 20
++         limit: 12
+          message: "Tank level low"
 ```
 
-<Image src={alarms} alt="The alarm summary of a simulated greenhouse, with unacknowledged alarms of three priorities" />
+```text wrap frame="code" title="iron test --sim" del={1-2}
+❌ tank_draining
+   at 15s: expected station.tank_level.low active, got normal (station.tank_level = 18, quality Good)
+
+0 passed, 1 failed
+```
 
 </div>
 
-Who, when, why, and `git revert` to undo it.
+<p class="caption">**Who, when, and why**, and `git revert` to undo it. With the test beside it, the change **turns red before it reaches the site**.</p>
 
-## What you gain
+## An agent may type.<br/>Only you can move the pump.
 
-<div class="gains">
+The same AI agent asks for two changes to the same station.
 
-**Try it before the plant does.** `iron test --sim` runs the tags, the alarms, and the PLC logic on your laptop, with no controller. Write a test for a protection once, and a change that breaks it fails the test, not the pump.
+<div class="beside">
 
-**Describe a pump once.** One line adds the next pump with its tags, alarms, commands, and screen. Correct the description, and every pump gets the correction.
+```diff wrap frame="code" title="“Raise the low-level alarm to 25 %”"
+        low:
+-         limit: 20
++         limit: 25
+          priority: 3
+          message: "Tank level low"
 
-**Let an agent type, and decide yourself.** An AI agent can write the project. When its change could move equipment, IRON writes nothing and [waits for you](./guides/working-with-an-agent/#3-what-it-cannot-do-and-why).
+  ✅ 6 tags, 1 command — valid
+```
 
-**Own it.** Apache 2.0, no fee per tag, screen, or user. The project is files you can open in any editor, with or without IRON.
+```text wrap frame="code" title="“Let the pump restart after 1 s”" del={4-5}
+⚠️ 1 change can move equipment:
+  command pump_1.run changed
+    cooldown: 10s → 1s
+Nothing was written: this can move equipment, so only a person can accept it. …
+```
 
 </div>
 
-## Built so that a mistake stays small
+<p class="caption">A “yes” in the chat accepts nothing: a person types a number in their own terminal. This guards IRON's own agent tools. An agent that can edit your files directly can go around them, and `iron review` marks the same changes before you commit. [How it works](./guides/working-with-an-agent/)</p>
+
+## Break a protection.<br/>The test fails, not the pump.
+
+Somebody removes the dry-run protection from the PLC program. `iron validate` finds nothing wrong: it is still correct Structured Text.
+
+<div class="beside">
+
+```diff wrap frame="code" title="plc/protected_pump.st"
+-  IF no_feedback.Q OR dry_run.Q OR overcurrent.Q THEN
++  IF no_feedback.Q OR overcurrent.Q THEN
+```
+
+```text wrap frame="code" title="iron test --sim" del={1-2}
+❌ dry_run_trips
+   at 7.5s: expected pump.contactor false, got true
+✅ no_feedback_trips
+✅ overcurrent_trips
+
+3 passed, 2 failed
+```
+
+</div>
+
+<p class="caption">The test knows that the pump is running dry. You need a laptop and no controller. [Write your first protection](./guides/learn/)</p>
+
+## Describe a pump once.<br/>The next one is a line.
+
+<div class="beside">
+
+```diff wrap frame="code" title="config/tags/pumps.yaml"
+  pump_1: { type: pump, title: Pump 1, plc: ps_plc, base: 0x0010, rated_current: 20 }
++ pump_2: { type: pump, title: Pump 2, plc: ps_plc, base: 0x0020, rated_current: 20 }
+```
+
+<Shot name="site-pump-2" width="1600" height="760" alt="The screen of Pump 2 in the simulation: running, protection healthy, start and stop buttons, motor current" />
+
+</div>
+
+<p class="caption">That line brought its tags, its alarm, its start and stop command, and this screen. Correct the description, and every pump gets the correction. Share it with others as a [package](./guides/packages/).</p>
+
+## Looking can never move anything
+
+What shows, records, and warns has no way to write to equipment. A command has one path:
 
 <Architecture />
 
-- **Looking can never move anything.** What shows, records, and warns has no way to write to equipment. A button on a screen only asks [the one service that sends commands](./specs/read-write-separation/), and CI checks on every change that nothing else can.
-- **A bad value looks bad.** When a sensor goes silent, its last number is blanked or marked, never shown as if it were fresh.
-- **Your PLC stays in charge.** IRON supervises. If its computer stops, the PLC keeps running its own logic.
-- **There is little to break.** One program on one Linux computer. IRON needs no separate database, message broker, or Windows server.
+<p class="caption">CI checks on every change that [no other path exists](./specs/read-write-separation/). And when a sensor goes silent, its last number is blanked or marked, never shown as if it were fresh.</p>
 
 ## How it compares
 
-| | IRON | Ignition | WinCC Unified | Node-RED |
-|---|---|---|---|---|
-| Proven on real plants | **No** | Yes | Yes | Yes |
-| Support with a contract | **No** | Yes | Yes | From other companies |
-| Price | Free, open source | Per server, unlimited tags | Grows with the number of tags | Free, open source |
-| Project as text in Git | All of it | Yes | PLC blocks; screens not confirmed | One file of flows |
-| SCADA, PLC logic, and tests in one project | Yes, simulated only | No PLC logic | Logic and screens in TIA Portal; tests not compared | No |
-| Commands to equipment | One checked path, always in a journal | Roles and audit, set up by you | Roles and audit, set up by you | You build it |
-| Engineering without Windows | Yes; your PLC tool may need it | Yes | Not with TIA Portal | Yes |
+<Compare />
 
-**Need a proven system today? Buy Ignition or stay with your vendor.** Choose IRON to learn, to try an idea, or to build a small site with us. More systems, and where each is better: [the honest comparison](./vision/honest-comparison/).
+<p class="caption">**Need a proven system today? Buy Ignition or stay with your vendor.** Choose IRON to learn, to try an idea, or to build a small site with us. It is Apache 2.0, and the project stays readable without IRON. [More systems, and where each is better](./vision/honest-comparison/)</p>
 
 ## Where this is going
 
-Rails let two people build in a weekend what used to take a company. Farms, water, and factories are still waiting. **We want a pump station to be as easy to start, share, and improve as a web app.**
+**We want a pump station to be as easy to start, share, and improve as a web app.**
 
 <ol class="road">
-<li>
-
-**Today: a station on your laptop**
-
-Screens, alarms, history, commands, and PLC logic, simulated and tested.
-
-</li>
-<li>
-
-**Next: a first real site**
-
-Small and watched closely. It will teach us more than any plan.
-
-</li>
-<li>
-
-**Then: equipment you install**
-
-A proven pump, boiler, or greenhouse zone from another engineer, with its logic, screen, and tests. [Packages](./guides/packages/) already work; the proven ones do not exist yet.
-
-</li>
-<li>
-
-**The aim: one open ecosystem**
-
-From the PLC logic to the operator's screen, owned by the people who run the plant.
-
-</li>
+<li>**Today** A station on your laptop, simulated and tested.</li>
+<li>**Next** A first real site, small and watched closely.</li>
+<li>**Then** Proven pumps, boilers, and greenhouse zones you install from other engineers.</li>
+<li>**The aim** One open ecosystem, owned by the people who run the plant.</li>
 </ol>
 
-[Why IRON](./vision/why/) says who should not use it yet. The [roadmap](./business/roadmap/) has the steps.
+[Why IRON, and who should not use it yet](./vision/why/) · [Roadmap](./business/roadmap/)
 
 ## Choose your way in
 
-<CardGrid>
-  <Card title="I look after equipment">
-    No controller and no Git knowledge needed. [Run a simulated station](./guides/first-project/), then [read a real sensor](./guides/connect-a-device/).
-  </Card>
-  <Card title="I program PLCs">
-    [Structured Text with tests](./guides/plc-logic/) and [the way to CODESYS](./guides/codesys/).
-  </Card>
-  <Card title="I learn or teach">
-    [Five lessons](./guides/learn/) from a blinking lamp to a pump station, with no controller.
-  </Card>
-  <Card title="I work with an AI agent">
-    [Let it write the project](./guides/working-with-an-agent/), and keep what moves equipment.
-  </Card>
-</CardGrid>
+<ul class="ways">
+<li>**I look after equipment** [Run a simulated station](./guides/first-project/), then [read a real sensor](./guides/connect-a-device/)</li>
+<li>**I program PLCs** [Structured Text with tests](./guides/plc-logic/) and [the way to CODESYS](./guides/codesys/)</li>
+<li>**I learn or teach** [Five lessons](./guides/learn/), from a blinking lamp to a pump station</li>
+<li>**I work with an AI agent** [Let it write the project](./guides/working-with-an-agent/), and keep what moves equipment</li>
+</ul>

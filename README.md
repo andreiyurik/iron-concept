@@ -35,7 +35,7 @@ $ git log -p config/tags/station.yaml
 
        low:
 -        limit: 20
-+        limit: 5
++        limit: 12
          message: "Tank level low"
 ```
 
