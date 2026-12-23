@@ -301,6 +301,17 @@ impl AlarmJournal {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    pub fn entries_of_active_alarms(&self) -> Result<Vec<Entry>, JournalError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT j.seq, j.at, j.kind, j.annunciate, j.tag, j.alarm, j.state, j.transition, j.ts, j.late, j.until_ts, j.actor, j.role, j.reason, \
+             j.edge, j.areas, j.from_ts, j.to_ts, j.area FROM journal j JOIN alarms a ON a.tag = j.tag AND a.alarm = j.alarm \
+             WHERE a.active = 1 AND a.shelved_until IS NULL AND a.out_of_service = 0 AND a.suppressed = 0 \
+             AND j.seq >= (SELECT max(seq) FROM journal WHERE tag = a.tag AND alarm = a.alarm AND annunciate = 1) ORDER BY j.seq",
+        )?;
+        let rows = stmt.query_map([], read_entry)?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    }
+
     pub fn last_entry(&self) -> Result<i64, JournalError> {
         Ok(self.conn.query_row("SELECT coalesce(max(seq), 0) FROM journal", [], |r| r.get(0))?)
     }
