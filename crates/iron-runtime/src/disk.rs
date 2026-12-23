@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use iron_domain::transport::DataMessage;
+use iron_domain::transport::{DataMessage, GapMarker};
 use iron_historian::SqliteHistorian;
 use iron_server::{HistorianStore, Store, StoreError};
 
@@ -62,5 +62,13 @@ impl Store for ReservedHistorian {
             Some(short) => Err(StoreError::Full(short)),
             None => self.historian.write(messages),
         }
+    }
+
+    fn open_gaps(&self) -> Result<Vec<GapMarker>, StoreError> {
+        self.historian.open_gaps()
+    }
+
+    fn store_open_gaps(&mut self, gaps: &[GapMarker]) -> Result<(), StoreError> {
+        self.historian.store_open_gaps(gaps)
     }
 }

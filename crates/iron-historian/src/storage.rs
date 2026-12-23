@@ -1,7 +1,7 @@
 use iron_domain::history::{Bucket, Item, Width};
 use iron_domain::path::TagPath;
 use iron_domain::time::Timestamp;
-use iron_domain::transport::{AlarmEvent, DataMessage};
+use iron_domain::transport::{AlarmEvent, DataMessage, GapMarker};
 use std::fmt;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -64,5 +64,6 @@ pub trait Storage {
     fn raw(&self, tag: &TagPath, from: Timestamp, to: Timestamp) -> Result<Vec<Item>, Error>;
     fn rollups(&self, tag: &TagPath, width: Width, from: Timestamp, to: Timestamp) -> Result<Vec<Bucket>, Error>;
     fn alarm_events(&self, from: Timestamp, to: Timestamp) -> Result<Vec<AlarmEvent>, Error>;
+    fn open_gaps(&self) -> Result<Vec<GapMarker>, Error>;
     fn maintain(&mut self, now: Timestamp) -> Result<Maintained, Error>;
 }

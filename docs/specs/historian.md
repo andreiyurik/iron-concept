@@ -142,7 +142,8 @@ is the space the file system has available plus the free pages inside
   the server MUST NOT store data in the historian and MUST NOT stop:
   each batch still reaches the tag engine and the alarm journal, and so
   the notifier, and is then acknowledged, its messages counted as not
-  stored. Any other failed write stops the consumer as above. `REQ-HIS-017 integration`
+  stored. The start of the gap below is the one exception. Any other failed
+  write stops the consumer as above. `REQ-HIS-017 integration`
 - While history is not stored, the server MUST publish
   `_iron.server.historian.full` as `true` and raise the alarm `full` of
   that tag: a priority-1 system alarm, held by the alarm journal like
@@ -150,15 +151,27 @@ is the space the file system has available plus the free pages inside
   alarm. When a write succeeds again the tag turns `false` and the alarm
   returns to normal, each with the batch or the once-a-second tick
   after the write that changed it; one `error` line logs the stop with the room and
-  the reserve, one `info` line the resumption with the count not
-  stored. `REQ-HIS-018 integration`
+  the reserve, one `info` line the resumption with the count this
+  run did not store. A restart in between neither ends the alarm nor raises
+  it again. `REQ-HIS-018 integration`
 - The first write that succeeds again MUST store, in the same
   transaction, a gap marker for every edge, over its areas, from the
   earlier of the time history stopped and the oldest message not stored
   to the later of one millisecond before that write and the newest message
-  not stored, so a trend shows the hole rather than a value carried
+  this run did not store, so a trend shows the hole rather than a value carried
   across it (`REQ-HIS-003`); the alarm journal lost nothing, so the
   marker says no alarm events were lost. `REQ-HIS-019 integration`
+- The start of that gap MUST be durable before the first message it covers
+  is acknowledged. The server stores it in the historian as an **open gap**: a
+  gap marker for every edge with no end yet, written below the reserve (a
+  few small rows and a stale mark for each tag), once when history stops and again only if an older message is
+  refused later or an edge's areas changed. From then on a query shows a gap
+  from there to the end of its range, never the last stored value, whether
+  the server runs on, stops, or is killed. A server that finds an open gap
+  when it starts still counts history as not stored; the first write that
+  succeeds, in that run or a later one, replaces the open gap with the closed
+  one. When not even the open gap can be stored, nothing of the batch is
+  acknowledged and the consumer stops. `REQ-HIS-020 integration`
 - Retention keeps running and frees pages for reuse, so shortening the
   `raw` retention, or freeing space on the disk, lets history resume
   without a restart. The historian is not pruned to fit: what a site
@@ -226,7 +239,7 @@ A raw query names a tag and a half-open range `[from, to)`. Its items are:
   value or none, quality, `clock_suspect`;
 - one **gap** item per gap of the tag's area that overlaps the range
   (gap `to ≥` range `from`, gap `from <` range `to`), with the gap's own
-  bounds;
+  bounds; an open gap ends at the range's `to`;
 - when no sample is stored at exactly `from`, one leading value item at
   `from` marked **carried**, holding the value in force at `from` — absent
   when that value is unknown or the tag has no earlier sample;

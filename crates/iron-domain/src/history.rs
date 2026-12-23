@@ -43,6 +43,14 @@ pub struct Lost {
 }
 
 impl Lost {
+    pub const STILL_OPEN: Timestamp = Timestamp::MAX;
+
+    #[must_use]
+    pub fn shown_until(self, range_end: Timestamp) -> Lost {
+        let to = if self.to == Lost::STILL_OPEN { range_end } else { self.to };
+        Lost { to, ..self }
+    }
+
     #[must_use]
     pub fn hides(&self, after: Timestamp, at: Timestamp) -> bool {
         self.from <= at && self.to > after
@@ -134,7 +142,7 @@ impl History<'_> {
             return Vec::new();
         }
         let mut keyed: Vec<(Timestamp, u8, Item)> = Vec::new();
-        let mut overlapping: Vec<Lost> = self.gaps.iter().copied().filter(|g| g.to >= from && g.from < to).collect();
+        let mut overlapping: Vec<Lost> = self.gaps.iter().filter(|g| g.to >= from && g.from < to).map(|g| g.shown_until(to)).collect();
         overlapping.sort_unstable();
         overlapping.dedup();
         keyed.extend(overlapping.into_iter().map(|g| (g.from, 0, Item::Gap(g))));

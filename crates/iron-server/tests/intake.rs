@@ -10,7 +10,7 @@ use iron_domain::alarm_state::Lifecycle;
 use iron_domain::path::TagPath;
 use iron_domain::time::Timestamp;
 use iron_domain::transport::AlarmTransition::{Active, Rtn};
-use iron_domain::transport::DataMessage;
+use iron_domain::transport::{DataMessage, GapMarker};
 use iron_domain::Value;
 use iron_server::{run, run_until, IntakeError, Interest, Record, StoreError, Update};
 
@@ -191,7 +191,7 @@ fn req_eng_008_013_the_historian_commit_gates_the_ack_and_a_lapse_is_published()
     let historian = SqliteHistorian::open(&dir.path().join("historian.db"), Retention::default(), project.in_force(ms(60_000))).unwrap();
     let reader = SqliteHistorian::open(&dir.path().join("historian.db"), Retention::default(), project.in_force(ms(60_000))).unwrap();
     let mut h = Harness::new(&project, iron_server::AlarmJournal::open_in_memory(&project).unwrap());
-    h.server.add_store(Box::new(iron_server::HistorianStore(historian)));
+    h.server.add_store(Box::new(iron_server::HistorianStore(historian))).unwrap();
     let sub = h.server.subscribe(tags(&["zone_1.temp"]));
     h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0), alarm("zone_1.temp", "high", Active, T0)]);
     h.ingest("edge_2", vec![sample("zone_2.temp", 25.0, T0)]);
@@ -245,6 +245,10 @@ impl iron_historian::Storage for Busy {
         Ok(Vec::new())
     }
 
+    fn open_gaps(&self) -> Result<Vec<GapMarker>, iron_historian::Error> {
+        Ok(Vec::new())
+    }
+
     fn maintain(&mut self, _: Timestamp) -> Result<iron_historian::Maintained, iron_historian::Error> {
         Ok(iron_historian::Maintained::default())
     }
@@ -254,7 +258,7 @@ impl iron_historian::Storage for Busy {
 fn req_eng_014_his_007_a_busy_historian_is_retried_and_the_intake_continues() {
     let mut h = Harness::in_memory();
     let written = Arc::new(std::sync::Mutex::new(0));
-    h.server.add_store(Box::new(iron_server::HistorianStore(Busy { busy_answers: 2, written: written.clone() })));
+    h.server.add_store(Box::new(iron_server::HistorianStore(Busy { busy_answers: 2, written: written.clone() }))).unwrap();
     h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0)]);
     assert_eq!(h.acks("edge_1").len(), 1);
     assert!(*written.lock().unwrap() > 0, "the batch was stored once the store stopped being busy");
@@ -265,7 +269,7 @@ fn req_eng_010_his_007_a_historian_that_stays_busy_stops_the_intake_unacknowledg
     let mut h = Harness::in_memory();
     let written = Arc::new(std::sync::Mutex::new(0));
     let busy = Busy { busy_answers: iron_historian::BUSY_ATTEMPTS, written: written.clone() };
-    h.server.add_store(Box::new(iron_server::HistorianStore(busy)));
+    h.server.add_store(Box::new(iron_server::HistorianStore(busy))).unwrap();
     let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 30.0, T0)]);
     assert!(matches!(h.server.ingest(&batch), Err(IntakeError::Store(_))));
     assert!(h.acks("edge_1").is_empty());
@@ -282,7 +286,7 @@ fn req_eng_014_a_write_lock_held_briefly_by_another_connection_only_delays_the_i
     let project = project();
     let historian = SqliteHistorian::open(&db, Retention::default(), project.in_force(ms(60_000))).unwrap();
     let mut h = Harness::new(&project, iron_server::AlarmJournal::open_in_memory(&project).unwrap());
-    h.server.add_store(Box::new(iron_server::HistorianStore(historian)));
+    h.server.add_store(Box::new(iron_server::HistorianStore(historian))).unwrap();
     let holder = rusqlite::Connection::open(&db).unwrap();
     holder.execute_batch("BEGIN IMMEDIATE").unwrap();
     let releaser = std::thread::spawn(move || {
@@ -299,7 +303,7 @@ fn req_eng_014_a_write_lock_held_briefly_by_another_connection_only_delays_the_i
 async fn req_eng_008_014_the_intake_writes_off_the_async_task_and_reads_stay_available() {
     let h = Harness::in_memory();
     let written = Arc::new(std::sync::Mutex::new(0));
-    h.server.add_store(Box::new(iron_server::HistorianStore(Busy { busy_answers: 4, written: written.clone() })));
+    h.server.add_store(Box::new(iron_server::HistorianStore(Busy { busy_answers: 4, written: written.clone() }))).unwrap();
     let hello =
         iron_transport::Hello { edge: edge_id("edge_1"), protocol_version: iron_transport::PROTOCOL_VERSION, config_hash: "hash".into() };
     let mut session = h.bus.edges.connect(hello).unwrap();
@@ -336,6 +340,14 @@ impl iron_server::Store for Gate {
         self.entered.send(()).unwrap();
         self.release.recv_timeout(Duration::from_secs(5)).map_err(|e| StoreError::Failed(e.to_string()))
     }
+
+    fn open_gaps(&self) -> Result<Vec<GapMarker>, StoreError> {
+        Ok(Vec::new())
+    }
+
+    fn store_open_gaps(&mut self, _: &[GapMarker]) -> Result<(), StoreError> {
+        Ok(())
+    }
 }
 
 #[test]
@@ -344,7 +356,7 @@ fn req_eng_009_a_subscription_never_snapshots_a_commit_in_progress_nor_misses_it
     h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0)]);
     let (entered_tx, entered) = std::sync::mpsc::channel();
     let (release, release_rx) = std::sync::mpsc::channel();
-    h.server.add_store(Box::new(Gate { entered: entered_tx, release: release_rx }));
+    h.server.add_store(Box::new(Gate { entered: entered_tx, release: release_rx })).unwrap();
     let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 31.0, T0 + 1)]);
     let server = Arc::new(h.server);
     let writer = std::thread::spawn({
@@ -410,6 +422,16 @@ fn req_his_017_018_a_full_disk_keeps_alarms_the_journal_and_notifications_and_ra
 }
 
 #[test]
+fn req_his_020_nothing_is_acknowledged_when_the_start_of_the_gap_cannot_be_stored() {
+    let mut h = Harness::in_memory();
+    h.store.fail_with(Some(full()));
+    *h.store.fail_open_gaps.lock().unwrap() = Some(full());
+    let batch = h.deliver("edge_1", vec![sample("zone_1.temp", 30.0, T0)]);
+    assert!(matches!(h.server.ingest(&batch), Err(IntakeError::Store(_))));
+    assert!(h.acks("edge_1").is_empty());
+}
+
+#[test]
 fn req_his_018_019_history_resumes_with_a_gap_over_what_was_not_stored_and_the_alarm_returns() {
     let mut h = Harness::in_memory();
     h.server.tick().unwrap();
@@ -425,7 +447,7 @@ fn req_his_018_019_history_resumes_with_a_gap_over_what_was_not_stored_and_the_a
     h.ingest("edge_1", vec![sample("zone_1.temp", 31.0, T0 + 10_000)]);
     let written = h.store.written.lock().unwrap().clone();
     let gaps: Vec<_> = written.iter().filter_map(|m| if let DataMessage::Gap(g) = m { Some(g.clone()) } else { None }).collect();
-    let expected = |edge: &str, zone: &str| gap(edge, &[zone, "_iron"], T0 - 500, T0 + 9_999, false);
+    let expected = |edge: &str, zone: &str| gap(edge, &["_iron", zone], T0 - 500, T0 + 9_999, false);
     assert_eq!(gaps.into_iter().map(DataMessage::Gap).collect::<Vec<_>>(), [expected("edge_1", "zone_1"), expected("edge_2", "zone_2")]);
     assert!(written.iter().any(|m| matches!(m, DataMessage::Sample(s) if s.tag == "zone_1.temp" && s.ts == at(T0 + 10_000))));
     assert!(!h.server.history_full());
@@ -441,7 +463,7 @@ fn req_his_018_019_history_resumes_with_a_gap_over_what_was_not_stored_and_the_a
 fn req_his_017_019_a_full_store_neither_skips_the_other_stores_nor_gives_them_a_gap() {
     let mut h = Harness::in_memory();
     let other = MemoryStore::default();
-    h.server.add_store(Box::new(other.clone()));
+    h.server.add_store(Box::new(other.clone())).unwrap();
     h.store.fail_with(Some(full()));
     h.ingest("edge_1", vec![sample("zone_1.temp", 30.0, T0)]);
     assert!(h.server.history_full());

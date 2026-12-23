@@ -173,6 +173,8 @@ impl Recorder {
 pub struct MemoryStore {
     pub written: Arc<Mutex<Vec<DataMessage>>>,
     pub fail: Arc<Mutex<Option<StoreError>>>,
+    pub open: Arc<Mutex<Vec<GapMarker>>>,
+    pub fail_open_gaps: Arc<Mutex<Option<StoreError>>>,
 }
 
 impl MemoryStore {
@@ -187,6 +189,19 @@ impl Store for MemoryStore {
             return Err(error);
         }
         self.written.lock().unwrap().extend_from_slice(messages);
+        self.open.lock().unwrap().clear();
+        Ok(())
+    }
+
+    fn open_gaps(&self) -> Result<Vec<GapMarker>, StoreError> {
+        Ok(self.open.lock().unwrap().clone())
+    }
+
+    fn store_open_gaps(&mut self, gaps: &[GapMarker]) -> Result<(), StoreError> {
+        if let Some(error) = self.fail_open_gaps.lock().unwrap().clone() {
+            return Err(error);
+        }
+        self.open.lock().unwrap().extend_from_slice(gaps);
         Ok(())
     }
 }
@@ -213,7 +228,7 @@ impl Harness {
         let recorder = Recorder::default();
         let store = MemoryStore::default();
         server.add_notifier(Box::new(recorder.clone()));
-        server.add_store(Box::new(store.clone()));
+        server.add_store(Box::new(store.clone())).unwrap();
         Harness { clock, server, bus, sessions: BTreeMap::new(), recorder, store }
     }
 

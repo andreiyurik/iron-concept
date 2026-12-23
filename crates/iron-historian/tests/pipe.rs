@@ -5,7 +5,7 @@ use iron_domain::history::{Bucket, Item, Keep, Retention, Width};
 use iron_domain::path::{AreaName, EdgeId, TagPath};
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::Ownership;
-use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage};
+use iron_domain::transport::{AlarmEvent, AlarmTransition, DataMessage, GapMarker};
 use iron_historian::{persist, Error, Maintained, Storage, Written, BUSY_ATTEMPTS};
 use iron_transport::{in_process, Bus, Config, EdgeConnector, EdgeSession, Hello, Lane, ManualClock, PROTOCOL_VERSION};
 use std::collections::HashSet;
@@ -113,6 +113,10 @@ impl Storage for Gate {
     }
 
     fn alarm_events(&self, _: Timestamp, _: Timestamp) -> Result<Vec<AlarmEvent>, Error> {
+        Ok(Vec::new())
+    }
+
+    fn open_gaps(&self) -> Result<Vec<GapMarker>, Error> {
         Ok(Vec::new())
     }
 
