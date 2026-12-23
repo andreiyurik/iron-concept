@@ -17,7 +17,7 @@ endpoint is served without a READ-path crate reaching the WRITE path. The
 rules themselves are in [command-path.md](../specs/command-path.md),
 [protocol-drivers.md](../specs/protocol-drivers.md#writes),
 [api.md](../specs/api.md#commands), and
-[security.md](../specs/security.md#until-authentication-exists).
+[security.md](../specs/security.md#before-authentication-retired).
 
 ## Decision
 

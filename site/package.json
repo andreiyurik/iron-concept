@@ -1,0 +1,16 @@
+{
+  "name": "iron-site",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pages": "node scripts/pages.mjs",
+    "dev": "npm run pages && astro dev",
+    "build": "npm run pages && astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/markdown-remark": "7.4.0",
+    "@astrojs/starlight": "0.43.4",
+    "astro": "7.5.3"
+  }
+}
