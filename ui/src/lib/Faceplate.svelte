@@ -56,7 +56,7 @@
     <p class="value" class:absent={shown === '—'}>
       <span data-testid="faceplate-value">{shown}</span>
       {#if shown !== '—' && tag.unit}<span class="unit">{tag.unit}</span>{/if}
-      <QualityBadge {state} testid="faceplate-quality" />
+      <QualityBadge {state} {tag} testid="faceplate-quality" />
       {#if state?.clock_suspect}<Badge tone="fault">CLOCK SUSPECT</Badge>{/if}
     </p>
     <Sparkline {points} {now} label={tag.path} range={tag.type === 'bool' ? [0, 1] : tag.range} />

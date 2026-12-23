@@ -31,7 +31,7 @@
   <header>
     <h4 title={tag.path}><button class="k-link k-focusable" type="button" onclick={() => onselect(tag.path)}>{label ?? tagLabel(tag.path)}</button></h4>
     {#each marks as m (m.priority)}<PriorityMark priority={m.priority} unacknowledged={m.unacknowledged} />{/each}
-    <QualityBadge {state} testid="quality-{tag.path}" />
+    <QualityBadge {state} {tag} testid="quality-{tag.path}" />
   </header>
   <p class="value" class:absent={shown === '—'}>
     <span data-testid="value-{tag.path}">{shown}</span>
@@ -79,12 +79,13 @@
   }
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
     min-height: var(--control-sm);
   }
   h4 {
-    flex: 1;
+    flex: 1 1 6rem;
     font-size: var(--type-body);
     font-weight: var(--weight-semibold);
     line-height: 1.25;

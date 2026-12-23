@@ -49,7 +49,7 @@ export function post(path: string, body: unknown): Promise<Response> {
 export function knownStates(states: Record<string, TagState | null>): Record<string, TagState | null> {
   if (!link.blind) return states;
   return Object.fromEntries(
-    Object.entries(states).map(([path, state]) => [path, state?.quality === 'GOOD' ? { ...state, quality: 'UNCERTAIN' as const } : state]),
+    Object.entries(states).map(([path, state]) => [path, state?.quality === 'GOOD' ? { ...state, quality: 'UNCERTAIN' as const, last_known: true } : state]),
   );
 }
 

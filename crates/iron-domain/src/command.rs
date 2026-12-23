@@ -126,33 +126,76 @@ impl fmt::Display for Refusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refusal::Role { required, actual } => {
-                write!(f, "this command needs the {} role; the request has {}", required.name(), actual.name())
+                write!(f, "this command needs the {} role, and yours is {}", required.name(), actual.name())
             }
-            Refusal::ConfirmationRequired => write!(f, "this command requires confirmation; send it again with \"confirmed\": true"),
-            Refusal::Cooldown { ty: TagType::Bool, remaining } => {
-                write!(
-                    f,
-                    "this command was switched on moments ago; it can be switched on again in {}, and off at any time",
-                    remaining.text()
-                )
-            }
-            Refusal::Cooldown { remaining, .. } => {
-                write!(f, "this command was issued moments ago; it can be issued again in {}", remaining.text())
-            }
-            Refusal::Kind { ty } => write!(f, "the value does not fit the command's type {}", ty.name()),
-            Refusal::NotFinite => write!(f, "the value must be a finite number"),
-            Refusal::NotWhole { ty } => write!(f, "the command's type {} takes whole numbers only", ty.name()),
-            Refusal::OutOfType { ty } => write!(f, "the value does not fit in the command's type {}", ty.name()),
-            Refusal::OutOfLimits { low, high } => write!(f, "the value is outside the command's limits [{low}, {high}]"),
-            Refusal::FeedbackUnknown { tag } => write!(
+            Refusal::ConfirmationRequired => f.write_str("this command must be confirmed before it is sent"),
+            Refusal::Cooldown { ty: TagType::Bool, remaining } => write!(
                 f,
-                "max_step is measured from the feedback tag {tag}, which has no current GOOD value; check the device before commanding it"
+                "this command was switched on moments ago; wait {} s to switch it on again, it can be switched off at any time",
+                whole_seconds(*remaining)
             ),
+            Refusal::Cooldown { remaining, .. } => {
+                write!(f, "this command was sent moments ago; wait {} s and send it again", whole_seconds(*remaining))
+            }
+            Refusal::Kind { ty: TagType::Bool } => f.write_str("this command takes On or Off only"),
+            Refusal::Kind { .. } => f.write_str("this command takes a number"),
+            Refusal::NotFinite => f.write_str("the value must be a plain number"),
+            Refusal::NotWhole { .. } => f.write_str("this command takes whole numbers only"),
+            Refusal::OutOfType { .. } => f.write_str("the value is too large or too small for the device"),
+            Refusal::OutOfLimits { low, high } => write!(f, "the value is outside the limits {low} to {high} of this command"),
+            Refusal::FeedbackUnknown { tag } => {
+                write!(f, "the largest step allowed is measured from {tag}, and its present value is not known; check the device first")
+            }
             Refusal::MaxStep { from, max_step } => {
-                write!(f, "the change from the current {from} is larger than max_step {max_step}; move in smaller steps")
+                write!(f, "the change from the present {from} is larger than the largest step {max_step}; move in smaller steps")
             }
         }
     }
+}
+
+fn whole_seconds(wait: Millis) -> i64 {
+    wait.as_ms().saturating_add(999) / 1000
+}
+
+#[must_use]
+pub fn explain(reason: &str) -> String {
+    let known = match reason {
+        OUTCOME_UNKNOWN => "no final answer came: the write may or may not have happened; check the equipment",
+        READBACK_FAILED => "the device took the write, but the value could not be read back; check the equipment",
+        EXPIRED_BY_TTL => "the command could not be written in time and was dropped",
+        "feedback_timeout" => "the device took the write, but the equipment did not reach the new value in time; check the equipment",
+        "readback_mismatch" => "the device holds another value than the one written; check the equipment",
+        "connection_down" => "there was no connection to the device",
+        "write_queue_full" => "too many commands were waiting for the device",
+        "line_noisy" => "the line to the device is disturbed; check the cable and its shielding",
+        "unencodable" => "the value cannot be written to this device",
+        "duplicate" => "this command had already been taken once and was not written again",
+        "no_clock_estimate" => {
+            "the age of the command could not be judged, because the clocks were not compared yet; try again in a moment"
+        }
+        "config_mismatch" => "the server and the connected part of the site run different configurations",
+        "no_owner" => "no part of the site is set up to write to this equipment",
+        "edge_offline" => "the part of the site that writes to this equipment is not connected",
+        "executor_offline" => "the part of the site that writes to this equipment does not take commands now",
+        "edge_busy" => "too many commands were already on their way to this equipment",
+        "unknown_command" => "this command does not exist in the running configuration",
+        "manual" => "automatic control is switched to manual here, so the rule sent nothing",
+        "role" => "the person who sent it may not use this command",
+        "confirmation_required" => "the command was not confirmed",
+        "cooldown" => "the command had been sent moments before",
+        "type" | "not_finite" | "not_whole" | "out_of_range" => "the value does not fit this command",
+        "out_of_limits" => "the value is outside the limits of this command",
+        "feedback_unknown" => "the present value of the equipment was not known",
+        "max_step" => "the change was larger than the largest step allowed",
+        _ => "",
+    };
+    if known.is_empty() {
+        return match reason.strip_prefix("exception_").or_else(|| reason.strip_prefix("refused_")) {
+            Some(answer) => format!("the device refused the write and answered {answer}"),
+            None => format!("the command was not carried out, for a reason this version has no words for: {reason}"),
+        };
+    }
+    known.to_string()
 }
 
 pub fn hold_value(ty: TagType, value: Value) -> Result<Value, Refusal> {

@@ -1,4 +1,4 @@
-import { formatReading } from './display';
+import { formatReading, invented } from './display';
 import type { TagInfo, TagState } from './types';
 
 const PREFIX = 'data-iron-';
@@ -172,8 +172,9 @@ function rgb(channels: [number, number, number]): string {
   return `rgb(${channels.map(Math.round).join(', ')})`;
 }
 
-function qualityWord(state: TagState | null): string {
-  return state === null ? 'NO VALUE' : state.quality;
+function qualityWord(state: TagState | null, tag: TagInfo | undefined): string {
+  if (state === null) return 'NO VALUE';
+  return invented(state, tag) ? 'SIMULATED' : state.quality;
 }
 
 function animationClass(name: string | null): string[] {
@@ -197,11 +198,11 @@ function geometryAt(fill: Fill, value: number, original: Record<string, string>)
 
 function textFor(binding: Binding, state: TagState | null, tag: TagInfo | undefined): string | null {
   if (!binding.text) return null;
-  if (binding.tag === null) return state?.quality === 'GOOD' ? '' : qualityWord(state);
-  if (!usable(state)) return qualityWord(state);
+  if (binding.tag === null) return state?.quality === 'GOOD' ? '' : qualityWord(state, tag);
+  if (!usable(state)) return qualityWord(state, tag);
   const plain = typeof state.value === 'number' && binding.format === null;
   const body = plain ? formatReading(state.value as number, tag) : formatPrintf(binding.format ?? '%s', state.value);
-  return state.quality === 'GOOD' ? body : `${body} ${state.quality}`;
+  return state.quality === 'GOOD' ? body : `${body} ${qualityWord(state, tag)}`;
 }
 
 export function look(binding: Binding, state: TagState | null, tag?: TagInfo): Look {

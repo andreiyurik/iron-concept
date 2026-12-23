@@ -7,7 +7,7 @@
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
   import Panel from './kit/Panel.svelte';
-  import { humanize, tagLabel } from './display';
+  import { dateTime, humanize, tagLabel } from './display';
   import { link } from './link.svelte';
   import { href } from './route.svelte';
   import type { CommandDefinition, TagInfo, TagState, Words } from './types';
@@ -45,9 +45,6 @@
   );
   let journal = $derived((view?.commands ?? []).filter((c) => !scope || definitions.some((d) => d.command === c.command)));
 
-  function time(ts: number): string {
-    return new Date(ts).toLocaleTimeString();
-  }
 </script>
 
 <div data-testid="command-panel">
@@ -67,7 +64,7 @@
       {#each manual as m (m.scope)}
         <p class="banner manual" data-testid="manual-scope" data-scope={m.scope}>
           <Badge tone="inverted">MANUAL</Badge>
-          <span>{#if operator}{scopeName(m.scope)}{:else}<code>{m.scope}</code>{/if} — rules here send nothing · by {m.identity} at {time(m.ts)}{#if m.reason}: {m.reason}{/if}</span>
+          <span>{#if operator}{scopeName(m.scope)}{:else}<code>{m.scope}</code>{/if} — rules here send nothing · by {m.identity} at {dateTime(m.ts)}{#if m.reason}: {m.reason}{/if}</span>
           {#if view.manual_allowed}
             <Button size="sm" onclick={() => void board.setManual(m.scope, false)}>Resume automation</Button>
           {/if}

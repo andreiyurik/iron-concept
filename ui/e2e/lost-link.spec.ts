@@ -243,8 +243,8 @@ test('REQ-VIS-046: pressing a mimic button again while its command has no answer
 test('REQ-VIS-046: an unknown outcome outlives Cancel, the next command, and a change of screen, and no older result stands in for it', async ({ page }) => {
   await start(quiet);
   await open(page, 'commands');
-  const control = await askForVent(page, '150');
-  await control.getByTestId('confirm-button').click();
+  await page.request.post(`${site.base}/api/v1/commands`, { data: { command: vent, value: 150, request_id: 'older', confirmed: true } });
+  const control = page.getByTestId(`command-${vent}`);
   await expect(control.getByTestId('command-state')).toHaveAttribute('data-state', 'REJECTED');
   await loseAnswers(page, false);
   await askForVent(page, '40');
@@ -360,7 +360,7 @@ const refusedWith = (status: number, code: string, message = 'injected') => (rou
 
 test('REQ-VIS-046: a retry refused as late ends the unknown, and one the server could not take does not', async ({ page }) => {
   await start(quiet);
-  await answerPosts(page, [cutOff, refusedWith(503, 'stopped'), late, refusedWith(409, 'superseded', 'Nothing was sent: look at the value and confirm again.')]);
+  await answerPosts(page, [cutOff, refusedWith(503, 'stopped', 'the Command Service has stopped'), late, refusedWith(409, 'superseded', 'Nothing was sent: look at the value and confirm again.')]);
   await open(page, 'commands');
   const control = await askForVent(page, '40');
   const error = control.getByTestId('command-error');
@@ -368,7 +368,7 @@ test('REQ-VIS-046: a retry refused as late ends the unknown, and one the server 
   await control.getByTestId('confirm-button').click();
   await expect(error).toContainText('may still be carried out');
   await control.getByTestId('confirm-button').click();
-  await expect(error).toContainText('stopped');
+  await expect(error).toContainText('The Command Service has stopped.');
   await expect(error).toContainText('still unknown');
   await expect(warning).toContainText('outcome unknown');
   await control.getByTestId('confirm-button').click();

@@ -1,3 +1,4 @@
+import { sentence } from './display';
 import { link, post } from './link.svelte';
 import type { CommandEntry } from './types';
 
@@ -30,11 +31,11 @@ export async function submitCommand(command: string, value: number | boolean, re
 
 function outcomeOf(status: number, body: Answer | null): Outcome {
   const { command, error } = body ?? {};
-  if (command) return { kind: 'journaled', entry: command, refusal: error ? `${error.code}: ${error.message}` : '' };
+  if (command) return { kind: 'journaled', entry: command, refusal: error ? sentence(error.message) : '' };
   if (error?.code === 'late') return { kind: 'unsent', refusal: LATE, late: true };
   if (error?.code === 'superseded') return { kind: 'unsent', refusal: error.message, late: false };
   if (error?.code === 'outcome_unknown') return unknown('The server cannot read the record of this command');
-  if (error) return { kind: 'failed', refusal: `${error.code}: ${error.message}` };
+  if (error) return { kind: 'failed', refusal: sentence(error.message) };
   if (status >= 400 && status < 500) return { kind: 'failed', refusal: `HTTP ${status}: the server sent no readable error.` };
   return unknown(`HTTP ${status} with no readable body`);
 }

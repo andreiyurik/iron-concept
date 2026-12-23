@@ -5,6 +5,7 @@ export interface TagState {
   quality: Quality;
   ts: number;
   clock_suspect: boolean;
+  last_known?: boolean;
 }
 
 export interface AlarmInfo {
@@ -23,6 +24,7 @@ export interface TagInfo {
   range: [number, number] | null;
   decimals: number | null;
   origin: 'source' | 'derived';
+  simulated?: boolean;
   alarms: AlarmInfo[];
 }
 
@@ -148,6 +150,7 @@ export interface CommandEntry {
   state: CommandStateName;
   final: boolean;
   reason: string | null;
+  explanation: string | null;
   outcome_unknown: boolean;
   corrections: number;
   events: CommandEvent[];

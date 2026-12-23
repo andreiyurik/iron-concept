@@ -43,6 +43,41 @@ test('REQ-VIS-015: the banner counts alarms by priority, shows the most urgent, 
   await expect(page.getByTestId('alarm-list')).toBeVisible();
 });
 
+test('REQ-VIS-048: what to do, the cause and the consequence stand beside the button that acknowledges the alarm', async ({ page }) => {
+  const told = { operator_action: 'Open the inlet by hand.', cause: 'The well pump has stopped.', consequence: 'Irrigation runs dry.' };
+  await injectMessages(page, onlyAlarms([{ ...alarmOf(alarmTag, 'told', 1, true), ...told }, alarmOf(alarmTag, 'untold', 2, true)]));
+  await page.goto('/#/alarms');
+  const row = page.getByTestId(`alarm-${alarmTag}/told`);
+  await expect(row.getByRole('button', { name: /^Acknowledge/ })).toBeVisible();
+  for (const text of Object.values(told)) await expect(row.getByText(text)).toBeVisible();
+  await expect(page.getByTestId(`guidance-${alarmTag}/untold`)).toHaveCount(0);
+  await page.setViewportSize({ width: 768, height: 1024 });
+  await expect(row.getByRole('button', { name: /^Acknowledge/ })).toBeInViewport({ ratio: 1 });
+  await expect(page.getByTestId(`guidance-${alarmTag}/told`)).toBeInViewport({ ratio: 1 });
+});
+
+test('REQ-VIS-053: an UNCERTAIN value of a simulated tag says it is simulated, another does not', async ({ page }) => {
+  await page.route('**/api/v1/tags', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    for (const tag of body.tags) tag.simulated = tag.path === alarmTag;
+    await route.fulfill({ response, json: body });
+  });
+  await injectMessages(page, (message) => {
+    if (message.type === 'snapshot') for (const state of Object.values(message.tags)) if (state) state.quality = 'UNCERTAIN';
+    if (message.type === 'tag') message.state.quality = 'UNCERTAIN';
+    return message;
+  });
+  await page.goto('/#/area/site/all');
+  await expect(page.getByTestId(`quality-${alarmTag}`)).toHaveText('UNCERTAIN · SIMULATED', { timeout: 20_000 });
+  await expect(page.getByTestId(`quality-${feedback}`)).toHaveText('UNCERTAIN');
+  const card = (await page.getByTestId(`tag-${alarmTag}`).boundingBox())!;
+  const badge = (await page.getByTestId(`quality-${alarmTag}`).boundingBox())!;
+  expect(badge.x + badge.width).toBeLessThanOrEqual(card.x + card.width);
+  await page.getByTestId(`tag-${alarmTag}`).getByRole('button').click();
+  await expect(page.getByTestId('faceplate-quality')).toHaveText('UNCERTAIN · SIMULATED');
+});
+
 test('REQ-VIS-016: the alarm summary filters by priority and acknowledges only what is visible', async ({ page }) => {
   const acknowledged: string[] = [];
   await injectMessages(

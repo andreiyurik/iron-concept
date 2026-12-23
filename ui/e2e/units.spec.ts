@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { feedbackText, shown } from '../src/lib/command';
-import { formatLimit, formatValue, humanize, mostUrgent, outstanding, tagLabel } from '../src/lib/display';
+import { axisTime, formatLimit, formatValue, humanize, mostUrgent, outstanding, tagLabel } from '../src/lib/display';
 import { FrameBatch } from '../src/lib/frame';
 import { bucketPoints, itemPoints } from '../src/lib/history';
 import { type Binding, geometryOf, look, paint, type Surface } from '../src/lib/mimic';
 import { align } from '../src/lib/trend';
-import type { CommandDefinition, TagState } from '../src/lib/types';
+import type { CommandDefinition, TagInfo, TagState } from '../src/lib/types';
 import { alarmOf } from './inject';
 import { TAGS } from './shapes';
 
@@ -147,6 +147,23 @@ test('REQ-VIS-042: the feedback of a command names a quality other than GOOD, an
   expect(now({ ...good(2), quality: 'BAD' })).toBe('BAD');
   expect(now(null)).toBe('UNKNOWN');
   expect(now(good(true))).toBe('On');
+});
+
+test('REQ-VIS-053: a mimic writes SIMULATED for the UNCERTAIN of an invented value, and a value that is only not current does not', () => {
+  const text = binding({ text: true, format: '%.1f bar' });
+  const invented = { simulated: true } as TagInfo;
+  const uncertain = { ...good(2.345), quality: 'UNCERTAIN' as const };
+  expect(look(text, uncertain, invented).text).toBe('2.3 bar SIMULATED');
+  expect(look(text, { ...uncertain, last_known: true }, invented).text).toBe('2.3 bar UNCERTAIN');
+  expect(look(text, good(2.345), invented).text).toBe('2.3 bar');
+});
+
+test('REQ-VIS-052: a trend axis names the day where it is not today', () => {
+  const now = new Date(2026, 11, 23, 1, 0).getTime();
+  const hour = 3_600_000;
+  expect(axisTime(now - 2 * hour, null, now)).toBe('23:00\n2026-12-22');
+  expect(axisTime(now - 1.5 * hour, now - 2 * hour, now)).toBe('23:30');
+  expect(axisTime(now, now - 1.5 * hour, now)).toBe('01:00');
 });
 
 test('REQ-VIS-013: a BAD or missing value is named and resets fill, size, and classes; UNCERTAIN names its quality', () => {

@@ -1,7 +1,7 @@
 use std::fmt;
 use std::path::Path;
 
-use iron_domain::command::{may_have_happened, Recorded, ISSUED, OUTCOME_UNKNOWN, READBACK_FAILED};
+use iron_domain::command::{explain, may_have_happened, Recorded, ISSUED, OUTCOME_UNKNOWN, READBACK_FAILED};
 use iron_domain::rule::RulePath;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::CommandState;
@@ -207,6 +207,13 @@ impl Entry {
     }
 
     #[must_use]
+    pub fn explanation(&self) -> Option<String> {
+        let done = self.final_event()?;
+        let refused_by_the_service = done.state == CommandState::Rejected.name();
+        done.detail.clone().filter(|_| refused_by_the_service).or_else(|| done.reason.as_deref().map(explain))
+    }
+
+    #[must_use]
     pub fn to_json(&self) -> JsonValue {
         let r = &self.request;
         let done = self.final_event();
@@ -226,6 +233,7 @@ impl Entry {
             "state": self.state(),
             "final": done.is_some(),
             "reason": done.and_then(|e| e.reason.clone()),
+            "explanation": self.explanation(),
             "outcome_unknown": self.outcome_unknown(),
             "verified": self.verified(),
             "corrections": self.corrections().len(),

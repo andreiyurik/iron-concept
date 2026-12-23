@@ -19,6 +19,7 @@
   let { svg, states, tags, onask, interactive = true, refusal = () => '', onrender }: Props = $props();
 
   let host: HTMLDivElement;
+  const authored = new WeakMap<Element, { label: Element; text: string }>();
   let problem = $state('');
   let commands = $state.raw(new Map<Element, NonNullable<Binding['command']>>());
 
@@ -27,8 +28,22 @@
     return document.querySelector('parsererror') ? null : (document.documentElement as unknown as SVGSVGElement);
   }
 
+  function authoredLabel(element: Element): Element | undefined {
+    const texts = [element, ...element.querySelectorAll('text, tspan')].filter((e) => ['text', 'tspan'].includes(e.tagName));
+    return texts.filter((e) => e.childElementCount === 0 && e.textContent?.trim() && !e.hasAttribute('data-iron-tag') && !e.hasAttribute('data-iron-quality')).at(-1);
+  }
+
+  function promiseQuestion(element: Element, asks: boolean): void {
+    const label = authored.get(element)?.label ?? authoredLabel(element);
+    if (!label) return;
+    const text = authored.get(element)?.text ?? label.textContent ?? '';
+    authored.set(element, { label, text });
+    label.textContent = asks && !text.trimEnd().endsWith('…') ? `${text.trimEnd()}…` : text;
+  }
+
   function arm(element: Element, command: NonNullable<Binding['command']>, why: string): void {
     const refused = interactive && why !== '';
+    promiseQuestion(element, interactive);
     element.classList.toggle('iron-command-refused', refused);
     if (refused) element.setAttribute('aria-disabled', 'true');
     else element.removeAttribute('aria-disabled');
