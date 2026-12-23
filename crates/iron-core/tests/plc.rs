@@ -335,13 +335,15 @@ fn req_plc_016_code_the_compiler_cannot_survive_is_refused_at_its_line() {
     };
     let sum = |terms: usize| format!("station_running := 0.0 < 1.0{};", " + pump_1_motor_current".repeat(terms));
     assert_eq!(found(&with(&sum(200))), []);
-    refused(&with(&sum(700)), "0.0 < 1.0", "nests more than");
+    refused(&with(&sum(700)), "0.0 < 1.0", "too many operators here: at most 256");
     let ifs = |n: usize| format!("{}started(CLK := FALSE);{}", "IF station_run THEN ".repeat(n), " END_IF;".repeat(n));
     assert_eq!(found(&with(&ifs(100))), []);
     refused(&with(&ifs(5000)), "IF station_run THEN IF", "nests more than");
     refused(&with(&format!("station_running := {}station_run{};", "(".repeat(5000), ")".repeat(5000))), "((((", "nests more than");
     let branches = " ELSIF station_run THEN started(CLK := FALSE);".repeat(2000);
     refused(&with(&format!("IF station_run THEN started(CLK := FALSE);{branches} END_IF;")), "ELSIF station_run", "ELSIF");
+    let nested = format!("IF station_run THEN started(CLK := FALSE);{} ELSE ", branches[..branches.len() / 10].trim_end()).repeat(60);
+    refused(&with(&format!("{nested}started(CLK := FALSE);{}", " END_IF;".repeat(60))), "IF station_run", "blocks around it");
     refused(&with(&format!("station_running := a{};", ".a".repeat(30))), "a.a.a", "members and subscripts");
     refused(&with(&format!("station_running := {}0{};", "a[".repeat(30), "]".repeat(30))), "a[a[", "members and subscripts");
 }
@@ -475,6 +477,64 @@ fn req_plc_023_a_program_too_large_to_check_is_refused_before_it_is_compiled() {
         assert!(first.message.contains(said), "{}", first.message);
     }
     assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+}
+
+#[test]
+fn req_plc_027_code_the_compiler_would_read_again_and_again_is_refused_at_its_line() {
+    let with = |statement: &str| {
+        let text = format!("  started(CLK := station_run);\n  {statement}\n");
+        changed(STATION, "  started(CLK := station_run);\n", &text)
+    };
+    let terms = " + 1".repeat(60);
+    for never_ended in [
+        format!("station_running := 1{terms} + cou{}nt{terms};", "(".repeat(104)),
+        format!("station_running := {}1 1;", "(".repeat(20)),
+        format!("{})x : x))))", "a[1, ".repeat(20)),
+        format!("{}started(CLK := );", ";IF station_run THEN".repeat(40)),
+        format!("station_running := {}1;", "MAX(1, ".repeat(20)),
+    ] {
+        let start = std::time::Instant::now();
+        refused(&with(&never_ended), &never_ended[..24], "too much is nested");
+        assert!(start.elapsed().as_secs() < 30, "{never_ended}: {:?}", start.elapsed());
+    }
+    let largest_of_ten = format!("station_running := 0 < {}1{};", "MAX(1, ".repeat(9), ")".repeat(9));
+    assert_eq!(found(&with(&largest_of_ten)), []);
+    let grouped = |depth: usize| format!("station_running := {}station_run{};", "(".repeat(depth), ")".repeat(depth));
+    assert_eq!(found(&with(&grouped(11))), []);
+}
+
+#[test]
+fn req_plc_027_types_the_compiler_would_copy_into_one_another_are_refused() {
+    let chain = |length: usize| {
+        let links: String = (1..length).map(|n| format!("  S{n} : STRUCT inner : S{}; END_STRUCT;\n", n - 1)).collect();
+        with_block(&format!("TYPE\n  S0 : STRUCT value : INT; END_STRUCT;\n{links}END_TYPE\n"))
+    };
+    assert_eq!(found(&chain(60)), []);
+    let report = plc::validate(&chain(3000));
+    assert_eq!(report.errors(), 1, "{:#?}", report.diagnostics);
+    assert!(report.diagnostics[0].message.contains("more than 250000 variables"), "{:#?}", report.diagnostics);
+}
+
+#[test]
+fn req_plc_028_a_block_too_long_for_the_compilers_jumps_is_refused_and_not_simulated() {
+    let long = |statements: usize| {
+        let body = "x := x + y;\nr := r + 1.0;\n".repeat(statements / 2);
+        with_block(&format!("FUNCTION_BLOCK FB_Long\nVAR\n  b : BOOL;\n  x : INT;\n  y : INT;\n  r : REAL;\nEND_VAR\nIF b THEN\n{body}END_IF;\nEND_FUNCTION_BLOCK\nFUNCTION_BLOCK FB_Runs\nVAR\n  long : FB_Long;\nEND_VAR\nlong();\nEND_FUNCTION_BLOCK\n"))
+    };
+    let used = |mut files: Files| {
+        let station = files[STATION].replacen("  started : R_TRIG;", "  started : R_TRIG;\n  long : FB_Long;", 1);
+        let station = station.replacen("  started(CLK := station_run);\n", "  started(CLK := station_run);\n  long();\n", 1);
+        files.insert(STATION.into(), station);
+        files
+    };
+    assert_eq!(found(&used(long(1000))), []);
+    for statements in [4_400, 8_800] {
+        let report = plc::validate(&used(long(statements)));
+        assert_eq!(report.errors(), 1, "{:#?}", report.diagnostics);
+        let first = &report.diagnostics[0];
+        assert_eq!((first.location.file.as_str(), first.location.line), ("plc/ps_plc/added.st", 1), "{first:#?}");
+        assert!(first.message.contains("too much code to simulate; the longest is FB_Long"), "{}", first.message);
+    }
 }
 
 #[test]

@@ -19,11 +19,13 @@ use ironplc_vm::error::Trap;
 use ironplc_vm::{Clock, Vm, VmBuffers, VmRunning};
 use ironplc_vm_variables::{ReadOnlyReason, Value as StValue, ValueType, VarSection, Variable as StVariable, Variables};
 use std::collections::BTreeMap;
+use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 use std::time::Duration;
 
 pub const COMPILER: &str = "IronPLC 0.262.0";
 const COMPILER_SOURCE_LINE: &str = ".rs#L";
 const COMPILER_STACK_BYTES: usize = 256 << 20;
+const COMPILER_TIME: Duration = Duration::from_secs(60);
 const JUMPS_AND_CALLS_PER_CYCLE: u64 = 1_000_000;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -104,6 +106,7 @@ pub enum Refused {
     NoCycleTime,
     CycleTime(Duration),
     CompilerStopped,
+    TimeRanOut(Duration),
     NoMemory,
 }
 
@@ -244,12 +247,24 @@ impl Clock for Unmeasured {
 
 impl Program {
     pub fn compile(sources: &[(&str, &str)]) -> Result<Program, Refused> {
-        let compiled = std::thread::scope(|scope| {
-            let compiler = std::thread::Builder::new().stack_size(COMPILER_STACK_BYTES);
-            let running = compiler.spawn_scoped(scope, || Program::compile_here(sources)).map_err(|_| Refused::NoMemory)?;
-            running.join().map_err(|_| Refused::CompilerStopped)
-        });
-        compiled?
+        Program::compile_within(COMPILER_TIME, sources)
+    }
+
+    fn compile_within(time: Duration, sources: &[(&str, &str)]) -> Result<Program, Refused> {
+        let owned: Vec<(String, String)> = sources.iter().map(|(file, text)| ((*file).to_string(), (*text).to_string())).collect();
+        let (answer, compiled) = sync_channel(1);
+        let compiler = std::thread::Builder::new().stack_size(COMPILER_STACK_BYTES);
+        let compile = move || {
+            let sources: Vec<(&str, &str)> = owned.iter().map(|(file, text)| (file.as_str(), text.as_str())).collect();
+            drop(answer.send(Program::compile_here(&sources)));
+        };
+        compiler.spawn(compile).map_err(|_| Refused::NoMemory)?;
+        compiled.recv_timeout(time).unwrap_or_else(|silent| {
+            Err(match silent {
+                RecvTimeoutError::Timeout => Refused::TimeRanOut(time),
+                RecvTimeoutError::Disconnected => Refused::CompilerStopped,
+            })
+        })
     }
 
     fn compile_here(sources: &[(&str, &str)]) -> Result<Program, Refused> {
@@ -258,13 +273,20 @@ impl Program {
         if let Some(problem) = limits::too_large(sources) {
             return Err(Refused::Source(vec![problem]));
         }
+        if !limits::memory_to_read(sources) {
+            return Err(Refused::NoMemory);
+        }
         let tokens: Vec<_> = sources.iter().map(|(file, text)| tokenize_program(text, &id(file), &options, 0, 0).0).collect();
         let unreadable = tokens.iter().filter_map(|tokens| limits::unreadable(tokens));
         let unreadable: Vec<Problem> = unreadable.chain(limits::too_long(&tokens)).collect();
         let unsimulated = limits::unsimulated(&tokens);
+        let enough_memory = limits::memory_to_compile(&tokens);
         drop(tokens);
         if !unreadable.is_empty() {
             return Err(Refused::Source(unreadable));
+        }
+        if !enough_memory {
+            return Err(Refused::NoMemory);
         }
         let outlines: Vec<_> = sources.iter().map(|(file, text)| (*file, *text, outline::outline(file, text))).collect();
         let addressed = outlines.iter().filter(|(_, text, _)| text.contains('%'));
@@ -280,9 +302,12 @@ impl Program {
         let sources = sources.iter().map(|(file, text)| (*file, unqualified.get(*file).map_or(*text, String::as_str)));
         let sources: Vec<(&str, &str)> = sources.chain(added.copied()).collect();
         let parsed: Vec<_> = sources.iter().filter_map(|(file, text)| parse_program(text, &id(file), &options).ok()).collect();
-        let refused = limits::refused_declarations(&parsed);
-        if !refused.is_empty() {
-            return Err(Refused::Source(refused));
+        let declared = limits::declared(&parsed);
+        if !declared.refused.is_empty() {
+            return Err(Refused::Source(declared.refused));
+        }
+        if !limits::memory_to_expand(declared.members) {
+            return Err(Refused::NoMemory);
         }
         let mut project = MemoryBackedProject::new(options);
         for (file, text) in &sources {
@@ -290,8 +315,17 @@ impl Program {
         }
         let compiled = ironplc_project::compile(&mut project, &EmptyLookup, Vec::new());
         let Some(container) = compiled.container else {
+            if compiled.diagnostics.iter().any(limits::is_out_of_a_jumps_reach) {
+                return Err(Refused::Source(vec![limits::too_much_code(&outlines)]));
+            }
             return Err(Refused::Source(compiled.diagnostics.iter().map(Problem::of_the_compiler).collect()));
         };
+        if limits::jumps_may_be_wrong(&container) {
+            return Err(Refused::Source(vec![limits::too_much_code(&outlines)]));
+        }
+        if limits::constants_may_be_wrong(&container) {
+            return Err(Refused::Source(vec![limits::too_many_constants()]));
+        }
         let instances = container.task_table.programs.len();
         if instances != 1 {
             return Err(Refused::Programs(instances));
@@ -396,7 +430,14 @@ fn said_about_the_program(label: &str) -> Option<&str> {
 
 #[cfg(test)]
 mod tests {
-    use super::{said_about_the_program, without_flags};
+    use super::{said_about_the_program, without_flags, Program, Refused};
+    use std::time::Duration;
+
+    #[test]
+    fn req_plc_027_a_compiler_that_does_not_end_is_left_and_refused() {
+        let refused = Program::compile_within(Duration::ZERO, &[("main.st", "PROGRAM Main\nEND_PROGRAM\n")]);
+        assert_eq!(refused.unwrap_err(), Refused::TimeRanOut(Duration::ZERO));
+    }
 
     #[test]
     fn req_plc_003_a_message_never_names_a_path_of_the_machine_that_built_iron() {

@@ -64,7 +64,8 @@ plc/
 - `iron validate` MUST refuse, at its line and before compiling, code the
   compiler cannot survive: more than 256 levels of blocks, parentheses, and
   operators of one expression together, a variable reached through more than 8
-  members and subscripts, an `IF` with more than 1000 `ELSIF` branches, and a
+  members and subscripts, an `IF` with more than 1000 `ELSIF` branches,
+  counting those of the blocks around it, and a
   declaration that holds more than 65 536 array elements and variables,
   types it uses included. A compiler that stops without a diagnostic MUST be
   an error, never the end of the process that asked. `REQ-PLC-016 unit`
@@ -73,6 +74,22 @@ plc/
   variables declared in one block, structure, or configuration: the compiler's
   memory grows with the source and its time with the square of the variables
   and of the open comments. `REQ-PLC-023 unit`
+- `iron validate` MUST end with an answer for any source. A syntax error, and
+  every subscript, makes the compiler read what is nested around it twice at
+  each level, so code of which it could read more than 10 000 words again is
+  refused at its line: about 11 parentheses inside one another. So are types
+  that together hold more than 250 000 variables, counting those of the types
+  inside them each time, because the compiler copies them. A compiler that has
+  not finished after 60 s is an error, and so is a process whose memory limit
+  leaves less than the source needs
+  ([ADR 0064](../decisions/0064-the-compiler-runs-inside-limits.md)).
+  `REQ-PLC-027 unit`
+- A program that IronPLC translates wrongly because of its size MUST be
+  refused, never simulated: an `IF`, `CASE`, or loop that compiles to more than
+  32 KB, a program or block with a jump and more than 64 KB, and more than
+  65 536 different constants. The compiler cuts the longer distance or number
+  to 16 bits, and a scenario would execute other code than the text says.
+  `REQ-PLC-028 unit`
 - A variable of the program or of a list may keep its address
   (`AT %MW4 : INT`); a scenario treats it as any variable. What a scenario
   would compute wrongly MUST be refused: an address used without a name, one
