@@ -14,7 +14,9 @@ MCP server, which `.mcp.json` declares.
 2. **Read the topic** (below) before the first change of that kind.
 3. **Change**: `generate` for a new entry, `edit` for an existing one. They
    put it where it belongs, keep every comment, and write nothing that would
-   not validate. `--dry-run` (`dry_run`) shows the diff.
+   not validate. `--dry-run` (`dry_run`) shows the diff. The status
+   `written_with_errors` means that the files are written and the project,
+   with its PLC program, has a new error: fix what `diagnostics` names.
 4. **Check**: run `validate` after every change made by hand, and fix what it
    reports before you stop. Each diagnostic has a `code`, the place, a
    `message`, and a `hint`: read the hint as the next instruction.

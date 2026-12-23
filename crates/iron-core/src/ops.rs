@@ -779,7 +779,13 @@ impl Caused {
         let counts = format!("{}, {}", plural(self.report.tags, "tag"), plural(self.report.commands, "command"));
         let verdict = match (self.report.errors(), self.still_needed.is_empty()) {
             (0, true) => "not valid yet:".to_string(),
-            (0, false) => "this change is right by itself; `iron validate` fails until this is done:".to_string(),
+            (0, false) => {
+                let new = match self.report.diagnostics.len() {
+                    0 => String::new(),
+                    warnings => format!(", {}", plural(warnings, "new warning")),
+                };
+                format!("no other new error{new}; `iron validate` fails until this is done:")
+            }
             (errors, true) => plural(errors, "error"),
             (errors, false) => format!("{}; the PLC program also lacks:", plural(errors, "error")),
         };
@@ -817,6 +823,14 @@ impl Caused {
         if self.earlier_errors > 0 {
             json["earlier_errors"] = json!(self.earlier_errors);
         }
+    }
+
+    fn outcome(&self, landed: &Landed, mut json: Json, text: String) -> Outcome {
+        let without_errors = self.report.errors() == 0;
+        if !without_errors && !landed.written.is_empty() {
+            json["status"] = json!(WRITTEN_WITH_ERRORS);
+        }
+        Outcome { json, text, ok: without_errors && landed.passed() }
     }
 }
 
@@ -877,6 +891,7 @@ fn after(files: &Files, changed: &Files, removed: &BTreeSet<String>) -> Files {
 }
 
 const NEEDS_PERSON: &str = "needs_person";
+const WRITTEN_WITH_ERRORS: &str = "written_with_errors";
 
 pub(crate) const HOW_A_PERSON_ACCEPTS: &str =
     "Nothing was written: this can move equipment, so only a person can accept it. A request, or an approval in a \
@@ -1112,7 +1127,7 @@ fn generate_entry(call: &Call, request: &generate::Request, dry_run: bool) -> Re
     }
     let mut text = landed.text(&diff, &about, Some(format!("✅ {what} {name} added to {}\n", generated.file)));
     landed.describe(&mut json, &mut text);
-    Ok(Outcome { json, text, ok: landed.passed() })
+    Ok(caused.outcome(&landed, json, text))
 }
 
 fn complete_command(call: &Call, request: &generate::Request) -> Option<(String, Vec<String>)> {
@@ -1178,7 +1193,7 @@ fn edit_config(call: &Call, dry_run: bool) -> Result<Outcome, String> {
     caused.describe(&mut json);
     let mut text = landed.text(&diff, &caused.text(), None);
     landed.describe(&mut json, &mut text);
-    Ok(Outcome { json, text, ok: landed.passed() })
+    Ok(caused.outcome(&landed, json, text))
 }
 
 fn refusal(files: &Files, diagnostics: Vec<Diagnostic>, said: &str) -> Outcome {
@@ -1332,7 +1347,7 @@ fn packages(call: &Call) -> Result<Outcome, String> {
     if !landed.written.is_empty() {
         next.iter().for_each(|next| _ = writeln!(text, "{next}"));
         if !valid {
-            json["status"] = json!("written_with_errors");
+            json["status"] = json!(WRITTEN_WITH_ERRORS);
             let done = if action == "remove" { "The package is removed" } else { "The package is written" };
             let _ = writeln!(text, "{done} and the project does not validate: fix the errors above, or take the files back with Git.");
         }
