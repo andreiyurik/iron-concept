@@ -151,14 +151,14 @@ Then make one screen for the whole station. Create the folder with
 ```yaml
 title: Station
 widgets:
-  - { type: alarm_panel, areas: [pump_1, pump_2, pump_3] }
+  - { type: alarm_panel }
   - { type: faceplate, area: pump_1 }
   - { type: faceplate, area: pump_2 }
   - { type: trend, tags: [pump_1.current, pump_2.current, pump_3.current], width: full }
 ```
 
-`alarm_panel` shows the alarms of the areas you name, or of the whole site if you name
-none. The name of the file matters: `station` is no area here, so the screen is a new
+`alarm_panel` shows the alarms of the whole site; with `areas: [pump_1]` only those of
+the areas you name. The name of the file matters: `station` is no area here, so the screen is a new
 entry under **Dashboards**. A file named like an area, `pump_1.yaml`, replaces the
 screen of that area.
 

@@ -144,9 +144,11 @@ person on shift must tell these cases apart:
 | **Rejected**: nothing was written | IRON did not send it, for example because it came too soon after the last start | Read the reason, correct it or wait, and send again |
 | **Failed**: there was no connection to the device | The PLC does not answer. Nothing was sent | Operate locally; call whoever looks after the PLC |
 | **Failed**: the equipment did not reach the new value in time | The PLC **took** the value, but the equipment did not follow. It may still move | Go and look: a stuck valve, local mode, a dead sensor |
-| **Failed**: outcome unknown | The answer was lost. The PLC may or may not have the value | Look at the equipment **before** you send anything again |
+| **Outcome unknown**, or no answer came | The answer was lost. The PLC may or may not have the value | Look at the equipment **before** you send anything again |
+| Any card with the words *check the equipment* | IRON cannot say what the equipment did, even when the card says **Rejected** | The same: look first |
 
-A command that has ended is never sent again by itself, not even after a restart.
+IRON never repeats a command that has ended, not even after a restart. A rule, the next
+section, may send a new one.
 **Commands** lists every one, with its result and who sent it.
 
 A *cooldown* is the shortest time between two starts; it protects the motor. The
@@ -175,6 +177,10 @@ With this tank the level stays at 90, so you see only the closing. The valve car
 manual**: the card shows **MANUAL**, the rule sends nothing, and you still can.
 **Resume automation** gives it back. That sends nothing by itself: the rule acts at
 its next change.
+
+The rule needs a good value. If the level sensor fails, the rule does nothing and the
+valve stays as it is, so a rule never replaces the overflow pipe. After a restart of the
+server a rule whose condition is still true sends its command again.
 
 `iron review` lists everything here that can move equipment. Read it, then save:
 

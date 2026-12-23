@@ -169,7 +169,7 @@ The steps are the same, but `iron probe` reads Modbus only.
 
 | Protocol | Example `source` | Details |
 |---|---|---|
-| Siemens S7 | `s7://plc_s7/DB10.DBD4` | [S7](../specs/protocol-drivers.md#siemens-s7): the PLC must permit PUT/GET |
+| Siemens S7 | `s7://plc_s7/DB10.DBD4` | [S7](../specs/protocol-drivers.md#siemens-s7): the PLC must permit PUT/GET, which has no login: keep it inside the control network |
 | OPC UA | `opcua://plc_opc/ns=3;s=Reactor.Temp` | [OPC UA](../specs/protocol-drivers.md#opc-ua): encryption and login |
 | MQTT | `mqtt://broker/tele/barn/SENSOR?field=DS18B20.Temperature` | [MQTT](../specs/protocol-drivers.md#mqtt): sensors behind a broker |
 

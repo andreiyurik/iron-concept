@@ -18,7 +18,8 @@ Put the project on GitHub or a similar service. Everyone, an agent too, pushes a
 1. Protect the main branch, so that every change needs a review.
 2. In `.github/CODEOWNERS` write your account in place of `@OWNER`, remove the
    `#` before each rule, and turn on *Require review from Code Owners*. Until then
-   the file does nothing.
+   the file does nothing. Its rules do not name every file that can move equipment, a
+   device type for example; `iron review` below does.
 3. Run these in *CI*, the service's automatic checks. Install `iron` there
    [as on your computer](first-project.md#1-install), and check out the full
    history, not only the last commit:
@@ -29,9 +30,10 @@ iron test --sim
 iron review origin/main...HEAD --check
 ```
 
-The last one fails when the branch can move equipment. Do not make it pass: it is
-the signal to read that change with care and to merge it on purpose. So do not
-make it a required check, or nobody can merge.
+Make the first two a required check. Put the last one in a job of its own that is not
+required: it fails when the branch can move equipment, and that is the signal to read
+the change with care and to merge it on purpose. A weaker or removed alarm does **not**
+make it fail. It is only named in the output, so read the output of a green run too.
 
 ## 2. Let an agent read the running site
 
@@ -49,13 +51,14 @@ For a server you started by hand, name the same folder as in `iron server`:
 iron token add agent --data-dir ~/farm-data
 ```
 
-It prints the token once. Save it in the file `~/site-token` on the agent's computer,
-then close the file to others and tell IRON where the site is, before you start the
-agent in the same terminal:
+It prints the token once. The agent works on **another** computer, never on the site's:
+there it could do whatever that computer's user can. Save the token there in the file
+`~/site-token`, close the file to others, and tell IRON where the site is, before you
+start the agent in the same terminal:
 
 ```bash
 chmod 600 ~/site-token
-export IRON_SITE_URL=http://127.0.0.1:4000
+export IRON_SITE_URL=https://ADDRESS-OF-THE-SITE:4000
 export IRON_SITE_TOKEN_FILE=~/site-token
 iron site values --area tank
 ```
@@ -65,8 +68,7 @@ age_s=38  quality=GOOD  tag=tank.pressure  unit=bar  value=2.5299999713897705
 age_s=38  quality=GOOD  tag=tank.temperature  unit=°C  value=21.5
 ```
 
-`IRON_SITE_URL` is the address you open the site with in a browser. From another
-computer it starts with `https://`. If the site made its own certificate, copy
+`IRON_SITE_URL` is the address you open the site with in a browser. If the site made its own certificate, copy
 `tls/cert.pem` from its data folder and name the copy in `IRON_SITE_CERT`.
 
 With the same `--data-dir`, `iron token list` shows when the token was last used, and

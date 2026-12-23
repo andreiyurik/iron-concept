@@ -61,18 +61,25 @@ protects the motor. IRON writes nothing and answers the agent:
 
 The agent shows you the change and stops. If you agree, run the `apply` command
 yourself, in your own terminal. It shows the change once more and asks you to type a
-number. A "yes" in the chat accepts nothing. If you do not agree, nothing has happened. Before every commit, ask IRON what can move
-equipment:
+number. A "yes" in the chat accepts nothing. If you do not agree, nothing has happened.
+
+Before every commit, ask IRON what the changes mean for the plant:
 
 ```bash
 iron review
 ```
 
 ```text
+⚠️  1 alarm weaker or gone:
+  config/tags/station.yaml: 1 alarm changed: station.tank_level.high
+    limit: 45 → 90  weaker: raised further from normal
 ⚠️  1 change can move equipment:
   command pump_1.run changed  config/types/pump.yaml:36
     cooldown: 10s → 5s
 ```
+
+Read the first part with the same care. An alarm moves nothing, so IRON lets the agent
+change or remove it without asking you, and this list is where you find out.
 
 ## 3. What it cannot do, and why
 
