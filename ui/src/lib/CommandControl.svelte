@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { describe, feedbackText, shown, unsuccessful } from './command';
   import CommandRule from './CommandRule.svelte';
   import ConfirmStep from './ConfirmStep.svelte';
@@ -7,6 +8,7 @@
   import Button from './kit/Button.svelte';
   import Select from './kit/Select.svelte';
   import { submitCommand } from './submit';
+  import { unsettled } from './unsettled.svelte';
   import type { CommandDefinition, CommandEntry, TagInfo, TagState, Words } from './types';
 
   const BOOL_CHOICES = [
@@ -35,6 +37,8 @@
   let latest = $state('');
   let sending = $state(false);
   let requestId = '';
+  let closed = false;
+  onDestroy(() => (closed = true));
 
   let entry = $derived((latest ? commands.find((c) => c.id === latest) : undefined) ?? commands.find((c) => c.command === def.command) ?? null);
 
@@ -58,14 +62,33 @@
     confirming = def.command;
   }
 
+  function learn(sent: string, found: CommandEntry): boolean {
+    if (closed || confirming !== def.command || requestId !== sent) return false;
+    latest = found.id;
+    refusal = '';
+    confirming = null;
+    return true;
+  }
+
+  function cancel(): void {
+    confirming = null;
+    refusal = '';
+  }
+
   async function send(): Promise<void> {
     const value = parsed();
     if (value === null) return;
     sending = true;
-    const result = await submitCommand(def.command, value, requestId);
+    const sent = { command: def.command, value, requestId };
+    const result = await submitCommand(sent.command, value, sent.requestId);
     if (result.entry) latest = result.entry.id;
     refusal = result.refusal;
-    if (!result.transportFailed) confirming = null;
+    if (result.transportFailed) {
+      if (result.outcomeUnknown) unsettled.add(sent, (found) => learn(sent.requestId, found));
+    } else {
+      unsettled.drop(sent.requestId);
+      confirming = null;
+    }
     if (!(await onrefresh()) && result.entry) {
       refusal = 'Sent; refreshing the journal failed — it retries, and the record will appear below.';
     }
@@ -108,7 +131,7 @@
       {/if}
     </div>
     {#if confirming === def.command}
-      <ConfirmStep label="Confirm {name ?? def.command}" testid="confirm-step" confirmTestid="confirm-button" cancelTestid="cancel-button" busy={sending} onconfirm={() => void send()} oncancel={() => (confirming = null)}>
+      <ConfirmStep label="Confirm {name ?? def.command}" testid="confirm-step" confirmTestid="confirm-button" cancelTestid="cancel-button" busy={sending} onconfirm={() => void send()} oncancel={cancel}>
         Set {#if name === undefined}<code>{def.command}</code>{:else}{name}{/if} from <strong>{current}</strong> to
         <strong>{shown(parsed(), def.unit)}</strong>{#if def.max_step !== null}; max step {def.max_step}{/if}. This writes to the device.
       </ConfirmStep>
@@ -116,7 +139,7 @@
     {#if refusal}
       <p class="banner fault-text" role="alert" data-testid="command-error">{refusal}</p>
     {/if}
-    {#if entry}
+    {#if entry && !unsettled.covers(def.command)}
       <p class="state" class:fault-text={unsuccessful(entry)} aria-live="polite" data-testid="command-state" data-state={entry.state}>
         <Badge tone={unsuccessful(entry) ? 'fault' : 'neutral'}>{COMMAND_STATE_WORDS[entry.state]}</Badge>
         {shown(entry.value, def.unit)} · {describe(entry)}{#if entry.corrections > 0}<Badge tone="fault">{entry.corrections} correction(s) arrived later — see the journal</Badge>{/if}

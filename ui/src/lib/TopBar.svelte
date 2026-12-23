@@ -9,6 +9,7 @@
     site: string;
     now: number;
     connection: Connection;
+    loading: boolean;
     dev: DevStatus | null;
     identity: string;
     role: string;
@@ -16,7 +17,7 @@
     onlogout: () => void;
   }
 
-  let { site, now, connection, dev, identity, role, suspectSamples, onlogout }: Props = $props();
+  let { site, now, connection, loading, dev, identity, role, suspectSamples, onlogout }: Props = $props();
 
   const STATUS_TEXT: Record<Connection, string> = {
     connecting: 'connecting…',
@@ -47,7 +48,7 @@
     {#if dev}<span class="dev" data-testid="dev-generation" title="iron dev: configuration {dev.config}"
         >dev · configuration {dev.generation}</span
       >{/if}
-    {STATUS_TEXT[connection]}
+    {loading && link.blind ? 'loading the current state…' : STATUS_TEXT[connection]}
   </p>
   <p class="who" data-testid="session">
     <span>{identity} · {role}</span>

@@ -239,7 +239,8 @@ Normative:
   offline, when the machine has slept, or when nothing has arrived for 6 s
   (the server speaks at least every 2 s, `REQ-API-032`), checked every second;
   a restart the server announced (code 1012) gets the same 6 s to come back
-  before it counts. While blind, on every screen: a strip says there is no
+  before it counts. The first snapshot after a connection may take 30 s: the
+  page stays blind and says that it is loading. While blind, on every screen: a strip says there is no
   live data and gives the time of the last known state; every value that was
   `GOOD` reads `UNCERTAIN`, on cards, tables, faceplates, and mimics alike;
   every panel says `NOT CURRENT` with that time; a trend ends where the data
@@ -250,7 +251,13 @@ Normative:
   acknowledgement, and its controls for them are off. A command on its way
   when the link was lost MUST read as outcome unknown, and the page never
   sends it again by itself: only a person's press of Confirm repeats it, under
-  the same `request_id` (`REQ-CMD-015`). `REQ-VIS-046 integration`
+  the same `request_id` (`REQ-CMD-015`), and a new command cannot be asked for
+  in that dialog until it is closed. The unknown command stays named on every
+  screen, through Cancel, a next command, and a change of screen, with the
+  note that Cancel does not recall it, until the journal knows that
+  `request_id` or a person dismisses it; then the journal's result is the only
+  one shown. The strip sends a person who must stop something now to the stop
+  at the equipment. `REQ-VIS-046 integration`
 - The alarm list MUST show each alarm's priority as text (`P1`–`P4`) in a
   color of its own, distinct for each of the four priorities and from the
   fault color; an unacknowledged alarm's priority mark MUST be filled and

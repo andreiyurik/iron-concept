@@ -56,6 +56,7 @@ async function askForVent(page: Page, value: string): Promise<Locator> {
 }
 
 async function expectBlindEverywhere(page: Page): Promise<void> {
+  await expect(page.getByTestId('blind')).toContainText('use the stop at the equipment');
   await expect(page.getByTestId('last-known')).toHaveText(/^\d\d:\d\d:\d\d$/);
   await expect(page.getByTestId('alarm-banner')).toContainText('Alarms not known');
   await expect(page.getByTestId('clock-trust')).toHaveCount(0);
@@ -177,10 +178,11 @@ test('REQ-VIS-046: a command on its way when the link is lost reads as unknown a
   await shot(page, 'command-blind');
   site.signal('SIGCONT');
   await expect(page.getByTestId('blind')).toHaveCount(0, { timeout: BACK_WITHIN_MS });
-  await expect(control.getByTestId('command-error')).toContainText('outcome is unknown');
   await page.waitForTimeout(5_000);
   expect(sent).toHaveLength(1);
-  expect(await page.locator(`[data-testid="journal-row"][data-command="${vent}"]`).count()).toBeLessThanOrEqual(1);
+  const journaled = await page.locator(`[data-testid="journal-row"][data-command="${vent}"]`).count();
+  expect(journaled).toBeLessThanOrEqual(1);
+  await expect(control.getByTestId('command-error')).toHaveCount(journaled === 1 ? 0 : 1);
   await shot(page, 'command-back');
 });
 
@@ -201,6 +203,145 @@ test('REQ-VIS-046: a command the server took and never finished telling about re
   await expect(state).toHaveAttribute('data-state', 'FAILED');
   await expect(state).toContainText('outcome unknown');
   expect(sent).toHaveLength(1);
+});
+
+async function loseAnswers(page: Page, reachesServer: boolean): Promise<void> {
+  await page.route('**/api/v1/commands', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    if (reachesServer) await route.fetch();
+    return route.abort();
+  });
+}
+
+test('REQ-VIS-046: pressing a mimic button again while its command has no answer makes no second command', async ({ page }) => {
+  await start(quiet);
+  const ids: string[] = [];
+  await page.route('**/api/v1/commands', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    ids.push(route.request().postDataJSON().request_id);
+  });
+  await open(page, 'mimics');
+  const button = page.locator('#vent-open');
+  await expect(button).toHaveClass(/iron-command(\s|$)/, { timeout: 20_000 });
+  await button.click();
+  await page.getByTestId('mimic-confirm-button').click();
+  await expect.poll(() => ids.length).toBe(1);
+  await button.click();
+  site.signal('SIGSTOP');
+  await expect(page.getByTestId('mimic-command-error')).toContainText('outcome is unknown', { timeout: NOTICED_WITHIN_MS });
+  site.signal('SIGCONT');
+  await expect(page.getByTestId('blind')).toHaveCount(0, { timeout: BACK_WITHIN_MS });
+  await button.click();
+  await page.getByTestId('mimic-confirm-button').click();
+  await expect.poll(() => ids.length).toBe(2);
+  expect(new Set(ids).size).toBe(1);
+});
+
+test('REQ-VIS-046: an unknown outcome outlives Cancel, the next command, and a change of screen, and no older result stands in for it', async ({ page }) => {
+  await start(quiet);
+  await open(page, 'commands');
+  const control = await askForVent(page, '150');
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-state')).toHaveAttribute('data-state', 'REJECTED');
+  await loseAnswers(page, false);
+  await askForVent(page, '40');
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-error')).toContainText('Cancel does not recall it');
+  await expect(control.getByTestId('command-state')).toHaveCount(0);
+  await control.getByTestId('cancel-button').click();
+  await expect(control.getByTestId('command-error')).toHaveCount(0);
+  await askForVent(page, '10');
+  const warning = page.getByTestId('unsettled');
+  await expect(warning).toContainText('40');
+  await expect(warning).toContainText('outcome unknown');
+  await page.getByTestId('nav-overview').click();
+  await expect(warning).toBeVisible();
+  await warning.getByTestId('unsettled-dismiss').click();
+  await expect(warning).toHaveCount(0);
+});
+
+test('REQ-VIS-046: once the journal knows a command whose answer was lost, its result is the only one shown', async ({ page }) => {
+  await start(quiet);
+  await loseAnswers(page, true);
+  await open(page, 'commands');
+  const control = await askForVent(page, '40');
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-state')).toContainText('40 %', { timeout: 10_000 });
+  await expect(control.getByTestId('command-error')).toHaveCount(0);
+  await expect(control.getByTestId('confirm-step')).toHaveCount(0);
+  await expect(page.getByTestId('unsettled')).toHaveCount(0);
+});
+
+test('REQ-VIS-046: while blind no alarm can be acknowledged and the buttons look it at once; one cut off by the loss is not called failed', async ({ page }) => {
+  await start(tankLow);
+  await open(page, 'alarms');
+  const buttons = [page.getByTestId(`ack-${tankAlarm}`), page.getByTestId('ack-all')];
+  await expect(buttons[0]).toBeVisible({ timeout: 20_000 });
+  const ink = (button: Locator) =>
+    button.evaluate((e) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--text-disabled)';
+      e.parentElement?.append(probe);
+      const disabled = getComputedStyle(probe).color;
+      probe.remove();
+      return { shown: getComputedStyle(e).color, disabled };
+    });
+  for (const button of buttons) {
+    const now = await ink(button);
+    expect(now.shown).not.toBe(now.disabled);
+  }
+  site.signal('SIGSTOP');
+  await buttons[0].click();
+  await expect(page.getByTestId('blind')).toBeVisible({ timeout: NOTICED_WITHIN_MS });
+  for (const button of buttons) {
+    const now = await ink(button);
+    expect(now.shown).toBe(now.disabled);
+    await expect(button).toBeDisabled();
+  }
+  await expect(page.locator('main')).toContainText('it is not known whether the server recorded it');
+  await expect(page.locator('main')).not.toContainText('Could not');
+  await shot(page, 'alarms-blind');
+});
+
+test('REQ-VIS-045: a first snapshot that takes longer than the silence limit is waited for, not fetched again and again', async ({ page }) => {
+  await start(quiet);
+  let connections = 0;
+  await page.routeWebSocket('**/api/v1/ws', (ws) => {
+    connections++;
+    const server = ws.connectToServer();
+    let snapshotAt = 0;
+    server.onMessage((data) => {
+      const { type } = JSON.parse(String(data)) as { type: string };
+      if (type === 'snapshot') snapshotAt = Date.now() + 9_000;
+      if (type === 'hello') ws.send(data);
+      else setTimeout(() => ws.send(data), Math.max(0, snapshotAt - Date.now()));
+    });
+  });
+  await page.goto(`${site.base}/#/overview`);
+  await expect(page.getByTestId('connection')).toContainText('loading the current state', { timeout: 20_000 });
+  await expect(page.getByTestId('alarm-banner')).toContainText('Alarms not known');
+  await expect(page.getByTestId('connection')).toContainText('live', { timeout: 20_000 });
+  expect(connections).toBe(1);
+});
+
+test('REQ-VIS-045: after a return no trend line crosses the time without data, even before the history is read', async ({ page }) => {
+  await start(quiet);
+  await open(page, 'area/site/all');
+  const line = page.getByTestId(`sparkline-${tank}`).locator('path');
+  await expect(line).toBeAttached({ timeout: 20_000 });
+  await page.route('**/api/v1/history?*', () => {});
+  site.signal('SIGKILL');
+  await expect(page.getByTestId('blind')).toBeVisible({ timeout: CLOSED_WITHIN_MS });
+  await page.waitForTimeout(3_000);
+  site = await site.restart(set(tankLow));
+  await expect(page.getByTestId('blind')).toHaveCount(0, { timeout: BACK_WITHIN_MS });
+  await expect(page.getByTestId(`value-${tank}`)).toHaveText('12', { timeout: 20_000 });
+  const [beforeTheLoss, ...sinceTheReturn] = (await line.getAttribute('d'))!.split('M').filter((segment) => segment !== '');
+  const rightEdge = 198;
+  const outage = 0.9;
+  const lineEnds = Number(beforeTheLoss.match(/H([\d.]+)\s*$/)![1]);
+  const lineResumes = Math.min(rightEdge, ...sinceTheReturn.map((segment) => Number.parseFloat(segment)));
+  expect(lineResumes - lineEnds).toBeGreaterThanOrEqual(outage);
 });
 
 async function tabTo(page: Page, target: Locator): Promise<void> {

@@ -101,6 +101,7 @@
 
 .k-btn:disabled,
 .k-btn[aria-disabled='true'] {
+  transition: none;
   --k-bg: transparent;
   --k-border: var(--disabled-fill);
   --k-color: var(--text-disabled);
