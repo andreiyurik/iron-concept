@@ -14,7 +14,8 @@ Three places, three questions:
 
 - **Is it healthy now, and was it yesterday?** The `_iron.*` system tags,
   on the dashboard and in history: `_iron.local.connections.<alias>.online`,
-  `_iron.local.buffer.persistent`, `_iron.notify.*`. Alarms can be set on them.
+  `_iron.local.buffer.persistent`, `_iron.notify.*`. An alarm cannot
+  be set on them yet.
 - **What went wrong, and why?** The process log, below.
 - **Who did what?** The alarm journal (acknowledge, shelve) and the command
   journal. The log is not the audit trail.

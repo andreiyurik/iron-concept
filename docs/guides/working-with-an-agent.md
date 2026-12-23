@@ -5,87 +5,134 @@ type: guide
 
 # Working with an Agent
 
-How to let an AI agent work on an IRON project. IRON contains no model and
-calls none; the agent runs in your own tool. What each operation promises is
-in [agent-interface.md](../specs/agent-interface.md).
+At the end of this page an AI agent has changed your project, and has been
+stopped at a change that can move equipment.
 
-## Before you start
+IRON contains no AI. You bring an agent, a program such as Claude Code or Codex,
+and it uses IRON's tools through *MCP*, a common way to give an agent tools. The
+answers of IRON below are from a real run; the words of your agent will differ.
 
-1. Commit the project: `git add . && git commit -m "start"`. `iron new` has
-   already made the repository.
-2. Protect the main branch on your hosting service, so a change needs your
-   review.
-3. In `.github/CODEOWNERS`, put your account in place of the placeholder,
-   uncomment the rules, and turn on review by code owners. Until you do, the
-   file does nothing.
-4. In CI, run `iron validate`, `iron test --sim`, and
-   `iron review origin/main...HEAD --check`. The last one fails when a change
-   can move equipment; that failure is your signal to read it, and you merge
-   it deliberately.
+You need the `my_station` project from [Your first project](first-project.md),
+with everything committed: then `git diff` shows exactly what the agent did.
 
-## An agent on your computer
+## 1. The first change
 
-1. Check that `iron version` works in the terminal the agent's client starts
-   from.
-2. Open the project directory in the client. One that reads `.mcp.json`
-   finds the `iron` server and asks you to approve it. For another client,
-   register the command `iron agent mcp .` with the project as its working
-   directory.
-3. Ask for something small: "raise the high alarm of zone 1 temperature to
-   34 and check it".
-4. When the agent answers `needs_person`, it shows you the change and a
-   command. To accept, run the command in your own terminal: it shows the
-   change again and asks; type the number it shows. "I approve" in the chat accepts
-   nothing. Any change to a mimic or a dashboard that has a command button
-   comes this way: open it under `iron dev` and look before you commit.
-5. Before you commit, run `iron review`.
+1. Start your agent in the project folder. The file `.mcp.json` there names the
+   `iron` server, and a client that reads it asks you to approve the server. In
+   another client, add an MCP server with the command `iron agent mcp .`, started
+   in the project folder.
+2. Ask: *Raise the high level alarm of the tank to 90 % and check the project.*
+3. Look at what changed:
 
-## Letting it read the running site
+```bash
+git diff
+```
 
-1. On the server's host, as the service's user, run `iron token add agent`.
-   It prints the token once.
-2. Save the token on the agent's computer in a file outside the project,
-   readable by you alone (`chmod 600`).
-3. Start the agent's client with `IRON_SITE_URL=https://HOST:PORT` and
-   `IRON_SITE_TOKEN_FILE` naming that file.
-4. If the site has a self-signed certificate, copy `tls/cert.pem` from the
-   server's data directory and name the copy in `IRON_SITE_CERT`.
-5. Check it yourself with `iron site values`. The agent has the same as the
-   `site` tool.
-6. When you are done, run `iron token revoke agent` on the host.
-   `iron token list` shows when and from where it was last used.
+```text
+...
+       high:
+-        limit: 85
++        limit: 90
+         priority: 2
+...
+```
 
-For a simulated site on your own computer (`iron dev`) none of this is
-needed.
+The agent needs no explanation from you: `AGENTS.md` in the project tells it how
+to work. Keep requests small, and name the area: "the tank in `station`".
 
-## A small local model
+## 2. The change it may not make
 
-The steps are the same. These help a model with a small context:
+Now ask: *Shorten the pause between two starts of pump 1 to 5 seconds.* That pause
+protects the motor. IRON writes nothing and answers the agent:
 
-- Give the client only the `iron` server. Its tools and `AGENTS.md` are the
-  whole instruction.
-- Name the area in the request, so that the model reads one area and not the
-  whole plant.
-- Ask for one change at a time and let it run `validate` after each.
+```text
+"status": "needs_person"
+"next": "Nothing was written: this can move equipment, so a person decides. ..."
+"apply": "iron edit set pump_1.run.cooldown 5s --base ..."
+```
 
-No local model has been measured on these tasks.
+The agent shows you the change and stops. If you agree, run the `apply` command
+yourself. If not, nothing has happened. Before every commit, ask IRON what can move
+equipment:
 
-## An agent in the cloud
+```bash
+iron review
+```
 
-A cloud agent works on a checkout in its own sandbox. IRON has no remote
-MCP endpoint, and the agent needs no connection to your site.
+```text
+⚠️  1 change can move equipment:
+  command pump_1.run changed  config/types/pump.yaml:36
+    cooldown: 10s → 5s
+```
 
-1. Give the agent the repository, not the site's network.
-2. Install the `iron` binary in the sandbox's setup step.
-3. The agent uses the CLI, or `iron agent mcp .` if its platform starts MCP
-   servers from `.mcp.json`.
-4. It pushes a branch. You read `iron review origin/main...BRANCH` and merge.
+## 3. What it cannot do, and why
 
-## What still depends on you
+| With IRON's tools an agent cannot | Because |
+|---|---|
+| Change a command, a rule, a PLC program, a screen with a command button, or what these read | A wrong one moves equipment |
+| Start a pump, or acknowledge an alarm | Only a person on shift knows who stands beside the machine |
+| Make a user | Whoever may log in decides who may command |
 
-Neither the MCP server nor the CLI writes a change that can move equipment
-without a person at a terminal. An agent that can edit files or imitate a
-terminal can get around that, so the review and the deployment are the
-protection
-([the full statement](../specs/agent-interface.md#what-only-a-person-decides)).
-Do not give an agent your login on the site or a shell on its host.
+**The gap.** Most agents can also edit files and run a terminal. Such an agent can
+go around all of this, and IRON cannot tell it from you. So the real protection is
+that you read `iron review` before a commit, and that the agent has no login to the
+running site and no terminal on its computer. A change to a file moves nothing
+until a person puts it on the site.
+
+The exact list: [what only a person decides](../specs/agent-interface.md#what-only-a-person-decides).
+
+## 4. When several people share the project
+
+Put the project on GitHub or a similar service, let the agent push branches only,
+and make the service enforce the review:
+
+1. Protect the main branch, so that every change needs a review.
+2. In `.github/CODEOWNERS` write your account in place of `@OWNER`, remove the
+   `#` before each rule, and turn on *Require review from Code Owners*. Until then
+   the file does nothing.
+3. Run these in *CI*, the service's automatic checks. Install `iron` there
+   [as on your computer](first-project.md#1-install), and check out the full
+   history, not only the last commit:
+
+```bash
+iron validate
+iron test --sim
+iron review origin/main...HEAD --check
+```
+
+The last one fails when the branch can move equipment. Do not make it pass: it is
+the signal to read that change with care and to merge it on purpose. So do not
+make it a required check, or nobody can merge.
+
+## 5. Let it read the running site
+
+An agent can help to find a fault if it sees values, alarms, history, and the
+command journal. Give it a *read token*, a password that can only read. On the
+site's computer, as the user the server runs as:
+
+```bash
+iron token add agent
+```
+
+It prints the token once. Save it on your computer in a file outside the project
+that only you can read (`chmod 600`), and set these before you start the agent:
+
+```bash
+export IRON_SITE_URL=https://HOST:PORT
+export IRON_SITE_TOKEN_FILE=~/site-token
+iron site values --area station
+```
+
+```text
+age_s=3  quality=GOOD  tag=station.discharge_pressure  unit=bar  value=0.5
+age_s=3  quality=GOOD  tag=station.flow  unit=m³/h  value=0.0
+...
+```
+
+If the site made its own certificate, copy `tls/cert.pem` from the server's data
+folder and name the copy in `IRON_SITE_CERT`. `iron token list` shows when the
+token was last used, and `iron token revoke agent` ends it. `iron dev` on your own
+computer needs no token.
+
+An agent in the cloud works on a copy of the repository. Install `iron` in its
+setup, let it push a branch, and give it neither the site's network nor a token.
