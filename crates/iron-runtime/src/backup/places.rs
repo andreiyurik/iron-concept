@@ -74,6 +74,11 @@ impl Place {
         (self.dir.file_name()? == DEV_DIR).then_some(project)
     }
 
+    pub fn what_it_is(&self) -> String {
+        let simulated = if self.project_around_it().is_some() { ", simulated by iron dev, not a real site" } else { "" };
+        format!("{}{simulated}", plain(&self.dir))
+    }
+
     pub fn how_to_start(&self) -> String {
         match self.project_around_it() {
             _ if self.of_the_service => "sudo systemctl start iron".to_string(),

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use iron_auth::AUTH_FILE;
+use iron_config::visible::one_line;
 use iron_domain::time::Timestamp;
 use iron_sqlite::Migration;
 
@@ -59,7 +60,7 @@ struct Failure(String);
 
 impl Failure {
     fn new(message: String) -> Failure {
-        Failure(message)
+        Failure(one_line(&message))
     }
 }
 
@@ -110,7 +111,7 @@ fn reason(e: &io::Error) -> String {
 }
 
 fn plain(path: &Path) -> String {
-    let text = path.display().to_string();
+    let text = one_line(&path.display().to_string());
     let simple = |c: char| c.is_alphanumeric() || "/._-+:,@%=".contains(c);
     if !text.is_empty() && text.chars().all(simple) {
         text

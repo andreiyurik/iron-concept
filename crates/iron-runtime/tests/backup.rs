@@ -439,25 +439,53 @@ async fn req_dep_028_one_data_directory_serves_one_site_at_a_time() {
     start(&f).await.shutdown().await.unwrap();
 }
 
+fn steady(tags: &[(&str, &str)]) -> String {
+    let one = |(name, source): &(&str, &str)| {
+        format!(
+            "  {name}:\n    source: sim://sine:{source}:5s\n    type: float64\n    unit: \"%\"\n    scan_rate: 100ms\n    range: [0, 100]\n    alarms:\n      high: {{ limit: 80, priority: 1, message: \"{name} high\" }}\n"
+        )
+    };
+    format!("plant:\n{}", tags.iter().map(one).collect::<String>())
+}
+
 #[tokio::test(flavor = "multi_thread")]
-async fn req_ntf_030_a_site_that_gets_notifications_later_does_not_tell_its_old_journal() {
-    let f = fixture("notify-later", &[("config/tags/plant.yaml", NOTIFY_TAGS)]);
-    let site = start(&f).await;
+async fn req_ntf_030_first_notifications_tell_an_alarm_that_is_active_once_and_leave_what_is_over_to_history() {
+    let all_high = steady(&[("known", "90:91"), ("open", "90:91"), ("over", "90:91")]);
+    let f = fixture("notify-later", &[("config/tags/plant.yaml", &all_high)]);
     let journal = f.data.join("alarms.db");
-    eventually("an alarm is journaled", || async {
-        (single_i64(&journal, "SELECT count(*) FROM alarms WHERE unacknowledged = 1") > 0).then_some(())
-    })
-    .await;
+    let until = |sql: &'static str, count: i64| {
+        let journal = &journal;
+        eventually(sql, move || async move { (single_i64(journal, sql) == count).then_some(()) })
+    };
+    let site = start(&f).await;
+    until("SELECT count(*) FROM alarms WHERE unacknowledged = 1", 3).await;
     site.shutdown().await.unwrap();
-    let old = single_i64(&journal, "SELECT max(seq) FROM journal");
-    std::fs::write(f.project.join("config/notifications.yaml"), NOTIFICATIONS).unwrap();
+    std::fs::write(f.project.join("config/tags/plant.yaml"), steady(&[("known", "90:91"), ("open", "90:91"), ("over", "10:11")])).unwrap();
+    let site = start(&f).await;
+    until("SELECT count(*) FROM alarms WHERE tag = 'plant.over' AND active = 0", 1).await;
+    site.shutdown().await.unwrap();
+    {
+        let project = iron_config::check(&iron_config::load(&f.project).unwrap()).project;
+        let mut alarms = iron_server::AlarmJournal::open(&journal, &project).unwrap();
+        let anna = iron_domain::auth::Actor { identity: "anna".into(), role: Role::Operator };
+        let now = Timestamp::from_epoch_ms(common::now_ms());
+        alarms.act(&TagPath::parse("plant.known").unwrap(), "high", &iron_domain::alarm_state::Action::Acknowledge, &anna, now).unwrap();
+    }
+    let policy = "recipients:\n  op: { telegram: 42 }\n  boss: { telegram: 77 }\npolicies:\n  critical:\n    - notify: [op]\n    - after: 1s\n      notify: [boss]\n";
+    std::fs::write(f.project.join("config/notifications.yaml"), policy).unwrap();
     let bot = FakeTelegram::start();
-    let site = iron_runtime::start(with_telegram(&f, bot.base())).await.unwrap();
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    site.shutdown().await.unwrap();
-    let text = sent(&bot);
-    assert_eq!(told_up_to(&text, old), Vec::<i64>::new(), "{text}");
-    assert!(single_i64(&f.data.join("notify.db"), "SELECT value FROM marks WHERE name = 'last_seq'") >= old);
+    for round in 0..2 {
+        let site = iron_runtime::start(with_telegram(&f, bot.base())).await.unwrap();
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        site.shutdown().await.unwrap();
+        let text = sent(&bot);
+        let told = |what: &str| text.matches(what).count();
+        let first = usize::from(round == 0);
+        assert!(!text.contains("plant.over"), "{text}");
+        assert_eq!((told("ACTIVE</b>\nplant.open"), told("ACTIVE</b>\nplant.known")), (first, first), "round {round}: {text}");
+        assert_eq!(told("ACKNOWLEDGED by anna</b>\nplant.known"), first, "{text}");
+        assert_eq!((told("UNACKNOWLEDGED FOR"), told("UNACKNOWLEDGED FOR 0 s</b>\nplant.known")), (first, 0), "round {round}: {text}");
+    }
 }
 
 fn told_up_to(text: &str, last: i64) -> Vec<i64> {
@@ -539,10 +567,11 @@ async fn req_ops_023_a_buffer_kept_elsewhere_is_put_back_by_the_command_the_rest
     let refused = refusal(restore_now(&file, &f.data));
     assert!(refused.contains("fast disk/buffer.db") && refused.contains("Move that file away"), "{refused}");
     std::fs::remove_dir_all(&there).unwrap();
+    std::fs::create_dir(&there).unwrap();
     let restored = restore_now(&file, &f.data).unwrap();
     let shown = restored.to_string();
     assert!(shown.contains("one step is left") && !shown.contains("shows a gap"), "{shown}");
-    let Buffer::Elsewhere { waiting, command, .. } = restored.buffer else { panic!("{shown}") };
+    let Buffer::Elsewhere { waiting, command: Some(command), .. } = restored.buffer else { panic!("{shown}") };
     assert!(waiting >= 50, "{waiting}");
     assert_eq!((stored_between(&f.data, until - 1_000, until - 950), gaps(&f.data)), (0, 0));
     assert!(std::process::Command::new("sh").args(["-c", &command]).status().unwrap().success(), "{command}");
@@ -645,10 +674,17 @@ async fn req_ops_024_a_workshop_another_user_prepared_is_never_used_and_a_folder
     assert_eq!(std::fs::read_dir(&prepared).unwrap().count(), 0);
     let open_to_all = f.root.join("open");
     std::fs::create_dir(&open_to_all).unwrap();
-    std::fs::set_permissions(&open_to_all, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let mode = |dir: &Path, mode: u32| std::fs::set_permissions(dir, std::fs::Permissions::from_mode(mode)).unwrap();
+    mode(&open_to_all, 0o777);
+    mode(f.root.path(), 0o755);
     let message = refusal(save_now(&open_to_all.join("w.tar"), &f.data));
-    assert!(message.contains("other users of this computer can change"), "{message}");
+    assert!(
+        message.contains("other users of this computer can change") && message.contains("mount it again with -o umask=077"),
+        "{message}"
+    );
     assert!(refusal(restore_now(&file, &open_to_all.join("data"))).contains("other users of this computer can change"));
+    mode(f.root.path(), 0o700);
+    save_now(&open_to_all.join("w.tar"), &f.data).expect("nobody else can enter the folder around it");
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -682,4 +718,69 @@ async fn req_ops_009_a_wrong_path_is_answered_with_what_to_do() {
     assert!(folder.contains("is a folder. Name the backup file in it"), "{folder}");
     let file = refusal(restore_now(&f.root.join("farm.tar"), &f.data));
     assert!(file.contains("there is no such file"), "{file}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_ops_023_a_buffer_under_another_name_in_the_data_directory_is_put_back_too() {
+    let f = plant("backup-renamed");
+    let edge = f.data.join("edge.db");
+    let renamed = || {
+        let mut o = options(&f);
+        o.buffer_path = Some(edge.clone());
+        o
+    };
+    let site = iron_runtime::start(renamed()).await.unwrap();
+    known(site.address, "plant.level").await;
+    site.shutdown().await.unwrap();
+    let until = put_waiting(&edge, 50, true);
+    let file = f.root.join("renamed.tar");
+    let saved = save_now(&file, &f.data).unwrap();
+    assert!(saved.left_out.is_empty(), "{:?}", saved.left_out);
+    let restored = restore_now(&file, &f.data).unwrap();
+    let shown = restored.to_string();
+    let Buffer::Elsewhere { command: Some(command), .. } = restored.buffer else { panic!("{shown}") };
+    assert!(std::process::Command::new("sh").args(["-c", &command]).status().unwrap().success(), "{command}");
+    let site = iron_runtime::start(renamed()).await.unwrap();
+    eventually("the waiting samples are stored", || async { (stored_between(&f.data, until - 1_000, until - 950) == 50).then_some(()) })
+        .await;
+    eventually("the gap is stored", || async { (gaps(&f.data) > 0).then_some(()) }).await;
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_ops_025_text_in_a_backup_cannot_forge_the_answer() {
+    let f = plant("backup-forged");
+    ran_for_a_moment(&f).await;
+    let file = f.root.join("good.tar");
+    save_now(&file, &f.data).unwrap();
+    let forged = f.root.join("forged.tar");
+    let with = |field: &str, value: &str| {
+        repacked(&file, &forged, |name, bytes| {
+            if name == "snapshot.json" {
+                let mut manifest: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+                manifest[field] = value.into();
+                *bytes = manifest.to_string().into_bytes();
+            }
+        });
+        restore_now(&forged, &f.root.join("fresh"))
+    };
+    for (field, value) in [
+        ("site", "farm\nnext: sudo rm -r /srv"),
+        ("site", "farm\u{1b}[2J"),
+        ("site", "farm\u{202e}"),
+        ("config_hash", "0\n0"),
+        ("buffer_was_at", "/fast/buffer.db\n"),
+        ("buffer_was_at", "fast/buffer.db"),
+        ("buffer_was_at", "/fast/../etc/x.sh"),
+    ] {
+        let message = refusal(with(field, value));
+        assert!(message.contains("is damaged or is not a backup") && !message.contains(char::is_control), "{field} {value:?}: {message}");
+        assert!(!f.root.join("fresh").exists());
+    }
+    let missing = with("buffer_was_at", "/no-such-folder/buffer.db").unwrap().to_string();
+    assert!(!missing.contains(" mv ") && !missing.contains("install -d"), "{missing}");
+    assert!(missing.contains("/no-such-folder does not exist") && missing.contains("IRON_BUFFER_PATH"), "{missing}");
+    std::fs::remove_dir_all(f.root.join("fresh")).unwrap();
+    let not_ours = with("buffer_was_at", "/etc/x.sh").unwrap().to_string();
+    assert!(!not_ours.contains(" mv ") && not_ours.contains("/etc belongs to root"), "{not_ours}");
 }
