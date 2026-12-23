@@ -133,9 +133,11 @@ and the `UNACK_RTN` alarm still waits for its acknowledgment in the UI.
   queues what the entry caused, and on start route the committed entries
   after it, so an entry committed just before a crash is not lost between
   the journal and the queue. `REQ-NTF-008 integration`
-- When a site starts with notifications for the first time, only entries
-  journaled after that start MUST be routed: what an older journal holds is
-  history, not news. `REQ-NTF-030 integration`
+- When a site starts with notifications for the first time, an alarm that is
+  active and not silenced MUST be routed once, by its last annunciated entry
+  and what followed it: it is news to that phone, and a step that fell due
+  since is sent at once. Everything else the journal already holds MUST NOT
+  be sent: it is history. `REQ-NTF-030 integration`
 - The hook MUST hold at most a bounded number of told entries (default
   10 000) and never grow beyond it: when it is full it keeps no further
   entry, reports itself **behind**, and the runtime catches up from the
