@@ -12,6 +12,7 @@ servers; none of it has run on a real PLC or a real site.
 | Command path: checks, append-only journal, read-back confirmation, rules, schedules, manual mode | Built |
 | Logins, four roles, sessions, HTTPS off loopback | Built |
 | `iron backup` of a running site, `iron restore` in one step | Built; tried with kills, full disks, and damaged files on x86_64, never on an SD card or after a real disk failure ([guide](guides/backup.md)) |
+| Installation with one command, on Intel, AMD, and ARM Linux | Built; CI runs it against a local copy of the release in Debian, Ubuntu, and Fedora containers |
 | `.deb` for amd64 | Built; install, watchdog, backup, restore, upgrade, and rollback tested in CI |
 | `.deb` for arm64 (Raspberry Pi) | Package built in CI; not yet installed on ARM hardware |
 | Control-room shell: top bar, alarm banner and summary, uPlot trends, faceplate, light and dark | Built; browser tests run in CI on simulated sources ([visual-system.md](specs/visual-system.md#the-shell-and-its-screens)) |
