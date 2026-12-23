@@ -4,10 +4,12 @@ use std::time::Duration;
 
 use iron_config::visible::one_line;
 use iron_domain::time::{Millis, Timestamp};
+use rustls::{CertificateError, Error as TlsError};
 use serde_json::{json, Map, Value as Json};
-use ureq::http::Uri;
+use ureq::config::IpFamily;
+use ureq::http::{Response, Uri};
 use ureq::tls::{Certificate, RootCerts, TlsConfig, TlsProvider};
-use ureq::Agent;
+use ureq::{Agent, Body};
 
 use crate::mcp::{size, MAX_ANSWER_CHARS};
 use crate::ops::Outcome;
@@ -75,6 +77,23 @@ fn from_file(variable: &str) -> Result<Option<String>, String> {
     std::fs::read_to_string(&path).map(Some).map_err(|e| format!("{variable}: cannot read its file: {}", e.kind()))
 }
 
+fn names_in_certificate(e: &ureq::Error) -> Option<Vec<String>> {
+    let tls = match e {
+        ureq::Error::Rustls(tls) => tls,
+        ureq::Error::Io(io) => io.get_ref()?.downcast_ref::<TlsError>()?,
+        _ => return None,
+    };
+    let TlsError::InvalidCertificate(CertificateError::NotValidForNameContext { presented, .. }) = tls else { return None };
+    let bare =
+        |name: &String| name.split_once('(').map_or(name.as_str(), |(_, inner)| inner.trim_end_matches(')')).trim_matches('"').to_string();
+    Some(presented.iter().map(bare).collect())
+}
+
+fn no_address_answered(e: &ureq::Error) -> bool {
+    use std::io::ErrorKind::{AddrNotAvailable, ConnectionRefused, HostUnreachable, NetworkUnreachable};
+    matches!(e, ureq::Error::Io(io) if matches!(io.kind(), AddrNotAvailable | ConnectionRefused | HostUnreachable | NetworkUnreachable))
+}
+
 impl Site {
     pub fn from_env() -> Result<Site, String> {
         let url = std::env::var(URL_VARIABLE).unwrap_or_else(|_| DEFAULT_URL.into());
@@ -109,6 +128,14 @@ impl Site {
     fn unreachable(&self, e: &ureq::Error) -> String {
         let base = &self.base;
         let refused_by_tls = |io: &std::io::Error| base.starts_with("https") && io.kind() == std::io::ErrorKind::InvalidData;
+        if let Some(names) = names_in_certificate(e) {
+            let host = base.parse::<Uri>().ok().and_then(|uri| uri.host().map(str::to_string)).unwrap_or_default();
+            let names = if names.is_empty() { "no address at all".to_string() } else { one_line(&names.join(", ")) };
+            return format!(
+                "{base}: its certificate is for {names}, not for {host}; set {URL_VARIABLE} to a name or address the certificate has, or \
+                 start the server with --tls-cert and --tls-key naming a certificate for {host}"
+            );
+        }
         match e {
             e if matches!(e, ureq::Error::Tls(_) | ureq::Error::Rustls(_)) || matches!(e, ureq::Error::Io(io) if refused_by_tls(io)) => {
                 format!(
@@ -124,12 +151,20 @@ impl Site {
         }
     }
 
-    fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<Json, String> {
+    fn ask(&self, path: &str, query: &[(&str, &str)], family: IpFamily) -> Result<Response<Body>, ureq::Error> {
         let mut request = self.agent.get(format!("{}{path}", self.base)).query_pairs(query.iter().copied());
         if let Some(token) = &self.token {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
-        let mut response = request.call().map_err(|e| self.unreachable(&e))?;
+        request.config().ip_family(family).build().call()
+    }
+
+    fn get(&self, path: &str, query: &[(&str, &str)]) -> Result<Json, String> {
+        let answer = match self.ask(path, query, IpFamily::Any) {
+            Err(e) if no_address_answered(&e) => self.ask(path, query, IpFamily::Ipv4Only),
+            answer => answer,
+        };
+        let mut response = answer.map_err(|e| self.unreachable(&e))?;
         let status = response.status().as_u16();
         let body = response.body_mut().with_config().limit(MAX_RESPONSE_BYTES).read_to_string().map_err(|e| self.unreachable(&e))?;
         let doc: Json = serde_json::from_str(&body).unwrap_or(Json::Null);
@@ -301,4 +336,45 @@ pub fn read(site: &Site, ask: &Ask) -> Result<Outcome, String> {
     answer.insert(ask.what.clone(), Json::Array(shown));
     answer.insert("page".into(), page);
     Ok(Outcome { json: Json::Object(answer), text, ok: true })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::net::{SocketAddr, TcpListener};
+
+    use ureq::config::Config;
+    use ureq::unversioned::resolver::{ResolvedSocketAddrs, Resolver};
+    use ureq::unversioned::transport::{DefaultConnector, NextTimeout};
+
+    use super::*;
+
+    const ADDRESSES_UREQ_KEEPS: usize = 16;
+
+    #[derive(Debug)]
+    struct ManyAddresses(Vec<SocketAddr>);
+
+    impl Resolver for ManyAddresses {
+        fn resolve(&self, _: &Uri, config: &Config, _: NextTimeout) -> Result<ResolvedSocketAddrs, ureq::Error> {
+            let mut kept = self.empty();
+            config.ip_family().keep_wanted(self.0.iter().copied()).take(ADDRESSES_UREQ_KEEPS).for_each(|address| kept.push(address));
+            Ok(kept)
+        }
+    }
+
+    #[test]
+    fn req_agt_020_a_host_with_more_ipv6_addresses_than_are_tried_is_reached_over_ipv4() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let answers = listener.local_addr().unwrap();
+        let refuses = SocketAddr::new("::1".parse().unwrap(), answers.port());
+        std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let _ = stream.read(&mut [0; 4096]).unwrap();
+            stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}").unwrap();
+        });
+        let addresses = ManyAddresses([vec![refuses; ADDRESSES_UREQ_KEEPS + 1], vec![answers]].concat());
+        let agent = Agent::with_parts(Agent::config_builder().proxy(None).build(), DefaultConnector::new(), addresses);
+        let site = Site { base: format!("http://localhost:{}", answers.port()), token: None, agent };
+        assert_eq!(site.get("/api/v1/current", &[]), Ok(json!({})));
+    }
 }

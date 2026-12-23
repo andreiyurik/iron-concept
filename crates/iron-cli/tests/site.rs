@@ -1,5 +1,5 @@
 use std::io::Write;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 use iron_domain::auth::Role;
@@ -158,11 +158,9 @@ fn req_agt_023_a_redirect_never_carries_the_token_and_an_echoed_one_is_hidden() 
     assert!(other.accept().is_err(), "the redirect was not followed");
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn req_agt_023_a_self_signed_site_is_trusted_only_by_the_certificate_a_person_names() {
+async fn tls_site(root: &TempDir, named: &str) -> (String, PathBuf, tokio::task::JoinHandle<()>) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let root = TempDir::new("cli-site-tls");
-    let tls = iron_runtime::tls::prepare(None, root.path(), "127.0.0.1".parse().unwrap()).unwrap();
+    let tls = iron_runtime::tls::prepare(None, root.path(), named.parse().unwrap()).unwrap();
     let cert = tls.pair.cert.clone();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("https://{}", listener.local_addr().unwrap());
@@ -177,11 +175,29 @@ async fn req_agt_023_a_self_signed_site_is_trusted_only_by_the_certificate_a_per
             let _ = stream.shutdown().await;
         }
     });
+    (url, cert, serving)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_agt_023_a_self_signed_site_is_trusted_only_by_the_certificate_a_person_names() {
+    let root = TempDir::new("cli-site-tls");
+    let (url, cert, serving) = tls_site(&root, "127.0.0.1").await;
     let stranger = String::from_utf8(iron(root.path(), &["site", "values"], &[("IRON_SITE_URL", &url)]).stderr).unwrap();
     assert!(stranger.contains("not trusted") && stranger.contains("IRON_SITE_CERT"), "{stranger}");
     let env = [("IRON_SITE_URL", url.as_str()), ("IRON_SITE_CERT", cert.to_str().unwrap())];
     let known = String::from_utf8(iron(root.path(), &["site", "values"], &env).stderr).unwrap();
     assert!(known.contains("reached the site"), "{known}");
+    serving.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_agt_023_a_trusted_certificate_for_other_addresses_is_told_with_the_addresses_it_has() {
+    let root = TempDir::new("cli-site-tls-name");
+    let (url, cert, serving) = tls_site(&root, "127.0.0.2").await;
+    let env = [("IRON_SITE_URL", url.as_str()), ("IRON_SITE_CERT", cert.to_str().unwrap())];
+    let error = String::from_utf8(iron(root.path(), &["site", "values"], &env).stderr).unwrap();
+    assert!(error.contains("its certificate is for localhost, 127.0.0.2") && error.contains("not for 127.0.0.1;"), "{error}");
+    assert!(error.contains("--tls-cert") && !error.contains("copy tls/cert.pem"), "{error}");
     serving.abort();
 }
 
