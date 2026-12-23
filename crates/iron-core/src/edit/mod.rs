@@ -8,6 +8,7 @@ use iron_config::mimic::MimicName;
 use iron_config::schema::{self, in_package, FileKind, FILES, INSTANCES};
 use iron_config::yaml::{self, Entry, Kind, Node, Span};
 use iron_config::{validate, Files};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub use inherited::Inherited;
 pub use iron_config::mimic::Address;
@@ -55,7 +56,15 @@ pub fn apply(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
 pub(crate) fn apply_unchecked(files: &Files, edits: &[Edit]) -> Result<Files, Report> {
     let mut out = files.clone();
     let mut changed = Files::new();
-    for edit in edits {
+    let mut left = edits;
+    while let Some((edit, rest)) = left.split_first() {
+        if let Some((text, taken)) = additions(&out, left) {
+            changed.insert(edit.file().to_string(), text.clone());
+            out.insert(edit.file().to_string(), text);
+            left = &left[taken..];
+            continue;
+        }
+        left = rest;
         let file = edit.file();
         let src = out.get(file).map(String::as_str);
         let svg = match edit {
@@ -71,6 +80,36 @@ pub(crate) fn apply_unchecked(files: &Files, edits: &[Edit]) -> Result<Files, Re
         out.insert(file.to_string(), text);
     }
     Ok(changed)
+}
+
+fn additions(files: &Files, edits: &[Edit]) -> Option<(String, usize)> {
+    let Edit::Add { file, path, .. } = edits.first()? else { return None };
+    let members: Vec<(&String, &Value)> = edits
+        .iter()
+        .map_while(|edit| match edit {
+            Edit::Add { file: f, path: p, key, value } if (f, p) == (file, path) => Some((key, value)),
+            _ => None,
+        })
+        .collect();
+    let src = files.get(file).filter(|_| members.len() > 1 && editable(file))?;
+    append_all(src, path, &members).map(|text| (text, members.len()))
+}
+
+fn append_all(src: &str, path: &[String], members: &[(&String, &Value)]) -> Option<String> {
+    let (Some(root), problems) = yaml::parse(src) else { return None };
+    let map = find(Some(&root), path).ok()??;
+    let mut known: BTreeSet<&str> = map.entries()?.iter().map(|e| e.key.as_str()).collect();
+    let plain = members.iter().all(|(key, value)| known.insert(key) && refuse_key(key).is_none() && refuse_value(value).is_none());
+    if !problems.is_empty() || !plain || flow(src, map) {
+        return None;
+    }
+    let text = append(src, &root, map, members, &path.join(".")).ok()?;
+    let (Some(after), problems) = yaml::parse(&text) else { return None };
+    let written: BTreeMap<&str, &Node> = find(Some(&after), path).ok()??.entries()?.iter().map(|e| (e.key.as_str(), &e.value)).collect();
+    let now = places(&after);
+    let kept = places(&root).iter().all(|(path, shape)| now.get(path) == Some(shape));
+    let added = members.iter().all(|(key, value)| reads_back(written.get(key.as_str()).copied(), Some(value)));
+    (problems.is_empty() && kept && added).then_some(text)
 }
 
 fn yaml_text(file: &str, src: &str, edit: &Edit) -> Result<String, Report> {
@@ -203,6 +242,12 @@ fn leaves(node: &Node, prefix: &[String], out: &mut Vec<(Vec<String>, String)>) 
     }
 }
 
+fn places(root: &Node) -> BTreeMap<Vec<String>, String> {
+    let mut out = Vec::new();
+    leaves(root, &[], &mut out);
+    out.into_iter().collect()
+}
+
 fn reads_back(node: Option<&Node>, value: Option<&Value>) -> bool {
     match (node, value) {
         (None, None) => true,
@@ -226,10 +271,8 @@ fn keeps_the_rest(before: Option<&Node>, text: &str, edit: &Edit) -> Result<(), 
     if !problems.is_empty() {
         return Err(refusal("the edit would leave the file outside IRON's YAML subset; check its indentation"));
     }
-    let mut kept = Vec::new();
-    if let Some(root) = before {
-        leaves(root, &[], &mut kept);
-    }
+    let kept = before.map(places).unwrap_or_default();
+    let now = after.as_ref().map(places).unwrap_or_default();
     let node = |path: &[String]| path.iter().try_fold(after.as_ref()?, |n, k| n.child(k));
     let moved_item = changed.split_last().and_then(|(step, list)| {
         let items = list_at(before, list)?.items()?.len();
@@ -261,7 +304,7 @@ fn keeps_the_rest(before: Option<&Node>, text: &str, edit: &Edit) -> Result<(), 
     let moved = kept
         .iter()
         .filter(|(path, _)| !replaced(path) && !changed.starts_with(path))
-        .any(|(path, before)| node(&now_at(path)).map(shape).as_ref() != Some(before));
+        .any(|(path, before)| now.get(&now_at(path)) != Some(before));
     if moved {
         return Err(refusal("the edit would change entries it does not name; check the file's indentation"));
     }
@@ -314,7 +357,7 @@ fn insert_item(src: &str, list: &Node, step: &str, value: &Value, path: &str) ->
     let neighbour = items.get(index).unwrap_or(last);
     let line = item_line(src, neighbour, path)?;
     let dash = src[line..].find('-').unwrap_or(0);
-    let nl = if src.contains("\r\n") { "\r\n" } else { "\n" };
+    let nl = line_break(src);
     let at = if index < items.len() { line } else { line_end(src, last.span) };
     let sep = if at == src.len() && !src.ends_with('\n') { nl } else { "" };
     Ok(splice(src, point(at), &format!("{sep}{}- {text}{nl}", &src[line..line + dash])))
@@ -399,14 +442,29 @@ fn insert(src: &str, root: Option<&Node>, map: Option<&Node>, key: &str, value: 
             None => splice(src, map.span, &format!("{{ {key}: {} }}", inline(value))),
         });
     }
-    let root = root.unwrap_or(map);
-    let first = entries.first().ok_or((map.span, at.clone(), "cannot add to an empty block".to_string()))?;
-    let indent = column(src, first.key_span.start);
-    let last = entries.last().unwrap_or(first);
+    append(src, root.unwrap_or(map), map, &[(key, value)], parent).map_err(|message| (map.span, at, message))
+}
+
+fn append<K: AsRef<str>>(src: &str, root: &Node, map: &Node, members: &[(K, &Value)], parent: &str) -> Result<String, String> {
+    let nl = line_break(src);
+    let entries = map.entries().unwrap_or_default();
+    let (first, last) = entries.first().zip(entries.last()).ok_or("cannot add to an empty block")?;
+    let (indent, step) = (column(src, first.key_span.start), step(src, root));
     let end = line_end(src, last.value.span);
-    let sep = if end == src.len() && !src.ends_with('\n') { nl } else { "" };
-    let text = if parent == INSTANCES { line_of(key, value, indent, nl) } else { block(key, value, indent, step(src, root), nl) };
-    Ok(splice(src, Span { start: end, end }, &format!("{sep}{text}")))
+    let mut text = if end == src.len() && !src.ends_with('\n') { nl.to_string() } else { String::new() };
+    for (key, value) in members {
+        let key = key.as_ref();
+        text.push_str(&if parent == INSTANCES { line_of(key, value, indent, nl) } else { block(key, value, indent, step, nl) });
+    }
+    Ok(splice(src, Span { start: end, end }, &text))
+}
+
+fn line_break(src: &str) -> &'static str {
+    if src.contains("\r\n") {
+        "\r\n"
+    } else {
+        "\n"
+    }
 }
 
 fn remove(src: &str, map: &Node, owner: Option<Span>, i: usize, path: &str) -> Result<String, Refusal> {
@@ -627,6 +685,50 @@ mod tests {
                 assert!(edit_text(src, &edit).is_err(), "{src:?}");
             }
         }
+    }
+
+    #[test]
+    fn req_cfg_007_entries_added_together_are_written_as_if_added_one_by_one() {
+        let add =
+            |at: &str, key: &str, value: Value| Edit::Add { file: "config/tags/a.yaml".into(), path: path(at), key: key.into(), value };
+        let tag = |unit: &str| Value::Map(vec![Member::new("unit", Value::Text(unit.into())), Member::new("range", Value::Seq(vec![]))]);
+        let sources = [
+            "a:\n  x: 1\nb:\n  y: 2 # last",
+            "a:\n    x: { p: 1 } # c\n\n# b is next\nb:\n    y: 2\n",
+            "a:\r\n  x: 1\r\nb: 2\r\n",
+            "a: { x: 1 }\n",
+            "a: {}\n",
+            "a:\n",
+            "a: [1]\n",
+            "a:\n  x: 1\n   z: 1\n",
+            "",
+        ];
+        let batches = [
+            vec![add("a", "n", tag("m")), add("a", "o", tag("a: b")), add("a", "p", Value::Raw("5".into()))],
+            vec![add("a", "n", tag("m")), add("a", "n", tag("m"))],
+            vec![add("a", "n", tag("m")), add("a", "x", tag("m"))],
+            vec![add("a", "n", tag("m")), add("a", "bad key: x", tag("m"))],
+            vec![add("a", "n", tag("m")), add("a", "o", Value::Raw("[1".into()))],
+            vec![add("", "c", Value::Map(vec![Member::new("n", tag("m"))])), add("c", "o", tag("m")), add("c", "p", tag("m"))],
+            vec![
+                add("", INSTANCES, Value::Map(vec![Member::new("i", tag("m"))])),
+                add(INSTANCES, "j", tag("m")),
+                add(INSTANCES, "k", tag("m")),
+            ],
+        ];
+        for src in sources {
+            for batch in &batches {
+                let files = Files::from([("config/tags/a.yaml".to_string(), src.to_string())]);
+                let together = apply_unchecked(&files, batch).map_err(|report| report.diagnostics);
+                let one_by_one = batch.iter().try_fold(files.clone(), |files, edit| {
+                    let changed = apply_unchecked(&files, std::slice::from_ref(edit)).map_err(|report| report.diagnostics)?;
+                    Ok(files.into_iter().chain(changed).collect())
+                });
+                assert_eq!(together, one_by_one, "{src:?} {batch:?}");
+            }
+        }
+        let files = Files::from([("config/tags/a.yaml".to_string(), sources[0].to_string())]);
+        assert!(additions(&files, &batches[0]).is_some_and(|(_, taken)| taken == 3), "a batch is one step");
     }
 
     #[test]

@@ -3,12 +3,14 @@ use super::lock::{self, line_of, Lock, Locked, LOCK};
 use super::source::{from_project, Failure, Fetched, Source};
 use super::{about_file, contents, directory, located, mounted, names, own_problems, stated, Stated, AUTHORS_WORDS, MANIFEST};
 use crate::edit::{inline, Value};
-use crate::plc::{diagnostic, span};
-use iron_config::diag::{plural, Diagnostic, Report, PACKAGE_EDITED, PACKAGE_INSTALLED, PACKAGE_IN_USE, PACKAGE_REFUSED, TYPE_UNUSED};
+use crate::plc::diagnostic;
+use iron_config::diag::{
+    plural, Diagnostic, Location, Report, PACKAGE_EDITED, PACKAGE_INSTALLED, PACKAGE_IN_USE, PACKAGE_REFUSED, TYPE_UNUSED,
+};
 use iron_config::model::{Position, Project};
 use iron_config::schema::{type_name, INSTANCES, SCENARIOS_DIR, TAGS};
 use iron_config::visible::one_line;
-use iron_config::yaml::{self, line_col, Node};
+use iron_config::yaml::{self, Node};
 use iron_config::{check, Files};
 use serde_json::{json, Value as Json};
 use std::collections::BTreeSet;
@@ -364,12 +366,10 @@ fn uses(files: &Files, package: &str) -> Vec<Diagnostic> {
     let children = project.types.iter().filter(|(_, ty)| !ty.at.file.starts_with(&inside));
     let children = children.filter(|(_, ty)| ty.extends.as_ref().is_some_and(|parent| types.contains(&parent)));
     let found = |what: &str, name: &str, at: &Position| {
-        let src = files.get(&at.file).map_or("", String::as_str);
-        let start = src.char_indices().map(|(offset, _)| offset).find(|offset| line_col(src, *offset) == (at.line, at.col)).unwrap_or(0);
         let message = format!("{what} '{name}' uses package '{package}'");
         diagnostic(
             PACKAGE_IN_USE,
-            span(&at.file, src, name, start, start),
+            Location { file: at.file.clone(), path: name.to_string(), line: at.line, col: at.col, end_line: at.line, end_col: at.col },
             message,
             "Nothing was written. Remove it, or give it another type, first.".into(),
         )
