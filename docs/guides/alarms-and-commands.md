@@ -110,6 +110,9 @@ Type 4003 to write this change, anything else to leave it:
 Read the change, type the number **you** see, and press Enter. The number is new each
 time, so that nobody accepts such a change without looking.
 
+One line says `requires_confirm: false`. The screen asks a person to confirm every
+command all the same; `false` lets a rule send this one, as in section 7.
+
 `--simulate` says how the value moves under `iron dev`. `step:60:10:20s` is 60 at first
 and 10 after 20 seconds; `sine:20:80:60s` swings between 20 and 80 once a minute. Here
 the valve starts open at 100 %, and a command moves it. All of them:
@@ -173,8 +176,8 @@ Stop `iron dev` with Ctrl-C and start it with a tank that jumps to 90 %:
 iron dev --set "station.tank_level=step:50:90:15s"
 ```
 
-With this tank the level stays at 90, so you see only the closing. The valve card shows **AUTO**, and after 15 seconds the valve closes. Press **Take
-manual**: the card shows **MANUAL**, the rule sends nothing, and you still can.
+With this tank the level stays at 90, so you see only the closing. The valve card shows **AUTO**, and after 15 seconds the valve closes. On the card
+**Inlet valve** press **Take manual**: it shows **MANUAL**, the rule sends nothing, and you still can.
 **Resume automation** gives it back. That sends nothing by itself: the rule acts at
 its next change.
 
@@ -182,7 +185,8 @@ The rule needs a good value. If the level sensor fails, the rule does nothing an
 valve stays as it is, so a rule never replaces the overflow pipe. After a restart of the
 server a rule whose condition is still true sends its command again.
 
-`iron review` lists everything here that can move equipment. Read it, then save:
+`iron review` lists what you changed since the last commit and can move equipment. Read
+it, then save:
 
 ```bash
 git add --all
