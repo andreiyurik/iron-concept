@@ -58,16 +58,26 @@ Three things make it honest:
 - The value is not *retained* (kept by the broker), so an old number never
   arrives as a new one.
 
-In the project, name the broker and the value:
+Make a project, and name the broker and the value in it:
 
 ```bash
+iron new my_site
+cd my_site
 iron generate connection broker --host 127.0.0.1
 iron generate tag greenhouse.dew_point --type float32 --unit "°C" --range "[-40, 60]" \
   --source "mqtt://broker/calc/greenhouse/dew_point?availability=calc/greenhouse/status&max_age=1m"
 ```
 
-`iron server` now shows 13.41 °C, with history and alarms like any other tag.
-Kill the program, and three seconds later the tag is `BAD` with no value. Leave
+`iron dev` never connects to anything outside, so run the real server. It needs
+a folder for its data, outside the project, and a first user:
+
+```bash
+iron user add admin --role admin --data-dir ~/site-data
+iron server --data-dir ~/site-data
+```
+
+Open <http://127.0.0.1:4000> and log in: the page **Greenhouse** shows
+13.41 °C, with history like any other tag. Kill the program, and three seconds later the tag is `BAD` with no value. Leave
 `availability` out, and a dead program's last number still counts as good until
 `max_age` has passed: 10 minutes when you do not set it.
 
@@ -81,10 +91,11 @@ only with MQTT.
 
 ## A program that reads the site
 
-On the site's computer, make a token. It can read and can never send a command:
+On the site's computer, make a token with the server's data folder. It can read
+and can never send a command:
 
 ```bash
-iron token add report
+iron token add report --data-dir ~/site-data
 ```
 
 ```bash
@@ -97,8 +108,12 @@ curl -H "Authorization: Bearer iron_read_…" \
 ```
 
 Always read `quality` with `value`: show nothing as current that is not `GOOD`.
-From another computer the address is `https://`. History, alarms, and the rest:
-[the HTTP API](../specs/api.md#endpoints).
+History, alarms, and the rest: [the HTTP API](../specs/api.md#endpoints).
+
+On a site installed as a service, the folder is `/var/lib/iron` and
+the command runs as its user: `sudo -u iron iron token add report --data-dir
+/var/lib/iron`. The server answers only its own computer until it is started with
+`--listen`; from another computer the address is then `https://`.
 
 - **Ask again to follow a value.** The live WebSocket is for logged-in people.
 - **A web page of your own needs its own server** that holds the token. A
