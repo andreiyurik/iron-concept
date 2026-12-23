@@ -177,6 +177,7 @@ The steps are the same, but `iron probe` reads Modbus only.
 
 ## No device yet
 
+A *tag* is one named value: `well.level` is the value `level` of the area `well`.
 `iron dev` talks to no device, so a tag without `simulate` shows **UNKNOWN** there. Say
 how its value moves, and you can build the alarms and the screen before the sensor
 arrives. In the `my_station` project from [Your first project](first-project.md):
@@ -187,9 +188,11 @@ iron generate tag well.level --source modbus://ps_plc/holding/0x0100 --type floa
 iron dev
 ```
 
-`sine:2:8:60s` swings between 2 and 8 once a minute. IRON makes a screen for every
-area by itself: choose **Well** on the left. `simulate` acts only under `iron dev`;
+`sine:2:8:60s` swings between 2 and 8 once a minute. Open
+<http://127.0.0.1:4000>. IRON makes a screen for every area by itself: choose **Well** on
+the left. Ctrl-C in the terminal stops `iron dev`. `simulate` acts only under `iron dev`;
 `iron server` reads the address in `source`. To arrange a screen yourself,
-`iron generate dashboard well` writes the one you see into `config/dashboards/well.yaml`.
+`iron generate dashboard well` writes a screen like it, with a graph below, into
+`config/dashboards/well.yaml`, for you to edit.
 
 Next: [A pump and ten more](a-pump-and-ten-more.md).
