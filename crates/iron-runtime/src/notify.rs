@@ -270,6 +270,8 @@ pub fn attach(
             journal.add_system_alarm(&tag, DELIVERY_ALARM, delivery_alarm_info(channel)).map_err(|e| refused(&e))?;
         }
     }
+    let last_entry = server.journal().last_entry().map_err(|e| refused(&e))?;
+    dispatch.leave_untold_what_came_before_the_first_start(last_entry).map_err(|e| refused(&e))?;
     server.add_notifier(Box::new(Waking { hook: dispatch.hook(), signal: signal.clone() }));
     dispatch.catch_up(&server.journal()).map_err(|e| refused(&e))?;
     let (finished, ended) = oneshot::channel();

@@ -334,15 +334,7 @@ async fn req_ops_010_a_command_in_flight_ends_as_unknown_and_is_never_sent_again
 #[tokio::test(flavor = "multi_thread")]
 async fn req_ops_022_a_message_from_before_the_backup_is_never_sent_after_a_restore() {
     let f = fixture("backup-notify", &[("config/tags/plant.yaml", NOTIFY_TAGS), ("config/notifications.yaml", NOTIFICATIONS)]);
-    let with = |api: String| {
-        let mut o = options(&f);
-        o.notify.telegram_token = Secret::new("123456789:AAH-runtime-test-TOKEN_value");
-        o.notify.ping_url = None;
-        o.notify.telegram_api = api;
-        o.notify.proxy_from_env = false;
-        o
-    };
-    let site = iron_runtime::start(with(iron_testkit::telegram::closed_port())).await.unwrap();
+    let site = iron_runtime::start(with_telegram(&f, iron_testkit::telegram::closed_port())).await.unwrap();
     let queue = f.data.join("notify.db");
     eventually("a message waits", || async { (single_i64(&queue, "SELECT count(*) FROM outbox") > 0).then_some(()) }).await;
     let file = f.root.join("notify.tar");
@@ -354,7 +346,7 @@ async fn req_ops_022_a_message_from_before_the_backup_is_never_sent_after_a_rest
     assert_eq!(single_i64(&queue, "SELECT value FROM marks WHERE name = 'last_seq'"), last);
     assert_eq!(single_i64(&queue, "SELECT count(*) FROM episodes"), 1, "an alarm still unacknowledged goes on escalating");
     let bot = FakeTelegram::start();
-    let site = iron_runtime::start(with(bot.base())).await.unwrap();
+    let site = iron_runtime::start(with_telegram(&f, bot.base())).await.unwrap();
     let told = std::sync::Mutex::new(String::new());
     eventually("the loss is told", || async {
         let mut told = told.lock().unwrap();
@@ -365,8 +357,7 @@ async fn req_ops_022_a_message_from_before_the_backup_is_never_sent_after_a_rest
     site.shutdown().await.unwrap();
     let text = told.into_inner().unwrap() + &sent(&bot);
     assert!(text.contains("IRON was restored from a backup"), "{text}");
-    let old: Vec<i64> = text.split('#').skip(1).filter_map(|t| leading_number(t).filter(|seq| *seq <= last)).collect();
-    assert_eq!(old, Vec::<i64>::new(), "entries up to {last} were told again: {text}");
+    assert_eq!(told_up_to(&text, last), Vec::<i64>::new(), "entries up to {last} were told again: {text}");
 }
 
 fn sent(bot: &FakeTelegram) -> String {
@@ -435,4 +426,38 @@ async fn req_dep_028_one_data_directory_serves_one_site_at_a_time() {
     known(site.address, "plant.level").await;
     site.shutdown().await.unwrap();
     start(&f).await.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_ntf_030_a_site_that_gets_notifications_later_does_not_tell_its_old_journal() {
+    let f = fixture("notify-later", &[("config/tags/plant.yaml", NOTIFY_TAGS)]);
+    let site = start(&f).await;
+    let journal = f.data.join("alarms.db");
+    eventually("an alarm is journaled", || async {
+        (single_i64(&journal, "SELECT count(*) FROM alarms WHERE unacknowledged = 1") > 0).then_some(())
+    })
+    .await;
+    site.shutdown().await.unwrap();
+    let old = single_i64(&journal, "SELECT max(seq) FROM journal");
+    std::fs::write(f.project.join("config/notifications.yaml"), NOTIFICATIONS).unwrap();
+    let bot = FakeTelegram::start();
+    let site = iron_runtime::start(with_telegram(&f, bot.base())).await.unwrap();
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    site.shutdown().await.unwrap();
+    let text = sent(&bot);
+    assert_eq!(told_up_to(&text, old), Vec::<i64>::new(), "{text}");
+    assert!(single_i64(&f.data.join("notify.db"), "SELECT value FROM marks WHERE name = 'last_seq'") >= old);
+}
+
+fn told_up_to(text: &str, last: i64) -> Vec<i64> {
+    text.split('#').skip(1).filter_map(|t| leading_number(t).filter(|seq| *seq <= last)).collect()
+}
+
+fn with_telegram(f: &Fixture, api: String) -> iron_runtime::Options {
+    let mut o = options(f);
+    o.notify.telegram_token = Secret::new("123456789:AAH-runtime-test-TOKEN_value");
+    o.notify.ping_url = None;
+    o.notify.telegram_api = api;
+    o.notify.proxy_from_env = false;
+    o
 }

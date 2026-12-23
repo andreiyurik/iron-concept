@@ -301,6 +301,10 @@ impl AlarmJournal {
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     }
 
+    pub fn last_entry(&self) -> Result<i64, JournalError> {
+        Ok(self.conn.query_row("SELECT coalesce(max(seq), 0) FROM journal", [], |r| r.get(0))?)
+    }
+
     #[must_use]
     pub fn conditions(&self) -> Vec<Condition> {
         self.slots
