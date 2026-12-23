@@ -479,6 +479,29 @@ fn copy_of_pump_logic(name: &str) -> TempDir {
 }
 
 #[test]
+fn req_cfg_008_an_edit_names_what_the_plc_program_still_lacks_and_calls_nothing_valid() {
+    let dir = copy_of_pump_logic("still-needed");
+    let tag = ["generate", "tag", "room.start", "--source", "modbus://ps_plc/discrete/77", "--type", "bool"];
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_iron")).args(args).current_dir(dir.path()).output().unwrap();
+        (out.status.code(), String::from_utf8(out.stdout).unwrap())
+    };
+    let (code, said) = run(&tag);
+    assert!(code == Some(0) && said.contains("tag room.start added") && !said.contains("— valid"), "{said}");
+    assert!(said.contains("→ tag room.start has no variable room_start") && said.contains("Declare room_start : BOOL;"), "{said}");
+    assert!(!said.contains("❌"), "{said}");
+    assert_eq!(run(&["validate"]).0, Some(1));
+
+    let args = json!({ "what": "tag", "name": "room.stop", "source": "modbus://ps_plc/discrete/78", "type": "bool" });
+    let answer = tool_results(&dir, &[("generate", args)])[0]["structuredContent"].clone();
+    assert_eq!((&answer["status"], &answer["diagnostics"], &answer["earlier_errors"]), (&json!("ok"), &json!([]), &json!(1)), "{answer:#}");
+    assert_eq!(answer["still_needed"][0]["code"], "IRON-E152", "{answer:#}");
+
+    let (code, said) = run(&["edit", "set", "room.start.description", "Start"]);
+    assert!(code == Some(0) && said.contains("2 errors from before this change") && !said.contains("— valid"), "{said}");
+}
+
+#[test]
 fn req_plc_013_022_the_program_goes_out_as_a_file_and_comes_back_only_by_a_person() {
     let dir = copy_of_pump_logic("plc-exchange");
     let by_tool = tool_results(&dir, &[("plc", json!({ "what": "export" }))])[0]["structuredContent"].clone();
