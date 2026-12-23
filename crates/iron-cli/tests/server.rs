@@ -56,6 +56,28 @@ fn req_dep_005_sigterm_stops_the_server_cleanly_with_status_zero() {
     assert!(!data.join("alarms.db-wal").exists(), "the alarm journal was closed");
 }
 
+#[cfg(unix)]
+#[test]
+fn req_dep_004_a_site_starts_again_on_its_data_without_a_temporary_directory() {
+    use std::os::unix::fs::DirBuilderExt;
+    let root = TempDir::new("cli-server-no-tmp");
+    let project = blank(root.path());
+    let data = root.join("data");
+    std::fs::DirBuilder::new().mode(0o700).create(&data).unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_iron"))
+        .args(["server", "--project", &project, "--listen", "127.0.0.1:0", "--data-dir", data.to_str().unwrap()])
+        .env("TMPDIR", root.join("missing"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut first = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut first).unwrap();
+    child.kill().unwrap();
+    let refusal = child.wait_with_output().unwrap().stderr;
+    assert!(first.contains("serving http://127.0.0.1:"), "{first}{}", String::from_utf8_lossy(&refusal));
+}
+
 #[test]
 fn req_cli_006_the_server_refuses_with_status_two() {
     let root = TempDir::new("cli-server-refuse");
