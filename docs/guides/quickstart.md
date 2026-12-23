@@ -92,3 +92,4 @@ A site keeps its project in Git and updates it the way
 roles are in [security.md](../specs/security.md); the log is read as in
 [reading-the-logs.md](reading-the-logs.md). Several people or an agent work on it:
 [share-a-site.md](share-a-site.md).
+Save its data on another disk: [backup.md](backup.md).
