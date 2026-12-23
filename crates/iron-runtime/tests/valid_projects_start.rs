@@ -1,4 +1,4 @@
-use iron_config::Project;
+use iron_config::{Files, Project};
 use iron_domain::path::{EdgeId, Segment};
 use iron_domain::transport::Ownership;
 use iron_drivers::Site;
@@ -29,12 +29,26 @@ fn start_without_letting_it_dial(project: &Project, dir: &Path) -> Result<(), St
         .map_err(|e| e.to_string())
 }
 
+fn example_projects() -> Vec<(String, Files)> {
+    let examples = std::fs::read_dir(repo::path("examples")).unwrap().map(|entry| entry.unwrap().path());
+    let projects: Vec<_> = examples
+        .filter(|path| path.join("config").is_dir())
+        .map(|path| (path.display().to_string(), iron_config::load(&path).unwrap()))
+        .collect();
+    assert!(!projects.is_empty());
+    for (name, files) in &projects {
+        let report = iron_config::check(files).report;
+        assert!(report.is_valid(), "{name}: {report:?}");
+    }
+    projects
+}
+
 #[test]
 fn req_drv_034_083_to_086_whatever_validates_starts() {
     let dir = TempDir::new("valid-projects-start");
     let (mut connections, mut commands) = (0, 0);
     let mut refused = Vec::new();
-    for (name, files) in repo::vector_projects() {
+    for (name, files) in repo::vector_projects().into_iter().chain(example_projects()) {
         let checked = iron_config::check(&files);
         if !checked.report.is_valid() {
             continue;
