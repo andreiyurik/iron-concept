@@ -56,17 +56,20 @@ iron generate instance pump_1 --type pump --params "plc: ps_plc, base: 0x0100, r
 ```
 
 ```text
-✅ instance pump_1 added to config/tags/instances.yaml
+...
 ✅ 4 tags, 1 command — valid
 ⚠️  2 changes can move equipment:
   command pump_1.run added  config/types/pump.yaml:59
     target: modbus://ps_plc/coil/0x0100 · type: bool
 ...
+Type 6578 to write this change, anything else to leave it: 6578
+✅ instance pump_1 added to config/tags/instances.yaml
 ```
 
-One line gave four tags, their alarms, and one command. IRON also lists what can
-move equipment: here, a new command that can start a motor. A *coil* is a
-register that is only on or off. *Cooldown* is the shortest time between two starts.
+This change brings a command that can start a motor, so IRON shows it and waits: read
+it, type the number **you** see, and press Enter. One line gave four tags, their
+alarms, and one command. A *coil* is a register that is only on or off. *Cooldown* is
+the shortest time between two starts.
 
 ## 3. Add ten more
 
