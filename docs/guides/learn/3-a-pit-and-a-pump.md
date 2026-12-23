@@ -91,14 +91,14 @@ assertions:
   - { at: 30s, expect: { sump.pump: true, sump.level.high: active } }
 ```
 
-The test fails: there is no such alarm. Add it, and the answer is `3 passed`. Priority 1
-is the most urgent, 4 the least; the message is what the person on shift reads.
+The test fails: there is no such alarm. Add it. Priority 1 is the most urgent, 4 the
+least; the message is what the person on shift reads.
 
 ```bash
 iron generate alarm sump.level.high --limit 95 --priority 1 --message "Pit nearly full: call the pump service"
 ```
 
-Now work out on paper in which second the level reaches 95. Check it with two more lines:
-`normal` one second before, `active` one second after.
+The answer is `3 passed`. Now work out on paper in which second the level reaches 95.
+Check it with two more lines: `normal` one second before, `active` one second after.
 
 Next: [Protection](4-protection.md).
