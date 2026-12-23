@@ -23,15 +23,20 @@ behaviour is in
 - **A mimic with a button is guarded whole.** What an operator sees decides
   what they press, and swapped captions or an invisible STOP need no change
   to a binding. Judging which drawing change misleads is a person's work.
-- **One gate, at the one place that writes.** `edit`, `generate`, the IO
-  list import, and `probe --write` share it, so a new writing tool inherits
-  it.
+- **One gate for every operation of the CLI and MCP.** `edit`, `generate`,
+  the IO list import, `package`, `plc import`, and `probe --write` share it,
+  so a new operation inherits it. The mimic editor of `iron dev` does not
+  pass it: there a person draws in a browser, and a question at a terminal
+  they may not see would stop them. An agent that calls the editor's endpoint
+  therefore gets around the gate, for mimics only.
 - **MCP refuses by default; the CLI asks at the terminal.** The refusal
   carries the exact command to run, so accepting costs one paste and a
-  `yes`. The CLI only warned at first, and agents that had been asked for the
+  four-digit number. The number is new each time, because a fixed `yes` was
+  accepted when it was pasted before the question. The CLI only warned at first, and agents that had been asked for the
   change ran the command themselves. It now asks on the controlling
-  terminal, as `sudo` does, and has no option to skip that: an agent would
-  use it.
+  terminal, as `sudo` does. Neither the CLI nor the MCP server has an option
+  to skip that: an agent would use it. The server had one,
+  `--allow-equipment-changes`, and it was removed.
 - **It is a guard rail, and the docs say so.** An agent with a shell can go
   around it. The boundary for that agent is review of the branch and a
   deployment a person starts; `iron review --check` makes the review hard to
@@ -73,12 +78,12 @@ behaviour is in
   the colour of a mimic with a button, also needs a person. Over-reporting is the safe side.
 - When a side does not validate, the comparison sees only what resolved, so
   `--check` fails on it instead of guessing.
-- A script cannot apply such a change with the CLI, and whoever types `yes`
-  at a terminal is trusted as a person, which an agent with a shell can
+- A script cannot apply such a change with the CLI, and whoever types the
+  number at a terminal is trusted as a person, which an agent with a shell can
   imitate.
 
 ## Revisit when
 
 - an agent platform without a sandbox needs the tools over a network;
-- people routinely start the server with `--allow-equipment-changes`: the
-  gate is then too wide.
+- people type the number without reading the change: the gate is then too
+  wide.

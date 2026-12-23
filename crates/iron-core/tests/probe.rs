@@ -5,6 +5,8 @@ use serde_json::{json, Map, Value as Json};
 
 const RAW_WORD: u16 = 0x0102;
 
+const ACCEPTED: EquipmentChanges = EquipmentChanges::AcceptedBy(|_| ops::Answer::Accepted);
+
 fn level_device(_: &Target, job: Job) -> Scan {
     let mut scanner = Scanner::new(job);
     while let Some(request) = scanner.next_request() {
@@ -35,7 +37,7 @@ fn probe(dir: &TempDir, args: &Json, equipment: EquipmentChanges) -> ops::Outcom
 #[test]
 fn req_fld_004_a_configured_tag_is_ranked_in_engineering_units_through_its_scaling() {
     let dir = project();
-    let outcome = probe(&dir, &json!({ "host": "dev", "expect": "tank.level=51.3" }), EquipmentChanges::Written);
+    let outcome = probe(&dir, &json!({ "host": "dev", "expect": "tank.level=51.3" }), ACCEPTED);
     let pair = &outcome.json["pair"];
     assert_eq!(pair["registers"], json!([RAW_WORD]));
     assert_eq!(pair["best"]["order"], "BADC", "{pair:#}");
@@ -47,7 +49,7 @@ fn req_fld_004_a_configured_tag_is_ranked_in_engineering_units_through_its_scali
 #[test]
 fn req_fld_005_write_puts_the_scaled_match_s_order_on_the_tag_source() {
     let dir = project();
-    let outcome = probe(&dir, &json!({ "host": "dev", "expect": "tank.level=51.3", "write": true }), EquipmentChanges::Written);
+    let outcome = probe(&dir, &json!({ "host": "dev", "expect": "tank.level=51.3", "write": true }), ACCEPTED);
     assert!(outcome.ok, "{}", outcome.text);
     assert_eq!(outcome.json["written"], json!(["config/tags/tank.yaml"]));
     let written = std::fs::read_to_string(dir.join("config/tags/tank.yaml")).unwrap();
@@ -58,12 +60,11 @@ fn req_fld_005_write_puts_the_scaled_match_s_order_on_the_tag_source() {
 fn a_tag_on_another_host_names_the_probe_to_run_and_a_build_without_a_device_says_so() {
     let dir = project();
     let op = ops::find("probe").unwrap();
-    let context = Context::new(Scope::Project(dir.path()), Some(level_device), EquipmentChanges::Written);
+    let context = Context::new(Scope::Project(dir.path()), Some(level_device), ACCEPTED);
     let args = |v: Json| v.as_object().unwrap().clone();
     let other = ops::run(op, &context, &args(json!({ "host": "elsewhere", "expect": "tank.level=1" }))).unwrap_err();
     assert!(other.contains("iron probe dev --expect tank.level=VALUE"), "{other}");
-    let none = ops::run(op, &Context::new(Scope::Project(dir.path()), None, EquipmentChanges::Written), &args(json!({ "host": "dev" })))
-        .unwrap_err();
+    let none = ops::run(op, &Context::new(Scope::Project(dir.path()), None, ACCEPTED), &args(json!({ "host": "dev" }))).unwrap_err();
     assert!(none.contains("no device access"), "{none}");
 }
 
@@ -85,12 +86,12 @@ fn req_agt_019_a_byte_order_a_rule_depends_on_is_left_to_a_person() {
 fn req_fld_003_a_probe_of_a_serial_device_goes_through_its_connection_and_names_port_and_unit() {
     let dir = project();
     std::fs::write(dir.join("config/connections.yaml"), "dev: { serial: /dev/ttyUSB7, parity: even, unit: 4 }\n").unwrap();
-    let outcome = probe(&dir, &json!({ "host": "dev", "at": "holding/7", "expect": "51.3" }), EquipmentChanges::Written);
+    let outcome = probe(&dir, &json!({ "host": "dev", "at": "holding/7", "expect": "51.3" }), ACCEPTED);
     let target = json!({ "serial": "/dev/ttyUSB7", "baud": 9600, "parity": "even", "stop_bits": 1, "unit": 4 });
     assert_eq!(outcome.json["target"], target);
     assert!(outcome.json["notice"].as_str().unwrap().contains("/dev/ttyUSB7 (9600 8E1), unit 4"), "{}", outcome.json);
     let refused = |args: Json| {
-        let context = Context::new(Scope::Project(dir.path()), Some(level_device), EquipmentChanges::Written);
+        let context = Context::new(Scope::Project(dir.path()), Some(level_device), ACCEPTED);
         ops::run(ops::find("probe").unwrap(), &context, args.as_object().unwrap()).unwrap_err()
     };
     assert!(refused(json!({ "host": "/dev/ttyUSB7" })).contains("meter_1: { serial: /dev/ttyUSB7"));

@@ -11,6 +11,7 @@ use iron_core::ops::{self, Answer, Cli, EquipmentChanges, Kind, Operation};
 use iron_core::{io_list, scaffold};
 use iron_runtime::process_log;
 use serde_json::{Map, Value as Json};
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{BufRead, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -47,7 +48,7 @@ fn command() -> ExitCode {
         Some("test") if !args.iter().any(|a| a == "--sim") => exit(Err("only `iron test --sim` is implemented".into())),
         Some(name) if ops::find(name).is_some() => exit(operation(ops::find(name).unwrap_or(&ops::OPERATIONS[0]), &args[1..])),
         Some("new") => run(new, &[], &["--template"]),
-        Some("agent") => run(agent, &["--allow-equipment-changes"], &[]),
+        Some("agent") => run(agent, &[], &[]),
         Some("token") => run(token, &[], &["--data-dir"]),
         Some("user") => run(user, &["--password-stdin"], &["--role", "--data-dir"]),
         Some("server") => {
@@ -208,13 +209,12 @@ fn agent(args: &Args) -> Result<bool, String> {
         [what, rest @ ..] if what == "mcp" && rest.len() <= 1 => {
             let root = rest.first().map_or_else(|| PathBuf::from("."), PathBuf::from);
             iron_core::project::load(&root).map_err(|e| e.to_string())?;
-            let equipment = if args.has("--allow-equipment-changes") { EquipmentChanges::Written } else { EquipmentChanges::LeftToAPerson };
-            iron_core::mcp::Server::new(&root, Some(iron_runtime::probe::probe), equipment)
+            iron_core::mcp::Server::new(&root, Some(iron_runtime::probe::probe))
                 .serve(std::io::stdin().lock(), std::io::stdout().lock())
                 .map_err(|e| e.to_string())?;
             Ok(true)
         }
-        _ => Err("usage: iron agent skill | iron agent mcp [DIR] [--allow-equipment-changes]".into()),
+        _ => Err("usage: iron agent skill | iron agent mcp [DIR]".into()),
     }
 }
 
@@ -417,12 +417,13 @@ fn at_the_terminal(shown: &str) -> Answer {
     let Ok(mut terminal) = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty") else {
         return Answer::NobodyToAsk;
     };
-    if write!(terminal, "{shown}Type yes to write this change, anything else to leave it: ").is_err() {
+    let number = (1000 + RandomState::new().build_hasher().finish() % 9000).to_string();
+    if write!(terminal, "{shown}Type {number} to write this change, anything else to leave it: ").is_err() {
         return Answer::NobodyToAsk;
     }
     let mut answer = String::new();
     match std::io::BufReader::new(terminal).read_line(&mut answer) {
-        Ok(_) if answer.trim() == "yes" => Answer::Accepted,
+        Ok(_) if answer.ends_with('\n') && answer.trim() == number => Answer::Accepted,
         _ => Answer::Declined,
     }
 }

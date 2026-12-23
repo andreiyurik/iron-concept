@@ -204,23 +204,32 @@ valve opens is found. The vectors are
   values. Those it names, and the JSON holds them. `REQ-AGT-035 unit`
 - Over MCP an operation whose change can move equipment MUST NOT write
   anything: it answers `needs_person` with the diff, and `apply`, the CLI
-  command by which a person makes exactly that change. A person lifts this
-  for one server by starting it with `--allow-equipment-changes`. `REQ-AGT-019 integration`
+  command by which a person makes exactly that change. No option of the
+  server lifts this. `REQ-AGT-019 integration`
 - A person's request, or "I approve" in a chat, is not acceptance. A person
   accepts by running that command in their own terminal: before the CLI
   writes such a change, by any operation, it MUST show the change and ask on
-  the controlling terminal, never on standard input, and only `yes` writes
-  it. Without a terminal it MUST write nothing, answer `needs_person` as over
+  the controlling terminal, never on standard input. Only the number shown
+  with the question, a new one each time, typed and ended with Enter, writes
+  it, so nothing typed or pasted before the question can accept. Without a terminal it MUST write nothing, answer `needs_person` as over
   MCP, and exit 1. No flag or environment variable skips the question; a dry
   run asks nothing. `REQ-AGT-040 integration`
-- A `yes` MUST write exactly the change that was shown: if a file of the
+- Everything the operation has to say about the change (warnings, what a
+  package leaves out, the readings of a probe, the rows an import skips) MUST
+  come before the question and not again after it. Next to the question MUST
+  stand how many changes can move equipment, their names, and the project's
+  directory. Long gaps, runs of blank lines, and long texts MUST be shown
+  shortened, with how much is left out. `REQ-AGT-042 integration`
+- An accepted answer MUST write exactly the change that was shown: if a file of the
   project changed while the person read, nothing is written. `REQ-AGT-041 integration`
 
 **What this does not protect against.** It stops an agent that uses the MCP
 tools or the CLI as they are. An agent that can write files or run a shell
-can still edit the YAML, give the CLI a terminal of its own and type `yes`,
-or change how `.mcp.json` starts the server; IRON cannot tell that agent
-from a person. For it the boundary is the review: a
+can still edit the YAML, give the CLI a terminal of its own and type the
+number, or use the mimic editor of `iron dev`, which writes a
+drawing with command buttons without this question because a person draws
+in the browser. IRON cannot tell that agent from a person. For it the
+boundary is the review: a
 protected branch, `iron review … --check` in CI
 ([cli.md](cli.md#iron-review)), code owners, and a deployment that only a
 person starts. Editing `config/` never sends a command.

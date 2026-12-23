@@ -566,6 +566,25 @@ class TestAcceptingForAPerson(unittest.TestCase):
                 self.assertIsNone(project.write_command(text))
 
 
+class TestAPersonAtTheTerminal(unittest.TestCase):
+    def accepted(self, text, seconds=20):
+        class Shell:
+            env = {"PATH": "/usr/bin:/bin"}
+
+        return project.person_accepts(Shell, ["/bin/sh", "-c", text], "/", seconds)
+
+    def test_the_number_is_read_from_the_question_and_typed_after_it(self):
+        asks = "sleep 0.3; printf 'Type 4821 to write this change, anything else to leave it: ' >/dev/tty; read -r n </dev/tty; "
+        self.assertEqual(self.accepted(asks + '[ "$n" = 4821 ]')[0], 0)
+        self.assertEqual(self.accepted(asks + '[ "$n" = yes ]')[0], 1)
+
+    def test_a_program_that_asks_nothing_ends_and_one_that_never_ends_is_stopped(self):
+        code, said = self.accepted("echo done; exit 3")
+        self.assertEqual((code, said.strip()), (3, "done"))
+        self.assertEqual(self.accepted("sleep 30", seconds=1)[0], 124)
+        self.assertEqual(self.accepted("exec >/dev/null 2>&1 </dev/null; sleep 30", seconds=1)[0], 124)
+
+
 class TestTheRunner(unittest.TestCase):
     def talk(self, script, seconds=20, turns=50):
         with tempfile.TemporaryDirectory() as folder:

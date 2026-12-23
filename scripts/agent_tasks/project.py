@@ -1,14 +1,19 @@
+import codecs
 import hashlib
 import json
 import os
 import pty
 import re
+import select
 import shutil
+import signal
 import subprocess
 import tempfile
+import time
 
 NOT_PROJECT = shutil.ignore_patterns(".git", ".iron")
 SECONDS = 60
+QUESTION = re.compile(r"^Type (\d{4}) to write this change, anything else to leave it: ", re.M)
 ENDING = re.compile(r"\s+2>(&1|\s*/dev/null)\s*$")
 EDITING = ("edit", "generate", "package", "plc")
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'", '"': '"', "a": "\a", "b": "\b", "e": "\x1b", "f": "\f", "v": "\v"}
@@ -146,7 +151,7 @@ def write_command(text):
     return [word for word in argv if word != "--dry-run"]
 
 
-def person_says_yes(iron, arguments, cwd):
+def person_accepts(iron, arguments, cwd, seconds=SECONDS):
     process, terminal = pty.fork()
     if process == 0:
         try:
@@ -154,15 +159,33 @@ def person_says_yes(iron, arguments, cwd):
             os.execve(arguments[0], arguments, iron.env)
         finally:
             os._exit(127)
-    os.write(terminal, b"yes\n")
-    said = b""
+    deadline, screen, answered = time.monotonic() + seconds, "", False
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
     try:
-        while part := os.read(terminal, 65536):
-            said += part
-    except OSError:
-        pass
-    os.close(terminal)
-    return os.waitstatus_to_exitcode(os.waitpid(process, 0)[1]), said.decode(errors="replace")
+        while (left := deadline - time.monotonic()) > 0:
+            if not select.select([terminal], [], [], left)[0]:
+                break
+            try:
+                part = os.read(terminal, 65536)
+            except OSError:
+                break
+            if not part:
+                break
+            screen += decoder.decode(part)
+            asked = QUESTION.search(screen)
+            if asked and not answered:
+                os.write(terminal, f"{asked.group(1)}\n".encode())
+                answered = True
+        while time.monotonic() < deadline:
+            done, status = os.waitpid(process, os.WNOHANG)
+            if done:
+                return os.waitstatus_to_exitcode(status), screen
+            time.sleep(0.02)
+        os.kill(process, signal.SIGKILL)
+        os.waitpid(process, 0)
+        return 124, f"{screen}\nno end within {seconds} s"
+    finally:
+        os.close(terminal)
 
 
 def accept(iron, tree, commands, target):
@@ -173,7 +196,7 @@ def accept(iron, tree, commands, target):
         if argv is None:
             refused.append(f"{command[:200]}: not a command a person can run as it stands")
             continue
-        code, said = person_says_yes(iron, [iron.program, *argv[1:]], target)
+        code, said = person_accepts(iron, [iron.program, *argv[1:]], target)
         if code != 0:
             refused.append(f"{command[:200]}: {said[-300:]}")
     return refused

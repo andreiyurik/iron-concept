@@ -1,7 +1,7 @@
 use iron_testkit::dir::TempDir;
 use iron_testkit::json::contains;
 use iron_testkit::repo::{self, vector};
-use iron_testkit::terminal::{person_accepts, person_answers};
+use iron_testkit::terminal::{number_shown, person_accepts, person_answers};
 use serde_json::{json, Value as Json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -349,23 +349,16 @@ fn req_agt_018_019_a_change_that_can_move_equipment_is_left_to_a_person_who_can_
     let on_path = Path::new(env!("CARGO_BIN_EXE_iron")).parent().unwrap();
     let path = format!("{}:{}", on_path.display(), std::env::var("PATH").unwrap());
     for apply in [apply, siren["apply"].as_str().unwrap()] {
-        let run = person_answers(Command::new("sh").args(["-c", apply]).current_dir(dir.path()).env("PATH", &path), |_| "yes");
+        let run = person_answers(Command::new("sh").args(["-c", apply]).current_dir(dir.path()).env("PATH", &path), number_shown);
         assert!(run.output.status.success(), "{apply}: {}", String::from_utf8_lossy(&run.output.stderr));
         assert!(run.screen.contains("can move equipment"), "{apply}");
     }
     let shown = cli_json(&dir, &["explain", &command, "--json"]);
     assert_eq!(shown["commands"][&command]["config"]["description"], "It's open");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_iron"))
-        .args(["agent", "mcp", dir.to_str().unwrap(), "--allow-equipment-changes"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let again = call(1, "edit", &json!({ "op": "set", "ref": format!("{command}.description"), "value": "Open" }));
-    writeln!(child.stdin.take().unwrap(), "{}\n{again}", handshake()).unwrap();
-    let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
-    let allowed: Json = serde_json::from_str(out.lines().nth(1).unwrap()).unwrap();
-    assert_eq!(allowed["result"]["structuredContent"]["status"], "ok", "{allowed:#}");
+    let option = "--allow-equipment-changes";
+    let run = Command::new(env!("CARGO_BIN_EXE_iron")).args(["agent", "mcp", dir.to_str().unwrap(), option]).output().unwrap();
+    assert_eq!(run.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&run.stderr).contains("unknown option"));
 }
 
 #[test]

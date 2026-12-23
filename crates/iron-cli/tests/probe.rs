@@ -4,7 +4,7 @@ use iron_domain::source::Table;
 use iron_domain::TagType;
 use iron_testkit::dir::TempDir;
 use iron_testkit::modbus::{device, encode, listen, requests, writes, Shared};
-use iron_testkit::terminal::{person_answers, without_a_terminal};
+use iron_testkit::terminal::{number_shown, person_answers, without_a_terminal};
 use serde_json::Value as Json;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -131,10 +131,16 @@ fn req_agt_040_a_byte_order_a_rule_depends_on_is_written_only_when_a_person_acce
     let mut probe = Command::new(env!("CARGO_BIN_EXE_iron"));
     probe.current_dir(dir.path()).args(["probe", "dev", "--expect", "a.t=23.5", "--write"]);
     assert_eq!((without_a_terminal(&probe).status.code(), tag_file(&dir).as_str()), (Some(1), TAG_YAML));
-    assert!(!person_answers(&probe, |_| "no").output.status.success());
+    assert!(!person_answers(&probe, |_| "no".into()).output.status.success());
     assert_eq!(tag_file(&dir), TAG_YAML);
-    let accepted = person_answers(&probe, |_| "yes");
+    let left = without_a_terminal(Command::new(probe.get_program()).current_dir(dir.path()).args(probe.get_args()).arg("--json"));
+    let left: Json = serde_json::from_slice(&left.stdout).unwrap();
+    assert!(left["status"] == "needs_person" && left["diff"].as_str().unwrap().contains("order=CDAB"), "{left:#}");
+    let accepted = person_answers(&probe, number_shown);
     assert!(accepted.output.status.success() && accepted.screen.contains("order=CDAB"), "{}", accepted.screen);
+    assert!(accepted.screen.contains("✅ match"), "the readings come first: {}", accepted.screen);
+    let after = String::from_utf8(accepted.output.stdout).unwrap();
+    assert!(after.contains("source is now") && !after.contains("✅ match"), "{after}");
     assert!(tag_file(&dir).contains("order=CDAB"));
     read_only(&s.device);
 }
