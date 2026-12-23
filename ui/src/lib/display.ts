@@ -56,6 +56,23 @@ export function humanize(segment: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+export function titled(name: string, title: string | null | undefined): string {
+  return title && title !== name ? title : humanize(name);
+}
+
+const numberedNames = new Intl.Collator('en', { numeric: true });
+
+export function compareNames(a: string, b: string): number {
+  const [left, right] = [a.split('.'), b.split('.')];
+  const differing = left.findIndex((segment, i) => segment !== right[i]);
+  if (differing === -1) return left.length - right.length;
+  return right[differing] === undefined ? 1 : numberedNames.compare(left[differing], right[differing]);
+}
+
+export function inOrder<T>(list: readonly T[], nameOf: (item: T) => string): T[] {
+  return [...list].sort((a, b) => compareNames(nameOf(a), nameOf(b)));
+}
+
 export function tagLabel(path: string): string {
   return humanize(path.slice(path.lastIndexOf('.') + 1));
 }
@@ -114,7 +131,7 @@ export function listedAlarms(alarms: AlarmView[]): AlarmView[] {
         Number(b.unacknowledged) - Number(a.unacknowledged) ||
         a.priority - b.priority ||
         (b.since ?? 0) - (a.since ?? 0) ||
-        alarmKey(a).localeCompare(alarmKey(b)),
+        compareNames(alarmKey(a), alarmKey(b)),
     );
 }
 

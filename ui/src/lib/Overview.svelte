@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Area } from './areas';
   import type { AlarmView, TagState } from './types';
-  import { countByPriority, humanize, outstanding, type PriorityCount } from './display';
+  import { countByPriority, outstanding, type PriorityCount } from './display';
   import { href } from './route.svelte';
+  import { titles } from './titles.svelte';
   import Badge from './kit/Badge.svelte';
   import Panel from './kit/Panel.svelte';
   import { link } from './link.svelte';
@@ -39,7 +40,7 @@
       <tbody>
         {#each rows as row (row.area.name)}
           <tr data-testid="overview-{row.area.name}">
-            <td><a class="k-link" href={href('area', row.area.name)}>{humanize(row.area.name)}</a></td>
+            <td><a class="k-link" href={href('area', row.area.name)}>{titles.of(row.area.name)}</a></td>
             <td class="num">{row.area.tags.length}</td>
             <td><div class="marks">
               {#each row.alarms as a (a.priority)}

@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { commandLabel, describe, shown } from './command';
+  import { describe, shown } from './command';
   import { dateTime } from './display';
   import Button from './kit/Button.svelte';
   import { knownOutcome } from './link.svelte';
+  import { commandLabel } from './titles.svelte';
   import { unsettled } from './unsettled.svelte';
 
   let { now }: { now: number } = $props();

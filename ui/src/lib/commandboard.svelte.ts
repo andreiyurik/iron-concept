@@ -1,3 +1,4 @@
+import { inOrder } from './display';
 import { knownOutcome, link, post } from './link.svelte';
 import { getInBackground } from './session';
 import type { CommandDefinition, CommandsView } from './types';
@@ -28,7 +29,7 @@ export class CommandBoard {
       if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
       const view = (await answer.json()) as CommandsView;
       if (mine !== this.reads) return true;
-      this.received = view;
+      this.received = { ...view, definitions: inOrder(view.definitions, (def) => def.command) };
       this.problem = '';
       return true;
     } catch (e) {

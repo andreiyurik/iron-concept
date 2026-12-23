@@ -3,7 +3,6 @@
   import { link } from './lib/link.svelte';
   import { Live } from './lib/live.svelte';
   import { areasOf } from './lib/areas';
-  import { humanize } from './lib/display';
   import { router } from './lib/route.svelte';
   import { navigation } from './lib/screens';
   import AlarmBanner from './lib/AlarmBanner.svelte';
@@ -21,6 +20,7 @@
   import MimicScreen from './lib/MimicScreen.svelte';
   import Nav from './lib/Nav.svelte';
   import Overview from './lib/Overview.svelte';
+  import { titles } from './lib/titles.svelte';
   import TopBar from './lib/TopBar.svelte';
   import { unsettled } from './lib/unsettled.svelte';
   import UnsettledStrip from './lib/UnsettledStrip.svelte';
@@ -119,7 +119,7 @@
         {:else if route.screen === 'dashboard'}
           <p class="banner" data-testid="no-dashboard">This project has no dashboard named {shownName}.</p>
         {:else if route.screen === 'area' && area}
-          <AreaScreen {area} states={live.states} series={live.series} {alarms} now={live.now} {selected} screen={dashboard ? (dashboard.title ?? humanize(dashboard.name)) : undefined} onselect={(path) => (selected = path)} />
+          <AreaScreen {area} states={live.states} series={live.series} {alarms} now={live.now} {selected} screen={dashboard ? titles.of(dashboard.name) : undefined} onselect={(path) => (selected = path)} />
         {:else if route.screen === 'trends'}
           <TrendScreen {areas} byPath={live.byPath} param={route.param} />
         {:else if route.screen === 'alarms'}

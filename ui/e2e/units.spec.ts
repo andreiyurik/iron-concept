@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { feedbackText, shown } from '../src/lib/command';
-import { axisTime, formatLimit, formatValue, humanize, mostUrgent, outstanding, tagLabel } from '../src/lib/display';
+import { axisTime, compareNames, formatLimit, formatValue, humanize, inOrder, mostUrgent, outstanding, tagLabel, titled } from '../src/lib/display';
 import { FrameBatch } from '../src/lib/frame';
 import { bucketPoints, itemPoints } from '../src/lib/history';
 import { type Binding, geometryOf, look, paint, type Surface } from '../src/lib/mimic';
@@ -15,6 +15,15 @@ test('REQ-VIS-020: names come from the path, acronyms and letter-digit codes are
   expect(tagLabel('site.water_tank_level')).toBe('Water tank level');
   expect(humanize('zone_1')).toBe('Zone 1');
   expect(tagLabel('boiler.feed_ph')).toBe('Feed PH');
+});
+
+test('REQ-VIS-055: names are listed in counting order, and a title that repeats the name is no title', () => {
+  const names = ['pump_10', 'pump_2.x', 'pump_1.t10', 'station', 'pump_1.t2', 'pump', 'pump_11'];
+  expect(inOrder(names, (name) => name)).toEqual(['pump', 'pump_1.t2', 'pump_1.t10', 'pump_2.x', 'pump_10', 'pump_11', 'station']);
+  expect(compareNames('pump_1', 'pump_1.t2')).toBeLessThan(0);
+  expect(titled('pump_1', 'pump_1')).toBe('Pump 1');
+  expect(titled('pump_1', null)).toBe('Pump 1');
+  expect(titled('pump_1', 'North pump')).toBe('North pump');
 });
 
 test('REQ-VIS-018: a bad sample or a gap breaks the line, a good sample holds until the next', () => {

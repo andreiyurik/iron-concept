@@ -1,7 +1,8 @@
-import { alarmKey } from './display';
+import { alarmKey, inOrder } from './display';
 import { fetchPoints } from './history';
 import { endedAt, knownSeries, knownStates, link, LOADING_LIMIT_MS, post, SILENCE_MS } from './link.svelte';
 import { getInBackground, SESSION_ENDED, sessionEnded } from './session';
+import { titles } from './titles.svelte';
 import type { AlarmView, Dashboard, DevStatus, Point, ServerMessage, TagInfo, TagState } from './types';
 
 export const WINDOW_MS = 10 * 60 * 1000;
@@ -79,8 +80,9 @@ export class Live {
         if (attempt !== this.attempt) return false;
         this.site = body.site;
         this.simulation = body.simulation;
-        this.tags = body.tags;
+        this.tags = inOrder(body.tags, (tag) => tag.path);
         this.dashboards = dashboards;
+        titles.read(dashboards);
         this.dashboardsProblem = '';
         this.problem = '';
         return true;
@@ -96,7 +98,7 @@ export class Live {
   private async readDashboards(get: (path: string) => Promise<Response>): Promise<Dashboard[]> {
     const answer = await get('/api/v1/dashboards');
     if (!answer.ok) throw new Error(`dashboards: HTTP ${answer.status}`);
-    return ((await answer.json()) as { dashboards: Dashboard[] }).dashboards;
+    return inOrder(((await answer.json()) as { dashboards: Dashboard[] }).dashboards, (dashboard) => dashboard.name);
   }
 
   private async reloadDashboards(generation: number): Promise<void> {
@@ -105,6 +107,7 @@ export class Live {
         const dashboards = await this.readDashboards(getInBackground);
         if (this.dev?.generation !== generation) return;
         this.dashboards = dashboards;
+        titles.read(dashboards);
         this.dashboardsProblem = '';
         return;
       } catch (e) {

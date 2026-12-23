@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { AlarmView, TagInfo, TagState } from './types';
   import AlarmTable from './AlarmTable.svelte';
-  import { areaOfTag, humanize, listedAlarms, outstanding, PRIORITY_NAMES } from './display';
+  import { areaOfTag, compareNames, listedAlarms, outstanding, PRIORITY_NAMES } from './display';
   import Button from './kit/Button.svelte';
   import Panel from './kit/Panel.svelte';
   import Select from './kit/Select.svelte';
   import { link } from './link.svelte';
+  import { titles } from './titles.svelte';
   import NoAlarms from './NoAlarms.svelte';
 
   interface Props {
@@ -26,8 +27,8 @@
   let failedAcknowledgements = $state(0);
 
   let listed = $derived(listedAlarms(alarms));
-  let areas = $derived([...new Set(listed.map((a) => areaOfTag(a.tag)))].sort());
-  let areaChoices = $derived([{ id: '', label: 'All areas' }, ...areas.map((name) => ({ id: name, label: humanize(name) }))]);
+  let areas = $derived([...new Set(listed.map((a) => areaOfTag(a.tag)))].sort(compareNames));
+  let areaChoices = $derived([{ id: '', label: 'All areas' }, ...areas.map((name) => ({ id: name, label: titles.of(name) }))]);
   $effect(() => {
     if (area !== '' && !areas.includes(area)) area = '';
   });

@@ -1,4 +1,4 @@
-import { areaOfTag, formatExact, formatValue, humanize, qualityText, sentence, tagLabel } from './display';
+import { formatExact, formatValue, qualityText, sentence } from './display';
 import type { CommandDefinition, CommandEntry, TagInfo, TagState, Words } from './types';
 
 const UNFOLLOWED_TEXT = 'outcome unknown while the connection is lost — the write may still happen; check the process';
@@ -8,10 +8,6 @@ export function shown(value: number | boolean | null | undefined, unit: string |
   if (typeof value === 'boolean') return value ? 'On' : 'Off';
   const text = formatExact(value);
   return unit ? `${text} ${unit}` : text;
-}
-
-export function commandLabel(command: string): string {
-  return `${humanize(areaOfTag(command))} · ${tagLabel(command)}`;
 }
 
 export function feedbackText(

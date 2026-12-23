@@ -12,6 +12,7 @@
   import TagCard from './TagCard.svelte';
   import { RANGES } from './trend';
   import TrendView from './TrendView.svelte';
+  import { commandLabel, titles } from './titles.svelte';
   import type { AlarmView, Widget, Words } from './types';
   import WidgetGrid from './WidgetGrid.svelte';
 
@@ -32,7 +33,7 @@
   let active = $derived(outstanding(alarms));
 
   function labelOf(path: string): string {
-    return areaOfTag(path) === area ? tagLabel(path) : `${humanize(areaOfTag(path))} · ${tagLabel(path)}`;
+    return areaOfTag(path) === area ? tagLabel(path) : commandLabel(path);
   }
 
   let words = $derived(
@@ -41,10 +42,6 @@
 
   function alarmsOf(areas: string[]): AlarmView[] {
     return listedAlarms(alarms).filter((a) => areas.length === 0 || areas.includes(areaOfTag(a.tag)));
-  }
-
-  function titleOf(shown: string): string {
-    return live.dashboards.find((d) => d.name === shown)?.title ?? humanize(shown);
   }
 </script>
 
@@ -92,7 +89,7 @@
           </Panel>
         {:else if widget.type === 'alarm_panel'}
           {@const shown = alarmsOf(widget.areas)}
-          <Panel title={widget.title ?? (widget.areas.length > 0 ? `Alarms · ${widget.areas.map(titleOf).join(', ')}` : 'Alarms')}>
+          <Panel title={widget.title ?? (widget.areas.length > 0 ? `Alarms · ${widget.areas.map((name) => titles.of(name)).join(', ')}` : 'Alarms')}>
             {#snippet actions()}<a class="k-link" href={href('alarms')}>Alarm summary ›</a>{/snippet}
             {#if shown.length === 0}
               <p class="muted"><NoAlarms /></p>
@@ -112,7 +109,7 @@
             <MimicDrawing name={widget.mimic} generation={live.dev?.generation ?? 0} states={live.states} tags={live.byPath} {board} />
           </Panel>
         {:else if widget.type === 'faceplate'}
-          <Panel title={widget.title ?? titleOf(widget.area)}>
+          <Panel title={widget.title ?? titles.of(widget.area)}>
             {#snippet actions()}<a class="k-link" href={href('area', widget.area)}>Open ›</a>{/snippet}
             <WidgetGrid widgets={widget.widgets} area={widget.area} {live} {alarms} {board} {selected} {onselect} />
           </Panel>

@@ -1,3 +1,4 @@
+import { inOrder, titled } from '../display';
 import type { CommandDefinition, Diagnostic } from '../types';
 import type { Edit, Served } from './model';
 
@@ -121,7 +122,8 @@ export async function listMimics(): Promise<Listed[] | string> {
   try {
     const answer = await fetch('/api/v1/mimics', { headers: { 'Iron-Background': '1' }, signal: AbortSignal.timeout(ANSWER_WITHIN_MS) });
     if (!answer.ok) return `HTTP ${answer.status}`;
-    return ((await answer.json()) as { mimics: Listed[] }).mimics;
+    const { mimics } = (await answer.json()) as { mimics: Listed[] };
+    return inOrder(mimics, (mimic) => mimic.name).map(({ name, title }) => ({ name, title: titled(name, title) }));
   } catch (e) {
     return unanswered(e);
   }
@@ -131,7 +133,7 @@ export async function listCommands(): Promise<CommandDefinition[] | string> {
   try {
     const answer = await fetch('/api/v1/commands', { headers: { 'Iron-Background': '1' }, signal: AbortSignal.timeout(ANSWER_WITHIN_MS) });
     if (!answer.ok) return `HTTP ${answer.status}`;
-    return ((await answer.json()) as { definitions: CommandDefinition[] }).definitions;
+    return inOrder(((await answer.json()) as { definitions: CommandDefinition[] }).definitions, (def) => def.command);
   } catch (e) {
     return unanswered(e);
   }
