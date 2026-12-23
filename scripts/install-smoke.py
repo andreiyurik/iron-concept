@@ -15,7 +15,7 @@ from dataclasses import dataclass
 HERE = os.path.dirname(os.path.abspath(__file__))
 INSTALLER = os.path.join(os.path.dirname(HERE), "packaging", "install.sh")
 CASE_SECONDS = 240
-WITH_CURL = "RUN apt-get update -qq && apt-get install -y -qq curl wget ca-certificates sudo systemd && useradd -m plain && useradd -m -s /bin/bash keeper && echo 'keeper ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/keeper"
+WITH_CURL = "RUN apt-get update -qq && apt-get install -y -qq curl wget ca-certificates sudo systemd && useradd -m plain && useradd -m -s /bin/bash -G sudo keeper && echo 'keeper ALL=(ALL) NOPASSWD: ALL' > /etc/sudoers.d/keeper"
 PREPARED = {"debian:12", "ubuntu:24.04"}
 AS_PLAIN = "su plain -c"
 PROJECT = "cd /tmp && iron new demo --template pump_station >/dev/null && cd demo && iron validate && iron test --sim"
@@ -53,7 +53,7 @@ CASES = (
     Case("an administrator with sudo", "debian:12", f"su keeper -c '{piped()}' && dpkg-query -W iron", "Installed: iron"),
     Case("only wget", "debian:12", "rm /usr/bin/curl && sh /install.sh --user && /root/.local/bin/iron version", "Installed: iron"),
     Case("the advice about the short name works", "debian:12", "su keeper -c 'sh /install.sh --user > ~/said; grep \"^  echo\" ~/said | sh; bash -ic \"command -v iron\"' 2>/dev/null", "/home/keeper/.local/bin/iron"),
-    Case("disk nearly full", "debian:12", "mkdir /small && mount -t tmpfs -o size=5m none /small 2>/dev/null; df() { echo x; echo a b c 5000; }; export TMPDIR=/tmp; . /install.sh", "needs 100 MB", fails=True),
+    Case("disk nearly full", "debian:12", "df() { echo x; echo a b c 5000; }; . /install.sh", "needs 100 MB", fails=True),
     Case("two answers to which version", "debian:12", "IRON_VERSION=0.1.0 sh /install.sh", "leave IRON_VERSION out", fails=True),
     Case("package fails halfway", "debian:12", f"{REPACK} && printf '#!/bin/sh\\nexit 1\\n' > p/DEBIAN/postinst && mkdir m && dpkg-deb -Zgzip -z1 -b p m/iron_amd64.deb >/dev/null && cp /install.sh m && (cd m && sha256sum iron_amd64.deb > SHA256SUMS) && export IRON_BASE_URL=file:///root/m && sh /install.sh", "stopped halfway: version 9.0.0", fails=True),
     Case("no right to use sudo", "debian:12", f"{AS_PLAIN} 'sh /install.sh' </dev/null", "may not install system packages", fails=True),

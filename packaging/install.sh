@@ -110,7 +110,7 @@ install_package() {
     set -- apt-get install -y -o DPkg::Lock::Timeout=120 --no-install-recommends --allow-downgrades "$work/$deb"
     if [ "$(id -u)" != 0 ]; then
         echo "Installing a system package needs your administrator password."
-        sudo -v || stop "nothing was changed: this account may not install system packages. Run this again with --user to install for yourself only"
+        sudo true || stop "nothing was changed: this account may not install system packages. Run this again with --user to install for yourself only"
         set -- sudo "$@"
     fi
     "$@" || package_failed
@@ -173,13 +173,15 @@ install_for_user() {
     run=iron
     if [ "$(command -v iron 2>/dev/null)" != "$target/iron" ]; then
         run=$target/iron
+        advice="echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/"
         case ${SHELL:-} in
-            */zsh) startup=.zshrc ;;
-            */bash) startup=.bashrc ;;
-            *) startup=.profile ;;
+            */zsh) advice=${advice}.zshrc ;;
+            */bash) advice=${advice}.bashrc ;;
+            */fish) advice='fish_add_path ~/.local/bin' ;;
+            *) advice=${advice}.profile ;;
         esac
         echo "Your terminal does not find it by the short name yet. Run this once, then open a new terminal:"
-        echo "  echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/$startup"
+        echo "  $advice"
     fi
 }
 
