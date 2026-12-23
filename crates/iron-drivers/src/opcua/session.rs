@@ -426,7 +426,7 @@ impl OpcuaSession {
                 }
                 () = tokio::time::sleep_until(proven + QUIET_UNTIL_ASKED), if promised > QUIET_UNTIL_ASKED => {
                     proven = Instant::now();
-                    self.again.ask(&[0]);
+                    self.again.ask(&(0..self.points.len()).collect::<Vec<usize>>());
                 }
                 points = self.again.next() => {
                     for (point, value, sent) in self.read(session, &points).await.map_err(failed)? {
