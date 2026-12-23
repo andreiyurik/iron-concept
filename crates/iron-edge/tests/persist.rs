@@ -134,7 +134,18 @@ async fn req_edg_021_031_032_a_restart_replays_messages_in_flight_with_their_ide
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_edg_030_032_a_power_cut_loses_at_most_one_sync_interval_and_reports_it_as_a_gap() {
+async fn req_edg_030_a_commit_vouches_only_for_the_time_before_the_one_before_it() {
+    let dir = TempDir::new("vouches");
+    let path = dir.join("buffer.db");
+    let site = persistent_site(&path, 1_000);
+    run_for(3_500).await;
+    site.edge.kill().await;
+    let recovered = Store::open(&path, at(T0 + 10_000)).unwrap().recovered;
+    assert_eq!((recovered.covered_until, recovered.clean), (Some(at(T0 + 2_000)), false), "the last batch was cut at 3000");
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_edg_030_032_a_power_cut_loses_at_most_one_sync_interval_and_its_gap_starts_one_commit_earlier() {
     let dir = TempDir::new("power-cut");
     let path = dir.join("buffer.db");
     let project = project(&[("config/tags/zone.yaml", ZONE)]);
@@ -152,11 +163,12 @@ async fn req_edg_030_032_a_power_cut_loses_at_most_one_sync_interval_and_reports
     let (_, gap) = the_gap(&server);
     assert_eq!((gap.areas.clone(), gap.to, gap.alarm_events_lost), (areas(&["zone".to_string()]), at(restarted_at), true));
     let covered = gap.from.epoch_ms() - 1 - T0;
-    assert!((cut_at - 1_000..cut_at).contains(&covered), "the loss window {covered}..{cut_at} exceeds one sync interval");
+    let committed = covered + 1_000;
+    assert!((cut_at - 1_000..cut_at).contains(&committed), "the loss window {committed}..{cut_at} exceeds one sync interval");
     let received: Vec<i64> = samples_of(&server, "zone.fast", None).into_iter().map(|(_, _, s)| s.ts.epoch_ms() - T0).collect();
     let produced: Vec<i64> = (0..).map(|k| k * 250).take_while(|t| *t < cut_at).collect();
-    let durable: Vec<i64> = produced.iter().copied().filter(|t| *t <= covered).collect();
-    let lost: Vec<i64> = produced.iter().copied().filter(|t| *t > covered).collect();
+    let durable: Vec<i64> = produced.iter().copied().filter(|t| *t <= committed).collect();
+    let lost: Vec<i64> = produced.iter().copied().filter(|t| *t > committed).collect();
     assert!(durable.iter().all(|t| received.contains(t)), "durable {durable:?} not all replayed: {received:?}");
     assert!(!lost.is_empty() && lost.iter().all(|t| !received.contains(t)), "lost {lost:?} vs received {received:?}");
     assert!(lost.iter().all(|t| (gap.from.epoch_ms() - T0..=gap.to.epoch_ms() - T0).contains(t)), "{lost:?} outside {gap:?}");
