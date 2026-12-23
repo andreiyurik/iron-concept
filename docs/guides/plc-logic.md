@@ -142,7 +142,7 @@ iron plc export
 ```text
 ✅ ps_plc.xml: the program of ps_plc as PLCopen XML
 Map these variables to the PLC's registers in the PLC tool; IRON reads and writes the addresses:
-  sump_level  REAL  modbus://ps_plc/input/0  tag sump.level, the program reads it
+  sump_level  REAL  modbus://ps_plc/input/0, 2 registers, high word first (ABCD)  tag sump.level, the program reads it
   sump_pump   BOOL  modbus://ps_plc/discrete/0  tag sump.pump, the program computes it
 Task main_task: calls Sump every 100 ms, priority 1. Check it after the import.
 In CODESYS: select Application, then Project > Import PLCopenXML > ps_plc.xml

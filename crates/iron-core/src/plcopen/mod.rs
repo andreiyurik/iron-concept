@@ -8,11 +8,15 @@ pub use read::MAX_BYTES;
 use crate::edit::inline;
 use crate::plc::{self, diagnostic, problem, span, start_of, Flow, Logic, PLC_DIR};
 use iron_config::diag::{plural, Diagnostic, Severity, PLC_EXCHANGE, PLC_NOT_CARRIED};
-use iron_config::model::{Declaration, Project};
+use iron_config::model::{Declaration, Project, Source};
+use iron_config::protocol::modbus::DEFAULT_ORDER;
+use iron_config::protocol::Address;
 use iron_config::schema::in_package;
 use iron_config::visible::one_line;
 use iron_config::yaml::line_col;
 use iron_config::Files;
+use iron_domain::decode::ByteOrder;
+use iron_domain::TagType;
 use iron_logic::outline::{self, Configuration, Content, Initial, Kind, Object, Outline, Section, Task, Type, Variable};
 use literal::meaning;
 use parts::{key, what, LeftOut, Parts};
@@ -73,6 +77,10 @@ pub struct Point {
     pub kind: &'static str,
     pub path: String,
     pub address: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub registers: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order: Option<&'static str>,
     pub flow: &'static str,
 }
 
@@ -165,26 +173,52 @@ fn standalone_type(text: &str, object: &Object) -> String {
     }
 }
 
-fn point(kind: &'static str, path: &str, declaration: Option<&Declaration>, variable: &iron_logic::Variable, flow: Flow) -> Point {
-    let field = if kind == "command" { "target" } else { "source" };
-    let address = declaration.and_then(|d| d.effective().iter().find(|m| m.key == field)).map(|m| inline(&m.value));
+struct Side<'a> {
+    kind: &'static str,
+    path: &'a str,
+    ty: TagType,
+    source: Option<&'a Source>,
+    declaration: Option<&'a Declaration>,
+}
+
+fn point(project: &Project, side: &Side, variable: &iron_logic::Variable, flow: Flow) -> Point {
+    let field = if side.kind == "command" { "target" } else { "source" };
+    let address = side.declaration.and_then(|d| d.effective().iter().find(|m| m.key == field)).map(|m| inline(&m.value));
+    let modbus = side.source.and_then(Source::device).and_then(Address::modbus).filter(|address| address.table.is_register());
+    let connection = modbus.and_then(|address| project.connections.iter().find(|(alias, _)| alias.as_str() == address.host));
+    let of_the_connection = connection.and_then(|(_, connection)| connection.settings.modbus()).map(|settings| settings.order);
+    let order = modbus.map(|address| address.order.or(of_the_connection).unwrap_or(DEFAULT_ORDER));
     Point {
         variable: variable.name().to_string(),
         ty: variable.type_name().to_string(),
         placed_at: variable.address().map(str::to_string),
-        kind,
-        path: path.to_string(),
+        kind: side.kind,
+        path: side.path.to_string(),
         address: address.unwrap_or_default(),
+        registers: modbus.map(|_| side.ty.register_count()),
+        order: order.filter(|_| side.ty != TagType::Bool).map(ByteOrder::name),
         flow: flow.describe(),
     }
 }
 
 fn points(project: &Project, logic: &Logic) -> Vec<Point> {
-    let commands = logic
-        .commands
-        .iter()
-        .map(|c| point("command", c.path.as_str(), project.declared.commands.get(&c.path), &c.variable, Flow::FieldToPlc));
-    let tags = logic.tags.iter().map(|t| point("tag", t.path.as_str(), project.declared.tags.get(&t.path), &t.variable, t.flow));
+    let commands = logic.commands.iter().filter_map(|c| {
+        let command = project.commands.get(&c.path)?;
+        let declaration = project.declared.commands.get(&c.path);
+        let side = Side { kind: "command", path: c.path.as_str(), ty: command.def.ty, source: Some(&command.target), declaration };
+        Some(point(project, &side, &c.variable, Flow::FieldToPlc))
+    });
+    let tags = logic.tags.iter().filter_map(|t| {
+        let tag = project.tags.get(&t.path)?;
+        let side = Side {
+            kind: "tag",
+            path: t.path.as_str(),
+            ty: tag.ty,
+            source: tag.source.as_ref(),
+            declaration: project.declared.tags.get(&t.path),
+        };
+        Some(point(project, &side, &t.variable, t.flow))
+    });
     commands.chain(tags).collect()
 }
 
@@ -600,6 +634,20 @@ impl<'a> Merge<'a> {
     }
 }
 
+impl Point {
+    fn layout(&self) -> String {
+        let Some(registers) = self.registers else { return String::new() };
+        let words = match self.order {
+            Some("ABCD" | "BADC") if registers > 1 => ", high word first",
+            Some("CDAB" | "DCBA") if registers > 1 => ", low word first",
+            _ => "",
+        };
+        let bytes = if matches!(self.order, Some("BADC" | "DCBA")) { ", bytes swapped" } else { "" };
+        let order = self.order.filter(|_| !words.is_empty() || !bytes.is_empty()).map(|order| format!(" ({order})"));
+        format!(", {}{words}{bytes}{}", plural(registers, "register"), order.unwrap_or_default())
+    }
+}
+
 impl Exported {
     #[must_use]
     pub fn text(&self, file: &str) -> String {
@@ -615,7 +663,8 @@ impl Exported {
         let names = self.points.iter().map(|p| name(p).len()).max().unwrap_or(0);
         let types = self.points.iter().map(|p| p.ty.len()).max().unwrap_or(0);
         for p in &self.points {
-            out.push_str(&format!("  {:names$}  {:types$}  {}  {} {}, {}\n", name(p), p.ty, one_line(&p.address), p.kind, p.path, p.flow));
+            let place = one_line(&p.address) + &p.layout();
+            out.push_str(&format!("  {:names$}  {:types$}  {place}  {} {}, {}\n", name(p), p.ty, p.kind, p.path, p.flow));
         }
         for c in &self.cycles {
             let Cycle { task, interval, priority, program } = c;

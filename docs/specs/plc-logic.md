@@ -106,6 +106,18 @@ plc/
   `GVL.count` its variable. A name that would mean two variables, in two lists
   or in a list and the block that uses it, MUST be refused, and so MUST two
   lists with one name, a shared or a package's list included. `REQ-PLC-025 unit`
+- A list or an enumeration with the attribute `qualified_only` is reached only
+  through its name, in CODESYS and in TwinCAT. A bare use of its variable or
+  value MUST be an error at its line, and the hint gives the name to write
+  (`GVL.count`, `E_Mode.off`). A local variable of the same name, a parameter,
+  a member, a function, and a letter of a literal (`T#2s`) are no such use.
+  `REQ-PLC-029 unit`
+- The hint for `GVL.count` where nothing is called `GVL` MUST name both causes:
+  it is not declared, or it is a list, which is named after its file. It names
+  the list that holds `count`, if one does, and leaves the answer to the
+  compiler when that suggests a name. The hint
+  for a call of an array's element (`pumps[i]();`), which IRON does not
+  execute, MUST say to give each instance its own name. `REQ-PLC-030 unit`
 - A UTF-8 byte order mark and CRLF line ends are accepted. A file that is not
   UTF-8 (an older Windows tool writes the system's code page) MUST be an
   error at its first such byte, beside the rest of the project's diagnostics.
@@ -217,6 +229,9 @@ opened an exported file yet.**
   bytes for the same input, and list every bound variable with the address
   from `config/` and its own `AT` address. Mapping the variables to registers stays a manual step.
   `REQ-PLC-013 integration`
+- For a value in Modbus registers that list MUST give their number and, when it
+  matters, the order of words and bytes: the one IRON uses, from the address or
+  its connection. `REQ-PLC-031 unit`
 - Importing an unchanged export MUST change nothing, and an edit made in the
   tool MUST change only the declaration or body that differs, in the file that
   holds it, with that file's line ends. A new object gets its own file; one

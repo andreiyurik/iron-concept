@@ -707,3 +707,34 @@ fn req_plc_024_names_are_reviewed_like_the_program() {
     assert_eq!(changes.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), [FOREIGN_NAMES]);
     assert!(changes[0].commands.contains("fill.start"));
 }
+
+#[test]
+fn req_plc_031_the_list_says_how_many_registers_a_value_takes_and_their_order() {
+    let listed = |order: &str, query: &str| {
+        let mut files = example();
+        let connections = files["config/connections.yaml"].clone();
+        files.insert("config/connections.yaml".into(), format!("{}{order}", connections.trim_end()));
+        let of_the_type = files["config/types/pump.yaml"].clone();
+        let line = of_the_type.lines().find(|l| l.contains("source:") && l.contains("/input/")).unwrap();
+        files.insert("config/types/pump.yaml".into(), of_the_type.replace(line, &with_the_query(line, query)));
+        let exported = plcopen::export(&files, "ps_plc").unwrap_or_else(|d| panic!("{d:#?}"));
+        (exported.text("x.xml"), serde_json::to_value(&exported.points).unwrap())
+    };
+    let current = |text: &str| text.lines().find(|l| l.contains("pump_1_motor_current")).unwrap().to_string();
+    let (text, json) = listed("", "");
+    assert!(current(&text).contains(", 2 registers, high word first (ABCD)  tag "), "{text}");
+    assert!(text.lines().filter(|l| l.contains("BOOL")).all(|l| !l.contains("register")), "{text}");
+    let point = json.as_array().unwrap().iter().find(|p| p["path"] == "pump_1.motor_current").unwrap();
+    assert_eq!((&point["registers"], &point["order"]), (&serde_json::json!(2), &serde_json::json!("ABCD")));
+    let of_the_connection = "\n  order: CDAB\n";
+    assert!(current(&listed(of_the_connection, "").0).contains(", 2 registers, low word first (CDAB)"));
+    let (own, _) = listed(of_the_connection, "?order=BADC");
+    assert!(current(&own).contains(", 2 registers, high word first, bytes swapped (BADC)"), "{own}");
+}
+
+fn with_the_query(line: &str, query: &str) -> String {
+    match line.strip_suffix('"') {
+        Some(open) => format!("{open}{query}\""),
+        None => format!("{line}{query}"),
+    }
+}

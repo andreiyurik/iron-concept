@@ -9,6 +9,7 @@ class Link {
   lastKnown = $state<number | null>(null);
   epoch = $state(0);
   mark: string | undefined;
+  simulation = $state(false);
   private controller = new AbortController();
 
   get signal(): AbortSignal {
@@ -31,6 +32,10 @@ class Link {
 }
 
 export const link = new Link();
+
+export function writesTo(): string {
+  return link.simulation ? 'This writes to the simulator.' : 'This writes to the device.';
+}
 
 export function post(path: string, body: unknown): Promise<Response> {
   if (link.blind) return Promise.reject(new Error('not sent, the connection to the server is lost'));

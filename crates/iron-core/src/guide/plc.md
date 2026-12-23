@@ -16,6 +16,9 @@ against the tags and commands on that connection:
 - The program assigns every bound `VAR_OUTPUT` and never a field `VAR_INPUT`. No
   `VAR_IN_OUT` of a block, no address without a name.
 - A `.st` file directly in `plc/`, or in a package's, is shared by every program.
+- `VAR_GLOBAL` in `GVL.st` is the list `GVL`. Under `{attribute 'qualified_only'}`
+  only `GVL.count` is valid, never `count`; the same goes for an enumeration's values.
+- Call a function block by its instance's name, never through an array index.
 - A `CONFIGURATION` gives the cycle time: `TASK main_task(INTERVAL := T#100ms, PRIORITY := 1);`.
 
 Prove every change with a scenario: `set` drives what the program reads,
