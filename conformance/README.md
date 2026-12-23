@@ -16,6 +16,7 @@ assumptions. **Status:** `validate`, `edits`, `mimic-edits`, `io-list`, `dashboa
 | `io-list.yaml` | An IO-list sheet → tag files, skipped rows, address conversions, assumed types | [device-types](../docs/specs/device-types.md) |
 | `explain.yaml` | Project files + one `iron explain` query → the manifest, a context pack, or effective config | [agent-interface](../docs/specs/agent-interface.md) |
 | `equipment.yaml` | A project + edits → the changes that can move equipment | [agent-interface](../docs/specs/agent-interface.md) |
+| `alarm-changes.yaml` | A project + edits → the alarms that changed, grouped by cause, and which became weaker | [cli](../docs/specs/cli.md) |
 | `packages.yaml` | A source text → how it is fetched, or refused; a package's files → what is installed, or the refusal; a project with packages → its diagnostics | [packages](../docs/specs/packages.md) |
 | `mcp.yaml` | JSON-RPC lines into `iron agent mcp` → the replies, or none | [agent-interface](../docs/specs/agent-interface.md) |
 | `expressions.yaml` | Expression + inputs → value and quality | [expressions](../docs/specs/expressions.md) |
