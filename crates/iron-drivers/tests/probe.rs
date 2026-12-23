@@ -27,6 +27,10 @@ fn target(address: SocketAddr) -> Target {
     }
 }
 
+fn in_memory() -> Target {
+    Target { link: Link::Tcp { host: "memory".into(), port: 502 }, unit: 1, interval: Millis::ZERO, timeout: Millis::from_secs(1) }
+}
+
 async fn connected(target: &Target) -> Mbap<TcpStream> {
     let Link::Tcp { host, port } = target.link.clone() else { panic!("{:?}", target.link) };
     Tcp { host, port }.open(target.unit, target.timeout.to_duration()).await.expect("the device listens")
@@ -99,19 +103,18 @@ async fn req_fld_001_003_a_scan_sends_read_functions_only_and_pins_exceptions() 
     assert_eq!(dev.lock().unwrap().connects.len(), 1);
 }
 
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn req_fld_002_requests_are_spaced_by_at_least_the_minimum_interval() {
     let dev = seeded();
-    let address = listen(dev.clone()).await;
-    let mut target = target(address);
-    target.interval = Millis::ONE;
+    let target = Target { interval: Millis::ONE, ..in_memory() };
     let job = Job { ranges: vec![Range { table: Table::Holding, first: 0, last: 63 }], at: None };
-    scan(connected(&target).await, &target, job).await;
+    let line = Mbap::new(connect_in_memory(&dev).await.unwrap(), 1, Duration::from_secs(1));
+    scan(line, &target, job).await;
     let at: Vec<_> = dev.lock().unwrap().requests.iter().map(|r| r.at).collect();
     assert!(at.len() >= 4, "{}", at.len());
     for pair in at.windows(2) {
         let gap = pair[1] - pair[0];
-        assert!(gap >= Duration::from_millis(95), "requests {gap:?} apart");
+        assert!(gap >= Duration::from_millis(100), "requests {gap:?} apart");
     }
 }
 
@@ -123,8 +126,7 @@ async fn req_fld_002_a_device_that_refuses_everything_gets_no_more_than_the_cap(
         d.exceptions = (0..256).map(|a| (Table::Holding, a)).collect();
     }
     let stream = connect_in_memory(&dev).await.unwrap();
-    let target =
-        Target { link: Link::Tcp { host: "memory".into(), port: 502 }, unit: 1, interval: Millis::ZERO, timeout: Millis::from_secs(1) };
+    let target = in_memory();
     let job = Job { ranges: vec![Range { table: Table::Holding, first: 0, last: 255 }], at: None };
     let line = Mbap::new(stream, 1, Duration::from_secs(1));
     let result = scan(line, &target, job).await;

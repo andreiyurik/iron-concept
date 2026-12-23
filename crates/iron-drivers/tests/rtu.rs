@@ -22,6 +22,7 @@ use iron_drivers::modbus::bus::{Bus, OnBus, SILENT_PORT_REOPENED_AFTER};
 use iron_drivers::modbus::client::ReadError;
 use iron_drivers::modbus::ledger::Request;
 use iron_drivers::modbus::pdu::Reply;
+use iron_drivers::modbus::port::{explain, Port};
 use iron_drivers::modbus::rtu::{find_answer, wrap, Pace};
 use iron_drivers::modbus::{spawn_writable, write_channel, ConnectionConfig, Connector, PointConfig, WriteData, WriteOutcome, Writer};
 use iron_drivers::modbus::{ANSWER_AFTER_THE_TIMEOUT, NOISE_BEFORE_EVERY_ANSWER, PORT_NOT_OPENED, UNREADABLE_ANSWER};
@@ -649,6 +650,25 @@ async fn req_drv_077_nothing_is_sent_on_a_line_that_is_never_silent() {
     assert_eq!(what, UNREADABLE_ANSWER);
     tokio::time::sleep(Duration::from_secs(20)).await;
     assert!(line.heard().is_empty());
+}
+
+#[tokio::test]
+async fn req_drv_079_a_port_this_process_is_still_letting_go_of_is_not_blamed_on_another_program() {
+    let _alone = ONE_TEST_AT_A_TIME_USES_PORTS.lock().await;
+    let pty = Pty::wired_to(RtuLine::of(vec![unit(1, 0)]).connect_in_memory());
+    let line = |baud| SerialLine { path: pty.path.to_str().unwrap().into(), baud, parity: Parity::None, stop_bits: 1 };
+    let (before, after) = (Port::Serial(line(19_200)), Port::Serial(line(9600)));
+    let still_open = before.connect().await.unwrap();
+    let refused = after.connect().await.err().expect("the port is locked");
+    assert_eq!(explain(&after, &refused), None, "{refused}");
+    drop(still_open);
+    let taken_over = after.connect().await;
+    assert!(taken_over.is_ok(), "{:?}", taken_over.err());
+    drop(taken_over);
+    let another_program = std::fs::File::open(&pty.path).unwrap();
+    another_program.try_lock().unwrap();
+    let refused = after.connect().await.err().expect("the port is locked");
+    assert!(explain(&after, &refused).unwrap().contains("Another program holds the port"));
 }
 
 #[tokio::test(flavor = "multi_thread")]
