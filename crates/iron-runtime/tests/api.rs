@@ -81,7 +81,7 @@ async fn req_api_004_tags_lists_every_configured_tag() {
         level,
         &json!({
             "path": "plant.level", "area": "plant", "type": "float64", "unit": "%", "description": null,
-            "range": [0.0, 100.0], "decimals": 1, "origin": "source",
+            "range": [0.0, 100.0], "decimals": 1, "origin": "source", "simulated": true,
             "alarms": [{ "name": "high", "priority": 2, "message": "Level high", "limit": 80.0 }]
         })
     );

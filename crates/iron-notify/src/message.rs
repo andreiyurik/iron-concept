@@ -97,6 +97,7 @@ pub fn alarm(subject: &Subject<'_>, change: &Change, state: Lifecycle, detail: &
     let mut text = Text::default();
     let what = match (change, state) {
         (Change::Event { transition: AlarmTransition::Active, .. }, Lifecycle::UnackRtn) => "ACTIVE, ALREADY RETURNED TO NORMAL",
+        (Change::Unsuppressed, Lifecycle::UnackActive) => "ACTIVE",
         _ => what(change),
     };
     heading(&mut text, subject.priority, what, subject);

@@ -620,7 +620,8 @@ LEVEL` sets the process log on stderr
 
 - With `--sim`, the process MUST NOT open a connection to any device. A
   tag whose source is not `sim://`, that has no `simulate` generator, and
-  that no `--set` names is not acquired and shows as unknown. `REQ-CLI-005 integration`
+  that no `--set` names is not acquired and shows as unknown. Without
+  `--sim`, a `sim://` tag is never `GOOD` (`REQ-DRV-087`). `REQ-CLI-005 integration`
 - `--set TAG=GENERATOR` MUST replace the tag's source with the generator
   ([protocol-drivers.md](protocol-drivers.md#simulator-addressing)) for this
   run, and the command MUST refuse to start — exit 2, nothing started —

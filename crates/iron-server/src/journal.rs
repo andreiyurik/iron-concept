@@ -15,8 +15,10 @@ use iron_sqlite::{Migration, Profile};
 use rusqlite::types::Type;
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 
-pub const MIGRATIONS: &[Migration] = &[Migration { version: 1, sql: V1 }];
+pub const MIGRATIONS: &[Migration] = &[Migration { version: 1, sql: V1 }, Migration { version: 2, sql: V2 }];
 pub const SCHEMA_VERSION: i64 = iron_sqlite::latest(MIGRATIONS);
+
+const V2: &str = "ALTER TABLE alarms ADD COLUMN untold INTEGER NOT NULL DEFAULT 0;";
 
 const V1: &str = "
 CREATE TABLE journal (
@@ -214,7 +216,7 @@ impl AlarmJournal {
         }
         {
             let mut stmt = conn.prepare(
-                "SELECT tag, alarm, active, condition_ts, unacknowledged, shelved_until, out_of_service, suppressed FROM alarms",
+                "SELECT tag, alarm, active, condition_ts, unacknowledged, shelved_until, out_of_service, suppressed, untold FROM alarms",
             )?;
             let rows = stmt.query_map([], |r| {
                 let tag = parsed(0, TagPath::parse(&r.get::<_, String>(0)?))?;
@@ -235,7 +237,7 @@ impl AlarmJournal {
         let state = self
             .conn
             .query_row(
-                "SELECT active, condition_ts, unacknowledged, shelved_until, out_of_service, suppressed FROM alarms WHERE tag = ?1 AND alarm = ?2",
+                "SELECT active, condition_ts, unacknowledged, shelved_until, out_of_service, suppressed, untold FROM alarms WHERE tag = ?1 AND alarm = ?2",
                 params![key.tag.as_str(), key.alarm],
                 |r| stored_state(r, 0),
             )
@@ -414,6 +416,7 @@ fn stored_state(r: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<AlarmSt
         shelved_until: at_most(r, first + 3)?,
         out_of_service: r.get(first + 4)?,
         suppressed: r.get(first + 5)?,
+        untold: r.get(first + 6)?,
     })
 }
 
@@ -490,10 +493,10 @@ fn commit(
         let Some(slot) = slots.get(key) else { continue };
         let s = slot.state;
         tx.execute(
-            "INSERT INTO alarms (tag, alarm, active, condition_ts, unacknowledged, shelved_until, out_of_service, suppressed) \
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT (tag, alarm) DO UPDATE SET active = excluded.active, \
+            "INSERT INTO alarms (tag, alarm, active, condition_ts, unacknowledged, shelved_until, out_of_service, suppressed, untold) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT (tag, alarm) DO UPDATE SET active = excluded.active, \
              condition_ts = excluded.condition_ts, unacknowledged = excluded.unacknowledged, shelved_until = excluded.shelved_until, \
-             out_of_service = excluded.out_of_service, suppressed = excluded.suppressed",
+             out_of_service = excluded.out_of_service, suppressed = excluded.suppressed, untold = excluded.untold",
             params![
                 key.tag.as_str(),
                 key.alarm,
@@ -502,7 +505,8 @@ fn commit(
                 s.unacknowledged,
                 s.shelved_until.map(Timestamp::epoch_ms),
                 s.out_of_service,
-                s.suppressed
+                s.suppressed,
+                s.untold
             ],
         )?;
     }

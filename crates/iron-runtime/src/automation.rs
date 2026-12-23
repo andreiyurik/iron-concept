@@ -1,5 +1,5 @@
 use std::collections::hash_map::RandomState;
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::hash::BuildHasher;
 use std::sync::Arc;
 use std::time::Duration;
@@ -18,9 +18,10 @@ use iron_transport::Clock;
 use jiff::tz::TimeZone;
 use tokio::time::Instant;
 
-use crate::blindness::Blindness;
-use crate::rule_alarms::{RuleAlarms, Verdict};
+use crate::system_alarms::{SystemAlarms, Verdict};
+use crate::unseen::{Judged, Unseen};
 
+pub const BLIND_AFTER: Duration = Duration::from_secs(5 * 60);
 pub const EVALUATE_EVERY: Duration = Duration::from_millis(250);
 
 struct Rule {
@@ -55,8 +56,8 @@ pub struct Automation {
     clock: Arc<dyn Clock>,
     zone: Option<TimeZone>,
     request_ids: RequestIds,
-    alarms: RuleAlarms,
-    blindness: Blindness,
+    alarms: SystemAlarms,
+    unseen: Unseen<RulePath>,
 }
 
 #[must_use]
@@ -100,7 +101,7 @@ impl Automation {
         current: FeedbackSource,
         clock: Arc<dyn Clock>,
         zone_of_site: fn() -> Option<TimeZone>,
-        alarms: RuleAlarms,
+        alarms: SystemAlarms,
     ) -> Automation {
         let rules: Vec<Rule> = commander
             .rules()
@@ -116,7 +117,7 @@ impl Automation {
             .collect();
         let scheduled = rules.iter().any(|rule| !matches!(rule.def.trigger, Trigger::Condition { .. }));
         let zone = if scheduled { zone_of_site() } else { None };
-        Automation { rules, commander, current, clock, zone, request_ids: RequestIds::new(), alarms, blindness: Blindness::default() }
+        Automation { rules, commander, current, clock, zone, request_ids: RequestIds::new(), alarms, unseen: Unseen::default() }
     }
 
     pub async fn run(mut self) {
@@ -174,19 +175,24 @@ impl Automation {
         let at = self.clock.now();
         let now = Now { at, local: site_local_time(self.clock.as_ref(), self.zone.as_ref(), at) };
         let current = self.current.clone();
-        let (mut due, mut unseeing) = (Vec::new(), BTreeSet::new());
+        let (mut due, mut unseeing) = (Vec::new(), BTreeMap::new());
         for (i, rule) in self.rules.iter_mut().enumerate() {
             rule.first_needs = rule.first_needs.take().filter(|tag| current(tag.as_str()).is_none_or(|s| s.quality != Quality::Good));
             let sees = rule.first_needs.is_none() && rule.def.can_judge(rule.state.active(), now, &|tag| current(tag));
             if !sees && !rule.in_manual {
-                unseeing.insert(rule.path.clone());
+                unseeing.insert(rule.path.clone(), BLIND_AFTER);
             }
             if rule.first_needs.is_none() {
                 due.extend(rule.state.step(&rule.def, now, &|tag| current(tag)).into_iter().map(|value| (i, value)));
             }
         }
-        if let Some(transition) = self.blindness.check(Instant::now(), &unseeing) {
-            self.alarms.report(blind_alarm(), Verdict { transition, ts: at }).await;
+        if let Some(judged) = self.unseen.check(Instant::now(), &unseeing) {
+            if let Judged::Announce(rules) = &judged {
+                for rule in rules {
+                    log::warn!("rule has not seen what it needs to act for {} s rule={rule}", BLIND_AFTER.as_secs());
+                }
+            }
+            self.alarms.report(blind_alarm(), Verdict { transition: judged.transition(), ts: at }).await;
         }
         for (i, value) in due {
             let rule = self.rules[i].path.clone();
@@ -245,7 +251,6 @@ fn reason(entry: &Entry) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::BTreeMap;
     use std::sync::Mutex;
 
     use iron_command::request::MAX_REQUEST_ID;
@@ -363,7 +368,7 @@ site:
                 Settings { config_hash: "h".to_string(), retention: Millis::from_mins(10) },
             )
             .unwrap();
-            let automation = Automation::new(running.commander, current, clock, zone, RuleAlarms::new(&server));
+            let automation = Automation::new(running.commander, current, clock, zone, SystemAlarms::new(&server));
             Site { automation, inputs, server, _edges: edges }
         }
 

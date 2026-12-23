@@ -18,8 +18,8 @@ use iron_transport::{Clock, CommandSender, EdgeConnector};
 use tokio::task::JoinHandle;
 
 use crate::automation::Automation;
-use crate::rule_alarms::RuleAlarms;
 use crate::subsystem::Subsystem;
+use crate::system_alarms::SystemAlarms;
 use crate::{Error, CLOSE_GRACE};
 
 pub const COMMAND_JOURNAL_FILE: &str = "commands.db";
@@ -119,7 +119,7 @@ pub fn wire(wiring: &Wiring<'_>, plan: Plan, config: EdgeConfig, edges: EdgeConn
     let running = iron_command::start(definitions, journal, sender, wiring.clock.clone(), current.clone(), notice, settings)
         .map_err(|e| Error::Refused(format!("cannot start the Command Service: {e}")))?;
     let automation =
-        Automation::new(running.commander.clone(), current, wiring.clock.clone(), wiring.site_zone, RuleAlarms::new(wiring.server));
+        Automation::new(running.commander.clone(), current, wiring.clock.clone(), wiring.site_zone, SystemAlarms::new(wiring.server));
     let service = command_service(running.task, running.commander.clone(), automation);
     let beside = iron_command::router(running.commander);
     Ok(Wired { edge, beside, service, recovered: running.recovered })
@@ -151,7 +151,7 @@ mod tests {
             settings,
         )
         .unwrap();
-        let automation = Automation::new(running.commander.clone(), feedback, clock, || None, RuleAlarms::default());
+        let automation = Automation::new(running.commander.clone(), feedback, clock, || None, SystemAlarms::default());
         let mut subsystems = Subsystems::default();
         subsystems.register(command_service(running.task, running.commander.clone(), automation));
         drop(running.commander);
