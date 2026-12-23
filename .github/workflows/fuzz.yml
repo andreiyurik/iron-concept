@@ -16,12 +16,9 @@ jobs:
       - run: cargo clippy --manifest-path fuzz/Cargo.toml --bins --locked -- -D warnings
   fuzz:
     # docs/specs/testing.md#fuzzing: every target, 60 s each, from seeds derived
-    # from the conformance vectors (REQ-TST-001 to REQ-TST-004).
+    # from the conformance vectors (REQ-TST-001 to REQ-TST-004). One job builds them
+    # once and runs four at a time, one per processor of the runner.
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [modbus_frame, modbus_client, modbus_rtu, s7_client, yaml, project, expression, source, domain, command_request, structured_text, plcopen]
     env:
       NIGHTLY: nightly-2026-12-01
       CARGO_FUZZ_URL: https://github.com/rust-fuzz/cargo-fuzz/releases/download/0.13.2/cargo-fuzz-0.13.2-x86_64-unknown-linux-musl.tar.gz
@@ -43,16 +40,27 @@ jobs:
         run: cargo "+$NIGHTLY" fetch --locked --manifest-path fuzz/Cargo.toml
       - name: Derive seed corpora from the conformance vectors
         run: python3 scripts/fuzz-seeds.py
-      - name: Fuzz ${{ matrix.target }} for 60 s
-        env:
-          ASAN_OPTIONS: ${{ contains(fromJSON('["structured_text","plcopen"]'), matrix.target) && 'detect_leaks=0' || '' }}
-        run: >-
-          cargo "+$NIGHTLY" fuzz run --target x86_64-unknown-linux-gnu ${{ matrix.target }} --
-          -max_total_time=60 -timeout=10 -malloc_limit_mb=512 -rss_limit_mb=2048
-      - name: Keep the failing input
+      - name: Build every target
+        run: cargo "+$NIGHTLY" fuzz build --target x86_64-unknown-linux-gnu
+      - name: Fuzz every target for 60 s
+        shell: bash
+        run: |
+          set -euo pipefail
+          one_target() {
+            case $1 in structured_text | plcopen) export ASAN_OPTIONS=detect_leaks=0 ;; esac
+            local log="$RUNNER_TEMP/$1.log" outcome=passed
+            cargo "+$NIGHTLY" fuzz run --target x86_64-unknown-linux-gnu "$1" -- -max_total_time=60 -timeout=10 -malloc_limit_mb=512 -rss_limit_mb=2048 > "$log" 2>&1 || outcome=FAILED
+            grep -q '^Done [0-9]* runs in ' "$log" || outcome=FAILED
+            if [ "$outcome" = passed ]; then grep '^Done ' "$log" | sed "s/^/$1: /"; else echo "::error::$1 failed"; tail -n 80 "$log"; return 1; fi
+          }
+          export -f one_target
+          cargo "+$NIGHTLY" fuzz list > "$RUNNER_TEMP/targets"
+          test -s "$RUNNER_TEMP/targets"
+          xargs -P 4 -I '{}' bash -c 'one_target {}' < "$RUNNER_TEMP/targets"
+      - name: Keep the failing inputs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: fuzz-artifacts-${{ matrix.target }}
-          path: fuzz/artifacts/${{ matrix.target }}
+          name: fuzz-artifacts
+          path: fuzz/artifacts
           if-no-files-found: ignore
