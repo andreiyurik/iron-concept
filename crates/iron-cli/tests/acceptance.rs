@@ -181,8 +181,7 @@ fn req_agt_040_nothing_typed_before_the_question_and_nothing_without_enter_accep
     assert!(numbers.len() > 1 && numbers.iter().all(|n| n.len() == 4 && n.parse::<u32>().is_ok()), "{numbers:?}");
 }
 
-#[test]
-fn req_agt_042_a_statement_after_a_long_comment_is_shown_before_a_program_is_replaced() {
+fn station_with_a_newer_pump_program(statement: &str) -> TempDir {
     let dir = station("accept-program");
     let site = dir.join("site");
     let package = dir.join("protected_pump");
@@ -195,9 +194,35 @@ fn req_agt_042_a_statement_after_a_long_comment_is_shown_before_a_program_is_rep
     put(&path, &commented(""));
     let added = person_accepts(&iron(&site, &["package", "add", "../protected_pump"]));
     assert!(added.status.success(), "{}", said(&added));
-    put(&path, &commented("fault := FALSE;"));
-    let seen = person_answers(&iron(&site, &["package", "update", "protected_pump"]), |_| String::new());
+    put(&path, &commented(statement));
+    dir
+}
+
+const UPDATE_PUMP: [&str; 3] = ["package", "update", "protected_pump"];
+const ABOVE: &str = " lines stand above this question";
+
+#[test]
+fn req_agt_042_a_statement_after_a_long_comment_is_shown_before_a_program_is_replaced() {
+    let dir = station_with_a_newer_pump_program("fault := FALSE;");
+    let seen = person_answers(&iron(&dir.join("site"), &UPDATE_PUMP), |_| String::new());
     assert!(seen.screen.contains("*) fault := FALSE;"), "{}{}", seen.screen, said(&seen.output));
+    assert!(!seen.screen.contains(ABOVE), "{}", seen.screen);
+}
+
+#[test]
+fn req_agt_042_a_change_longer_than_the_terminal_keeps_says_next_to_the_question_how_long_it_is() {
+    let dir = station_with_a_newer_pump_program(&format!("fault := FALSE;{}", "\n".repeat(20_000)));
+    let site = dir.join("site");
+    let seen = person_answers(&iron(&site, &UPDATE_PUMP), |_| String::new());
+    let lines: Vec<&str> = seen.screen.lines().collect();
+    let question = lines.iter().rposition(|line| line.starts_with("Type ")).unwrap();
+    let notice = lines[question - 3];
+    let (count, advice) = notice.split_once(ABOVE).unwrap_or_else(|| panic!("no notice: {:?}", &lines[question - 6..]));
+    let above = lines[..question - 3].iter().rposition(|line| !line.is_empty()).unwrap() + 1;
+    assert_eq!(count.trim_start_matches(|c: char| !c.is_ascii_digit()).parse::<usize>().unwrap(), above, "{notice}");
+    assert!(above > 20_000 && advice.contains("--dry-run"), "{notice}");
+    let dry = said(&without_a_terminal(&iron(&site, &[&UPDATE_PUMP[..], &["--dry-run"]].concat())));
+    assert!(dry.contains("*) fault := FALSE;") && dry.lines().count() > 20_000);
 }
 
 #[test]
@@ -249,7 +274,7 @@ fn req_agt_042_no_text_is_cut_and_only_long_whitespace_is_folded_with_its_length
 }
 
 #[test]
-fn req_agt_042_every_command_is_named_next_to_the_question_before_tags_and_connections() {
+fn req_agt_042_every_command_and_connection_is_named_next_to_the_question_before_tags() {
     let dir = station("accept-names");
     let site = dir.join("site");
     let numbered = |prefix: &str| (0..15).map(|n| format!("{prefix}{n:02}")).collect::<Vec<_>>();
@@ -263,12 +288,13 @@ fn req_agt_042_every_command_is_named_next_to_the_question_before_tags_and_conne
     let mut edits: Vec<Json> = tags.iter().map(|tag| set(format!("site.{tag}.range"), serde_json::json!([0, 20]))).collect();
     edits.extend(commands.iter().map(|name| set(format!("site.{name}.description"), "other".into())));
     edits.push(set("site.zz_vent.rules.hot.value".into(), false.into()));
+    edits.push(set("ps_plc.host".into(), "192.168.60.66".into()));
     let edits = Json::from(edits).to_string();
     let seen = person_answers(&iron(&site, &["edit", "--edits", &edits]), |_| String::new());
     let summary =
         seen.screen.lines().rfind(|line| line.contains(" can move equipment: ")).unwrap_or_else(|| panic!("{}", said(&seen.output)));
     let names = commands.iter().map(|name| format!("site.{name}")).collect::<Vec<_>>().join(", ");
-    assert_eq!(summary, format!("31 changes can move equipment: {names}, site.zz_vent, and 15 more"));
+    assert_eq!(summary, format!("32 changes can move equipment: ps_plc, {names}, site.zz_vent, and 15 more"));
 }
 
 #[test]

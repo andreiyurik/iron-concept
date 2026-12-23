@@ -7,23 +7,33 @@ use std::path::Path;
 
 const LONGEST_GAP: usize = 20;
 const NAMES: usize = 10;
+const LINES_A_TERMINAL_KEEPS: usize = 200;
 const UNCHANGED: char = ' ';
 
-pub(crate) fn question(about: &str, changes: &[Change], root: &Path) -> String {
+pub(crate) fn question(about: &str, changes: &[Change], root: &Path, has_dry_run: bool) -> String {
     let said = format!("{}{}", visible(about), visible(&equipment::text(changes)));
+    let above = said.split('\n').map(gaps).collect::<Vec<_>>().join("\n");
     let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
     format!(
-        "{}\n{} can move equipment: {}\nin {}\n",
-        said.split('\n').map(gaps).collect::<Vec<_>>().join("\n"),
+        "{above}\n{}{} can move equipment: {}\nin {}\n",
+        how_long(above.lines().count(), has_dry_run),
         plural(changes.len(), "change"),
         names(changes),
         gaps(&one_line(&root.display().to_string()))
     )
 }
 
+fn how_long(lines: usize, has_dry_run: bool) -> String {
+    if lines <= LINES_A_TERMINAL_KEEPS {
+        return String::new();
+    }
+    let paged = if has_dry_run { "; the same command with --dry-run shows this text, to read page by page" } else { "" };
+    format!("⚠️  {lines} lines stand above this question, more than a terminal may keep{paged}\n")
+}
+
 fn names(changes: &[Change]) -> String {
-    let unique = |acts: bool| -> BTreeSet<&str> {
-        changes.iter().filter(|change| acts_by_itself(change.kind) == acts).map(|change| change.name.as_str()).collect()
+    let unique = |always: bool| -> BTreeSet<&str> {
+        changes.iter().filter(|change| always_named(change.kind) == always).map(|change| change.name.as_str()).collect()
     };
     let (first, mut others) = (unique(true), unique(false));
     others.retain(|name| !first.contains(name));
@@ -35,10 +45,10 @@ fn names(changes: &[Change]) -> String {
     shown.join(", ")
 }
 
-fn acts_by_itself(kind: Kind) -> bool {
+fn always_named(kind: Kind) -> bool {
     match kind {
-        Kind::Command | Kind::Program | Kind::Package => true,
-        Kind::Tag | Kind::Connection | Kind::Button | Kind::Dashboard => false,
+        Kind::Command | Kind::Connection | Kind::Program | Kind::Package => true,
+        Kind::Tag | Kind::Button | Kind::Dashboard => false,
     }
 }
 
@@ -67,4 +77,18 @@ fn push_gap(out: &mut String, gap: &mut String) {
         out.push_str(gap);
     }
     gap.clear();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::question;
+    use std::path::Path;
+
+    #[test]
+    fn req_agt_042_only_more_than_200_lines_are_counted_and_a_dry_run_is_named_where_there_is_one() {
+        let asked = |lines: usize, has_dry_run| question(&"+\n".repeat(lines), &[], Path::new("."), has_dry_run);
+        assert!(!asked(200, true).contains("stand above"));
+        assert!(asked(201, true).contains("201 lines stand above this question") && asked(201, true).contains("--dry-run"));
+        assert!(asked(201, false).contains("201 lines stand above this question") && !asked(201, false).contains("--dry-run"));
+    }
 }
