@@ -286,13 +286,19 @@ impl Dispatch {
         locked(&self.inbox).behind
     }
 
-    pub fn leave_untold_what_came_before_the_first_start(&mut self, last_entry: i64) -> Result<(), StoreError> {
-        if self.store.mark(LAST_SEQ)?.is_none() {
-            let batch = self.store.begin()?;
-            batch.set_mark(LAST_SEQ, last_entry)?;
-            batch.commit()?;
-            self.last_seq = last_entry;
+    pub fn begin_with_what_is_active(&mut self, journal: &AlarmJournal, now: Timestamp) -> Result<(), JournalError> {
+        let failed = |e: StoreError| JournalError::Database(e.to_string());
+        if self.store.mark(LAST_SEQ).map_err(failed)?.is_some() {
+            return Ok(());
         }
+        let last = journal.last_entry()?;
+        let mut plan = Vec::new();
+        for entry in journal.entries_of_active_alarms()? {
+            self.route_one(&mut plan, &Told { entry, value: None });
+        }
+        plan.push(Action::Mark(LAST_SEQ, last));
+        self.apply(plan, now).map_err(failed)?;
+        self.last_seq = last;
         Ok(())
     }
 

@@ -30,4 +30,5 @@ IRON has never run on a real PLC or a real site.
   warning; set `aggregates_5m` too. The config hash of every project changes
   once, because it covers the defaults.
 - Adding `config/notifications.yaml` to a site that already ran no longer
-  sends its whole old alarm journal to the phones.
+  sends its whole old alarm journal to the phones, only the alarms that are
+  active then.
