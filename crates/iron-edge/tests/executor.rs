@@ -197,31 +197,64 @@ async fn req_edg_036_a_device_that_does_not_answer_a_command_holds_back_no_comma
     assert_eq!(ended, [("to-other", None), ("to-slow", Some("outcome_unknown"))]);
 }
 
+const BUSY_DRIVE: &str = "site:
+  busy: { target: \"modbus://drive/holding/9\", type: uint16 }
+  other: { target: \"modbus://drive/holding/10\", type: uint16 }
+  control: { target: \"modbus://drive/holding/20\", type: uint16 }
+  run: { target: \"modbus://drive/coil/30\", type: bool }
+  jog: { target: \"modbus://drive/coil/30\", type: bool }
+";
+
+async fn written_after_waiting(waiting: &[(&str, Value)]) -> (Vec<(u16, u16)>, Vec<usize>) {
+    let drive = device();
+    let tags = "site:\n  speed: { source: \"modbus://drive/holding/1\", type: int16, range: [0, 100] }\n";
+    let connections = "drive: { host: 10.0.0.1, timeout: 5s }\n";
+    let files = [("config/tags/site.yaml", tags), ("config/commands/site.yaml", BUSY_DRIVE), ("config/connections.yaml", connections)];
+    let Site { mut sender, _edge, .. } = site_of(&project(&files), over(&[("drive", &drive)])).await;
+    polled(&drive, 1).await;
+    drive.lock().unwrap().delay = Duration::from_millis(400);
+    sender.send(command("busy", "site.busy", START, false)).unwrap();
+    results(&mut sender, "busy", CommandState::Delivered).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    for (i, (name, value)) in waiting.iter().enumerate() {
+        sender.send(Command { value: *value, ..command(&i.to_string(), &format!("site.{name}"), START, false) }).unwrap();
+    }
+    let mut superseded = Vec::new();
+    let mut unfinished = waiting.len() + 1;
+    while unfinished > 0 {
+        let result = tokio::time::timeout(Duration::from_secs(30), sender.next_result()).await.expect("a result").expect("open");
+        match (result.state, result.reason.as_deref()) {
+            (CommandState::Delivered, _) => continue,
+            (CommandState::Failed, Some("superseded")) => superseded.push(result.id.parse().unwrap()),
+            (CommandState::Executed, None) => {}
+            _ => panic!("{result:?}"),
+        }
+        unfinished -= 1;
+    }
+    (writes(&drive).into_iter().skip(1).map(|(_, start, values)| (start, values[0])).collect(), superseded)
+}
+
 #[tokio::test(start_paused = true)]
-async fn req_edg_036_a_newer_command_supersedes_the_one_to_the_same_target_that_still_waits() {
-    let plc = device();
-    let commands = "site:\n  slow: { target: \"modbus://slow/holding/9\", type: float32 }\n  start: { target: \"modbus://slow/holding/20\", type: float32 }\n  stop: { target: \"modbus://slow/holding/20\", type: float32 }\n";
-    let tags = "site:\n  slow: { source: \"modbus://slow/holding/1\", type: int16, range: [0, 100] }\n";
-    let connections = "slow: { host: 10.0.0.1, timeout: 5s }\n";
-    let files = [("config/tags/site.yaml", tags), ("config/commands/site.yaml", commands), ("config/connections.yaml", connections)];
-    let Site { mut sender, _edge, .. } = site_of(&project(&files), over(&[("slow", &plc)])).await;
-    polled(&plc, 1).await;
-    plc.lock().unwrap().delay = Duration::from_secs(2);
-    sender.send(command("being-written", "site.slow", START, false)).unwrap();
-    results(&mut sender, "being-written", CommandState::Delivered).await;
-    tokio::time::sleep(Duration::from_secs(1)).await;
-    sender.send(command("start", "site.start", START, false)).unwrap();
-    sender.send(command("stop", "site.stop", START, false)).unwrap();
-    let ended = results(&mut sender, "stop", CommandState::Executed).await;
-    let ended: Vec<(&str, CommandState, Option<&str>)> =
-        ended.iter().filter(|r| r.state != CommandState::Delivered).map(|r| (r.id.as_str(), r.state, r.reason.as_deref())).collect();
-    let wanted = [
-        ("start", CommandState::Failed, Some("superseded")),
-        ("being-written", CommandState::Executed, None),
-        ("stop", CommandState::Executed, None),
-    ];
-    assert_eq!(ended, wanted);
-    assert_eq!(writes(&plc).len(), 2, "the superseded command was never sent");
+async fn req_edg_036_a_stop_takes_the_place_of_the_waiting_start_of_the_same_command() {
+    let (on, off, number) = (Value::Bool(true), Value::Bool(false), Value::Number);
+    let (written, superseded) = written_after_waiting(&[("run", on), ("other", number(5.0)), ("run", on), ("run", off)]).await;
+    assert_eq!((written, superseded), (vec![(30, 0), (10, 5)], vec![0, 2]), "no start is left to run after the stop");
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_edg_036_a_waiting_stop_or_number_is_never_dropped_and_keeps_its_place() {
+    let (on, off, number) = (Value::Bool(true), Value::Bool(false), Value::Number);
+    let (written, superseded) = written_after_waiting(&[("control", number(2.0)), ("control", number(4.0))]).await;
+    assert_eq!((written, superseded), (vec![(20, 2), (20, 4)], vec![]), "a control word that resets does not drop the one that stops");
+    let (written, superseded) = written_after_waiting(&[("run", off), ("other", number(5.0)), ("run", off), ("run", on)]).await;
+    assert_eq!((written, superseded), (vec![(30, 0), (10, 5), (30, 0), (30, 1)], vec![]), "a stop pressed again leaves the first in place");
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_edg_036_a_stop_stays_behind_another_command_that_writes_the_same_target() {
+    let (on, off) = (Value::Bool(true), Value::Bool(false));
+    let (written, superseded) = written_after_waiting(&[("run", on), ("jog", on), ("run", off)]).await;
+    assert_eq!((written, superseded), (vec![(30, 1), (30, 0)], vec![0]), "the stop has the last word");
 }
 
 const RARELY_READ: &str =

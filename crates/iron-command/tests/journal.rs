@@ -339,6 +339,7 @@ fn req_cmd_036_every_reason_a_command_can_end_with_has_a_plain_sentence() {
         Execution::Refused(DeviceRefusal::UserAccessDenied),
         Execution::Down,
         Execution::Busy,
+        Execution::Superseded,
         Execution::LineNoisy,
         Execution::Expired,
         Execution::Unknown,

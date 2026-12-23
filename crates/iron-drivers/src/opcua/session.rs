@@ -36,6 +36,7 @@ const KEEP_ALIVE: Duration = Duration::from_secs(5);
 const FASTEST_PUBLISHING: Duration = Duration::from_millis(100);
 const SLOWEST_PUBLISHING: Duration = Duration::from_secs(1);
 const KEEP_ALIVES_UNTIL_DEAD: u32 = 2;
+const QUIET_UNTIL_ASKED: Duration = Duration::from_secs(10);
 const LIFETIME_IN_KEEP_ALIVES: u32 = 10;
 const ORPHANED_SESSION_MS: u32 = 60_000;
 const REQUESTS_TO_CONNECT: u32 = 5;
@@ -61,7 +62,7 @@ type Seen = Vec<(usize, DataValue, Instant)>;
 
 pub(super) struct Subscription {
     id: u32,
-    silence: Duration,
+    promised: Duration,
     notifications: mpsc::Receiver<NotificationMessage>,
     items: Vec<Option<u32>>,
     first: Seen,
@@ -254,8 +255,8 @@ impl OpcuaSession {
             .create_subscription(interval, keep_alives * LIFETIME_IN_KEEP_ALIVES, keep_alives, 0, 0, true, Forward(Some(waiting)))
             .await?;
         let revised = session.subscription_state().lock().get(id).map(|s| (s.publishing_interval(), s.max_keep_alive_count()));
-        let (interval, keep_alives) = revised.unwrap_or((interval, keep_alives));
-        Ok((id, longest_promised_silence(interval, keep_alives) * KEEP_ALIVES_UNTIL_DEAD + self.timeout))
+        let (granted, keep_alives) = revised.unwrap_or((interval, keep_alives));
+        Ok((id, longest_promised_silence(interval, granted, keep_alives)))
     }
 
     async fn read(&self, session: &Ua, points: &[usize]) -> Result<Seen, Error> {
@@ -327,9 +328,9 @@ impl OpcuaSession {
         }
         let monitored = live.items[point].is_some();
         match sampled {
-            Some(_) => live.agreement.read(point, outcome, monitored, now),
-            None if monitored => live.agreement.notified(point, outcome),
-            None => {}
+            _ if !monitored => live.agreement.unmonitored(point, value.status != Some(StatusCode::BadNodeIdUnknown), now),
+            Some(_) => live.agreement.read(point, outcome, now),
+            None => live.agreement.notified(point, outcome),
         }
         let at = live.held.pushed(point, outcome, age, now);
         self.link.sampled(at, sampled, vec![(point, outcome)]).await
@@ -366,11 +367,13 @@ impl OpcuaSession {
     }
 
     async fn receive(&self, session: &Ua, subscription: Option<Subscription>) -> Result<End, Refusal> {
-        let Some(Subscription { id, silence, mut notifications, items, first }) = subscription else {
+        let Some(Subscription { id, promised, mut notifications, items, first }) = subscription else {
             return std::future::pending().await;
         };
         let failed = |e: Error| (CONNECTION_LOST, format!("status={}", e.status().sub_code().name()));
         let now = Instant::now();
+        let silence = promised * KEEP_ALIVES_UNTIL_DEAD + self.timeout;
+        let mut proven = now;
         let held = Held::new(self.points.iter().map(|p| p.scan_rate), silence, now);
         let agreement = Agreement::new(self.points.iter().map(|p| p.scan_rate));
         let mut live = Live { held, absent: Absent::new(self.ask_again, now), agreement, sequence: Sequence::START, items };
@@ -386,6 +389,7 @@ impl OpcuaSession {
                     let Some(notification) = notification else {
                         return Err((SUBSCRIPTION_DEAD, "cause=overrun".to_string()));
                     };
+                    proven = Instant::now();
                     let skipped = live.sequence.skipped(&notification);
                     let sequence = notification.sequence_number;
                     match self.notified(&mut live, notification).await {
@@ -419,6 +423,10 @@ impl OpcuaSession {
                 }
                 () = tokio::time::sleep_until(settle_at.unwrap_or_else(Instant::now)), if settle_at.is_some() => {
                     self.again.ask(&live.agreement.ask(Instant::now()));
+                }
+                () = tokio::time::sleep_until(proven + QUIET_UNTIL_ASKED), if promised > QUIET_UNTIL_ASKED => {
+                    proven = Instant::now();
+                    self.again.ask(&[0]);
                 }
                 points = self.again.next() => {
                     for (point, value, sent) in self.read(session, &points).await.map_err(failed)? {
@@ -484,11 +492,11 @@ impl OpcuaSession {
         }
         let failed = |e: Error| self.refused(e.status());
         let (waiting, notifications) = mpsc::channel(NOTIFICATIONS_WAITING);
-        let (id, silence) = self.subscribe(session, waiting).await.map_err(failed)?;
+        let (id, promised) = self.subscribe(session, waiting).await.map_err(failed)?;
         let mut items = vec![None; self.points.len()];
         let every: Vec<usize> = (0..self.points.len()).collect();
         let first = self.observe(session, id, &mut items, &every).await.map_err(failed)?;
-        Ok(Some(Subscription { id, silence, notifications, items, first }))
+        Ok(Some(Subscription { id, promised, notifications, items, first }))
     }
 
     async fn open(&self) -> Result<Connected, Refusal> {

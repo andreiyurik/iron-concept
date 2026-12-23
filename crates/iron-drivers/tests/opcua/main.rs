@@ -20,6 +20,7 @@ use iron_drivers::opcua::{
 use iron_drivers::{Connection, Driver, Event, Point, Site};
 use iron_testkit::dir::TempDir;
 use iron_testkit::port::free_port;
+use opcua_types::StatusCode;
 use servers::{start, Kind, Relay, SourceClock, PASSWORD, USER};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
@@ -618,8 +619,33 @@ async fn req_drv_047_a_node_the_server_will_not_monitor_is_read_every_scan() {
     let said = |e: &Event| matches!(e, Event::Notice { what: NODE_STATUS, detail, .. } if detail == wanted).then_some(());
     watched.until("the reason the node is read", said).await;
     for value in [42, 43, 42] {
+        server.set_status_between_samples("Steady", value, StatusCode::BadSensorFailure);
+        watched.outcome(1, Outcome::Refused).await;
         server.set_between_samples("Steady", value);
+        let healed = Instant::now();
         watched.until("the value as it is now", |e| read_of(e, 1, f64::from(value))).await;
+        assert!(healed.elapsed() < Duration::from_secs(10), "a bad status does not end the reading: {:?}", healed.elapsed());
     }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn req_drv_012_a_server_that_promises_a_message_only_after_minutes_is_asked_whether_it_is_there() {
+    let dir = TempDir::new("opcua-rarely");
+    let server = start(&Kind::PublishingRarely, dir.path(), free_port()).await;
+    let relay = Relay::to(server.port).await;
+    let mut watched = Plc::open(relay.port).watch(&[("Steady", TagType::Int16)]);
+    watched.outcome(0, number(42.0)).await;
+    let first = Instant::now();
+    let asked = |e: &Event| match e {
+        Event::Notice { what, detail, .. } => panic!("{what} {detail}"),
+        _ => read_of(e, 0, 42.0).filter(|&sent| sent > first),
+    };
+    watched.until("the read that proves the connection", asked).await;
+    relay.freeze(true);
+    let frozen = Instant::now();
+    assert_eq!(watched.notice(CONNECTION_LOST).await, "status=BadTimeout");
+    assert!(frozen.elapsed() < Duration::from_secs(20), "{:?}", frozen.elapsed());
+    watched.outcome(0, Outcome::Unreachable).await;
     server.stop().await;
 }

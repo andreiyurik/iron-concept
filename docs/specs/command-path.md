@@ -300,8 +300,8 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
   reads the feedback node after the write, after each change, and while the
   two differ (`REQ-DRV-040`); only such a read confirms. This age
   only decides what confirms, never the published timestamp. So `feedback_timeout` has to be longer than the
-  `scan_rate` of the feedback's slowest input; `iron validate` warns when it is
-  not (`IRON-W005`). `REQ-CMD-033 integration`
+  `scan_rate` of the feedback's slowest input that is read, not sent by the device;
+  `iron validate` warns when it is not (`IRON-W005`). `REQ-CMD-033 integration`
 
 ### A stop is never held back
 
@@ -316,6 +316,10 @@ the rule's alarm says so.
 A numeric command's cooldown covers every value, `0` included: IRON cannot
 know which number stops a machine. For equipment that must stop at any
 moment, declare a bool command to run it, beside the setpoint.
+
+While the device is busy, a stop overtakes the start it cancels
+(`REQ-EDG-036`), so a pulse sent as `true` and then `false` of one command
+may be shortened to `false`: a pulse belongs in the PLC.
 
 Where `false` is the value that starts something — a normally closed
 contact, a bypass that opens on `false` — `cooldown` does not hold that
