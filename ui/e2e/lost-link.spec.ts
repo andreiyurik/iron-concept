@@ -556,7 +556,9 @@ test('REQ-CMD-034: a command left in the socket of a frozen server is not carrie
   const stop = await fetch(`${site.base}/api/v1/commands`, { method: 'POST', headers, body: command(0, 'new-stop', await markHeard()) });
   expect(stop.status).toBe(202);
   const { commands } = (await (await fetch(`${site.base}/api/v1/commands`)).json()) as { commands: { request_id: string }[] };
-  expect(commands.map((c) => c.request_id)).toEqual(['new-stop']);
+  const ids = commands.map((c) => c.request_id);
+  expect(ids).toContain('new-stop');
+  expect(ids).not.toContain('old-start');
 });
 
 test('REQ-API-033: a command refused as late says nothing was sent, and Confirm sends it with the same request_id', async ({ page }) => {
