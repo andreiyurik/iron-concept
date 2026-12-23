@@ -1,3 +1,4 @@
+pub mod alarm_changes;
 pub mod drawing;
 pub mod edit;
 pub mod equipment;

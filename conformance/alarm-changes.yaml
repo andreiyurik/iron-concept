@@ -1,0 +1,199 @@
+# Two versions of a project in, the alarms that changed out.
+# Spec: docs/specs/cli.md, "iron review".
+# `edits` are applied to the project under `files`, and `replaced` files, which
+# no edit may touch, are put in place of its own. `expect` lists the groups
+# in order: what happened, the files that caused it, why it is gone, the
+# alarms, and each field as [before, after] with, when the alarm became weaker
+# by it, the reason. `weaker` is true for a group with a weaker or lost alarm.
+files:
+  config/connections.yaml: |
+    plc_01: { host: 10.0.0.1 }
+  config/types/zone.yaml: |
+    params:
+      base: { type: integer }
+      frost: { type: number, default: 2 }
+    tags:
+      air:
+        source: "modbus://plc_01/holding/{base}"
+        type: float32
+        unit: "°C"
+        range: [-30, 70]
+        scan_rate: 5s
+        deadband: 0.3
+        alarms:
+          low_low: { limit: "{frost}", priority: 1, message: "{instance}: frost risk" }
+          high: { limit: 38, priority: 2, message: "{instance}: hot", on_delay: 60s }
+  config/tags/zones.yaml: |
+    instances:
+      zone_1: { type: zone, base: 0 }
+      zone_2: { type: zone, base: 10, tags: { air: { alarms: { low_low: { off_delay: 3s } } } } }
+      zone_10: { type: zone, base: 20, frost: 3 }
+  config/tags/site.yaml: |
+    site:
+      service: { source: "modbus://plc_01/coil/1", type: bool, description: Service switch }
+      door: { source: "modbus://plc_01/coil/2", type: bool, alarms: { open: { state: true, priority: 3, message: Door open } } }
+      level: { source: "modbus://plc_01/holding/100", type: float32, unit: m, range: [0, 10], alarms: { high: { limit: 8, priority: 1, message: High } } }
+  config/notifications.yaml: |
+    recipients:
+      op: { telegram: 42 }
+      boss: { telegram: 77 }
+    policies:
+      critical:
+        - notify: [op]
+        - after: 5m
+          notify: [boss]
+      high:
+        - notify: [op]
+cases:
+  - name: one line in a type reaches every instance, and the lost notification is told with it
+    edits:
+      - { op: set, ref: tags.air.alarms.low_low.priority, value: 4, file: config/types/zone.yaml }
+      - { op: add, ref: tags.air.alarms.low_low.on_delay, value: 1h, file: config/types/zone.yaml }
+    expect:
+      - change: changed
+        weaker: true
+        causes: [config/types/zone.yaml]
+        alarms: [zone_1.air.low_low, zone_10.air.low_low, zone_2.air.low_low]
+        fields:
+          notified: ["op (telegram 42), boss (telegram 77) after 5m", nobody, somebody is told later or not at all]
+          on_delay: ["0s", "1h", raised later]
+          priority: ["1", "4", less urgent]
+  - name: a limit further from normal is weaker, a closer one is not, and one instance is not hidden among others
+    edits:
+      - { op: set, ref: tags.air.alarms.high.limit, value: 60, file: config/types/zone.yaml }
+      - { op: set, ref: instances.zone_10.frost, value: 5 }
+    expect:
+      - change: changed
+        weaker: true
+        causes: [config/tags/zones.yaml, config/types/zone.yaml]
+        alarms: [zone_10.air.high]
+        fields: { limit: ["38", "60", raised further from normal] }
+      - change: changed
+        weaker: true
+        causes: [config/types/zone.yaml]
+        alarms: [zone_1.air.high, zone_2.air.high]
+        fields: { limit: ["38", "60", raised further from normal] }
+      - change: changed
+        weaker: false
+        causes: [config/tags/zones.yaml, config/types/zone.yaml]
+        alarms: [zone_10.air.low_low]
+        fields: { limit: ["3", "5"] }
+  - name: an override of one instance is caused by its own file
+    edits:
+      - { op: set, ref: zone_2.air.alarms.low_low.limit, value: -10 }
+    expect:
+      - change: changed
+        weaker: true
+        causes: [config/tags/zones.yaml]
+        alarms: [zone_2.air.low_low]
+        fields: { limit: ["2", "-10", raised further from normal] }
+  - name: one instance has no use for an alarm of its type
+    edits:
+      - { op: remove, ref: zone_1.air.alarms.high }
+    expect:
+      - change: removed
+        weaker: true
+        causes: [config/tags/zones.yaml]
+        alarms: [zone_1.air.high]
+        fields: { limit: ["38", null], on_delay: ["1m", null], priority: ["2", null] }
+  - name: a condition that keeps an alarm silent
+    edits:
+      - { op: add, ref: site.level.alarms.high.suppressed_when, value: site.service }
+    expect:
+      - change: changed
+        weaker: true
+        causes: [config/tags/site.yaml]
+        alarms: [site.level.high]
+        fields: { suppressed_when: [null, site.service, silent while this is true] }
+  - name: an alarm, a tag, and an instance taken away
+    edits:
+      - { op: remove, ref: site.door.alarms.open }
+      - { op: remove, ref: site.level }
+      - { op: remove, ref: instances.zone_10 }
+    expect:
+      - change: removed
+        weaker: true
+        causes: [config/tags/site.yaml]
+        alarms: [site.door.open]
+        fields: { priority: ["3", null], state: ["true", null] }
+      - change: removed
+        weaker: true
+        causes: [config/tags/site.yaml]
+        because: its tag is gone
+        alarms: [site.level.high]
+        fields: { limit: ["8", null], priority: ["1", null] }
+      - change: removed
+        weaker: true
+        causes: [config/tags/zones.yaml]
+        because: its instance is gone
+        alarms: [zone_10.air.high]
+        fields: { limit: ["38", null], on_delay: ["1m", null], priority: ["2", null] }
+      - change: removed
+        weaker: true
+        causes: [config/tags/zones.yaml]
+        because: its instance is gone
+        alarms: [zone_10.air.low_low]
+        fields: { limit: ["3", null], priority: ["1", null] }
+  - name: who is told, for every alarm of the priority
+    edits: []
+    replaced:
+      config/notifications.yaml: |
+        recipients:
+          op: { telegram: 43 }
+          boss: { telegram: 77 }
+        policies:
+          critical:
+            - notify: [op]
+            - after: 5m
+              notify: [boss]
+          high:
+            - notify: [op]
+    expect:
+      - change: changed
+        weaker: true
+        causes: [config/notifications.yaml]
+        alarms: [site.level.high, zone_1.air.low_low, zone_10.air.low_low, zone_2.air.low_low]
+        fields:
+          notified: ["op (telegram 42), boss (telegram 77) after 5m", "op (telegram 43), boss (telegram 77) after 5m", somebody is told later or not at all]
+      - change: changed
+        weaker: true
+        causes: [config/notifications.yaml]
+        alarms: [zone_1.air.high, zone_10.air.high, zone_2.air.high]
+        fields: { notified: ["op (telegram 42)", "op (telegram 43)", somebody is told later or not at all] }
+  - name: what the alarm watches
+    edits:
+      - { op: set, ref: site.level.unit, value: cm }
+      - { op: add, ref: site.level.deadband, value: 5 }
+      - { op: add, ref: site.level.scan_rate, value: 10m }
+    expect:
+      - change: changed
+        weaker: true
+        causes: [config/tags/site.yaml]
+        alarms: [site.level.high]
+        fields:
+          tag.deadband: ["0", "5", only larger changes of the value are seen]
+          tag.scan_rate: ["1s", "10m", read less often]
+          tag.unit: [m, cm]
+  - name: a text that names the instance is one change
+    edits:
+      - { op: set, ref: tags.air.alarms.high.message, value: "{instance}: warm", file: config/types/zone.yaml }
+    expect:
+      - change: changed
+        weaker: false
+        causes: [config/types/zone.yaml]
+        alarms: [zone_1.air.high, zone_10.air.high, zone_2.air.high]
+        fields: { message: ["{instance}: hot", "{instance}: warm"] }
+  - name: a new alarm
+    edits:
+      - { op: add, ref: site.level.alarms.low, value: "{ limit: 1, priority: 2, message: Low }" }
+    expect:
+      - change: added
+        weaker: false
+        causes: [config/tags/site.yaml]
+        alarms: [site.level.low]
+        fields: { limit: [null, "1"], priority: [null, "2"] }
+  - name: the same duration in other words, and a description, change no alarm
+    edits:
+      - { op: set, ref: tags.air.alarms.high.on_delay, value: 1m, file: config/types/zone.yaml }
+      - { op: set, ref: site.service.description, value: Key switch }
+    expect: []

@@ -459,7 +459,7 @@ fn req_agt_005_explain_refuses_an_invalid_project_and_unknown_refs_exit_one() {
 }
 
 #[test]
-fn req_cli_022_023_review_shows_what_can_move_equipment_in_the_files_and_in_a_range() {
+fn req_cli_022_023_042_review_shows_what_can_move_equipment_in_the_files_and_in_a_range() {
     let tmp = TempDir::new("cli-review");
     let dir = tmp.join("repo/site");
     std::fs::create_dir_all(tmp.join("repo")).unwrap();
@@ -476,6 +476,24 @@ fn req_cli_022_023_review_shows_what_can_move_equipment_in_the_files_and_in_a_ra
     assert_eq!((code, &doc["status"]), (0, &serde_json::json!("ok")), "{doc:#}");
     assert_eq!(iron_in(&dir, &["edit", "set", "zone_1.air_temperature.alarms.high.limit", "34"]).0, 0);
     assert_eq!(review(&["--check"]).0, 0, "an alarm limit moves nothing");
+    assert_eq!(review(&[]).1["alarms"][0]["alarms"], serde_json::json!(["zone_1.air_temperature.high"]));
+    for (field, value) in [("priority", "4"), ("on_delay", "1h")] {
+        let reference = format!("tags.air_temperature.alarms.low_low.{field}");
+        let edit =
+            ["edit", if field == "priority" { "set" } else { "add" }, &reference, value, "--file", "config/types/greenhouse_zone.yaml"];
+        assert_eq!(iron_in(&dir, &edit).0, 0);
+    }
+    let (code, told, _) = iron_in(&dir, &["review", "--check"]);
+    assert_eq!(code, 0, "an alarm needs nobody's acceptance: {told}");
+    for part in [
+        "⚠️  2 alarms weaker or gone:",
+        "config/types/greenhouse_zone.yaml: 2 alarms changed: zone_1.air_temperature.low_low, zone_2.air_temperature.low_low",
+        "priority: 1 → 4  weaker: less urgent",
+        "on_delay: 0s → 1h  weaker: raised later",
+        "no change here can move equipment",
+    ] {
+        assert!(told.contains(part), "{part}: {told}");
+    }
     let command = iron_core::manifest::build(&iron_core::project::load(&dir).unwrap()).unwrap().commands.keys().next().unwrap().clone();
     let reference = format!("{command}.cooldown");
     assert_eq!(iron_in(&dir, &["edit", "set", &reference, "7s"]).0, 0);

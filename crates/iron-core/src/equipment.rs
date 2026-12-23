@@ -31,7 +31,7 @@ pub enum Kind {
     Package,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum How {
     Added,
@@ -39,7 +39,7 @@ pub enum How {
     Changed,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct FieldChange {
     pub field: String,
     pub before: Option<String>,
@@ -283,7 +283,7 @@ fn declared(declaration: &Declaration, without: &[&str]) -> Entry {
     Entry { file: declaration.at().file.clone(), line: declaration.at().line, fields }
 }
 
-fn flatten(member: &Member, prefix: String, out: &mut BTreeMap<String, String>) {
+pub(crate) fn flatten(member: &Member, prefix: String, out: &mut BTreeMap<String, String>) {
     let path = format!("{prefix}{}", member.key);
     match &member.value {
         Value::Map(inner) if !inner.is_empty() => inner.iter().for_each(|m| flatten(m, format!("{path}."), out)),

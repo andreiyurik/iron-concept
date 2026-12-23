@@ -1,3 +1,4 @@
+use crate::alarm_changes::{self, alarm_changes};
 use crate::edit;
 use crate::equipment::{self, Change};
 use crate::explain::{explain, Query};
@@ -530,8 +531,8 @@ const REVIEW: Operation = Operation {
     summary: "show which changes can move equipment: the uncommitted ones, or a Git range",
     description: "Compare two versions of the project and list the changes that can move equipment: a command or its rules, the \
                   tags its rules and feedback read, the connections those use, the command buttons of mimics and dashboards, PLC \
-                  programs, and packages. Without `range`: the \
-                  files as they are against the last commit.",
+                  programs, and packages. `alarms` lists the alarms that became weaker, went, came, or changed; they need no \
+                  acceptance. Without `range`: the files as they are against the last commit.",
     params: &[
         param("range", Cli::Positional, Kind::Text, "COMMIT|FROM..TO", "A commit to compare the files with, or a Git range."),
         param("check", Cli::Named("--check"), Kind::Flag, "", "Fail (exit 1) when a change can move equipment, for CI."),
@@ -1290,6 +1291,8 @@ fn review(root: &Path, range: Option<&str>, check: bool) -> Result<Outcome, Stri
             one_line(&version(&p.to))
         );
     }
+    let alarms = alarm_changes(&before, &after);
+    text.push_str(&alarm_changes::text(&alarms));
     text.push_str(&equipment::text(&changes));
     if changes.is_empty() {
         text.push_str("✅ no change here can move equipment\n");
@@ -1302,6 +1305,7 @@ fn review(root: &Path, range: Option<&str>, check: bool) -> Result<Outcome, Stri
         "from": range.from,
         "to": range.to,
         "equipment": changes,
+        "alarms": alarms,
         "invalid": invalid,
     });
     if !packages.is_empty() {

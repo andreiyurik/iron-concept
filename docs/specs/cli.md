@@ -503,6 +503,18 @@ iron review origin/main...HEAD --check     # a branch, in CI
   warn when a version does not validate. `REQ-CLI-022 integration`
 - With `--check` it MUST exit 1 when there is such a change or a version
   does not validate. `REQ-CLI-023 integration`
+- `iron review` MUST also list, under `alarms`, every alarm that was added,
+  removed, or changed, compared after types, instances, and overrides are
+  resolved: its limit, priority, delays, deadband, texts, `suppressed_when`,
+  who is notified of it, and the source, unit, range, scaling, deadband, and
+  scan rate of its own tag. Alarms that changed alike are one group, with the
+  files that caused it. An alarm that is gone, less urgent, raised later or
+  further from normal, newly suppressed, or told to fewer people or later is
+  marked weaker, with the reason; so is a tag that is read less often or with
+  a larger deadband. An alarm cannot move equipment
+  ([ADR 0052](../decisions/0052-what-an-agent-may-change.md)), so these need
+  no acceptance and do not change `--check`. `REQ-CLI-042 integration`
+  Vectors: [conformance/alarm-changes.yaml](../../conformance/alarm-changes.yaml).
 - It also lists changed packages ([packages.md](packages.md#a-package-is-untrusted)).
 - Outside a Git repository it MUST say so in one line, with what to do, and
   exit 2. `REQ-CLI-039 integration`
