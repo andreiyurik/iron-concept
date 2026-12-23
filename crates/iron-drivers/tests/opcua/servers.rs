@@ -48,6 +48,14 @@ impl Server {
         assert!(nodes.address_space().write().delete(&node, true).is_some());
     }
 
+    pub fn tell(&self, name: &'static str, value: i16, age: Duration) {
+        let Running::InProcess(handle, nodes, _) = &self.running else { panic!("only the in-process server is told values") };
+        let age = i64::try_from(age.as_nanos() / 100).unwrap();
+        let old = DateTime::from(DateTime::now().ticks() - age);
+        let sampled = DataValue { source_timestamp: Some(old), ..sample(value, StatusCode::Good) };
+        nodes.set_value(handle.subscriptions(), &NodeId::new(SPACE, name), None, sampled).unwrap();
+    }
+
     pub fn put_back(&self, name: &'static str, value: i16) {
         let Running::InProcess(_, nodes, _) = &self.running else { panic!("only the in-process server restores nodes") };
         let node = VariableBuilder::new(&NodeId::new(SPACE, name), name, name).data_type(DataTypeId::Int16).value(value);

@@ -223,7 +223,7 @@ async fn run(mut sim: Sim, events: mpsc::Sender<Event>, actuations: Actuations) 
             batches.entry(tick.at).or_default().push((member.point, value.map_or(Outcome::Undecodable, Outcome::Value)));
         }
         for (at, outcomes) in batches {
-            if events.send(Event::Reading { connection: Arc::clone(&connection), at, outcomes }).await.is_err() {
+            if events.send(Event::Reading { connection: Arc::clone(&connection), at, sampled: Some(at), outcomes }).await.is_err() {
                 return;
             }
         }

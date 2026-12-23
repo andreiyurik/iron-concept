@@ -218,8 +218,8 @@ record. How to read the log on a site:
   failure repeated under the same key — one device exception on every
   poll — is one line per 60 s, which counts the repeats it held back
   (`suppressed=N`); a payload in the line is no part of the key, and at most
-  1024 keys are remembered. While 1024 are less than 60 s old, a new one
-  writes no line, and the next line written counts it. `REQ-DEP-016 unit`
+  1024 keys are remembered per connection. While 1024 are less than 60 s old,
+  a new one writes no line, and the connection's next line counts it. `REQ-DEP-016 unit`
 - The log MUST print only IRON's own records: a record of a third-party
   library is dropped at every level, so no HTTP client, TLS, or SQLite
   library can print a request path, a header, or a secret into it

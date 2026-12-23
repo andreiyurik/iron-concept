@@ -667,8 +667,7 @@ For polled drivers.
   word) share a block. Block plans for given points and limits are pinned
   in [`conformance/polling.yaml`](../../conformance/polling.yaml). `REQ-DRV-021 integration`
 - Every value decoded from one response MUST carry the same acquisition
-  timestamp: the time its request was sent, because the device may have
-  sampled the value at any moment after that. `REQ-DRV-011 integration`
+  timestamp. `REQ-DRV-011 integration`
 - A protocol exception for a block marks every point in that block `BAD`;
   the agent MUST then retry the affected points individually on the next
   scan so one bad address does not hide its neighbours, and report the

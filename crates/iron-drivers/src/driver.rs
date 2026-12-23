@@ -45,8 +45,7 @@ impl PartialEq for Seen {
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    Reading { connection: Arc<str>, at: Instant, outcomes: Vec<(usize, Outcome)> },
-    Unchanged { connection: Arc<str>, at: Instant, outcomes: Vec<(usize, Outcome)> },
+    Reading { connection: Arc<str>, at: Instant, sampled: Option<Instant>, outcomes: Vec<(usize, Outcome)> },
     Undecodable { connection: Arc<str>, point: usize },
     Notice { connection: Arc<str>, what: &'static str, detail: String, payload: Option<String>, repeats: u32 },
     Checkpoint(Seen),

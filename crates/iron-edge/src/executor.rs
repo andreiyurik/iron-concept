@@ -28,7 +28,7 @@ pub const SIMULATED_STEP_AT_MOST: Duration = Duration::from_secs(1);
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Reading {
     pub sample: Sample,
-    pub read_at: Instant,
+    pub at: Instant,
 }
 
 pub type Feedback = BTreeMap<TagPath, Option<Reading>>;
@@ -414,7 +414,7 @@ impl Executor {
         self.awaiting.retain(|a| {
             let Some(prepared) = self.commands.get(&a.command) else { return true };
             let reading = prepared.def.feedback_tag.as_ref().and_then(|tag| self.feedback.borrow().get(tag).copied().flatten());
-            let sample = reading.filter(|reading| reading.read_at >= a.written_at).map(|reading| reading.sample);
+            let sample = reading.filter(|reading| reading.at >= a.written_at).map(|reading| reading.sample);
             if prepared.def.feedback_reached(a.written, sample) {
                 reached.push((a.id.clone(), sample.map(|s| s.value)));
                 false

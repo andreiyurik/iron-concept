@@ -242,7 +242,7 @@ pub fn clash(_: &Settings, _: &Settings, _: &str) -> Option<Clash> {
 
 #[must_use]
 pub fn device(settings: &Settings) -> String {
-    format!("s7 {} rack {} slot {}", same_host(&settings.host), settings.rack, settings.slot)
+    format!("s7 {}:{} rack {} slot {}", same_host(&settings.host), settings.port, settings.rack, settings.slot)
 }
 
 #[must_use]

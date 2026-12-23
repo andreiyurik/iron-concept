@@ -186,6 +186,30 @@ async fn req_edg_001_002_013_024_modbus_values_carry_quality_and_pass_the_deadba
     assert_eq!(overruns.first().map(|(t, v, q)| (*t, *v, *q)), Some((0, N(0.0), Quality::Good)));
 }
 
+#[tokio::test(start_paused = true)]
+async fn req_drv_011_a_derived_tag_of_a_fast_and_a_slow_device_keeps_its_history_in_order() {
+    let (fast, slow) = (device(), device());
+    slow.lock().unwrap().delay = std::time::Duration::from_millis(313);
+    let input = |name: &str, alias: &str, scan_rate: &str| {
+        format!("  {name}: {{ source: \"modbus://{alias}/holding/1\", type: int16, range: [0, 10000], scan_rate: {scan_rate} }}\n")
+    };
+    let sum = "  sum: { derived: \"tank.a + tank.b\", type: int16, range: [0, 20000] }\n";
+    let tags = format!("tank:\n{}{}{sum}", input("a", "fast", "100ms"), input("b", "slow", "437ms"));
+    let connections = "fast: { host: 10.0.0.1 }\nslow: { host: 10.0.0.2 }\n";
+    let mut options = Options::new(&["tank"]);
+    options.devices = vec![("fast".into(), fast.clone()), ("slow".into(), slow.clone())];
+    let site = site(&project(&[("config/tags/tank.yaml", &tags), ("config/connections.yaml", connections)]), options);
+    for n in 0..100 {
+        fast.lock().unwrap().holding[1] = n;
+        slow.lock().unwrap().holding[1] = 2 * n;
+        run_for(100).await;
+    }
+    let sums: Vec<_> = site.server.sample_messages().into_iter().filter(|s| s.tag == "tank.sum").collect();
+    let suspect = sums.iter().filter(|s| s.clock_suspect).count();
+    assert!(sums.len() > 50, "{}", sums.len());
+    assert_eq!(suspect, 0, "of {} samples", sums.len());
+}
+
 const WALK: &str = r#"
 zone:
   level:

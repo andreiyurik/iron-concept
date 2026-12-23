@@ -290,7 +290,9 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
   A polled value is as old as the request that read it, and a derived one as
   old as its oldest input. An OPC UA server sends only changes, so after the
   write the driver reads the feedback node once more, and only that value or
-  a later change confirms. So `feedback_timeout` has to be longer than the
+  a change sampled later confirms. The server tells how old a change is; one
+  without a source timestamp counts as sampled when it arrives. This age
+  only decides what confirms, never the published timestamp. So `feedback_timeout` has to be longer than the
   `scan_rate` of the feedback's slowest input. `REQ-CMD-033 integration`
 
 ### A stop is never held back
