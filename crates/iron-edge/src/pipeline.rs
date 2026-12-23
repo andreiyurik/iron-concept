@@ -32,6 +32,7 @@ pub struct Pipeline {
     states: Vec<TagState>,
     system: BTreeMap<TagPath, PublishFilter>,
     heartbeat: Millis,
+    refreshed: HashSet<usize>,
 }
 
 fn alarm_limits(spec: &TagSpec) -> Vec<f64> {
@@ -59,7 +60,7 @@ impl Pipeline {
                 filter: PublishFilter::new(spec.deadband, heartbeat, alarm_limits(spec)),
             })
             .collect();
-        Pipeline { plan, states, system: BTreeMap::new(), heartbeat }
+        Pipeline { plan, states, system: BTreeMap::new(), heartbeat, refreshed: HashSet::new() }
     }
 
     #[must_use]
@@ -84,6 +85,11 @@ impl Pipeline {
         self.states[tag].current
     }
 
+    #[must_use]
+    pub fn refreshed_by_the_last_batch(&self, tag: usize) -> bool {
+        self.refreshed.contains(&tag)
+    }
+
     pub fn batch(&mut self, ts: Timestamp, outcomes: &[(usize, Outcome)], suspect: bool) -> Vec<DataMessage> {
         let mut out = Vec::new();
         let mut touched: HashSet<usize> = HashSet::new();
@@ -101,6 +107,7 @@ impl Pipeline {
             self.emit(d, ts, result, suspect, &mut out);
             touched.insert(d);
         }
+        self.refreshed = touched;
         out
     }
 

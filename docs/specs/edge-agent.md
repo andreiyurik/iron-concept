@@ -395,6 +395,11 @@ command it MUST: `REQ-EDG-011 unit`
    in [command-path.md](command-path.md) (`REQ-CMD-007`, `REQ-CMD-008`,
    `REQ-CMD-016`)
 
+Commands to one connection are written one at a time, in the order they
+came. A command MUST NOT wait for the write of a command to another
+connection, and neither may the feedback of a command already written: a
+device that does not answer holds back only its own commands. `REQ-EDG-036 integration`
+
 A result the edge cannot hand over because its session has ended is kept
 and sent on the next session, up to 1024 of them, so a result buffered
 across a disconnect still reaches the Command Service as a correction
