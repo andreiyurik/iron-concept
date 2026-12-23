@@ -42,7 +42,8 @@ One pump works, the *duty* pump. The other waits, the *standby* pump. Three file
   memory. You know everything in it from lesson 4.
 - `plc/ps_plc/station.st` uses the block twice, as `pump_1` and `pump_2`. Each has its own
   timers and its own fault. The rest decides who is on duty: the pumps change places at
-  each start, so they wear equally, and a fault gives the duty to the other one.
+  each start of the station, which shares the wear if it is stopped now and then, and a
+  fault gives the duty to the other one.
 - `config/commands/station.yaml` has two *commands*, what a person may ask for from the
   screen: `station.run` and `station.reset`. For the program they are inputs, like buttons.
 
@@ -85,6 +86,10 @@ Open <http://127.0.0.1:4000>, choose **Both pumps**, press **Start…**, then **
 The card says *Confirmed* and pump 1 is *Running*. After 30 seconds the alarm *Pump 1 tripped:
 no contactor feedback or motor overcurrent* appears.
 
+**Reset…** clears a fault, and **Release…** lets the button go again; without it the next
+reset does nothing, because the program waits for a change. In a real station a reset
+while *Start* is still on starts a pump from far away: look first who is there.
+
 Pump 1 still says *Running*, and pump 2 does not take over. **The screen does not run your
 program**; it shows simulated values, so that you can try the buttons and the alarms. That
 pump 2 takes over is proven by the test, not here. Stop with Ctrl-C.
@@ -112,9 +117,12 @@ IRON's part ends here. Still to be done by you, in CODESYS:
 1. Make a project for your PLC, import the file, and check the task.
 2. Connect each variable of the list to a real input, output, or register.
 3. Build it. Another compiler may refuse what this one accepted.
-4. Download it, and test every protection at the machine, with the motor relay and the
-   emergency stop working first. The times and limits here are examples; yours come
-   from the motor and the pump.
+4. Add what this example lacks: protection against a dry run, and a fault that survives
+   a power cut. The times and limits here are examples; yours come from the motor and
+   the pump.
+5. Download it together with a person who is qualified for that machine. Test first with
+   lamps in place of the motors, then every protection at the machine, with the motor
+   relay and the emergency stop working before anything else.
 
 Each step in detail, and the way back into Git: [Working in CODESYS](../codesys.md).
 
