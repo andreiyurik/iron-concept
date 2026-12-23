@@ -223,6 +223,28 @@ fn req_agt_035_a_package_tells_the_confirmation_its_commands_have_in_the_words_o
         assert!(told.contains(&format!("{ty}.commands.run.requires_confirm.default: true → false {weakened}")), "{told}");
     }
     assert!(!update(&after, &before).contains("guard"));
+    let computed = |ask: &str, params: &str| format!("params: {{ {params} }}\n") + &run(&format!(", requires_confirm: \"{ask}\""));
+    let ask = |default: &str| format!("ask: {{ type: bool, default: {default} }}");
+    let risk = |default: &str| format!("risk: {{ type: number, default: {default} }}, limit: {{ type: number, default: 5 }}");
+    for (template, asked, unasked) in [
+        ("{ ask }", ask("true"), ask("false")),
+        ("{ask == true}", ask("true"), ask("false")),
+        ("{!ask}", ask("false"), ask("true")),
+        ("{risk > 5}", risk("7"), risk("5")),
+        ("{risk > limit}", risk("5.5"), risk("3")),
+    ] {
+        let (before, after) = (computed(template, &asked), computed(template, &unasked));
+        for ty in ["duct", "roof"] {
+            let line = format!("{ty}.commands.run.requires_confirm.default: true → false {weakened}");
+            let told = update(&before, &after);
+            assert!(told.contains(&line), "{template}: {told}");
+        }
+        assert!(!update(&after, &before).contains("guard"), "{template}");
+    }
+    let told = update(&computed("{risk > 5}", &risk("7")), &computed("{risk > 8}", &risk("7")));
+    assert!(told.contains(&format!("duct.commands.run.requires_confirm.default: true → false {weakened}")), "{told}");
+    let told = update(&computed("{risk > 5}", "risk: { type: number }"), &computed("{risk > 8}", "risk: { type: number }"));
+    assert!(!told.contains("requires_confirm.default"), "without a default each instance decides: {told}");
     let told = update(&guarded, &before);
     assert!(told.contains(&format!("requires_confirm: true → \"{{ask}}\" {weakened}")), "{told}");
 }

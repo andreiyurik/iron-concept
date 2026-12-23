@@ -10,8 +10,10 @@ use iron_config::diag::{
 };
 use iron_config::model::DEFAULT_REQUIRES_CONFIRM;
 use iron_config::schema::{self, in_package, PACKAGES_DIR};
-use iron_config::yaml::{self, Node};
+use iron_config::validate::argument;
+use iron_config::yaml::{self, Node, Value};
 use iron_config::{file_hash, Files};
+use iron_domain::expr::{expand, Param};
 use iron_domain::path::is_path_segment;
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -247,33 +249,35 @@ fn confirmations(files: &Files, inside: &Files, ty: &str) -> BTreeMap<String, St
         next = root.get("extends").and_then(Node::as_str).map(str::to_string);
         family.push((name, root));
     }
-    let mut asks = BTreeMap::new();
-    let mut defaults = BTreeMap::new();
+    let mut asks: BTreeMap<String, Value> = BTreeMap::new();
+    let mut defaults: BTreeMap<String, Param> = BTreeMap::new();
+    let unasked = || Value::Raw(DEFAULT_REQUIRES_CONFIRM.to_string());
     for (_, root) in family.iter().rev() {
         for param in root.get("params").and_then(Node::entries).unwrap_or_default() {
-            if let Some(default) = param.value.get("default") {
-                defaults.insert(format!("\"{{{}}}\"", param.key), (!default.is_null()).then(|| crate::edit::inline(&default.to_value())));
-            }
+            let Some(default) = param.value.get("default") else { continue };
+            defaults.remove(&param.key);
+            defaults.extend(argument(None, &default.to_value()).ok().map(|value| (param.key.clone(), value)));
         }
         for command in root.get("commands").and_then(Node::entries).unwrap_or_default() {
             if command.value.is_null() {
                 asks.remove(&command.key);
                 continue;
             }
-            let ask = asks.entry(command.key.clone()).or_insert_with(|| DEFAULT_REQUIRES_CONFIRM.to_string());
+            let ask = asks.entry(command.key.clone()).or_insert_with(unasked);
             match command.value.get(REQUIRES_CONFIRM) {
                 None => {}
-                Some(written) if written.is_null() => *ask = DEFAULT_REQUIRES_CONFIRM.to_string(),
-                Some(written) => *ask = crate::edit::inline(&written.to_value()),
+                Some(written) if written.is_null() => *ask = unasked(),
+                Some(written) => *ask = written.to_value(),
             }
         }
     }
-    let by_default = |(command, ask): (&String, &String)| {
-        let default = defaults.get(ask)?.clone()?;
-        Some((format!("{command}.{REQUIRES_CONFIRM}.default"), default))
+    let by_default = |(command, ask): (&String, &Value)| {
+        let Value::Text(template) = ask else { return None };
+        let given = template.contains('{').then(|| expand(template, &|name| defaults.get(name).cloned()))?;
+        Some((format!("{command}.{REQUIRES_CONFIRM}.default"), given.ok()?.to_string()))
     };
     let mut found: BTreeMap<String, String> = asks.iter().filter_map(by_default).collect();
-    found.extend(asks.into_iter().map(|(command, ask)| (format!("{command}.{REQUIRES_CONFIRM}"), ask)));
+    found.extend(asks.into_iter().map(|(command, ask)| (format!("{command}.{REQUIRES_CONFIRM}"), crate::edit::inline(&ask))));
     found
 }
 

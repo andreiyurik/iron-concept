@@ -33,6 +33,7 @@ pub(crate) use shared::DURATION_HINT;
 
 pub use connections::missing_passwords;
 pub use notifications::{missing_secrets, TELEGRAM_TOKEN_VARIABLE};
+pub use types::argument;
 
 struct Pending {
     file: String,
