@@ -33,8 +33,12 @@ derived tags, deadband, alarms. For a subscribed point:
   point's last outcome to the agent again each `scan_rate`, stamped with the
   agent's clock, so alarm delays, heartbeats, and derived tags behave as
   they do for a polled tag; a point that has never reported is a missed
-  scan (over MQTT it is silent, `REQ-DRV-069`). When the subscription is dead or its session ends, no held value
-  is handed over again. `REQ-DRV-040 unit`
+  scan (over MQTT it is silent, `REQ-DRV-069`). When the subscription is dead
+  or its session ends, no held value is handed over again. A server stays
+  silent about a node that is back at the value it reported last, so after
+  a read of an OPC UA node that differs from its last notified value the
+  driver reads it again each `scan_rate`, until they agree or the server
+  reports a change. `REQ-DRV-040 unit`
 - A pushed value MUST be stamped with the agent's clock less the value's
   age: the device's time of sending minus its time of sampling, both read
   from the device's own clock, so a wrong device clock cannot shift

@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use iron_config::protocol::opcua::Fingerprint;
 use opcua_crypto::{SecurityPolicy, X509};
-use opcua_server::address_space::{AccessLevel, VariableBuilder};
+use opcua_server::address_space::{AccessLevel, NodeType, VariableBuilder};
 use opcua_server::diagnostics::NamespaceMetadata;
 use opcua_server::node_manager::memory::{simple_node_manager, SimpleNodeManager};
 use opcua_server::{ServerBuilder, ServerUserToken, ANONYMOUS_USER_TOKEN_ID};
@@ -67,6 +67,14 @@ impl Server {
     pub fn set(&self, name: &'static str, value: i16, clock: SourceClock) {
         let Running::InProcess(handle, nodes, _) = &self.running else { panic!("only the in-process server is told values") };
         nodes.set_value(handle.subscriptions(), &NodeId::new(SPACE, name), None, clock.stamp(value)).unwrap();
+    }
+
+    pub fn set_between_samples(&self, name: &'static str, value: i16) {
+        let Running::InProcess(_, nodes, _) = &self.running else { panic!("only the in-process server is told values") };
+        let mut address_space = nodes.address_space().write();
+        let Some(NodeType::Variable(node)) = address_space.find_mut(&NodeId::new(SPACE, name)) else { panic!("no variable {name}") };
+        let now = DateTime::now();
+        node.set_value_direct(value, StatusCode::Good, &now, &now).unwrap();
     }
 
     pub fn deliver_late(&self, name: &'static str, value: i16, clock: SourceClock) {
