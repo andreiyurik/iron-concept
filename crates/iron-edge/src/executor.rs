@@ -80,7 +80,7 @@ impl fmt::Display for CommandError {
 }
 
 enum Destination {
-    Device { device: String, address: Address, target: Box<dyn Target> },
+    Device { device: String, target: Box<dyn Target> },
     Sim { actuator: Actuator, point: Option<usize>, motion: Motion },
 }
 
@@ -144,7 +144,7 @@ fn prepare(
             };
             let feedback = spec.def.feedback_tag.as_ref().map(|tag| project.addresses_behind(tag.as_str())).unwrap_or_default();
             match writer.target_confirmed_by(target, spec.def.ty, &feedback) {
-                Ok(writes) => Destination::Device { device: connection.settings.device(), address: target.clone(), target: writes },
+                Ok(target) => Destination::Device { device: connection.settings.device(), target },
                 Err(reason) => {
                     errors.push(fail(&reason));
                     continue;
@@ -178,15 +178,6 @@ struct Written {
 
 type Prepareds = Arc<BTreeMap<CommandPath, Prepared>>;
 
-impl Prepared {
-    fn address(&self) -> Option<&Address> {
-        match &self.destination {
-            Destination::Device { address, .. } => Some(address),
-            Destination::Sim { .. } => None,
-        }
-    }
-}
-
 #[derive(Default)]
 struct Lane {
     waiting: Mutex<VecDeque<Job>>,
@@ -194,30 +185,14 @@ struct Lane {
 }
 
 impl Lane {
-    fn add(&self, job: Job) {
-        self.waiting.lock().unwrap_or_else(PoisonError::into_inner).push_back(job);
-        self.added.notify_one();
-    }
-
-    fn add_stop(&self, stop: Job, same_target: impl Fn(&Job) -> bool) -> Vec<Job> {
+    fn add(&self, job: Job) -> Vec<Job> {
         let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
-        let command = stop.command.command.clone();
-        let is_start = |job: &Job| job.command.command == command && job.value == Value::Bool(true);
-        let another = |job: &Job| job.command.command != command && same_target(job);
-        let after_another = waiting.iter().rposition(another).map_or(0, |i| i + 1);
-        let place = waiting.iter().skip(after_another).position(is_start).map(|i| i + after_another);
-        let (mut stop, mut superseded) = (Some(stop), Vec::new());
-        for (i, job) in std::mem::take(&mut *waiting).into_iter().enumerate() {
-            if place == Some(i) {
-                waiting.extend(stop.take());
-            }
-            if is_start(&job) {
-                superseded.push(job);
-            } else {
-                waiting.push_back(job);
-            }
-        }
-        waiting.extend(stop);
+        let cancelled = |start: &Job| {
+            job.value == Value::Bool(false) && start.value == Value::Bool(true) && start.command.command == job.command.command
+        };
+        let (superseded, kept): (Vec<Job>, Vec<Job>) = std::mem::take(&mut *waiting).into_iter().partition(cancelled);
+        waiting.extend(kept);
+        waiting.push_back(job);
         self.added.notify_one();
         superseded
     }
@@ -252,8 +227,7 @@ struct Writers {
 
 impl Writers {
     fn write(&mut self, job: Job) {
-        let prepared = |command: &Command| self.commands.get(&command.command);
-        let device = match prepared(&job.command).map(|p| &p.destination) {
+        let device = match self.commands.get(&job.command.command).map(|p| &p.destination) {
             Some(Destination::Device { device, .. }) => Some(device.clone()),
             Some(Destination::Sim { .. }) | None => None,
         };
@@ -262,12 +236,7 @@ impl Writers {
             self.tasks.spawn(write_in_order(Arc::clone(&self.commands), Arc::clone(&lane), self.done.clone()));
             lane
         });
-        let target = prepared(&job.command).and_then(Prepared::address);
-        let same_target = |waiting: &Job| target.is_some() && prepared(&waiting.command).and_then(Prepared::address) == target;
-        if job.value != Value::Bool(false) {
-            return lane.add(job);
-        }
-        for Job { command, value, .. } in lane.add_stop(job, same_target) {
+        for Job { command, value, .. } in lane.add(job) {
             let _ = self.done.send(Written { command, value, execution: Execution::Superseded, at: Instant::now() });
         }
     }

@@ -404,8 +404,7 @@ MUST NOT wait for the write of a command to another device, and neither may the 
 device that does not answer holds back only its own commands. A `false`
 of a bool command supersedes each `true` of that command still waiting: the
 `true` is never sent and ends `FAILED` with reason `superseded`, and the `false`
-takes its place, but stays behind any other command to the same target. Every
-other command stays, in its order. `REQ-EDG-036 integration`
+waits at the end of the queue. Nothing else is dropped, and nothing overtakes. `REQ-EDG-036 integration`
 
 A result the edge cannot hand over because its session has ended is kept
 and sent on the next session, up to 1024 of them, so a result buffered
