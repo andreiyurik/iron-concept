@@ -1,3 +1,4 @@
+#[allow(dead_code)]
 mod servers;
 
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use iron_drivers::opcua::{
 };
 use iron_drivers::{Connection, Driver, Event, Point, Site};
 use iron_testkit::dir::TempDir;
-use servers::{free_port, start, Kind, Relay, PASSWORD, USER};
+use servers::{free_port, start, Kind, Relay, SourceClock, PASSWORD, USER};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -358,23 +359,48 @@ async fn req_cmd_033_an_opc_ua_value_is_offered_again_as_unchanged_and_read_agai
 }
 
 #[tokio::test]
-async fn req_cmd_033_a_notification_sampled_before_a_command_never_counts_as_sampled_after_it() {
-    let dir = TempDir::new("opcua-late");
+async fn req_cmd_033_a_changed_feedback_node_is_read_as_of_the_request_and_many_changes_do_not_pile_up_reads() {
+    let dir = TempDir::new("opcua-changes");
     let server = start(&Kind::InProcess, dir.path(), free_port()).await;
-    let mut watched = Plc::open(server.port).watch(&[("Steady", TagType::Int16)]);
-    watched.outcome(0, number(42.0)).await;
-    let held = |e: &Event| matches!(e, Event::Reading { sampled: None, .. }).then_some(());
+    let delay = Duration::from_millis(100);
+    let relay = Relay::answering_after(delay, server.port).await;
+    let driver = Plc::open(relay.port).driver(&[("Steady", TagType::Int16), ("Level", TagType::Float64)]);
+    let read_again = driver.write_handle().read_again(&address("Steady")).unwrap();
+    let mut watched = Watched::over(&driver);
+    let sent = |e: &Event| if let Event::Reading { sampled, .. } = e { *sampled } else { None };
+    let first = watched.until("the first read", sent).await;
+    assert!(first.elapsed() >= delay, "the first read is as old as its request");
+    let held =
+        |e: &Event| matches!(e, Event::Reading { sampled: None, outcomes, .. } if outcomes.contains(&(0, number(42.0)))).then_some(());
     watched.until("held value", held).await;
-    for (value, age) in [(43i16, Duration::from_millis(800)), (44, Duration::from_secs(600))] {
-        let told = Instant::now();
-        server.tell("Steady", value, age);
-        let found = |e: &Event| match e {
-            Event::Reading { sampled: Some(sampled), outcomes, .. } if outcomes[..] == [(0, number(f64::from(value)))] => Some(*sampled),
-            _ => None,
-        };
-        let sampled = watched.until("late notification", found).await;
-        assert!(sampled < told, "{value} was sampled {age:?} before it was told");
+    let level_is_only_notified =
+        |e: &Event| matches!(e, Event::Reading { sampled: None, outcomes, .. } if outcomes[0].0 == 1).then_some(());
+    watched.until("a change of a node that is no feedback", level_is_only_notified).await;
+    while watched.events.try_recv().is_ok() {}
+    read_again();
+    let read = watched.until("the read asked for", sent).await;
+    assert!(read.elapsed() >= delay, "a read is as old as its request");
+    let (mut changes, mut reads) = (0, 0);
+    for value in 100..130 {
+        server.set("Steady", value, SourceClock::AheadBySeconds(0));
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    let last = Outcome::Value(Value::Number(129.0));
+    let read = tokio::time::timeout(PATIENCE, async {
+        loop {
+            let Some(Event::Reading { sampled, outcomes, .. }) = watched.events.recv().await else { continue };
+            assert!(sampled.is_none() || outcomes[0].0 == 0, "only the feedback node is read again: {outcomes:?}");
+            if outcomes[0].0 == 0 {
+                changes += usize::from(sampled.is_none());
+                reads += usize::from(sampled.is_some());
+            }
+            if sampled.is_some() && outcomes == [(0, last)] {
+                return;
+            }
+        }
+    });
+    read.await.expect("the last change is read");
+    assert!((1..=changes).contains(&reads), "{reads} reads for {changes} notifications");
     server.stop().await;
 }
 
