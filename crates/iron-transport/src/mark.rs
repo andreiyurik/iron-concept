@@ -12,7 +12,7 @@ pub const MARK_LIFETIME: Millis = Millis::from_secs(10);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mark {
     run: u64,
-    steady_ms: i64,
+    steady_us: i64,
     wall_ms: i64,
 }
 
@@ -30,29 +30,36 @@ impl Mark {
     #[must_use]
     pub fn now(clock: &dyn Clock) -> Mark {
         let run = this_run();
-        let steady_ms = i64::try_from(run.began.elapsed().as_millis()).unwrap_or(i64::MAX);
-        Mark { run: run.id, steady_ms, wall_ms: clock.now().epoch_ms() }
+        let steady_us = i64::try_from(run.began.elapsed().as_micros()).unwrap_or(i64::MAX);
+        Mark { run: run.id, steady_us, wall_ms: clock.now().epoch_ms() }
     }
 
     fn parse(text: &str) -> Option<Mark> {
         let mut parts = text.split('.');
         let run = u64::from_str_radix(parts.next()?, 16).ok()?;
-        let steady_ms = parts.next()?.parse().ok()?;
+        let steady_us = parts.next()?.parse().ok()?;
         let wall_ms = parts.next()?.parse().ok()?;
-        parts.next().is_none().then_some(Mark { run, steady_ms, wall_ms })
+        parts.next().is_none().then_some(Mark { run, steady_us, wall_ms })
     }
 
     #[must_use]
     pub fn accepts(&self, heard: &str) -> bool {
-        let recent = |then: i64, now: i64| now.checked_sub(then).is_some_and(|age| (0..=MARK_LIFETIME.as_ms()).contains(&age));
-        Mark::parse(heard)
-            .is_some_and(|heard| heard.run == self.run && recent(heard.steady_ms, self.steady_ms) && recent(heard.wall_ms, self.wall_ms))
+        let recent = |then: i64, now: i64, limit: i64| now.checked_sub(then).is_some_and(|age| (0..=limit).contains(&age));
+        let limit = MARK_LIFETIME.as_ms();
+        Mark::parse(heard).is_some_and(|heard| {
+            heard.run == self.run && recent(heard.steady_us, self.steady_us, limit * 1000) && recent(heard.wall_ms, self.wall_ms, limit)
+        })
+    }
+
+    #[must_use]
+    pub fn precedes(&self, heard: &str) -> bool {
+        Mark::parse(heard).is_some_and(|heard| heard.run == self.run && heard.steady_us > self.steady_us)
     }
 }
 
 impl fmt::Display for Mark {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{:x}.{}.{}", self.run, self.steady_ms, self.wall_ms)
+        write!(f, "{:x}.{}.{}", self.run, self.steady_us, self.wall_ms)
     }
 }
 
@@ -60,10 +67,10 @@ impl fmt::Display for Mark {
 mod tests {
     use super::*;
 
-    const HEARD: Mark = Mark { run: 7, steady_ms: 100_000, wall_ms: 1_700_000_000_000 };
+    const HEARD: Mark = Mark { run: 7, steady_us: 100_000_000, wall_ms: 1_700_000_000_000 };
 
     fn accepted_after(steady: i64, wall: i64) -> bool {
-        Mark { run: 7, steady_ms: HEARD.steady_ms + steady, wall_ms: HEARD.wall_ms + wall }.accepts(&HEARD.to_string())
+        Mark { run: 7, steady_us: HEARD.steady_us + steady * 1000, wall_ms: HEARD.wall_ms + wall }.accepts(&HEARD.to_string())
     }
 
     #[test]
@@ -80,6 +87,16 @@ mod tests {
         assert!(!accepted_after(1_000, -59_000), "the wall clock was set back by a minute");
         assert!(!accepted_after(1_000, 61_000), "the wall clock was set forward, or the computer slept");
         assert!(!accepted_after(-1, 0));
+    }
+
+    #[test]
+    fn req_cmd_034_only_a_mark_heard_after_an_issue_follows_it() {
+        let follows = |heard: Mark| HEARD.precedes(&heard.to_string());
+        assert!(follows(Mark { steady_us: HEARD.steady_us + 1, wall_ms: 0, ..HEARD }));
+        assert!(!follows(HEARD));
+        assert!(!follows(Mark { steady_us: HEARD.steady_us - 1, ..HEARD }));
+        assert!(!follows(Mark { run: 8, steady_us: HEARD.steady_us + 1, ..HEARD }));
+        assert!(!HEARD.precedes("unreadable"));
     }
 
     #[test]

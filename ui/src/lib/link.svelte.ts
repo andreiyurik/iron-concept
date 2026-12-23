@@ -2,6 +2,7 @@ import type { CommandEntry, Point, TagState } from './types';
 
 export const SILENCE_MS = 6000;
 export const LOADING_LIMIT_MS = 30_000;
+const ANSWER_LIMIT_MS = 10_000;
 
 class Link {
   blind = $state(true);
@@ -33,11 +34,15 @@ export const link = new Link();
 
 export function post(path: string, body: unknown): Promise<Response> {
   if (link.blind) return Promise.reject(new Error('not sent, the connection to the server is lost'));
+  const { signal } = link;
+  const given = new AbortController();
+  signal.addEventListener('abort', () => given.abort(signal.reason), { once: true });
+  setTimeout(() => given.abort(new Error('no answer within 10 s')), ANSWER_LIMIT_MS);
   return fetch(path, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
-    signal: link.signal,
+    signal: given.signal,
   });
 }
 

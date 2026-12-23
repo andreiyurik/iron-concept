@@ -2,6 +2,7 @@
   import { onDestroy, untrack } from 'svelte';
   import { CommandBoard } from './commandboard.svelte';
   import CommandControl from './CommandControl.svelte';
+  import { CommandFlow } from './commandflow.svelte';
   import CommandJournal from './CommandJournal.svelte';
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
@@ -23,7 +24,8 @@
 
   let { states, tags, scope, title = 'Commands', board = new CommandBoard(), operator = false, words }: Props = $props();
 
-  let confirming = $state<string | null>(null);
+  const flow = new CommandFlow();
+  onDestroy(() => flow.close());
 
   onDestroy(untrack(() => board).start());
 
@@ -56,6 +58,9 @@
     {#if board.problem}
       <p class="banner fault-text" role="alert">{board.problem}</p>
     {/if}
+    {#if board.switchRefusal}
+      <p class="banner fault-text" role="alert" data-testid="manual-error">{board.switchRefusal}</p>
+    {/if}
     {#if view && !view.enabled}
       <p class="muted" data-testid="commands-disabled">{view.reason}</p>
     {:else if view}
@@ -72,7 +77,7 @@
         <p class="muted" data-testid="no-commands">No command targets this tag.</p>
       {/if}
       {#each definitions as def (def.command)}
-        <CommandControl {def} {tags} {words} name={operator ? title : undefined} commands={view.commands} manualAllowed={view.manual_allowed} {states} bind:confirming onswitch={(rule, on) => void board.setManual(rule, on)} onrefresh={board.load} />
+        <CommandControl {def} {tags} {words} name={operator ? title : undefined} commands={view.commands} manualAllowed={view.manual_allowed} {states} {flow} onswitch={(rule, on) => void board.setManual(rule, on)} onrefresh={board.load} />
       {/each}
       {#if !operator && (!scope || definitions.length > 0)}
         <h3 class="subheading">Journal</h3>

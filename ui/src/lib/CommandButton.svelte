@@ -42,7 +42,7 @@
   </header>
   <div class="buttons">
     {#each buttons as button, index (index)}
-      <Button size="lg" disabled={refused !== '' || flow.pending !== null || flow.sending} onclick={() => flow.ask(command, button.value)} testid="ask-{button.value}">{button.label}…</Button>
+      <Button size="lg" disabled={refused !== '' || flow.sending} onclick={() => flow.ask(command, button.value)} testid="ask-{button.value}">{button.label}…</Button>
     {/each}
   </div>
   {#if refused}

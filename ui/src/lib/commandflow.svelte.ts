@@ -1,6 +1,6 @@
 import { knownOutcome } from './link.svelte';
 import { getInBackground } from './session';
-import { submitCommand } from './submit';
+import { submitCommand, TOO_SLOW } from './submit';
 import type { CommandEntry } from './types';
 import { type Sent, unsettled } from './unsettled.svelte';
 
@@ -12,8 +12,10 @@ export class CommandFlow {
   pending = $state<Sent | null>(null);
   sending = $state(false);
   refusal = $state('');
+  about = $state<string | null>(null);
   private received = $state<CommandEntry | null>(null);
   entry = $derived(this.received && knownOutcome(this.received));
+  private lateInARow = 0;
   private closed = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -28,8 +30,9 @@ export class CommandFlow {
   }
 
   ask = (command: string, value: number | boolean): void => {
-    if (this.pending || this.sending) return;
+    if (this.sending || (this.pending?.command === command && this.pending.value === value)) return;
     this.stop();
+    this.about = command;
     this.refusal = '';
     this.received = null;
     this.pending = { command, value, requestId: crypto.randomUUID() };
@@ -75,18 +78,30 @@ export class CommandFlow {
     if (!this.pending || this.sending) return;
     const sent = this.pending;
     this.sending = true;
-    const result = await submitCommand(sent.command, sent.value, sent.requestId);
     this.stop();
-    this.refusal = result.refusal;
-    this.received = result.entry;
+    this.received = null;
+    unsettled.begin(sent);
+    const outcome = await submitCommand(sent.command, sent.value, sent.requestId);
     this.sending = false;
-    if (result.transportFailed) {
-      if (result.arrivedLate) unsettled.drop(sent.requestId);
-      if (result.outcomeUnknown) unsettled.add(sent, (entry) => this.learn(sent, entry));
-      return;
+    this.refusal = outcome.refusal;
+    this.lateInARow = outcome.kind === 'unsent' && outcome.late ? this.lateInARow + 1 : 0;
+    switch (outcome.kind) {
+      case 'unknown':
+        unsettled.add(sent, (entry) => this.learn(sent, entry));
+        return;
+      case 'failed':
+        if (unsettled.names(sent.requestId)) this.refusal += ' The outcome of the earlier attempt is still unknown: it may still be carried out.';
+        else unsettled.drop(sent.requestId);
+        return;
+      case 'unsent':
+        unsettled.drop(sent.requestId);
+        if (this.lateInARow > 1) this.refusal = TOO_SLOW;
+        return;
+      case 'journaled':
+        unsettled.drop(sent.requestId);
+        this.pending = null;
+        this.received = outcome.entry;
+        void this.follow(outcome.entry.id);
     }
-    if (!result.serverFailed) unsettled.drop(sent.requestId);
-    this.pending = null;
-    if (result.entry) void this.follow(result.entry.id);
   }
 }
