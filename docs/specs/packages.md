@@ -157,6 +157,6 @@ review of the diff is the protection. Marking a text as data lowers the
 chance that an agent follows it and does not exclude it.
 
 The vectors are [conformance/packages.yaml](../../conformance/packages.yaml).
-Not part of this: programs in other languages
+Not part of this: programs, which join by another door
 ([extensions.md](extensions.md)), and an index of packages
 ([deferred.md](../business/deferred.md)).

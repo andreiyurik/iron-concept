@@ -207,8 +207,8 @@ Normative rules:
 
 This is how display logic stays out of the UI: if a number deserves to be
 shown, it deserves to be a tag ([visual-system.md](visual-system.md)).
-Computations that need state, history, or a library are plugins
-([extensions.md](extensions.md)).
+A computation that needs state, history, or a library is a separate program
+([extensions.md](extensions.md#a-protocol)).
 
 ## Repeating yourself is a smell
 

@@ -46,8 +46,7 @@ these are the rules everything else follows.
 | `iron-domain` | pure shared logic (tags, quality, deadband, ISA-18.2), no I/O |
 | `iron-config` | the project's configuration: YAML subset reader, typed model, validator, diagnostic codes — what the runtime runs |
 | `iron-core` | the operations library on top of `iron-config` (edits, manifest, explain, generate, MCP registry) that CLI, MCP, and a future LSP wrap |
-| plugin | an out-of-process extension in any language, own credentials |
-| WASM module | in-process sandboxed extension — deferred, future `iron module` |
+| package | equipment as text from another Git repository; programs join by an open protocol or the API, there is no plugin API ([extensions.md](docs/specs/extensions.md)) |
 
 ## Architecture invariants (never weaken in any edit)
 

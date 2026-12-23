@@ -160,7 +160,6 @@ impl Args {
 fn new(args: &Args) -> Result<bool, String> {
     let name = match args.positional.as_slice() {
         [name] => name,
-        [kind, _] if kind == "plugin" => return Err("`iron new plugin` is not implemented yet".into()),
         _ => return Err("usage: iron new NAME [--template blank|greenhouse|pump_station|boiler]".into()),
     };
     let template = args.option("--template").map_or(Ok(scaffold::Template::DEFAULT), |t| scaffold::Template::parse(&t))?;

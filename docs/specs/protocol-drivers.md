@@ -771,9 +771,7 @@ In v1 system tags are display and history only.
 
 ## Testing a driver
 
-Core drivers run against a protocol simulator in `cargo test`; community
-drivers run through `iron test --driver` ([extensions.md](extensions.md)).
-Either way the conformance set includes: all four byte orders for every
+Drivers run against a protocol simulator in `cargo test`. The conformance set includes: all four byte orders for every
 multi-register type, block coalescing at the `max_block` boundary, an
 exception inside a block, a timeout, a disconnect during a request, and a
 scan overrun.

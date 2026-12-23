@@ -183,11 +183,10 @@ regular contributors, first revenue signal, 2,000+ stars.
 
 ## Phase 3 — Community and Enterprise (months 12–24)
 
-- S7 driver (the CIS installed base): built, not yet run against a PLC; and — if their triggers have fired
-  ([deferred.md](deferred.md)) — WASM modules on top
-  of the plugin surface that already exists
-  ([spec](../specs/extensions.md), [ADR 0008](../decisions/0008-extensions-beyond-elixir.md)):
-  community drivers prove themselves as plugins, then graduate into core
+- S7 driver (the CIS installed base): built, not yet run against a PLC
+- Community packages and programs
+  ([the three doors](../specs/extensions.md)): a driver written as a separate
+  program that many sites use may move into the core
 - Enterprise tier launch: SSO, multi-site, compliance reporting — boundary
   per [model.md](model.md), defined publicly before the first sale
 - PLC runtime exploration, strictly per

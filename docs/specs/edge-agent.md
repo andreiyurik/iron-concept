@@ -408,10 +408,9 @@ The envelope, the delivery rules, and the full lifecycle are specified in
 ## Extending the agent
 
 Simple computed values are derived tags and need no code
-([tag-model.md](tag-model.md)). Custom protocol drivers and heavier logic
-are plugins — separate programs with their own credentials
-([extensions.md](extensions.md)). In-process WASM modules on the edge are
-*deferred* ([business/deferred.md](../business/deferred.md)).
+([tag-model.md](tag-model.md)). A custom driver or heavier logic is a separate
+program that serves its values over an open protocol
+([extensions.md](extensions.md#a-protocol)).
 
 ## Time
 

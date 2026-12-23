@@ -121,11 +121,6 @@ template is the configuration and scenarios of its example, byte for byte:
   its tag with `add`; a template's own files are copied byte-for-byte — the
   identity edit — and the result is validated before anything is written.
 
-`iron new plugin <name> --lang python|rust` scaffolds an out-of-process
-extension — declaration, credentialed client, publish loop, test, README —
-inside the current project ([extensions.md](extensions.md)). Python is the
-skeleton for the audience; Rust is the graduation path into the core.
-
 Scaffold layout:
 
 ```
@@ -289,13 +284,10 @@ See [vision/spec-driven.md](../vision/spec-driven.md).
 iron test                    # unit + integration for the project
 iron test --sim              # every simulation scenario
 iron test --sim --object reactor_01
-iron test --driver ./my_plugin --against diagslave   # a protocol driver against a simulator
 ```
 
 Levels and what each proves: [testing.md](testing.md). The scenarios of
-installed packages run too ([packages.md](packages.md#commands)). `--driver` is the
-evidence a community driver brings to be `verified`
-([extensions.md](extensions.md)).
+installed packages run too ([packages.md](packages.md#commands)).
 
 ## iron deploy
 
@@ -540,7 +532,6 @@ iron explain reactor_01.temperature
 # alarms      high 178 (p2, adjusted from 180) · high_high 195 (p1)
 # feeds       reactor_01.delta_t (derived, evaluated on edge_01)
 # shown on    dashboard reactor_01
-# consumed by plugin vibration-ml
 # historian   raw 30d → 1m aggregates 730d
 iron explain --effective            # the whole config after device-type expansion
 iron explain --area reactor_01      # a compact pack for one area: what an agent or a reviewer needs

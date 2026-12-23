@@ -73,5 +73,5 @@ The rules are in [packages.md](../specs/packages.md).
 - A real package needs another package, or does not fit the limits.
 - Several packages are published in one repository.
 - There is something to index ([deferred.md](../business/deferred.md)).
-- Out-of-process plugins ([extensions.md](../specs/extensions.md)) need to be
-  installed: a manifest may name one, but it must not start on installation.
+- Equipment needs a program beside its package so often that two steps to
+  install hurt ([ADR 0055](0055-three-doors-and-no-plugin-api.md)).
