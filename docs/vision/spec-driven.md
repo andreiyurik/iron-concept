@@ -16,9 +16,8 @@ a tag is simultaneously:
 
 - The source of truth for what the system should do
 - The contract that `iron validate` enforces
-- The input to code generation
-- The basis for generated tests, simulation scenarios, dashboards, and field
-  verification steps
+- The source of the screens and the simulated plant
+- What a scenario tests, and one day the checklist for field verification
 
 **Write the spec, derive everything else from it.**
 
@@ -28,10 +27,10 @@ From a single tag file ([format](../specs/tag-model.md)):
 
 ```
 iron validate          → checks limits, ranges, sources, references
-iron generate tests    → Rust test stubs derived from the spec
-iron generate scenarios→ simulation timelines from alarm definitions
-iron dev               → dashboard widgets, trend charts, alarm panel
-iron field             → verification protocol per signal type
+iron dev               → dashboard widgets, trend charts, alarm panel, simulated values
+iron test --sim        → scenarios played against the same tags, alarms, and PLC logic
+iron review            → which lines of a change can move equipment
+iron field             → verification protocol per signal type (specified, not built)
 ```
 
 No duplication. When the spec changes, the derived artifacts change with it.
@@ -54,7 +53,7 @@ IRON approach:
    alarm at 180, critical at 195"
   → AI generates 20 lines of YAML
   → iron validate catches what the model got wrong, deterministically
-  → iron generate derives the implementation from the verified spec
+  → IRON runs the checked file; there is no generated code to maintain
 ```
 
 The AI produces what it is good at: structured data from natural language.
@@ -67,7 +66,7 @@ catches the rest.
 
 ```bash
 # The rule: nothing AI-generated reaches the plant floor without:
-iron validate && iron generate tests && iron test --sim
+iron validate && iron test --sim && iron review
 ```
 
 The surface agents use to do this — CLI/MCP parity, context packs, teaching
@@ -76,14 +75,15 @@ diagnostics, and the rule that no LLM ever runs inside IRON — is specified in
 
 ## The payoff, concretely
 
-A system integrator onboards a new plant:
+A system integrator onboards a new plant. The last two lines are where IRON is
+going (`iron deploy` and `iron field` are not built); the rest runs today:
 
 ```
 Day 1:  AI generates config/tags/*.yaml for 200 tags from the IO list
         (or iron generate from-io-list does it deterministically)
         iron validate → 12 errors found, all before touching a PLC
         fix, validate clean
-        iron generate tests && iron generate scenarios
+        iron generate scenario, one for each behavior that matters
         iron test --sim → behavior matches spec
         iron deploy --target edge_01
 
@@ -102,4 +102,4 @@ testable specifications in [specs/](../specs/) (one concept per file, one fact
 in one place, machine-checkable claims), separate from this narrative layer.
 An LLM asked to implement IRON should be pointed at `specs/` and the
 [glossary](../glossary.md) — see the conventions in
-[START-HERE.md](../START-HERE.md).
+[CONTRIBUTING.md](../../CONTRIBUTING.md).

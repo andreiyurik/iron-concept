@@ -193,6 +193,6 @@ Remote zones on a budget        → ESP32 nodes over RS-485
 ```
 
 A greenhouse with a $300 RevPi and a refinery with a $5,000 IPC run the same
-`iron new` and the same `iron field`, installed as the same `.deb`
+`iron`, installed as the same `.deb`
 ([deployment](../specs/deployment.md#the-package)). The configuration
 changes. The tool does not.
