@@ -148,9 +148,9 @@ the program is not enough.
 
 ## 4. Break it
 
-Replace `ELSIF reset_pressed.Q THEN` with `ELSE`, so that a fault clears itself. The same
-lines fail as in step 2: the dry pump stops for a moment and starts again, over and over,
-until it is broken. Put the line back.
+Replace `ELSIF reset_pressed.Q THEN` with `ELSE`, so that a fault clears itself.
+`iron test --sim` answers `3 passed, 2 failed`, with the lines of step 2: the dry pump stops
+for a moment and starts again, over and over, until it is broken. Put the line back.
 
 ## 5. Why here, and not in SCADA
 
