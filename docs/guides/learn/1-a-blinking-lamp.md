@@ -23,7 +23,8 @@ The last answer ends with `✅ 1 tag, 0 commands — valid`.
 
 - A *tag* is one named value of the plant. `room.signal` is our lamp: true is on, false
   is off. Such a value is a `bool`.
-- `plc` is the controller. Its address is invented, and nothing connects to it.
+- `plc` is our name for the controller. Its address is invented, and nothing connects to
+  it. Its program lives in `plc/` in a folder with that name, so in `plc/plc`.
 - `rm` removes the sample tag of a new project.
 
 ## 2. Write the program
@@ -75,7 +76,7 @@ iron validate
 
 ## 3. See it blink
 
-You see it in a test, not on a screen: `iron dev`, the live screen of IRON, does not
+You see it in a test, not on a screen: `iron dev`, which `iron new` suggested, does not
 run PLC programs. A test names a moment and the value the lamp must have then. Create
 `test/sim/scenarios/blink.yaml`:
 
@@ -97,7 +98,7 @@ iron test --sim
 1 passed
 ```
 
-Off, on, off, on: it blinks. The 4 seconds are computed, so you do not wait for them.
+Off, on, off, on: it blinks. The time is computed, so you do not wait.
 
 ## 4. Look closer
 
@@ -119,9 +120,8 @@ iron test --sim
 ```
 
 The lamp went on at 1.0 s and off at 2.2 s, not at 2.0 s. A PLC looks at the timer only
-once in a cycle. One cycle sees that it has finished, the next one sets it back to zero,
-and the one after that starts it: two cycles of 0.1 s are lost. For a lamp this
-is fine. For a clock it is not. Remove the two lines.
+once in a cycle. One cycle sees that it has finished, the next sets it back to zero, the
+one after starts it: two cycles of 0.1 s are lost. Remove the two lines.
 
 ## Exercise
 

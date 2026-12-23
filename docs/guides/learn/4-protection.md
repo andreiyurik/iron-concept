@@ -28,6 +28,31 @@ iron generate tag sump.fault --source modbus://ps_plc/discrete/4 --type bool
 `calc` computes a simulated value from others: the healthy contactor follows the pump.
 `sump.reset` is a button on the cabinet beside the pump.
 
+Give the program the new names. In `plc/ps_plc/sump.st` replace everything above the first
+`IF` with:
+
+```iecst
+PROGRAM Sump
+VAR_INPUT
+  sump_level : REAL;
+  sump_contactor_closed : BOOL;
+  sump_wet : BOOL;
+  sump_reset : BOOL;
+END_VAR
+VAR_OUTPUT
+  sump_pump : BOOL;
+  sump_fault : BOOL;
+END_VAR
+VAR
+  wanted : BOOL;
+  no_feedback : TON;
+  dry_run : TON;
+  reset_pressed : R_TRIG;
+END_VAR
+```
+
+and add `sump_fault := FALSE;` above `END_PROGRAM`: nothing is protected yet.
+
 ## 2. Say what must happen
 
 `test/sim/scenarios/dry_run.yaml`: the level sensor is stuck at 85, and at 5 s the water
@@ -58,82 +83,9 @@ assertions:
   - { at: 4s, expect: { sump.pump: false, sump.fault: true } }
 ```
 
-## 3. Write the program
-
-Replace everything in `plc/ps_plc/sump.st`:
-
-```iecst
-PROGRAM Sump
-VAR_INPUT
-  sump_level : REAL;
-  sump_contactor_closed : BOOL;
-  sump_wet : BOOL;
-  sump_reset : BOOL;
-END_VAR
-VAR_OUTPUT
-  sump_pump : BOOL;
-  sump_fault : BOOL;
-END_VAR
-VAR
-  wanted : BOOL;
-  no_feedback : TON;
-  dry_run : TON;
-  reset_pressed : R_TRIG;
-END_VAR
-  IF sump_level > 80.0 THEN
-    wanted := TRUE;
-  ELSIF sump_level < 30.0 THEN
-    wanted := FALSE;
-  END_IF;
-
-  no_feedback(IN := sump_pump AND NOT sump_contactor_closed, PT := T#3s);
-  dry_run(IN := sump_pump AND NOT sump_wet, PT := T#2s);
-  reset_pressed(CLK := sump_reset);
-  IF no_feedback.Q OR dry_run.Q THEN
-    sump_fault := TRUE;
-  ELSIF reset_pressed.Q THEN
-    sump_fault := FALSE;
-  END_IF;
-
-  sump_pump := wanted AND NOT sump_fault;
-END_PROGRAM
-```
-
-- `wanted` is the old program: what the level asks for. The last line lets the pump run
-  only without a fault.
-- The timers wait 3 and 2 seconds, because a contactor needs a moment and a float
-  switch moves with the waves.
-- The fault is *latched*: once true, it stays true until the reset. A power cut or a
-  restart of the PLC forgets it, and the pump may then start by itself. A real program
-  keeps the fault in memory that survives (`RETAIN`) and waits for a person to start.
-- `R_TRIG` is true for one cycle: the one in which its input changes from false to true. A reset button that is
-  stuck cannot clear the next fault.
-
 ```bash
-iron validate
 iron test --sim
 ```
-
-```text
-✅ 7 tags, 0 commands — valid
-✅ dry_run
-✅ heavy_rain
-✅ no_feedback
-✅ pit_by_itself
-✅ pump_cycle
-5 passed
-```
-
-`heavy_rain` is the exercise of lesson 3. Look at 31 s in `dry_run`: after the reset the pump starts **at once**, because the level
-is still high. That keeps the lesson short, and it is wrong for a real machine: there a
-reset only clears the fault, and the pump waits for a new start command.
-
-**Before anyone touches a pump, switch off its power and lock the switch.** A stop by
-the program is not enough.
-
-## 4. Break it
-
-Replace `ELSIF reset_pressed.Q THEN` with `ELSE`, so that a fault clears itself:
 
 ```text
 ❌ dry_run
@@ -150,15 +102,61 @@ Replace `ELSIF reset_pressed.Q THEN` with `ELSE`, so that a fault clears itself:
 3 passed, 2 failed
 ```
 
-The dry pump stops for a moment and starts again, over and over, until it is broken.
-Put the line back.
+The pump runs dry, and nobody stops it. `heavy_rain` is the exercise of lesson 3.
+
+## 3. Protect the pump
+
+Replace everything from the first `IF` down to the line above `END_PROGRAM`:
+
+```iecst
+  IF sump_level > 80.0 THEN
+    wanted := TRUE;
+  ELSIF sump_level < 30.0 THEN
+    wanted := FALSE;
+  END_IF;
+
+  no_feedback(IN := sump_pump AND NOT sump_contactor_closed, PT := T#3s);
+  dry_run(IN := sump_pump AND NOT sump_wet, PT := T#2s);
+  reset_pressed(CLK := sump_reset);
+  IF no_feedback.Q OR dry_run.Q THEN
+    sump_fault := TRUE;
+  ELSIF reset_pressed.Q THEN
+    sump_fault := FALSE;
+  END_IF;
+
+  sump_pump := wanted AND NOT sump_fault;
+```
+
+`iron test --sim` now answers `5 passed`.
+
+- `wanted` is the old program: what the level asks for. The last line lets the pump run
+  only without a fault.
+- The timers wait 3 and 2 seconds, because a contactor needs a moment and a float
+  switch moves with the waves.
+- The fault is *latched*: once true, it stays true until the reset. A power cut or a
+  restart of the PLC forgets it, and the pump may then start by itself. A real program
+  keeps the fault in memory that survives (`RETAIN`) and waits for a person to start.
+- `R_TRIG` is true for one cycle: the one in which its input changes from false to true.
+  A reset button that is stuck cannot clear the next fault.
+
+Look at 31 s in `dry_run`: after the reset the pump starts **at once**, because the level
+is still high. That keeps the lesson short, and it is wrong for a real machine: there a
+reset only clears the fault, and the pump waits for a new start command.
+
+**Before anyone touches a pump, switch off its power and lock the switch.** A stop by
+the program is not enough.
+
+## 4. Break it
+
+Replace `ELSIF reset_pressed.Q THEN` with `ELSE`, so that a fault clears itself. The same
+lines fail as in step 2: the dry pump stops for a moment and starts again, over and over,
+until it is broken. Put the line back.
 
 ## 5. Why here, and not in SCADA
 
 *SCADA* is the program on a server that shows the plant to people, records it, and
 passes on their commands. It reads this PLC over a network. The network breaks, the
-server restarts, and the pump runs on. The PLC sits beside the pump and decides in
-every cycle.
+server restarts, and the pump runs on. The PLC decides beside the pump, in every cycle.
 
 The PLC can fail too. So the last protection is hardware that needs no program:
 a motor relay that opens on too much current, a float switch wired into the contactor's
@@ -173,7 +171,7 @@ for 2 seconds. The tag:
 iron generate tag sump.motor_current --source modbus://ps_plc/input/2 --type float32 --unit A --range "[0, 40]" --simulate "calc:if(sump.contactor_closed, 8, 0)"
 ```
 
-The test, `test/sim/scenarios/overcurrent.yaml`:
+Its variable is `sump_motor_current : REAL;`. The test, `test/sim/scenarios/overcurrent.yaml`:
 
 ```yaml
 name: overcurrent
@@ -185,7 +183,7 @@ assertions:
   - { at: 8s, expect: { sump.pump: false, sump.fault: true } }
 ```
 
-You are done when the answer is `6 passed`. Compare your program with a
+It fails at 8 s until you add the protection; then the answer is `6 passed`. Compare your program with a
 [finished block](../../../examples/protected_pump/plc/protected_pump.st) that has all three
 protections and does not start again after a reset.
 
