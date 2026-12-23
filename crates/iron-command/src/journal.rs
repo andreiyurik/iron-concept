@@ -422,11 +422,11 @@ impl Journal {
         latest.map_or(Ok(None), |id| self.entry(&id))
     }
 
-    pub fn last_issued_at(&self, command: &str) -> Result<Option<Timestamp>, JournalError> {
+    pub fn cooldown_since(&self, command: &str) -> Result<Option<Timestamp>, JournalError> {
         Ok(self
             .conn
             .query_row(
-                "SELECT MAX(c.issued_at) FROM commands c JOIN events e ON e.id = c.id AND e.state = 'ISSUED' WHERE c.command = ?1",
+                "SELECT MAX(c.issued_at) FROM commands c JOIN events e ON e.id = c.id AND e.state = 'ISSUED' WHERE c.command = ?1 AND c.value <> 'false'",
                 [command],
                 |r| r.get::<_, Option<i64>>(0),
             )

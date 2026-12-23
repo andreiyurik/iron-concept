@@ -36,7 +36,7 @@ reactor_01:
     type: bool
     requires_role: operator
     requires_confirm: true     # UI confirmation dialog
-    cooldown: 10s              # cannot be re-sent within 10s
+    cooldown: 10s              # at most one start per 10s; a stop always passes
     feedback_tag: pump_01.running   # expected state confirmation
     feedback_timeout: 5s
   setpoint_temperature:
@@ -55,7 +55,7 @@ reactor_01:
 | `type` | The value's type, as for a tag; required |
 | `requires_role` | Minimum role, default `operator`, never `viewer` ([security.md](security.md#roles)) |
 | `requires_confirm` | Explicit confirmation before send, default `false` |
-| `cooldown` | Minimum interval between issues of this command; none by default |
+| `cooldown` | Minimum interval between issues of this command; for a bool command between issues of `true`, and `false` is never held back ([below](#a-stop-is-never-held-back)); none by default |
 | `limits` | Server-side bounds `[low, high]` for a numeric write |
 | `max_step` | Largest change from the feedback tag's current value; needs `feedback_tag` |
 | `feedback_tag` / `feedback_timeout` | Tag that must reflect the new state, and how long it may take (default 10s); timeout produces a FAILED result |
@@ -232,7 +232,9 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
   against the command's definition and refuse it, naming the reason, when:
   the requester's role is below `requires_role` (`role`); confirmation is
   required and not given (`confirmation_required`); the command was issued
-  less than `cooldown` ago (`cooldown`); the value is not of the command's
+  less than `cooldown` ago (`cooldown`) — for a bool command, `true` was
+  issued less than `cooldown` ago and is asked for again, while `false` MUST
+  pass this check; the value is not of the command's
   type (`type`, `not_finite`, `not_whole`, `out_of_range`); it lies outside
   `limits` (`out_of_limits`); or it differs from the feedback tag's current
   value by more than `max_step` (`max_step`) — and when that value is not
@@ -256,6 +258,24 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
   `GOOD` and, for a numeric command, within `feedback_tolerance` of the
   written value, or for a bool equal to it. The cases are pinned in
   [`conformance/commands.yaml`](../../conformance/commands.yaml). `REQ-CMD-016 unit`
+
+### A stop is never held back
+
+A cooldown protects a motor from starts that follow each other too closely;
+nothing is protected by refusing to stop it. So a bool command's cooldown
+runs from the last `true` it issued to the next one, whatever was issued
+between them — start, stop, start is still one start per cooldown — and
+`false` passes at any moment, for a person, a rule, and a schedule alike.
+A numeric command's cooldown covers every value, `0` included: IRON cannot
+know which number stops a machine. For equipment that must stop at any
+moment, declare a bool command to run it, beside the setpoint.
+
+Where `false` is the value that starts something — a normally closed
+contact, a bypass that opens on `false` — `cooldown` does not hold that
+start back, and it does hold back the `true` that stops it. Make `true` the
+start: invert the signal in the PLC, or give the PLC a run bit of its own.
+Where that cannot be done, set no `cooldown` and let the PLC limit the
+starts.
 
 ### In simulation
 

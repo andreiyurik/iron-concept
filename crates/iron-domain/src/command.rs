@@ -52,6 +52,11 @@ impl CommandDef {
     }
 
     #[must_use]
+    pub fn cooldown_covers(value: Value) -> bool {
+        value != Value::Bool(false)
+    }
+
+    #[must_use]
     pub fn awaits_feedback(&self) -> bool {
         self.feedback_tag.is_some()
     }
@@ -89,7 +94,7 @@ pub fn grace(heartbeat_interval: Millis, timeout: Millis, retries: u32) -> Milli
 pub enum Refusal {
     Role { required: Role, actual: Role },
     ConfirmationRequired,
-    Cooldown { remaining: Millis },
+    Cooldown { ty: TagType, remaining: Millis },
     Kind { ty: TagType },
     NotFinite,
     NotWhole { ty: TagType },
@@ -124,7 +129,14 @@ impl fmt::Display for Refusal {
                 write!(f, "this command needs the {} role; the request has {}", required.name(), actual.name())
             }
             Refusal::ConfirmationRequired => write!(f, "this command requires confirmation; send it again with \"confirmed\": true"),
-            Refusal::Cooldown { remaining } => {
+            Refusal::Cooldown { ty: TagType::Bool, remaining } => {
+                write!(
+                    f,
+                    "this command was switched on moments ago; it can be switched on again in {}, and off at any time",
+                    remaining.text()
+                )
+            }
+            Refusal::Cooldown { remaining, .. } => {
                 write!(f, "this command was issued moments ago; it can be issued again in {}", remaining.text())
             }
             Refusal::Kind { ty } => write!(f, "the value does not fit the command's type {}", ty.name()),
@@ -169,7 +181,7 @@ pub struct Request {
     pub role: Role,
     pub confirmed: bool,
     pub feedback: Option<Sample>,
-    pub last_issued_at: Option<Timestamp>,
+    pub cooldown_since: Option<Timestamp>,
     pub now: Timestamp,
 }
 
@@ -180,10 +192,10 @@ pub fn check(def: &CommandDef, request: &Request) -> Result<Value, Refusal> {
     if def.requires_confirm && !request.confirmed {
         return Err(Refusal::ConfirmationRequired);
     }
-    if let (Some(cooldown), Some(last)) = (def.cooldown, request.last_issued_at) {
+    if let (Some(cooldown), Some(last)) = (def.cooldown.filter(|_| CommandDef::cooldown_covers(request.value)), request.cooldown_since) {
         let elapsed = request.now.saturating_since(last);
         if elapsed < cooldown {
-            return Err(Refusal::Cooldown { remaining: cooldown.saturating_sub(elapsed) });
+            return Err(Refusal::Cooldown { ty: def.ty, remaining: cooldown.saturating_sub(elapsed) });
         }
     }
     let held = check_value(def, request.value)?;

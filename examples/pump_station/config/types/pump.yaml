@@ -38,7 +38,7 @@ commands:
     type: bool
     requires_role: operator
     requires_confirm: true
-    cooldown: 10s               # protects the motor from rapid restarts
+    cooldown: 10s               # one start per 10 s; Stop always passes
     feedback_tag: "{instance}.running"
     feedback_timeout: 10s
 

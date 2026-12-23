@@ -323,11 +323,11 @@ impl Service {
         }
         let def = &definition.def;
         let name = request.command.clone();
-        let last_issued_at = self.journal(move |j| j.last_issued_at(&name)).await.map_err(SubmitError::Journal)?;
+        let cooldown_since = self.journal(move |j| j.cooldown_since(&name)).await.map_err(SubmitError::Journal)?;
         let feedback = def.feedback_tag.as_ref().and_then(|tag| (self.feedback)(tag.as_str()));
         new.previous = feedback.map(|s| s.value);
         let checked =
-            check(def, &Request { value: request.value, role: actor.role, confirmed: request.confirmed, feedback, last_issued_at, now });
+            check(def, &Request { value: request.value, role: actor.role, confirmed: request.confirmed, feedback, cooldown_since, now });
         let value = match checked {
             Ok(value) => value,
             Err(refusal) => {
