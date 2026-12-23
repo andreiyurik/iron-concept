@@ -8,6 +8,8 @@ The first release. What works and what does not is in
 [docs/status.md](https://github.com/andreiyurik/iron-concept/blob/main/docs/status.md).
 IRON has never run on a real PLC or a real site.
 
+- One command installs or upgrades IRON on a 64-bit Linux, Intel, AMD, or ARM
+  ([guide](https://github.com/andreiyurik/iron-concept/blob/main/docs/guides/first-project.md#1-install)).
 - `iron backup FILE` saves a running site's data in one file, and
   `iron restore FILE` brings it back, here or on a fresh computer
   ([guide](https://github.com/andreiyurik/iron-concept/blob/main/docs/guides/backup.md)).
