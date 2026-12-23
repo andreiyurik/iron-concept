@@ -258,7 +258,7 @@ Every pull request passes all of these; the files are in `.github/workflows/`.
 | e2e | The UI: its types, and its behavior in a real browser against the built program |
 | fuzz, lint | Every parser of untrusted input, 60 s each, and the lints of `fuzz/` |
 | deny | Licences, advisories, and sources of every Rust crate |
-| package | The `.deb` for amd64 and arm64: installing, upgrading, going back |
+| package | The `.deb` builds for amd64 and arm64; the amd64 one installs, upgrades, and goes back |
 
 No check touches a real PLC, and none runs for long: that is what
 [Level 4](field-verification.md) and the [soak](#soak) are for.
