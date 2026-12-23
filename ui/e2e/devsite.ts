@@ -32,7 +32,7 @@ async function healthy(base: string, child: ChildProcess, log: () => string): Pr
 const PORT_ATTEMPTS = 5;
 
 export async function runDev(project: string, args: string[] = [], attempt = 1, samePort?: number): Promise<DevSite> {
-  const port = samePort ?? 49000 + Math.floor(Math.random() * 1000);
+  const port = samePort ?? 28000 + Math.floor(Math.random() * 1000);
   const base = `http://127.0.0.1:${port}`;
   const child = spawn(binary, ['dev', '--project', project, '--port', String(port), ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';

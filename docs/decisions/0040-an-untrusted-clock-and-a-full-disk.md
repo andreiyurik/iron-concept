@@ -76,7 +76,7 @@ as if right.
   that disk either.
 - An IRON from before the open gap reads it as a gap that never ends and does
   not close it: values stored later are listed, but none is carried forward
-  or counted in an average. Start the newer version once with room on the
+  or counted in an aggregate. Start the newer version once with room on the
   disk before going back to an older one.
 - After a restart the gap ends by the clock of the first write alone. When
   that clock is behind the start of the gap, the gap is a single point: a
