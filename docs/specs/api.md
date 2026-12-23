@@ -212,8 +212,8 @@ one of `issued`, `transition`, `final`, `correction`, `ignored`.
   `request_id` 1–64 letters, digits, `-` or `_`, `confirmed` optional and
   `false` by default, `mark` optional ([below](#a-request-that-arrives-late)),
   no other field — MUST answer only after the journal
-  committed the request: 202 with `{"command": record, "duplicate": false}`
-  when it was issued, whatever its first state; 200 with `"duplicate":
+  committed the request: 202 with `{"command": record, "duplicate": false,
+  "mark"}` when it was issued, whatever its first state; 200 with `"duplicate":
   true` and the first record for a `request_id` already used for the same
   command and value; 409 `request_id_reused` for one used for another;
   422 with the refusal's code (`out_of_limits`, `max_step`, `role`, …) and
@@ -221,7 +221,7 @@ one of `issued`, `transition`, `final`, `correction`, `ignored`.
   `unknown_command` for a command not declared; 400 `bad_body` or
   `request_id` for a body that does not fit; 503 `journal` when the
   request could not be journaled, in which case nothing was sent; 409
-  `late` and 503 `outcome_unknown` as [below](#a-request-that-arrives-late). The
+  `late` or `superseded` and 503 `outcome_unknown` as [below](#a-request-that-arrives-late). The
   requester's role is checked as any other rule, 422 `role`
   ([security.md](security.md#who-acts)). The body
   parser is fuzzed (`fuzz/fuzz_targets/command_request.rs`). `REQ-API-016 integration`
@@ -260,18 +260,28 @@ one of `issued`, `transition`, `final`, `correction`, `ignored`.
 
 A client that stops waiting does not take its request back: the bytes may sit
 in a frozen server's socket and be read minutes later, after a newer command.
-Every `hello` and `alive` message carries a `mark`, an opaque text for the
-server's time when it was sent. A client copies the latest `mark` it heard into
-the request at the moment the person confirms it.
+Every `hello` and `alive` message of the [WebSocket](#websocket) carries a
+`mark`, an opaque text for the server's time when it was sent; it is good for
+10 s. The answers to `POST /api/v1/commands` (202, and 409 `late` and
+`superseded`) carry one too. A client copies the latest `mark` it heard into the request at
+the moment the person confirms it. A client without a WebSocket has no other
+source of a first mark.
 
 - A command or a change of manual mode whose `mark` the server no longer
   accepts ([command-path.md](command-path.md#the-command-service)) MUST be
   answered 409 `late` with a message that nothing was sent, or nothing changed,
-  and why. The same `request_id` may be sent again with a newer `mark`. `REQ-API-033 integration`
+  and why; one older than the last issue of the same command, 409 `superseded`
+  with a message to look at the value and confirm again. The same `request_id`
+  may be sent again with a newer `mark`. A `request_id` already journaled is
+  the exception: it is answered 200 with its record, or 409
+  `request_id_reused`, however old the `mark`. `REQ-API-033 integration`
 - When the server cannot tell whether a command was sent, it MUST answer 503
   `outcome_unknown` with `{"error", "request_id", "id"}`, `id` null when it is
   not known, and never say that nothing was sent. Sending the same `request_id`
-  again never writes twice; `GET /api/v1/commands` shows what became of it. `REQ-API-034 integration`
+  again never writes twice. `REQ-API-034 integration`
+- `GET /api/v1/requests/{request_id}` MUST answer `{"command": record}` for the
+  command journaled under that `request_id`, however old, or 404
+  `unknown_request_id`. After an unknown outcome a client asks here. `REQ-API-035 integration`
 
 A client that sends no `mark` is served as before and loses this protection: a
 request it gave up on can still be carried out whenever the server reads it.

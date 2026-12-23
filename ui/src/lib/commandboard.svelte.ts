@@ -5,10 +5,18 @@ import type { CommandDefinition, CommandsView } from './types';
 const OPEN_POLL_MS = 500;
 const IDLE_POLL_MS = 3000;
 
+const NOT_SWITCHED: Record<string, string> = {
+  late: 'the request reached the server too late. Look at the plant and press again. If this repeats, the connection is too slow: use the controls at the equipment.',
+  role: 'switching between automatic and manual needs the operator role.',
+  unknown_scope: 'there is no automatic control here any more.',
+  journal: 'the server cannot write its journal. Automatic control is as it was.',
+};
+
 export class CommandBoard {
   private received = $state<CommandsView | null>(null);
   view = $derived(this.received && { ...this.received, commands: this.received.commands.map(knownOutcome) });
   problem = $state('');
+  switchRefusal = $state('');
   private reads = 0;
   private users = 0;
   private halt: () => void = () => {};
@@ -81,15 +89,15 @@ export class CommandBoard {
   }
 
   async setManual(scope: string, manual: boolean): Promise<void> {
-    this.problem = '';
+    this.switchRefusal = '';
     try {
       const answer = await post('/api/v1/manual', { scope, manual, mark: link.mark });
       if (!answer.ok) {
-        const body = (await answer.json()) as { error?: { code: string; message: string } };
-        this.problem = body.error ? `${body.error.code}: ${body.error.message}` : `HTTP ${answer.status}`;
+        const { error } = (await answer.json()) as { error?: { code: string; message: string } };
+        this.switchRefusal = `Not switched: ${(error && NOT_SWITCHED[error.code]) ?? error?.message ?? `HTTP ${answer.status}`}`;
       }
     } catch (e) {
-      this.problem = `No answer from the server (${String(e)}); manual mode may not have changed.`;
+      this.switchRefusal = `No answer from the server (${String(e)}): it is not known whether the switch was made. Look at what this panel shows after the connection returns.`;
     }
     await this.load();
   }

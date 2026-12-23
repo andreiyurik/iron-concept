@@ -69,6 +69,7 @@ pub enum ManualError {
 pub enum SubmitError {
     RequestReused(Box<Entry>),
     Late,
+    Superseded,
     Journal(String),
     OutcomeUnknown { request_id: String, id: Option<String> },
     Stopped,
@@ -135,6 +136,16 @@ impl Commander {
         blocking(&self.journal, move |j| j.entry(&id).map_err(|e| e.to_string())).await?
     }
 
+    pub async fn requested(&self, request_id: &str) -> Result<Option<Entry>, String> {
+        let request_id = request_id.to_string();
+        blocking(&self.journal, move |j| j.by_request(&request_id).map_err(|e| e.to_string())).await?
+    }
+
+    #[must_use]
+    pub fn mark(&self) -> String {
+        Mark::now(&*self.clock).to_string()
+    }
+
     pub async fn latest_since_manual(&self, rule: RulePath) -> Result<Option<Entry>, String> {
         blocking(&self.journal, move |j| j.latest_since_manual(&rule).map_err(|e| e.to_string())).await?
     }
@@ -182,9 +193,13 @@ impl Commander {
         let in_manual = self.in_manual.clone();
         let changed = blocking(&self.journal, move |j| {
             j.change_manual(&change)?;
-            let now = j.in_manual()?;
-            *locked(&in_manual) = now.iter().map(|c| (c.scope.clone(), c.clone())).collect();
-            Ok::<_, JournalError>(now)
+            let mut in_manual = locked(&in_manual);
+            if change.manual {
+                in_manual.insert(change.scope.clone(), change);
+            } else {
+                in_manual.remove(&change.scope);
+            }
+            Ok::<_, JournalError>(in_manual.values().cloned().collect())
         });
         changed.await.map_err(ManualError::Journal)?.map_err(|e| ManualError::Journal(e.to_string()))
     }
@@ -220,6 +235,8 @@ pub fn start(
         settings,
         in_manual: in_manual.clone(),
         trackers: HashMap::new(),
+        started: Mark::now(&*clock),
+        last_issue: HashMap::new(),
     };
     let task = tokio::spawn(service.run(inbox));
     Ok(Running { commander: Commander { submissions, journal, definitions, in_manual, clock }, recovered, task })
@@ -235,6 +252,8 @@ struct Service {
     settings: Settings,
     in_manual: InManual,
     trackers: HashMap<String, Tracker>,
+    started: Mark,
+    last_issue: HashMap<CommandPath, Mark>,
 }
 
 fn event(state: &str, kind: Recorded, reason: Option<String>, observed: Option<Value>, detail: Option<&str>, ts: Timestamp) -> Event {
@@ -318,6 +337,12 @@ impl Service {
         self.fetch(id).await
     }
 
+    fn superseded(&self, request: &SubmitRequest) -> bool {
+        let last = self.last_issue.iter().find(|(path, _)| path.as_str() == request.command).map_or(&self.started, |(_, mark)| mark);
+        let stop = request.value == Value::Bool(false);
+        !stop && request.mark.as_ref().is_some_and(|heard| !last.precedes(heard))
+    }
+
     async fn submit(&mut self, request: SubmitRequest, actor: &Actor) -> Result<Submitted, SubmitError> {
         let request_id = request.request_id.clone();
         let used = self.journal(move |j| j.by_request(&request_id)).await.map_err(|e| {
@@ -338,6 +363,10 @@ impl Service {
         if late(request.mark.as_ref(), &*self.clock) {
             log::warn!("late request refused, nothing sent request_id={}", quoted(&request.request_id));
             return Err(SubmitError::Late);
+        }
+        if self.superseded(&request) {
+            log::warn!("request older than the last issue of its command refused, nothing sent request_id={}", quoted(&request.request_id));
+            return Err(SubmitError::Superseded);
         }
         let now = self.clock.now();
         let mut new = self.new_command(&request, actor, now);
@@ -373,6 +402,7 @@ impl Service {
         new.deadline = now.saturating_add(def.window(definition.grace));
         let issued = new.clone();
         let id = self.journal(move |j| j.issue(&issued)).await.map_err(SubmitError::Journal)?;
+        self.last_issue.insert(path.clone(), Mark::now(&*self.clock));
         let envelope = Command {
             id: id.clone(),
             command: path,

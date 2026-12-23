@@ -24,6 +24,7 @@ pub fn router(commander: Commander) -> Router {
     Router::new()
         .route("/api/v1/commands", get(list).post(submit))
         .route("/api/v1/commands/{id}", get(one))
+        .route("/api/v1/requests/{request_id}", get(requested))
         .route("/api/v1/manual", post(manual))
         .with_state(commander)
 }
@@ -141,6 +142,18 @@ async fn one(State(commander): State<Commander>, Path(id): Path<String>) -> Resp
     }
 }
 
+async fn requested(State(commander): State<Commander>, Path(request_id): Path<String>) -> Response {
+    match commander.requested(&request_id).await {
+        Ok(Some(entry)) => Json(json!({ "command": entry.to_json() })).into_response(),
+        Ok(None) => error(StatusCode::NOT_FOUND, "unknown_request_id", "no command is journaled under this request_id"),
+        Err(message) => error(StatusCode::SERVICE_UNAVAILABLE, "journal", &message),
+    }
+}
+
+fn unsent(commander: &Commander, code: &str, message: &str) -> Response {
+    (StatusCode::CONFLICT, Json(json!({ "error": { "code": code, "message": message }, "mark": commander.mark() }))).into_response()
+}
+
 fn json_body(headers: &HeaderMap) -> bool {
     headers
         .get(CONTENT_TYPE)
@@ -203,7 +216,7 @@ async fn submit(
         Err(refused) => return refused,
     };
     match commander.submit(request, caller).await {
-        Ok(Submitted::Issued(entry)) => (StatusCode::ACCEPTED, Json(json!({ "command": entry.to_json(), "duplicate": false }))).into_response(),
+        Ok(Submitted::Issued(entry)) => (StatusCode::ACCEPTED, Json(json!({ "command": entry.to_json(), "duplicate": false, "mark": commander.mark() }))).into_response(),
         Ok(Submitted::Duplicate(entry)) => (StatusCode::OK, Json(json!({ "command": entry.to_json(), "duplicate": true }))).into_response(),
         Ok(Submitted::Refused { code, message, entry }) => (
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -220,7 +233,12 @@ async fn submit(
             Json(json!({ "error": { "code": "request_id_reused", "message": "this request_id was already used for a different command or value; use a new request_id for a new command" }, "command": entry.to_json() })),
         )
             .into_response(),
-        Err(SubmitError::Late) => error(StatusCode::CONFLICT, "late", &format!("nothing was sent, because this request arrived late: {}", why_late())),
+        Err(SubmitError::Late) => unsent(&commander, "late", &format!("nothing was sent, because this request arrived late: {}", why_late())),
+        Err(SubmitError::Superseded) => unsent(
+            &commander,
+            "superseded",
+            "nothing was sent: this command was changed, or the server restarted, since your screen last heard from the server; look at the value and confirm again",
+        ),
         Err(SubmitError::OutcomeUnknown { request_id, id }) => (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({ "error": { "code": "outcome_unknown", "message": "the outcome is unknown: the command may have been sent, and its record cannot be read; check the equipment, and send this same request_id again to learn more, which never writes twice" }, "request_id": request_id, "id": id })),

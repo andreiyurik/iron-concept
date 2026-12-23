@@ -260,8 +260,17 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
   again. TTL does not cover this: it starts when the request is received. The
   mark holds the server's run, its steady clock, and its wall clock, and each
   must agree: a restart, a wall clock set back or far enough forward, a
-  computer that slept, and a mark that cannot be read are all refused. An old Start can
-  therefore not run after a newer Stop. `REQ-CMD-034 integration`
+  computer that slept, and a mark that cannot be read are all refused. A
+  command MUST also be refused when its mark is older than the last issue of
+  the same command, or than the start of the Command Service, except `false` of
+  a bool command: this rule never holds a stop back. The answer to an issued
+  command carries a new mark, so one person's next setpoint is not refused. A
+  `request_id` already journaled is answered as `REQ-CMD-015` says, whatever
+  its mark. What this guarantees: of the requests that carry a mark, none that
+  was confirmed before the last issue of the same command runs after it, except
+  such a `false`. What it does not: anything about a request without a mark, a
+  rule's command included, about two different commands that write to one
+  target, or about the order of two changes of manual mode less than 10 s apart. `REQ-CMD-034 integration`
 - Once a command may have left the Command Service, a failure to read its
   record MUST be reported as an unknown outcome with the `request_id`, and with
   the command's id when it is known, never as a command that was not sent. The

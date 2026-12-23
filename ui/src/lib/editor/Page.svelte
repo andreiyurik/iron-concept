@@ -21,10 +21,11 @@
     states: Record<string, TagState | null>;
     tags: Map<string, TagInfo>;
     onask: (command: string, value: number | boolean) => void;
+    refusal: (command: string) => string;
     onmenu: (client: Point) => void;
   }
 
-  let { store, ops, view, states, tags, onask, onmenu }: Props = $props();
+  let { store, ops, view, states, tags, onask, refusal, onmenu }: Props = $props();
 
   const TEXT_REMEASURE_MS = 1000;
   const canvas = new Canvas(
@@ -111,7 +112,7 @@
         <p class="page-hint" data-testid="page-hint">Drag a tag here for a finished, bound element · or Insert a text, a shape, a line</p>
       {/if}
       {#if store.text}
-        <Mimic svg={store.drawing} {states} {tags} {onask} interactive={!editing} onrender={(svg) => canvas.rendered(svg)} />
+        <Mimic svg={store.drawing} {states} {tags} {onask} {refusal} interactive={!editing} onrender={(svg) => canvas.rendered(svg)} />
       {:else if store.phase === 'loading'}
         <p class="placeholder muted">Opening {store.name}.svg</p>
       {/if}
