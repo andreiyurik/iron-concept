@@ -134,7 +134,9 @@ the [long comparison](docs/vision/honest-comparison.md) says so too.
 
 ## Try it
 
-You need a 64-bit Linux. No device, Docker, database, or login.
+You need a 64-bit Linux with curl and Git. No device, Docker, database, or login.
+Error 404 means that the first release is not published yet:
+[build IRON from source](docs/guides/first-project.md#1-install) until then.
 
 ```bash
 curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/install.sh | sh
