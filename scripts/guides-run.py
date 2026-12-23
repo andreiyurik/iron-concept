@@ -71,11 +71,11 @@ EDITS = {
         ("Write `TRUE` again", "plc/ps_plc/station.st", UNDO, UNDO),
     ],
 }
+CLONE = (r"git clone", "needs the network; this checkout stands in for the clone")
 NOT_RUN = [
     (r"sudo apt install", "installs a package on the machine"),
     (r"curl .*install\.sh", "installs a release; CI runs the installer against a local copy of one"),
     (r"(?s).*cargo install", "builds IRON; the program under test is given"),
-    (r"git clone", "needs the network; this checkout stands in for the clone"),
 ]
 TEST, LIMIT = "iron test --sim", 60
 BLOCKS = re.compile(r"^```(\w+)\n(.*?)^```$", re.S | re.M)
@@ -163,7 +163,7 @@ def steps(guide, text, edits, until=None):
         if language == "bash":
             following = fences[fences.index(fence) + 1]
             fails = bool(following and following[1] == "text" and "❌" in following[2])
-            reason = next((why for start, why in NOT_RUN[:2] if re.match(start, body)), None)
+            reason = next((why for start, why in NOT_RUN if re.match(start, body)), None)
             if reason:
                 add("not run", body, reason)
             elif guide == INDEX:
@@ -171,7 +171,7 @@ def steps(guide, text, edits, until=None):
             elif body.startswith("iron dev"):
                 add("dev", body)
             else:
-                clone, why = NOT_RUN[2]
+                clone, why = CLONE
                 lines = body.splitlines(keepends=True)
                 for skipped in (part for part in lines if re.match(clone, part)):
                     add("not run", skipped, why)

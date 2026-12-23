@@ -32,7 +32,8 @@ curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/
 ```
 
 On another Linux, or for an account that may not install packages, this puts the
-one program into your own folder, `~/.local/bin`:
+one program into your own folder, `~/.local/bin` (curl and Git must already be
+there):
 
 ```bash
 curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/install.sh | sh -s -- --user
