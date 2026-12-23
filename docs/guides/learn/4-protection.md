@@ -183,8 +183,8 @@ assertions:
   - { at: 8s, expect: { sump.pump: false, sump.fault: true } }
 ```
 
-It fails at 8 s until you add the protection; then the answer is `6 passed`. Compare your program with a
-[finished block](../../../examples/protected_pump/plc/protected_pump.st) that has all three
+It fails at 8 s until you add the protection; then the answer is `6 passed`. Compare
+your program with a [finished block](../../../examples/protected_pump/plc/protected_pump.st) that has all three
 protections and does not start again after a reset.
 
 Next: [The pump station](5-the-pump-station.md).
