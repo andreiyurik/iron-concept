@@ -432,8 +432,7 @@ The vectors are [conformance/explain.yaml](../../conformance/explain.yaml).
 - An LLM is never on the WRITE path. No agent surface submits commands,
   acknowledges alarms, makes adjustments, or authorizes field steps; the Command Service and
   `iron field` have no machine-facing entry point that skips a human.
-- Third parties may build an assistant as a plugin or an external tool
-  over this interface ([extensions.md](extensions.md)). IRON does not ship one.
+- Third parties may build an assistant as an external tool over this interface ([extensions.md](extensions.md)). IRON does not ship one.
 
 ## The parity metric (deferred to the end of Phase 1)
 

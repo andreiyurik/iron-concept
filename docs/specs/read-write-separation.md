@@ -56,7 +56,7 @@ These hold in the default single-process deployment and in plant mode alike.
 - The command executor accepts input only from the Command Service's
   channel. There is no other caller.
 - The Command Service is a distinct crate. READ-path crates — tag engine,
-  alarm engine, historian, real-time fan-out, fallback page, plugin port —
+  alarm engine, historian, real-time fan-out, fallback page, read tokens —
   MUST NOT depend on it or on the driver write API. **CI enforces this on
   the crate dependency graph** (`scripts/crate-graph.py`): every workspace
   crate that is not a WRITE-path, shared, wiring, or test-support crate is

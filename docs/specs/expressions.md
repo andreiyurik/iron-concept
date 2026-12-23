@@ -130,5 +130,5 @@ integer; `iron validate` rejects `{base + 0.5}` in a register address. `REQ-EXP-
   expression context on the WRITE path
   ([read-write-separation.md](read-write-separation.md)).
 
-When a computation outgrows this language, it is a program, and programs are
-plugins ([extensions.md](extensions.md)).
+When a computation outgrows this language, it is a separate program
+([extensions.md](extensions.md#a-protocol)).

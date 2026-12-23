@@ -279,8 +279,7 @@ What each binding provides for the guarantees above:
 Guarantees that exist only where the roles are separate processes do not
 apply in-process, and are not claimed for it: a server that restarts while
 its edges keep running and catches up from a stream (in-process, a restart
-restarts both roles and the edge buffer replays), plugins subscribing to
-data without the edge knowing ([extensions.md](extensions.md)), and broker
+restarts both roles and the edge buffer replays), and broker
 credentials and TLS ([read-write-separation.md](read-write-separation.md),
 plant mode).
 
@@ -300,8 +299,7 @@ plant mode).
 - Per-identity subject permissions are specified in
   [security.md](security.md).
 - JetStream adds what the buffer alone does not: the server can restart and
-  catch up from the stream, and plugins can subscribe without the edge
-  knowing about them ([extensions.md](extensions.md)).
+  catch up from the stream.
 
 This binding is specified, not built.
 

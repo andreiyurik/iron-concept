@@ -14,7 +14,7 @@ support are in [../specs/](../specs/).
 | [0005](0005-apache-2-license.md) | Apache 2.0 license | Accepted |
 | [0006](0006-kamal-for-deployment.md) | Kamal 2 for deployment | Superseded by 0038 |
 | [0007](0007-codesys-today-iron-plc-later.md) | Integrate CODESYS today, explore own runtime later | Accepted |
-| [0008](0008-extensions-beyond-elixir.md) | Extensions don't require the core language (plugins + WASM modules) | Accepted |
+| [0008](0008-extensions-beyond-elixir.md) | Extensions don't require the core language (plugins + WASM modules) | Superseded by 0055 |
 | [0009](0009-rust-for-the-server.md) | Rust for the server — one runtime language | Accepted |
 | [0010](0010-svelte-for-the-ui.md) | Svelte 5 + TypeScript for the browser UI | Accepted |
 | [0011](0011-ai-native-surface.md) | AI-native surface: one core, two interfaces (CLI + MCP) | Accepted |
@@ -61,6 +61,7 @@ support are in [../specs/](../specs/).
 | [0052](0052-what-an-agent-may-change.md) | What an agent may change, and what is left to a person | Proposed |
 | [0053](0053-plc-logic-in-structured-text.md) | PLC logic in the project, in Structured Text, on IronPLC | Proposed |
 | [0054](0054-a-dashboard-is-a-list-of-widgets.md) | A dashboard is a list of widgets with widths in words, and an area is its own faceplate | Proposed |
+| [0055](0055-three-doors-and-no-plugin-api.md) | Three doors for other people's work: packages, open protocols, and the interface; no plugin API | Proposed |
 | [0056](0056-own-s7-client.md) | Our own S7 client: many addresses per request, a bit written as a bit | Proposed |
 | [0057](0057-mqtt-client.md) | MQTT: an adopted codec, our own session, and what a broker does not prove | Proposed |
 | [0058](0058-modbus-rtu-on-a-shared-line.md) | Modbus RTU: one line shared by connections, framing apart from the protocol | Proposed |

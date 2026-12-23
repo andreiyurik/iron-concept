@@ -115,7 +115,6 @@ a change must pass. These gates are requirements on the repository.
 - Release artifacts MUST be reproducible from a tagged commit and published
   with checksums, signatures, and a software bill of materials. `REQ-OPS-018 ci pending`
 
-What no gate provides: evidence from real hardware. A driver is not
-`core`-tier until it has run against a physical device
-([extensions.md](extensions.md)), and a release is not "production" until a
+What no gate provides: evidence from real hardware. A driver is
+unproven until it has run against a physical device, and a release is not "production" until a
 real site has run it ([roadmap](../business/roadmap.md)).

@@ -1,9 +1,12 @@
 ---
-status: accepted
+status: superseded
 type: decision
 ---
 
 # ADR 0008 — Extensions Don't Require the Core Language
+
+> **Superseded** by [ADR 0055](0055-three-doors-and-no-plugin-api.md): the
+> principle stays, the mechanisms do not.
 
 > Originally written when the server was Elixir ([ADR 0002](0002-elixir-phoenix-liveview.md));
 > the server is now Rust ([ADR 0009](0009-rust-for-the-server.md)). The
