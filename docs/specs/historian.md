@@ -313,8 +313,8 @@ only.
 # config/historian.yaml — optional; every key has a default
 retention:
   raw: 90d              # samples and gap markers
-  aggregates_1m: 730d
-  aggregates_5m: 730d
+  aggregates_1m: 90d
+  aggregates_5m: 365d
   aggregates_1h: 1825d
   aggregates_1d: forever
   alarms: 1825d
@@ -325,6 +325,9 @@ retention:
   values above are the defaults. A period is a duration
   ([tag-model.md](tag-model.md#durations)) or `forever`. A calendar year is
   not a fixed length, so there is no year unit: two years is `730d`.
+- A shorter period, in the file or in a new default, takes effect at the
+  first maintenance, right after the start: older buckets are deleted for
+  good, and a query for that far back has to ask for a wider rollup.
 - `iron validate` MUST reject an unknown key, a period that is neither a
   duration nor `forever`, and a period of zero. `REQ-HIS-013 unit`
 - `iron validate` MUST reject a raw retention shorter than one day: a 1-day

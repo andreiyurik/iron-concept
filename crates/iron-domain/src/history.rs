@@ -372,8 +372,8 @@ impl Default for Retention {
     fn default() -> Retention {
         Retention {
             raw: Keep::For(Millis::from_days(90)),
-            aggregates_1m: Keep::For(Millis::from_days(730)),
-            aggregates_5m: Keep::For(Millis::from_days(730)),
+            aggregates_1m: Keep::For(Millis::from_days(90)),
+            aggregates_5m: Keep::For(Millis::from_days(365)),
             aggregates_1h: Keep::For(Millis::from_days(1825)),
             aggregates_1d: Keep::Forever,
             alarms: Keep::For(Millis::from_days(1825)),

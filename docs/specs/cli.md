@@ -554,7 +554,7 @@ iron explain reactor_01.temperature
 # alarms      high 178 (p2, adjusted from 180) · high_high 195 (p1)
 # feeds       reactor_01.delta_t (derived, evaluated on edge_01)
 # shown on    dashboard reactor_01
-# historian   raw 30d → 1m aggregates 730d
+# historian   raw 30d → 1m aggregates 90d
 iron explain --effective            # the whole config after device-type expansion
 iron explain --area reactor_01      # a compact pack for one area: what an agent or a reviewer needs
 iron explain --topic types          # how to write one kind of file
