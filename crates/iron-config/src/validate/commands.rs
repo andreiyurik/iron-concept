@@ -210,6 +210,21 @@ impl Validator<'_> {
             if let Some(p) = f.target.as_ref().and_then(|target| read.iter().find_map(|address| target.unconfirmed_by(address))) {
                 found.push((p.rule, f.clone(), p.message, p.hint));
             }
+            let command = f.path.strip_suffix(".feedback_tag").and_then(|path| CommandPath::parse(path).ok());
+            let timeout = command.and_then(|path| self.project.commands.get(&path)).map(|c| c.def.feedback_timeout);
+            let slowest =
+                self.project.device_tags_behind(&f.tag).into_iter().filter_map(|(path, tag, _)| Some((tag.scan_rate?, path))).max();
+            if let (Some(timeout), Some((scan_rate, slowest))) = (timeout.filter(|t| t.is_positive()), slowest) {
+                if scan_rate >= timeout {
+                    let message = format!(
+                        "'{slowest}' is read every {}, but the command waits only {} for it, so a write that worked may be reported as failed",
+                        scan_rate.text(),
+                        timeout.text()
+                    );
+                    let hint = format!("Lower scan_rate of '{slowest}', or make feedback_timeout longer than it.");
+                    found.push((diag::FEEDBACK_TOO_RARE, f.clone(), message, hint));
+                }
+            }
             match (self.project.tags.get(f.tag.as_str()), f.ty) {
                 (None, _) => {
                     let hint = "Name an existing tag by its full path.";

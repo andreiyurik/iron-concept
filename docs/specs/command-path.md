@@ -300,7 +300,8 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
   reads the feedback node after the write, after each change, and while the
   two differ (`REQ-DRV-040`); only such a read confirms. This age
   only decides what confirms, never the published timestamp. So `feedback_timeout` has to be longer than the
-  `scan_rate` of the feedback's slowest input. `REQ-CMD-033 integration`
+  `scan_rate` of the feedback's slowest input; `iron validate` warns when it is
+  not (`IRON-W005`). `REQ-CMD-033 integration`
 
 ### A stop is never held back
 
