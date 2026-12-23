@@ -523,7 +523,8 @@ iron review origin/main...HEAD --check     # a branch, in CI
 - An alarm cannot move equipment
   ([ADR 0052](../decisions/0052-what-an-agent-may-change.md)), so these need
   no acceptance and do not change `--check`. A change in a tag that an
-  alarm's derived tag is calculated from is not listed.
+  alarm's derived tag is calculated from, or that its `suppressed_when`
+  reads, is not listed.
   Vectors: [conformance/alarm-changes.yaml](../../conformance/alarm-changes.yaml).
 - It also lists changed packages ([packages.md](packages.md#a-package-is-untrusted)).
 - Outside a Git repository it MUST say so in one line, with what to do, and
