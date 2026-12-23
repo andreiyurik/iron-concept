@@ -16,19 +16,33 @@ lines left out.
 
 ## 1. Install
 
-IRON is one program, `iron`. This installs it on Debian 12, Ubuntu 22.04, or
-a newer 64-bit Linux:
+IRON is one program, `iron`. It runs on Debian 12, Ubuntu 22.04, or a newer
+64-bit Linux. On Debian and Ubuntu, first install the two tools this page uses:
+curl downloads files, and Git keeps the history of your project.
+
+```bash
+sudo apt install curl git
+```
+
+Then install IRON. It is a system package, so you may be asked for your password
+again:
 
 ```bash
 curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/install.sh | sh
 ```
 
-On Debian and Ubuntu it installs a system package and asks for your password.
-Elsewhere it puts one program into `~/.local/bin`; end the line with
-`| sh -s -- --user` to get the same on Debian and Ubuntu. If it cannot download
-the file, check that a version is on the
-[releases page](https://github.com/andreiyurik/iron-concept/releases); until then,
-build it.
+On another Linux, or for an account that may not install packages, this puts the
+one program into your own folder, `~/.local/bin`:
+
+```bash
+curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/install.sh | sh -s -- --user
+```
+
+If the terminal does not find `iron` by its short name afterwards, the
+installer prints one more line to run. If the download fails with error 404, no
+version is published yet: see the
+[releases page](https://github.com/andreiyurik/iron-concept/releases), and build
+IRON from source until then.
 
 **From source.** You need Git, [Rust](https://rustup.rs),
 [Node.js 22](https://nodejs.org), and a C compiler. The build takes several

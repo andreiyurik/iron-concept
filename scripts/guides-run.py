@@ -72,6 +72,7 @@ EDITS = {
     ],
 }
 NOT_RUN = [
+    (r"sudo apt install", "installs a package on the machine"),
     (r"curl .*install\.sh", "installs a release; CI runs the installer against a local copy of one"),
     (r"(?s).*cargo install", "builds IRON; the program under test is given"),
     (r"git clone", "needs the network; this checkout stands in for the clone"),

@@ -10,7 +10,8 @@ run it as a service with a login. No device is needed until the last step,
 and no step here talks to one.
 
 **Verified:** every command below was run in order on a clean Debian 13
-cloud VM (QEMU/KVM, x86_64) with the `.deb` of `main` at `e1c530c`. The
+cloud VM (QEMU/KVM, x86_64), with the `.deb` of `main` at `e1c530c` installed
+by hand; CI runs the installer of step 1 against a local copy of a release. The
 dashboard of step 3 and the login page of step 5 were opened in a browser
 through the SSH tunnel; step 4 pointed both nodes at `127.0.0.1`, where no
 device listens. Not part of that run: building from source, arm64, and
@@ -18,7 +19,9 @@ the "things to try" of step 3.
 
 ## 1. Install
 
-On Debian 12+ or Ubuntu 22.04+ (amd64 or arm64):
+On Debian 12+ or Ubuntu 22.04+ (amd64 or arm64), with curl and Git installed.
+Error 404 means that no [release](https://github.com/andreiyurik/iron-concept/releases)
+is published yet:
 
 ```bash
 curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/install.sh | sh
