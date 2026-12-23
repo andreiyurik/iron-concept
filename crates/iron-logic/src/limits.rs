@@ -1,10 +1,12 @@
-use crate::outline::attribute;
+use crate::outline::{attribute, Kind, Outline};
 use crate::{Problem, Site};
+use ironplc_container::{opcode, Container};
 use ironplc_dsl::common::{
     ArraySubranges, DataTypeDeclarationKind, FunctionDeclaration, Library, LibraryElementKind, SignedInteger, SignedIntegerRef, Subrange,
     TypeName, VarDecl, VariableType,
 };
 use ironplc_dsl::core::{FileId, Id, Located, SourceSpan};
+use ironplc_dsl::diagnostic::Diagnostic;
 use ironplc_dsl::textual::StmtKind;
 use ironplc_dsl::visitor::Visitor;
 use ironplc_parser::token::{Token, TokenType};
@@ -19,6 +21,15 @@ pub const SOURCE_BYTES: usize = 1 << 20;
 const TOKENS: usize = 250_000;
 const UNCLOSED_COMMENTS: usize = 16;
 const NAMES: usize = 5_000;
+const READ_AGAIN: u64 = 10_000;
+const MEMBERS: u64 = 250_000;
+const MEMORY_BASE: usize = 128 << 20;
+const MEMORY_PER_BYTE_READ: usize = 200;
+const MEMORY_PER_WORD: usize = 2 << 10;
+const MEMORY_PER_MEMBER: usize = 2 << 10;
+const JUMPS: [opcode::Opcode; 4] = [opcode::JMP, opcode::JMP_IF_NOT, opcode::CMP_BR_I32, opcode::CMP_BR_I64];
+const OUT_OF_REACH: [&str; 2] = ["(verifier rule R0400)", "line map entry at bytecode offset"];
+const TRIVIA: [TokenType; 4] = [TokenType::Whitespace, TokenType::Newline, TokenType::Comment, TokenType::Pragma];
 
 #[derive(Default)]
 struct Group {
@@ -116,14 +127,75 @@ pub fn too_long(files: &[Vec<Token>]) -> Option<Problem> {
     Some(Problem::ours(&first_over.span, format!("the program holds more than {TOKENS} words and signs"), LEAVE_OUT_THE_UNUSED))
 }
 
+pub fn memory_to_read(sources: &[(&str, &str)]) -> bool {
+    memory_is_free(sources.iter().map(|(_, text)| text.len()).sum::<usize>() * MEMORY_PER_BYTE_READ)
+}
+
+pub fn memory_to_compile(tokens: &[Vec<Token>]) -> bool {
+    memory_is_free(tokens.iter().map(Vec::len).sum::<usize>() * MEMORY_PER_WORD)
+}
+
+pub fn memory_to_expand(members: u64) -> bool {
+    memory_is_free(usize::try_from(members).unwrap_or(usize::MAX).saturating_mul(MEMORY_PER_MEMBER))
+}
+
+fn memory_is_free(bytes: usize) -> bool {
+    Vec::<u8>::new().try_reserve_exact(MEMORY_BASE.saturating_add(bytes)).is_ok()
+}
+
+pub fn is_out_of_a_jumps_reach(diagnostic: &Diagnostic) -> bool {
+    OUT_OF_REACH.iter().any(|said| diagnostic.primary.message.contains(said))
+}
+
+pub fn jumps_may_be_wrong(container: &Container) -> bool {
+    let code = &container.code;
+    let long = code.functions.iter().filter(|f| f.code_length > u32::from(u16::MAX));
+    long.filter_map(|f| code.get_function_bytecode(f.function_id)).any(has_a_jump)
+}
+
+fn has_a_jump(bytecode: &[u8]) -> bool {
+    let mut at = 0;
+    while let Some(op) = bytecode.get(at) {
+        if JUMPS.contains(op) {
+            return true;
+        }
+        at += opcode::instruction_size(*op);
+    }
+    false
+}
+
+pub fn constants_may_be_wrong(container: &Container) -> bool {
+    container.constant_pool.len() > usize::from(u16::MAX) + 1
+}
+
+pub fn too_many_constants() -> Problem {
+    Problem::ours(&SourceSpan::default(), "the program uses more than 65536 different constants".to_string(), LEAVE_OUT_THE_UNUSED)
+}
+
+pub fn too_much_code(outlines: &[(&str, &str, &Outline)]) -> Problem {
+    let blocks = outlines.iter().flat_map(|(file, _, outline)| outline.objects.iter().map(move |object| (*file, object)));
+    let with_code = blocks.filter(|(_, object)| matches!(object.kind, Kind::Program | Kind::FunctionBlock | Kind::Function));
+    let longest = with_code.max_by_key(|(_, object)| object.body.len());
+    let span = longest.map_or_else(SourceSpan::default, |(file, object)| SourceSpan {
+        start: object.span.start,
+        end: object.declaration.end,
+        file_id: FileId::from_string(file),
+    });
+    let named = longest.map(|(_, object)| format!("; the longest is {}", object.name)).unwrap_or_default();
+    Problem::ours(
+        &span,
+        format!("a program or function block holds too much code to simulate{named}"),
+        "Move parts of it into function blocks: one IF, CASE, or loop may compile to 32 KB, about 3000 short assignments, and one block to 64 KB.",
+    )
+}
+
 pub fn unreadable(tokens: &[Token]) -> Option<Problem> {
-    too_deep(tokens).or_else(|| conditional(tokens)).or_else(|| nameless_address(tokens))
+    too_deep(tokens).or_else(|| read_again_and_again(tokens)).or_else(|| conditional(tokens)).or_else(|| nameless_address(tokens))
 }
 
 fn nameless_address(tokens: &[Token]) -> Option<Problem> {
-    let trivia = [TokenType::Whitespace, TokenType::Newline, TokenType::Comment, TokenType::Pragma];
     let mut before = None;
-    for token in tokens.iter().filter(|t| !trivia.contains(&t.token_type)) {
+    for token in tokens.iter().filter(|t| !TRIVIA.contains(&t.token_type)) {
         let address = matches!(token.token_type, TokenType::DirectAddress | TokenType::DirectAddressIncomplete);
         if address && before != Some(&TokenType::At) {
             return Some(Problem::ours(
@@ -160,8 +232,8 @@ fn too_deep(tokens: &[Token]) -> Option<Problem> {
                     groups.last_mut().into_iter().for_each(|g| g.steps += 1);
                 }
             }
-            TokenType::If | TokenType::Case | TokenType::For | TokenType::While | TokenType::Repeat => branches.push(0),
-            TokenType::EndIf | TokenType::EndCase | TokenType::EndFor | TokenType::EndWhile | TokenType::EndRepeat => drop(branches.pop()),
+            ref opening if opens_a_block(opening) => branches.push(0),
+            ref closing if closes_a_block(closing) => drop(branches.pop()),
             TokenType::Elsif => branches.last_mut().into_iter().for_each(|n| *n += 1),
             _ => {}
         }
@@ -184,18 +256,118 @@ fn too_deep(tokens: &[Token]) -> Option<Problem> {
         }
         let depth = groups.len() + operators + branches.len();
         let steps = groups.last().map_or(0, |g| g.steps);
-        let said = if depth > NESTING {
+        let said = if operators > NESTING / 2 && depth > NESTING {
+            format!("an expression has too many operators here: at most {NESTING}, less the blocks and parentheses around it")
+        } else if depth > NESTING {
             format!("the code nests more than {NESTING} levels here, counting blocks, parentheses, and the operators of one expression")
         } else if steps > PATH_STEPS {
             format!("a variable is reached through more than {PATH_STEPS} members and subscripts here")
-        } else if branches.last().is_some_and(|n| *n > BRANCHES) {
-            format!("one IF has more than {BRANCHES} ELSIF branches")
+        } else if token.token_type == TokenType::Elsif && branches.iter().sum::<usize>() > BRANCHES {
+            format!("an IF has more than {BRANCHES} ELSIF branches here, counting those of the blocks around it")
         } else {
             continue;
         };
         return Some(Problem::ours(&token.span, said, "Split it: compute parts into variables, or move them into a function block."));
     }
     None
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Opened {
+    Block,
+    Parenthesis,
+    Subscript,
+    ArrayInitializer,
+}
+
+struct Level {
+    opened: Opened,
+    readings: u64,
+    tokens: u64,
+}
+
+struct Rereading {
+    open: Vec<Level>,
+    tokens: u64,
+}
+
+impl Rereading {
+    fn read(&mut self, tokens: u64) {
+        if let Some(level) = self.open.last_mut() {
+            level.tokens = level.tokens.saturating_add(tokens);
+            self.tokens = self.tokens.saturating_add(tokens.saturating_mul(level.readings - 1));
+        }
+    }
+
+    fn open(&mut self, opened: Opened, read_twice: bool) {
+        let outside = self.open.last().map_or(1, |level| level.readings);
+        let readings = if read_twice { outside.saturating_mul(2) } else { outside };
+        self.open.push(Level { opened, readings, tokens: 0 });
+    }
+
+    fn close(&mut self) {
+        let Some(level) = self.open.pop() else { return };
+        self.tokens = self.tokens.saturating_sub(level.tokens.saturating_mul(level.readings - 1));
+        self.read(if level.opened == Opened::Subscript { level.tokens.saturating_mul(2) } else { level.tokens });
+    }
+
+    fn end_the_statement(&mut self) {
+        while self.open.last().is_some_and(|level| level.opened != Opened::Block) {
+            self.close();
+        }
+    }
+}
+
+fn read_again_and_again(tokens: &[Token]) -> Option<Problem> {
+    let mut rereading = Rereading { open: Vec::new(), tokens: 0 };
+    let (mut touching, mut before) = (None, None);
+    for token in tokens {
+        match &token.token_type {
+            TokenType::LeftParen => {
+                let a_structure = rereading.open.last().is_some_and(|level| level.opened == Opened::ArrayInitializer);
+                rereading.open(Opened::Parenthesis, !a_structure);
+            }
+            TokenType::LeftBracket => {
+                let after = [TokenType::Assignment, TokenType::Comma, TokenType::LeftParen, TokenType::LeftBracket];
+                let a_value = before.is_some_and(|before| after.contains(before));
+                rereading.open(if a_value { Opened::ArrayInitializer } else { Opened::Subscript }, !a_value);
+            }
+            TokenType::RightParen | TokenType::RightBracket if rereading.open.last().is_some_and(|l| l.opened != Opened::Block) => {
+                rereading.close();
+            }
+            TokenType::Semicolon => rereading.end_the_statement(),
+            opening if opens_a_block(opening) => {
+                rereading.end_the_statement();
+                rereading.open(Opened::Block, touching == Some(&TokenType::Semicolon));
+            }
+            closing if closes_a_block(closing) => {
+                rereading.end_the_statement();
+                rereading.close();
+            }
+            _ => {}
+        }
+        rereading.read(1);
+        if rereading.tokens > READ_AGAIN {
+            return Some(Problem::ours(
+                &token.span,
+                "too much is nested in parentheses, brackets, or blocks here to check".to_string(),
+                "Look for a parenthesis or bracket that is never closed. If there is none, compute the inner parts into variables first, and begin each IF, CASE, and loop on its own line.",
+            ));
+        }
+        touching = Some(&token.token_type);
+        if !TRIVIA.contains(&token.token_type) {
+            before = touching;
+        }
+    }
+    None
+}
+
+fn opens_a_block(token: &TokenType) -> bool {
+    matches!(token, TokenType::If | TokenType::Case | TokenType::For | TokenType::While | TokenType::Repeat)
+}
+
+fn closes_a_block(token: &TokenType) -> bool {
+    matches!(token, TokenType::EndIf | TokenType::EndCase | TokenType::EndFor | TokenType::EndWhile | TokenType::EndRepeat)
 }
 
 fn is_operator(token: &TokenType) -> bool {
@@ -220,17 +392,19 @@ fn is_operator(token: &TokenType) -> bool {
     )
 }
 
-pub fn refused_declarations(libraries: &[Library]) -> Vec<Problem> {
+pub struct Declared {
+    pub refused: Vec<Problem>,
+    pub members: u64,
+}
+
+pub fn declared(libraries: &[Library]) -> Declared {
     let mut unsupported = Unsupported::default();
     for library in libraries {
         let Ok(()) = unsupported.walk(library);
     }
     let elements: Vec<&LibraryElementKind> = libraries.iter().flat_map(|l| &l.elements).collect();
-    let mut sizes = Sizes {
-        declared: elements.iter().filter_map(|e| Some((declared_name(e)?.lower_case.clone(), *e))).collect(),
-        known: BTreeMap::new(),
-        sum: 0,
-    };
+    let mut sizes = Sizes::new(&elements, Arrays::Whole);
+    let mut members = Sizes::new(&elements, Arrays::OneElement);
     let crowded = elements.iter().find_map(|element| too_many_names(element));
     let oversized = elements.iter().find_map(|element| {
         let name = declared_name(element)?;
@@ -253,7 +427,20 @@ pub fn refused_declarations(libraries: &[Library]) -> Vec<Problem> {
             "Group the variables in structures or function blocks, and make their arrays smaller.",
         )
     });
-    unsupported.found.into_iter().chain(crowded).chain(oversized).chain(of_the_lists).collect()
+    let mut expanded = 0_u64;
+    let first_over = elements.iter().find(|element| {
+        expanded = expanded.saturating_add(members.of_element(element));
+        expanded > MEMBERS
+    });
+    let too_many_copies = first_over.map(|element| {
+        Problem::ours(
+            &declared_name(element).map(Located::span).unwrap_or_default(),
+            format!("the types up to here hold more than {MEMBERS} variables, counting those of the types inside them each time"),
+            "Nest fewer structures and function blocks in one another, and leave out the types the program does not use.",
+        )
+    });
+    let refused = unsupported.found.into_iter().chain(crowded).chain(oversized).chain(of_the_lists).chain(too_many_copies).collect();
+    Declared { refused, members: expanded }
 }
 
 fn names_in(element: &LibraryElementKind) -> usize {
@@ -325,17 +512,36 @@ fn declared_name(element: &LibraryElementKind) -> Option<&Id> {
     })
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Arrays {
+    Whole,
+    OneElement,
+}
+
 struct Sizes<'a> {
+    arrays: Arrays,
     declared: BTreeMap<String, &'a LibraryElementKind>,
     known: BTreeMap<String, u64>,
     sum: u64,
 }
 
-impl Sizes<'_> {
+impl<'a> Sizes<'a> {
+    fn new(elements: &[&'a LibraryElementKind], arrays: Arrays) -> Sizes<'a> {
+        let declared = elements.iter().filter_map(|e| Some((declared_name(e)?.lower_case.clone(), *e))).collect();
+        Sizes { arrays, declared, known: BTreeMap::new(), sum: 0 }
+    }
+
     fn within(&mut self, element: &LibraryElementKind) -> u64 {
         let outer = std::mem::take(&mut self.sum);
         let Ok(()) = self.visit_library_element_kind(element);
         std::mem::replace(&mut self.sum, outer)
+    }
+
+    fn of_element(&mut self, element: &LibraryElementKind) -> u64 {
+        match declared_name(element) {
+            Some(name) => self.of(&name.lower_case),
+            None => self.within(element),
+        }
     }
 
     fn of(&mut self, name: &str) -> u64 {
@@ -364,7 +570,8 @@ impl Visitor<Infallible> for Sizes<'_> {
     }
 
     fn visit_array_subranges(&mut self, node: &ArraySubranges) -> Result<(), Infallible> {
-        let count = node.ranges.iter().map(length).fold(1, u64::saturating_mul);
+        let whole = || node.ranges.iter().map(length).fold(1, u64::saturating_mul);
+        let count = if self.arrays == Arrays::Whole { whole() } else { 1 };
         let outer = std::mem::take(&mut self.sum);
         node.recurse_visit(self)?;
         self.sum = outer.saturating_add(count.saturating_mul(self.sum.max(1)));
@@ -388,5 +595,34 @@ fn bound(bound: &SignedIntegerRef) -> Option<i128> {
 impl Problem {
     pub(crate) fn ours(span: &SourceSpan, message: String, help: &str) -> Problem {
         Problem { code: None, file: span.file_id.to_string(), start: span.start, end: span.end, message, help: help.to_string() }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{constants_may_be_wrong, jumps_may_be_wrong, memory_is_free};
+    use ironplc_container::{opcode, ConstEntry, ContainerBuilder, FunctionId};
+
+    #[test]
+    fn req_plc_027_memory_that_cannot_be_had_is_known_before_the_compiler_starts() {
+        assert!(memory_is_free(0));
+        assert!(!memory_is_free(usize::MAX >> 2));
+    }
+
+    #[test]
+    fn req_plc_028_constants_and_jumps_that_16_bits_cannot_count_are_noticed() {
+        let with = |last: opcode::Opcode, length: usize| {
+            let mut code = vec![opcode::RET_VOID; length];
+            code.extend([last, 0, 0]);
+            ContainerBuilder::new().add_function(FunctionId::INIT, &code, 0, 0, 0).build()
+        };
+        assert!(jumps_may_be_wrong(&with(opcode::JMP, 65_536)));
+        assert!(!jumps_may_be_wrong(&with(opcode::RET_VOID, 65_536)));
+        assert!(!jumps_may_be_wrong(&with(opcode::JMP, 60_000)));
+        let mut container = with(opcode::RET_VOID, 1);
+        (0..65_536).for_each(|n| container.constant_pool.push(ConstEntry::i32(n)));
+        assert!(!constants_may_be_wrong(&container));
+        container.constant_pool.push(ConstEntry::i32(-1));
+        assert!(constants_may_be_wrong(&container));
     }
 }

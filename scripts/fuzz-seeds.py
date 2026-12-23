@@ -179,7 +179,14 @@ def main():
     seeds["command_request"].add(b'{"command":"site.vent_setpoint","value":40,"request_id":"has space"}')
 
     seeds["structured_text"].add(MINIMAL_PROGRAM)
-    for deep in (b"count := 1" + b" + count" * 240 + b";", b"IF a_go THEN " * 120 + b"count := 1;" + b" END_IF;" * 120):
+    for deep in (
+        b"count := 1" + b" + count" * 240 + b";",
+        b"IF a_go THEN " * 120 + b"count := 1;" + b" END_IF;" * 120,
+        b"count := 1" + b" + count" * 60 + b" + cou" + b"(" * 104 + b"nt" + b" + count" * 60 + b";",
+        b"count := " + b"MAX(count, " * 6 + b"count" + b")" * 6 + b";",
+        b"count := " + b"a[1, " * 6 + b"count" + b"]" * 5 + b";",
+        b";IF a_go THEN count := (" * 6 + b"1;",
+    ):
         seeds["structured_text"].add(MINIMAL_PROGRAM.replace(b"a_out := delay.Q;", deep + b" a_out := delay.Q;"))
     programs = sorted(glob.glob(os.path.join(ROOT, "examples", "*", "plc", "**", "*.st"), recursive=True))
     sources = []
