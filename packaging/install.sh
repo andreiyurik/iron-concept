@@ -2,7 +2,7 @@
 set -eu
 
 main() {
-    base=${IRON_BASE_URL:-https://github.com/andreiyurik/iron-concept/releases/${IRON_VERSION:+download/v$IRON_VERSION}}
+    base=${IRON_BASE_URL:-https://github.com/andreiyurik/iron-concept/releases/${IRON_VERSION:+download/v${IRON_VERSION#v}}}
     [ -n "${IRON_BASE_URL:-}" ] || [ -n "${IRON_VERSION:-}" ] || base=${base}latest/download
     [ -z "${IRON_BASE_URL:-}" ] || [ -z "${IRON_VERSION:-}" ] ||
         stop "IRON_BASE_URL already holds one version; leave IRON_VERSION out"
@@ -16,6 +16,7 @@ main() {
             *) usage >&2; stop "unknown option $argument" ;;
         esac
     done
+    [ "$way$downgrade" != useryes ] || stop "--downgrade is for the system package; with --user, only the one program is replaced"
 
     [ "$(uname -s)" = Linux ] || stop "this installer is for Linux; this system is $(uname -s)"
     case $(uname -m) in
@@ -38,6 +39,8 @@ main() {
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
     trap 'exit 130' HUP INT TERM
+    room=$(df -Pk "$work" | awk 'NR == 2 { print $4 }')
+    [ "$room" -ge 100000 ] || stop "$work has $((room / 1000)) MB free and the installation needs 100 MB; free some space and run this again"
     echo "Downloading $file"
     fetch "$file"
     fetch SHA256SUMS
@@ -87,9 +90,9 @@ new_enough_glibc() {
 
 fetch() {
     if has curl; then
-        curl -fsSL --retry 3 -o "$work/$1" "$base/$1" || stop "cannot download $base/$1"
+        curl -fsSL --retry 3 -o "$work/$1" "$base/$1" || stop "cannot download $base/$1; is this computer online, and is a proxy needed?"
     elif has wget; then
-        wget -q -O "$work/$1" "$base/$1" || stop "cannot download $base/$1"
+        wget -q -O "$work/$1" "$base/$1" || stop "cannot download $base/$1; is this computer online, and is a proxy needed?"
     else
         stop "curl or wget is needed to download IRON; install one of them and run this again"
     fi
@@ -100,18 +103,20 @@ install_package() {
     chmod 644 "$work/$deb"
     offered=$(dpkg-deb --field "$work/$deb" Version)
     installed=$(installed_version)
+    refuse_older_than_the_data_left_behind
     if [ -n "$installed" ] && dpkg --compare-versions "$offered" lt "$installed"; then
         [ "$downgrade" = yes ] || stop "version $installed is installed and this is the older $offered, so nothing was changed. Going back also brings back the data as it was before the upgrade and sets newer history aside in /var/backups/iron. To do that, run this again with --downgrade"
     fi
-    set -- apt-get install -y --no-install-recommends --allow-downgrades "$work/$deb"
+    set -- apt-get install -y -o DPkg::Lock::Timeout=120 --no-install-recommends --allow-downgrades "$work/$deb"
     if [ "$(id -u)" != 0 ]; then
         echo "Installing a system package needs your administrator password."
+        sudo -v || stop "nothing was changed: this account may not install system packages. Run this again with --user to install for yourself only"
         set -- sudo "$@"
     fi
     "$@" || package_failed
     run=iron
     found=$(command -v iron || true)
-    if [ "$found" != /usr/bin/iron ]; then
+    if ! [ "$found" -ef /usr/bin/iron ]; then
         run=/usr/bin/iron
         [ -z "$found" ] || echo "Another copy, $found, answers to the short name iron. Remove it to use the new one."
     fi
@@ -121,16 +126,28 @@ install_package() {
 }
 
 installed_version() {
-    dpkg-query --show --showformat='${Version}' iron 2>/dev/null || true
+    case $(dpkg_field Status) in
+        '' | *' config-files' | *' not-installed') ;;
+        *) dpkg_field Version ;;
+    esac
+}
+
+dpkg_field() {
+    dpkg-query --show --showformat="\${$1}" iron 2>/dev/null || true
+}
+
+refuse_older_than_the_data_left_behind() {
+    [ -z "$installed" ] && [ -d /var/lib/iron ] || return 0
+    left_by=$(dpkg_field Version)
+    [ -n "$left_by" ] && dpkg --compare-versions "$offered" lt "$left_by" || return 0
+    stop "the data in /var/lib/iron was written by version $left_by, which was removed, and this is the older $offered, so nothing was changed. Install $left_by or later, or move that folder away to start with no history"
 }
 
 package_failed() {
-    state=$(dpkg-query --show --showformat='${Status}' iron 2>/dev/null || true)
+    state=$(dpkg_field Status)
     now=$(installed_version)
     if [ "$now" = "$installed" ] && { [ -z "$now" ] || [ "$state" = "install ok installed" ]; }; then
-        hint=
-        [ "$(id -u)" = 0 ] || hint=". Without administrator rights, run this again with --user"
-        stop "nothing was changed; the lines above say why$hint"
+        stop "nothing was changed; the lines above say why"
     fi
     stop "the installation stopped halfway: version $now is in place, state '$state'. A running site may be stopped. The lines above say why; see also: journalctl -u iron. To finish it: sudo dpkg --configure -a"
 }
@@ -156,8 +173,13 @@ install_for_user() {
     run=iron
     if [ "$(command -v iron 2>/dev/null)" != "$target/iron" ]; then
         run=$target/iron
-        echo "Your terminal does not find it by the short name yet. To fix that, run this and open a new terminal:"
-        echo "  echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/.profile"
+        case ${SHELL:-} in
+            */zsh) startup=.zshrc ;;
+            */bash) startup=.bashrc ;;
+            *) startup=.profile ;;
+        esac
+        echo "Your terminal does not find it by the short name yet. Run this once, then open a new terminal:"
+        echo "  echo 'export PATH=\"\$HOME/.local/bin:\$PATH\"' >> ~/$startup"
     fi
 }
 
