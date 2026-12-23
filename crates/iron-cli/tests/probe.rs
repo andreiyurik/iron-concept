@@ -4,6 +4,7 @@ use iron_domain::source::Table;
 use iron_domain::TagType;
 use iron_testkit::dir::TempDir;
 use iron_testkit::modbus::{device, encode, listen, requests, writes, Shared};
+use iron_testkit::terminal::{person_answers, without_a_terminal};
 use serde_json::Value as Json;
 use std::net::SocketAddr;
 use std::path::Path;
@@ -117,6 +118,24 @@ fn req_fld_005_write_sets_the_found_order_on_a_configured_tag_and_only_once() {
     assert_eq!(code, 0, "{out}");
     assert!(out.contains("already reads 23.5 with order CDAB; nothing written"), "{out}");
     assert_eq!(tag_file(&dir), written);
+    read_only(&s.device);
+}
+
+#[test]
+fn req_agt_040_a_byte_order_a_rule_depends_on_is_written_only_when_a_person_accepts_it() {
+    let s = served();
+    let dir = project(s.address.port());
+    std::fs::create_dir_all(dir.join("config/commands")).unwrap();
+    let rule = "a:\n  drain:\n    target: modbus://dev/coil/1\n    type: bool\n    protection: \"overflow pipe\"\n    rules:\n      full: { when: \"a.t > 90\", until: \"a.t < 80\", value: true, release: false }\n";
+    std::fs::write(dir.join("config/commands/a.yaml"), rule).unwrap();
+    let mut probe = Command::new(env!("CARGO_BIN_EXE_iron"));
+    probe.current_dir(dir.path()).args(["probe", "dev", "--expect", "a.t=23.5", "--write"]);
+    assert_eq!((without_a_terminal(&probe).status.code(), tag_file(&dir).as_str()), (Some(1), TAG_YAML));
+    assert!(!person_answers(&probe, |_| "no").output.status.success());
+    assert_eq!(tag_file(&dir), TAG_YAML);
+    let accepted = person_answers(&probe, |_| "yes");
+    assert!(accepted.output.status.success() && accepted.screen.contains("order=CDAB"), "{}", accepted.screen);
+    assert!(tag_file(&dir).contains("order=CDAB"));
     read_only(&s.device);
 }
 

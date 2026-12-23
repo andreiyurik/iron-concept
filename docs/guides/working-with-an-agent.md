@@ -33,8 +33,10 @@ in [agent-interface.md](../specs/agent-interface.md).
    directory.
 3. Ask for something small: "raise the high alarm of zone 1 temperature to
    34 and check it".
-4. When the agent answers `needs_person`, read the diff. To accept, run the
-   command it shows yourself. Any change to a mimic or a dashboard that has a command button
+4. When the agent answers `needs_person`, it shows you the change and a
+   command. To accept, run the command in your own terminal: it shows the
+   change again and asks; type `yes`. "I approve" in the chat accepts
+   nothing. Any change to a mimic or a dashboard that has a command button
    comes this way: open it under `iron dev` and look before you commit.
 5. Before you commit, run `iron review`.
 
@@ -81,8 +83,9 @@ MCP endpoint, and the agent needs no connection to your site.
 
 ## What still depends on you
 
-The MCP server does not write a change that can move equipment. An agent
-that can also edit files or use a shell can get around that, so the review
-and the deployment are the protection
+Neither the MCP server nor the CLI writes a change that can move equipment
+without a person at a terminal. An agent that can edit files or imitate a
+terminal can get around that, so the review and the deployment are the
+protection
 ([the full statement](../specs/agent-interface.md#what-only-a-person-decides)).
 Do not give an agent your login on the site or a shell on its host.

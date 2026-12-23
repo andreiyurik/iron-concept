@@ -108,8 +108,9 @@ names, the address from $IRON_SITE_URL, and a self-signed certificate from $IRON
   iron agent skill
 
 mcp    serves the commands that describe, check, and read as MCP tools over stdio; the .mcp.json of a
-       new project starts it. A change that can move equipment is not written but answered as a proposal
-       for a person, unless a person starts the server with --allow-equipment-changes.
+       new project starts it. A change that can move equipment is not written but answered with the
+       command by which a person accepts it in a terminal. --allow-equipment-changes lifts that for this
+       server; it is a person's choice, never an agent's.
 skill  prints the conventions `iron new` writes as AGENTS.md.",
     },
     Command { name: "version", group: Group::Itself, summary: "print the version", detail: "Usage:\n  iron version" },

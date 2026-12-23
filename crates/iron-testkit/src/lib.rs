@@ -9,4 +9,5 @@ pub mod repo;
 pub mod s7;
 pub mod store;
 pub mod telegram;
+pub mod terminal;
 pub mod time;

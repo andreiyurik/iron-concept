@@ -104,12 +104,16 @@ impl Validator<'_> {
             return None;
         }
         let days = match get("days") {
-            Some(node) => {
-                self.schedule_part(file, &format!("{path}.days"), node, Days::parse, "Write days such as \"mon-fri\" or \"sat,sun\".")
-            }
+            Some(node) => self.schedule_part(
+                file,
+                &format!("{path}.days"),
+                node,
+                Days::parse,
+                "Give days such as mon-fri or sat,sun, without quotes in the value.",
+            ),
             None => Some(Days::EVERY),
         };
-        let time_hint = "Write a local time as \"HH:MM\", from \"00:00\" to \"23:59\"; `to` may also be \"24:00\".";
+        let time_hint = "Give a local time such as 05:30, without quotes in the value, from 00:00 to 23:59; `to` may also be 24:00.";
         match (get("at"), get("from"), get("to")) {
             (Some(at), None, None) => {
                 if let Some(release) = get("release") {
@@ -131,14 +135,14 @@ impl Validator<'_> {
                 let from = self.schedule_part(file, &format!("{path}.from"), from_node, TimeOfDay::parse, time_hint);
                 let to = self.schedule_part(file, &format!("{path}.to"), to_node, TimeOfDay::parse_end, time_hint);
                 if from.is_some() && from == to {
-                    let hint = "Give the window a length; for the whole day write from: \"00:00\" and to: \"24:00\".";
+                    let hint = "Give the window a length; for the whole day give 00:00 as `from` and 24:00 as `to`.";
                     self.report(diag::RULE_SCHEDULE, file, &format!("{path}.to"), to_node.span, "`to` equals `from`", hint);
                     return None;
                 }
                 Some(Trigger::Window(Window { from: from?, to: to?, days: days? }))
             }
             _ => {
-                let hint = "Write `at: \"02:00\"` for one moment, or `from: \"06:00\"` and `to: \"20:00\"` for a window.";
+                let hint = "Give `at`, such as 02:00, for one moment, or `from` and `to`, such as 06:00 and 20:00, for a window.";
                 self.report(diag::RULE_SCHEDULE, file, path, rule.key_span, "a schedule is `at`, or `from` and `to`", hint);
                 None
             }

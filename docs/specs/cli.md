@@ -486,8 +486,10 @@ iron edit --edits '[{"op": "set", "ref": "…", "value": 34}, …]'   # together
 A value is written as in the YAML file. What an edit answers and when it
 refuses is in [agent-interface.md](agent-interface.md#editing-and-testing);
 how it keeps the rest of the file is in
-[config-lifecycle.md](config-lifecycle.md). The CLI writes a change that can
-move equipment and says so.
+[config-lifecycle.md](config-lifecycle.md). Before `iron edit`, `generate`,
+`package`, `plc import`, or `probe --write` writes a change that can move
+equipment, it asks the person at the terminal
+([agent-interface.md](agent-interface.md#what-only-a-person-decides)).
 
 ## iron review
 

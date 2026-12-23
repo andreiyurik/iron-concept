@@ -206,11 +206,21 @@ valve opens is found. The vectors are
   anything: it answers `needs_person` with the diff, and `apply`, the CLI
   command by which a person makes exactly that change. A person lifts this
   for one server by starting it with `--allow-equipment-changes`. `REQ-AGT-019 integration`
+- A person's request, or "I approve" in a chat, is not acceptance. A person
+  accepts by running that command in their own terminal: before the CLI
+  writes such a change, by any operation, it MUST show the change and ask on
+  the controlling terminal, never on standard input, and only `yes` writes
+  it. Without a terminal it MUST write nothing, answer `needs_person` as over
+  MCP, and exit 1. No flag or environment variable skips the question; a dry
+  run asks nothing. `REQ-AGT-040 integration`
+- A `yes` MUST write exactly the change that was shown: if a file of the
+  project changed while the person read, nothing is written. `REQ-AGT-041 integration`
 
-**What this does not protect against.** It stops an agent that has only the
-MCP tools. An agent that can also write files or run a shell can edit the
-YAML, run `iron edit` itself, or add the flag to `.mcp.json`; IRON cannot
-tell that agent from a person. For it the boundary is the review: a
+**What this does not protect against.** It stops an agent that uses the MCP
+tools or the CLI as they are. An agent that can write files or run a shell
+can still edit the YAML, give the CLI a terminal of its own and type `yes`,
+or change how `.mcp.json` starts the server; IRON cannot tell that agent
+from a person. For it the boundary is the review: a
 protected branch, `iron review … --check` in CI
 ([cli.md](cli.md#iron-review)), code owners, and a deployment that only a
 person starts. Editing `config/` never sends a command.
