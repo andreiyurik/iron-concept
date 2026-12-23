@@ -18,7 +18,8 @@ lines left out.
 
 IRON is one program, `iron`. It runs on Debian 12, Ubuntu 22.04, or a newer
 64-bit Linux. On Debian and Ubuntu, first install the two tools this page uses:
-curl downloads files, and Git keeps the history of your project.
+curl downloads files, and Git keeps the history of your project. When it asks
+`[Y/n]`, press Enter.
 
 ```bash
 sudo apt install curl git
@@ -105,7 +106,7 @@ watching config/ — save a file to apply it; stop with Ctrl-C
 ```
 
 Open <http://127.0.0.1:4000> in a browser and choose **Pump station**. A tank is
-filling and its level moves. Find the card **Pump 1**, press **Start…**, then
+filling and its level moves. Scroll down to the card **Pump 1**, press **Start…**, then
 **Confirm**. The card says *Confirmed*, the pump runs, and the level begins to fall.
 
 Nothing here is real: `iron dev` reads only a simulator and never opens a
@@ -181,8 +182,8 @@ git add --all
 git commit --quiet --message "Warn earlier when the tank fills"
 ```
 
-`git log` now shows both commits (`q` leaves it too). `git revert --no-edit HEAD`
-would undo the last one.
+`git log` now shows both commits (`q` leaves it too). To undo the last one some day, type
+`git revert --no-edit HEAD`: the old limit is back, and the history keeps both changes.
 Stop the station with Ctrl-C in the first terminal.
 
 ## Next

@@ -17,6 +17,8 @@ A device keeps its values in numbered boxes called *registers*; this page reads 
 > IRON has never been connected to a real PLC. Use your device's address, and
 > compare each number with the device's own display.
 
+**No device yet?** Give a tag invented values instead: [the last section](#no-device-yet).
+
 You need the `iron` program ([install](first-project.md#1-install)), the
 device's register list from its manual, and permission to read the device: this
 is traffic on a plant network.
@@ -172,5 +174,22 @@ The steps are the same, but `iron probe` reads Modbus only.
 | Siemens S7 | `s7://plc_s7/DB10.DBD4` | [S7](../specs/protocol-drivers.md#siemens-s7): the PLC must permit PUT/GET, which has no login: keep it inside the control network |
 | OPC UA | `opcua://plc_opc/ns=3;s=Reactor.Temp` | [OPC UA](../specs/protocol-drivers.md#opc-ua): encryption and login |
 | MQTT | `mqtt://broker/tele/barn/SENSOR?field=DS18B20.Temperature` | [MQTT](../specs/protocol-drivers.md#mqtt): sensors behind a broker |
+
+## No device yet
+
+`iron dev` talks to no device, so a tag without `simulate` shows **UNKNOWN** there. Say
+how its value moves, and you can build the alarms and the screen before the sensor
+arrives. In the `my_station` project from [Your first project](first-project.md):
+
+```bash
+cd ~/iron-projects/my_station
+iron generate tag well.level --source modbus://ps_plc/holding/0x0100 --type float32 --unit m --range "[0, 10]" --simulate "sine:2:8:60s"
+iron dev
+```
+
+`sine:2:8:60s` swings between 2 and 8 once a minute. IRON makes a screen for every
+area by itself: choose **Well** on the left. `simulate` acts only under `iron dev`;
+`iron server` reads the address in `source`. To arrange a screen yourself,
+`iron generate dashboard well` writes the one you see into `config/dashboards/well.yaml`.
 
 Next: [A pump and ten more](a-pump-and-ten-more.md).
