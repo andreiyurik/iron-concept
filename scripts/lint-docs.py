@@ -8,10 +8,11 @@ import tokenize
 
 errors: list[str] = []
 VENDORED = {"node_modules", "target"}
+DERIVED = os.path.join("site", "src", "content", "docs", "")
 
 
 def files(pattern: str) -> list[str]:
-    return [f for f in glob.glob(pattern, recursive=True) if not VENDORED & set(f.split(os.sep))]
+    return [f for f in glob.glob(pattern, recursive=True) if not VENDORED & set(f.split(os.sep)) and not f.startswith(DERIVED)]
 
 
 for f in files("**/*.md"):

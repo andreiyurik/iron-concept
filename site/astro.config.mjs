@@ -45,7 +45,6 @@ export default defineConfig({
             guide('Packages', 'packages'),
             guide('CODESYS and TwinCAT', 'codesys'),
             guide('Extend IRON', 'extend-iron'),
-            guide('Test first', 'tdd'),
           ],
         },
         {
@@ -68,6 +67,7 @@ export default defineConfig({
           collapsed: true,
           items: [
             { label: 'Roadmap', slug: 'business/roadmap' },
+            guide('Test first on IRON itself', 'tdd'),
             { label: 'Honest comparison', slug: 'vision/honest-comparison' },
             { label: 'Specifications', collapsed: true, items: [{ autogenerate: { directory: 'specs' } }] },
             { label: 'Decisions', collapsed: true, items: [{ autogenerate: { directory: 'decisions' } }] },

@@ -4,6 +4,7 @@ import datetime
 import glob
 import importlib.machinery
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -103,6 +104,19 @@ class TestCheckJob(unittest.TestCase):
         self.assertEqual(steps["clippy"], "cargo clippy --all-targets --locked -- -D warnings")
         self.assertEqual(steps["test"], "cargo test --locked")
         self.assertIn("scripts/crate-graph.py", steps["crate-graph"])
+
+
+class TestSite(unittest.TestCase):
+    def test_req_ops_026_the_site_is_built_from_docs_and_a_dead_link_fails_ci(self):
+        site = os.path.join(ROOT, "site")
+        written = subprocess.run(["git", "ls-files", "src/content/docs"], cwd=site, capture_output=True, text=True, check=True).stdout.split()
+        self.assertEqual(written, ["src/content/docs/index.mdx"])
+        with open(os.path.join(ROOT, ".github/workflows/site.yml"), encoding="utf-8") as file:
+            workflow = file.read()
+        self.assertIn("run: npm run build", workflow)
+        self.assertIn("run: node scripts/links.mjs", workflow)
+        with open(os.path.join(site, "package.json"), encoding="utf-8") as file:
+            self.assertEqual(json.load(file)["scripts"]["build"], "npm run pages && astro build")
 
 
 class TestUnsafe(unittest.TestCase):
