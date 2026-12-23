@@ -34,6 +34,7 @@ for the installed service. If you start IRON by hand from a folder, read
    ```text
    saving 172.0 kB; the site keeps running
    ✅ farm is saved in /mnt/usb/farm.tar
+      it is the data in /var/lib/iron
       177.7 kB, as it was at 2026-12-23 06:12:46 UTC; read back and checked
       it holds values on their way to the history, the command journal, the history, the alarms, users and tokens
       it does not hold the configuration: config/ is text you keep in Git
@@ -116,6 +117,9 @@ With `iron dev`, open the project's folder and type:
 iron backup /mnt/usb/farm.tar
 iron restore /mnt/usb/farm.tar
 ```
+
+The answer names the folder and says that the data is simulated: this is
+not a backup of a real site.
 
 With `iron server`, add `--data-dir` and the folder you start it with.
 

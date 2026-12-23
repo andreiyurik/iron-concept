@@ -70,7 +70,7 @@ never the first. How to use the two commands:
   open in the data directory they MUST open with that owner's rights, and
   only plain files, so a link there reaches nothing its owner could not.
   They MUST work in a new directory of their own and refuse a folder that
-  other users of the computer can change. `REQ-OPS-024 integration`
+  other users of the computer can reach and change. `REQ-OPS-024 integration`
 - Every plain file in `tls/` and `opcua/` is saved. What is not saved is
   named in the answer.
 - `iron restore FILE` MUST refuse a snapshot of a newer binary, snapshot
@@ -94,10 +94,14 @@ never the first. How to use the two commands:
   counts as an unclean stop, so the start annunciates that alarm events
   since the backup may be lost. `REQ-OPS-022 integration`
 - A snapshot records where the edge buffer was when `IRON_BUFFER_PATH` kept
-  it outside the data directory. The restore MUST then print the command
-  that puts the restored buffer there, and MUST NOT announce a gap that only
+  it anywhere but in `buffer.db` of the data directory. The restore MUST
+  then print the command that puts the restored buffer there, or say what is
+  missing when that folder does not exist or is not the service's, and MUST NOT announce a gap that only
   that buffer can mark. It refuses while an old buffer is still at that
   path. `REQ-OPS-023 integration`
+- Text in a snapshot is not trusted: the restore MUST refuse a snapshot
+  whose fields hold control or invisible characters or a relative path, and
+  every answer shows such characters escaped. `REQ-OPS-025 integration`
 - The answer names the history the next start deletes because it is older
   than its retention, and how to keep it. A start that deletes history
   writes one line about it to the process log.

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 
 use iron_command::Journal;
 use iron_config::diag::plural;
+use iron_config::visible::one_line;
 use iron_domain::history::{Keep, Retention};
 use iron_domain::time::Timestamp;
 use iron_notify::text::{duration, utc};
@@ -12,7 +13,7 @@ use iron_sqlite::{owner_only_file, Profile};
 
 use super::archive::{self, Manifest};
 use super::places::{content, parent_of, Content, Place, SERVICE_PROJECT};
-use super::trust::{am_root, open_regular, refuse_a_folder_others_can_change, started_by_root, ActingAs, Owner};
+use super::trust::{am_root, as_the_folders_owner, open_regular, started_by_root, ActingAs, Owner};
 use super::{
     is_a_certificate, make_private_directory, now, plain, reason, rename_to_a_free_name, room_for, size, suffixed, swap, sync_directory,
     Failure, While, DISK_FULL, KNOWN,
@@ -38,7 +39,7 @@ enum Configuration {
 pub enum Buffer {
     InPlace,
     MarksNoGap,
-    Elsewhere { waiting: usize, at: PathBuf, command: String },
+    Elsewhere { waiting: usize, at: PathBuf, command: Option<String>, in_the_way: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -54,6 +55,7 @@ pub struct Restored {
     pub buffer: Buffer,
     pub deleted_at_the_start: Vec<(&'static str, Keep)>,
     belongs_to: Option<String>,
+    what_it_is: String,
     age: String,
     configuration: Configuration,
     start_command: String,
@@ -61,8 +63,8 @@ pub struct Restored {
 
 impl fmt::Display for Restored {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let site = self.site.as_deref().unwrap_or("the site");
-        writeln!(f, "✅ {site} is back in {}, as it was at {} ({})", plain(&self.dir), utc(self.taken_at), self.age)?;
+        let site = self.site.as_deref().map_or("the site".to_string(), one_line);
+        writeln!(f, "✅ {site} is back in {}, as it was at {} ({})", self.what_it_is, utc(self.taken_at), self.age)?;
         match &self.kept_aside {
             Some(old) => writeln!(f, "   the data that was here before is kept in {}", plain(old))?,
             None => writeln!(f, "   there was no data here before")?,
@@ -78,10 +80,20 @@ impl fmt::Display for Restored {
                 f,
                 "⚠️  what happened after the backup is not in it, and the history will not mark that gap: the backup holds no buffer that says where it begins"
             )?,
-            Buffer::Elsewhere { waiting, at, command } => {
+            Buffer::Elsewhere { waiting, at, command, in_the_way } => {
                 let values = plural(*waiting, "waiting message");
-                writeln!(f, "⚠️  one step is left: this site keeps its buffer in {}, and {values} are not in place yet", plain(at))?;
-                writeln!(f, "   before you start, type: {command}")?;
+                writeln!(f, "⚠️  one step is left: by the backup, this site keeps its buffer in {}, and {values} are not in place yet", plain(at))?;
+                writeln!(f, "   compare that path with {BUFFER_PATH_VARIABLE} in the settings of the service here: it must be the same")?;
+                match command {
+                    Some(command) => writeln!(f, "   if it is, type before you start: {command}")?,
+                    None => writeln!(
+                        f,
+                        "   {}: put that right, then move {} to {} before you start",
+                        in_the_way.as_deref().unwrap_or("the folder is not ready"),
+                        plain(&self.dir.join(BUFFER_FILE)),
+                        plain(at)
+                    )?,
+                }
                 writeln!(f, "   without it they are lost, and the history does not mark the gap since the backup")?;
             }
         }
@@ -120,13 +132,13 @@ impl fmt::Display for Restored {
             Configuration::Differs { saved, here } => writeln!(
                 f,
                 "⚠️  the configuration here is {}, the backup was taken under {}. The backup does not hold it: check out the matching commit in Git, or start if the change is meant",
-                short_hash(here),
-                short_hash(saved)
+                one_line(short_hash(here)),
+                one_line(short_hash(saved))
             )?,
             Configuration::NotCompared { saved, why } => writeln!(
                 f,
                 "⚠️  the backup does not hold the configuration{}; it was not compared: {why}",
-                saved.as_deref().map(|hash| format!(" (it was {})", short_hash(hash))).unwrap_or_default()
+                saved.as_deref().map(|hash| format!(" (it was {})", one_line(short_hash(hash)))).unwrap_or_default()
             )?,
         }
         write!(f, "next: {}", self.start_command)
@@ -138,7 +150,7 @@ impl Restored {
         if self.in_manual.is_empty() {
             "none".to_string()
         } else {
-            self.in_manual.join(", ")
+            one_line(&self.in_manual.join(", "))
         }
     }
 }
@@ -326,16 +338,19 @@ fn settle(dir: &Path, owner: Option<Owner>) -> io::Result<()> {
     owner.map_or(Ok(()), |owner| owner.take(&File::open(dir)?))
 }
 
-fn how_to_place_the_buffer(at: &Path, place: &Place, owner: Option<Owner>) -> String {
+fn buffer_elsewhere(waiting: usize, at: &Path, place: &Place) -> Buffer {
     let sudo = if started_by_root() { "sudo " } else { "" };
     let folder = parent_of(at);
-    let missing_folder = if folder.is_dir() {
-        String::new()
-    } else {
-        let owned = owner.map(|owner| format!("-o {} -g {} ", owner.uid, owner.gid)).unwrap_or_default();
-        format!("{sudo}install -d -m 700 {owned}{} && ", plain(folder))
+    let service = Owner::of(&place.dir);
+    let in_the_way = match (Owner::of(folder), service) {
+        (None, _) => Some(format!("the folder {} does not exist", plain(folder))),
+        (Some(found), Some(service)) if found.uid != service.uid => {
+            Some(format!("the folder {} belongs to {}, not to {}", plain(folder), found.name(), service.name()))
+        }
+        _ => None,
     };
-    format!("{missing_folder}{sudo}mv {} {}", plain(&place.dir.join(BUFFER_FILE)), plain(at))
+    let command = in_the_way.is_none().then(|| format!("{sudo}mv {} {}", plain(&place.dir.join(BUFFER_FILE)), plain(at)));
+    Buffer::Elsewhere { waiting, at: at.to_path_buf(), command, in_the_way }
 }
 
 fn compare_configuration(saved: Option<String>, project: Option<&Path>, place: &Place) -> (Configuration, Retention) {
@@ -381,32 +396,6 @@ fn open_backup(file: &Path) -> Result<File, Failure> {
     }
 }
 
-struct Hands {
-    old_owner: Option<Owner>,
-    next_owner: Option<Owner>,
-    _as_the_folders_owner: Option<ActingAs>,
-}
-
-fn choose_hands(place: &Place) -> Result<Hands, Failure> {
-    let old_owner = Owner::of(&place.dir);
-    let next_owner = place.next_owner().filter(|_| am_root());
-    let folder = parent_of(&place.dir);
-    let folder_owner = Owner::of(folder).filter(|owner| am_root() && owner.uid != 0);
-    if let (Some(folder_owner), Some(next)) = (folder_owner, next_owner) {
-        if folder_owner.uid != next.uid {
-            return Err(Failure::new(format!(
-                "{} is for {}, but the folder around it belongs to {}, who could change the data on its way. Give both to one user, then restore again. Nothing was changed",
-                plain(&place.dir),
-                next.name(),
-                folder_owner.name()
-            )));
-        }
-    }
-    let acting = ActingAs::owner(folder_owner)?;
-    refuse_a_folder_others_can_change(folder)?;
-    Ok(Hands { old_owner, next_owner, _as_the_folders_owner: acting })
-}
-
 fn restore_into(file: &Path, place: &Place, project: Option<&Path>, tell: &mut dyn FnMut(&str)) -> Result<Restored, Failure> {
     let dir = &place.dir;
     let archive = open_backup(file)?;
@@ -423,9 +412,11 @@ fn restore_into(file: &Path, place: &Place, project: Option<&Path>, tell: &mut d
         return Err(Failure::new(format!("{} belongs to another user. Put sudo in front of the command. Nothing was changed", plain(dir))));
     }
     let (configuration, retention) = compare_configuration(manifest.config_hash.clone(), project, place);
-    let hands = choose_hands(place)?;
+    let old_owner = Owner::of(dir);
+    let next_owner = place.next_owner().filter(|_| am_root());
+    let _as_the_folders_owner = as_the_folders_owner(dir, next_owner)?;
     let _held_for_the_old = {
-        let _as_owner = ActingAs::owner(hands.old_owner)?;
+        let _as_owner = ActingAs::owner(old_owner)?;
         let held = hold(place, found)?;
         refuse_a_buffer_elsewhere(place, &manifest)?;
         held
@@ -439,7 +430,7 @@ fn restore_into(file: &Path, place: &Place, project: Option<&Path>, tell: &mut d
     let deleted_at_the_start = iron_historian::outlived(&staging.dir.join(HISTORIAN_FILE), &retention, at)
         .map_err(|e| Failure::new(format!("{HISTORIAN_FILE} in the backup cannot be used ({e}). Nothing was changed")))?;
     let _held_for_the_new = claim(&staging, &manifest)?;
-    settle(&staging.dir, hands.next_owner.filter(|_| am_root())).while_(|| staging.writing())?;
+    settle(&staging.dir, next_owner.filter(|_| am_root())).while_(|| staging.writing())?;
     let kept_aside = put_in_place(staging, place, found)?;
     let taken_at = Timestamp::from_epoch_ms(manifest.taken_at);
     let age = at.saturating_since(taken_at);
@@ -453,16 +444,13 @@ fn restore_into(file: &Path, place: &Place, project: Option<&Path>, tell: &mut d
         unfinished_commands: prepared.unfinished_commands,
         unsent_messages: prepared.unsent_messages,
         buffer: match &manifest.buffer_was_at {
-            Some(at) if manifest.files.contains_key(BUFFER_FILE) => Buffer::Elsewhere {
-                waiting: prepared.waiting_in_the_buffer,
-                at: PathBuf::from(at),
-                command: how_to_place_the_buffer(Path::new(at), place, hands.next_owner),
-            },
+            Some(at) if manifest.files.contains_key(BUFFER_FILE) => buffer_elsewhere(prepared.waiting_in_the_buffer, Path::new(at), place),
             _ if prepared.marks_the_gap => Buffer::InPlace,
             _ => Buffer::MarksNoGap,
         },
         deleted_at_the_start,
-        belongs_to: hands.next_owner.map(Owner::name),
+        what_it_is: place.what_it_is(),
+        belongs_to: next_owner.map(Owner::name),
         age: if age.is_positive() {
             format!("{} ago", duration(age))
         } else {

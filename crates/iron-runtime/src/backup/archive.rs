@@ -2,7 +2,9 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Seek, Write};
+use std::path::{Component, Path};
 
+use iron_config::visible::first_invisible;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
@@ -45,18 +47,22 @@ impl Manifest {
     fn parse(text: &[u8]) -> io::Result<Manifest> {
         let read = || {
             let found: Value = serde_json::from_slice(text).ok()?;
-            let optional = |name: &str| found[name].as_str().map(str::to_string);
+            let optional = |name: &str, fits: fn(&str) -> bool| match &found[name] {
+                Value::Null => Some(None),
+                Value::String(text) if is_one_visible_line(text) && fits(text) => Some(Some(text.clone())),
+                _ => None,
+            };
             let files = found["files"].as_object()?.iter().map(|(name, bytes)| Some((name.clone(), bytes.as_u64()?)));
             let files = files.collect::<Option<BTreeMap<String, u64>>>()?;
             files.values().try_fold(0_u64, |sum, bytes| sum.checked_add(*bytes))?;
             Some(Manifest {
                 format: found["format"].as_u64()?,
-                iron: optional("iron")?,
+                iron: optional("iron", |_| true)??,
                 config_format: found["config_format"].as_u64()?,
-                config_hash: optional("config_hash"),
-                site: optional("site"),
+                config_hash: optional("config_hash", |hash| hash.chars().all(|c| c.is_ascii_alphanumeric()))?,
+                site: optional("site", |_| true)?,
                 taken_at: found["taken_at_ms"].as_i64().filter(|at| (0..=LATEST_TIME_MS).contains(at))?,
-                buffer_was_at: optional("buffer_was_at"),
+                buffer_was_at: optional("buffer_was_at", is_a_plain_absolute_path)?,
                 files,
             })
         };
@@ -66,6 +72,15 @@ impl Manifest {
     pub fn bytes(&self) -> u64 {
         self.files.values().sum()
     }
+}
+
+fn is_one_visible_line(text: &str) -> bool {
+    !text.contains(['\n', '\t']) && first_invisible(text).is_none()
+}
+
+fn is_a_plain_absolute_path(text: &str) -> bool {
+    let path = Path::new(text);
+    path.is_absolute() && path.file_name().is_some() && !text.ends_with('/') && !path.components().any(|part| part == Component::ParentDir)
 }
 
 fn damaged(what: String) -> io::Error {
