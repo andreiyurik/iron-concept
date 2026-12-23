@@ -61,7 +61,7 @@ the part you want to change. What each crate does is in
 | `docs/guides/` | For users: one task per page |
 | `docs/specs/` | How IRON must behave; every MUST has a number ([index](docs/requirements.md)) |
 | `docs/decisions/` | Why it is built this way, one decision per file |
-| `docs/vision/`, `docs/business/` | [The problem](docs/vision/problem.md), [what we believe](docs/vision/beliefs.md), [for whom](docs/vision/personas.md), and [what waits](docs/business/deferred.md) |
+| `docs/vision/`, `docs/business/` | [Why IRON](docs/vision/why.md), [what we believe](docs/vision/beliefs.md), [for whom](docs/vision/personas.md), and [what waits](docs/business/deferred.md) |
 | `conformance/` | Inputs and required outputs that tests read ([README](conformance/README.md)) |
 | `examples/` | Complete projects that must always be valid |
 

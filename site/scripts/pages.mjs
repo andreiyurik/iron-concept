@@ -11,7 +11,7 @@ const SITE = 'https://andreiyurik.github.io/iron-concept';
 const INK = '#1f2328';
 const PAPER = '#e6edf3';
 const FOLDERS = ['docs/guides', 'docs/guides/learn', 'docs/specs', 'docs/decisions'];
-const SINGLE = ['docs/status.md', 'docs/glossary.md', 'docs/vision/honest-comparison.md', 'docs/business/roadmap.md'];
+const SINGLE = ['docs/status.md', 'docs/glossary.md', 'docs/vision/why.md', 'docs/vision/honest-comparison.md', 'docs/business/roadmap.md'];
 const HOME = 'docs/START-HERE.md';
 const LONGEST_DESCRIPTION = 200;
 

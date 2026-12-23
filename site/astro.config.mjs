@@ -20,6 +20,7 @@ export default defineConfig({
         {
           label: 'Start',
           items: [
+            { label: 'Why IRON', slug: 'vision/why' },
             guide('Your first project', 'first-project'),
             guide('Connect a device', 'connect-a-device'),
             guide('A pump, and ten more', 'a-pump-and-ten-more'),

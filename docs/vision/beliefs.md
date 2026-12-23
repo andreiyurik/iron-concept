@@ -28,8 +28,9 @@ You pay more as your factory grows. The software becomes a tax on operational
 visibility. IRON has unlimited tags. Growth is never punished.
 
 **A $150 computer is enough.**
-Reliability comes from redundancy architecture, not from a price tag. Two $150
-mini-PCs with automatic failover beat one $15,000 server with one power supply.
+Reliability comes from redundancy, not from a price tag: a spare $150 mini-PC
+and a [backup](../guides/backup.md) get a small site running again.
+Automatic failover between two of them is not built ([deferred](../business/deferred.md)).
 The idea that monitoring requires expensive certified hardware is a story
 vendors tell to protect margins. (Where certified hardware *is* warranted —
 safety systems — IRON doesn't play; see
