@@ -30,7 +30,7 @@ export function feedbackText(
   return state.quality === 'GOOD' ? text : `${text} ${qualityText(state, tags.get(path))}`;
 }
 
-export function describe(entry: CommandEntry, told = ''): string {
+export function describe(entry: CommandEntry, told = false): string {
   if (entry.outcome_unknown && !entry.final) return UNFOLLOWED_TEXT;
   const reason = entry.explanation && !told ? `. ${sentence(entry.explanation)}` : '';
   switch (entry.state) {

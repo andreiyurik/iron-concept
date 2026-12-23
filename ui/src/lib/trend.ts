@@ -1,4 +1,4 @@
-import type { Point } from './types';
+import type { Point, Quality } from './types';
 import type { Width } from './history';
 
 export type Columns = (number | null)[][];
@@ -19,17 +19,23 @@ export const RANGES: TrendRange[] = [
 
 export const MAX_PENS = 6;
 
+function held<T>(points: Point[], xs: number[], read: (point: Point) => T): (T | null)[] {
+  let next = 0;
+  let last: T | null = null;
+  return xs.map((x) => {
+    while (next < points.length && points[next].ts <= x) last = read(points[next++]);
+    return last;
+  });
+}
+
 export function align(pens: Point[][], from: number, to: number): Columns {
   const stamps = new Set<number>([from, to]);
   for (const points of pens) for (const p of points) if (p.ts > from && p.ts < to) stamps.add(p.ts);
   const xs = [...stamps].sort((a, b) => a - b);
-  const held = pens.map((points) => {
-    let next = 0;
-    let value: number | null = null;
-    return xs.map((x) => {
-      while (next < points.length && points[next].ts <= x) value = points[next++].value;
-      return value;
-    });
-  });
-  return [xs.map((x) => x / 1000), ...held];
+  return [xs.map((x) => x / 1000), ...pens.map((points) => held(points, xs, (p) => p.value))];
+}
+
+export function qualitiesAt(pens: Point[][], seconds: (number | null)[]): (Quality | null)[][] {
+  const xs = seconds.map((s) => Math.round((s ?? 0) * 1000));
+  return pens.map((points) => held(points, xs, (p) => p.quality ?? null));
 }

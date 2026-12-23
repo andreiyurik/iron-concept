@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { TagInfo } from './types';
+  import type { Quality, TagInfo, TagState } from './types';
 
   export interface Pen {
     path: string;
@@ -28,11 +28,13 @@
   import 'uplot/dist/uPlot.min.css';
   import { untrack } from 'svelte';
   import { axisTime, formatReading } from './display';
+  import { link } from './link.svelte';
+  import QualityBadge from './QualityBadge.svelte';
   import type { Columns } from './trend';
 
   const NO_UNIT = 'value';
 
-  let { pens, data, from, to, height = 340 }: { pens: Pen[]; data: Columns; from: number; to: number; height?: number } = $props();
+  let { pens, data, qualities, from, to, height = 340 }: { pens: Pen[]; data: Columns; qualities: (Quality | null)[][]; from: number; to: number; height?: number } = $props();
 
   let host: HTMLDivElement;
   let chart: uPlot | undefined;
@@ -132,6 +134,14 @@
     const value = data[index + 1]?.[at];
     return value === null || value === undefined ? '—' : formatReading(value, pens[index].tag);
   }
+
+  function stateOf(index: number): TagState | null {
+    const quality = qualities[index]?.[at] ?? null;
+    if (quality === null) return null;
+    const lost = link.blind && cursor === null && quality === 'GOOD';
+    const ts = (data[0][at] ?? 0) * 1000;
+    return { value: data[index + 1]?.[at] ?? null, quality: lost ? 'UNCERTAIN' : quality, ts, clock_suspect: false, last_known: lost };
+  }
 </script>
 
 <div class="trend" data-testid="trend-chart" data-series={pens.length} data-points={data[0]?.length ?? 0}>
@@ -148,8 +158,8 @@
               <line x1="0" y1="5" x2="40" y2="5" stroke="var({penStyle(index).tone})" stroke-width="2" stroke-dasharray={dash(index)} />
             </svg>
           </td>
-          <td><span title={pen.path}>{pen.label}</span>{#if pen.detail} <span class="quiet">{pen.detail}</span>{/if}</td>
-          <td class="num"><span data-testid="pen-value-{pen.path}">{reading(index)}</span></td>
+          <td><span title={pen.path}>{pen.label}</span>{#if pen.detail}{' '}<span class="quiet">{pen.detail}</span>{/if}</td>
+          <td class="num"><QualityBadge state={stateOf(index)} tag={pen.tag} testid="pen-quality-{pen.path}" /> <span data-testid="pen-value-{pen.path}">{reading(index)}</span></td>
           <td class="unit quiet">{pen.unit ?? ''}</td>
         </tr>
       {/each}

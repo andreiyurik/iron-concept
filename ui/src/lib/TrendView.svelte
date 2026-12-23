@@ -1,10 +1,10 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import type { Point, TagInfo } from './types';
+  import type { Point, Quality, TagInfo } from './types';
   import { tagLabel } from './display';
   import { fetchPoints } from './history';
   import { link } from './link.svelte';
-  import { align, type Columns, type TrendRange } from './trend';
+  import { align, qualitiesAt, type Columns, type TrendRange } from './trend';
   import TrendChart from './TrendChart.svelte';
 
   interface Props {
@@ -18,7 +18,7 @@
 
   let { paths, byPath, range, follow, height, labelOf }: Props = $props();
 
-  let loaded = $state<{ key: string; from: number; to: number; data: Columns }>({ key: '', from: 0, to: 0, data: [[]] });
+  let loaded = $state<{ key: string; from: number; to: number; data: Columns; qualities: (Quality | null)[][] }>({ key: '', from: 0, to: 0, data: [[]], qualities: [] });
   let lastPoints = new Map<string, Point[]>();
   let unavailable = $state(0);
   let generation = 0;
@@ -40,7 +40,8 @@
     unavailable = results.filter((r) => r === null).length;
     const kept = results.map((points, index) => points ?? lastPoints.get(names[index]) ?? []);
     lastPoints = new Map(names.map((path, index) => [path, kept[index]]));
-    loaded = { key: wanted, from, to, data: align(kept, from, to) };
+    const data = align(kept, from, to);
+    loaded = { key: wanted, from, to, data, qualities: qualitiesAt(kept, data[0]) };
   }
 
   $effect(() => {
@@ -67,7 +68,7 @@
   <p class="banner fault-text" role="alert">History could not be read for {unavailable} {unavailable === 1 ? 'pen' : 'pens'}.</p>
 {/if}
 {#if loaded.key === key}
-  <TrendChart {pens} data={loaded.data} from={loaded.from} to={loaded.to} {height} />
+  <TrendChart {pens} data={loaded.data} qualities={loaded.qualities} from={loaded.from} to={loaded.to} {height} />
 {:else}
   <p class="muted">{link.blind ? 'No live data: history cannot be read.' : 'Loading history…'}</p>
 {/if}

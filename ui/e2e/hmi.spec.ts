@@ -257,3 +257,26 @@ test('REQ-VIS-053: the quality badge keeps its distance from the limit in the al
   const limit = (await cell.getByTestId('alarm-limit').boundingBox())!;
   expect(limit.x - (badge.x + badge.width)).toBeGreaterThanOrEqual(3);
 });
+
+test('REQ-VIS-042: under a trend, a latest value and one at the cursor name a quality that is not GOOD', async ({ page }) => {
+  const now = Date.now();
+  const [uncertain, bad, silent] = [...pens, alarmTag];
+  const samples = (first: string, last: string) => [
+    { kind: 'value', ts: now - 500_000, value: 20, quality: first, clock_suspect: false, carried: false },
+    { kind: 'value', ts: now - 200_000, value: 30, quality: last, clock_suspect: false, carried: false },
+  ];
+  const items: Record<string, unknown[]> = { [uncertain]: samples('GOOD', 'UNCERTAIN'), [bad]: samples('UNCERTAIN', 'BAD'), [silent]: [] };
+  await page.route('**/api/v1/history?*', (route) => route.fulfill({ json: { items: items[new URL(route.request().url()).searchParams.get('tag')!] ?? [] } }));
+  await page.goto(`/#/trends/${encodeURIComponent([uncertain, bad, silent].join(','))}`);
+  const quality = (pen: string) => page.getByTestId(`pen-quality-${pen}`);
+  await expect(page.getByTestId(`pen-value-${uncertain}`)).toHaveText(/^30/, { timeout: 20_000 });
+  await expect(quality(uncertain)).toHaveText('UNCERTAIN · SIMULATED');
+  await expect(page.getByTestId(`pen-value-${bad}`)).toHaveText('—');
+  await expect(quality(bad)).toHaveText('BAD');
+  await expect(quality(silent)).toHaveText('UNKNOWN');
+  const plot = (await page.locator('.u-over').boundingBox())!;
+  await page.mouse.move(plot.x + plot.width * 0.4, plot.y + plot.height / 2);
+  await expect(page.getByTestId('trend-legend')).toContainText('At cursor');
+  await expect(quality(uncertain)).toHaveCount(0);
+  await expect(quality(bad)).toHaveText('UNCERTAIN · SIMULATED');
+});

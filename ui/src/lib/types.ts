@@ -62,6 +62,7 @@ export interface Bucket {
 export interface Point {
   ts: number;
   value: number | null;
+  quality?: Quality;
 }
 
 export interface Diagnostic {
