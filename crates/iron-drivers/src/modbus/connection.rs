@@ -304,7 +304,7 @@ async fn read_between_writes<L: Line>(
     client: &mut Client<L>,
     inbox: &mut Inbox<WriteRequest>,
     block: &Block,
-) -> Result<Reply, Interrupted> {
+) -> Result<(Instant, Reply), Interrupted> {
     let mut attempt = 0;
     loop {
         let mut place = client.place_among_polls();
@@ -320,10 +320,11 @@ async fn read_between_writes<L: Line>(
             }
         };
         let turn = client.turn(Some(place)).await;
+        let sent = Instant::now();
         match client.read_once(turn, block.table, block.start, block.count).await {
             Err(ReadError::AskAgain) => {}
             Err(e) if e.may_be_asked_again() && attempt < client.retries() => attempt += 1,
-            result => return result.map_err(Interrupted::ByTheRead),
+            result => return result.map(|reply| (sent, reply)).map_err(Interrupted::ByTheRead),
         }
     }
 }
@@ -350,8 +351,8 @@ async fn session<M: Medium>(shared: &Shared<M>, line: M::Line, inbox: &mut Inbox
                 }
             }
             let block = &block;
-            let reply = match read_between_writes(&shared.link, &mut client, inbox, block).await {
-                Ok(reply) => reply,
+            let (at, reply) = match read_between_writes(&shared.link, &mut client, inbox, block).await {
+                Ok(answered) => answered,
                 Err(Interrupted::ByAWrite) => return End::Failed,
                 Err(Interrupted::ByTheRead(error)) => {
                     if let Some((what, hint)) = trouble(&error) {
@@ -380,7 +381,6 @@ async fn session<M: Medium>(shared: &Shared<M>, line: M::Line, inbox: &mut Inbox
                     return End::Failed;
                 }
             };
-            let at = Instant::now();
             shared.link.health.answered();
             if let Some(answered) = client.take_unit_mismatch() {
                 if !shared.unit_reported.swap(true, Ordering::SeqCst) {

@@ -46,6 +46,7 @@ impl PartialEq for Seen {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
     Reading { connection: Arc<str>, at: Instant, outcomes: Vec<(usize, Outcome)> },
+    Unchanged { connection: Arc<str>, at: Instant, outcomes: Vec<(usize, Outcome)> },
     Undecodable { connection: Arc<str>, point: usize },
     Notice { connection: Arc<str>, what: &'static str, detail: String, payload: Option<String>, repeats: u32 },
     Checkpoint(Seen),
@@ -77,11 +78,17 @@ pub trait Driver: Send {
     fn write_handle(&self) -> Box<dyn WriteHandle>;
 }
 
+pub type ReadAgain = Arc<dyn Fn() + Send + Sync>;
+
 pub trait WriteHandle: Send + Sync {
     fn target(&self, address: &Address, ty: TagType) -> Result<Box<dyn Target>, String>;
 
     fn target_confirmed_by(&self, address: &Address, ty: TagType, _feedback: &[&Address]) -> Result<Box<dyn Target>, String> {
         self.target(address, ty)
+    }
+
+    fn read_again(&self, _feedback: &Address) -> Option<ReadAgain> {
+        None
     }
 }
 

@@ -5,16 +5,22 @@ use std::time::Duration;
 
 use common::{areas, edge_id, modbus_over, project, InMemory};
 use iron_config::model::Project;
+use iron_config::protocol::Address;
+use iron_domain::command::Execution;
 use iron_domain::path::CommandPath;
+use iron_domain::poll::Outcome;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{Command, CommandResult, CommandState, Issuer, Ownership};
+use iron_domain::TagType;
 use iron_domain::Value;
-use iron_drivers::Driver;
+use iron_drivers::{Connection, Driver, Event, Executing, ReadAgain, Target, WriteHandle};
 use iron_edge::{Commands, ConnectionPlan, EdgeConfig, Plan};
 use iron_testkit::modbus::{device, writes, Shared};
 use iron_testkit::mqtt::{Broker, Device};
 use iron_transport::{in_process, Bus, CommandSender, Config, ManualClock, SessionStatus};
 use log::{LevelFilter, Log, Metadata, Record};
+use tokio::sync::{mpsc, Notify};
+use tokio::time::Instant;
 
 struct Capture {
     lines: Mutex<Vec<String>>,
@@ -121,7 +127,7 @@ async fn site_of(project: &Project, dial: impl Fn(&ConnectionPlan) -> Box<dyn Dr
     Site { sender, clock, _edge: edge }
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn req_cmd_005_req_cmd_010_the_executor_rejects_a_repeated_id_and_logs_a_result_the_transport_refuses() {
     log::set_logger(&CAPTURE).unwrap();
     log::set_max_level(LevelFilter::Trace);
@@ -153,7 +159,7 @@ async fn req_cmd_005_req_cmd_010_the_executor_rejects_a_repeated_id_and_logs_a_r
     assert!(logged.is_ok(), "the feedback timeout the transport no longer accepts leaves a trace: {:#?}", lines());
 }
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn req_cmd_001_a_command_that_waits_for_the_device_past_its_ttl_expires_and_is_not_written() {
     let plc = device();
     plc.lock().unwrap().delay = Duration::from_millis(400);
@@ -170,7 +176,7 @@ const TWO_TAGS: &str =
 const TWO_COMMANDS: &str = "site:\n  slow: { target: \"modbus://slow/holding/9\", type: float32 }\n  other: { target: \"modbus://other/holding/9\", type: float32 }\n";
 const TWO_CONNECTIONS: &str = "slow: { host: 10.0.0.1, timeout: 5s }\nother: { host: 10.0.0.2, timeout: 30s }\n";
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn req_edg_036_a_device_that_does_not_answer_a_command_holds_back_no_command_to_another() {
     let (slow, other) = (device(), device());
     slow.lock().unwrap().hang_writes = true;
@@ -191,10 +197,10 @@ const RARELY_READ: &str =
     "site:\n  position: { source: \"modbus://plc/holding/0x000E\", type: float32, unit: \"%\", range: [0, 100], scan_rate: 10m }\n";
 const SET: &str = "site:\n  set: { target: \"modbus://plc/holding/0x0010\", type: float32, unit: \"%\", limits: [0, 100], feedback_tag: site.position, feedback_timeout: 300ms }\n";
 
-#[tokio::test(flavor = "multi_thread")]
+#[tokio::test(start_paused = true)]
 async fn req_cmd_033_a_value_read_before_the_command_was_written_does_not_confirm_it() {
     let plc = device();
-    let forty = iron_testkit::modbus::encode(iron_domain::TagType::Float32, iron_domain::decode::ByteOrder::Abcd, 40.0);
+    let forty = iron_testkit::modbus::encode(TagType::Float32, iron_domain::decode::ByteOrder::Abcd, 40.0);
     plc.lock().unwrap().holding[0x0E..0x10].copy_from_slice(&forty);
     let files = [("config/tags/site.yaml", RARELY_READ), ("config/commands/site.yaml", SET)];
     let Site { mut sender, _edge, .. } = site_of(&project(&files), over(&[("plc", &plc)])).await;
@@ -206,6 +212,145 @@ async fn req_cmd_033_a_value_read_before_the_command_was_written_does_not_confir
         results(&mut sender, "set", CommandState::Failed).await.into_iter().map(|r| (r.state, r.reason)).collect();
     let timed_out = (CommandState::Failed, Some("feedback_timeout".to_string()));
     assert_eq!(states, [(CommandState::Delivered, None), (CommandState::Executed, None), timed_out]);
+}
+
+fn holding(register: u16, name: &str, alias: &str, scan_rate: &str) -> String {
+    format!("  {name}: {{ source: \"modbus://{alias}/holding/{register}\", type: int16, range: [0, 100], scan_rate: {scan_rate} }}\n")
+}
+
+const CONFIRMED_BY_SHOWN: &str =
+    "site:\n  set: { target: \"modbus://fast/holding/9\", type: int16, limits: [0, 100], feedback_tag: site.shown, feedback_timeout: 5s }\n";
+const FAST_AND_SLOW: &str = "fast: { host: 10.0.0.1, timeout: 5s }\nslow: { host: 10.0.0.2, timeout: 5s }\n";
+
+#[tokio::test(start_paused = true)]
+async fn req_edg_036_two_names_for_one_device_share_one_queue() {
+    let plc = device();
+    let tags = format!("site:\n{}{}", holding(1, "busy", "a", "100ms"), holding(2, "idle", "b", "10m"));
+    let commands = "site:\n  start: { target: \"modbus://a/holding/9\", type: int16, limits: [0, 100] }\n  stop: { target: \"modbus://b/holding/9\", type: int16, limits: [0, 100] }\n";
+    let connections = "a: { host: PLC-1.plant, timeout: 5s }\nb: { host: plc-1.plant., timeout: 5s }\n";
+    let files =
+        [("config/tags/site.yaml", tags.as_str()), ("config/commands/site.yaml", commands), ("config/connections.yaml", connections)];
+    let Site { mut sender, _edge, .. } = site_of(&project(&files), over(&[("a", &plc), ("b", &plc)])).await;
+    polled(&plc, 5).await;
+    plc.lock().unwrap().delay = Duration::from_millis(400);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    sender.send(Command { value: Value::Number(1.0), ..command("start", "site.start", START, false) }).unwrap();
+    sender.send(Command { value: Value::Number(0.0), ..command("stop", "site.stop", START, false) }).unwrap();
+    results(&mut sender, "stop", CommandState::Executed).await;
+    let order: Vec<Vec<u16>> = writes(&plc).into_iter().map(|(_, _, values)| values).collect();
+    assert_eq!(order, [[1], [0]], "the stop came last and is written last");
+}
+
+async fn states_of_a_command_confirmed_by(tags: &str, fast: &Shared, slow: &Shared, ready: impl AsyncFnOnce()) -> Vec<CommandState> {
+    let files =
+        [("config/tags/site.yaml", tags), ("config/commands/site.yaml", CONFIRMED_BY_SHOWN), ("config/connections.yaml", FAST_AND_SLOW)];
+    let Site { mut sender, _edge, .. } = site_of(&project(&files), over(&[("fast", fast), ("slow", slow)])).await;
+    ready().await;
+    sender.send(command("set", "site.set", START, true)).unwrap();
+    ended(&mut sender).await
+}
+
+async fn ended(sender: &mut CommandSender) -> Vec<CommandState> {
+    let mut states = Vec::new();
+    while !matches!(states.last(), Some(CommandState::Failed | CommandState::Confirmed)) {
+        states.push(sender.next_result().await.expect("open").state);
+    }
+    states
+}
+
+const NEVER_CONFIRMED: [CommandState; 3] = [CommandState::Delivered, CommandState::Executed, CommandState::Failed];
+
+#[tokio::test(start_paused = true)]
+async fn req_cmd_033_an_answer_on_its_way_while_the_command_is_written_does_not_confirm_it() {
+    let (fast, slow) = (device(), device());
+    slow.lock().unwrap().holding[1] = 40;
+    slow.lock().unwrap().delay = Duration::from_secs(2);
+    let tags = format!("site:\n{}{}", holding(1, "polled", "fast", "1s"), holding(1, "shown", "slow", "10s"));
+    let states = states_of_a_command_confirmed_by(&tags, &fast, &slow, async || {
+        polled(&fast, 1).await;
+        polled(&slow, 1).await;
+        slow.lock().unwrap().holding[1] = 0;
+    });
+    assert_eq!(states.await, NEVER_CONFIRMED);
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_cmd_033_a_derived_feedback_is_as_old_as_its_oldest_input() {
+    let (fast, slow) = (device(), device());
+    slow.lock().unwrap().holding[1] = 40;
+    let derived = "  shown: { derived: \"site.often + site.rarely\", type: int16, range: [0, 200] }\n";
+    let tags = format!("site:\n{}{}{derived}", holding(1, "often", "fast", "100ms"), holding(1, "rarely", "slow", "10m"));
+    let states = states_of_a_command_confirmed_by(&tags, &fast, &slow, async || {
+        polled(&slow, 1).await;
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        slow.lock().unwrap().holding[1] = 0;
+    });
+    assert_eq!(states.await, NEVER_CONFIRMED);
+}
+
+#[derive(Clone)]
+struct Subscribed {
+    reads_again: bool,
+    asked: Arc<Notify>,
+}
+
+impl Driver for Subscribed {
+    fn start(&self, events: mpsc::Sender<Event>) -> Result<Connection, String> {
+        let Subscribed { reads_again, asked } = self.clone();
+        let (connection, outcomes): (Arc<str>, _) = ("fast".into(), vec![(0, Outcome::Value(Value::Number(40.0)))]);
+        let task = tokio::spawn(async move {
+            let mut read = true;
+            loop {
+                let (connection, at, outcomes) = (Arc::clone(&connection), Instant::now(), outcomes.clone());
+                let event = if read { Event::Reading { connection, at, outcomes } } else { Event::Unchanged { connection, at, outcomes } };
+                events.send(event).await.unwrap();
+                read = tokio::select! {
+                    () = asked.notified(), if reads_again => true,
+                    () = tokio::time::sleep(Duration::from_secs(1)) => false,
+                };
+            }
+        });
+        Ok(Connection::new(Arc::default(), task))
+    }
+
+    fn write_handle(&self) -> Box<dyn WriteHandle> {
+        Box::new(self.clone())
+    }
+}
+
+impl WriteHandle for Subscribed {
+    fn target(&self, _: &Address, _: TagType) -> Result<Box<dyn Target>, String> {
+        Ok(Box::new(self.clone()))
+    }
+
+    fn read_again(&self, _: &Address) -> Option<ReadAgain> {
+        let asked = Arc::clone(&self.asked);
+        Some(Arc::new(move || asked.notify_one()))
+    }
+}
+
+impl Target for Subscribed {
+    fn write(&self, observed: Value, _: Instant) -> Executing<'_> {
+        Box::pin(async move { Execution::ReadBack { observed, matches: true } })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_cmd_033_a_held_value_offered_again_does_not_confirm_a_command_and_one_read_again_does() {
+    let tags = format!("site:\n{}", holding(1, "shown", "fast", "1s"));
+    let files = [
+        ("config/tags/site.yaml", tags.as_str()),
+        ("config/commands/site.yaml", CONFIRMED_BY_SHOWN),
+        ("config/connections.yaml", FAST_AND_SLOW),
+    ];
+    for (reads_again, end) in [(false, CommandState::Failed), (true, CommandState::Confirmed)] {
+        let driver = Subscribed { reads_again, asked: Arc::default() };
+        let Site { mut sender, _edge, .. } =
+            site_of(&project(&files), |_: &ConnectionPlan| Box::new(driver.clone()) as Box<dyn Driver>).await;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        sender.send(command("set", "site.set", START, true)).unwrap();
+        assert_eq!(ended(&mut sender).await, [CommandState::Delivered, CommandState::Executed, end]);
+    }
 }
 
 const LAMP_TAGS: &str = "site:\n  lamp: { source: \"mqtt://broker/lamp/state?true=ON&false=OFF\", type: bool }\n  shown: { derived: \"site.lamp\", type: bool }\n";

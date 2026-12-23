@@ -1,4 +1,4 @@
-use super::{Access, Clash, Problem, Section};
+use super::{same_host, Access, Clash, Problem, Section};
 use crate::diag;
 use crate::model::{Connection, DEFAULT_RETRIES, DEFAULT_TIMEOUT, MAX_PORT, MAX_RETRIES};
 use crate::schema::Shape::{Number, Text};
@@ -113,6 +113,15 @@ pub fn unfit(address: &Address, ty: TagType, settings: &Settings) -> Option<Prob
         let hint = format!("Raise max_block of `{host}` to at least {width}; a value is never split across requests.");
         Problem::new(diag::CONNECTION_BLOCK, &message, &hint)
     })
+}
+
+#[must_use]
+pub fn device(settings: &Settings) -> String {
+    let line = match &settings.link {
+        Link::Tcp { host, port } | Link::RtuOverTcp { host, port } => format!("{}:{port}", same_host(host)),
+        Link::Serial(line) => line.path.trim().to_string(),
+    };
+    format!("modbus {line} unit {}", settings.unit)
 }
 
 #[must_use]

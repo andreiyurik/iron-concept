@@ -64,6 +64,14 @@ impl Running {
         seen
     }
 
+    pub async fn age_of_the_next_reading(&mut self) -> Duration {
+        loop {
+            if let Event::Reading { at, .. } = next_event(&mut self.events).await {
+                return at.elapsed();
+            }
+        }
+    }
+
     pub async fn polls_go_on_under_nonstop_commands(&mut self) {
         let handle = self.driver.write_handle();
         let written = Arc::new(AtomicUsize::new(0));

@@ -16,6 +16,7 @@ pub const MOST_KEYS: usize = 1024;
 pub struct Throttle<K: Ord> {
     quiet: Duration,
     windows: BTreeMap<K, Window>,
+    without_a_window: u32,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -27,7 +28,7 @@ struct Window {
 impl<K: Ord + Clone> Throttle<K> {
     #[must_use]
     pub fn new(quiet: Duration) -> Throttle<K> {
-        Throttle { quiet, windows: BTreeMap::new() }
+        Throttle { quiet, windows: BTreeMap::new(), without_a_window: 0 }
     }
 
     pub fn admit(&mut self, key: &K, now: Instant) -> Option<Admitted> {
@@ -41,30 +42,29 @@ impl<K: Ord + Clone> Throttle<K> {
                 None
             }
             Some(window) => {
-                let suppressed = window.suppressed.saturating_add(held_back_before);
+                let without_a_window = std::mem::take(&mut self.without_a_window);
+                let suppressed = window.suppressed.saturating_add(held_back_before).saturating_add(without_a_window);
                 *window = Window { opened: now, suppressed: 0 };
                 Some(Admitted { suppressed })
             }
             None => {
-                self.make_room(now);
+                if !self.has_room(now) {
+                    self.without_a_window = self.without_a_window.saturating_add(held_back_before).saturating_add(1);
+                    return None;
+                }
                 self.windows.insert(key.clone(), Window { opened: now, suppressed: 0 });
-                Some(Admitted { suppressed: held_back_before })
+                let suppressed = std::mem::take(&mut self.without_a_window).saturating_add(held_back_before);
+                Some(Admitted { suppressed })
             }
         }
     }
 
-    fn make_room(&mut self, now: Instant) {
+    fn has_room(&mut self, now: Instant) -> bool {
         if self.windows.len() < MOST_KEYS {
-            return;
+            return true;
         }
         self.windows.retain(|_, window| now.saturating_duration_since(window.opened) < self.quiet);
-        if self.windows.len() < MOST_KEYS {
-            return;
-        }
-        let oldest = self.windows.iter().min_by_key(|(_, window)| window.opened).map(|(key, _)| key.clone());
-        if let Some(key) = oldest {
-            self.windows.remove(&key);
-        }
+        self.windows.len() < MOST_KEYS
     }
 
     pub fn forget(&mut self, key: &K) -> Option<u32> {
@@ -187,16 +187,18 @@ mod tests {
     }
 
     #[test]
-    fn req_dep_016_events_that_never_repeat_take_bounded_memory_and_push_out_the_oldest() {
+    fn req_dep_016_events_that_never_repeat_take_bounded_memory_and_are_no_flood() {
         let start = Instant::now();
         let mut throttle = Throttle::new(QUIET);
-        for n in 0..3 * MOST_KEYS {
-            let later = start + Duration::from_millis(n as u64);
-            assert_eq!(throttle.admit(&n, later), Some(Admitted { suppressed: 0 }));
-            assert!(throttle.windows.len() <= MOST_KEYS);
+        let mut admitted_at = |second| (0..3 * MOST_KEYS).filter_map(|n| throttle.admit(&n, at(start, second))).collect::<Vec<_>>();
+        assert_eq!(admitted_at(0), vec![Admitted { suppressed: 0 }; MOST_KEYS]);
+        for second in [1, 59] {
+            assert_eq!(admitted_at(second), [], "more keys than there is room for are not a flood");
         }
-        assert_eq!(throttle.admit(&(3 * MOST_KEYS - 1), at(start, 10)), None, "a recent one is still held back");
-        throttle.admit(&usize::MAX, at(start, 100));
+        let held_back: u32 = admitted_at(60).iter().map(|a| a.suppressed).sum();
+        assert_eq!(held_back as usize, 2 * MOST_KEYS * 3 + MOST_KEYS * 2, "none of them goes uncounted");
+        assert_eq!(throttle.windows.len(), MOST_KEYS);
+        throttle.admit(&usize::MAX, at(start, 200));
         assert_eq!(throttle.windows.len(), 1, "what is quiet again is dropped first");
     }
 

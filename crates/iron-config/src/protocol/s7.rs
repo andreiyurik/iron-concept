@@ -1,6 +1,6 @@
 use std::fmt;
 
-use super::{Access, Clash, Problem, Section};
+use super::{same_host, Access, Clash, Problem, Section};
 use crate::diag;
 use crate::model::{Connection, DEFAULT_RETRIES, DEFAULT_TIMEOUT, MAX_PORT, MAX_RETRIES};
 use crate::schema::Shape::{Number, Text};
@@ -238,6 +238,11 @@ pub fn concerns(_: &str, _: &Settings) -> Vec<Problem> {
 #[must_use]
 pub fn clash(_: &Settings, _: &Settings, _: &str) -> Option<Clash> {
     None
+}
+
+#[must_use]
+pub fn device(settings: &Settings) -> String {
+    format!("s7 {} rack {} slot {}", same_host(&settings.host), settings.rack, settings.slot)
 }
 
 #[must_use]
