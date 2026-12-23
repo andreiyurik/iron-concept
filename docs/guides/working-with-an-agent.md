@@ -35,7 +35,7 @@ in [agent-interface.md](../specs/agent-interface.md).
    34 and check it".
 4. When the agent answers `needs_person`, it shows you the change and a
    command. To accept, run the command in your own terminal: it shows the
-   change again and asks; type `yes`. "I approve" in the chat accepts
+   change again and asks; type the number it shows. "I approve" in the chat accepts
    nothing. Any change to a mimic or a dashboard that has a command button
    comes this way: open it under `iron dev` and look before you commit.
 5. Before you commit, run `iron review`.

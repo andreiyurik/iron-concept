@@ -16,6 +16,7 @@ pub mod plc;
 pub mod plcopen;
 pub mod probe;
 pub mod project;
+mod question;
 pub mod scaffold;
 pub mod screen;
 pub mod sim;

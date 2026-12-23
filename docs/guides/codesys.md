@@ -39,7 +39,7 @@ iron plc export
 
 ```bash
 iron plc import from_codesys.xml --dry-run
-iron plc import from_codesys.xml           # asks before it writes: type yes
+iron plc import from_codesys.xml           # asks before it writes: type the number it shows
 iron test --sim
 iron review
 ```

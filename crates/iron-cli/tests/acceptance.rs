@@ -1,7 +1,7 @@
 use iron_core::{project, Files};
 use iron_testkit::dir::TempDir;
 use iron_testkit::repo;
-use iron_testkit::terminal::{person_accepts, person_answers, without_a_terminal};
+use iron_testkit::terminal::{number_shown, person_accepts, person_answers, person_types, without_a_terminal, Seen};
 use serde_json::Value as Json;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -11,12 +11,13 @@ const COOLDOWN: [&str; 4] = ["edit", "set", "station.run.cooldown", "5s"];
 
 fn station(label: &str) -> TempDir {
     let dir = TempDir::new(label);
+    let site = dir.join("site");
     let files = project::load(&repo::path("examples/pump_logic")).unwrap();
-    project::write(dir.path(), &Files::new(), &files).unwrap();
-    std::fs::write(dir.join("config/types/valve.yaml"), VALVE).unwrap();
-    assert!(iron(&dir, &["plc", "export"]).output().unwrap().status.success());
-    let exported = std::fs::read_to_string(dir.join("ps_plc.xml")).unwrap();
-    std::fs::write(dir.join("ps_plc.xml"), exported.replacen("PT := T#3s", "PT := T#4s", 1)).unwrap();
+    project::write(&site, &Files::new(), &files).unwrap();
+    std::fs::write(site.join("config/types/valve.yaml"), VALVE).unwrap();
+    assert!(iron(&site, &["plc", "export"]).output().unwrap().status.success());
+    let exported = std::fs::read_to_string(site.join("ps_plc.xml")).unwrap();
+    std::fs::write(site.join("ps_plc.xml"), exported.replacen("PT := T#3s", "PT := T#4s", 1)).unwrap();
     dir
 }
 
@@ -38,72 +39,171 @@ fn said(output: &Output) -> String {
     text(&output.stdout) + &text(&output.stderr)
 }
 
-fn every_kind_of_operation() -> Vec<(Vec<String>, &'static str)> {
-    let package = repo::path("examples/protected_pump");
-    let package = package.to_str().unwrap();
+struct Kind {
+    prepare: fn(&Path),
+    args: Vec<&'static str>,
+    shown: Vec<&'static str>,
+}
+
+const ADD: [&str; 3] = ["package", "add", "../damper"];
+const MAP: &str = "Tag No=name, Description=description, Address=source, Range Min=range.0, Range Max=range.1, Unit=unit";
+
+fn put(path: &Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+fn damper(site: &Path, limit: u32) {
+    let package = site.parent().unwrap().join("damper");
+    let kind = format!("params:\n  plc: {{ type: text }}\ncommands:\n  set_position: {{ target: \"modbus://{{plc}}/holding/9\", type: float32, limits: [0, {limit}] }}\n");
+    put(&package.join("config/types/damper.yaml"), &kind);
+    put(&package.join("config/tags/bench.yaml"), "instances:\n  one: { type: damper, plc: bench }\n");
+    put(&package.join("config/connections.yaml"), "bench: { host: 192.0.2.1 }\n");
+    put(&package.join("package.yaml"), "name: damper\ndescription: A damper\n");
+    put(&package.join("LICENSE"), "Use it.\n");
+    put(&package.join("tools/run.sh"), "true\n");
+}
+
+fn installed_damper(site: &Path) {
+    damper(site, 80);
+    let added = person_accepts(&iron(site, &ADD));
+    assert!(added.status.success(), "{}", said(&added));
+    damper(site, 90);
+}
+
+fn every_kind_of_operation() -> Vec<Kind> {
+    let kind =
+        |prepare: fn(&Path), args: &[&'static str], shown: &[&'static str]| Kind { prepare, args: args.to_vec(), shown: shown.to_vec() };
+    let nothing: fn(&Path) = |_| {};
     let siren = ["generate", "command", "site.siren", "--target", "modbus://ps_plc/coil/0x0013", "--type", "bool"];
-    let rule = ["generate", "rule", "station.reset.night", "--at", "02:00", "--value", "false"];
-    [
-        (&COOLDOWN[..], "cooldown: 5s"),
-        (&["edit", "remove", "station.reset"], "-  reset:"),
-        (&siren, "+  siren:"),
-        (&rule, "night:"),
-        (&["generate", "instance", "valve_1", "--type", "valve", "--params", "plc: ps_plc"], "valve_1"),
-        (&["package", "add", package], "FUNCTION_BLOCK"),
-        (&["plc", "import", "ps_plc.xml"], "T#4s"),
+    let notes = ["has no scenarios", "LICENSE is installed", "not installed", "tools/"];
+    vec![
+        kind(nothing, &COOLDOWN, &["cooldown: 5s"]),
+        kind(nothing, &["edit", "remove", "station.reset"], &["-  reset:"]),
+        kind(nothing, &siren, &["+  siren:"]),
+        kind(nothing, &["generate", "rule", "station.reset.night", "--at", "02:00", "--value", "false"], &["night:", "IRON-W004"]),
+        kind(nothing, &["generate", "instance", "valve_1", "--type", "valve", "--params", "plc: ps_plc"], &["+  valve_1"]),
+        kind(|site| damper(site, 80), &ADD, &[&["set_position"], &notes[..]].concat()),
+        kind(installed_damper, &["package", "update", "damper"], &[&["limits: [0, 90]"], &notes[..]].concat()),
+        kind(installed_damper, &["package", "remove", "damper"], &["-  set_position"]),
+        kind(nothing, &["plc", "import", "ps_plc.xml"], &["T#4s"]),
     ]
-    .into_iter()
-    .map(|(args, shown)| (args.iter().map(ToString::to_string).collect(), shown))
-    .collect()
 }
 
 #[test]
 fn req_agt_040_without_a_terminal_no_operation_writes_what_can_move_equipment() {
-    let dir = station("accept-nobody");
-    let before = files(&dir);
-    for (args, shown) in every_kind_of_operation() {
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        let output = without_a_terminal(&iron(&dir, &args));
+    for Kind { prepare, args, shown } in every_kind_of_operation() {
+        let dir = station("accept-nobody");
+        prepare(&dir.join("site"));
+        let site = dir.join("site");
+        let before = files(&site);
+        let dry = without_a_terminal(&iron(&site, &[&args[..], &["--dry-run"]].concat()));
+        assert!(dry.status.success() && said(&dry).contains("nothing written (--dry-run)"), "{args:?}: {}", said(&dry));
+        let output = without_a_terminal(&iron(&site, &args));
         let out = said(&output);
         assert_eq!(output.status.code(), Some(1), "{args:?}: {out}");
-        assert!(out.contains(shown) && out.contains("can move equipment"), "{args:?}: {out}");
-        assert!(out.contains("Nothing was written") && out.contains("in their own terminal"), "{args:?}: {out}");
+        shown.iter().for_each(|text| assert!(out.contains(text), "{args:?} without {text}: {out}"));
+        assert!(
+            out.contains("can move equipment") && out.contains("Nothing was written") && out.contains("in their own terminal"),
+            "{out}"
+        );
         assert!(out.contains(&format!("  iron {} {}", args[0], args[1])), "{args:?}: {out}");
-        assert_eq!(files(&dir), before, "{args:?}");
+        assert_eq!(files(&site), before, "{args:?}");
     }
-    let json = without_a_terminal(&iron(&dir, &[&COOLDOWN[..], &["--json"]].concat()));
-    let doc: Json = serde_json::from_slice(&json.stdout).unwrap();
-    assert_eq!((json.status.code(), doc["status"].as_str()), (Some(1), Some("needs_person")), "{doc:#}");
-    let mut piped = Command::new("sh");
-    piped.current_dir(dir.path()).args(["-c", "yes yes | \"$@\"", "sh", env!("CARGO_BIN_EXE_iron")]).args(COOLDOWN);
-    let output = without_a_terminal(&piped);
-    assert_eq!((output.status.code(), files(&dir)), (Some(1), before), "standard input is not a person: {}", said(&output));
 }
 
 #[test]
-fn req_agt_040_at_a_terminal_only_yes_writes_and_it_writes_the_change_that_was_shown() {
-    for (args, shown) in every_kind_of_operation() {
+fn req_agt_040_standard_input_is_not_a_person_and_json_says_a_person_is_needed() {
+    let dir = station("accept-piped");
+    let site = dir.join("site");
+    let before = files(&site);
+    let json = without_a_terminal(&iron(&site, &[&COOLDOWN[..], &["--json"]].concat()));
+    let doc: Json = serde_json::from_slice(&json.stdout).unwrap();
+    assert_eq!((json.status.code(), doc["status"].as_str()), (Some(1), Some("needs_person")), "{doc:#}");
+    let mut piped = Command::new("sh");
+    piped.current_dir(&site).args(["-c", "seq 1000 9999 | \"$@\"", "sh", env!("CARGO_BIN_EXE_iron")]).args(COOLDOWN);
+    let output = without_a_terminal(&piped);
+    assert_eq!((output.status.code(), files(&site)), (Some(1), before), "{}", said(&output));
+}
+
+fn nothing_was_written(site: &Path, before: &Files, seen: &Seen, why: &str) {
+    assert!(!seen.output.status.success(), "{why}: {}", said(&seen.output));
+    assert!(said(&seen.output).contains("nothing written"), "{why}: {}", said(&seen.output));
+    assert_eq!(&files(site), before, "{why}");
+}
+
+#[test]
+fn req_agt_040_041_042_at_a_terminal_only_the_number_writes_and_everything_is_said_before_the_question() {
+    for Kind { prepare, args, shown } in every_kind_of_operation() {
         let dir = station("accept-person");
-        let before = files(&dir);
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
-        for answer in ["no", "", "y"] {
-            let seen = person_answers(&iron(&dir, &args), |_| answer);
-            assert!(seen.screen.contains(shown) && seen.screen.contains("can move equipment"), "{args:?}: {}", seen.screen);
-            assert!(!seen.output.status.success(), "{args:?} answered {answer:?}: {}", said(&seen.output));
-            assert!(said(&seen.output).contains("nothing written"), "{args:?}: {}", said(&seen.output));
-            assert_eq!(files(&dir), before, "{args:?} answered {answer:?}");
-        }
-        let dry = iron(&dir, &[&args[..], &["--dry-run", "--json"]].concat()).output().unwrap();
+        let site = dir.join("site");
+        prepare(&site);
+        let before = files(&site);
+        let declined = person_answers(&iron(&site, &args), |_| "yes".into());
+        nothing_was_written(&site, &before, &declined, &format!("{args:?}"));
+        let dry = iron(&site, &[&args[..], &["--dry-run", "--json"]].concat()).output().unwrap();
         let dry: Json = serde_json::from_slice(&dry.stdout).unwrap();
-        let seen = person_answers(&iron(&dir, &args), |_| "yes");
-        assert!(seen.output.status.success(), "{args:?}: {}", said(&seen.output));
-        assert!(seen.screen.contains(dry["diff"].as_str().unwrap()), "{args:?}: {}", seen.screen);
-        assert!(!said(&seen.output).contains("--- a/"), "the diff is shown once: {}", said(&seen.output));
-        let after = files(&dir);
-        assert_ne!(after, before, "{args:?}");
-        for (file, text) in after.iter().filter(|(file, text)| before.get(*file) != Some(text)) {
-            assert!(seen.screen.contains(&format!("+++ b/{file}")), "{args:?} wrote {file} unseen: {text}");
+        let seen = person_answers(&iron(&site, &args), number_shown);
+        let after_the_answer = said(&seen.output);
+        assert!(seen.output.status.success(), "{args:?}: {after_the_answer}");
+        for text in shown.iter().chain(&[dry["diff"].as_str().unwrap()]) {
+            assert!(seen.screen.contains(text), "{args:?} without {text}: {}", seen.screen);
+            assert!(!after_the_answer.contains(text), "{args:?} says twice {text}: {after_the_answer}");
         }
+        let place = format!("\nin {}\nType ", site.canonicalize().unwrap().display());
+        let (above, _) = seen.screen.rsplit_once(&place).unwrap_or_else(|| panic!("{args:?}: {}", seen.screen));
+        let summary = above.lines().last().unwrap();
+        assert!(summary.contains(" can move equipment: "), "{args:?}: {summary}");
+        for change in dry["equipment"].as_array().unwrap() {
+            assert!(summary.contains(change["name"].as_str().unwrap()), "{args:?}: {summary}");
+        }
+        let after = files(&site);
+        assert_ne!(after, before, "{args:?}");
+        for (file, _) in after.iter().filter(|(file, text)| before.get(*file) != Some(text) && !file.ends_with("LICENSE")) {
+            assert!(seen.screen.contains(&format!("+++ b/{file}")), "{args:?} wrote {file} unseen");
+        }
+    }
+}
+
+#[test]
+fn req_agt_040_nothing_typed_before_the_question_and_nothing_without_enter_accepts() {
+    let dir = station("accept-pasted");
+    let site = dir.join("site");
+    let before = files(&site);
+    let mut slow = Command::new("sh");
+    slow.current_dir(&site).args(["-c", "sleep 1; exec \"$@\"", "sh", env!("CARGO_BIN_EXE_iron")]).args(COOLDOWN);
+    let seen = person_types(&slow, "yes\n", |_| String::new());
+    nothing_was_written(&site, &before, &seen, "pasted before the question");
+    let seen = person_types(&iron(&site, &COOLDOWN), "", |screen| number_shown(screen) + "\u{4}\u{4}");
+    nothing_was_written(&site, &before, &seen, "the number and the end of the input");
+    let numbers: std::collections::BTreeSet<String> =
+        (0..5).map(|_| number_shown(&person_answers(&iron(&site, &COOLDOWN), |_| String::new()).screen)).collect();
+    assert!(numbers.len() > 1 && numbers.iter().all(|n| n.len() == 4 && n.parse::<u32>().is_ok()), "{numbers:?}");
+}
+
+#[test]
+fn req_agt_042_a_long_text_does_not_push_the_change_off_the_screen() {
+    let dir = station("accept-long");
+    let site = dir.join("site");
+    let when = |limit: u32| {
+        format!("{}pump_1.motor_current > {limit}{}", "pump_1.motor_current > 1 && ".repeat(12), " && pump_1.motor_current > 2".repeat(12))
+    };
+    let gap = format!("x{}y", " ".repeat(9000));
+    let word = "w".repeat(9000);
+    let command = |limit: u32, description: &str| {
+        format!("site:\n  vent:\n    target: modbus://ps_plc/coil/40\n    type: bool\n    protection: relay\n    description: \"{description}\"\n    rules:\n      hot: {{ when: \"{}\", value: true }}\n", when(limit))
+    };
+    put(&site.join("config/commands/site.yaml"), &command(10, "plain"));
+    for (description, mark) in [(&gap, "[9000 spaces]"), (&word, "characters after]")] {
+        let edits = serde_json::json!([
+            { "op": "set", "ref": "site.vent.description", "value": description },
+            { "op": "set", "ref": "site.vent.rules.hot.when", "value": when(90) },
+        ]);
+        let seen = person_answers(&iron(&site, &["edit", "--edits", &edits.to_string()]), |_| String::new());
+        assert!(seen.screen.contains(mark) && seen.screen.chars().count() < 6000, "{}", seen.screen);
+        let rule = seen.screen.lines().find(|line| line.contains("rules.hot.when") && line.contains(" → ")).unwrap();
+        assert!(rule.contains("motor_current > 10") && rule.contains("motor_current > 90"), "{rule}");
+        assert!(seen.screen.contains("--dry-run shows them whole"), "{}", seen.screen);
     }
 }
 
@@ -111,37 +211,37 @@ fn req_agt_040_at_a_terminal_only_yes_writes_and_it_writes_the_change_that_was_s
 fn req_agt_041_a_project_that_changed_while_the_person_read_is_refused() {
     for changed in ["config/commands/station.yaml", "config/connections.yaml"] {
         let dir = station("accept-changed");
-        let path = dir.join(changed);
+        let site = dir.join("site");
+        let path = site.join(changed);
         let now = std::fs::read_to_string(&path).unwrap() + "# someone else\n";
-        let seen = person_answers(&iron(&dir, &COOLDOWN), |_| {
+        let seen = person_answers(&iron(&site, &COOLDOWN), |screen| {
             std::fs::write(&path, &now).unwrap();
-            "yes"
+            number_shown(screen)
         });
         assert!(!seen.output.status.success(), "{changed}: {}", said(&seen.output));
         assert!(said(&seen.output).contains("changed while you read"), "{}", said(&seen.output));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), now);
-        assert!(!files(&dir)["config/commands/station.yaml"].contains("cooldown"));
+        assert!(!files(&site)["config/commands/station.yaml"].contains("cooldown"));
     }
 }
 
 #[test]
-fn req_agt_040_what_cannot_move_equipment_and_a_dry_run_ask_nobody() {
+fn req_agt_040_what_cannot_move_equipment_asks_nobody_and_new_tags_of_an_io_list_never_can() {
     let dir = station("accept-harmless");
-    let harmless = without_a_terminal(&iron(&dir, &["edit", "set", "pump_1.fault.alarms.trip.priority", "2"]));
+    let harmless = without_a_terminal(&iron(&dir.join("site"), &["edit", "set", "pump_1.fault.alarms.trip.priority", "2"]));
     assert!(harmless.status.success(), "{}", said(&harmless));
-    let before = files(&dir);
-    for (args, _) in every_kind_of_operation() {
-        let args: Vec<&str> = args.iter().map(String::as_str).chain(["--dry-run"]).collect();
-        let output = without_a_terminal(&iron(&dir, &args));
-        assert!(output.status.success() && said(&output).contains("nothing written (--dry-run)"), "{args:?}: {}", said(&output));
-    }
-    assert_eq!(files(&dir), before);
+    let site = dir.join("site");
+    std::fs::copy(repo::path("crates/iron-cli/tests/fixtures/io-list.xlsx"), site.join("io-list.xlsx")).unwrap();
+    let import = ["generate", "from-io-list", "io-list.xlsx", "--area", "station", "--connection", "ps_plc", "--map", MAP];
+    let imported = without_a_terminal(&iron(&site, &import));
+    let out = said(&imported);
+    assert!(imported.status.success() && out.contains("2 tags generated") && out.contains("1 row skipped"), "{out}");
 }
 
 #[test]
 fn req_agt_040_the_answer_of_an_accepted_change_is_still_one_json_document() {
     let dir = station("accept-json");
-    let output = person_accepts(&iron(&dir, &[&COOLDOWN[..], &["--json"]].concat()));
+    let output = person_accepts(&iron(&dir.join("site"), &[&COOLDOWN[..], &["--json"]].concat()));
     let doc: Json = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!((doc["status"].as_str(), doc["equipment"][0]["name"].as_str()), (Some("ok"), Some("station.run")), "{doc:#}");
 }

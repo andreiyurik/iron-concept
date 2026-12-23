@@ -104,13 +104,12 @@ names, the address from $IRON_SITE_URL, and a self-signed certificate from $IRON
         group: Group::Agents,
         summary: "serve the project to an agent over MCP, or print the conventions it needs",
         detail: "Usage:
-  iron agent mcp [DIR] [--allow-equipment-changes]
+  iron agent mcp [DIR]
   iron agent skill
 
 mcp    serves the commands that describe, check, and read as MCP tools over stdio; the .mcp.json of a
        new project starts it. A change that can move equipment is not written but answered with the
-       command by which a person accepts it in a terminal. --allow-equipment-changes lifts that for this
-       server; it is a person's choice, never an agent's.
+       command by which a person accepts it in a terminal.
 skill  prints the conventions `iron new` writes as AGENTS.md.",
     },
     Command { name: "version", group: Group::Itself, summary: "print the version", detail: "Usage:\n  iron version" },

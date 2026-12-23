@@ -672,7 +672,7 @@ token come from the environment
 ## iron agent
 
 ```bash
-iron agent mcp [DIR] [--allow-equipment-changes] # serve the operations as MCP tools over stdio
+iron agent mcp [DIR]                    # serve the operations as MCP tools over stdio
 iron agent skill     # print the conventions the scaffold ships as AGENTS.md
 ```
 

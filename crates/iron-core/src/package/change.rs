@@ -42,6 +42,7 @@ pub struct Planned {
     pub hash: Option<String>,
     pub json: Json,
     pub text: String,
+    pub about: String,
 }
 
 pub enum Plan {
@@ -147,7 +148,7 @@ pub fn remove(files: &Files, name: &str, discard_changes: bool) -> Result<Plan, 
         changed.insert(LOCK.to_string(), lock::text(&lock));
     }
     let json = json!({ "name": name, "from": from });
-    Ok(Plan::Change(Planned { changed, removed, hash: None, json, text: format!("✅ package {name} removed\n") }))
+    Ok(Plan::Change(Planned { changed, removed, hash: None, json, text: format!("✅ package {name} removed\n"), about: String::new() }))
 }
 
 #[must_use]
@@ -280,7 +281,7 @@ fn refusal(refusal: &Refusal, source: &str) -> Diagnostic {
     about_file(PACKAGE_REFUSED, &refusal.file, format!("{}: {}", refusal.file.escape_debug(), refusal.message), &hint)
 }
 
-fn planned(files: &Files, lock: &mut Lock, arrived: Arrived, old: Files, mut text: String, next: String) -> Planned {
+fn planned(files: &Files, lock: &mut Lock, arrived: Arrived, old: Files, text: String, next: String) -> Planned {
     let Arrived { stated, contents, left_out, mut notes, locked } = arrived;
     let name = stated.name.clone();
     let removed = old.keys().filter(|inner| !contents.contains_key(*inner)).map(|inner| format!("{}{inner}", directory(&name))).collect();
@@ -290,12 +291,13 @@ fn planned(files: &Files, lock: &mut Lock, arrived: Arrived, old: Files, mut tex
     changed.retain(|file, text| files.get(file) != Some(text));
     let licences = contents.keys().filter(|inner| is_licence(inner));
     notes.extend(licences.map(|inner| format!("the text of {inner} is installed and left out of the diff")));
-    notes.iter().for_each(|note| _ = writeln!(text, "⚠️  {}", one_line(note)));
+    let mut about = String::new();
+    notes.iter().for_each(|note| _ = writeln!(about, "⚠️  {}", one_line(note)));
     if !left_out.is_empty() {
         let shown: Vec<String> = left_out.iter().take(LEFT_OUT_SHOWN).map(|file| file.escape_debug().to_string()).collect();
         let more = left_out.len() - shown.len();
         let more = if more == 0 { String::new() } else { format!(" and {more} more") };
-        let _ = writeln!(text, "not installed, because IRON has no use for them: {}{more}", shown.join(", "));
+        let _ = writeln!(about, "not installed, because IRON has no use for them: {}{more}", shown.join(", "));
     }
     let hash = Some(locked.hash.clone());
     let json = json!({
@@ -307,7 +309,7 @@ fn planned(files: &Files, lock: &mut Lock, arrived: Arrived, old: Files, mut tex
         "left_out": left_out,
         "next": next,
     });
-    Planned { changed, removed, hash, json, text }
+    Planned { changed, removed, hash, json, text, about }
 }
 
 fn already_there(files: &Files, lock: &Lock, name: &str) -> Option<Diagnostic> {

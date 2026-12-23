@@ -1,4 +1,4 @@
-use iron_core::ops::{find, run, Context, EquipmentChanges, Outcome, Scope};
+use iron_core::ops::{find, run, Answer, Context, EquipmentChanges, Outcome, Scope};
 use iron_core::package::{self, Source};
 use iron_core::{equipment, project, Files};
 use iron_testkit::dir::TempDir;
@@ -25,7 +25,7 @@ fn list(value: &Json) -> Vec<&str> {
 }
 
 fn package_op(root: &Path, args: &Json) -> Result<Outcome, String> {
-    let context = Context::new(Scope::Cli(root), None, EquipmentChanges::Written);
+    let context = Context::new(Scope::Cli(root), None, EquipmentChanges::AcceptedBy(|_| Answer::Accepted));
     run(find("package").unwrap(), &context, args.as_object().unwrap())
 }
 
