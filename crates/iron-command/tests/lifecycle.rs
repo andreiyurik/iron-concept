@@ -281,6 +281,7 @@ impl Site {
             value: Value::Number(value),
             request_id: request_id.to_string(),
             confirmed: true,
+            mark: None,
         };
         self.commander.submit(request, Actor { identity: "anna".to_string(), role: Role::Operator }).await
     }

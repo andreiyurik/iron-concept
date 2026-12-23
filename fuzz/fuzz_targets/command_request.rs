@@ -19,6 +19,7 @@ fuzz_target!(|data: &[u8]| {
                 "value": match request.value { Value::Number(n) => serde_json::json!(n), Value::Bool(b) => serde_json::json!(b) },
                 "request_id": request.request_id,
                 "confirmed": request.confirmed,
+                "mark": request.mark,
             });
             assert_eq!(parse(again.to_string().as_bytes()), Ok(request), "a parsed request reads the same when written out again");
         }

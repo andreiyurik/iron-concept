@@ -254,6 +254,18 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
   (`request_id_reused`). The key is kept in the journal, so this holds
   across restarts. A double-click, or an HTTP request sent again, never
   writes twice. `REQ-CMD-015 integration`
+- A request or a change of manual mode that carries a `mark`, the server's
+  time as its sender last heard it, MUST be refused when that mark is more than
+  10 s old, before anything is journaled, so the same `request_id` can be sent
+  again. TTL does not cover this: it starts when the request is received. The
+  mark holds the server's run, its steady clock, and its wall clock, and each
+  must agree: a restart, a wall clock set back or far enough forward, a
+  computer that slept, and a mark that cannot be read are all refused. An old Start can
+  therefore not run after a newer Stop. `REQ-CMD-034 integration`
+- Once a command may have left the Command Service, a failure to read its
+  record MUST be reported as an unknown outcome with the `request_id`, and with
+  the command's id when it is known, never as a command that was not sent. The
+  same holds when the journal cannot tell whether the `request_id` was used. `REQ-CMD-035 integration`
 - The edge MUST report `CONFIRMED` only when the feedback tag's value is
   `GOOD` and, for a numeric command, within `feedback_tolerance` of the
   written value, or for a bool equal to it. The cases are pinned in

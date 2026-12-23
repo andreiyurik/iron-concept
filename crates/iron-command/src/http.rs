@@ -15,7 +15,7 @@ use serde_json::{json, Value as JsonValue};
 
 use crate::journal::{value_json, ManualChange};
 use crate::request::{parse, parse_manual, ParseError};
-use crate::service::{Commander, Definition, ManualError, SubmitError, Submitted, RECENT};
+use crate::service::{why_late, Commander, Definition, ManualError, SubmitError, Submitted, RECENT};
 
 pub const MAX_BODY_BYTES: usize = 64 * 1024;
 pub const BODY_READ_TIMEOUT: Duration = Duration::from_secs(10);
@@ -181,6 +181,9 @@ async fn manual(
             "unknown_scope",
             "no rule is declared under this scope; give a rule's path, or its command's or its area's",
         ),
+        Err(ManualError::Late) => {
+            error(StatusCode::CONFLICT, "late", &format!("nothing changed, because this request arrived late: {}", why_late()))
+        }
         Err(ManualError::Journal(message)) => error(
             StatusCode::SERVICE_UNAVAILABLE,
             "journal",
@@ -217,11 +220,17 @@ async fn submit(
             Json(json!({ "error": { "code": "request_id_reused", "message": "this request_id was already used for a different command or value; use a new request_id for a new command" }, "command": entry.to_json() })),
         )
             .into_response(),
+        Err(SubmitError::Late) => error(StatusCode::CONFLICT, "late", &format!("nothing was sent, because this request arrived late: {}", why_late())),
+        Err(SubmitError::OutcomeUnknown { request_id, id }) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({ "error": { "code": "outcome_unknown", "message": "the outcome is unknown: the command may have been sent, and its record cannot be read; check the equipment, and send this same request_id again to learn more, which never writes twice" }, "request_id": request_id, "id": id })),
+        )
+            .into_response(),
         Err(SubmitError::Journal(message)) => error(
             StatusCode::SERVICE_UNAVAILABLE,
             "journal",
             &format!("the command was not sent, because it could not be journaled first: {message}"),
         ),
-        Err(SubmitError::Stopped) => error(StatusCode::SERVICE_UNAVAILABLE, "stopped", "the Command Service has stopped; nothing was sent"),
+        Err(SubmitError::Stopped) => error(StatusCode::SERVICE_UNAVAILABLE, "stopped", "the Command Service has stopped; this request sent nothing"),
     }
 }

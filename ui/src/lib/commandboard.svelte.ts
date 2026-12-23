@@ -83,7 +83,7 @@ export class CommandBoard {
   async setManual(scope: string, manual: boolean): Promise<void> {
     this.problem = '';
     try {
-      const answer = await post('/api/v1/manual', { scope, manual });
+      const answer = await post('/api/v1/manual', { scope, manual, mark: link.mark });
       if (!answer.ok) {
         const body = (await answer.json()) as { error?: { code: string; message: string } };
         this.problem = body.error ? `${body.error.code}: ${body.error.message}` : `HTTP ${answer.status}`;

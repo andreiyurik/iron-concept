@@ -13,6 +13,7 @@ use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
 
 use iron_domain::path::TagPath;
+use iron_transport::Mark;
 
 use super::{json as body, Api, DevState, API_VERSION};
 use crate::subscribe::{Delivered, Interest, Subscription, Update};
@@ -138,7 +139,13 @@ fn snapshot(api: &Api, interest: &Interest, subscription: &Subscription) -> Json
 async fn session(mut socket: WebSocket, api: Arc<Api>, token: Option<Token>) {
     let _live = api.live.clone();
     let mut closing = api.closing.clone();
-    if !send(&mut socket, &mut closing, &json!({ "type": "hello", "protocol": API_VERSION, "now": api.clock.now().epoch_ms() })).await {
+    if !send(
+        &mut socket,
+        &mut closing,
+        &json!({ "type": "hello", "protocol": API_VERSION, "now": api.clock.now().epoch_ms(), "mark": Mark::now(&*api.clock).to_string() }),
+    )
+    .await
+    {
         return;
     }
     let mut dev = api.dev.clone();
@@ -208,7 +215,7 @@ async fn session(mut socket: WebSocket, api: Arc<Api>, token: Option<Token>) {
                 }
             },
             _ = alive.tick() => {
-                if !send(&mut socket, &mut closing, &json!({ "type": "alive", "now": api.clock.now().epoch_ms() })).await {
+                if !send(&mut socket, &mut closing, &json!({ "type": "alive", "now": api.clock.now().epoch_ms(), "mark": Mark::now(&*api.clock).to_string() })).await {
                     return;
                 }
             }
