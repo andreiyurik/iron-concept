@@ -1,5 +1,4 @@
-use std::time::Duration;
-
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::header::CONTENT_TYPE;
 use axum::http::{HeaderMap, StatusCode};
@@ -16,9 +15,6 @@ use serde_json::{json, Value as JsonValue};
 use crate::journal::{value_json, ManualChange};
 use crate::request::{parse, parse_manual, ParseError};
 use crate::service::{why_late, Commander, Definition, ManualError, SubmitError, Submitted, RECENT};
-
-pub const MAX_BODY_BYTES: usize = 64 * 1024;
-pub const BODY_READ_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub fn router(commander: Commander) -> Router {
     Router::new()
@@ -162,28 +158,18 @@ fn json_body(headers: &HeaderMap) -> bool {
         .is_some_and(|v| v.trim().eq_ignore_ascii_case("application/json"))
 }
 
-async fn parsed<T>(headers: &HeaderMap, body: axum::body::Body, parse: fn(&[u8]) -> Result<T, ParseError>) -> Result<T, Response> {
+fn parsed<T>(headers: &HeaderMap, body: &[u8], parse: fn(&[u8]) -> Result<T, ParseError>) -> Result<T, Response> {
     if !json_body(headers) {
         return Err(error(StatusCode::UNSUPPORTED_MEDIA_TYPE, "content_type", "a POST must carry Content-Type: application/json"));
     }
-    let bytes = match tokio::time::timeout(BODY_READ_TIMEOUT, axum::body::to_bytes(body, MAX_BODY_BYTES)).await {
-        Ok(Ok(bytes)) => bytes,
-        Ok(Err(_)) => return Err(error(StatusCode::PAYLOAD_TOO_LARGE, "too_large", "a request body is at most 64 KiB")),
-        Err(_) => return Err(error(StatusCode::REQUEST_TIMEOUT, "timeout", "the request body did not arrive within 10 s")),
-    };
-    parse(&bytes).map_err(|e| error(StatusCode::BAD_REQUEST, e.code, &e.message))
+    parse(body).map_err(|e| error(StatusCode::BAD_REQUEST, e.code, &e.message))
 }
 
-async fn manual(
-    State(commander): State<Commander>,
-    Extension(caller): Extension<Actor>,
-    headers: HeaderMap,
-    body: axum::body::Body,
-) -> Response {
+async fn manual(State(commander): State<Commander>, Extension(caller): Extension<Actor>, headers: HeaderMap, body: Bytes) -> Response {
     if !may_change_manual(&caller) {
         return error(StatusCode::CONFLICT, "role", "putting automation in manual or back needs the operator role");
     }
-    let request = match parsed(&headers, body, parse_manual).await {
+    let request = match parsed(&headers, &body, parse_manual) {
         Ok(request) => request,
         Err(refused) => return refused,
     };
@@ -205,13 +191,8 @@ async fn manual(
     }
 }
 
-async fn submit(
-    State(commander): State<Commander>,
-    Extension(caller): Extension<Actor>,
-    headers: HeaderMap,
-    body: axum::body::Body,
-) -> Response {
-    let request = match parsed(&headers, body, parse).await {
+async fn submit(State(commander): State<Commander>, Extension(caller): Extension<Actor>, headers: HeaderMap, body: Bytes) -> Response {
+    let request = match parsed(&headers, &body, parse) {
         Ok(request) => request,
         Err(refused) => return refused,
     };

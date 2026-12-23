@@ -258,6 +258,21 @@ request:
       definition: { type: int16, limits: null, max_step: null, feedback_tag: null }
       request: { value: 40000, role: operator }
       expect: { refused: out_of_range }
+    - name: a number so small that the device would receive zero
+      requirement: REQ-CMD-013
+      definition: { max_step: null, feedback_tag: null }
+      request: { value: 1.0e-50, role: operator }
+      expect: { refused: out_of_range }
+    - name: the smallest numbers a float32 holds are written as they are
+      requirement: REQ-CMD-013
+      definition: { limits: null, max_step: null, feedback_tag: null }
+      request: { value: 1.401298464324817e-45, role: operator }
+      expect: { accepted: 1.401298464324817e-45 }
+    - name: zero itself is written
+      requirement: REQ-CMD-013
+      definition: { max_step: null, feedback_tag: null }
+      request: { value: 0, role: operator }
+      expect: { accepted: 0 }
 
 # When the feedback tag confirms a command. Tolerance defaults to 1 % of the
 # limits' span, and is exact without limits; feedback counts only when GOOD.

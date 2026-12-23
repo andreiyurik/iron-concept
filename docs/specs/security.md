@@ -230,10 +230,13 @@ Users are managed on the host with `iron user`, never over HTTP, so
   recorded at most once a minute. A request carrying `Iron-Background: 1`
   — the UI's own polls — and a WebSocket's session check are
   authenticated without counting as activity, so an open dashboard never
-  keeps an operator logged in. `REQ-SEC-012 unit`
+  keeps an operator logged in. A clock set back never lengthens a session:
+  one whose login then lies in the future ends, and an activity that lies in
+  the future counts as made now. `REQ-SEC-012 unit`
 - A session MUST also end at `POST /api/v1/logout`, and every session of
   a user MUST end when the user is removed or the password changed; a
-  role change applies at the next request. An ended session is refused as
+  role change applies at the next request. A login overtaken by such a change
+  starts no session with the old password. An ended session is refused as
   no session is, and a WebSocket opened with it is closed within 60
   seconds with code 4001, upon which the UI shows the login again. `REQ-SEC-013 integration`
 - Failed logins MUST be counted per pair of submitted name and source
@@ -317,7 +320,10 @@ its own certificate authority or domain gives `--tls-cert`.
 ### Who acts
 
 - An alarm action or a command request MUST act as the session's user
-  name and role at the time of the request, and the alarm journal
+  name and role at the time of the request, which is when it has arrived
+  whole: a session, a user, or a role that ended or changed while the body
+  was on its way no longer counts, on any route. The body is read only for a
+  requester who is admitted by the headers, or who logs in. The alarm journal
   (`REQ-ALM-016`) and the command journal MUST record exactly those;
   nothing in a request names an identity. `REQ-SEC-018 integration`
 - Where simulation and a loopback listener hold together — `iron dev`,

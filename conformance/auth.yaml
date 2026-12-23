@@ -42,6 +42,8 @@ sessions:
   - { requirement: REQ-SEC-012, role: engineer, login: 0, activity: 2591000000, now: 2592000000, expect: lifetime }
   - { requirement: REQ-SEC-012, role: viewer, login: 0, activity: 0, now: 2591999999, expect: valid }
   - { requirement: REQ-SEC-012, role: viewer, login: 0, activity: 0, now: 2592000000, expect: lifetime }
+  - { requirement: REQ-SEC-012, role: viewer, login: 1000, activity: 1000, now: 1000, expect: valid }
+  - { requirement: REQ-SEC-012, role: viewer, login: 1000, activity: 1000, now: 999, expect: lifetime }
 
 activity:
   - { requirement: REQ-SEC-012, recorded: 0, now: 59999, records: false }

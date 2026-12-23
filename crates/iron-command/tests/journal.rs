@@ -122,6 +122,11 @@ async fn req_cmd_002_a_command_that_cannot_be_journaled_is_refused_and_never_sen
     assert!(matches!(running.commander.submit(request("works"), Actor::local()).await, Ok(Submitted::Issued(_))));
     assert!(session.commands.try_recv().is_some(), "a journaled command is handed over");
     let breaker = rusqlite::Connection::open(&path).unwrap();
+    breaker.execute_batch("CREATE TRIGGER full BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'disk full'); END").unwrap();
+    let refused = running.commander.submit(request("unwritten"), Actor::local()).await;
+    assert!(matches!(&refused, Err(SubmitError::Journal(why)) if why.contains("disk full")), "{refused:?}");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(session.commands.try_recv().is_none(), "the record comes before the command");
     breaker.execute_batch("DROP TABLE events").unwrap();
     let refused = running.commander.submit(request("broken"), Actor::local()).await;
     assert!(matches!(refused, Err(SubmitError::Journal(_))), "{refused:?}");

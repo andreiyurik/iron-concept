@@ -187,6 +187,14 @@ pub struct Store {
     conn: Connection,
 }
 
+fn of_a_known_user(name: &str, known: bool) -> Result<(), Error> {
+    if known {
+        Ok(())
+    } else {
+        Err(Error::Unknown(name.to_string()))
+    }
+}
+
 impl Store {
     pub fn open(path: &Path) -> Result<Store, Error> {
         Ok(Store { conn: iron_sqlite::open(path, Profile::RECORD, MIGRATIONS)? })
@@ -216,14 +224,6 @@ impl Store {
         Ok(self.conn.query_row("SELECT EXISTS (SELECT 1 FROM users WHERE name = ?1)", [name], |r| r.get(0))?)
     }
 
-    fn known(&self, name: &str) -> Result<(), Error> {
-        if self.exists(name)? {
-            Ok(())
-        } else {
-            Err(Error::Unknown(name.to_string()))
-        }
-    }
-
     pub fn add(&mut self, name: &str, role: Role, password: &str) -> Result<(), Error> {
         check_name(name)?;
         if self.exists(name)? {
@@ -236,26 +236,30 @@ impl Store {
     }
 
     pub fn set_password(&mut self, name: &str, password: &str) -> Result<(), Error> {
-        self.known(name)?;
+        of_a_known_user(name, self.exists(name)?)?;
         password::check(name, password).map_err(Error::Password)?;
         let hash = password::hash(password).map_err(Error::Store)?;
+        self.replace_hash(name, &hash)
+    }
+
+    fn replace_hash(&mut self, name: &str, hash: &str) -> Result<(), Error> {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        tx.execute("UPDATE users SET password_hash = ?2 WHERE name = ?1", params![name, hash])?;
+        let changed = tx.execute("UPDATE users SET password_hash = ?2 WHERE name = ?1", params![name, hash])?;
+        of_a_known_user(name, changed > 0)?;
         tx.execute("DELETE FROM sessions WHERE user = ?1", [name])?;
         Ok(tx.commit()?)
     }
 
     pub fn set_role(&mut self, name: &str, role: Role) -> Result<(), Error> {
-        self.known(name)?;
-        self.conn.execute("UPDATE users SET role = ?2 WHERE name = ?1", params![name, role.name()])?;
-        Ok(())
+        let changed = self.conn.execute("UPDATE users SET role = ?2 WHERE name = ?1", params![name, role.name()])?;
+        of_a_known_user(name, changed > 0)
     }
 
     pub fn remove(&mut self, name: &str) -> Result<(), Error> {
-        self.known(name)?;
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute("DELETE FROM sessions WHERE user = ?1", [name])?;
-        tx.execute("DELETE FROM users WHERE name = ?1", [name])?;
+        let removed = tx.execute("DELETE FROM users WHERE name = ?1", [name])?;
+        of_a_known_user(name, removed > 0)?;
         Ok(tx.commit()?)
     }
 
@@ -288,13 +292,18 @@ impl Store {
         Ok(tx.commit()?)
     }
 
-    fn start_session(&mut self, attempt: &Attempt, now: Timestamp) -> Result<Option<Login>, Error> {
+    fn start_session(&mut self, attempt: &Attempt, verified_hash: &str, now: Timestamp) -> Result<Option<Login>, Error> {
         let token = Token::generate()?;
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let role: Option<String> = tx.query_row("SELECT role FROM users WHERE name = ?1", [&attempt.user], |r| r.get(0)).optional()?;
+        let role: Option<String> = tx
+            .query_row("SELECT role FROM users WHERE name = ?1 AND password_hash = ?2", [&attempt.user, verified_hash], |r| r.get(0))
+            .optional()?;
         let Some(role) = role.as_deref().and_then(Role::parse) else { return Ok(None) };
         tx.execute("DELETE FROM login_failures WHERE name = ?1 AND source = ?2", params![attempt.user, attempt.source])?;
-        tx.execute("DELETE FROM sessions WHERE login_at <= ?1", [now.saturating_sub(LIFETIME).epoch_ms()])?;
+        tx.execute(
+            "DELETE FROM sessions WHERE login_at <= ?1 OR login_at > ?2",
+            [now.saturating_sub(LIFETIME).epoch_ms(), now.epoch_ms()],
+        )?;
         tx.execute(
             "INSERT INTO sessions (token_hash, user, login_at, activity_at) VALUES (?1, ?2, ?3, ?3)",
             params![token.digest(), attempt.user, now.epoch_ms()],
@@ -315,12 +324,21 @@ impl Store {
             .optional()?;
         let Some((identity, role, login, activity)) = found else { return Ok(None) };
         let Some(role) = Role::parse(&role) else { return Ok(None) };
-        let activity = Timestamp::from_epoch_ms(activity);
+        let recorded = Timestamp::from_epoch_ms(activity);
+        let activity = recorded.min(now);
         if Session::at(role, Timestamp::from_epoch_ms(login), activity, now) != Session::Valid {
             self.conn.execute("DELETE FROM sessions WHERE token_hash = ?1", [&digest])?;
             return Ok(None);
         }
+        if activity != recorded {
+            self.record_activity(&digest, activity)?;
+        }
         Ok(Some((Actor { identity, role }, activity)))
+    }
+
+    fn record_activity(&self, token_digest: &[u8], at: Timestamp) -> Result<(), Error> {
+        self.conn.execute("UPDATE sessions SET activity_at = ?2 WHERE token_hash = ?1", params![token_digest, at.epoch_ms()])?;
+        Ok(())
     }
 
     pub fn valid(&mut self, token: &Token, now: Timestamp) -> Result<Option<Actor>, Error> {
@@ -330,7 +348,7 @@ impl Store {
     pub fn session(&mut self, token: &Token, now: Timestamp) -> Result<Option<Actor>, Error> {
         let Some((actor, activity)) = self.live(token, now)? else { return Ok(None) };
         if records_activity(activity, now) {
-            self.conn.execute("UPDATE sessions SET activity_at = ?2 WHERE token_hash = ?1", params![token.digest(), now.epoch_ms()])?;
+            self.record_activity(&token.digest(), now)?;
         }
         Ok(Some(actor))
     }
@@ -365,6 +383,11 @@ impl Auth {
     }
 
     pub fn login(&self, attempt: &Attempt, now: Timestamp) -> Result<Login, Refused> {
+        let verified_hash = self.verified_hash(attempt, now)?;
+        self.with(|s| s.start_session(attempt, &verified_hash, now))?.ok_or(Refused::Failed)
+    }
+
+    fn verified_hash(&self, attempt: &Attempt, now: Timestamp) -> Result<String, Refused> {
         let stored = self.with(|s| -> Result<Option<String>, Refused> {
             if !s.has_users()? {
                 return Err(Refused::NoUsers);
@@ -375,10 +398,8 @@ impl Auth {
             s.fail(&attempt.user, &attempt.source, now)?;
             Ok(s.stored_hash(&attempt.user)?)
         })?;
-        if !password::verify(&attempt.password, stored.as_deref()) {
-            return Err(Refused::Failed);
-        }
-        self.with(|s| s.start_session(attempt, now))?.ok_or(Refused::Failed)
+        let verified = password::verify(&attempt.password, stored.as_deref());
+        stored.filter(|_| verified).ok_or(Refused::Failed)
     }
 
     pub fn session(&self, token: &Token, now: Timestamp) -> Result<Option<Actor>, Error> {
@@ -391,5 +412,43 @@ impl Auth {
 
     pub fn logout(&self, token: &Token) -> Result<(), Error> {
         self.with(|s| s.logout(token))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OLD: &str = "tractor-silo-47";
+    const NEW: &str = "a-new-long-phrase";
+    const NOW: Timestamp = Timestamp::from_epoch_ms(1_700_000_000_000);
+
+    fn login_overtaken_by(change: impl FnOnce(&mut Store)) -> Result<Option<Login>, Error> {
+        let mut store = Store::open_in_memory()?;
+        store.add("anna", Role::Admin, OLD)?;
+        let auth = Auth::new(store);
+        let attempt = Attempt { user: "anna".into(), password: OLD.into(), source: "192.0.2.7".into() };
+        let verified_hash = auth.verified_hash(&attempt, NOW).unwrap();
+        auth.with(change);
+        auth.with(|s| s.start_session(&attempt, &verified_hash, NOW))
+    }
+
+    #[test]
+    fn req_sec_013_a_login_overtaken_by_a_change_of_its_user_opens_no_session_the_change_would_have_ended() {
+        assert_eq!(login_overtaken_by(|s| s.set_password("anna", NEW).unwrap()), Ok(None));
+        assert_eq!(login_overtaken_by(|s| s.remove("anna").unwrap()), Ok(None));
+        let another_anna = |s: &mut Store| s.remove("anna").and_then(|()| s.add("anna", Role::Viewer, OLD)).unwrap();
+        assert_eq!(login_overtaken_by(another_anna), Ok(None));
+        let demoted = login_overtaken_by(|s| s.set_role("anna", Role::Viewer).unwrap()).unwrap().unwrap();
+        assert_eq!(demoted.actor.role, Role::Viewer);
+    }
+
+    #[test]
+    fn req_sec_008_a_change_of_a_user_who_is_gone_by_then_is_refused_and_not_told_as_done() {
+        let mut store = Store::open_in_memory().unwrap();
+        let gone = Err(Error::Unknown("anna".into()));
+        assert_eq!(store.replace_hash("anna", "$argon2id$"), gone);
+        assert_eq!(store.set_role("anna", Role::Viewer), gone);
+        assert_eq!(store.remove("anna"), gone);
     }
 }

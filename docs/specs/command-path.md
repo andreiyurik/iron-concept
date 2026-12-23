@@ -244,7 +244,8 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
   value by more than `max_step` (`max_step`) — and when that value is not
   `GOOD`, `max_step` cannot be judged and the request is refused
   (`feedback_unknown`). A float32 value is held as the float32 it will be
-  written as. A refused request is journaled as `REJECTED` with that
+  written as; one so small that this would be zero is refused
+  (`out_of_range`). A refused request is journaled as `REJECTED` with that
   reason and is never sent. The cases are pinned in
   [`conformance/commands.yaml`](../../conformance/commands.yaml). `REQ-CMD-013 integration`
 - The journal MUST be append-only — the store itself refuses to change or

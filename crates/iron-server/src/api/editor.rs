@@ -1,6 +1,7 @@
 use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
+use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
@@ -12,7 +13,7 @@ use iron_domain::auth::{Actor, Role};
 use serde_json::{json, Value as JsonValue};
 use tokio::sync::{oneshot, Mutex};
 
-use super::{json as answer, read_object, refuse, replace, ws, Api, Applied, ApplyNow, ApplyRequest};
+use super::{json as answer, object, refuse, replace, ws, Api, Applied, ApplyNow, ApplyRequest};
 
 pub type EditFiles = fn(&Files, &[JsonValue]) -> Result<Files, Report>;
 
@@ -122,12 +123,12 @@ fn request(body: &JsonValue) -> Result<Request, Response> {
     Ok(Request { mimic, base, dry_run, edits: edits.clone() })
 }
 
-pub async fn edits(State(api): State<Arc<Api>>, Extension(actor): Extension<Actor>, body: axum::body::Body) -> Response {
+pub async fn edits(State(api): State<Arc<Api>>, Extension(actor): Extension<Actor>, body: Bytes) -> Response {
     let editor = match admitted(&api, &actor) {
         Ok(editor) => editor,
         Err(refused) => return refused,
     };
-    let body = match read_object(body).await {
+    let body = match object(&body) {
         Ok(body) => body,
         Err(refused) => return refused,
     };
