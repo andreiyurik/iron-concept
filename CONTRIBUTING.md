@@ -76,8 +76,8 @@ From web development? Most habits transfer:
 | Active Record | Tag engine and historian | Live state and time series, not CRUD |
 
 Documentation has one topic per file and one place per fact: link, do not copy.
-A word means what the [glossary](docs/glossary.md) says. How to write a site's tests
-first: [test first](docs/guides/tdd.md).
+A word means what the [glossary](docs/glossary.md) says. How we work test-first
+on IRON itself: [the cycle](docs/guides/tdd.md).
 
 ## Language and conduct
 
