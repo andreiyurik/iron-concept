@@ -577,6 +577,10 @@ class TestSoak(unittest.TestCase):
         self.assertEqual(self.failed((2, soak_sample(10, history={"value": 30, "gap": 0, "lapse": 1}))), [["history", "is", "continuous"]])
 
     def test_req_tst_011_a_rule_command_that_ends_unconfirmed_or_none_at_all_fails(self):
+        without_feedback = soak_sample(25, commands=[["cmd-000002", "EXECUTED", True], ["cmd-000001", "CONFIRMED", True]])
+        self.assertEqual(self.failed((5, without_feedback)), [])
+        none_confirmed = [(index, soak_sample(index * 5, commands=[["cmd-000001", "EXECUTED", True]])) for index in range(6)]
+        self.assertEqual(self.failed(*none_confirmed), [["rule", "commands", "were"]])
         failed = soak_sample(25, commands=[["cmd-000002", "FAILED", True], ["cmd-000001", "CONFIRMED", True]])
         self.assertEqual(self.failed((5, failed)), [["rule", "commands", "were"]])
         in_flight = soak_sample(25, commands=[["cmd-000002", "ISSUED", False]])
