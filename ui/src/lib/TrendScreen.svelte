@@ -1,8 +1,9 @@
 <script lang="ts">
   import type { Area } from './areas';
   import type { TagInfo } from './types';
-  import { humanize, tagLabel } from './display';
+  import { tagLabel } from './display';
   import { router } from './route.svelte';
+  import { titles } from './titles.svelte';
   import { MAX_PENS, RANGES } from './trend';
   import Checkbox from './kit/Checkbox.svelte';
   import Panel from './kit/Panel.svelte';
@@ -28,7 +29,7 @@
     {#snippet actions()}<span class="muted">{selected.length} of {MAX_PENS}</span>{/snippet}
     {#each areas as area (area.name)}
       <fieldset>
-        <legend class="subheading">{humanize(area.name)}</legend>
+        <legend class="subheading">{titles.of(area.name)}</legend>
         {#each area.tags as tag (tag.path)}
           <Checkbox
             label={tagLabel(tag.path)}

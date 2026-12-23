@@ -3,6 +3,7 @@
   import { href, router } from './route.svelte';
   import Panel from './kit/Panel.svelte';
   import MimicDrawing from './MimicDrawing.svelte';
+  import { inOrder, titled } from './display';
   import { link } from './link.svelte';
   import { getInBackground } from './session';
   import type { TagInfo, TagState } from './types';
@@ -33,7 +34,8 @@
     try {
       const answer = await getInBackground('/api/v1/mimics');
       if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
-      listed = ((await answer.json()) as { mimics: Listed[] }).mimics;
+      const { mimics } = (await answer.json()) as { mimics: Listed[] };
+      listed = inOrder(mimics, (mimic) => mimic.name).map(({ name, title }) => ({ name, title: titled(name, title) }));
       problem = '';
     } catch (e) {
       problem = `Cannot read the mimics (${String(e)}).`;

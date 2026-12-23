@@ -1,10 +1,11 @@
 <script lang="ts">
   import type { AlarmView, TagInfo, TagState } from './types';
-  import { alarmKey, areaOfTag, dateTime, formatLimit, formatValue, humanize, limitOf, STATE_WORDS, tagLabel } from './display';
+  import { alarmKey, areaOfTag, dateTime, formatLimit, formatValue, limitOf, STATE_WORDS, tagLabel } from './display';
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
   import { link } from './link.svelte';
   import PriorityMark from './PriorityMark.svelte';
+  import { titles } from './titles.svelte';
   import QualityBadge from './QualityBadge.svelte';
 
   interface Props {
@@ -54,7 +55,7 @@
           <td role="cell" class="num time">{a.since === null ? '' : dateTime(a.since, now)}</td>
           <td role="cell" class="priority"><PriorityMark priority={a.priority} unacknowledged={a.unacknowledged} testid="priority-{alarmKey(a)}" /></td>
           <td role="cell" class="source">
-            <span class="muted">{humanize(areaOfTag(a.tag))} ›</span>
+            <span class="muted">{titles.of(areaOfTag(a.tag))} ›</span>
             <button type="button" class="k-link k-focusable" title={a.tag} onclick={() => onselect(a.tag)}>{tagLabel(a.tag)}</button>
             <span class="muted">{a.alarm.replaceAll('_', ' ')}</span>
           </td>

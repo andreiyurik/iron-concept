@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-637 requirements: 583 implemented, 32 pending, 7 untested, 7 review-only, 8 retired.
+638 requirements: 584 implemented, 32 pending, 7 untested, 7 review-only, 8 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -653,3 +653,4 @@ stays here and is never assigned again.
 | `REQ-VIS-052` | integration | implemented | [visual-system](specs/visual-system.md) | Every time MUST be shown on a 24-hour clock whatever the browser's language, and with its date when that is not today. | `commands.spec.ts: REQ-VIS-052`, `units.spec.ts: REQ-VIS-052` |
 | `REQ-VIS-053` | integration | implemented | [visual-system](specs/visual-system.md) | An `UNCERTAIN` value of a tag the server marks `simulated` (api.md) MUST read `UNCERTAIN · SIMULATED` on cards, tables, faceplates, and dialogs; a… | `hmi.spec.ts: REQ-VIS-053`, `units.spec.ts: REQ-VIS-053` |
 | `REQ-VIS-054` | integration | implemented | [visual-system](specs/visual-system.md) | When the server says that the site is a simulation (api.md), the top bar MUST say `SIMULATION` on every screen, on desktop and tablet, with no way… | `hmi.spec.ts: REQ-VIS-054` |
+| `REQ-VIS-055` | integration | implemented | [visual-system](specs/visual-system.md) | An area MUST have one name on every screen, in the navigation, headings, tables, and choices: the `title` of its dashboard, else its name in words… | `names.spec.ts: REQ-VIS-055`, `units.spec.ts: REQ-VIS-055` |

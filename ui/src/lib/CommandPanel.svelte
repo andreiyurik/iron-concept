@@ -7,7 +7,8 @@
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
   import Panel from './kit/Panel.svelte';
-  import { dateTime, humanize, tagLabel } from './display';
+  import { dateTime, tagLabel } from './display';
+  import { titles } from './titles.svelte';
   import { link } from './link.svelte';
   import { href } from './route.svelte';
   import type { CommandDefinition, TagInfo, TagState, Words } from './types';
@@ -31,7 +32,7 @@
 
   function scopeName(scoped: string): string {
     if (definitions.some((d) => d.command === scoped)) return title;
-    return scoped.includes('.') ? tagLabel(scoped) : humanize(scoped);
+    return scoped.includes('.') ? tagLabel(scoped) : titles.of(scoped);
   }
 
   function manualScopesOf(def: CommandDefinition): string[] {

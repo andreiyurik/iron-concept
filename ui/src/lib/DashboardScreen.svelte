@@ -1,6 +1,6 @@
 <script lang="ts">
   import { CommandBoard } from './commandboard.svelte';
-  import { humanize } from './display';
+  import { titles } from './titles.svelte';
   import type { Live } from './live.svelte';
   import { href } from './route.svelte';
   import type { AlarmView, Dashboard } from './types';
@@ -22,7 +22,7 @@
 
 <section class="dashboard" data-testid="dashboard-{dashboard.name}">
   <header>
-    <h2>{dashboard.title ?? humanize(dashboard.name)}</h2>
+    <h2>{titles.of(dashboard.name)}</h2>
     {#if tagCount > 0}
       <a class="k-link" href={href('area', `${dashboard.name}/all`)} data-testid="all-tags">All {tagCount} {tagCount === 1 ? 'tag' : 'tags'} ›</a>
     {/if}

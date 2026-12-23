@@ -1,6 +1,6 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { commandLabel } from './command';
+  import { commandLabel } from './titles.svelte';
   import { CommandBoard } from './commandboard.svelte';
   import CommandConfirm from './CommandConfirm.svelte';
   import { CommandFlow } from './commandflow.svelte';

@@ -117,6 +117,11 @@ dependency.
   acronyms and letter-digit codes in capitals (`co2` is `CO2`); the
   tag's `description` is shown beside it, because the tag model has no
   separate label ([tag-model.md](tag-model.md)). `REQ-VIS-020 unit`
+- An area MUST have one name on every screen, in the navigation, headings,
+  tables, and choices: the `title` of its dashboard, else its name in words
+  (`pump_1` is `Pump 1`), also when the `title` only repeats the name.
+  Areas, tags, commands, dashboards, and mimics MUST be listed with numbers
+  in counting order, `pump_2` before `pump_10`. `REQ-VIS-055 integration`
 
 ### The `iron dev` overlay
 
