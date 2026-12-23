@@ -1,6 +1,6 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::Duration;
 
@@ -19,17 +19,8 @@ fn blank(root: &std::path::Path) -> String {
 }
 
 #[cfg(unix)]
-#[test]
-fn req_dep_005_sigterm_stops_the_server_cleanly_with_status_zero() {
-    let root = TempDir::new("cli-server-sigterm");
-    let project = blank(root.path());
-    let data = root.join("data");
-    let mut child = Command::new(env!("CARGO_BIN_EXE_iron"))
-        .args(["server", "--role", "all", "--project", &project, "--listen", "127.0.0.1:0", "--data-dir", data.to_str().unwrap()])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+fn start(command: &mut Command) -> (Child, mpsc::Receiver<String>) {
+    let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -40,6 +31,26 @@ fn req_dep_005_sigterm_stops_the_server_cleanly_with_status_zero() {
         let _ = stdout.read_to_string(&mut rest);
         let _ = tx.send(rest);
     });
+    (child, rx)
+}
+
+#[cfg(unix)]
+#[test]
+fn req_dep_005_sigterm_stops_the_server_cleanly_with_status_zero() {
+    let root = TempDir::new("cli-server-sigterm");
+    let project = blank(root.path());
+    let data = root.join("data");
+    let (mut child, rx) = start(Command::new(env!("CARGO_BIN_EXE_iron")).args([
+        "server",
+        "--role",
+        "all",
+        "--project",
+        &project,
+        "--listen",
+        "127.0.0.1:0",
+        "--data-dir",
+        data.to_str().unwrap(),
+    ]));
     let ready = rx.recv_timeout(Duration::from_secs(30)).expect("the server reports it is serving");
     assert!(ready.contains("serving http://127.0.0.1:"), "{ready}");
     std::thread::sleep(Duration::from_millis(1500));
@@ -64,15 +75,12 @@ fn req_dep_004_a_site_starts_again_on_its_data_without_a_temporary_directory() {
     let project = blank(root.path());
     let data = root.join("data");
     std::fs::DirBuilder::new().mode(0o700).create(&data).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_iron"))
-        .args(["server", "--project", &project, "--listen", "127.0.0.1:0", "--data-dir", data.to_str().unwrap()])
-        .env("TMPDIR", root.join("missing"))
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut first = String::new();
-    BufReader::new(child.stdout.take().unwrap()).read_line(&mut first).unwrap();
+    let (mut child, rx) = start(
+        Command::new(env!("CARGO_BIN_EXE_iron"))
+            .args(["server", "--project", &project, "--listen", "127.0.0.1:0", "--data-dir", data.to_str().unwrap()])
+            .env("TMPDIR", root.join("missing")),
+    );
+    let first = rx.recv_timeout(Duration::from_secs(30)).unwrap_or_default();
     child.kill().unwrap();
     let refusal = child.wait_with_output().unwrap().stderr;
     assert!(first.contains("serving http://127.0.0.1:"), "{first}{}", String::from_utf8_lossy(&refusal));
