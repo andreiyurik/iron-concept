@@ -57,7 +57,7 @@ const REFUSED_WITHOUT_EFFECT: [StatusCode; 9] = [
 
 type Refusal = (&'static str, String);
 
-type Seen = Vec<(usize, DataValue)>;
+type Seen = Vec<(usize, DataValue, Instant)>;
 
 pub(super) struct Subscription {
     id: u32,
@@ -261,8 +261,9 @@ impl OpcuaSession {
         let mut seen = Seen::new();
         for chunk in points.chunks(ITEMS_PER_REQUEST) {
             let nodes: Vec<ReadValueId> = chunk.iter().map(|&i| value_of(&self.points[i].node)).collect();
+            let sent = Instant::now();
             let values = session.read(&nodes, TimestampsToReturn::Both, 0.0).await?;
-            seen.extend(chunk.iter().copied().zip(values));
+            seen.extend(chunk.iter().zip(values).map(|(&point, value)| (point, value, sent)));
         }
         Ok(seen)
     }
@@ -287,11 +288,12 @@ impl OpcuaSession {
                     MonitoredItemCreateRequest::new(value_of(&self.points[i].node), MonitoringMode::Reporting, parameters)
                 })
                 .collect();
+            let sent = Instant::now();
             let created = session.create_monitored_items(subscription, TimestampsToReturn::Source, wanted).await?;
             for (&i, created) in chunk.iter().zip(&created) {
                 let status = created.result.status_code;
                 if status.is_bad() {
-                    seen.push((i, DataValue { status: Some(status), ..Default::default() }));
+                    seen.push((i, DataValue { status: Some(status), ..Default::default() }, sent));
                 } else {
                     items[i] = Some(created.result.monitored_item_id);
                 }
@@ -322,9 +324,9 @@ impl OpcuaSession {
     }
 
     async fn answered(&self, live: &mut Live, seen: Seen) -> bool {
-        for (point, value) in seen {
+        for (point, value, sent) in seen {
             let age = age(&value, value.server_timestamp.unwrap_or_default());
-            if !self.pushed(live, point, &value, (age, Instant::now().checked_sub(age))).await {
+            if !self.pushed(live, point, &value, (age, Some(sent))).await {
                 return false;
             }
         }
@@ -342,9 +344,10 @@ impl OpcuaSession {
             for item in changes.monitored_items.into_iter().flatten() {
                 let Some(point) = (item.client_handle as usize).checked_sub(1).filter(|&i| i < self.points.len()) else { continue };
                 let age = age(&item.value, notification.publish_time);
-                if !self.pushed(live, point, &item.value, (age, Instant::now().checked_sub(age))).await {
+                if !self.pushed(live, point, &item.value, (age, None)).await {
                     return Ok(false);
                 }
+                self.again.changed(point);
             }
         }
         Ok(true)
@@ -385,8 +388,7 @@ impl OpcuaSession {
                     }
                 }
                 points = self.again.next() => {
-                    let sent = Instant::now();
-                    for (point, value) in self.read(session, &points).await.map_err(failed)? {
+                    for (point, value, sent) in self.read(session, &points).await.map_err(failed)? {
                         if !self.pushed(&mut live, point, &value, (Duration::ZERO, Some(sent))).await {
                             return Ok(End::Closed);
                         }

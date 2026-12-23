@@ -1531,6 +1531,9 @@ dependencies = [
 name = "iron-edge"
 version = "0.0.0"
 dependencies = [
+ "async-opcua-crypto",
+ "async-opcua-server",
+ "async-opcua-types",
  "iron-config",
  "iron-domain",
  "iron-drivers",

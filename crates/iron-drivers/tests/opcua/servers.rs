@@ -12,7 +12,7 @@ use opcua_server::address_space::{AccessLevel, VariableBuilder};
 use opcua_server::diagnostics::NamespaceMetadata;
 use opcua_server::node_manager::memory::{simple_node_manager, SimpleNodeManager};
 use opcua_server::{ServerBuilder, ServerUserToken, ANONYMOUS_USER_TOKEN_ID};
-use opcua_types::{DataTypeId, DataValue, DateTime, MessageSecurityMode, NodeId, ObjectId, StatusCode, Variant};
+use opcua_types::{AttributeId, DataTypeId, DataValue, DateTime, MessageSecurityMode, NodeId, ObjectId, StatusCode, Variant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
@@ -34,6 +34,22 @@ enum Running {
     Asyncua(tokio::process::Child),
 }
 
+#[derive(Debug, Clone, Copy)]
+pub enum SourceClock {
+    AheadBySeconds(i64),
+    Missing,
+}
+
+impl SourceClock {
+    fn stamp(self, value: i16) -> DataValue {
+        let source_timestamp = match self {
+            SourceClock::AheadBySeconds(seconds) => Some(DateTime::from(DateTime::now().ticks() + seconds * 10_000_000)),
+            SourceClock::Missing => None,
+        };
+        DataValue { source_timestamp, ..sample(value, StatusCode::Good) }
+    }
+}
+
 pub struct Server {
     pub port: u16,
     pub certificate: Fingerprint,
@@ -48,12 +64,15 @@ impl Server {
         assert!(nodes.address_space().write().delete(&node, true).is_some());
     }
 
-    pub fn tell(&self, name: &'static str, value: i16, age: Duration) {
+    pub fn set(&self, name: &'static str, value: i16, clock: SourceClock) {
         let Running::InProcess(handle, nodes, _) = &self.running else { panic!("only the in-process server is told values") };
-        let age = i64::try_from(age.as_nanos() / 100).unwrap();
-        let old = DateTime::from(DateTime::now().ticks() - age);
-        let sampled = DataValue { source_timestamp: Some(old), ..sample(value, StatusCode::Good) };
-        nodes.set_value(handle.subscriptions(), &NodeId::new(SPACE, name), None, sampled).unwrap();
+        nodes.set_value(handle.subscriptions(), &NodeId::new(SPACE, name), None, clock.stamp(value)).unwrap();
+    }
+
+    pub fn deliver_late(&self, name: &'static str, value: i16, clock: SourceClock) {
+        let Running::InProcess(handle, ..) = &self.running else { panic!("only the in-process server is told values") };
+        let node = NodeId::new(SPACE, name);
+        handle.subscriptions().notify_data_change([(clock.stamp(value), &node, AttributeId::Value)].into_iter());
     }
 
     pub fn put_back(&self, name: &'static str, value: i16) {
@@ -201,6 +220,10 @@ pub struct Relay {
 
 impl Relay {
     pub async fn to(target: u16) -> Relay {
+        Relay::answering_after(Duration::ZERO, target).await
+    }
+
+    pub async fn answering_after(delay: Duration, target: u16) -> Relay {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (frozen, watching) = watch::channel(false);
@@ -210,13 +233,13 @@ impl Relay {
             while let Ok((client, _)) = listener.accept().await {
                 let Ok(server) = TcpStream::connect((Ipv4Addr::LOCALHOST, target)).await else { continue };
                 let ((from_client, to_client), (from_server, to_server)) = (client.into_split(), server.into_split());
-                let (counted, from_client) = (Arc::clone(&counted), forward(from_client, to_server, watching.clone()));
+                let (counted, from_client) = (Arc::clone(&counted), forward(from_client, to_server, watching.clone(), Duration::ZERO));
                 tokio::spawn(async move {
                     if from_client.await {
                         counted.fetch_add(1, Ordering::SeqCst);
                     }
                 });
-                tokio::spawn(forward(from_server, to_client, watching.clone()));
+                tokio::spawn(forward(from_server, to_client, watching.clone(), delay));
             }
         });
         Relay { port, frozen, resets }
@@ -237,13 +260,14 @@ impl Relay {
     }
 }
 
-async fn forward(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, mut frozen: watch::Receiver<bool>) -> bool {
+async fn forward(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, mut frozen: watch::Receiver<bool>, delay: Duration) -> bool {
     let mut bytes = [0; 4096];
     loop {
         let n = match from.read(&mut bytes).await {
             Ok(n) => n,
             Err(e) => return e.kind() == ErrorKind::ConnectionReset,
         };
+        tokio::time::sleep(delay).await;
         if n == 0 || frozen.wait_for(|f| !f).await.is_err() || to.write_all(&bytes[..n]).await.is_err() {
             return false;
         }

@@ -1,4 +1,7 @@
 mod common;
+#[allow(dead_code)]
+#[path = "../../iron-drivers/tests/opcua/servers.rs"]
+mod servers;
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -19,6 +22,7 @@ use iron_testkit::modbus::{device, writes, Shared};
 use iron_testkit::mqtt::{Broker, Device};
 use iron_transport::{in_process, Bus, CommandSender, Config, ManualClock, SessionStatus};
 use log::{LevelFilter, Log, Metadata, Record};
+use servers::SourceClock;
 use tokio::sync::{mpsc, Notify};
 use tokio::time::Instant;
 
@@ -404,4 +408,57 @@ async fn req_drv_072_a_state_said_before_the_command_does_not_confirm_it_and_one
     results(&mut sender, "after", CommandState::Executed).await;
     lamp.says("lamp/state", "ON").await;
     results(&mut sender, "after", CommandState::Confirmed).await;
+}
+
+const PUMP: &str = "site:\n  running: { source: \"opcua://plc/ns=2;s=Steady\", type: int16, range: [0, 100], scan_rate: 200ms }\n";
+const RUN: &str = "site:\n  run: { target: \"opcua://plc/ns=2;s=Setpoint\", type: int16, limits: [0, 100], feedback_tag: site.running, feedback_timeout: 5s }\n";
+
+const CLOCKS: [SourceClock; 4] =
+    [SourceClock::AheadBySeconds(0), SourceClock::AheadBySeconds(600), SourceClock::AheadBySeconds(-600), SourceClock::Missing];
+
+async fn after_a_start_over_opc_ua(clock: SourceClock, says: impl Fn(&servers::Server)) -> Vec<CommandState> {
+    let dir = iron_testkit::dir::TempDir::new("edge-opcua");
+    let server = servers::start(&servers::Kind::InProcess, dir.path(), servers::free_port()).await;
+    server.set("Steady", 0, clock);
+    let connections = format!("plc: {{ host: 127.0.0.1, port: {}, path: /iron/test, security: none, timeout: 5s }}\n", server.port);
+    let files = [("config/tags/site.yaml", PUMP), ("config/commands/site.yaml", RUN), ("config/connections.yaml", &connections)];
+    let data_dir = dir.path().to_path_buf();
+    let open = move |c: &ConnectionPlan| {
+        let site = iron_drivers::Site { data_dir: data_dir.clone(), secret: |_| None };
+        iron_drivers::open(&c.alias, &c.connection, &c.points, &site)
+    };
+    let Site { mut sender, _edge, .. } = site_of(&project(&files), open).await;
+    let mut states = Vec::new();
+    for attempt in 0..200 {
+        sender.send(command(&format!("run-{attempt}"), "site.run", START, true)).unwrap();
+        while !matches!(states.last(), Some(CommandState::Failed | CommandState::Executed)) {
+            states.push(sender.next_result().await.expect("open").state);
+        }
+        if states.last() == Some(&CommandState::Executed) {
+            break;
+        }
+        states.clear();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    says(&server);
+    states.extend(ended(&mut sender).await);
+    server.stop().await;
+    states
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_033_an_opc_ua_feedback_that_follows_the_write_confirms_whatever_the_clock_of_the_device_says() {
+    for clock in CLOCKS {
+        let states = after_a_start_over_opc_ua(clock, |server| server.set("Steady", 40, clock)).await;
+        assert_eq!(states, [CommandState::Delivered, CommandState::Executed, CommandState::Confirmed], "{clock:?}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_033_an_opc_ua_change_delivered_late_never_confirms_whatever_the_clock_of_the_device_says() {
+    for clock in CLOCKS {
+        let states = after_a_start_over_opc_ua(clock, |server| server.deliver_late("Steady", 40, clock)).await;
+        assert_eq!(states, NEVER_CONFIRMED, "{clock:?}");
+    }
 }
