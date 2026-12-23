@@ -37,7 +37,7 @@ a search. A second copy of the text would soon disagree with the first.
 
 ## Trade-offs
 
-- `site/` adds about 300 npm packages to what is downloaded for a site build.
+- `site/` adds more than 350 npm packages to what is downloaded for a site build.
   None of them reaches the `iron` program.
 - A guide cannot use Starlight's own components: the same file must read well on
   GitHub.

@@ -73,6 +73,7 @@ support are in [../specs/](../specs/).
 | [0068](0068-a-lost-connection-raises-an-alarm.md) | A lost connection raises an alarm nobody has to configure | Proposed |
 | [0069](0069-an-invented-value-is-never-good.md) | On a real server an invented value is never GOOD | Proposed |
 | [0070](0070-backup-and-restore.md) | A backup is one tar file of pinned stores, and a restore swaps the whole data directory | Proposed |
+| [0071](0071-a-site-derived-from-docs.md) | The site is derived from `docs/`, with Astro and Starlight | Proposed |
 
 ## Proposing a decision
 

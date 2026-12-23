@@ -3,13 +3,13 @@ on:
   push:
     branches: [main]
   pull_request:
+permissions:
+  contents: read
 concurrency:
   group: site-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 jobs:
   site:
-    # Builds the site from docs/ and checks every link of it (REQ-OPS-026).
-    # It publishes nothing.
     runs-on: ubuntu-latest
     timeout-minutes: 10
     defaults:

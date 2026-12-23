@@ -53,11 +53,11 @@ const plain = (markdown) => markdown.replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').rep
 
 function describe(body) {
   const paragraph = body.split(/\n{2,}/).find((block) => /^[A-Za-z*`[]/.test(block.trim())) ?? '';
-  const sentences = plain(paragraph).match(/[^.!?]+[.!?]+(?=\s|$)/g) ?? [plain(paragraph)];
-  let text = sentences[0].trim();
+  const sentences = plain(paragraph).split(/(?<=[.!?]["')]?)\s+/);
+  let text = sentences[0];
   for (const next of sentences.slice(1)) {
     if (text.length + next.length > LONGEST_DESCRIPTION) break;
-    text = `${text} ${next.trim()}`;
+    text = `${text} ${next}`;
   }
   return text.replace(/:$/, '.');
 }
