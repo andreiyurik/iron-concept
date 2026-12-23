@@ -227,20 +227,24 @@ it holds is always a state the memory buffer was in.
   default 1s), each commit one transaction that is durable when it returns
   (SQLite WAL with `synchronous=FULL`, as for the historian,
   `REQ-HIS-007`). A commit records its **covered time**: the agent's clock
-  when the batch was cut, before which every message the agent produced is
-  in the store. A message is durable only once a commit containing it has
+  when the batch before it was cut, and for a clean stop the clock of the
+  last batch itself. A reading carries the time it was taken and can reach the
+  agent after a batch was cut, so a commit MUST NOT vouch for its own
+  interval. A message is durable only once a commit containing it has
   returned; the agent never reports more. Acquisition MUST NOT wait for the
   store: a commit runs off the acquisition loop, the changes made meanwhile
   go into the next one, and a failed commit is merged into the next one. `REQ-EDG-030 integration`
 - The **durability window** follows: a power cut loses at most the messages
-  produced after the covered time of the last commit that returned — one
-  sync interval and the commit's own duration while the disk keeps up. A
+  produced after the last commit that returned was cut — one
+  sync interval and the commit's own duration while the disk keeps up. The gap
+  reported for it starts one interval earlier, and samples stored inside a gap
+  stay visible ([historian.md](historian.md#the-value-in-force)). A
   message produced and acknowledged within one interval never reaches the
   disk, which is what keeps a healthy link from writing every sample. A
   disk slower than the interval makes commits rarer and larger, never
   blocks acquisition and never discards more than the overflow rules do;
   the window grows instead, and `_iron.<edge id>.buffer.persistent` turns
-  `false` while the covered time is more than three intervals old.
+  `false` while the covered time is more than four intervals old.
 - On start, the agent MUST load the store before it acquires anything: every
   stored message is waiting again — one that was in flight included — in
   the order it was produced, with its original fields, so a message the
@@ -347,7 +351,7 @@ publishes its own health in the reserved `_iron` area:
 | `_iron.<edge id>.link.online` | bool | The agent has a live transport session |
 | `_iron.<edge id>.buffer.pending` | uint32 | Messages in the buffer, waiting or in flight |
 | `_iron.<edge id>.buffer.dropped` | uint32 | Messages discarded on overflow since agent start |
-| `_iron.<edge id>.buffer.persistent` | bool | The buffer has a store, its last commit succeeded, and its covered time is at most three sync intervals old |
+| `_iron.<edge id>.buffer.persistent` | bool | The buffer has a store, its last commit succeeded, and its covered time is at most four sync intervals old |
 | `_iron.<edge id>.buffer.quarantined` | bool | The agent found its store unreadable at start and quarantined it |
 | `_iron.<edge id>.buffer.unavailable` | bool | A store is configured but could not be opened, or was lost during the run; the buffer is memory-only |
 | `_iron.<edge id>.link.refused` | uint32 | Messages the transport refused as outside the edge's areas since agent start |

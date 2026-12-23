@@ -38,7 +38,8 @@ against a pure `Buffer` and must stay one implementation.
    larger than the buffer plus deletions, so a slow disk widens the
    durability window, discards nothing the overflow rules keep, and is
    reported by `buffer.persistent`.
-4. **Every commit records the covered time**, so a restart covers the span
+4. **Every commit records the covered time**, the moment the batch before it was
+   cut: a reading taken just before a batch can arrive just after it. So a restart covers the span
    up to its own start with one gap marker (`REQ-EDG-032`), downtime and
    power-cut loss alike; `alarm_events_lost` is set unless the previous run
    stopped cleanly.

@@ -375,7 +375,8 @@ fn open_buffer(config: &EdgeConfig, clock: &dyn Clock) -> (Buffer, Option<Persis
     if !healthy {
         buffer.restore_changes(batch.changes);
     }
-    let persistence = Persistence { store: Some(store), writing: None, covered: now, healthy, period: config.buffer_sync.max(Millis::ONE) };
+    let period = config.buffer_sync.max(Millis::ONE);
+    let persistence = Persistence { store: Some(store), writing: None, last_cut: now, covered: now, healthy, period };
     (buffer, Some(persistence), status)
 }
 
@@ -388,6 +389,7 @@ struct Written {
 struct Persistence {
     store: Option<Store>,
     writing: Option<JoinHandle<Written>>,
+    last_cut: Timestamp,
     covered: Timestamp,
     healthy: bool,
     period: Millis,
@@ -562,8 +564,9 @@ impl Agent {
         let now = self.clock.now();
         let Some(persistence) = &mut self.persistence else { return };
         let Some(store) = persistence.store.take() else { return };
-        let batch =
-            Batch { changes: self.buffer.take_changes(), pending_gap: self.buffer.pending_gap().cloned(), covered_until: now, clean };
+        let covered_until = if clean { now } else { persistence.last_cut.min(now) };
+        persistence.last_cut = now;
+        let batch = Batch { changes: self.buffer.take_changes(), pending_gap: self.buffer.pending_gap().cloned(), covered_until, clean };
         persistence.writing = Some(write_off_loop(store, batch));
     }
 
@@ -778,11 +781,18 @@ mod tests {
     }
 
     #[test]
-    fn req_edg_030_the_buffer_stops_counting_as_persistent_when_its_store_falls_three_intervals_behind_or_fails() {
+    fn req_edg_030_the_buffer_stops_counting_as_persistent_when_its_store_falls_four_intervals_behind_or_fails() {
         let at = Timestamp::from_epoch_ms;
-        let persistence = |healthy, covered| Persistence { store: None, writing: None, covered, healthy, period: Millis::from_secs(1) };
-        assert!(persistence(true, at(10_000)).persistent(at(13_000)));
-        assert!(!persistence(true, at(10_000)).persistent(at(13_001)));
+        let persistence = |healthy, covered| Persistence {
+            store: None,
+            writing: None,
+            last_cut: covered,
+            covered,
+            healthy,
+            period: Millis::from_secs(1),
+        };
+        assert!(persistence(true, at(10_000)).persistent(at(14_000)));
+        assert!(!persistence(true, at(10_000)).persistent(at(14_001)));
         assert!(!persistence(false, at(10_000)).persistent(at(10_000)));
     }
 
