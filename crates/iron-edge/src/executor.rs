@@ -194,10 +194,30 @@ struct Lane {
 }
 
 impl Lane {
-    fn add(&self, job: Job, same_target: impl Fn(&Job) -> bool) -> Option<Job> {
+    fn add(&self, job: Job) {
+        self.waiting.lock().unwrap_or_else(PoisonError::into_inner).push_back(job);
+        self.added.notify_one();
+    }
+
+    fn add_stop(&self, stop: Job, same_target: impl Fn(&Job) -> bool) -> Vec<Job> {
         let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
-        let superseded = waiting.iter().position(same_target).and_then(|i| waiting.remove(i));
-        waiting.push_back(job);
+        let command = stop.command.command.clone();
+        let is_start = |job: &Job| job.command.command == command && job.value == Value::Bool(true);
+        let another = |job: &Job| job.command.command != command && same_target(job);
+        let after_another = waiting.iter().rposition(another).map_or(0, |i| i + 1);
+        let place = waiting.iter().skip(after_another).position(is_start).map(|i| i + after_another);
+        let (mut stop, mut superseded) = (Some(stop), Vec::new());
+        for (i, job) in std::mem::take(&mut *waiting).into_iter().enumerate() {
+            if place == Some(i) {
+                waiting.extend(stop.take());
+            }
+            if is_start(&job) {
+                superseded.push(job);
+            } else {
+                waiting.push_back(job);
+            }
+        }
+        waiting.extend(stop);
         self.added.notify_one();
         superseded
     }
@@ -244,7 +264,10 @@ impl Writers {
         });
         let target = prepared(&job.command).and_then(Prepared::address);
         let same_target = |waiting: &Job| target.is_some() && prepared(&waiting.command).and_then(Prepared::address) == target;
-        if let Some(Job { command, value, .. }) = lane.add(job, same_target) {
+        if job.value != Value::Bool(false) {
+            return lane.add(job);
+        }
+        for Job { command, value, .. } in lane.add_stop(job, same_target) {
             let _ = self.done.send(Written { command, value, execution: Execution::Superseded, at: Instant::now() });
         }
     }

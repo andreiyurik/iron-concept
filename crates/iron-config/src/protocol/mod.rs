@@ -256,6 +256,11 @@ impl Settings {
 impl Address {
     #[must_use]
     pub fn needs_feedback(&self) -> bool {
+        self.sends_on_its_own()
+    }
+
+    #[must_use]
+    pub fn sends_on_its_own(&self) -> bool {
         matches!(self, Address::Mqtt(_))
     }
 

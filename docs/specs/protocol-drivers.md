@@ -49,7 +49,9 @@ derived tags, deadband, alarms. For a subscribed point:
   keep-alive and report it; silence alone is not evidence that a value is
   unchanged. An OPC UA server may stay silent for one publishing interval
   more than the keep-alive count it granted; twice that, plus `timeout`, is a
-  dead subscription. The connection is then closed and reopened, and its points
+  dead subscription. A server that may stay silent for more than 10 s is asked
+  for one node after 10 s without a message; no answer ends the connection.
+  A connection given up is closed and reopened, and its points
   are unreachable at once, however the session ended. `REQ-DRV-012 integration`
 - The polling rules below do not apply; the supervision rules do.
 

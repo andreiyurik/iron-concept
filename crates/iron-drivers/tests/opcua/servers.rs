@@ -27,6 +27,7 @@ pub enum Kind<'a> {
     InProcess,
     WithoutSubscriptions,
     MonitoringOneNode,
+    PublishingRarely,
     Asyncua(&'a Path),
 }
 
@@ -71,11 +72,15 @@ impl Server {
     }
 
     pub fn set_between_samples(&self, name: &'static str, value: i16) {
+        self.set_status_between_samples(name, value, StatusCode::Good);
+    }
+
+    pub fn set_status_between_samples(&self, name: &'static str, value: i16, status: StatusCode) {
         let Running::InProcess(_, nodes, _) = &self.running else { panic!("only the in-process server is told values") };
         let mut address_space = nodes.address_space().write();
         let Some(NodeType::Variable(node)) = address_space.find_mut(&NodeId::new(SPACE, name)) else { panic!("no variable {name}") };
         let now = DateTime::now();
-        node.set_value_direct(value, StatusCode::Good, &now, &now).unwrap();
+        node.set_value_direct(value, status, &now, &now).unwrap();
     }
 
     pub fn deliver_late(&self, name: &'static str, value: i16, clock: SourceClock) {
@@ -106,6 +111,7 @@ pub async fn start(kind: &Kind<'_>, dir: &Path, port: u16) -> Server {
         Kind::InProcess => in_process(dir, port, |_| ()).await,
         Kind::WithoutSubscriptions => in_process(dir, port, |limits| limits.max_subscriptions_per_session = 0).await,
         Kind::MonitoringOneNode => in_process(dir, port, |limits| limits.max_monitored_items_per_sub = 1).await,
+        Kind::PublishingRarely => in_process(dir, port, |limits| limits.min_publishing_interval_ms = 60_000.0).await,
         Kind::Asyncua(python) => asyncua(python, dir, port).await,
     }
 }

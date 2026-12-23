@@ -39,8 +39,8 @@ impl Absent {
 
 const LONGEST_KEEP_ALIVE: Duration = Duration::from_secs(3600);
 
-pub fn longest_promised_silence(publishing: Duration, keep_alives: u32) -> Duration {
-    publishing.saturating_mul(keep_alives.saturating_add(1)).min(LONGEST_KEEP_ALIVE)
+pub fn longest_promised_silence(asked: Duration, granted: Duration, keep_alives: u32) -> Duration {
+    asked.max(granted).saturating_mul(keep_alives.saturating_add(1)).min(LONGEST_KEEP_ALIVE)
 }
 
 struct Compared {
@@ -56,12 +56,19 @@ impl Agreement {
         Agreement(periods.into_iter().map(|period| Compared { period, notified: None, ask_at: None }).collect())
     }
 
-    pub fn read(&mut self, point: usize, outcome: Outcome, monitored: bool, now: Instant) {
+    pub fn read(&mut self, point: usize, outcome: Outcome, now: Instant) {
+        let differ = self.0[point].notified.is_some_and(|notified| notified != outcome);
+        self.read_again(point, differ, now);
+    }
+
+    pub fn unmonitored(&mut self, point: usize, known: bool, now: Instant) {
+        self.0[point].notified = None;
+        self.read_again(point, known, now);
+    }
+
+    fn read_again(&mut self, point: usize, again: bool, now: Instant) {
         let compared = &mut self.0[point];
-        compared.notified = compared.notified.filter(|_| monitored);
-        let nobody_else_tells =
-            if monitored { compared.notified.is_some_and(|notified| notified != outcome) } else { outcome != Outcome::Refused };
-        compared.ask_at = nobody_else_tells.then(|| compared.ask_at.unwrap_or(now + compared.period));
+        compared.ask_at = again.then(|| compared.ask_at.unwrap_or(now + compared.period));
     }
 
     pub fn notified(&mut self, point: usize, outcome: Outcome) {
@@ -128,23 +135,22 @@ mod tests {
         let (start, scan) = (Instant::now(), Duration::from_secs(5));
         let value = |n: f64| Outcome::Value(Value::Number(n));
         let mut agreement = Agreement::new([scan, scan]);
-        agreement.read(0, value(1.0), true, start);
+        agreement.read(0, value(1.0), start);
         assert_eq!(agreement.ask_at(), None, "the first notification is still on its way");
         agreement.notified(0, value(0.0));
         assert_eq!(agreement.ask_at(), None, "the server reports whatever differs from its last notification");
-        agreement.read(0, value(1.0), true, start);
-        agreement.read(0, value(2.0), true, start + scan / 2);
+        agreement.read(0, value(1.0), start);
+        agreement.read(0, value(2.0), start + scan / 2);
         assert_eq!(agreement.ask_at(), Some(start + scan), "another read does not put the next one off");
         assert_eq!(agreement.ask(start + scan), [0]);
         assert_eq!(agreement.ask_at(), Some(start + 2 * scan));
-        agreement.read(0, value(0.0), true, start + scan);
+        agreement.read(0, value(0.0), start + scan);
         assert_eq!(agreement.ask_at(), None);
-        agreement.read(0, Outcome::Refused, true, start + scan);
+        agreement.read(0, Outcome::Refused, start + scan);
         assert_eq!(agreement.ask_at(), Some(start + 2 * scan), "a different status is a difference");
-        agreement.read(0, Outcome::Refused, false, start + scan);
+        agreement.unmonitored(0, false, start + scan);
         assert_eq!(agreement.ask_at(), None, "a node the server does not know is asked for again every minute");
-        agreement.read(0, value(0.0), false, start + scan);
-        agreement.read(0, value(0.0), false, start + scan);
+        agreement.unmonitored(0, true, start + scan);
         assert_eq!(agreement.ask_at(), Some(start + 2 * scan), "a node nobody monitors is read every scan");
     }
 
@@ -173,8 +179,10 @@ mod tests {
 
     #[test]
     fn req_drv_012_a_server_may_take_one_publishing_interval_more_than_its_keep_alive_count() {
-        assert_eq!(longest_promised_silence(Duration::from_secs(5), 1), Duration::from_secs(10));
-        assert_eq!(longest_promised_silence(Duration::from_millis(100), 50), Duration::from_millis(5100));
-        assert_eq!(longest_promised_silence(Duration::MAX, u32::MAX), LONGEST_KEEP_ALIVE);
+        let (second, tenth) = (Duration::from_secs(1), Duration::from_millis(100));
+        assert_eq!(longest_promised_silence(second, second, 5), 6 * second);
+        assert_eq!(longest_promised_silence(second, 5 * second, 1), 10 * second);
+        assert_eq!(longest_promised_silence(tenth, Duration::ZERO, 50), 51 * tenth, "a granted interval of zero promises nothing less");
+        assert_eq!(longest_promised_silence(second, Duration::MAX, u32::MAX), LONGEST_KEEP_ALIVE);
     }
 }

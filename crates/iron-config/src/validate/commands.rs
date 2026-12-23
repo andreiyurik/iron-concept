@@ -212,8 +212,8 @@ impl Validator<'_> {
             }
             let command = f.path.strip_suffix(".feedback_tag").and_then(|path| CommandPath::parse(path).ok());
             let timeout = command.and_then(|path| self.project.commands.get(&path)).map(|c| c.def.feedback_timeout);
-            let slowest =
-                self.project.device_tags_behind(&f.tag).into_iter().filter_map(|(path, tag, _)| Some((tag.scan_rate?, path))).max();
+            let inputs = self.project.device_tags_behind(&f.tag).into_iter().filter(|(_, _, address)| !address.sends_on_its_own());
+            let slowest = inputs.filter_map(|(path, tag, _)| Some((tag.scan_rate?, path))).max();
             if let (Some(timeout), Some((scan_rate, slowest))) = (timeout.filter(|t| t.is_positive()), slowest) {
                 if scan_rate >= timeout {
                     let message = format!(
