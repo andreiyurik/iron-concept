@@ -32,7 +32,7 @@ async fn snap7(python: &std::ffi::OsStr) -> (SocketAddr, tokio::process::Child) 
 }
 
 #[tokio::test]
-async fn req_drv_063_064_066_interoperate_with_snap7() {
+async fn req_drv_008_063_064_066_interoperate_with_snap7() {
     let Some(python) = std::env::var_os(PYTHON_ENV) else {
         eprintln!("skipped: set {PYTHON_ENV} to a Python with python-snap7 2.1.0 to run this test");
         return;
@@ -73,4 +73,7 @@ async fn req_drv_063_064_066_interoperate_with_snap7() {
     assert!(matches!(refused, Execution::Refused(_)), "{refused:?}");
     let mut whole = start(address, &[("DB10.DBB13", TagType::Uint16)]);
     assert_eq!(whole.latest(1).await[&0], good(65.0), "bits 0 and 6, and no other");
+    let mut busy = start(address, &[("DB10.DBW0", TagType::Int16)]);
+    busy.latest(1).await;
+    busy.polls_go_on_under_nonstop_commands().await;
 }

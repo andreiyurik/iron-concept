@@ -1,6 +1,8 @@
+use std::io::ErrorKind;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -12,6 +14,7 @@ use opcua_server::node_manager::memory::{simple_node_manager, SimpleNodeManager}
 use opcua_server::{ServerBuilder, ServerUserToken, ANONYMOUS_USER_TOKEN_ID};
 use opcua_types::{DataTypeId, DataValue, DateTime, MessageSecurityMode, NodeId, ObjectId, StatusCode, Variant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
+use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::watch;
 
@@ -185,6 +188,7 @@ async fn in_process(dir: &Path, port: u16, subscriptions: bool) -> Server {
 pub struct Relay {
     pub port: u16,
     frozen: watch::Sender<bool>,
+    resets: Arc<AtomicUsize>,
 }
 
 impl Relay {
@@ -192,15 +196,32 @@ impl Relay {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let port = listener.local_addr().unwrap().port();
         let (frozen, watching) = watch::channel(false);
+        let resets = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&resets);
         tokio::spawn(async move {
             while let Ok((client, _)) = listener.accept().await {
                 let Ok(server) = TcpStream::connect((Ipv4Addr::LOCALHOST, target)).await else { continue };
                 let ((from_client, to_client), (from_server, to_server)) = (client.into_split(), server.into_split());
-                tokio::spawn(forward(from_client, to_server, watching.clone()));
+                let (counted, from_client) = (Arc::clone(&counted), forward(from_client, to_server, watching.clone()));
+                tokio::spawn(async move {
+                    if from_client.await {
+                        counted.fetch_add(1, Ordering::SeqCst);
+                    }
+                });
                 tokio::spawn(forward(from_server, to_client, watching.clone()));
             }
         });
-        Relay { port, frozen }
+        Relay { port, frozen, resets }
+    }
+
+    pub async fn reset_by_the_client(&self) -> bool {
+        for _ in 0..200 {
+            if self.resets.load(Ordering::SeqCst) > 0 {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        false
     }
 
     pub fn freeze(&self, frozen: bool) {
@@ -208,11 +229,15 @@ impl Relay {
     }
 }
 
-async fn forward(mut from: tokio::net::tcp::OwnedReadHalf, mut to: tokio::net::tcp::OwnedWriteHalf, mut frozen: watch::Receiver<bool>) {
+async fn forward(mut from: OwnedReadHalf, mut to: OwnedWriteHalf, mut frozen: watch::Receiver<bool>) -> bool {
     let mut bytes = [0; 4096];
-    while let Ok(n) = from.read(&mut bytes).await {
+    loop {
+        let n = match from.read(&mut bytes).await {
+            Ok(n) => n,
+            Err(e) => return e.kind() == ErrorKind::ConnectionReset,
+        };
         if n == 0 || frozen.wait_for(|f| !f).await.is_err() || to.write_all(&bytes[..n]).await.is_err() {
-            return;
+            return false;
         }
     }
 }
