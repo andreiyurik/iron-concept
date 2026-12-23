@@ -11,9 +11,13 @@ use common::{add_user, eventually, fixture, get_as, known, login, options, plant
 use iron_command::journal::NewCommand;
 use iron_command::{Journal, ManualChange};
 use iron_domain::auth::Role;
+use iron_domain::path::TagPath;
 use iron_domain::time::Timestamp;
-use iron_domain::Value;
-use iron_runtime::backup::{restore, save, Restored, Saved};
+use iron_domain::transport::{DataMessage, SampleMessage};
+use iron_domain::{Quality, Value};
+use iron_edge::buffer::Changes;
+use iron_edge::store::{Batch, Store as BufferStore};
+use iron_runtime::backup::{restore, save, Buffer, Restored, Saved};
 use iron_runtime::{Error, Secret};
 use iron_testkit::store::{single_i64, texts};
 use iron_testkit::telegram::FakeTelegram;
@@ -67,12 +71,19 @@ async fn ran_for_a_moment(f: &Fixture) {
 }
 
 fn repacked(file: &Path, to: &Path, edit: impl Fn(&str, &mut Vec<u8>)) {
+    repacked_without(file, to, None, edit);
+}
+
+fn repacked_without(file: &Path, to: &Path, left_out: Option<&str>, edit: impl Fn(&str, &mut Vec<u8>)) {
     let mut archive = tar::Archive::new(std::fs::File::open(file).unwrap());
     let mut out = tar::Builder::new(std::fs::File::create(to).unwrap());
     let mut sums = String::new();
     for entry in archive.entries().unwrap() {
         let mut entry = entry.unwrap();
         let name = entry.path().unwrap().to_string_lossy().into_owned();
+        if left_out == Some(name.as_str()) {
+            continue;
+        }
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes).unwrap();
         if name == "SHA256SUMS" {
@@ -460,4 +471,215 @@ fn with_telegram(f: &Fixture, api: String) -> iron_runtime::Options {
     o.notify.telegram_api = api;
     o.notify.proxy_from_env = false;
     o
+}
+
+fn put_waiting(buffer: &Path, count: u64, stopped_cleanly: bool) -> i64 {
+    let now = common::now_ms();
+    let puts = (0..count).map(|n| {
+        let sample = SampleMessage {
+            tag: TagPath::parse("plant.level").unwrap(),
+            value: Some(Value::Number(n as f64)),
+            quality: Quality::Good,
+            ts: Timestamp::from_epoch_ms(now - 1_000 + i64::try_from(n).unwrap()),
+            clock_suspect: false,
+        };
+        (1_000_000 + n, DataMessage::Sample(sample))
+    });
+    let batch = Batch {
+        changes: Changes { puts: puts.collect(), removes: [].into() },
+        pending_gap: None,
+        covered_until: Timestamp::from_epoch_ms(now),
+        clean: stopped_cleanly,
+    };
+    BufferStore::open(buffer, Timestamp::from_epoch_ms(now)).unwrap().store.write(&batch).unwrap();
+    now
+}
+
+fn stored_between(f: &Path, from: i64, to: i64) -> i64 {
+    let sql = format!(
+        "SELECT count(*) FROM samples s JOIN tags t ON t.id = s.tag_id WHERE t.path = 'plant.level' AND s.ts >= {from} AND s.ts < {to}"
+    );
+    single_i64(&f.join("historian.db"), &sql)
+}
+
+fn gaps(data: &Path) -> i64 {
+    single_i64(&data.join("historian.db"), "SELECT count(*) FROM area_gaps")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_ops_022_a_backup_of_a_stopped_site_still_marks_the_gap_and_reports_lost_alarm_events() {
+    let f = plant("backup-stopped");
+    ran_for_a_moment(&f).await;
+    assert_eq!(single_i64(&f.data.join("buffer.db"), "SELECT clean FROM state"), 1, "the site stopped cleanly");
+    let file = f.root.join("stopped.tar");
+    save_now(&file, &f.data).unwrap();
+    let restored = restore_now(&file, &f.data).unwrap();
+    assert_eq!(restored.buffer, Buffer::InPlace);
+    assert_eq!(single_i64(&f.data.join("buffer.db"), "SELECT clean FROM state"), 0);
+    ran_for_a_moment(&f).await;
+    assert!(single_i64(&f.data.join("historian.db"), "SELECT count(*) FROM gaps WHERE alarm_events_lost = 1") > 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_ops_023_a_buffer_kept_elsewhere_is_put_back_by_the_command_the_restore_prints() {
+    let f = plant("backup elsewhere");
+    let there = f.root.join("fast disk");
+    std::fs::create_dir(&there).unwrap();
+    let elsewhere = || {
+        let mut o = options(&f);
+        o.buffer_path = Some(there.join("buffer.db"));
+        o
+    };
+    let site = iron_runtime::start(elsewhere()).await.unwrap();
+    known(site.address, "plant.level").await;
+    site.shutdown().await.unwrap();
+    let until = put_waiting(&there.join("buffer.db"), 50, true);
+    let file = f.root.join("elsewhere.tar");
+    save_now(&file, &f.data).unwrap();
+    let refused = refusal(restore_now(&file, &f.data));
+    assert!(refused.contains("fast disk/buffer.db") && refused.contains("Move that file away"), "{refused}");
+    std::fs::remove_dir_all(&there).unwrap();
+    let restored = restore_now(&file, &f.data).unwrap();
+    let shown = restored.to_string();
+    assert!(shown.contains("one step is left") && !shown.contains("shows a gap"), "{shown}");
+    let Buffer::Elsewhere { waiting, command, .. } = restored.buffer else { panic!("{shown}") };
+    assert!(waiting >= 50, "{waiting}");
+    assert_eq!((stored_between(&f.data, until - 1_000, until - 950), gaps(&f.data)), (0, 0));
+    assert!(std::process::Command::new("sh").args(["-c", &command]).status().unwrap().success(), "{command}");
+    let site = iron_runtime::start(elsewhere()).await.unwrap();
+    eventually("the waiting samples are stored", || async { (stored_between(&f.data, until - 1_000, until - 950) == 50).then_some(()) })
+        .await;
+    eventually("the gap is stored", || async { (gaps(&f.data) > 0).then_some(()) }).await;
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_ops_022_an_alarm_acknowledged_before_the_backup_stops_escalating() {
+    let f = fixture("backup-closed", &[("config/tags/plant.yaml", NOTIFY_TAGS), ("config/notifications.yaml", NOTIFICATIONS)]);
+    let site = iron_runtime::start(with_telegram(&f, iron_testkit::telegram::closed_port())).await.unwrap();
+    let queue = f.data.join("notify.db");
+    eventually("an episode opens", || async { (single_i64(&queue, "SELECT count(*) FROM episodes") > 0).then_some(()) }).await;
+    site.shutdown().await.unwrap();
+    iron_testkit::store::execute(&f.data.join("alarms.db"), "UPDATE alarms SET unacknowledged = 0");
+    let file = f.root.join("closed.tar");
+    save_now(&file, &f.data).unwrap();
+    assert_eq!(restore_now(&file, &f.data).unwrap().unacknowledged, 0);
+    assert_eq!(single_i64(&queue, "SELECT count(*) FROM episodes"), 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_ops_009_a_backup_with_right_checksums_but_a_missing_or_corrupt_store_is_refused() {
+    let f = plant("backup-inside");
+    ran_for_a_moment(&f).await;
+    let file = f.root.join("good.tar");
+    save_now(&file, &f.data).unwrap();
+    let before = tree(&f.data);
+    let bad = f.root.join("bad.tar");
+    repacked(&file, &bad, |name, bytes| {
+        if name == "historian.db" {
+            let middle = bytes.len() / 2 / 4096 * 4096;
+            bytes[middle..middle + 4096].fill(0xa5);
+        }
+    });
+    let message = refusal(restore_now(&bad, &f.data));
+    assert!(message.contains("historian.db in the backup cannot be used"), "{message}");
+    let announced = |bytes: &mut Vec<u8>, edit: &dyn Fn(&mut serde_json::Value)| {
+        let mut manifest: serde_json::Value = serde_json::from_slice(bytes).unwrap();
+        edit(&mut manifest);
+        *bytes = manifest.to_string().into_bytes();
+    };
+    repacked_without(&file, &bad, Some("alarms.db"), |name, bytes| {
+        if name == "snapshot.json" {
+            announced(bytes, &|manifest| drop(manifest["files"].as_object_mut().unwrap().remove("alarms.db")));
+        }
+    });
+    let message = refusal(restore_now(&bad, &f.data));
+    assert!(message.contains("does not hold the alarms (alarms.db)"), "{message}");
+    repacked(&file, &bad, |name, bytes| {
+        if name == "snapshot.json" {
+            announced(bytes, &|manifest| {
+                manifest["files"]["alarms.db"] = u64::MAX.into();
+                manifest["files"]["auth.db"] = u64::MAX.into();
+            });
+        }
+    });
+    let message = refusal(restore_now(&bad, &f.data));
+    assert!(message.contains("snapshot.json cannot be read"), "{message}");
+    assert_eq!(tree(&f.data), before);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_ops_007_every_certificate_file_is_saved_and_what_is_left_out_is_named() {
+    let f = plant("backup-certificates");
+    ran_for_a_moment(&f).await;
+    let tls = f.data.join("tls");
+    std::fs::create_dir_all(tls.join("old")).unwrap();
+    std::fs::write(tls.join("chain.pem"), "chain").unwrap();
+    let pipe = std::process::Command::new("mkfifo").arg(tls.join("pipe")).status().unwrap();
+    assert!(pipe.success());
+    std::os::unix::fs::symlink("/etc/hostname", tls.join("link.pem")).unwrap();
+    let file = f.root.join("certificates.tar");
+    let saved = save_now(&file, &f.data).unwrap();
+    assert_eq!(saved.left_out, ["tls/link.pem", "tls/old", "tls/pipe"]);
+    let fresh = f.root.join("fresh");
+    restore_now(&file, &fresh).unwrap();
+    assert_eq!(std::fs::read(fresh.join("tls/chain.pem")).unwrap(), b"chain");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_ops_024_a_workshop_another_user_prepared_is_never_used_and_a_folder_others_can_change_is_refused() {
+    use std::os::unix::fs::PermissionsExt;
+    let f = plant("backup-workshop");
+    ran_for_a_moment(&f).await;
+    let file = f.root.join("w.tar");
+    let elsewhere = f.root.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    std::fs::write(elsewhere.join("mine"), "mine").unwrap();
+    let (trap, prepared) = (f.root.join("w.tar.unfinished-1-0"), f.root.join("w.tar.unfinished"));
+    std::os::unix::fs::symlink(&elsewhere, &trap).unwrap();
+    std::fs::create_dir(&prepared).unwrap();
+    let mut told = Vec::new();
+    save(&file, Some(&f.data), false, &mut |line| told.push(line.to_string())).unwrap();
+    assert!(told.iter().any(|line| line.contains("w.tar.unfinished-1-0")), "{told:?}");
+    assert_eq!(std::fs::read_dir(&elsewhere).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(&prepared).unwrap().count(), 0);
+    let open_to_all = f.root.join("open");
+    std::fs::create_dir(&open_to_all).unwrap();
+    std::fs::set_permissions(&open_to_all, std::fs::Permissions::from_mode(0o777)).unwrap();
+    let message = refusal(save_now(&open_to_all.join("w.tar"), &f.data));
+    assert!(message.contains("other users of this computer can change"), "{message}");
+    assert!(refusal(restore_now(&file, &open_to_all.join("data"))).contains("other users of this computer can change"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_dep_028_req_ops_024_a_lock_that_cannot_be_taken_refuses_the_start_and_a_link_is_not_followed() {
+    let f = plant("site-lock-link");
+    ran_for_a_moment(&f).await;
+    let file = f.root.join("l.tar");
+    save_now(&file, &f.data).unwrap();
+    let lock = f.data.join("site.lock");
+    let victim = f.root.join("victim");
+    std::fs::remove_file(&lock).unwrap();
+    std::os::unix::fs::symlink(&victim, &lock).unwrap();
+    let refused_start = || async { refusal(iron_runtime::start(options(&f)).await.map(|_| ())) };
+    assert!(refused_start().await.contains("cannot lock"));
+    assert!(refusal(restore_now(&file, &f.data)).contains("cannot tell whether a site is running"));
+    assert!(!victim.exists(), "a dangling link creates nothing");
+    std::fs::remove_file(&lock).unwrap();
+    std::fs::create_dir(&lock).unwrap();
+    assert!(refused_start().await.contains("cannot lock"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_ops_009_a_wrong_path_is_answered_with_what_to_do() {
+    let f = plant("backup-paths");
+    ran_for_a_moment(&f).await;
+    let missing = f.root.join("usb/farm.tar");
+    for message in [refusal(save_now(&missing, &f.data)), refusal(restore_now(&missing, &f.data))] {
+        assert!(message.contains("does not exist") && message.contains("mount it first"), "{message}");
+    }
+    let folder = refusal(restore_now(f.root.path(), &f.data));
+    assert!(folder.contains("is a folder. Name the backup file in it"), "{folder}");
+    let file = refusal(restore_now(&f.root.join("farm.tar"), &f.data));
+    assert!(file.contains("there is no such file"), "{file}");
 }

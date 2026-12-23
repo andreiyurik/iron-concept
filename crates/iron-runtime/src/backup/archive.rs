@@ -1,8 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{self, BufReader, BufWriter, Read, Write};
-use std::path::Path;
+use std::io::{self, BufReader, BufWriter, Read, Seek, Write};
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -13,6 +12,7 @@ pub const MANIFEST: &str = "snapshot.json";
 pub const CHECKSUMS: &str = "SHA256SUMS";
 const LARGEST_TEXT: u64 = 1 << 20;
 const CHUNK: usize = 1 << 20;
+const LATEST_TIME_MS: i64 = 253_402_300_799_999;
 const DAMAGED: io::ErrorKind = io::ErrorKind::InvalidData;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -23,6 +23,7 @@ pub struct Manifest {
     pub config_hash: Option<String>,
     pub site: Option<String>,
     pub taken_at: i64,
+    pub buffer_was_at: Option<String>,
     pub files: BTreeMap<String, u64>,
 }
 
@@ -35,6 +36,7 @@ impl Manifest {
             "config_hash": self.config_hash,
             "site": self.site,
             "taken_at_ms": self.taken_at,
+            "buffer_was_at": self.buffer_was_at,
             "files": self.files,
         });
         format!("{manifest:#}\n")
@@ -45,14 +47,17 @@ impl Manifest {
             let found: Value = serde_json::from_slice(text).ok()?;
             let optional = |name: &str| found[name].as_str().map(str::to_string);
             let files = found["files"].as_object()?.iter().map(|(name, bytes)| Some((name.clone(), bytes.as_u64()?)));
+            let files = files.collect::<Option<BTreeMap<String, u64>>>()?;
+            files.values().try_fold(0_u64, |sum, bytes| sum.checked_add(*bytes))?;
             Some(Manifest {
                 format: found["format"].as_u64()?,
                 iron: optional("iron")?,
                 config_format: found["config_format"].as_u64()?,
                 config_hash: optional("config_hash"),
                 site: optional("site"),
-                taken_at: found["taken_at_ms"].as_i64()?,
-                files: files.collect::<Option<_>>()?,
+                taken_at: found["taken_at_ms"].as_i64().filter(|at| (0..=LATEST_TIME_MS).contains(at))?,
+                buffer_was_at: optional("buffer_was_at"),
+                files,
             })
         };
         read().ok_or_else(|| damaged(format!("{MANIFEST} cannot be read")))
@@ -148,8 +153,9 @@ fn small_text(entry: impl Read, name: &str) -> io::Result<Vec<u8>> {
     Ok(text)
 }
 
-pub fn manifest(path: &Path) -> io::Result<Manifest> {
-    let mut archive = tar::Archive::new(BufReader::new(File::open(path)?));
+pub fn manifest(mut file: &File) -> io::Result<Manifest> {
+    file.rewind()?;
+    let mut archive = tar::Archive::new(BufReader::new(file));
     let not_ours = |_| damaged("it does not start like a file made by `iron backup`".into());
     let first = archive.entries()?.next().ok_or_else(|| damaged("it is empty".into()))?.map_err(not_ours)?;
     if entry_name(&first).map_err(not_ours)? != MANIFEST {
@@ -158,8 +164,9 @@ pub fn manifest(path: &Path) -> io::Result<Manifest> {
     Manifest::parse(&small_text(first, MANIFEST)?)
 }
 
-pub fn read_checked<W: Write>(path: &Path, expected: &Manifest, mut sink: impl FnMut(&str) -> io::Result<W>) -> io::Result<()> {
-    let mut archive = tar::Archive::new(BufReader::with_capacity(CHUNK, File::open(path)?));
+pub fn read_checked<W: Write>(mut file: &File, expected: &Manifest, mut sink: impl FnMut(&str) -> io::Result<W>) -> io::Result<()> {
+    file.rewind()?;
+    let mut archive = tar::Archive::new(BufReader::with_capacity(CHUNK, file));
     let mut found: BTreeMap<String, String> = BTreeMap::new();
     let mut checksums = None;
     for entry in archive.entries()? {

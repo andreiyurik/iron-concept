@@ -14,8 +14,17 @@ for the installed service. If you start IRON by hand from a folder, read
 
 ## Save
 
-1. Plug in a USB stick, and find where it is mounted: `lsblk` shows the path
-   in its last column. Here it is `/mnt/usb`.
+1. Plug in a USB stick and type `lsblk`. The last column shows where the
+   stick is mounted. If it is empty, mount the stick; `sdb1` is the name
+   `lsblk` shows for yours:
+
+   ```bash
+   sudo mkdir -p /mnt/usb
+   sudo mount /dev/sdb1 /mnt/usb
+   ```
+
+   If IRON later says that other users can change the folder, unmount the
+   stick and add `-o umask=077` after `mount`.
 2. Type:
 
    ```bash
@@ -59,11 +68,12 @@ On a new computer, first install IRON and put the project in place, as in
    checking and unpacking 172.0 kB
    ✅ farm is back in /var/lib/iron, as it was at 2026-12-23 06:12:46 UTC (0 s ago)
       the data that was here before is kept in /var/lib/iron.before-restore-20261223061246
+      it belongs to iron
       what happened after the backup is not in it: the history shows a gap from then until the start
       2 alarms were waiting for an acknowledgement then and are shown again, even if someone dealt with them since
       users, passwords and tokens are those of the backup; everyone has to log in again
    ⚠️  check before you start: rules in manual at the backup: none
-      a rule switched to manual or back after the backup is not remembered
+      a rule switched to manual or back after the backup is not remembered; cooldowns count from the last command in the backup
       the configuration here is the one the backup was taken under
    next: sudo systemctl start iron
    ```
@@ -72,7 +82,9 @@ On a new computer, first install IRON and put the project in place, as in
    somebody switched off, perhaps because a person works on the machine. If
    that happened after the backup, IRON does not know it. Go and look before
    you start.
-4. Start the site: `sudo systemctl start iron`
+4. If the answer says that one step is left, or that the start deletes old
+   history, do what it says now. After the start it is too late.
+5. Start the site: `sudo systemctl start iron`
 
 A restore sends no command to any device. Rules and schedules work again
 from the moment the site starts.
@@ -98,13 +110,14 @@ connected to the machines.
 
 ## If you start IRON by hand
 
-Say where the data is. `iron dev` keeps it in the project's `.iron` folder;
-`iron server` where its `--data-dir` says.
+With `iron dev`, open the project's folder and type:
 
 ```bash
-iron backup /mnt/usb/farm.tar --data-dir .iron
-iron restore /mnt/usb/farm.tar --data-dir .iron
+iron backup /mnt/usb/farm.tar
+iron restore /mnt/usb/farm.tar
 ```
+
+With `iron server`, add `--data-dir` and the folder you start it with.
 
 Stop IRON with Ctrl-C before a restore. No `sudo` is needed.
 

@@ -16,6 +16,7 @@ use crate::{interrupted, launch, prepare, raised, run_to_exit, Error, Options, P
 pub const POLL: Duration = Duration::from_millis(250);
 pub const APPLY_QUEUE: usize = 8;
 pub const DEV_DIR: &str = ".iron";
+pub(crate) const GITIGNORE: &str = ".gitignore";
 pub const IGNORE_EVERYTHING: &str = "*\n";
 pub const SCENARIO_HINT: &str = "--scenario is not implemented yet: scenarios run with `iron test --sim`, and `iron dev` plays the tags' own `simulate:` generators; override one tag with --set TAG=GENERATOR";
 pub const PLANT_HINT: &str =
@@ -138,10 +139,10 @@ fn problem(rejected: &Rejected) -> Problem {
     }
 }
 
-fn ignore_in_git(dir: &Path) {
-    let ignore = dir.join(".gitignore");
-    if !ignore.exists() {
-        let _ = std::fs::write(ignore, IGNORE_EVERYTHING);
+pub(crate) fn ignore_in_git(dir: &Path) {
+    use std::io::Write;
+    if let Ok(mut ignore) = std::fs::File::options().write(true).create_new(true).open(dir.join(GITIGNORE)) {
+        let _ = ignore.write_all(IGNORE_EVERYTHING.as_bytes());
     }
 }
 
@@ -161,10 +162,11 @@ pub async fn start_with(mut options: Options, events: Events, launch: Launch) ->
     let master = listener.into_std().map_err(|e| Error::Refused(format!("cannot keep the listener: {e}")))?;
     let (status, watching) = watch::channel(DevState::applied(1, &prepared.hash));
     let (apply, applying) = mpsc::channel(APPLY_QUEUE);
-    let site = launch(options.clone(), prepared.clone(), own(&master)?, DevLink { status: watching.clone(), apply: apply.clone() }).await?;
-    if chosen {
-        ignore_in_git(&site.data_dir);
+    if let Some(dir) = options.data_dir.as_deref().filter(|_| chosen) {
+        crate::prepare_data_dir(dir)?;
+        ignore_in_git(dir);
     }
+    let site = launch(options.clone(), prepared.clone(), own(&master)?, DevLink { status: watching.clone(), apply: apply.clone() }).await?;
     let (stop, stopping) = watch::channel(false);
     let dev = Dev {
         address: site.address,
