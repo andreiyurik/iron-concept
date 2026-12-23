@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-614 requirements: 560 implemented, 32 pending, 7 untested, 7 review-only, 8 retired.
+615 requirements: 561 implemented, 32 pending, 7 untested, 7 review-only, 8 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -414,6 +414,7 @@ stays here and is never assigned again.
 | `REQ-NTF-027` | integration | implemented | [notifications](specs/notifications.md) | The delivery alarm (`REQ-NTF-019`) MUST be the alarm `delivery` of the tag `_iron.server.notify.<channel>.failing`, held by the alarm journal like… | `req_ntf_019_027_a_down_bot_raises_the_delivery_alarm_which_survives_a_restart_and_clears_on_delivery` |
 | `REQ-NTF-028` | integration | implemented | [notifications](specs/notifications.md) | Shutdown MUST NOT wait for a request in flight longer than the server's close grace (deployment.md): the request is abandoned and its message stays… | `req_ntf_028_shutdown_does_not_wait_for_a_hung_bot` |
 | `REQ-NTF-029` | integration | implemented | [notifications](specs/notifications.md) | If the delivery thread fails (a panic), the server MUST keep running, raise the delivery alarm of every channel, publish the health tags with quali… | `req_ntf_029_a_failed_delivery_thread_raises_the_delivery_alarm_and_marks_the_health_tags_bad` |
+| `REQ-NTF-030` | integration | implemented | [notifications](specs/notifications.md) | When a site starts with notifications for the first time, only entries journaled after that start MUST be routed: what an older journal holds is hi… | `req_ntf_030_a_site_that_gets_notifications_later_does_not_tell_its_old_journal` |
 | `REQ-OPS-001` | ci | retired | [operations](specs/operations.md) | Retired: every role writing JSON objects to stdout. What every role writes to its process log, where, in which format, and how often is in deployme… |  |
 | `REQ-OPS-002` | ci | pending | [operations](specs/operations.md) | Every role MUST serve `GET /healthz` (the process is alive) and `GET /readyz` (it can do its job: configuration applied, storage writable, transpor… |  |
 | `REQ-OPS-003` | ci | pending | [operations](specs/operations.md) | Every role MUST serve `GET /metrics` in Prometheus text format, bound to localhost unless configured otherwise. The minimum set: samples received a… |  |
