@@ -519,7 +519,7 @@ fn req_cfg_008_an_edit_that_breaks_a_working_program_is_an_error_in_every_answer
     let mut command = Command::new(env!("CARGO_BIN_EXE_iron"));
     command.current_dir(dir.path()).args(["edit", "--edits", &edits.to_string()]);
     let asked = person_answers(&command, |_| "no\n".to_string()).screen;
-    assert!(asked.contains("❌") && asked.contains("IRON-E153") && !asked.contains("right by itself"), "{asked}");
+    assert!(asked.contains("❌") && asked.contains("IRON-E153") && !asked.contains("no other new error"), "{asked}");
 
     let tag = [
         "generate",
@@ -536,13 +536,26 @@ fn req_cfg_008_an_edit_that_breaks_a_working_program_is_an_error_in_every_answer
         "--dry-run",
     ];
     let out = Command::new(env!("CARGO_BIN_EXE_iron")).args(tag).current_dir(dir.path()).output().unwrap();
-    assert!(String::from_utf8(out.stdout).unwrap().contains("right by itself"));
+    assert!(String::from_utf8(out.stdout).unwrap().contains("no other new error; `iron validate` fails until this is done:"));
+    let without_unit = "{ source: \"modbus://ps_plc/holding/8\", type: int16, range: [0, 9] }";
+    let add = ["edit", "add", "station.bare", without_unit, "--file", "config/tags/station.yaml", "--dry-run"];
+    let out = Command::new(env!("CARGO_BIN_EXE_iron")).args(add).current_dir(dir.path()).output().unwrap();
+    assert!(String::from_utf8(out.stdout).unwrap().contains("no other new error, 1 new warning; `iron validate` fails"));
     let program = dir.join("plc/ps_plc/station.st");
     let source = std::fs::read_to_string(&program).unwrap();
     std::fs::write(&program, source.replacen("VAR_OUTPUT", "VAR_OUTPUT\n    station_fresh : BOOL;", 1)).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_iron")).args(tag).current_dir(dir.path()).output().unwrap();
     let said = String::from_utf8(out.stdout).unwrap();
-    assert!(said.contains("❌") && said.contains("IRON-E153") && !said.contains("right by itself"), "{said}");
+    assert!(said.contains("❌") && said.contains("IRON-E153") && !said.contains("no other new error"), "{said}");
+
+    let written: Vec<&str> = tag.iter().copied().filter(|arg| *arg != "--dry-run").chain(["--json"]).collect();
+    let out = Command::new(env!("CARGO_BIN_EXE_iron")).args(&written).current_dir(dir.path()).output().unwrap();
+    let answer: Json = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!((out.status.code(), &answer["status"]), (Some(1), &json!("written_with_errors")), "{answer:#}");
+    assert!(!answer["written"].as_array().unwrap().is_empty(), "{answer:#}");
+    let set = json!({ "op": "set", "ref": "station.fresh.type", "value": "float32" });
+    let answer = tool_results(&dir, &[("edit", set)])[0]["structuredContent"].clone();
+    assert_eq!((&answer["status"], &answer["diagnostics"][0]["code"]), (&json!("written_with_errors"), &json!("IRON-E153")), "{answer:#}");
 }
 
 #[test]
