@@ -231,7 +231,7 @@ pub fn explain(reason: &str) -> String {
         "readback_mismatch" => "the device holds another value than the one written; check the equipment",
         "connection_down" => "there was no connection to the device",
         "write_queue_full" => "too many commands were waiting for the device",
-        "superseded" => "a stop of the same command came before this was sent, so it was never sent",
+        "superseded" => "a later order of the same command came before this was sent, so it was never sent",
         "line_noisy" => "the line to the device is disturbed; check the cable and its shielding",
         "unencodable" => "the value cannot be written to this device",
         "duplicate" => "this command may have been taken before, so it was not written now; check the equipment before you send a new one",
