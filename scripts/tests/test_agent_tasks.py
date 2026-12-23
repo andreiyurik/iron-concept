@@ -252,6 +252,26 @@ def wrong_states(expect):
         yield "the suite's scenarios did not run", lambda s: s["trial"]["scenarios"].clear()
 
 
+class DeviceAddress(unittest.TestCase):
+    def test_a_word_order_counts_by_what_is_read_not_by_where_it_is_written(self):
+        meter = {"meter": {"config": {"host": "192.0.2.7", "unit": 3}}}
+        swapped = {"meter": {"config": {"host": "192.0.2.7", "unit": 3, "order": "CDAB"}}}
+        plain = "192.0.2.7/3/input/12"
+        for source, connections, address in (
+            ("modbus://meter/input/0x000C", meter, plain),
+            ("modbus://meter/input/0x000C?order=ABCD", meter, plain),
+            ("modbus://meter/input/0x000C?order=ABCD", swapped, plain),
+            ("modbus://meter/input/0x000C?order=CDAB", meter, plain + "?order=CDAB"),
+            ("modbus://meter/input/0x000C", swapped, plain + "?order=CDAB"),
+        ):
+            with self.subTest(source=source, connections=connections):
+                self.assertEqual(address, judge.device_address(source, connections))
+
+    def test_an_address_with_anything_else_is_left_as_written(self):
+        source = "modbus://meter/input/12?bit=3"
+        self.assertEqual(source, judge.device_address(source, {}))
+
+
 class TestChecksOfResults(unittest.TestCase):
     def tasks(self):
         for name in run.task_names():

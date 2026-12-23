@@ -39,14 +39,18 @@ def field(config, dotted):
     return config
 
 
+DEFAULT_ORDER = "ABCD"
+
+
 def device_address(source, connections):
-    match = re.fullmatch(r"modbus://([^/]+)/(\w+)/(0[xX][0-9a-fA-F]+|\d+)", source or "")
+    match = re.fullmatch(r"modbus://([^/]+)/(\w+)/(0[xX][0-9a-fA-F]+|\d+)(?:\?order=(\w+))?", source or "")
     if not match:
         return source
-    alias, table, offset = match.groups()
+    alias, table, offset, written = match.groups()
     connection = connections.get(alias, {}).get("config", {})
     host, unit = connection.get("host", alias), connection.get("unit", 1)
-    return f"{host}/{unit}/{table}/{int(offset, 0)}"
+    order = written or connection.get("order", DEFAULT_ORDER)
+    return f"{host}/{unit}/{table}/{int(offset, 0)}" + (f"?order={order}" if order != DEFAULT_ORDER else "")
 
 
 def gain(scaling):

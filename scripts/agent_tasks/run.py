@@ -56,6 +56,10 @@ def free_port():
 
 class Registers(socketserver.BaseRequestHandler):
     def handle(self):
+        with contextlib.suppress(ConnectionResetError):
+            self.answer()
+
+    def answer(self):
         while len(header := self.request.recv(12, socket.MSG_WAITALL)) == 12:
             transaction, _, _, unit, function, _, count = struct.unpack(">HHHBBHH", header)
             words = (struct.pack(">f", DEVICE_VALUE) * (count // 2 + 1))[: count * 2]
