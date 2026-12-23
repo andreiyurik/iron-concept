@@ -407,6 +407,11 @@ async fn req_sec_018_a_session_that_ends_or_loses_its_role_while_the_body_arrive
     let headers_only = text.strip_suffix(command.as_str()).unwrap();
     let unheard = tokio::time::timeout(iron_server::api::BODY_READ_TIMEOUT / 2, common::exchange(stranger, headers_only)).await;
     assert_eq!(unheard.expect("a stranger's body is not waited for").status, 401);
+    let to_an_open_path = text.replacen("/api/v1/commands", "/api/v1/health", 1);
+    let headers_only = to_an_open_path.strip_suffix(command.as_str()).unwrap();
+    let stranger = tokio::net::TcpStream::connect(a).await.unwrap();
+    let unheard = tokio::time::timeout(iron_server::api::BODY_READ_TIMEOUT / 2, common::exchange(stranger, headers_only)).await;
+    assert_eq!(unheard.expect("nor on a path open to strangers").status, 405);
     let mut admitted = Vec::new();
     for (what, change) in changes {
         for (path, body, refused_to_a_viewer) in requests {

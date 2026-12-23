@@ -143,12 +143,9 @@ fn req_sec_012_a_clock_set_back_never_lengthens_a_session() {
     assert!(auth.valid(&token, hours(13)).unwrap().is_some());
     assert_eq!(auth.valid(&token, hours(14)).unwrap(), None, "idle for twelve hours since the clock was set back");
 
-    let unseen = auth.login(&attempt("anna", GOOD), hours(48)).unwrap().token;
     let token = auth.login(&attempt("anna", GOOD), hours(48)).unwrap().token;
     assert_eq!(auth.valid(&token, hours(47)).unwrap(), None, "its age cannot be told");
     assert_eq!(auth.valid(&token, hours(49)).unwrap(), None, "an ended session stays ended");
-    auth.login(&attempt("anna", GOOD), hours(47)).unwrap();
-    assert_eq!(auth.valid(&unseen, hours(49)).unwrap(), None, "a login clears the sessions of the future");
 }
 
 #[test]

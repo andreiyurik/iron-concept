@@ -76,15 +76,23 @@ impl Admitted {
         Admitted { actor: Some(actor), token: None }
     }
 
+    pub(super) fn body_is_awaited(&self, request: &Parts) -> bool {
+        self.actor.is_some() || is_login(request)
+    }
+
     pub(super) fn sign(self, request: &mut Extensions) {
         self.actor.map(|actor| request.insert(actor));
         self.token.map(|token| request.insert(token));
     }
 }
 
+fn is_login(request: &Parts) -> bool {
+    request.uri.path() == "/api/v1/login" && request.method == Method::POST
+}
+
 fn open_without_session(request: &Parts) -> bool {
     let path = request.uri.path();
-    !path.starts_with("/api/") || path == "/api/v1/health" || (path == "/api/v1/login" && request.method == Method::POST)
+    !path.starts_with("/api/") || path == "/api/v1/health" || is_login(request)
 }
 
 async fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Result<T, Response> {

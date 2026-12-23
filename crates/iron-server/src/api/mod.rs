@@ -313,7 +313,7 @@ fn host_and_origin(api: &Api, headers: &HeaderMap, post: bool) -> Result<(), Res
 async fn admitted_once_it_has_arrived(api: &Api, request: Request) -> Result<Request, Response> {
     let (mut parts, mut body) = request.into_parts();
     let mut admitted = session::admit(api, &parts).await?;
-    if !matches!(parts.method, Method::GET | Method::HEAD) {
+    if !matches!(parts.method, Method::GET | Method::HEAD) && admitted.body_is_awaited(&parts) {
         body = Body::from(whole(body).await?);
         admitted = session::admit(api, &parts).await?;
     }

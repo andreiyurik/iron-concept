@@ -256,7 +256,8 @@ fn confirmations(files: &Files, inside: &Files, ty: &str) -> BTreeMap<String, St
         for param in root.get("params").and_then(Node::entries).unwrap_or_default() {
             let Some(default) = param.value.get("default") else { continue };
             defaults.remove(&param.key);
-            defaults.extend(argument(None, &default.to_value()).ok().map(|value| (param.key.clone(), value)));
+            let given = Some(default).filter(|default| !default.is_null());
+            defaults.extend(given.and_then(|given| argument(None, &given.to_value()).ok()).map(|value| (param.key.clone(), value)));
         }
         for command in root.get("commands").and_then(Node::entries).unwrap_or_default() {
             if command.value.is_null() {

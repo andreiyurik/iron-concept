@@ -245,6 +245,8 @@ fn req_agt_035_a_package_tells_the_confirmation_its_commands_have_in_the_words_o
     assert!(told.contains(&format!("duct.commands.run.requires_confirm.default: true → false {weakened}")), "{told}");
     let told = update(&computed("{risk > 5}", "risk: { type: number }"), &computed("{risk > 8}", "risk: { type: number }"));
     assert!(!told.contains("requires_confirm.default"), "without a default each instance decides: {told}");
+    let told = update(&computed("{ask}", &ask("true")), &computed("{ask}", &ask("null")));
+    assert!(!told.contains("guard") && !told.contains("requires_confirm.default: null"), "null is no default: {told}");
     let told = update(&guarded, &before);
     assert!(told.contains(&format!("requires_confirm: true → \"{{ask}}\" {weakened}")), "{told}");
 }
