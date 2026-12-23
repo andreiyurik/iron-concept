@@ -51,11 +51,11 @@ saved change, one invalid save, and one fix — trimmed; the `✅`, `↻`, and
 iron[2850760]: info sqlite: store created path=./.iron/historian.db profile=record schema=1
 iron[2850760]: info sqlite: store created path=./.iron/alarms.db profile=record schema=1
 iron[2850760]: info sqlite: store created path=./.iron/buffer.db profile=buffer schema=1
-iron[2850760]: info runtime: site started site=gh version=0.0.0 config=f1e8825e tags=15 connections=2 alarms=16 sources=simulator data_dir=./.iron listen=127.0.0.1:42585 notifications=off
+iron[2850760]: info runtime: site started site=gh version=0.1.0 config=f1e8825e tags=15 connections=2 alarms=16 sources=simulator data_dir=./.iron listen=127.0.0.1:42585 notifications=off
 iron[2850760]: ✅ gh serving http://127.0.0.1:42585 — data in ./.iron
 iron[2850760]: info runtime: site stopping reason=reload
 iron[2850760]: info runtime: site stopped
-iron[2850760]: info runtime: site started site=gh version=0.0.0 config=63b28fbb tags=15 connections=2 alarms=16 sources=simulator data_dir=./.iron listen=127.0.0.1:42585 notifications=off
+iron[2850760]: info runtime: site started site=gh version=0.1.0 config=63b28fbb tags=15 connections=2 alarms=16 sources=simulator data_dir=./.iron listen=127.0.0.1:42585 notifications=off
 iron[2850760]: info runtime: configuration applied generation=2 took_ms=11
 iron[2850760]: ↻ applied configuration 2 in 11 ms
 iron[2850760]: info runtime: configuration not applied errors=1; the site keeps the last valid configuration
