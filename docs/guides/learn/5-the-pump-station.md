@@ -100,7 +100,7 @@ program**, it shows simulated values. The test proves the takeover. Stop with Ct
 
 *CODESYS* is a tool in which engineers build programs for many brands of PLC.
 
-`iron plc export` answers:
+Run `iron plc export`. It answers:
 
 ```text
 ✅ ps_plc.xml: the program of ps_plc as PLCopen XML
