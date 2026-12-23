@@ -112,8 +112,9 @@ matter: they show what belongs to what. `tank_level` is a *tag*, one named value
 of the plant.
 
 Save the file. The first terminal prints `applied configuration 2`, and if the
-tank is more than 45 % full, the alarm appears in the browser at once. Nobody
-restarted anything.
+tank is more than 45 % full, the alarm appears in the browser at once. You did not
+stop the program; only the simulated plant starts again from the beginning, with the
+tank half full.
 
 ## 5. Break it
 

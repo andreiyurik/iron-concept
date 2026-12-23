@@ -148,7 +148,7 @@ Task main_task: calls Sump every 100 ms, priority 1. Check it after the import.
 In CODESYS: select Application, then Project > Import PLCopenXML > ps_plc.xml
 ```
 
-Mapping, building, and downloading stay yours, in CODESYS or TwinCAT. The steps,
+The file is in the project folder. Mapping, building, and downloading stay yours, in CODESYS or TwinCAT. The steps,
 the way back, and a program you already have:
 [Working in CODESYS](codesys.md).
 

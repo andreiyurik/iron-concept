@@ -36,7 +36,8 @@ sees at night: say what happened **and what to do**.
 
 1. Open **Pump station**, press **Start…**, then **Confirm**. Open **Alarms**: after
    about 15 seconds your message is in the list, *Active, unacknowledged*. The bar at
-   the top has room for one alarm only and may show one about the tank.
+   the top has room for one alarm only and may show the tank alarm that you moved to
+   45 % in the first guide.
 2. Press **Acknowledge** in its row. It means "I have seen it", and nothing more: the
    pump still runs. The state is *Active, acknowledged*.
 3. Go back and press **Stop…**, then **Confirm**. The flow falls and the alarm
@@ -109,6 +110,11 @@ Type 4003 to write this change, anything else to leave it:
 Read the change, type the number **you** see, and press Enter. The number is new each
 time, so that nobody accepts such a change without looking.
 
+`--simulate` says how the value moves under `iron dev`. `step:60:10:20s` is 60 at first
+and 10 after 20 seconds; `sine:20:80:60s` swings between 20 and 80 once a minute. Here
+the valve starts open at 100 %, and a command moves it. All of them:
+[simulator](../specs/protocol-drivers.md#simulator-addressing).
+
 `--limits`: IRON refuses anything outside. `--feedback-tag`: the measured value
 that proves the valve moved. `--feedback-timeout`: how long it may take; use
 more than the valve's real travel time. Every field:
@@ -165,7 +171,7 @@ Stop `iron dev` with Ctrl-C and start it with a tank that jumps to 90 %:
 iron dev --set "station.tank_level=step:50:90:15s"
 ```
 
-The valve card shows **AUTO**, and after 15 seconds the valve closes. Press **Take
+With this tank the level stays at 90, so you see only the closing. The valve card shows **AUTO**, and after 15 seconds the valve closes. Press **Take
 manual**: the card shows **MANUAL**, the rule sends nothing, and you still can.
 **Resume automation** gives it back. That sends nothing by itself: the rule acts at
 its next change.

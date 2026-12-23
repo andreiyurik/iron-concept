@@ -56,8 +56,9 @@ holding 0–5
 ```
 
 The device answered, and it has values at 0 to 3. An *exception* is the device saying
-no: here, that it has no register 4. If you see `stopped` instead,
-the hint below it says what to check: address, port, or unit number.
+no: here, that it has no register 4. If you see `stopped` instead, as in
+`stopped: no answer within the timeout`, the hint below it says what to check:
+address, port, or unit number.
 
 ## 3. Add a tag
 

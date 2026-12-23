@@ -151,11 +151,16 @@ Then make one screen for the whole station. Create the folder with
 ```yaml
 title: Station
 widgets:
-  - { type: alarm_panel }
+  - { type: alarm_panel, areas: [pump_1, pump_2, pump_3] }
   - { type: faceplate, area: pump_1 }
   - { type: faceplate, area: pump_2 }
   - { type: trend, tags: [pump_1.current, pump_2.current, pump_3.current], width: full }
 ```
+
+`alarm_panel` shows the alarms of the areas you name, or of the whole site if you name
+none. The name of the file matters: `station` is no area here, so the screen is a new
+entry under **Dashboards**. A file named like an area, `pump_1.yaml`, replaces the
+screen of that area.
 
 Run `iron dev` and open <http://127.0.0.1:4000>. Every pump has the same screen
 under **Areas**, and **Station** shows two of them side by side. After ten seconds
