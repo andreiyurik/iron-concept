@@ -96,7 +96,19 @@ iron generate tag station.inlet_position --source modbus://ps_plc/input/0x0006 -
 iron generate command station.inlet_valve --target modbus://ps_plc/holding/0x0000 --type float32 --unit "%" --limits "[0, 100]" --feedback-tag station.inlet_position --feedback-timeout 20s
 ```
 
-The answer ends with `1 change can move equipment` and lists the new command.
+The first command only adds a reading, so it is written at once. The second can move
+equipment, so IRON shows the new lines and asks first:
+
+```text
+...
+1 change can move equipment: station.inlet_valve
+in /home/you/iron-projects/my_station
+Type 4003 to write this change, anything else to leave it:
+```
+
+Read the change, type the number **you** see, and press Enter. The number is new each
+time, so that nobody accepts such a change without looking.
+
 `--limits`: IRON refuses anything outside. `--feedback-tag`: the measured value
 that proves the valve moved. `--feedback-timeout`: how long it may take; use
 more than the valve's real travel time. Every field:
@@ -139,7 +151,7 @@ A *rule* sends a command when a condition becomes true, as an operator would.
 Close the valve when the tank is nearly full. IRON asks what protects the
 equipment if the rule is wrong, so name that first. The rule below closes the valve
 (`--value 0`) above 80 %, and **opens it again by itself** (`--release 100`) when the
-level is under 70 %:
+level is under 70 %. Both commands ask for a number again:
 
 ```bash
 iron edit add station.inlet_valve.protection "Overflow pipe at the top of the tank"

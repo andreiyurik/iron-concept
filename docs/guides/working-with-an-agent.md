@@ -55,12 +55,13 @@ protects the motor. IRON writes nothing and answers the agent:
 
 ```text
 "status": "needs_person"
-"next": "Nothing was written: this can move equipment, so a person decides. ..."
-"apply": "iron edit set pump_1.run.cooldown 5s --base ..."
+"next": "Nothing was written: this can move equipment, so only a person can accept it. ..."
+"apply": "iron edit --edits '[{\"op\":\"set\",\"ref\":\"pump_1.run.cooldown\",\"value\":\"5s\"}]' --base ..."
 ```
 
 The agent shows you the change and stops. If you agree, run the `apply` command
-yourself. If not, nothing has happened. Before every commit, ask IRON what can move
+yourself, in your own terminal. It shows the change once more and asks you to type a
+number. A "yes" in the chat accepts nothing. If you do not agree, nothing has happened. Before every commit, ask IRON what can move
 equipment:
 
 ```bash
