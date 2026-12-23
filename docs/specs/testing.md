@@ -39,8 +39,8 @@ deadband with its alarm-crossing override, the alarm state machine,
 expressions, permissions, the validator. Most of it lives in `iron-domain`,
 which edge, server, validator, and simulator share, so one test covers all four.
 
-A case that the specs state with numbers is a conformance vector and not a
-literal in the test:
+Where a case is language-neutral, it is a conformance vector that the test
+reads, not a literal in the test:
 
 ```yaml
 # conformance/publish.yaml
@@ -73,9 +73,9 @@ installed for `cargo test`.
 - **Commands that must not execute.** Late, repeated, forbidden, or sent
   while the edge is away: each is refused with a named reason
   ([command-path.md](command-path.md)).
-- **Contracts.** The transport and storage tests pin the contract, not the
-  engine ([transport.md](transport.md), [historian.md](historian.md)), so that
-  a second binding or engine can be held to the same cases.
+- **Contracts.** The transport and storage tests hold the one binding and the
+  one engine that are built to their contracts
+  ([transport.md](transport.md), [historian.md](historian.md)).
 - **Devices IRON did not write.** Drivers run in CI against independent
   implementations of their protocol: diagslave for Modbus, Snap7 for S7,
   asyncua for OPC UA, Mosquitto for MQTT. A driver tested only against IRON's
@@ -110,8 +110,8 @@ A scenario sets tags in **engineering units** and refers to an alarm as
 `command`; an assertion expects an alarm state (`active` or `normal`) or a tag's
 value. A project's PLC program in Structured Text runs inside the same scenarios
 ([plc-logic.md](plc-logic.md#executing-it-in-a-scenario)). Only then do `sim://`
-generators ([protocol-drivers.md](protocol-drivers.md#simulator-addressing)) feed
-a scenario; without a program a tag has a value once the timeline sets it.
+sources and `simulate:` generators
+([protocol-drivers.md](protocol-drivers.md#simulator-addressing)) feed a scenario; without a program a tag has a value once the timeline sets it.
 Injected faults are *deferred* ([deferred.md](../business/deferred.md)).
 
 ```bash
@@ -255,10 +255,10 @@ Every pull request passes all of these; the files are in `.github/workflows/`.
 |---|---|
 | check, aarch64 | `scripts/check` on x86_64, and `cargo test` on arm64 |
 | diagslave, snap7, asyncua, mosquitto | Each driver against an implementation IRON did not write |
-| e2e | The UI in a real browser against the built program |
-| fuzz | Every parser of untrusted input, 60 s each |
-| deny | Licences, advisories, and sources of every dependency |
-| package | The `.deb` for amd64 and arm64 |
+| e2e | The UI: its types, and its behavior in a real browser against the built program |
+| fuzz, lint | Every parser of untrusted input, 60 s each, and the lints of `fuzz/` |
+| deny | Licences, advisories, and sources of every Rust crate |
+| package | The `.deb` for amd64 and arm64: installing, upgrading, going back |
 
 No check touches a real PLC, and none runs for long: that is what
 [Level 4](field-verification.md) and the [soak](#soak) are for.

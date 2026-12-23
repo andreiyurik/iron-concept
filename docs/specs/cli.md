@@ -280,9 +280,7 @@ See [vision/spec-driven.md](../vision/spec-driven.md).
 ## iron test
 
 ```bash
-iron test                    # unit + integration for the project
 iron test --sim              # every simulation scenario
-iron test --sim --object reactor_01
 ```
 
 Levels and what each proves: [testing.md](testing.md). The scenarios of
