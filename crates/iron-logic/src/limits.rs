@@ -1,5 +1,5 @@
 use crate::outline::{attribute, Kind, Outline};
-use crate::{Problem, Site};
+use crate::{options, Problem, Site};
 use ironplc_container::{opcode, Container};
 use ironplc_dsl::common::{
     ArraySubranges, DataTypeDeclarationKind, FunctionDeclaration, Library, LibraryElementKind, SignedInteger, SignedIntegerRef, Subrange,
@@ -10,6 +10,7 @@ use ironplc_dsl::diagnostic::Diagnostic;
 use ironplc_dsl::textual::StmtKind;
 use ironplc_dsl::visitor::Visitor;
 use ironplc_parser::token::{Token, TokenType};
+use ironplc_parser::tokenize_program;
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 
@@ -28,7 +29,19 @@ const MEMORY_PER_BYTE_READ: usize = 200;
 const MEMORY_PER_WORD: usize = 2 << 10;
 const MEMORY_PER_MEMBER: usize = 2 << 10;
 const JUMPS: [opcode::Opcode; 4] = [opcode::JMP, opcode::JMP_IF_NOT, opcode::CMP_BR_I32, opcode::CMP_BR_I64];
-const OUT_OF_REACH: [&str; 2] = ["(verifier rule R0400)", "line map entry at bytecode offset"];
+const VERIFIER_SAYS: &str = "not stack-balanced";
+const JUMP_LEFT_THE_BLOCK: &str = "(verifier rule R0400)";
+const STATEMENT_NUMBER_WRAPPED: &str = "line map entry at bytecode offset";
+const WORDS_OF_A_LONG_BLOCK: usize = 1_000;
+const PROGRAM_BODY: &str = ": function 1 offset ";
+const NUMBERS: [TokenType; 6] = [
+    TokenType::Digits,
+    TokenType::HexDigits,
+    TokenType::OctDigits,
+    TokenType::BinDigits,
+    TokenType::SingleByteString,
+    TokenType::DoubleByteString,
+];
 const TRIVIA: [TokenType; 4] = [TokenType::Whitespace, TokenType::Newline, TokenType::Comment, TokenType::Pragma];
 
 #[derive(Default)]
@@ -143,8 +156,15 @@ fn memory_is_free(bytes: usize) -> bool {
     Vec::<u8>::new().try_reserve_exact(MEMORY_BASE.saturating_add(bytes)).is_ok()
 }
 
-pub fn is_out_of_a_jumps_reach(diagnostic: &Diagnostic) -> bool {
-    OUT_OF_REACH.iter().any(|said| diagnostic.primary.message.contains(said))
+pub fn broken_by_its_length(diagnostics: &[Diagnostic], outlines: &[Outlined]) -> Option<Problem> {
+    let said = diagnostics
+        .iter()
+        .map(|d| d.primary.message.as_str())
+        .find(|said| said.contains(VERIFIER_SAYS) || said.contains(STATEMENT_NUMBER_WRAPPED))?;
+    let certain = said.contains(JUMP_LEFT_THE_BLOCK) || said.contains(STATEMENT_NUMBER_WRAPPED);
+    let of_the_program = said.contains(PROGRAM_BODY).then_some(Kind::Program);
+    let (_, words) = largest(outlines, of_the_program, |t| !TRIVIA.contains(&t.token_type))?;
+    (certain || words >= WORDS_OF_A_LONG_BLOCK).then(|| too_much_code(outlines, of_the_program))
 }
 
 pub fn jumps_may_be_wrong(container: &Container) -> bool {
@@ -168,22 +188,39 @@ pub fn constants_may_be_wrong(container: &Container) -> bool {
     container.constant_pool.len() > usize::from(u16::MAX) + 1
 }
 
-pub fn too_many_constants() -> Problem {
-    Problem::ours(&SourceSpan::default(), "the program uses more than 65536 different constants".to_string(), LEAVE_OUT_THE_UNUSED)
+pub type Outlined<'a> = (&'a str, &'a str, &'a Outline);
+
+fn largest(outlines: &[Outlined], kind: Option<Kind>, counts: fn(&Token) -> bool) -> Option<((SourceSpan, String), usize)> {
+    let options = options();
+    let blocks = outlines.iter().flat_map(|(file, text, outline)| outline.objects.iter().map(move |object| (*file, *text, object)));
+    let with_code = blocks.filter(|(_, _, object)| match kind {
+        Some(kind) => object.kind == kind,
+        None => matches!(object.kind, Kind::Program | Kind::FunctionBlock | Kind::Function),
+    });
+    let counted = with_code.map(|(file, text, object)| {
+        let file_id = FileId::from_string(file);
+        let tokens = tokenize_program(&text[object.span.clone()], &file_id, &options, 0, 0).0;
+        let span = SourceSpan { start: object.span.start, end: object.declaration.end, file_id };
+        ((span, object.name.clone()), tokens.iter().filter(|t| counts(t)).count())
+    });
+    counted.max_by_key(|(_, count)| *count)
 }
 
-pub fn too_much_code(outlines: &[(&str, &str, &Outline)]) -> Problem {
-    let blocks = outlines.iter().flat_map(|(file, _, outline)| outline.objects.iter().map(move |object| (*file, object)));
-    let with_code = blocks.filter(|(_, object)| matches!(object.kind, Kind::Program | Kind::FunctionBlock | Kind::Function));
-    let longest = with_code.max_by_key(|(_, object)| object.body.len());
-    let span = longest.map_or_else(SourceSpan::default, |(file, object)| SourceSpan {
-        start: object.span.start,
-        end: object.declaration.end,
-        file_id: FileId::from_string(file),
-    });
-    let named = longest.map(|(_, object)| format!("; the longest is {}", object.name)).unwrap_or_default();
+pub fn too_many_constants(outlines: &[Outlined]) -> Problem {
+    let most = largest(outlines, None, |t| NUMBERS.contains(&t.token_type)).map(|(place, _)| place);
+    let named = most.as_ref().map(|(_, name)| format!("; the most are in {name}")).unwrap_or_default();
     Problem::ours(
-        &span,
+        &most.map(|(span, _)| span).unwrap_or_default(),
+        format!("the program uses more than 65536 different constants{named}"),
+        LEAVE_OUT_THE_UNUSED,
+    )
+}
+
+pub fn too_much_code(outlines: &[Outlined], kind: Option<Kind>) -> Problem {
+    let longest = largest(outlines, kind, |t| !TRIVIA.contains(&t.token_type)).map(|(place, _)| place);
+    let named = longest.as_ref().map(|(_, name)| format!("; the longest is {name}")).unwrap_or_default();
+    Problem::ours(
+        &longest.map(|(span, _)| span).unwrap_or_default(),
         format!("a program or function block holds too much code to simulate{named}"),
         "Move parts of it into function blocks: one IF, CASE, or loop may compile to 32 KB, about 3000 short assignments, and one block to 64 KB.",
     )
