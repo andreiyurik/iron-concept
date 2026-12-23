@@ -50,6 +50,11 @@ def tag_problem(tag):
     return None if tag == f"v{version}" else f"release-assets: the tag {tag} does not name the workspace's version {version}"
 
 
+def newest_notes(changelog):
+    sections = changelog.split("\n## ")
+    return sections[1].partition("\n")[2].strip() + "\n"
+
+
 def sha256(path):
     with open(path, "rb") as file:
         return hashlib.sha256(file.read()).hexdigest()
@@ -63,7 +68,12 @@ def main():
     parser.add_argument("debs", nargs="*", help="the packages scripts/package-deb.py built, one per architecture")
     parser.add_argument("--out", default="release", help="a directory for the files; it must be empty or missing (default: release)")
     parser.add_argument("--check-tag", metavar="TAG", help="only check that a Git tag names the version of the workspace")
+    parser.add_argument("--notes", action="store_true", help="only print the newest section of CHANGELOG.md")
     args = parser.parse_args()
+    if args.notes:
+        with open(os.path.join(ROOT, "CHANGELOG.md"), encoding="utf-8") as changelog:
+            print(newest_notes(changelog.read()), end="")
+        return 0
     if args.check_tag:
         raise SystemExit(tag_problem(args.check_tag))
     if not args.debs:
