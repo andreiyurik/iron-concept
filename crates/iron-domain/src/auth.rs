@@ -87,6 +87,9 @@ pub fn throttle_wait(failures: u32) -> Option<Millis> {
 
 #[must_use]
 pub fn throttled_for(failures: u32, last_failure: Timestamp, now: Timestamp) -> Option<Millis> {
+    if last_failure > now {
+        return None;
+    }
     let wait = throttle_wait(failures)?;
     let remaining = wait.saturating_sub(now.saturating_since(last_failure));
     remaining.is_positive().then_some(remaining)

@@ -12,7 +12,7 @@ if (!process.env.IRON_E2E_ROOT) {
   mkdirSync(join(root, 'greenhouse/config/mimics'));
   copyFileSync(resolve('e2e/fixtures/overview.svg'), join(root, 'greenhouse/config/mimics/overview.svg'));
   process.env.IRON_E2E_ROOT = root;
-  process.env.IRON_E2E_PORT ??= String(41000 + Math.floor(Math.random() * 8000));
+  process.env.IRON_E2E_PORT ??= String(20000 + Math.floor(Math.random() * 8000));
 }
 
 const root = process.env.IRON_E2E_ROOT;
