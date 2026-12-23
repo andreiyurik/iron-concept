@@ -15,6 +15,7 @@ bytes = "1"
 iron-config = { path = "../iron-config" }
 iron-domain = { path = "../iron-domain" }
 opcua-client = { package = "async-opcua-client", version = "0.20.1" }
+opcua-core = { package = "async-opcua-core", version = "0.20.1" }
 opcua-crypto = { package = "async-opcua-crypto", version = "0.20.1" }
 opcua-types = { package = "async-opcua-types", version = "0.20.1" }
 rumqttc = { version = "0.25.1", default-features = false }
@@ -24,6 +25,7 @@ serial2 = "0.2.41"
 serial2-tokio = "0.1.28"
 tokio = { version = "1.54.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12"] }
+tokio-util = { version = "0.7", default-features = false, features = ["codec"] }
 webpki-roots = "1"
 
 [dev-dependencies]

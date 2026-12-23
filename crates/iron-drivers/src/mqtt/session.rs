@@ -10,17 +10,17 @@ use iron_domain::command::Execution;
 use iron_domain::report::quoted;
 use rumqttc::mqttbytes::v4::{ConnAck, Connect, ConnectReturnCode, Packet, Publish, Subscribe, SubscribeFilter, SubscribeReasonCode};
 use rumqttc::mqttbytes::QoS;
-use tokio::net::TcpStream;
 use tokio::sync::oneshot;
 use tokio::time::{timeout, timeout_at, Instant};
 
 use super::tls::{Failed, Tls};
-use super::watch::{Notice, Reader, Topics, Watch};
+use super::watch::{Notice, Reader, Told, Topics, Watch};
 use super::wire::{Lost, Stream, Wire};
 use super::{WriteRequest, CLOSED_BY_BROKER, CONNECTION_LOST, CONNECTION_REFUSED, SERVER_NOT_TRUSTED};
 use crate::driver::{Event, Seen};
 use crate::subscribed::Held;
 use crate::supervise::{End, Link, Session};
+use crate::tcp::{Connector, Tcp};
 use crate::writes::Inbox;
 
 const PING_EVERY: Duration = Duration::from_secs(10);
@@ -124,9 +124,7 @@ impl MqttSession {
     }
 
     async fn stream(&self) -> Result<Box<dyn Stream>, Notice> {
-        let tcp = self.step("tcp", TcpStream::connect((self.host.as_str(), self.port))).await?;
-        let unsent_dies_with_the_connection = tcp.set_nodelay(true).and_then(|()| tcp.set_zero_linger());
-        unsent_dies_with_the_connection.map_err(|e| (CONNECTION_REFUSED, format!("step=tcp cause={}", quoted(&e.to_string()))))?;
+        let tcp = self.step("tcp", Tcp { host: self.host.clone(), port: self.port }.connect()).await?;
         let Some(tls) = &self.tls else { return Ok(Box::new(tcp)) };
         match self.step::<_, Lost>("tls", async { Ok(tls.handshake(tcp).await) }).await? {
             Ok(stream) => Ok(Box::new(stream)),
@@ -189,8 +187,8 @@ impl MqttSession {
 
     async fn hand_over(&self, live: &mut Live<'_>) -> bool {
         let (outcomes, notices) = live.watch.take_changes();
-        for ((what, detail), payload) in notices {
-            if !self.link.notice_payload(what, detail, payload).await {
+        for Told { notice: (what, detail), payload, repeats } in notices {
+            if !self.link.tell(what, detail, payload, repeats).await {
                 return false;
             }
         }

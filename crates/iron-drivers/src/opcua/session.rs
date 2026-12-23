@@ -19,6 +19,7 @@ use opcua_types::{
 use tokio::sync::mpsc;
 use tokio::time::{timeout, Instant};
 
+use super::dial::Dial;
 use super::identity::{load_or_create, Identity, APPLICATION_NAME, APPLICATION_URI};
 use super::subscription::{Absent, Sequence};
 use super::{
@@ -28,6 +29,7 @@ use super::{
 use crate::driver::{Event, Site};
 use crate::subscribed::Held;
 use crate::supervise::{End, Link, Session};
+use crate::tcp::Tcp;
 use crate::writes::Inbox;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(5);
@@ -462,6 +464,7 @@ impl OpcuaSession {
         };
         let (session, event_loop) = client
             .session_builder()
+            .with_connector(Dial(Tcp { host: self.host.clone(), port: self.port }))
             .user_identity_token(token)
             .connect_to_endpoint_directly(endpoint)
             .and_then(|b| b.build(Arc::clone(client.certificate_store())))

@@ -6,14 +6,14 @@ use iron_config::protocol::s7;
 use iron_domain::command::Execution;
 use iron_domain::poll::Outcome;
 use iron_domain::{TagType, Value};
-use iron_drivers::s7::frame::Range;
+use iron_drivers::s7::client::Client;
+use iron_drivers::s7::frame::{Range, Reply};
 use iron_drivers::s7::plan::{blocks, requests, Wanted};
 use iron_drivers::s7::value::{decode, encode};
 use iron_drivers::s7::{ADDRESS_REFUSED, CONNECTION_REFUSED};
 use iron_testkit::repo;
-use iron_testkit::s7::{block, listen, plc, Shared, DOES_NOT_EXIST, MARKERS, OUTPUTS, OUT_OF_RANGE};
+use iron_testkit::s7::{block, listen, plc, serve, Shared, DOES_NOT_EXIST, MARKERS, OUTPUTS, OUT_OF_RANGE};
 use s7_common::{address, good, item, start, Running};
-use tokio::time::Instant;
 
 async fn run(plc: &Shared, points: &[(&str, TagType)]) -> Running {
     start(listen(plc.clone()).await, points)
@@ -182,16 +182,28 @@ async fn req_drv_008_a_nonstop_stream_of_commands_leaves_s7_polling_its_share() 
     let plc = plc([(block(10), vec![0; 40])]);
     let mut running = run(&plc, &[("DB10.DBW0", TagType::Int16)]).await;
     running.latest(1).await;
-    let handle = running.driver.write_handle();
-    for i in 1..=8 {
-        let target = handle.target(&address(&format!("DB10.DBW{}", 2 * i)), TagType::Int16).unwrap();
-        tokio::spawn(async move {
-            while target.write(Value::Number(1.0), Instant::now() + Duration::from_secs(60)).await != Execution::Down {}
-        });
+    running.polls_go_on_under_nonstop_commands().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_082_a_late_or_fragmented_s7_answer_is_never_taken_for_the_answer_to_another_read() {
+    let blocks = 1..=4u8;
+    for bytes_per_fragment in [usize::MAX, 11] {
+        let plc = plc(blocks.clone().map(|n| (block(u16::from(n)), vec![n; 2])));
+        {
+            let mut plc = plc.lock().unwrap();
+            plc.bytes_per_fragment = bytes_per_fragment;
+            plc.answer_delays = [400, 0, 0, 250, 400, 0, 0].into_iter().cycle().take(70).map(Duration::from_millis).collect();
+        }
+        let (ours, theirs) = tokio::io::duplex(4096);
+        tokio::spawn(serve(theirs, plc.clone()));
+        let mut client = Client::open(ours, (0, 1), Duration::from_millis(300), 1).await.unwrap();
+        for n in blocks.clone().cycle().take(40) {
+            let range = Range { area: s7::Area::Block(u16::from(n)), start: 0, len: 2 };
+            let answer = client.read(&[range]).await.unwrap_or_else(|e| panic!("{bytes_per_fragment} bytes per fragment: {e}"));
+            let Reply::Done(items) = answer else { panic!("refused") };
+            assert_eq!(items, [Ok(vec![n; 2])], "{bytes_per_fragment} bytes per fragment");
+        }
+        assert!(plc.lock().unwrap().reads.len() > 45, "some answers came after the timeout and were asked for again");
     }
-    tokio::time::sleep(Duration::from_millis(100)).await;
-    for _ in 0..3 {
-        tokio::time::timeout(Duration::from_secs(5), running.latest(1)).await.expect("commands stopped the polling");
-    }
-    assert!(plc.lock().unwrap().writes.len() > 100);
 }

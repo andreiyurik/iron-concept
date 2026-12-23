@@ -1,7 +1,8 @@
 mod servers;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 
 use iron_config::model::Connection as Declared;
@@ -314,6 +315,54 @@ async fn req_drv_033_a_write_nobody_answers_is_unknown_and_the_connection_is_ope
 }
 
 #[tokio::test]
+async fn req_drv_081_an_opc_ua_connection_that_is_given_up_is_reset_so_no_command_leaves_later() {
+    let dir = TempDir::new("opcua-reset");
+    let server = start(&Kind::InProcess, dir.path(), free_port()).await;
+    let relay = Relay::to(server.port).await;
+    let mut watched = Plc::open(relay.port).watch(&[("Steady", TagType::Int16)]);
+    watched.outcome(0, number(42.0)).await;
+    drop(watched);
+    assert!(relay.reset_by_the_client().await, "a graceful close would leave the kernel resending what was not received");
+    server.stop().await;
+}
+
+async fn commands_nonstop(kind: &Kind<'_>) {
+    let dir = TempDir::new("opcua-nonstop");
+    let server = start(kind, dir.path(), free_port()).await;
+    let plc = Plc::sealed(server.port, Security::Basic256Sha256, server.certificate, Some(USER));
+    let driver = plc.driver(&[("Level", TagType::Float64)]);
+    let mut watched = Watched::over(&driver);
+    let mut last = watched.above(0, 0.0).await;
+    let handle = driver.write_handle();
+    let written = Arc::new(AtomicUsize::new(0));
+    let mut writers = tokio::task::JoinSet::new();
+    for n in 0..8 {
+        let (target, written) = (handle.target(&address("Setpoint"), TagType::Int16).unwrap(), Arc::clone(&written));
+        writers.spawn(async move {
+            loop {
+                if matches!(target.write(Value::Number(f64::from(n)), soon()).await, Execution::ReadBack { .. }) {
+                    written.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        });
+    }
+    let mut values = 0;
+    while values < 5 || written.load(Ordering::SeqCst) < 20 {
+        values += 1;
+        let asked = Instant::now();
+        last = watched.above(0, last).await;
+        assert!(asked.elapsed() < Duration::from_secs(10), "commands stopped the values for {:?}", asked.elapsed());
+    }
+    drop(writers);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn req_drv_008_nonstop_commands_stop_no_opc_ua_value() {
+    commands_nonstop(&Kind::InProcess).await;
+}
+
+#[tokio::test]
 async fn req_drv_047_a_node_that_disappears_while_monitored_is_asked_for_again() {
     let dir = TempDir::new("opcua-gone");
     let server = start(&Kind::InProcess, dir.path(), free_port()).await;
@@ -402,7 +451,7 @@ fn req_drv_044_the_client_key_is_readable_by_its_owner_only_and_a_broken_pair_is
 }
 
 #[tokio::test]
-async fn req_drv_012_044_047_048_049_interoperate_with_asyncua() {
+async fn req_drv_008_012_044_047_048_049_interoperate_with_asyncua() {
     let Some(python) = std::env::var_os(ASYNCUA_ENV).map(PathBuf::from) else {
         eprintln!("skipped: set {ASYNCUA_ENV} to a Python with asyncua installed to run this test");
         return;
@@ -412,5 +461,6 @@ async fn req_drv_012_044_047_048_049_interoperate_with_asyncua() {
     a_restarted_server_is_subscribed_again(&kind).await;
     security(&kind).await;
     commands(&kind).await;
+    commands_nonstop(&kind).await;
     a_silent_server_is_a_dead_subscription(&kind).await;
 }

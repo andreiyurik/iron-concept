@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::io;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -30,6 +31,7 @@ pub struct Device {
     pub exceptions: Vec<(Table, u16)>,
     pub exception_code: u8,
     pub delay: Duration,
+    pub answer_delays: VecDeque<Duration>,
     pub hang: bool,
     pub stale_first: bool,
     pub corrupt_next: usize,
@@ -40,6 +42,7 @@ pub struct Device {
     pub hang_writes: bool,
     pub close_on_write: bool,
     pub fail_read_back: bool,
+    pub hang_read_back: bool,
     pub requests: Vec<Request>,
     pub writes: Vec<Write>,
     pub connects: Vec<Instant>,
@@ -65,6 +68,7 @@ pub fn device() -> Shared {
         exceptions: Vec::new(),
         exception_code: ILLEGAL_DATA_ADDRESS,
         delay: Duration::ZERO,
+        answer_delays: VecDeque::new(),
         hang: false,
         stale_first: false,
         corrupt_next: 0,
@@ -75,6 +79,7 @@ pub fn device() -> Shared {
         hang_writes: false,
         close_on_write: false,
         fail_read_back: false,
+        hang_read_back: false,
         requests: Vec::new(),
         writes: Vec::new(),
         connects: Vec::new(),
@@ -219,20 +224,20 @@ pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, device: Sha
                 d.writes.push(Write { function, start, values: Vec::new(), at: Instant::now() });
                 return;
             }
-            let hang = d.hang || (writing && d.hang_writes);
+            let of_a_write = !writing && d.writes.iter().any(|w| w.start >= start && w.start < start.saturating_add(count));
+            let hang = d.hang || (writing && d.hang_writes) || (of_a_write && d.hang_read_back);
             if writing && hang {
                 d.writes.push(Write { function, start, values: Vec::new(), at: Instant::now() });
             }
-            let read_back =
-                !writing && d.fail_read_back && d.writes.iter().any(|w| w.start >= start && w.start < start.saturating_add(count));
             let reply = if writing && !hang {
                 write(&mut d, &pdu)
-            } else if read_back {
+            } else if of_a_write && d.fail_read_back {
                 vec![function | 0x80, 0x04]
             } else {
                 answer(&d, function, start, count)
             };
-            (reply, d.unit, d.delay, hang, d.stale_first, corrupt, d.close_on_request == Some(served))
+            let delay = d.answer_delays.pop_front().unwrap_or(d.delay);
+            (reply, d.unit, delay, hang, d.stale_first, corrupt, d.close_on_request == Some(served))
         };
         if close {
             return;

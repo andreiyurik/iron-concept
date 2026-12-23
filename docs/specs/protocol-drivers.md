@@ -514,6 +514,10 @@ since an optimized block has no byte offsets.
   refused is `FAILED` with reason `refused_<status>`; any other error code
   does not say the write did not happen and is `outcome_unknown`.
   `REQ-DRV-066 integration`
+- The driver MUST match each answer to its request by the PDU reference and
+  discard any other, and MUST put an answer split over several ISO telegrams
+  together even when a timeout falls between them, so a late answer is
+  never taken for the answer to another read. `REQ-DRV-082 integration`
 
 `iron probe` does not read S7 devices yet.
 
@@ -713,9 +717,10 @@ Each connection runs as an independent supervised task.
   half so connections that failed together do not retry together, and the
   delay returns to 500ms once the connection has answered a request.
   `REQ-DRV-025 integration`
-- Every request, read or write, MUST be sent at most `1 + retries` times,
-  each attempt bounded by `timeout`: a request not answered within
-  `timeout` is sent again until it has been sent `1 + retries` times. A read still unanswered, answered invalidly, or cut off
+- Every read MUST be sent at most `1 + retries` times,
+  each attempt bounded by `timeout`: a read not answered within
+  `timeout` is sent again until it has been sent `1 + retries` times. A
+  command's write is sent once (`REQ-DRV-033`). A read still unanswered, answered invalidly, or cut off
   by a closed connection fails the connection. The points of that read and
   of the rest of its scan, and every point of the connection not read since
   the connection was opened, then have a timeout as their outcome — so a
@@ -738,12 +743,17 @@ Each connection runs as an independent supervised task.
   a missed scan (`UNCERTAIN`, `BAD` from the third in a row), a failed
   connection attempt is an unreachable device (`BAD` at once).
 - A panic inside a driver task MUST be contained to that connection: the
-  task is restarted with the same backoff, and the agent keeps running. `REQ-DRV-007 integration`
+  task is restarted with the same backoff, the agent keeps running, and every
+  point of the connection is unreachable until it is read again. `REQ-DRV-007 integration`
 - Writes share the connection but not the queue: a command write MUST NOT
   wait behind a full scan cycle. The command executor's request is sent
   ahead of pending reads, but between two reads that are due at most two
   commands MUST go first, so a nonstop stream of commands never stops
   polling. `REQ-DRV-008 integration`
+- A TCP connection the driver gives up MUST be reset, not closed gracefully:
+  otherwise the operating system goes on resending what the device has not
+  received, and a command reported as an unknown outcome could reach the
+  device minutes later, when the cable is back. `REQ-DRV-081 integration`
 - A write that times out or is cut off by a closed connection may have
   executed, and a write sent again after a timeout may execute twice. A
   command write MUST therefore be sent once and never again, whatever

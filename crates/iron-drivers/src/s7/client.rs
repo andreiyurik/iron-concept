@@ -17,6 +17,7 @@ pub struct Client<S> {
     retries: u32,
     reference: u16,
     buffer: Vec<u8>,
+    fragments: Vec<u8>,
     pdu: u16,
 }
 
@@ -36,7 +37,8 @@ async fn within<T>(limit: Duration, work: impl Future<Output = io::Result<T>>) -
 
 impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
     pub async fn open(stream: S, (rack, slot): (u8, u8), limit: Duration, retries: u32) -> Result<Client<S>, Rejected> {
-        let mut client = Client { stream, timeout: limit, retries, reference: 0, buffer: Vec::new(), pdu: PDU_REQUESTED };
+        let mut client =
+            Client { stream, timeout: limit, retries, reference: 0, buffer: Vec::new(), fragments: Vec::new(), pdu: PDU_REQUESTED };
         within(limit, client.attach(rack, slot)).await.map_err(Rejected::Place)?;
         client.pdu = within(limit, client.negotiate()).await.map_err(Rejected::Session)?;
         Ok(client)
@@ -88,17 +90,16 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Client<S> {
     }
 
     async fn message(&mut self) -> io::Result<Message> {
-        let mut message = Vec::new();
         loop {
             let Transport::Data { last, bytes } = self.transport().await? else {
                 return Err(io::Error::new(ErrorKind::ConnectionAborted, "the device ended the connection"));
             };
-            message.extend(bytes);
-            if message.len() > usize::from(PDU_REQUESTED) {
+            self.fragments.extend(bytes);
+            if self.fragments.len() > usize::from(PDU_REQUESTED) {
                 return Err(invalid("an answer longer than the negotiated PDU".to_string()));
             }
             if last {
-                return parse_message(&message).map_err(invalid);
+                return parse_message(&std::mem::take(&mut self.fragments)).map_err(invalid);
             }
         }
     }

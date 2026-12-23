@@ -225,6 +225,7 @@ async fn req_drv_004_an_exception_isolates_the_block_and_names_the_address() {
         what: DEVICE_EXCEPTION,
         detail: format!("table=holding start={start} count={count} code={ILLEGAL_DATA_ADDRESS}"),
         payload: None,
+        repeats: 0,
     };
     assert_eq!(events[0], exception(3, 3));
     let Event::Reading { outcomes, .. } = &events[1] else { panic!("{:?}", events[1]) };
@@ -251,6 +252,29 @@ async fn req_drv_018_a_response_to_an_earlier_request_is_discarded() {
     let (_, outcomes) = next_reading(&mut rx).await;
     connection.stop();
     assert_eq!(outcomes, [(0, Outcome::Value(Value::Number(1234.0)))]);
+    assert_eq!(dev.lock().unwrap().connects.len(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_drv_018_an_answer_that_comes_after_the_timeout_is_never_the_answer_to_another_request() {
+    let dev = device();
+    {
+        let mut d = dev.lock().unwrap();
+        d.answer_delays = [0, 700, 0, 0, 400, 700, 0].into_iter().cycle().take(70).map(Duration::from_millis).collect();
+        for address in [100, 200, 300, 400] {
+            d.holding[address] = address as u16;
+        }
+    }
+    let cfg = ConnectionConfig { timeout: Duration::from_millis(500), retries: 1, ..config() };
+    let points = [100, 200, 300, 400].map(|address| point(Table::Holding, address, TagType::Uint16));
+    let (tx, mut rx) = mpsc::channel(256);
+    let _connection = spawn(cfg, points.to_vec(), InMemory(dev.clone()), tx, quick()).unwrap();
+    for _ in 0..40 {
+        for (point, outcome) in next_reading(&mut rx).await.1 {
+            assert_eq!(outcome, Outcome::Value(Value::Number(f64::from(points[point].address))));
+        }
+    }
+    assert!(dev.lock().unwrap().requests.len() > 45, "some answers came after the timeout and were asked for again");
     assert_eq!(dev.lock().unwrap().connects.len(), 1);
 }
 
@@ -420,6 +444,7 @@ async fn req_drv_007_a_panic_is_contained_and_the_task_restarts() {
     )
     .unwrap();
     let _seen = common::drain(rx_other);
+    assert_eq!(next_reading(&mut rx).await.1, [(0, Outcome::Unreachable)]);
     assert_eq!(next_reading(&mut rx).await.1, [(0, Outcome::Value(Value::Number(11.0)))]);
     assert_eq!(connection.health().restarts(), 1);
     assert_eq!(dev.lock().unwrap().connects.len(), 2);
@@ -596,7 +621,13 @@ async fn req_drv_018_another_unit_id_is_accepted_and_reported_once() {
     let mismatches: Vec<&Event> = events.iter().filter(|e| matches!(e, Event::Notice { what: UNIT_MISMATCH, .. })).collect();
     assert_eq!(
         mismatches,
-        [&Event::Notice { connection: "plc_01".into(), what: UNIT_MISMATCH, detail: "requested=1 answered=255".into(), payload: None }]
+        [&Event::Notice {
+            connection: "plc_01".into(),
+            what: UNIT_MISMATCH,
+            detail: "requested=1 answered=255".into(),
+            payload: None,
+            repeats: 0
+        }]
     );
     assert_eq!(dev.lock().unwrap().connects.len(), 1);
 }

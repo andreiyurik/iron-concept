@@ -1,3 +1,4 @@
+mod dial;
 mod identity;
 mod session;
 mod subscription;

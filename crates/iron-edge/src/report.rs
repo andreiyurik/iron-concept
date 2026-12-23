@@ -115,14 +115,16 @@ impl Report {
 
     pub fn driver_event(&mut self, event: &Event, tag: Option<&TagPath>, now: Instant) {
         match event {
-            Event::Notice { connection, what, detail, payload } => self.notice(connection, what, (detail, payload.as_deref()), now),
+            Event::Notice { connection, what, detail, payload, repeats } => {
+                self.notice(connection, what, (detail, payload.as_deref()), *repeats, now);
+            }
             Event::Undecodable { connection, .. } => self.undecodable(connection, tag, now),
             Event::Reading { .. } | Event::Checkpoint(_) => {}
         }
     }
 
-    pub fn notice(&mut self, connection: &str, what: &str, (detail, payload): (&str, Option<&str>), now: Instant) {
-        if let Some(admitted) = self.repeats.admit(&format!("{what} {connection} {detail}"), now) {
+    pub fn notice(&mut self, connection: &str, what: &str, (detail, payload): (&str, Option<&str>), repeats: u32, now: Instant) {
+        if let Some(admitted) = self.repeats.admit_with(&format!("{what} {connection} {detail}"), repeats, now) {
             let payload = payload.map(|p| format!(" payload={}", quoted(p))).unwrap_or_default();
             log::warn!("{what} alias={} {detail}{payload}{}", quoted(connection), suppressed(admitted.suppressed));
         }
@@ -186,10 +188,15 @@ mod tests {
         let (now, mut report) = (Instant::now(), Report::new(&[]));
         for n in 0..300 {
             let detail = "topic=t cause=\"not a number\"".to_string();
-            let event = Event::Notice { connection: "broker".into(), what: "not understood", detail, payload: Some(n.to_string()) };
+            let event =
+                Event::Notice { connection: "broker".into(), what: "not understood", detail, payload: Some(n.to_string()), repeats: 1 };
             report.driver_event(&event, None, now);
         }
-        assert_eq!(report.repeats.forget(&"not understood broker topic=t cause=\"not a number\"".to_string()), Some(299));
+        assert_eq!(
+            report.repeats.forget(&"not understood broker topic=t cause=\"not a number\"".to_string()),
+            Some(598),
+            "what the driver held back is counted too"
+        );
     }
 
     #[test]
