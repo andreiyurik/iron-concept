@@ -129,15 +129,16 @@ At the bottom of **Pump station** there is now a field and two buttons. Type
 
 ## 6. When a command does not succeed
 
-Type `150` and send it. The card says **Rejected**: *rejected (out_of_limits) —
-nothing was written*. These are the cases a person on shift must tell apart:
+Type `150` and press **Send…**. Nothing is sent: the card says *Enter a value from 0 %
+to 100 %*. Other failures come later. The card then says what happened and why, and a
+person on shift must tell these cases apart:
 
 | The card says | What happened | What to do |
 |---|---|---|
-| **Rejected** (refused) | IRON did not send it. The reason is in brackets: `out_of_limits`, or `cooldown`: too soon after the last start | Correct it, or wait, and send again |
-| **Failed** (`connection_down`) | The PLC does not answer. Nothing was sent | Operate locally; call whoever looks after the PLC |
-| **Failed** (`feedback_timeout`): unconfirmed | The PLC **took** the value, but the equipment did not follow in time. It may still move | Go and look: a stuck valve, local mode, a dead sensor |
-| **Failed**, *outcome unknown* | The answer was lost. The PLC may or may not have the value | Look at the equipment **before** you send anything again |
+| **Rejected**: nothing was written | IRON did not send it, for example because it came too soon after the last start | Read the reason, correct it or wait, and send again |
+| **Failed**: there was no connection to the device | The PLC does not answer. Nothing was sent | Operate locally; call whoever looks after the PLC |
+| **Failed**: the equipment did not reach the new value in time | The PLC **took** the value, but the equipment did not follow. It may still move | Go and look: a stuck valve, local mode, a dead sensor |
+| **Failed**: outcome unknown | The answer was lost. The PLC may or may not have the value | Look at the equipment **before** you send anything again |
 
 A command that has ended is never sent again by itself, not even after a restart.
 **Commands** lists every one, with its result and who sent it.

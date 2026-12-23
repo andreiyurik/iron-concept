@@ -92,7 +92,7 @@ filling and its level moves. Find the card **Pump 1**, press **Start…**, then
 **Confirm**. The card says *Confirmed*, the pump runs, and the level begins to fall.
 
 Nothing here is real: `iron dev` reads only a simulator and never opens a
-connection to a device. The pump empties the tank in about two minutes, and alarms
+connection to a device. The word **SIMULATION** at the top of every screen says so. The pump empties the tank in about two minutes, and alarms
 appear: press **Stop…**, **Confirm**, and it fills again. Leave the program running.
 For the next steps open a second terminal and type `cd ~/iron-projects/my_station`.
 
