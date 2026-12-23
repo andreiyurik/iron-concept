@@ -7,6 +7,7 @@
   import Panel from './kit/Panel.svelte';
   import type { Live } from './live.svelte';
   import MimicDrawing from './MimicDrawing.svelte';
+  import NoAlarms from './NoAlarms.svelte';
   import { href } from './route.svelte';
   import TagCard from './TagCard.svelte';
   import { RANGES } from './trend';
@@ -94,7 +95,7 @@
           <Panel title={widget.title ?? (widget.areas.length > 0 ? `Alarms · ${widget.areas.map(titleOf).join(', ')}` : 'Alarms')}>
             {#snippet actions()}<a class="k-link" href={href('alarms')}>Alarm summary ›</a>{/snippet}
             {#if shown.length === 0}
-              <p class="muted">No outstanding alarms.</p>
+              <p class="muted"><NoAlarms /></p>
             {:else}
               <AlarmTable
                 alarms={shown}

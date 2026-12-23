@@ -5,6 +5,8 @@
   import Button from './kit/Button.svelte';
   import Panel from './kit/Panel.svelte';
   import Select from './kit/Select.svelte';
+  import { link } from './link.svelte';
+  import NoAlarms from './NoAlarms.svelte';
 
   interface Props {
     alarms: AlarmView[];
@@ -72,11 +74,11 @@
       <span class="muted area-label">Area</span>
       <Select size="sm" label="Area" options={areaChoices} bind:value={area} testid="filter-area" />
       <span class="ack-all">
-        <Button size="sm" variant="primary" disabled={unacknowledgedShown.length === 0 || acknowledging} onclick={() => void acknowledgeShown()} testid="ack-all">Acknowledge all visible ({unacknowledgedShown.length})</Button>
+        <Button size="sm" variant="primary" disabled={unacknowledgedShown.length === 0 || acknowledging || link.blind} onclick={() => void acknowledgeShown()} testid="ack-all">Acknowledge all visible ({unacknowledgedShown.length})</Button>
       </span>
     </div>
     {#if shown.length === 0}
-      <p class="muted">{listed.length === 0 ? 'No outstanding alarms.' : 'No alarms match the filter.'}</p>
+      <p class="muted">{#if listed.length === 0}<NoAlarms />{:else}No alarms match the filter.{/if}</p>
     {:else}
       <AlarmTable alarms={shown} {tags} {states} {now} {onacknowledge} {onselect} />
     {/if}

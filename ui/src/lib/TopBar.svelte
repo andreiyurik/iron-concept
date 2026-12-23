@@ -3,6 +3,7 @@
   import type { DevStatus } from './types';
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
+  import { link } from './link.svelte';
 
   interface Props {
     site: string;
@@ -38,7 +39,7 @@
       <Badge tone="fault" testid="clock-trust" title="Samples carry a timestamp from a clock that may be wrong"
         >CLOCK SUSPECT · {suspectSamples} {suspectSamples === 1 ? 'tag' : 'tags'}</Badge
       >
-    {:else}
+    {:else if !link.blind}
       <span class="trust" data-testid="clock-trust" title="No sample is marked clock-suspect">samples trusted</span>
     {/if}
   </p>

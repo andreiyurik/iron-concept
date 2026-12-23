@@ -3,6 +3,7 @@
   import { href, router } from './route.svelte';
   import Panel from './kit/Panel.svelte';
   import MimicDrawing from './MimicDrawing.svelte';
+  import { link } from './link.svelte';
   import { getInBackground } from './session';
   import type { TagInfo, TagState } from './types';
 
@@ -49,6 +50,7 @@
 
   $effect(() => {
     void generation;
+    void link.epoch;
     void loadList();
   });
 </script>
@@ -60,8 +62,8 @@
 
 {#if listed.length === 0}
   <section class="empty" data-testid="no-mimics">
-    <p class="muted">This project has no mimics.{#if !editable} Under iron dev, the editor creates one.{/if}</p>
-    {#if editable}<a class="k-btn" data-variant="secondary" data-size="md" href={href('edit')} data-testid="mimic-new">New mimic</a>{/if}
+    <p class="muted">{#if link.blind}No live data: the mimics cannot be read.{:else}This project has no mimics.{#if !editable} Under iron dev, the editor creates one.{/if}{/if}</p>
+    {#if editable && !link.blind}<a class="k-btn" data-variant="secondary" data-size="md" href={href('edit')} data-testid="mimic-new">New mimic</a>{/if}
   </section>
 {:else if current}
   <div data-testid="mimic-screen">

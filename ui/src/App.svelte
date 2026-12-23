@@ -1,4 +1,6 @@
 <script lang="ts">
+  import BlindStrip from './lib/BlindStrip.svelte';
+  import { link } from './lib/link.svelte';
   import { Live } from './lib/live.svelte';
   import { areasOf } from './lib/areas';
   import { humanize } from './lib/display';
@@ -67,7 +69,7 @@
 {#if session === null}
   <Login onlogin={enter} />
 {:else if session}
-  <div class="shell">
+  <div class="shell" class:blind={link.blind}>
     <TopBar
       site={live.site}
       now={live.now}
@@ -78,6 +80,7 @@
       {suspectSamples}
       onlogout={logout}
     />
+    {#if link.blind && live.connection !== 'connecting'}<BlindStrip now={live.now} />{/if}
     <AlarmBanner {alarms} flood={live.flood} now={live.now} />
     {#if live.dev && live.dev.status !== 'ok'}
       <DevOverlay dev={live.dev} />

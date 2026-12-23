@@ -1,6 +1,9 @@
 <script lang="ts">
   import type { AlarmView } from './types';
   import { countByPriority, dateTime, mostUrgent, outstanding, STATE_WORDS, tagLabel } from './display';
+  import Badge from './kit/Badge.svelte';
+  import { link } from './link.svelte';
+  import NoAlarms from './NoAlarms.svelte';
   import { href } from './route.svelte';
   import PriorityMark from './PriorityMark.svelte';
 
@@ -16,8 +19,9 @@
     {#each counts as c (c.priority)}
       <span class="count"><PriorityMark priority={c.priority} unacknowledged={c.unacknowledged} /> <b>{c.total}</b></span>
     {:else}
-      <span class="none">No outstanding alarms</span>
+      <span class="none"><NoAlarms /></span>
     {/each}
+    {#if link.blind && top}<Badge tone="fault">NOT CURRENT</Badge>{/if}
   </span>
   {#if top}
     <span class="newest" data-testid="alarm-banner-newest">

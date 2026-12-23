@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { describe, feedbackText, shown, submitCommand, unsuccessful } from './command';
+  import { describe, feedbackText, shown, unsuccessful } from './command';
   import CommandRule from './CommandRule.svelte';
   import ConfirmStep from './ConfirmStep.svelte';
   import { COMMAND_STATE_WORDS } from './display';
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
   import Select from './kit/Select.svelte';
+  import { submitCommand } from './submit';
   import type { CommandDefinition, CommandEntry, TagInfo, TagState, Words } from './types';
 
   const BOOL_CHOICES = [

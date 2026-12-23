@@ -2,6 +2,7 @@ import { areaOfTag, formatExact, formatValue, humanize, tagLabel } from './displ
 import type { CommandDefinition, CommandEntry, TagInfo, TagState, Words } from './types';
 
 const UNKNOWN_TEXT = 'outcome unknown — the write may or may not have happened; check the process';
+const UNFOLLOWED_TEXT = 'outcome unknown while the connection is lost — the write may still happen; check the process';
 
 export function shown(value: number | boolean | null | undefined, unit: string | null): string {
   if (value === null || value === undefined) return '—';
@@ -31,6 +32,7 @@ export function feedbackText(
 }
 
 export function describe(entry: CommandEntry): string {
+  if (entry.outcome_unknown && !entry.final) return UNFOLLOWED_TEXT;
   const reason = entry.reason ? ` (${entry.reason})` : '';
   switch (entry.state) {
     case 'ISSUED':
@@ -55,34 +57,4 @@ export function describe(entry: CommandEntry): string {
 
 export function unsuccessful(entry: CommandEntry): boolean {
   return entry.outcome_unknown || entry.state === 'FAILED' || entry.state === 'REJECTED' || entry.state === 'EXPIRED';
-}
-
-export interface Submitted {
-  entry: CommandEntry | null;
-  refusal: string;
-  transportFailed: boolean;
-}
-
-export async function submitCommand(command: string, value: number | boolean, requestId: string): Promise<Submitted> {
-  try {
-    const answer = await fetch('/api/v1/commands', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ command, value, request_id: requestId, confirmed: true }),
-    });
-    const body = (await answer.json().catch(() => null)) as { command?: CommandEntry; error?: { code: string; message: string } } | null;
-    const clientError = answer.status >= 400 && answer.status < 500;
-    if (body === null && !clientError) return unknownOutcome(`HTTP ${answer.status} with no readable body`);
-    if (body === null || (!answer.ok && !body.error)) {
-      return { entry: null, refusal: `HTTP ${answer.status}: the server sent no readable error.`, transportFailed: false };
-    }
-    return { entry: body.command ?? null, refusal: body.error ? `${body.error.code}: ${body.error.message}` : '', transportFailed: false };
-  } catch (e) {
-    return unknownOutcome(`No answer from the server (${String(e)})`);
-  }
-}
-
-function unknownOutcome(what: string): Submitted {
-  const refusal = `${what}: the outcome is unknown. Check the command journal before sending again; Confirm repeats this same request and never writes twice.`;
-  return { entry: null, refusal, transportFailed: true };
 }

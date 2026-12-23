@@ -26,12 +26,21 @@ async fn receive(ws: &mut Socket) -> Message {
     tokio::time::timeout(Duration::from_secs(10), ws.next()).await.expect("a message within 10 s").expect("the socket is open").unwrap()
 }
 
-async fn json_message(ws: &mut Socket) -> Value {
+async fn any_message(ws: &mut Socket) -> Value {
     loop {
         match receive(ws).await {
             Message::Text(text) => return serde_json::from_str(text.as_str()).unwrap(),
             Message::Ping(_) | Message::Pong(_) => {}
             other => panic!("expected a JSON message, got {other:?}"),
+        }
+    }
+}
+
+async fn json_message(ws: &mut Socket) -> Value {
+    loop {
+        let message = any_message(ws).await;
+        if message["type"] != "alive" {
+            return message;
         }
     }
 }
@@ -141,6 +150,25 @@ async fn req_api_011_a_subscription_gets_a_snapshot_then_every_change() {
     for _ in 0..5 {
         let message = json_message(&mut ws).await;
         assert_eq!(message["tag"], "plant.doubled", "a later subscribe replaces the earlier one: {message}");
+    }
+    site.shutdown().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_api_032_a_socket_with_nothing_to_say_still_says_it_is_alive() {
+    let f = plant("ws-alive");
+    let site = start(&f).await;
+    let mut ws = connect(site.address, None).await;
+    assert_eq!(json_message(&mut ws).await["type"], "hello");
+    subscribe(&mut ws, &[], false).await;
+    assert_eq!(json_message(&mut ws).await["type"], "snapshot");
+    let mut previous = 0;
+    for _ in 0..3 {
+        let message = tokio::time::timeout(Duration::from_secs(5), any_message(&mut ws)).await.expect("a quiet socket speaks before a client gives up on it");
+        assert_eq!(message["type"], "alive", "{message}");
+        let now = message["now"].as_i64().unwrap();
+        assert!(now > previous, "{message}");
+        previous = now;
     }
     site.shutdown().await.unwrap();
 }

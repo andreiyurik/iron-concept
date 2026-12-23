@@ -103,7 +103,12 @@ async fn next(ws: &mut Socket) -> Option<Message> {
 async fn message(ws: &mut Socket) -> Value {
     loop {
         match next(ws).await {
-            Some(Message::Text(text)) => return serde_json::from_str(text.as_str()).unwrap(),
+            Some(Message::Text(text)) => {
+                let message: Value = serde_json::from_str(text.as_str()).unwrap();
+                if message["type"] != "alive" {
+                    return message;
+                }
+            }
             Some(Message::Ping(_) | Message::Pong(_)) => {}
             other => panic!("expected a JSON message, got {other:?}"),
         }

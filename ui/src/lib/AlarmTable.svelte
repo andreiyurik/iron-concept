@@ -3,6 +3,7 @@
   import { alarmKey, areaOfTag, dateTime, formatLimit, formatValue, humanize, limitOf, STATE_WORDS, tagLabel } from './display';
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
+  import { link } from './link.svelte';
   import PriorityMark from './PriorityMark.svelte';
   import QualityBadge from './QualityBadge.svelte';
 
@@ -60,7 +61,7 @@
           <td data-testid="alarm-state-{alarmKey(a)}" data-state={a.state}>{STATE_WORDS[a.state]}</td>
           <td class="action">
             {#if a.unacknowledged}
-              <Button size="sm" label="Acknowledge {a.tag} {a.alarm}" onclick={() => void onacknowledge(a)} testid="ack-{alarmKey(a)}">Acknowledge</Button>
+              <Button size="sm" disabled={link.blind} label="Acknowledge {a.tag} {a.alarm}" onclick={() => void onacknowledge(a)} testid="ack-{alarmKey(a)}">Acknowledge</Button>
             {/if}
           </td>
         </tr>

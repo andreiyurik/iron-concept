@@ -24,7 +24,7 @@
 </script>
 
 <div class="trends" data-testid="trend-screen">
-  <Panel title="Pens">
+  <Panel title="Pens" plantData={false}>
     {#snippet actions()}<span class="muted">{selected.length} of {MAX_PENS}</span>{/snippet}
     {#each areas as area (area.name)}
       <fieldset>

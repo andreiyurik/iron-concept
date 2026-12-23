@@ -5,6 +5,7 @@
   import CommandConfirm from './CommandConfirm.svelte';
   import { CommandFlow } from './commandflow.svelte';
   import Mimic from './Mimic.svelte';
+  import { link } from './link.svelte';
   import { getInBackground } from './session';
   import type { TagInfo, TagState } from './types';
 
@@ -47,6 +48,7 @@
 
   $effect(() => {
     void generation;
+    void link.epoch;
     void loadDrawing(name);
   });
 

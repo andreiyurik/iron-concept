@@ -1,5 +1,6 @@
-import { submitCommand } from './command';
+import { knownOutcome } from './link.svelte';
 import { getInBackground } from './session';
+import { submitCommand } from './submit';
 import type { CommandEntry } from './types';
 
 interface Pending {
@@ -9,12 +10,15 @@ interface Pending {
 }
 
 const POLL_MS = 500;
+const RETRY_MS = 2000;
+const UNREADABLE = 'Cannot read the command record; retrying. It is in the command journal.';
 
 export class CommandFlow {
   pending = $state<Pending | null>(null);
   sending = $state(false);
   refusal = $state('');
-  entry = $state<CommandEntry | null>(null);
+  private received = $state<CommandEntry | null>(null);
+  entry = $derived(this.received && knownOutcome(this.received));
   private timer: ReturnType<typeof setTimeout> | null = null;
 
   stop(): void {
@@ -25,7 +29,7 @@ export class CommandFlow {
   ask = (command: string, value: number | boolean): void => {
     this.stop();
     this.refusal = '';
-    this.entry = null;
+    this.received = null;
     this.pending = { command, value, requestId: crypto.randomUUID() };
   };
 
@@ -40,11 +44,14 @@ export class CommandFlow {
       if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
       followed = ((await answer.json()) as { command: CommandEntry }).command;
     } catch {
-      if (this.entry?.id === id) this.refusal = 'Cannot read the command record; it is in the command journal.';
+      if (this.received?.id !== id) return;
+      this.refusal = UNREADABLE;
+      this.timer = setTimeout(() => void this.follow(id), RETRY_MS);
       return;
     }
-    if (this.entry?.id !== id) return;
-    this.entry = followed;
+    if (this.received?.id !== id) return;
+    this.received = followed;
+    if (this.refusal === UNREADABLE) this.refusal = '';
     if (!followed.final) this.timer = setTimeout(() => void this.follow(id), POLL_MS);
   }
 
@@ -54,7 +61,7 @@ export class CommandFlow {
     const result = await submitCommand(this.pending.command, this.pending.value, this.pending.requestId);
     this.stop();
     this.refusal = result.refusal;
-    this.entry = result.entry;
+    this.received = result.entry;
     if (!result.transportFailed) this.pending = null;
     this.sending = false;
     if (result.entry) void this.follow(result.entry.id);

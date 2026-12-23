@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Button from './kit/Button.svelte';
+  import { link } from './link.svelte';
 
   interface Props {
     label: string;
@@ -18,7 +19,7 @@
 
 <div class="confirm" role="alertdialog" aria-label={label} data-testid={testid}>
   <p>{@render children()}</p>
-  <Button variant="primary" onclick={onconfirm} disabled={busy} testid={confirmTestid}>Confirm</Button>
+  <Button variant="primary" onclick={onconfirm} disabled={busy || link.blind} testid={confirmTestid}>Confirm</Button>
   <Button onclick={oncancel} disabled={busy} testid={cancelTestid}>Cancel</Button>
 </div>
 
