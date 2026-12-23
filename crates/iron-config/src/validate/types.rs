@@ -69,7 +69,7 @@ pub(super) fn keys(fields: &[Field]) -> Vec<String> {
     fields.iter().map(|f| f.key.clone()).collect()
 }
 
-pub(super) fn argument(kind: Option<ParamKind>, value: &Value) -> Result<Param, String> {
+pub fn argument(kind: Option<ParamKind>, value: &Value) -> Result<Param, String> {
     let (text, plain) = match value {
         Value::Text(text) => (text, Param::Text(text.clone())),
         Value::Raw(text) => (text, plain_argument(text)),

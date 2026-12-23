@@ -208,12 +208,12 @@ valve opens is found. The vectors are
   a change takes the confirmation away, it MUST say that a guard is removed.
   A change that leaves `requires_confirm` as it was says neither. Of a
   package it MUST say the same about each command of its types, with the
-  value in force after `extends` and the default; where a parameter of the
-  type decides, `requires_confirm.default` holds the parameter's default, and
-  a change that lets an instance go without the confirmation MUST be told as
-  a guard that is weakened. A value that contains `·`,
-  `→`, `⚠`, or `(` MUST stand in quotes, so that no text of a project reads
-  as IRON's own. `REQ-AGT-035 unit`
+  value in force after `extends` and the default; where parameters of the
+  type decide, `requires_confirm.default` holds what their defaults give,
+  computed as for an instance, and a change that lets an instance go without
+  the confirmation MUST be told as a guard that is weakened. A value that
+  contains `·`, `→`, `⚠`, or `(` MUST stand in quotes, so that no text of a
+  project reads as IRON's own. `REQ-AGT-035 unit`
 - Over MCP an operation whose change can move equipment MUST NOT write
   anything: it answers `needs_person` with the diff, and `apply`, the CLI
   command by which a person makes exactly that change. No option of the
