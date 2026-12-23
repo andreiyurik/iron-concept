@@ -182,29 +182,93 @@ fn req_agt_040_nothing_typed_before_the_question_and_nothing_without_enter_accep
 }
 
 #[test]
-fn req_agt_042_a_long_text_does_not_push_the_change_off_the_screen() {
+fn req_agt_042_a_statement_after_a_long_comment_is_shown_before_a_program_is_replaced() {
+    let dir = station("accept-program");
+    let site = dir.join("site");
+    let package = dir.join("protected_pump");
+    project::write(&package, &Files::new(), &files(&repo::path("examples/protected_pump"))).unwrap();
+    let path = package.join("plc/protected_pump.st");
+    let program = std::fs::read_to_string(&path).unwrap();
+    let (last, comment) = ("END_FUNCTION_BLOCK", "rated current protection, see the motor manual; ".repeat(9));
+    assert_eq!(program.matches(last).count(), 1);
+    let commented = |statement: &str| program.replace(last, &format!("  (* {comment}*) {statement}\n{last}"));
+    put(&path, &commented(""));
+    let added = person_accepts(&iron(&site, &["package", "add", "../protected_pump"]));
+    assert!(added.status.success(), "{}", said(&added));
+    put(&path, &commented("fault := FALSE;"));
+    let seen = person_answers(&iron(&site, &["package", "update", "protected_pump"]), |_| String::new());
+    assert!(seen.screen.contains("*) fault := FALSE;"), "{}{}", seen.screen, said(&seen.output));
+}
+
+#[test]
+fn req_agt_042_a_shape_after_a_long_description_is_shown_before_a_mimic_is_changed() {
+    let dir = station("accept-mimic");
+    let site = dir.join("site");
+    let button =
+        "<g data-iron-command=\"station.reset\" data-iron-command-value=\"true\"><rect width=\"9\" height=\"9\"/><text>Reset</text></g>";
+    put(
+        &site.join("config/mimics/pumps.svg"),
+        &format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 320\">{button}</svg>\n"),
+    );
+    let cover = "<rect x=\"0\" y=\"0\" width=\"640\" height=\"320\" fill=\"white\"/>";
+    let fragment = format!("<g><desc>{}</desc>{cover}</g>", "level sensor drawing notes ".repeat(20));
+    let edits = serde_json::json!([{ "op": "add", "file": "config/mimics/pumps.svg", "parent": [], "index": 1, "fragment": fragment }]);
+    let seen = person_answers(&iron(&site, &["edit", "--edits", &edits.to_string()]), |_| String::new());
+    assert!(seen.screen.contains(cover), "{}{}", seen.screen, said(&seen.output));
+}
+
+fn vent(name: &str, description: &str, when: &str) -> String {
+    format!("  {name}:\n    target: modbus://ps_plc/coil/40\n    type: bool\n    protection: relay\n    description: \"{description}\"\n    rules:\n      hot: {{ when: \"{when}\", value: true }}\n")
+}
+
+#[test]
+fn req_agt_042_no_text_is_cut_and_only_long_whitespace_is_folded_with_its_length() {
     let dir = station("accept-long");
     let site = dir.join("site");
     let when = |limit: u32| {
         format!("{}pump_1.motor_current > {limit}{}", "pump_1.motor_current > 1 && ".repeat(12), " && pump_1.motor_current > 2".repeat(12))
     };
-    let gap = format!("x{}y", " ".repeat(9000));
+    let gap = |width: usize| format!("x{}y", " ".repeat(width));
+    put(&site.join("config/commands/site.yaml"), &format!("site:\n{}", vent("vent", &gap(30), &when(10))));
     let word = "w".repeat(9000);
-    let command = |limit: u32, description: &str| {
-        format!("site:\n  vent:\n    target: modbus://ps_plc/coil/40\n    type: bool\n    protection: relay\n    description: \"{description}\"\n    rules:\n      hot: {{ when: \"{}\", value: true }}\n", when(limit))
-    };
-    put(&site.join("config/commands/site.yaml"), &command(10, "plain"));
-    for (description, mark) in [(&gap, "[9000 spaces]"), (&word, "characters after]")] {
+    for (description, shown) in
+        [(gap(20), gap(20)), (gap(31), "x[31 spaces]y".into()), (gap(9000), "x[9000 spaces]y".into()), (word.clone(), word)]
+    {
         let edits = serde_json::json!([
             { "op": "set", "ref": "site.vent.description", "value": description },
             { "op": "set", "ref": "site.vent.rules.hot.when", "value": when(90) },
         ]);
         let seen = person_answers(&iron(&site, &["edit", "--edits", &edits.to_string()]), |_| String::new());
-        assert!(seen.screen.contains(mark) && seen.screen.chars().count() < 6000, "{}", seen.screen);
-        let rule = seen.screen.lines().find(|line| line.contains("rules.hot.when") && line.contains(" → ")).unwrap();
-        assert!(rule.contains("motor_current > 10") && rule.contains("motor_current > 90"), "{rule}");
-        assert!(seen.screen.contains("--dry-run shows them whole"), "{}", seen.screen);
+        let field = |name: &str| seen.screen.lines().find(|line| line.contains(name) && line.contains(" → ")).unwrap().to_string();
+        let (before, after) = (field("description:"), field("rules.hot.when:"));
+        assert!(before.contains("x[30 spaces]y") && before.contains(&shown), "{before}");
+        assert!(after.contains(&when(10)) && after.contains(&when(90)), "{after}");
+        let added = seen.screen.lines().find(|line| line.starts_with('+') && line.contains("description:")).unwrap();
+        assert!(added.contains(&shown), "{added}");
     }
+}
+
+#[test]
+fn req_agt_042_every_command_is_named_next_to_the_question_before_tags_and_connections() {
+    let dir = station("accept-names");
+    let site = dir.join("site");
+    let numbered = |prefix: &str| (0..15).map(|n| format!("{prefix}{n:02}")).collect::<Vec<_>>();
+    let (tags, commands) = (numbered("a"), numbered("b"));
+    let when = tags.iter().map(|tag| format!("site.{tag} > 1")).collect::<Vec<_>>().join(" && ");
+    let tag = |name: &String| format!("  {name}: {{ source: \"modbus://ps_plc/holding/50\", type: float32, unit: bar, range: [0, 10] }}\n");
+    put(&site.join("config/tags/site.yaml"), &format!("site:\n{}", tags.iter().map(tag).collect::<String>()));
+    let all: String = commands.iter().map(|name| vent(name, "plain", "site.a00 > 1")).collect();
+    put(&site.join("config/commands/site.yaml"), &format!("site:\n{all}{}", vent("zz_vent", "plain", &when)));
+    let set = |name: String, value: serde_json::Value| serde_json::json!({ "op": "set", "ref": name, "value": value });
+    let mut edits: Vec<Json> = tags.iter().map(|tag| set(format!("site.{tag}.range"), serde_json::json!([0, 20]))).collect();
+    edits.extend(commands.iter().map(|name| set(format!("site.{name}.description"), "other".into())));
+    edits.push(set("site.zz_vent.rules.hot.value".into(), false.into()));
+    let edits = Json::from(edits).to_string();
+    let seen = person_answers(&iron(&site, &["edit", "--edits", &edits]), |_| String::new());
+    let summary =
+        seen.screen.lines().rfind(|line| line.contains(" can move equipment: ")).unwrap_or_else(|| panic!("{}", said(&seen.output)));
+    let names = commands.iter().map(|name| format!("site.{name}")).collect::<Vec<_>>().join(", ");
+    assert_eq!(summary, format!("31 changes can move equipment: {names}, site.zz_vent, and 15 more"));
 }
 
 #[test]
