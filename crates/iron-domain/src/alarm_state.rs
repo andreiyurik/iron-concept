@@ -148,21 +148,20 @@ pub struct AlarmState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SuppressionGate {
-    free_since: Option<Timestamp>,
+    free_for: Millis,
+    counting_since: Option<Timestamp>,
 }
 
 impl SuppressionGate {
     pub fn judge(&mut self, now: Timestamp, condition_holds: bool, tag_readable: bool, on_delay: Millis) -> Option<bool> {
         if condition_holds {
-            self.free_since = None;
+            *self = SuppressionGate::default();
             return Some(true);
         }
-        if !tag_readable {
-            self.free_since = None;
-            return None;
-        }
-        let since = *self.free_since.insert(self.free_since.map_or(now, |since| since.min(now)));
-        (now.saturating_since(since) >= on_delay).then_some(false)
+        let counted = self.counting_since.map_or(Millis::ZERO, |since| now.saturating_since(since).max(Millis::ZERO));
+        self.free_for = self.free_for.saturating_add(counted);
+        self.counting_since = tag_readable.then_some(now);
+        (tag_readable && self.free_for >= on_delay).then_some(false)
     }
 }
 

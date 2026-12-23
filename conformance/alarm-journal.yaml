@@ -244,6 +244,42 @@ suppression:
       - { now: 900000, condition: false, readable: false, suppressed: true }
       - { now: 901000, condition: true, readable: true, suppressed: true }
 
+  - name: a tag that turns BAD pauses the time and does not start it over
+    requirement: REQ-ALM-018
+    on_delay: 10000
+    stored: true
+    steps:
+      - { now: 0, condition: false, readable: true, suppressed: true }
+      - { now: 6000, condition: false, readable: false, suppressed: true }
+      - { now: 60000, condition: false, readable: true, suppressed: true }
+      - { now: 63999, condition: false, readable: true, suppressed: true }
+      - { now: 64000, condition: false, readable: true, suppressed: false }
+
+  - name: a sensor that turns BAD more often than on_delay does not hide a dry run
+    requirement: REQ-ALM-018
+    on_delay: 3000
+    stored: true
+    steps:
+      - { now: 0, condition: false, readable: true, suppressed: true }
+      - { now: 1000, condition: false, readable: false, suppressed: true }
+      - { now: 2000, condition: false, readable: true, suppressed: true }
+      - { now: 3000, condition: false, readable: false, suppressed: true }
+      - { now: 4000, condition: false, readable: true, suppressed: true }
+      - { now: 5000, condition: false, readable: false, suppressed: true }
+      - { now: 6000, condition: false, readable: true, suppressed: false }
+
+  - name: the suppressing condition starts the time over, also across a BAD tag
+    requirement: REQ-ALM-018
+    on_delay: 10000
+    stored: true
+    steps:
+      - { now: 0, condition: false, readable: true, suppressed: true }
+      - { now: 9000, condition: false, readable: false, suppressed: true }
+      - { now: 20000, condition: true, readable: true, suppressed: true }
+      - { now: 21000, condition: false, readable: true, suppressed: true }
+      - { now: 30999, condition: false, readable: true, suppressed: true }
+      - { now: 31000, condition: false, readable: true, suppressed: false }
+
   - name: after a restart a suppressed alarm waits for the first values
     requirement: REQ-ALM-018
     on_delay: 10000
