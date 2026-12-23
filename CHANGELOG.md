@@ -29,3 +29,5 @@ IRON has never run on a real PLC or a real site.
   A project that sets only `aggregates_1m` to more than 365 days now gets a
   warning; set `aggregates_5m` too. The config hash of every project changes
   once, because it covers the defaults.
+- Adding `config/notifications.yaml` to a site that already ran no longer
+  sends its whole old alarm journal to the phones.

@@ -286,6 +286,16 @@ impl Dispatch {
         locked(&self.inbox).behind
     }
 
+    pub fn leave_untold_what_came_before_the_first_start(&mut self, last_entry: i64) -> Result<(), StoreError> {
+        if self.store.mark(LAST_SEQ)?.is_none() {
+            let batch = self.store.begin()?;
+            batch.set_mark(LAST_SEQ, last_entry)?;
+            batch.commit()?;
+            self.last_seq = last_entry;
+        }
+        Ok(())
+    }
+
     pub fn catch_up(&mut self, journal: &AlarmJournal) -> Result<usize, JournalError> {
         let mut inbox = locked(&self.inbox);
         let mut after = inbox.told.last().map_or(self.last_seq, |t| t.entry.seq.max(self.last_seq));
