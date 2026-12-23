@@ -630,22 +630,24 @@ async fn req_drv_047_a_node_the_server_will_not_monitor_is_read_every_scan() {
 }
 
 #[tokio::test]
-async fn req_drv_012_a_server_that_promises_a_message_only_after_minutes_is_asked_whether_it_is_there() {
+async fn req_drv_012_a_server_that_may_stay_silent_for_minutes_hides_neither_a_change_nor_its_own_end() {
     let dir = TempDir::new("opcua-rarely");
     let server = start(&Kind::PublishingRarely, dir.path(), free_port()).await;
     let relay = Relay::to(server.port).await;
-    let mut watched = Plc::open(relay.port).watch(&[("Steady", TagType::Int16)]);
-    watched.outcome(0, number(42.0)).await;
-    let first = Instant::now();
-    let asked = |e: &Event| match e {
+    let mut watched = Plc::open(relay.port).watch(&[("Setpoint", TagType::Int16), ("Steady", TagType::Int16)]);
+    watched.outcome(1, number(42.0)).await;
+    server.set_between_samples("Steady", 43);
+    let changed = Instant::now();
+    let followed = |e: &Event| match e {
         Event::Notice { what, detail, .. } => panic!("{what} {detail}"),
-        _ => read_of(e, 0, 42.0).filter(|&sent| sent > first),
+        _ => read_of(e, 1, 43.0),
     };
-    watched.until("the read that proves the connection", asked).await;
+    watched.until("the change the subscription never told", followed).await;
+    assert!(changed.elapsed() < Duration::from_secs(15), "{:?}", changed.elapsed());
     relay.freeze(true);
     let frozen = Instant::now();
     assert_eq!(watched.notice(CONNECTION_LOST).await, "status=BadTimeout");
-    assert!(frozen.elapsed() < Duration::from_secs(20), "{:?}", frozen.elapsed());
-    watched.outcome(0, Outcome::Unreachable).await;
+    assert!(frozen.elapsed() < Duration::from_secs(15), "{:?}", frozen.elapsed());
+    watched.outcome(1, Outcome::Unreachable).await;
     server.stop().await;
 }
