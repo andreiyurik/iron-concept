@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import tempfile
+import textwrap
 import tomllib
 import unittest
 
@@ -189,8 +190,9 @@ class TestFuzzing(unittest.TestCase):
         bins = {b["name"]: b["path"] for b in toml("fuzz/Cargo.toml")["bin"]}
         files = {os.path.relpath(f, os.path.join(ROOT, "fuzz")) for f in glob.glob(os.path.join(ROOT, "fuzz/fuzz_targets/*.rs"))}
         self.assertEqual(set(bins.values()), files)
-        matrix = re.search(r"target: \[([^\]]*)\]", self.fuzz).group(1)
-        self.assertEqual({t.strip() for t in matrix.split(",")}, set(bins))
+        steps = flat(self.fuzz)
+        self.assertIn('fuzz list > "$RUNNER_TEMP/targets"', steps)
+        self.assertRegex(steps, r"xargs -P 4 -I '\{\}' bash -c 'one_target \{\}' < \"\$RUNNER_TEMP/targets\"")
 
     def test_req_tst_002_004_every_target_runs_60_s_under_the_limits_and_keeps_failures(self):
         runs_on_every_pull_request_and_push_to_main(self, self.source)
@@ -198,13 +200,33 @@ class TestFuzzing(unittest.TestCase):
         self.assertIn("run: python3 scripts/fuzz-seeds.py", steps)
         self.assertRegex(
             steps,
-            r"fuzz run [^\n]*\$\{\{ matrix\.target \}\} -- -max_total_time=60 -timeout=10 -malloc_limit_mb=512 -rss_limit_mb=2048",
+            r"fuzz run [^\n]*\"\$1\" -- -max_total_time=60 -timeout=10 -malloc_limit_mb=512 -rss_limit_mb=2048",
         )
         self.assertIn(
-            "if: failure() uses: actions/upload-artifact@v4 with: name: fuzz-artifacts-${{ matrix.target }} "
-            "path: fuzz/artifacts/${{ matrix.target }}",
+            "if: failure() uses: actions/upload-artifact@v4 with: name: fuzz-artifacts path: fuzz/artifacts",
             steps,
         )
+
+    def fuzz_with(self, behaviour):
+        script = textwrap.dedent(self.fuzz.split("- name: Fuzz every target for 60 s")[1].split("run: |\n")[1].split("      - name:")[0])
+        with tempfile.TemporaryDirectory() as folder:
+            cargo = os.path.join(folder, "cargo")
+            with open(cargo, "w") as file:
+                file.write(f"#!/bin/sh\nif [ $3 = list ]; then printf 'a\\nb\\nc\\nd\\ne\\n'; exit; fi\necho $6 >> {folder}/ran\n{behaviour}\n")
+            os.chmod(cargo, 0o755)
+            env = dict(os.environ, PATH=f"{folder}:{os.environ['PATH']}", RUNNER_TEMP=folder, NIGHTLY="nightly")
+            done = subprocess.run(["bash", "-c", script], env=env, capture_output=True, text=True)
+            with open(os.path.join(folder, "ran")) as file:
+                return done, sorted(file.read().split())
+
+    def test_req_tst_002_one_failing_target_fails_the_job_and_the_others_still_run(self):
+        done, ran = self.fuzz_with("echo 'Done 9 runs in 61 second(s)'")
+        self.assertEqual((done.returncode, ran), (0, list("abcde")), done.stderr)
+        for behaviour in ("[ $6 != b ] || exit 77; echo 'Done 9 runs in 61 second(s)'", "[ $6 = b ] || echo 'Done 9 runs in 61 second(s)'"):
+            done, ran = self.fuzz_with(behaviour)
+            self.assertNotEqual(done.returncode, 0)
+            self.assertEqual(ran, list("abcde"))
+            self.assertIn("::error::b failed", done.stdout)
 
 
 def package(name, deps=()):
