@@ -23,6 +23,7 @@ use iron_edge::{EdgeConfig, Plan, Stopped};
 use iron_historian::{SqliteHistorian, Storage};
 use iron_server::api::{self, Access, Api, DevLink, History, ServedScreens};
 
+use connection_watch::ConnectionWatch;
 pub use iron_edge::agent::BufferStore;
 pub use iron_server::api::has_ui;
 use iron_server::{AlarmJournal, IntakeError, Server};
@@ -33,20 +34,21 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 mod automation;
-mod blindness;
 pub mod clock;
 pub mod commands;
+mod connection_watch;
 pub mod dev;
 pub mod disk;
 mod notify;
 pub mod probe;
 pub mod process_log;
-mod rule_alarms;
 pub mod subsystem;
+mod system_alarms;
 #[cfg(unix)]
 pub mod systemd;
 pub mod tls;
 pub mod tokens;
+mod unseen;
 pub mod users;
 
 pub const EDGE_ID: Segment = Segment::new("local");
@@ -209,21 +211,43 @@ pub fn declared_simulations(project: &mut Project) {
     }
 }
 
-const UNSIMULATED_NAMED: usize = 3;
+const TAGS_NAMED: usize = 3;
 
 #[must_use]
 pub fn unsimulated(project: &Project) -> Option<String> {
     let silent: Vec<_> =
         project.tags.iter().filter(|(_, tag)| matches!(tag.source, Some(Source::Device(_) | Source::Unsupported(_)))).collect();
     let (first, tag) = silent.first()?;
-    let named: Vec<&str> = silent.iter().take(UNSIMULATED_NAMED).map(|(path, _)| path.as_str()).collect();
-    let more = if silent.len() > named.len() { format!(", and {} more", silent.len() - named.len()) } else { String::new() };
+    let named: Vec<&str> = silent.iter().map(|(path, _)| path.as_str()).collect();
     let (verb, generator) = (if silent.len() == 1 { "reads" } else { "read" }, example_generator(tag));
     Some(format!(
-        "{} {verb} a device and {} no `simulate:`, so nothing gives a value here: {}{more}. Give each one, such as: iron edit set {first}.simulate \"{generator}\"",
+        "{} {verb} a device and {} no `simulate:`, so nothing gives a value here: {}. Give each one, such as: iron edit set {first}.simulate \"{generator}\"",
         plural(silent.len(), "tag"),
         if silent.len() == 1 { "has" } else { "have" },
-        named.join(", "),
+        first_few(&named),
+    ))
+}
+
+fn first_few(tags: &[&str]) -> String {
+    let named = tags[..tags.len().min(TAGS_NAMED)].join(", ");
+    if tags.len() > TAGS_NAMED {
+        format!("{named}, and {} more", tags.len() - TAGS_NAMED)
+    } else {
+        named
+    }
+}
+
+#[must_use]
+pub fn invented(plan: &Plan) -> Option<String> {
+    let tags: Vec<&str> = plan.tags.iter().filter(|tag| tag.invented).map(|tag| tag.path.as_str()).collect();
+    if tags.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "{} {} no device: the values are invented by the simulator (`source: sim://…`), so they stay UNCERTAIN and no rule acts on them: {}. Give each one the address of its device, or run the simulator on purpose with --sim",
+        plural(tags.len(), "tag"),
+        if tags.len() == 1 { "reads" } else { "read" },
+        first_few(&tags),
     ))
 }
 
@@ -292,6 +316,10 @@ pub fn prepare(options: &Options, files: &Files) -> Result<Prepared, Rejected> {
         .map_err(|errors| Rejected::Refused(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n")))?;
     if options.sim {
         plan.connections.clear();
+    } else {
+        for simulated in &plan.sim_tags {
+            plan.tags[*simulated].invented = true;
+        }
     }
     Ok(Prepared { project, hash, plan })
 }
@@ -446,7 +474,7 @@ async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::Tcp
     let site = site_id(&options.project);
     let address = listener.local_addr().map_err(|e| Error::Refused(e.to_string()))?;
     let buffer_file = options.buffer_path.clone().unwrap_or_else(|| buffer_path(&dir));
-    let warnings: Vec<String> = prepare_data_dir(&dir)?.into_iter().collect();
+    let warnings: Vec<String> = prepare_data_dir(&dir)?.into_iter().chain(invented(&plan)).collect();
     let stores = open_stores(&dir, &project)?;
     let (access, fingerprint) = access(options, address, &dir, stores.auth.clone())?;
     let summary = counts(&project);
@@ -474,6 +502,7 @@ async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::Tcp
     if let Some(span) = sync {
         config.buffer_sync = span;
     }
+    let watch = ConnectionWatch::new(&plan, &server, clock.clone());
     let wiring = commands::Wiring {
         simulated: options.sim,
         project: &project,
@@ -501,7 +530,7 @@ async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::Tcp
     let api = Arc::new(api.with_dev(status, editor));
     let (stop, stopping) = watch::channel(None);
     let http = Http { listener, api, beside, closer, stopping: stopping.clone() };
-    let parts = Parts { server, history: stores.reader, http, edge, data, clock, notifications, service };
+    let parts = Parts { server, history: stores.reader, http, edge, data, clock, notifications, service, watch };
     let subsystems = register_subsystems(parts);
     let alive = subsystems.alive();
     let task = tokio::spawn(operate(subsystems, stopping));
@@ -615,6 +644,7 @@ struct Parts {
     clock: Arc<dyn Clock>,
     notifications: Option<Subsystem>,
     service: Subsystem,
+    watch: ConnectionWatch,
 }
 
 async fn raised(mut flag: watch::Receiver<bool>) {
@@ -681,6 +711,16 @@ fn ticker(server: Arc<Server>) -> Subsystem {
     })
 }
 
+fn connections(watch: ConnectionWatch) -> Subsystem {
+    Subsystem::spawn("connection watch", CLOSE_GRACE, move |stop| async move {
+        tokio::select! {
+            () = stop.asked() => {}
+            () = watch.run() => {}
+        }
+        Ok(())
+    })
+}
+
 fn intake(server: Arc<Server>, mut data: DataReceiver) -> Subsystem {
     Subsystem::spawn("intake", DRAIN_GRACE, move |stop| async move {
         iron_server::run_until(&mut data, server, MAX_BATCH, stop.asked()).await.map_err(|e| e.to_string())
@@ -728,12 +768,13 @@ fn http(http: Http) -> Subsystem {
 }
 
 fn register_subsystems(parts: Parts) -> Subsystems {
-    let Parts { server, history, http: served, edge: running, data, clock, notifications, service } = parts;
+    let Parts { server, history, http: served, edge: running, data, clock, notifications, service, watch } = parts;
     let mut subsystems = Subsystems::default();
     subsystems.register(maintainer(history, clock));
     subsystems.register(ticker(server.clone()));
     subsystems.register(intake(server, data));
     subsystems.register(service);
+    subsystems.register(connections(watch));
     subsystems.register(edge(running));
     notifications.into_iter().for_each(|s| subsystems.register(s));
     subsystems.register(http(served));

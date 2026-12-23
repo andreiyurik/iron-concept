@@ -105,8 +105,9 @@ A program reads with a [read token](security.md#read-tokens) in
 - `GET /api/v1/tags` MUST answer `{"site": …, "tags": [...]}` with one entry
   for every tag the project configures, ordered by path:
   `{"path", "area", "type", "unit", "description", "range",
-  "decimals", "origin", "alarms"}`, where `decimals` is how many to show
-  (`REQ-VIS-043`), `null` for a bool, `origin` is `source` or `derived`, `range` is
+  "decimals", "origin", "simulated", "alarms"}`, where `decimals` is how many to show
+  (`REQ-VIS-043`), `null` for a bool, `origin` is `source` or `derived`, `simulated` is `true`
+  when the `source` is `sim://` and the value therefore invented, `range` is
   `[min, max]` or `null`, `unit` and `description` are `null` when the tag
   has none, and `alarms` lists `{"name", "priority", "message", "limit"}`
   with `limit` the alarm's threshold, `null` for a state alarm. It is

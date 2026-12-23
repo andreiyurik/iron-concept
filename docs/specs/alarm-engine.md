@@ -84,8 +84,8 @@ states are their combinations:
 Three further facts are independent of the state and say whether the alarm
 is **annunciated** — shown in the active list and passed to notification:
 **shelved** (an operator silenced it for a bounded time), **out of service**
-(an engineer removed it, for maintenance), and **suppressed** (its
-`suppressed_when` holds). An alarm is annunciated when it is none of the
+(an engineer removed it, for maintenance), and **suppressed**
+([Suppression at the server](#suppression-at-the-server)). An alarm is annunciated when it is none of the
 three. Detection, state, and the journal continue for an alarm that is not
 annunciated; it is listed in the shelved, out-of-service, or suppressed
 list instead.
@@ -166,12 +166,60 @@ given. Roles are ordered viewer < operator < engineer < admin.
 
 - The server MUST evaluate `suppressed_when` whenever a tag it reads
   changes, with the rules of [expressions.md](expressions.md) (`REQ-EXP-008`:
-  any referenced tag not `GOOD`, or no value, means not suppressed), and
-  add a journal entry each time an alarm enters or leaves suppression.
-  Within one batch, suppression is brought up to date before the batch's
-  alarm events are applied. After a server restart no tag has a value
-  yet, so every alarm starts unsuppressed and the journal records that it
-  left suppression. `REQ-ALM-018 unit`
+  any referenced tag not `GOOD`, or no value, means it does not hold), and
+  add a journal entry each time an alarm enters or leaves suppression. An
+  alarm enters suppression as soon as the condition holds. It leaves only
+  when, for the alarm's whole `on_delay`, the condition has not held and
+  the alarm's own tag has had a value that is not `BAD`; either one
+  failing starts the time over. Within one batch, suppression is brought
+  up to date before the batch's alarm events are applied. A restart keeps
+  the suppression the journal holds and starts the time over. `REQ-ALM-018 unit`
+- An activation that began and returned to normal while the alarm was
+  suppressed, with nothing left unacknowledged from before, MUST leave the
+  alarm `NORMAL`: nobody was told, so there is nothing to acknowledge. An
+  alarm still active when it leaves suppression is a new activation,
+  unacknowledged even if it was acknowledged earlier. A late event keeps
+  the rule of `REQ-ALM-012`. `REQ-ALM-023 unit`
+
+So `on_delay` counts only while the alarm could be announced. "Motor
+current low", suppressed while the motor stands, has its whole `on_delay`
+to clear after a start; a motor that runs dry is announced `on_delay` after
+every start. A controller that stops answering does not announce the
+alarms of the equipment that stood still: its
+[`offline` alarm](#a-lost-connection) does. The edge judges the limit
+without knowing about suppression, so an alarm whose `off_delay` is longer
+than its `on_delay` may still be active, and is announced, when the
+`on_delay` ends: give a suppressed alarm an `off_delay` no longer than its
+`on_delay`.
+
+### A lost connection
+
+Nobody configures an alarm for a dead controller, and the alarms on its
+tags cannot tell: without a value they hold their state (`REQ-ALM-008`).
+So every connection a tag reads through has two built-in alarms, on the
+system tag `_iron.server.connections.<alias>`, held by the journal and
+[notified](notifications.md) like a configured alarm. The choices are in
+[ADR 0068](../decisions/0068-a-lost-connection-raises-an-alarm.md).
+
+- The server MUST raise the alarm `offline`, priority 1, when the
+  connection's `online` tag
+  ([protocol-drivers.md](protocol-drivers.md#system-tags)) has been
+  `false` for 60 s, and return it to normal when it has been `true` for
+  10 s. It is one alarm for the connection, however many tags it carries.
+  A restart neither clears nor repeats one that stands, and raises one for
+  a connection that is still dead 60 s after the start. `REQ-ALM-024 integration`
+- While the connection is online, the server MUST raise the alarm
+  `silent`, priority 2, when no tag of one device behind it has had a
+  value that is not `BAD` for 5 minutes, or for the longest `max_age` of
+  the device's tags where that is longer. For MQTT a device is the tags
+  that share a topic; for any other protocol it is all tags of the
+  connection. It is one alarm for the connection, judged once a minute: a
+  device that falls silent later is a new activation. The log names the
+  tags. It returns to normal when no device is silent or the connection
+  itself is lost. The times start over at a restart, so a device still
+  silent after it is announced again. `REQ-ALM-025 unit`
+
+With `--sim` no connection is opened, so neither is raised.
 
 ### Annunciation and notification
 
@@ -275,7 +323,8 @@ The most common failure of real alarm systems is not a missed alarm — it is
   meaningless when the pump is intentionally off. The condition is a boolean
   [expression](expressions.md) over tags, evaluated by the server.
   Suppressed alarms are still detected but not annunciated; they appear in a
-  "suppressed" list. Suppression fails toward annunciation: if any tag the
+  "suppressed" list. When the condition ends, the alarm's `on_delay` starts
+  ([Suppression at the server](#suppression-at-the-server)). Suppression fails toward annunciation: if any tag the
   condition reads is not `GOOD`, the alarm is **not** suppressed. Detection
   at the edge is unaffected, so the edge's local notification channel
   ignores suppression — during a server outage, more alarms is the safe

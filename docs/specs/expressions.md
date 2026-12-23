@@ -92,7 +92,8 @@ access to time, history, or I/O.
 - The timestamp of a derived value is the timestamp of the input sample that
   triggered the evaluation.
 - `suppressed_when` MUST fail toward annunciation: if any referenced tag is not
-  `GOOD`, the condition is `false` and the alarm is **not** suppressed. A
+  `GOOD`, the condition is `false`, which ends suppression
+  ([alarm-engine.md](alarm-engine.md#suppression-at-the-server)). A
   broken sensor must never silence an alarm. `REQ-EXP-008 unit`
 
 ### Expansion context

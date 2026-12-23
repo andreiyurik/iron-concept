@@ -60,8 +60,13 @@ zone_1:
 - Alarm limits lie inside `range` and keep their order
   (`low_low` < `low` < `high` < `high_high`). Every alarm has a `priority`
   (1–4) and a `message`. Alarms never act — they only inform.
+- After `suppressed_when` ends, an alarm waits its whole `on_delay` again: set
+  `on_delay` longer than the equipment takes to start.
+- Do not write an alarm for a dead controller: every connection has the
+  built-in alarms `offline` and `silent`.
 - `sim://<generator>` is a simulated source for development; it never
-  reaches a PLC. `iron validate` names the generator grammar in its hint;
+  reaches a PLC, and on a real server its value is `UNCERTAIN`, never `GOOD`:
+  before going live, give the tag its device's address. `iron validate` names the generator grammar in its hint;
   the full rules are in IRON's `specs/protocol-drivers.md`, section
   "Simulator addressing".
 - A device tag keeps its real `source` and may add `simulate:` — the same

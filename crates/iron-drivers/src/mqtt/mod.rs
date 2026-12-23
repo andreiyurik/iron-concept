@@ -7,7 +7,7 @@ mod wire;
 use std::sync::Arc;
 
 use iron_config::model::Connection as Declared;
-use iron_config::protocol::mqtt::{password_variable, Address as MqttAddress, MaxAge, Settings};
+use iron_config::protocol::mqtt::{password_variable, Address as MqttAddress, Settings};
 use iron_config::protocol::Address;
 use iron_domain::command::Execution;
 use iron_domain::path::Alias;
@@ -83,11 +83,7 @@ impl MqttDriver {
 
     fn reader(&self, point: &Point) -> Result<Reader, String> {
         let address = mqtt(&point.address)?.clone();
-        let limit = match address.max_age {
-            Some(MaxAge::Unlimited) => None,
-            Some(MaxAge::Limit(limit)) => Some(limit),
-            None => Some(self.settings.max_age),
-        };
+        let limit = self.settings.max_age_of(&address);
         Ok(Reader { address, ty: point.ty, scan_rate: point.scan_rate, limit })
     }
 }

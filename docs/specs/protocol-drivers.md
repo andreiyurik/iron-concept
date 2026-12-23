@@ -556,11 +556,18 @@ the generator grammar is defined.
   to the nearest `float32`; otherwise unchanged — what a register of that
   type would hold. `REQ-DRV-017 unit`
 - The simulator MUST hand the agent each held value as a driver hands a raw
-  value, with quality `GOOD`. Scaling, range quality, deadband, and alarms
+  value, with quality `GOOD` (without `--sim`, see `REQ-DRV-087`). Scaling, range quality, deadband, and alarms
   then apply unchanged ([tag-model.md](tag-model.md#scaling),
   [edge-agent.md](edge-agent.md)); with no `scaling` the generator's value
   is the engineering value. The hand-off is part of the `iron-edge`
   acquisition loop ([edge-agent.md](edge-agent.md#acquisition-pipeline)). `REQ-DRV-016 integration`
+- `iron server` without `--sim` MUST publish a tag whose `source` is
+  `sim://` with quality `UNCERTAIN`, or `BAD` where the pipeline makes it
+  so, never `GOOD`: the number is invented, and on a real site nobody may
+  take it for a measurement. A tag derived from it is no better
+  (`REQ-EXP-007`), and no rule acts on it. The start names such tags in
+  its output and in the log
+  ([ADR 0069](../decisions/0069-an-invented-value-is-never-good.md)). `REQ-DRV-087 integration`
 
 ### Process generators
 
@@ -767,7 +774,9 @@ area, so it is visible on dashboards and kept in history like plant data:
 `<alias>` is the connection's alias, or for a literal host its segment as
 defined in [Connections](#connections).
 
-In v1 system tags are display and history only.
+In v1 system tags are display and history only: no alarm can be configured
+on them. A connection that is lost, and a device behind it that sends
+nothing, raise [built-in alarms](alarm-engine.md#a-lost-connection).
 
 ## Testing a driver
 

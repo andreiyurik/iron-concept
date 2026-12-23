@@ -31,14 +31,14 @@ impl Verdict {
 }
 
 #[derive(Default)]
-pub struct RuleAlarms {
+pub struct SystemAlarms {
     server: Weak<Server>,
 }
 
-impl RuleAlarms {
+impl SystemAlarms {
     #[must_use]
-    pub fn new(server: &Arc<Server>) -> RuleAlarms {
-        RuleAlarms { server: Arc::downgrade(server) }
+    pub fn new(server: &Arc<Server>) -> SystemAlarms {
+        SystemAlarms { server: Arc::downgrade(server) }
     }
 
     pub async fn catch_up(&self, alarm: Option<AlarmKey>, verdict: Verdict) {
@@ -62,8 +62,8 @@ impl RuleAlarms {
         });
         match told.await {
             Ok(Ok(())) => {}
-            Ok(Err(e)) => log::error!("rule's alarm not journaled tag={tag} error={}", quoted(&e.to_string())),
-            Err(e) => log::error!("rule's alarm not journaled tag={tag} error={}", quoted(&e.to_string())),
+            Ok(Err(e)) => log::error!("system alarm not journaled tag={tag} error={}", quoted(&e.to_string())),
+            Err(e) => log::error!("system alarm not journaled tag={tag} error={}", quoted(&e.to_string())),
         }
     }
 }

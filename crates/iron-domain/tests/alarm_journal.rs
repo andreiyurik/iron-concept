@@ -1,4 +1,4 @@
-use iron_domain::alarm_state::{Action, AlarmState, Applied, Change, FloodWindow, Lifecycle};
+use iron_domain::alarm_state::{Action, AlarmState, Applied, Change, FloodWindow, Lifecycle, SuppressionGate};
 use iron_domain::auth::Role;
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::AlarmTransition;
@@ -57,7 +57,7 @@ fn check_entry(label: &str, got: &Applied, want: &J) {
 }
 
 #[test]
-fn req_alm_002_011_012_016_to_019_alarm_journal_vectors() {
+fn req_alm_002_011_012_016_to_019_023_alarm_journal_vectors() {
     let doc = vector("alarm-journal.yaml");
     for case in doc["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
@@ -96,6 +96,21 @@ fn req_alm_002_011_012_016_to_019_alarm_journal_vectors() {
             if let Some(suppressed) = expect.get("suppressed") {
                 assert_eq!(state.suppressed, suppressed.as_bool().unwrap(), "{label}: suppressed");
             }
+        }
+    }
+}
+
+#[test]
+fn req_alm_018_an_alarm_leaves_suppression_when_it_was_free_and_readable_for_its_on_delay() {
+    let doc = vector("alarm-journal.yaml");
+    for case in doc["suppression"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let on_delay = Millis::from_ms(case["on_delay"].as_i64().unwrap());
+        let (mut gate, mut suppressed) = (SuppressionGate::default(), case["stored"].as_bool().unwrap());
+        for (i, s) in case["steps"].as_array().unwrap().iter().enumerate() {
+            let [condition, readable, want] = ["condition", "readable", "suppressed"].map(|field| s[field].as_bool().unwrap());
+            suppressed = gate.judge(at(&s["now"]), condition, readable, on_delay).unwrap_or(suppressed);
+            assert_eq!(suppressed, want, "{name}, step {i}");
         }
     }
 }

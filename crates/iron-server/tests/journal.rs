@@ -158,7 +158,7 @@ fn req_alm_002_016_priority_one_cannot_be_shelved_and_roles_are_checked() {
 #[test]
 fn req_alm_018_suppression_is_evaluated_from_current_tags_and_fails_toward_annunciation() {
     let mut h = Harness::in_memory();
-    h.ingest("edge_1", vec![flag("zone_1.pump_running", false, T0)]);
+    h.ingest("edge_1", vec![flag("zone_1.pump_running", false, T0), sample("zone_1.flow", 0.0, T0)]);
     assert!(h.server.journal().alarm(&common::path("zone_1.flow"), "low").unwrap().state.suppressed);
     assert_eq!(kinds(&h), vec!["suppressed"]);
     h.ingest("edge_1", vec![alarm("zone_1.flow", "low", Active, T0 + 1)]);
@@ -172,7 +172,7 @@ fn req_alm_018_suppression_is_evaluated_from_current_tags_and_fails_toward_annun
 }
 
 #[test]
-fn req_alm_018_after_a_restart_every_alarm_starts_unsuppressed() {
+fn req_alm_018_after_a_restart_a_suppressed_alarm_stays_so_until_its_tag_is_read() {
     let dir = TempDir::new("server");
     let project = project();
     {
@@ -182,10 +182,72 @@ fn req_alm_018_after_a_restart_every_alarm_starts_unsuppressed() {
     }
     let mut h = Harness::new(&project, AlarmJournal::open(&dir.join(DB), &project).unwrap());
     h.server.tick().unwrap();
-    assert!(!h.server.journal().alarm(&common::path("zone_1.flow"), "low").unwrap().state.suppressed);
+    assert_eq!(kinds(&h), Vec::<String>::new());
+    h.ingest("edge_1", vec![flag("zone_1.pump_running", false, T0 + 5), sample("zone_1.flow", 0.0, T0 + 5)]);
+    assert_eq!(kinds(&h), Vec::<String>::new());
+    h.ingest("edge_1", vec![flag("zone_1.pump_running", true, T0 + 6)]);
     assert_eq!(kinds(&h), vec!["unsuppressed"]);
-    h.ingest("edge_1", vec![flag("zone_1.pump_running", false, T0 + 5)]);
-    assert_eq!(kinds(&h), vec!["suppressed"]);
+}
+
+const STARTER_ALARM: &str = r#"
+zone_1:
+  running:
+    source: modbus://plc/discrete/0
+    type: bool
+  current:
+    source: modbus://plc/input/0
+    type: float32
+    range: [0, 50]
+    alarms:
+      low: { limit: 3, priority: 2, on_delay: 10s, suppressed_when: "zone_1.running == false", message: "Motor current low while running" }
+"#;
+
+fn annunciated(h: &Harness) -> usize {
+    h.recorder.take().iter().filter(|(entry, _, _)| entry.annunciate).count()
+}
+
+#[test]
+fn req_alm_018_023_a_motor_start_announces_nothing_a_dry_run_does_every_time_and_a_dead_controller_does_not() {
+    let project = project_of(STARTER_ALARM);
+    let dir = TempDir::new("server");
+    let open = || Harness::new(&project, AlarmJournal::open(&dir.join(DB), &project).unwrap());
+    let mut h = open();
+    let seconds = |h: &Harness, n: usize| {
+        for _ in 0..n {
+            h.clock.advance(ms(1_000));
+            h.server.tick().unwrap();
+        }
+    };
+    h.ingest("edge_1", vec![flag("zone_1.running", false, T0), sample("zone_1.current", 0.0, T0)]);
+    seconds(&h, 10);
+    h.ingest("edge_1", vec![alarm("zone_1.current", "low", Active, T0 + 10_000)]);
+    drop(h);
+    let mut h = open();
+    h.clock.advance(ms(20_000));
+    h.ingest("edge_1", vec![flag("zone_1.running", false, T0 + 20_000), sample("zone_1.current", 0.0, T0 + 20_000)]);
+    h.ingest("edge_1", vec![flag("zone_1.running", true, T0 + 20_001)]);
+    seconds(&h, 2);
+    h.ingest("edge_1", vec![sample("zone_1.current", 9.0, T0 + 22_000), alarm("zone_1.current", "low", Rtn, T0 + 22_000)]);
+    seconds(&h, 30);
+    assert_eq!((annunciated(&h), state(&h, "zone_1.current", "low")), (0, Lifecycle::Normal), "a normal start, also after a restart");
+
+    h.ingest("edge_1", vec![flag("zone_1.running", false, T0 + 60_000), sample("zone_1.current", 0.0, T0 + 60_000)]);
+    h.ingest(
+        "edge_1",
+        vec![alarm("zone_1.current", "low", Active, T0 + 70_000), bad("zone_1.running", T0 + 71_000), bad("zone_1.current", T0 + 71_000)],
+    );
+    seconds(&h, 60);
+    assert_eq!(annunciated(&h), 0, "the controller died while the pump stood");
+
+    for start in [130_000, 170_000] {
+        h.ingest("edge_1", vec![flag("zone_1.running", false, T0 + start), sample("zone_1.current", 0.0, T0 + start)]);
+        h.ingest("edge_1", vec![flag("zone_1.running", true, T0 + start + 1)]);
+        seconds(&h, 9);
+        assert_eq!(annunciated(&h), 0, "the on_delay has not passed");
+        seconds(&h, 2);
+        assert_eq!((annunciated(&h), state(&h, "zone_1.current", "low")), (1, Lifecycle::UnackActive));
+        h.server.act(&path("zone_1.current"), "low", &Action::Acknowledge, &actor("ana", Role::Operator)).unwrap();
+    }
 }
 
 #[test]
@@ -238,7 +300,7 @@ fn req_alm_021_a_journal_write_waits_for_another_writer_instead_of_failing() {
     let project = project();
     let mut journal = AlarmJournal::open(&dir.join(DB), &project).unwrap();
     let holder = rusqlite::Connection::open(dir.join(DB)).unwrap();
-    holder.execute_batch("BEGIN IMMEDIATE; INSERT INTO alarms VALUES ('zone_9.x', 'high', 0, NULL, 0, NULL, 0, 0);").unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE; INSERT INTO alarms VALUES ('zone_9.x', 'high', 0, NULL, 0, NULL, 0, 0, 0);").unwrap();
     let releaser = std::thread::spawn(move || {
         std::thread::sleep(std::time::Duration::from_millis(300));
         holder.execute_batch("COMMIT").unwrap();

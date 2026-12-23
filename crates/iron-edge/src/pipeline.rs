@@ -117,6 +117,7 @@ impl Pipeline {
             _ if acquisition == Quality::Uncertain => TagResult { value: state.acquired, quality: acquisition },
             _ => TagResult { value: None, quality: acquisition },
         };
+        let result = if spec.invented { TagResult { quality: result.quality.worst(Quality::Uncertain), ..result } } else { result };
         let result = if result.quality == Quality::Bad { TagResult { value: None, ..result } } else { result };
         if matches!(outcome, Outcome::Value(_) | Outcome::Uncertain(_)) && result.value.is_some() {
             state.acquired = result.value;
