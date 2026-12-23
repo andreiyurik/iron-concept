@@ -200,7 +200,7 @@ short version; every feature and its limits are in [status](docs/status.md).
 | Protocols | Modbus TCP and RTU, Siemens S7, OPC UA, MQTT ([spec](docs/specs/protocol-drivers.md)) |
 | Project | Device types, dashboards, mimic editor, [packages](docs/guides/packages.md), import from an IO spreadsheet |
 | PLC logic | Structured Text checked against the tags and simulated ([spec](docs/specs/plc-logic.md)); exchange with CODESYS as PLCopen XML ([guide](docs/guides/codesys.md)) |
-| Running a site | History, ISA-18.2 alarms, Telegram with escalation, four roles, HTTPS, a journal of every command, a copy of the stores before every upgrade |
+| Running a site | History, ISA-18.2 alarms, Telegram with escalation, four roles, HTTPS, a journal of every command, [backup and restore](docs/guides/backup.md) in one step each |
 | Agents | `iron agent mcp`: the same answers as the CLI, checked by tests ([spec](docs/specs/agent-interface.md)) |
 
 | Still wrinkled | |
