@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use common::{eventually, fixture, get, known, plant, plant_alarms, start};
 use futures_util::{SinkExt, StreamExt};
+use iron_transport::{Mark, SystemClock};
 use serde_json::{json, Value};
 use tokio::net::{TcpSocket, TcpStream};
 use tokio_tungstenite::tungstenite::Message;
@@ -171,6 +172,7 @@ async fn req_api_032_a_socket_with_nothing_to_say_still_says_it_is_alive() {
         let now = message["now"].as_i64().unwrap();
         assert!(now > previous, "{message}");
         previous = now;
+        assert!(Mark::now(&SystemClock).accepts(message["mark"].as_str().unwrap()), "{message}");
     }
     site.shutdown().await.unwrap();
 }

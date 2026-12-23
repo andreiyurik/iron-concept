@@ -4,7 +4,7 @@ use std::hash::BuildHasher;
 use std::sync::Arc;
 use std::time::Duration;
 
-use iron_command::{Commander, Entry, FeedbackSource, SubmitRequest, Submitted};
+use iron_command::{Commander, Entry, FeedbackSource, SubmitError, SubmitRequest, Submitted};
 use iron_config::system_alarms::{blind_alarm, rule_alarm};
 use iron_domain::alarm::AlarmKey;
 use iron_domain::path::TagPath;
@@ -204,6 +204,7 @@ impl Automation {
             value,
             request_id: self.request_ids.next(self.clock.now()),
             confirmed: false,
+            mark: None,
         };
         match self.commander.submit(request, rule.actor()).await {
             Ok(Submitted::Issued(entry)) => {
@@ -217,7 +218,11 @@ impl Automation {
             Err(e) => {
                 log::error!("rule's command could not be submitted rule={rule} error={e:?}");
                 self.alarms.report(alarm_of(rule), Verdict { transition: AlarmTransition::Active, ts: self.clock.now() }).await;
-                None
+                if let SubmitError::OutcomeUnknown { id, .. } = e {
+                    id
+                } else {
+                    None
+                }
             }
         }
     }

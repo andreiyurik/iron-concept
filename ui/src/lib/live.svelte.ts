@@ -123,7 +123,9 @@ export class Live {
       if (this.socket !== socket || this.dropWhenSilent()) return;
       this.heardTick = performance.now();
       this.heardAt = Date.now();
-      this.receive(JSON.parse(String(event.data)) as ServerMessage);
+      const message = JSON.parse(String(event.data)) as ServerMessage;
+      if (message.type === 'hello' || message.type === 'alive') link.mark = message.mark;
+      this.receive(message);
     };
     socket.onclose = (event) => {
       if (this.socket !== socket) return;

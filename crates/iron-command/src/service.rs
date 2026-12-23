@@ -10,7 +10,7 @@ use iron_domain::rule::{NamedRule, RulePath};
 use iron_domain::time::{Millis, Timestamp};
 use iron_domain::transport::{Command, CommandResult, CommandState, Issuer};
 use iron_domain::{Sample, Value};
-use iron_transport::{Clock, CommandSender};
+use iron_transport::{Clock, CommandSender, Mark, MARK_LIFETIME};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 
@@ -61,13 +61,16 @@ pub enum Submitted {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ManualError {
     UnknownScope,
+    Late,
     Journal(String),
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SubmitError {
     RequestReused(Box<Entry>),
+    Late,
     Journal(String),
+    OutcomeUnknown { request_id: String, id: Option<String> },
     Stopped,
 }
 
@@ -93,6 +96,18 @@ fn locked<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+fn late(mark: Option<&String>, clock: &dyn Clock) -> bool {
+    mark.is_some_and(|heard| !Mark::now(clock).accepts(heard))
+}
+
+#[must_use]
+pub fn why_late() -> String {
+    format!(
+        "it carries the server's time as the sender last heard it, and that is more than {} s old, or the server or its clock was restarted or set since",
+        MARK_LIFETIME.as_ms() / 1000
+    )
+}
+
 fn held_by(in_manual: &InManual, rule: &RulePath) -> Option<String> {
     let in_manual = locked(in_manual);
     rule.held_by(&|scope| in_manual.contains_key(scope))
@@ -106,8 +121,9 @@ async fn blocking<T: Send + 'static>(journal: &Shared, f: impl FnOnce(&mut Journ
 impl Commander {
     pub async fn submit(&self, request: SubmitRequest, actor: Actor) -> Result<Submitted, SubmitError> {
         let (answer, answered) = oneshot::channel();
+        let request_id = request.request_id.clone();
         self.submissions.send(Submission { request, actor, answer }).await.map_err(|_| SubmitError::Stopped)?;
-        answered.await.unwrap_or(Err(SubmitError::Stopped))
+        answered.await.unwrap_or(Err(SubmitError::OutcomeUnknown { request_id, id: None }))
     }
 
     pub async fn recent(&self, limit: usize) -> Result<Vec<Entry>, String> {
@@ -149,6 +165,9 @@ impl Commander {
     }
 
     pub async fn change_manual(&self, request: ManualRequest, actor: &Actor) -> Result<Vec<ManualChange>, ManualError> {
+        if late(request.mark.as_ref(), &*self.clock) {
+            return Err(ManualError::Late);
+        }
         if !self.may_change(&request) {
             return Err(ManualError::UnknownScope);
         }
@@ -301,12 +320,24 @@ impl Service {
 
     async fn submit(&mut self, request: SubmitRequest, actor: &Actor) -> Result<Submitted, SubmitError> {
         let request_id = request.request_id.clone();
-        if let Some(entry) = self.journal(move |j| j.by_request(&request_id)).await.map_err(SubmitError::Journal)? {
+        let used = self.journal(move |j| j.by_request(&request_id)).await.map_err(|e| {
+            log::error!(
+                "the journal cannot tell whether a request was used request_id={} error={}",
+                quoted(&request.request_id),
+                quoted(&e)
+            );
+            SubmitError::OutcomeUnknown { request_id: request.request_id.clone(), id: None }
+        })?;
+        if let Some(entry) = used {
             let held = self.definitions.get(request.command.as_str()).and_then(|d| hold_value(d.def.ty, request.value).ok());
             if entry.request.command == request.command && same(entry.request.value, held.unwrap_or(request.value)) {
                 return Ok(Submitted::Duplicate(entry));
             }
             return Err(SubmitError::RequestReused(Box::new(entry)));
+        }
+        if late(request.mark.as_ref(), &*self.clock) {
+            log::warn!("late request refused, nothing sent request_id={}", quoted(&request.request_id));
+            return Err(SubmitError::Late);
         }
         let now = self.clock.now();
         let mut new = self.new_command(&request, actor, now);
@@ -358,7 +389,13 @@ impl Service {
             self.record(&mut tracker, &id, &result).await;
         }
         self.trackers.insert(id.clone(), tracker);
-        Ok(Submitted::Issued(self.fetch(id).await?))
+        match self.fetch(id.clone()).await {
+            Ok(entry) => Ok(Submitted::Issued(entry)),
+            Err(e) => {
+                log::error!("a command was sent and its record cannot be read id={} error={e:?}", quoted(&id));
+                Err(SubmitError::OutcomeUnknown { request_id: request.request_id, id: Some(id) })
+            }
+        }
     }
 
     async fn record(&self, tracker: &mut Tracker, id: &str, result: &CommandResult) {

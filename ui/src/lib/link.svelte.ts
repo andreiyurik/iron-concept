@@ -7,6 +7,7 @@ class Link {
   blind = $state(true);
   lastKnown = $state<number | null>(null);
   epoch = $state(0);
+  mark: string | undefined;
   private controller = new AbortController();
 
   get signal(): AbortSignal {

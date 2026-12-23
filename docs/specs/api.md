@@ -208,9 +208,10 @@ entry `{"state", "kind", "reason", "observed", "detail", "ts"}` with `kind`
 one of `issued`, `transition`, `final`, `correction`, `ignored`.
 
 - `POST /api/v1/commands` with the JSON body `{"command", "value",
-  "request_id", "confirmed"}` — `value` a number or a boolean,
+  "request_id", "confirmed", "mark"}` — `value` a number or a boolean,
   `request_id` 1–64 letters, digits, `-` or `_`, `confirmed` optional and
-  `false` by default, no other field — MUST answer only after the journal
+  `false` by default, `mark` optional ([below](#a-request-that-arrives-late)),
+  no other field — MUST answer only after the journal
   committed the request: 202 with `{"command": record, "duplicate": false}`
   when it was issued, whatever its first state; 200 with `"duplicate":
   true` and the first record for a `request_id` already used for the same
@@ -219,7 +220,8 @@ one of `issued`, `transition`, `final`, `correction`, `ignored`.
   the journaled record when the Command Service refuses it; 404
   `unknown_command` for a command not declared; 400 `bad_body` or
   `request_id` for a body that does not fit; 503 `journal` when the
-  request could not be journaled, in which case nothing was sent. The
+  request could not be journaled, in which case nothing was sent; 409
+  `late` and 503 `outcome_unknown` as [below](#a-request-that-arrives-late). The
   requester's role is checked as any other rule, 422 `role`
   ([security.md](security.md#who-acts)). The body
   parser is fuzzed (`fuzz/fuzz_targets/command_request.rs`). `REQ-API-016 integration`
@@ -243,15 +245,38 @@ one of `issued`, `transition`, `final`, `correction`, `ignored`.
   [schedule](command-path.md#schedules)); the fields of the other kind
   are null. `REQ-API-022 integration`
 - `POST /api/v1/manual` with the JSON body `{"scope", "manual",
-  "reason"}` — `scope` the path of a rule, or of the command or the
+  "reason", "mark"}` — `scope` the path of a rule, or of the command or the
   area it is declared under, `manual` true or false, `reason` optional text of at most
-  200 characters — MUST journal the change before it answers
+  200 characters, `mark` optional — MUST journal the change before it answers
   ([command-path.md](command-path.md#rules-the-automatic-operator)): 200
   with `{"manual": [...]}` as in `GET /api/v1/commands`; 409 `role` below
   `operator`; 404 `unknown_scope` for a scope no rule falls under, except
-  that a scope in manual can always be taken out of it; 400
+  that a scope in manual can always be taken out of it; 409 `late`, in which
+  case nothing changed; 400
   `bad_body` for any other body; 503 `journal` when it could not be
   journaled, in which case nothing changed. `REQ-API-021 integration`
+
+#### A request that arrives late
+
+A client that stops waiting does not take its request back: the bytes may sit
+in a frozen server's socket and be read minutes later, after a newer command.
+Every `hello` and `alive` message carries a `mark`, an opaque text for the
+server's time when it was sent. A client copies the latest `mark` it heard into
+the request at the moment the person confirms it.
+
+- A command or a change of manual mode whose `mark` the server no longer
+  accepts ([command-path.md](command-path.md#the-command-service)) MUST be
+  answered 409 `late` with a message that nothing was sent, or nothing changed,
+  and why. The same `request_id` may be sent again with a newer `mark`. `REQ-API-033 integration`
+- When the server cannot tell whether a command was sent, it MUST answer 503
+  `outcome_unknown` with `{"error", "request_id", "id"}`, `id` null when it is
+  not known, and never say that nothing was sent. Sending the same `request_id`
+  again never writes twice; `GET /api/v1/commands` shows what became of it. `REQ-API-034 integration`
+
+A client that sends no `mark` is served as before and loses this protection: a
+request it gave up on can still be carried out whenever the server reads it.
+Such a client should not send a second command until it knows the outcome of
+the first.
 
 ### Field verification
 
@@ -288,7 +313,7 @@ is read-only (`REQ-RWS-007`): a client can subscribe and receive, and
 there is no message for anything else.
 
 ```
-server → client   {"type": "hello", "protocol": 1, "now": 1700000000000}
+server → client   {"type": "hello", "protocol": 1, "now": 1700000000000, "mark": "…"}
 client → server   {"type": "subscribe", "tags": ["zone_1.air_temperature"], "alarms": true}
 server → client   {"type": "snapshot", "now": …, "tags": {"zone_1.air_temperature": {…} | null},
                    "alarms": [ …alarm views… ], "flood": ["zone_1"]}
@@ -296,7 +321,7 @@ server → client   {"type": "tag", "tag": "…", "state": {…}, "coalesced": 0
 server → client   {"type": "unknown", "tag": "…", "coalesced": 0}
 server → client   {"type": "alarm", "alarm": { …alarm view… }, "coalesced": 2}
 server → client   {"type": "flood", "area": "zone_1", "in_flood": true, "coalesced": 0}
-server → client   {"type": "alive", "now": 1700000000000}
+server → client   {"type": "alive", "now": 1700000000000, "mark": "…"}
 server → client   {"type": "error", "code": "unknown_tag", "message": "…", "tags": ["…"]}
 server → client   {"type": "dev", "generation": 2, "config": "…", "status": "invalid",
                    "diagnostics": [ …diagnostics… ], "message": null}     (iron dev only)
@@ -342,7 +367,8 @@ server → client   {"type": "dev", "generation": 2, "config": "…", "status": 
   frozen server or a dropped network closes nothing, and a page cannot see a
   WebSocket ping. `alive` says that the server is running and the
   link works; whether a value is fresh is still its quality's to say
-  (`REQ-ENG-013`). What the page does with silence is `REQ-VIS-045`. `REQ-API-032 integration`
+  (`REQ-ENG-013`). `hello` and `alive` carry the `mark` a command copies
+  ([above](#a-request-that-arrives-late)). What the page does with silence is `REQ-VIS-045`. `REQ-API-032 integration`
 - When the server shuts down it closes every WebSocket with code 1001;
   when `iron dev` applies a new configuration by restarting the site
   (any change but one of mimics and dashboards alone, [cli.md](cli.md#iron-dev)), with

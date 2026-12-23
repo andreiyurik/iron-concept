@@ -1,3 +1,4 @@
+import { connect } from 'node:net';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { expect, type Locator, type Page, test } from '@playwright/test';
@@ -342,6 +343,64 @@ test('REQ-VIS-045: after a return no trend line crosses the time without data, e
   const lineEnds = Number(beforeTheLoss.match(/H([\d.]+)\s*$/)![1]);
   const lineResumes = Math.min(rightEdge, ...sinceTheReturn.map((segment) => Number.parseFloat(segment)));
   expect(lineResumes - lineEnds).toBeGreaterThanOrEqual(outage);
+});
+
+async function markHeard(): Promise<string> {
+  const socket = new WebSocket(`${site.base.replace('http', 'ws')}/api/v1/ws`);
+  const hello = await new Promise<string>((heard) => (socket.onmessage = (event) => heard(String(event.data))));
+  socket.close();
+  return (JSON.parse(hello) as { mark: string }).mark;
+}
+
+function command(value: number, requestId: string, mark: string): string {
+  return JSON.stringify({ command: vent, value, request_id: requestId, confirmed: true, mark });
+}
+
+function abandoned(body: string): Promise<string> {
+  const { port, host } = new URL(site.base);
+  return new Promise((answered) => {
+    let answer = '';
+    const socket = connect(Number(port), '127.0.0.1');
+    socket.on('data', (bytes) => (answer += String(bytes)));
+    socket.on('close', () => answered(answer));
+    socket.write(`POST /api/v1/commands HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`);
+  });
+}
+
+test('REQ-CMD-034: a command left in the socket of a frozen server is not carried out when the server runs again', async () => {
+  await start(quiet);
+  const mark = await markHeard();
+  site.signal('SIGSTOP');
+  const answer = abandoned(command(40, 'old-start', mark));
+  await new Promise((r) => setTimeout(r, 11_000));
+  site.signal('SIGCONT');
+  expect(await answer).toContain('"late"');
+  const headers = { 'Content-Type': 'application/json' };
+  const stop = await fetch(`${site.base}/api/v1/commands`, { method: 'POST', headers, body: command(0, 'new-stop', await markHeard()) });
+  expect(stop.status).toBe(202);
+  const { commands } = (await (await fetch(`${site.base}/api/v1/commands`)).json()) as { commands: { request_id: string }[] };
+  expect(commands.map((c) => c.request_id)).toEqual(['new-stop']);
+});
+
+test('REQ-API-033: a command refused as late says nothing was sent, and Confirm sends it with the same request_id', async ({ page }) => {
+  await start(quiet);
+  const sent: { request_id: string; mark: string }[] = [];
+  await page.route('**/api/v1/commands', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    const body = route.request().postDataJSON();
+    sent.push(body);
+    return route.continue(sent.length === 1 ? { postData: { ...body, mark: '0.0.0' } } : {});
+  });
+  await open(page, 'commands');
+  const control = await askForVent(page, '40');
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-error')).toContainText('Nothing was sent');
+  await expect(page.getByTestId('unsettled')).toHaveCount(0);
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-state')).toContainText('40 %', { timeout: 10_000 });
+  expect(sent).toHaveLength(2);
+  expect(sent[1].request_id).toBe(sent[0].request_id);
+  expect(sent[1].mark).not.toBe('');
 });
 
 async function tabTo(page: Page, target: Locator): Promise<void> {
