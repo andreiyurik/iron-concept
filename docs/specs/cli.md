@@ -506,14 +506,24 @@ iron review origin/main...HEAD --check     # a branch, in CI
 - `iron review` MUST also list, under `alarms`, every alarm that was added,
   removed, or changed, compared after types, instances, and overrides are
   resolved: its limit, priority, delays, deadband, texts, `suppressed_when`,
-  who is notified of it, and the source, unit, range, scaling, deadband, and
-  scan rate of its own tag. Alarms that changed alike are one group, with the
-  files that caused it. An alarm that is gone, less urgent, raised later or
-  further from normal, newly suppressed, or told to fewer people or later is
-  marked weaker, with the reason; so is a tag that is read less often or with
-  a larger deadband. An alarm cannot move equipment
+  who is notified of it (of the system's own alarms too), and the source,
+  unit, range, scaling, deadband, and scan rate of its own tag. Alarms with
+  the same changed fields, verdict, and causing files are one group; the text
+  shows three sets of values, the largest weakening first, and the count, and
+  the JSON holds all. `REQ-CLI-042 integration`
+- The verdict MUST be `weaker` for an alarm that is gone, less urgent, raised
+  later or further from normal, newly suppressed, told to somebody later or
+  not at all, or whose tag is read less often or with a larger deadband;
+  otherwise `check` when anything changed that affects when it is raised and
+  cannot be judged, such as one `suppressed_when` for another or a unit; and
+  `not_weaker` only when every change was judged or is only text. `REQ-CLI-043 integration`
+- When a version does not validate, alarms MUST NOT be compared: the answer
+  names the version, `earlier` or `later`, and its first error
+  (`alarms_not_compared`), and `alarms` is null. `REQ-CLI-044 integration`
+- An alarm cannot move equipment
   ([ADR 0052](../decisions/0052-what-an-agent-may-change.md)), so these need
-  no acceptance and do not change `--check`. `REQ-CLI-042 integration`
+  no acceptance and do not change `--check`. A change in a tag that an
+  alarm's derived tag is calculated from is not listed.
   Vectors: [conformance/alarm-changes.yaml](../../conformance/alarm-changes.yaml).
 - It also lists changed packages ([packages.md](packages.md#a-package-is-untrusted)).
 - Outside a Git repository it MUST say so in one line, with what to do, and

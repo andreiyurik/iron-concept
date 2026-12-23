@@ -476,7 +476,7 @@ fn req_cli_022_023_042_review_shows_what_can_move_equipment_in_the_files_and_in_
     assert_eq!((code, &doc["status"]), (0, &serde_json::json!("ok")), "{doc:#}");
     assert_eq!(iron_in(&dir, &["edit", "set", "zone_1.air_temperature.alarms.high.limit", "34"]).0, 0);
     assert_eq!(review(&["--check"]).0, 0, "an alarm limit moves nothing");
-    assert_eq!(review(&[]).1["alarms"][0]["alarms"], serde_json::json!(["zone_1.air_temperature.high"]));
+    assert_eq!(review(&[]).1["alarms"][0]["values"][0]["alarms"], serde_json::json!(["zone_1.air_temperature.high"]));
     for (field, value) in [("priority", "4"), ("on_delay", "1h")] {
         let reference = format!("tags.air_temperature.alarms.low_low.{field}");
         let edit =
