@@ -5,7 +5,7 @@ mod subscription;
 mod value;
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use iron_config::model::Connection as Declared;
@@ -46,19 +46,30 @@ struct Monitored {
 
 #[derive(Clone, Default)]
 struct Again {
-    points: Arc<Mutex<BTreeSet<usize>>>,
+    feedback: Arc<Mutex<BTreeSet<usize>>>,
+    waiting: Arc<Mutex<BTreeSet<usize>>>,
     asked: Arc<Notify>,
+}
+
+fn locked(points: &Mutex<BTreeSet<usize>>) -> MutexGuard<'_, BTreeSet<usize>> {
+    points.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Again {
     fn ask(&self, points: &[usize]) {
-        self.points.lock().unwrap_or_else(PoisonError::into_inner).extend(points);
+        locked(&self.waiting).extend(points);
         self.asked.notify_one();
+    }
+
+    fn changed(&self, point: usize) {
+        if locked(&self.feedback).contains(&point) {
+            self.ask(&[point]);
+        }
     }
 
     async fn next(&self) -> Vec<usize> {
         loop {
-            let points = std::mem::take(&mut *self.points.lock().unwrap_or_else(PoisonError::into_inner));
+            let points = std::mem::take(&mut *locked(&self.waiting));
             if !points.is_empty() {
                 return points.into_iter().collect();
             }
@@ -163,6 +174,7 @@ impl WriteHandle for OpcuaWrites {
     fn read_again(&self, feedback: &Address) -> Option<ReadAgain> {
         let points: Vec<usize> = (0..self.points.len()).filter(|&i| self.points[i].address == *feedback).collect();
         let again = self.again.clone();
+        locked(&again.feedback).extend(&points);
         Some(Arc::new(move || again.ask(&points)))
     }
 }

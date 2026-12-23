@@ -288,11 +288,11 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
 - A value read before the device answered the write MUST NOT confirm the
   command: a pump that tripped since the last scan still reads as running.
   A polled value is as old as the request that read it, and a derived one as
-  old as its oldest input. An OPC UA server sends only changes, so after the
-  write the driver reads the feedback node once more, and only that value or
-  a change sampled later confirms. The server tells how old a change is; one
-  without a source timestamp counts as sampled when it arrives. This age
-  only decides what confirms, never the published timestamp. So `feedback_timeout` has to be longer than the
+  old as its oldest input. An OPC UA server sends only changes, stamped by
+  a clock that may be wrong, so no change it sends confirms: the driver
+  reads the feedback node after the write and again after each change, and only
+  such a read confirms. This age only decides what confirms, never the
+  published timestamp. So `feedback_timeout` has to be longer than the
   `scan_rate` of the feedback's slowest input. `REQ-CMD-033 integration`
 
 ### A stop is never held back

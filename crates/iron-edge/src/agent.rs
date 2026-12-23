@@ -212,7 +212,7 @@ struct Hooks {
 
 struct Watched {
     tags: Vec<FeedbackTag>,
-    sampled: HashMap<usize, Instant>,
+    sampled: HashMap<usize, (Outcome, Instant)>,
     sender: watch::Sender<Feedback>,
 }
 
@@ -224,7 +224,7 @@ struct FeedbackTag {
 
 impl Watched {
     fn oldest_sample(&self, tag: &FeedbackTag) -> Option<Instant> {
-        tag.read_from.iter().map(|input| self.sampled.get(input).copied()).min().flatten()
+        tag.read_from.iter().map(|input| self.sampled.get(input).map(|(_, at)| *at)).min().flatten()
     }
 }
 
@@ -652,9 +652,16 @@ impl Agent {
 
     fn watch_feedback(&mut self, outcomes: &[(usize, Outcome)], sampled: Option<Instant>) {
         let Some(watched) = &mut self.feedback else { return };
-        if let Some(at) = sampled {
-            let valued = outcomes.iter().filter(|(_, o)| matches!(o, Outcome::Value(_) | Outcome::Uncertain(_)));
-            watched.sampled.extend(valued.map(|(tag, _)| (*tag, at)));
+        for (tag, outcome) in outcomes {
+            match (sampled, outcome) {
+                (Some(at), Outcome::Value(_) | Outcome::Uncertain(_)) => {
+                    watched.sampled.insert(*tag, (*outcome, at));
+                }
+                _ if watched.sampled.get(tag).is_some_and(|(read, _)| read != outcome) => {
+                    watched.sampled.remove(tag);
+                }
+                _ => {}
+            }
         }
         let pipeline = &self.pipeline;
         watched.sender.send_if_modified(|feedback| {
