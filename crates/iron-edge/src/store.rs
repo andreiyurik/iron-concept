@@ -1,4 +1,5 @@
 use std::fmt;
+use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 
 use iron_domain::path::{AreaName, EdgeId, TagPath};
@@ -27,6 +28,7 @@ CREATE TABLE state (
 INSERT INTO state (id, covered_until, clean) VALUES (1, NULL, 0);
 ";
 
+pub const LOCK_SUFFIX: &str = ".lock";
 const SAMPLE: i64 = 0;
 const ALARM: i64 = 1;
 const GAP: i64 = 2;
@@ -84,6 +86,7 @@ pub struct Batch {
 
 pub struct Store {
     conn: Connection,
+    _sole_owner: Option<File>,
 }
 
 pub struct Opened {
@@ -237,26 +240,39 @@ fn decode_error(e: rusqlite::Error) -> StoreError {
     }
 }
 
+fn own_alone(path: &Path) -> Result<Option<File>, StoreError> {
+    let lock = sidecar(path, LOCK_SUFFIX);
+    let unavailable = |e: std::io::Error| StoreError::Unavailable(format!("{}: {e}", lock.display()));
+    let file = iron_sqlite::owner_only_file().create(true).truncate(false).open(&lock).map_err(unavailable)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Err(StoreError::Unavailable("another process holds it".to_string())),
+        Err(TryLockError::Error(e)) if e.kind() == std::io::ErrorKind::Unsupported => Ok(None),
+        Err(TryLockError::Error(e)) => Err(unavailable(e)),
+    }
+}
+
 impl Store {
     pub fn open(path: &Path, now: Timestamp) -> Result<Opened, StoreError> {
-        match Store::open_existing(path) {
-            Ok((store, recovered)) => Ok(Opened { store, recovered, quarantined: None }),
+        let sole_owner = own_alone(path)?;
+        let (opened, quarantined) = match Store::open_existing(path) {
             Err(StoreError::Unreadable(_)) => {
                 let quarantined = quarantine(path, now)?;
-                let (store, recovered) = Store::open_existing(path)?;
-                Ok(Opened { store, recovered, quarantined: Some(quarantined) })
+                (Store::open_existing(path)?, Some(quarantined))
             }
-            Err(e) => Err(e),
-        }
+            opened => (opened?, None),
+        };
+        let (conn, recovered) = opened;
+        Ok(Opened { store: Store { conn, _sole_owner: sole_owner }, recovered, quarantined })
     }
 
-    fn open_existing(path: &Path) -> Result<(Store, Recovered), StoreError> {
+    fn open_existing(path: &Path) -> Result<(Connection, Recovered), StoreError> {
         let mut conn = iron_sqlite::open(path, Profile::BUFFER, MIGRATIONS)?;
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let recovered = Store::load(&tx)?;
         tx.execute("UPDATE state SET clean = 0 WHERE id = 1", [])?;
         tx.commit()?;
-        Ok((Store { conn }, recovered))
+        Ok((conn, recovered))
     }
 
     fn load(conn: &Connection) -> Result<Recovered, StoreError> {

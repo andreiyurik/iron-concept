@@ -51,6 +51,8 @@ fn command() -> ExitCode {
         Some("agent") => run(agent, &[], &[]),
         Some("token") => run(token, &[], &["--data-dir"]),
         Some("user") => run(user, &["--password-stdin"], &["--role", "--data-dir"]),
+        Some("backup") => run(backup, &["--overwrite"], &["--data-dir"]),
+        Some("restore") => run(restore, &[], &["--data-dir", "--project"]),
         Some("server") => {
             let valued = ["--role", "--project", "--listen", "--port", "--data-dir", "--set", "--log", "--tls-cert", "--tls-key"];
             match Args::parse(&args[1..], &["--sim"], &valued) {
@@ -238,6 +240,42 @@ fn token(args: &Args) -> Result<bool, String> {
         complain(note);
     }
     Ok(true)
+}
+
+#[cfg(unix)]
+fn backup(args: &Args) -> Result<bool, String> {
+    let [file] = args.positional.as_slice() else {
+        return Err("usage: iron backup FILE [--data-dir DIR] [--overwrite]".into());
+    };
+    let data_dir = args.option("--data-dir").map(PathBuf::from);
+    let saved =
+        iron_runtime::backup::save(Path::new(file), data_dir.as_deref(), args.has("--overwrite"), &mut |progress| say!("{progress}"))
+            .map_err(|e| e.to_string())?;
+    say!("{saved}");
+    Ok(true)
+}
+
+#[cfg(unix)]
+fn restore(args: &Args) -> Result<bool, String> {
+    let [file] = args.positional.as_slice() else {
+        return Err("usage: iron restore FILE [--data-dir DIR] [--project DIR]".into());
+    };
+    let (data_dir, project) = (args.option("--data-dir").map(PathBuf::from), args.option("--project").map(PathBuf::from));
+    let restored =
+        iron_runtime::backup::restore(Path::new(file), data_dir.as_deref(), project.as_deref(), &mut |progress| say!("{progress}"))
+            .map_err(|e| e.to_string())?;
+    say!("{restored}");
+    Ok(true)
+}
+
+#[cfg(not(unix))]
+fn backup(_: &Args) -> Result<bool, String> {
+    Err("iron backup runs on Linux only".into())
+}
+
+#[cfg(not(unix))]
+fn restore(_: &Args) -> Result<bool, String> {
+    Err("iron restore runs on Linux only".into())
 }
 
 fn start_log(args: &Args, default: process_log::LevelFilter) -> Result<(), String> {

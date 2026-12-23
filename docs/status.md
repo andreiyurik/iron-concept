@@ -11,7 +11,8 @@ servers; none of it has run on a real PLC or a real site.
 | Historian (SQLite), ISA-18.2 alarm journal, Telegram notifications with escalation | Built; Telegram tested against a fake Bot API, the real bot is a [manual check](guides/telegram-notifications.md) |
 | Command path: checks, append-only journal, read-back confirmation, rules, schedules, manual mode | Built |
 | Logins, four roles, sessions, HTTPS off loopback | Built |
-| `.deb` for amd64 | Built; install, watchdog, upgrade, and rollback tested in CI |
+| `iron backup` of a running site, `iron restore` in one step | Built; tried with kills, full disks, and damaged files on x86_64, never on an SD card or after a real disk failure ([guide](guides/backup.md)) |
+| `.deb` for amd64 | Built; install, watchdog, backup, restore, upgrade, and rollback tested in CI |
 | `.deb` for arm64 (Raspberry Pi) | Package built in CI; not yet installed on ARM hardware |
 | Control-room shell: top bar, alarm banner and summary, uPlot trends, faceplate, light and dark | Built; browser tests run in CI on simulated sources ([visual-system.md](specs/visual-system.md#the-shell-and-its-screens)) |
 | Mimic editor under `iron dev`: binding table, Objects palette, undo that restores the file byte for byte | Built, for the engineer role under `iron dev` only; its edits go through the core edit operations into the mimic's SVG file ([visual-system.md § layer 3](specs/visual-system.md#layer-3--visual-editor), [editor-ux.md](vision/editor-ux.md)) |

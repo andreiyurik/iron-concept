@@ -2,6 +2,7 @@
 import argparse
 import glob
 import os
+import pwd
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import urllib.request
 
 DATA = "/var/lib/iron"
 BACKUPS = "/var/backups/iron"
+SAVED = os.path.join(BACKUPS, "farm.tar")
 PROJECT_LINK = "/etc/iron/project"
 PROJECT = "/srv/iron/smoke"
 HEALTH = "http://127.0.0.1:4000/api/v1/health"
@@ -135,6 +137,23 @@ def watchdog_restarts_a_hung_process():
     expect(int(unit("NRestarts")) == restarts + 1, "exactly one restart")
 
 
+def backup_and_restore_the_running_site():
+    run("iron", "backup", SAVED)
+    expect(running(), "the site runs on through a backup")
+    refused = run("iron", "restore", SAVED, check=False)
+    expect(refused.returncode == 2 and "sudo systemctl stop iron" in refused.stderr, "a restore under a running site is refused")
+    mark("written-after-backup")
+    run("systemctl", "stop", "iron.service")
+    restored = run("iron", "restore", SAVED).stdout
+    expect("the configuration here is the one the backup was taken under" in restored, "the configuration was compared")
+    owner = pwd.getpwnam("iron").pw_uid
+    found = {os.stat(os.path.join(where, name)).st_uid for where, _, names in os.walk(DATA) for name in [*names, "."]}
+    expect(found == {owner}, "everything restored belongs to iron")
+    expect(len(glob.glob(f"{DATA}.before-restore-*/written-after-backup")) == 1, "the replaced data is kept")
+    run("systemctl", "start", "iron.service")
+    wait_until(running, 30, "the restored iron runs")
+
+
 def upgrade_copies_the_stores(upgrade, upgrade_version, version):
     mark("written-before-upgrade")
     apt_install(upgrade)
@@ -143,6 +162,7 @@ def upgrade_copies_the_stores(upgrade, upgrade_version, version):
     expect(os.path.exists(os.path.join(copy, "copied-at")), f"{copy} records when it was copied")
     expect(os.path.exists(os.path.join(copy, "iron", "historian.db")), "the historian was copied")
     expect(os.path.exists(os.path.join(copy, "iron", "written-before-upgrade")), "the copy holds what was there before")
+    expect(os.path.exists(SAVED), "an upgrade keeps the backups a person made")
     wait_until(running, 30, "the upgraded iron runs")
 
 
@@ -185,6 +205,8 @@ def main():
         upgrade, upgrade_version = as_upgrade(args.deb, version, workdir)
         install_and_start(args.deb)
         watchdog_restarts_a_hung_process()
+        os.makedirs(BACKUPS, mode=0o700, exist_ok=True)
+        backup_and_restore_the_running_site()
         upgrade_copies_the_stores(upgrade, upgrade_version, version)
         rollback_restores_the_copy(args.deb, upgrade_version, version)
         rollback_without_a_copy_is_refused(args.deb, upgrade, upgrade_version, version)

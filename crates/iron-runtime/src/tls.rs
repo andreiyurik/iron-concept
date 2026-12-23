@@ -9,12 +9,13 @@ use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use tokio_rustls::rustls::{version, ServerConfig};
 use tokio_rustls::TlsAcceptor;
 
+use iron_sqlite::owner_only_file;
+
 use crate::{restrict, Error, OWNER_ONLY_DIRECTORY};
 
 pub const TLS_DIR: &str = "tls";
 pub const CERT_FILE: &str = "cert.pem";
 pub const KEY_FILE: &str = "key.pem";
-pub const OWNER_ONLY_FILE: u32 = 0o600;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Pair {
@@ -53,14 +54,7 @@ fn refused(what: &Path, e: &dyn std::fmt::Display) -> Error {
 
 fn write_owner_only(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(OWNER_ONLY_FILE);
-    }
-    options.open(path)?.write_all(bytes)
+    owner_only_file().create_new(true).open(path)?.write_all(bytes)
 }
 
 #[cfg(unix)]

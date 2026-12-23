@@ -13,7 +13,7 @@ workspace = true
 [dependencies]
 iron-domain = { path = "../iron-domain" }
 log = { version = "0.4.35", default-features = false }
-rusqlite = { version = "0.41.1", default-features = false, features = ["bundled"] }
+rusqlite = { version = "0.41.1", default-features = false, features = ["backup", "bundled"] }
 
 [dev-dependencies]
 iron-testkit = { path = "../iron-testkit" }

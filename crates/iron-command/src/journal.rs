@@ -298,14 +298,16 @@ impl Journal {
         Ok(Journal { conn: iron_sqlite::open_in_memory(MIGRATIONS)? })
     }
 
+    pub fn unfinished(&self) -> Result<Vec<String>, JournalError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT c.id FROM commands c WHERE NOT EXISTS (SELECT 1 FROM events e WHERE e.id = c.id AND e.kind = 'final') ORDER BY c.seq",
+        )?;
+        let rows = stmt.query_map([], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     pub fn recover(&mut self, now: Timestamp) -> Result<Vec<String>, JournalError> {
-        let open: Vec<String> = {
-            let mut stmt = self.conn.prepare(
-                "SELECT c.id FROM commands c WHERE NOT EXISTS (SELECT 1 FROM events e WHERE e.id = c.id AND e.kind = 'final') ORDER BY c.seq",
-            )?;
-            let rows = stmt.query_map([], |r| r.get(0))?;
-            rows.collect::<Result<_, _>>()?
-        };
+        let open = self.unfinished()?;
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         for id in &open {
             tx.execute(

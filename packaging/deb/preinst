@@ -45,7 +45,7 @@ copy_before_upgrade() {
         mv "$BACKUPS/$previous" "$replaced"
     fi
     mv "$partial" "$BACKUPS/$previous"
-    find "$BACKUPS" -mindepth 1 -maxdepth 1 ! -name "$previous" ! -name 'discarded-*' -exec rm -rf {} +
+    find "$BACKUPS" -mindepth 1 -maxdepth 1 -type d ! -name "$previous" ! -name 'discarded-*' -exec rm -rf {} +
     echo "iron: copied $DATA to $BACKUPS/$previous before the upgrade from $previous to $VERSION"
 }
 
