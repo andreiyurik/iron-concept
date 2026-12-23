@@ -11,7 +11,7 @@ use iron_config::Files;
 use iron_domain::path::{CommandPath, TagPath};
 use iron_domain::TagType;
 use iron_logic::{st_type, Problem, Program, Refused, Role, Variable, COMPILER};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 pub const PLC_DIR: &str = "plc/";
 const EXTENSION: &str = ".st";
@@ -191,14 +191,8 @@ pub fn check(files: &Files) -> Checked {
         report.diagnostics.append(&mut binding.diagnostics);
         logic.push(Logic { connection: connection.to_string(), program, tags, commands });
     }
-    let mut said = Vec::with_capacity(report.diagnostics.len());
-    report.diagnostics.retain(|d| {
-        let first = !said.contains(d);
-        if first {
-            said.push(d.clone());
-        }
-        first
-    });
+    let mut said = HashSet::with_capacity(report.diagnostics.len());
+    report.diagnostics.retain(|d| said.insert(d.clone()));
     Checked { project, report, logic }
 }
 

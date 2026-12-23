@@ -272,6 +272,7 @@ pub fn import(files: &Files, document: &str, sheet: &Sheet, mapping: &Mapping, o
     let mut out = Import::default();
     let mut waiting: BTreeMap<String, VecDeque<Candidate>> = BTreeMap::new();
     let mut candidates: Vec<Candidate> = Vec::new();
+    let mut named = BTreeSet::new();
     for (row, cells) in &sheet.rows {
         let get = |field: Field| mapping.iter().find(|(_, f)| **f == field).and_then(|(i, _)| cells.get(*i)).unwrap_or(&Cell::Empty);
         match candidate(*row, &get, options, &mut out).map(|c| c.cited(document, &sheet.name)) {
@@ -279,7 +280,7 @@ pub fn import(files: &Files, document: &str, sheet: &Sheet, mapping: &Mapping, o
             Ok(c) if before.project.tags.contains_key(c.name().as_str()) => {
                 out.skipped.push((*row, format!("{} already exists; existing tags are never changed", c.name())));
             }
-            Ok(c) if candidates.iter().any(|k| k.name() == c.name()) => waiting.entry(c.name()).or_default().push_back(c),
+            Ok(c) if !named.insert(c.name()) => waiting.entry(c.name()).or_default().push_back(c),
             Ok(c) => candidates.push(c),
         }
     }

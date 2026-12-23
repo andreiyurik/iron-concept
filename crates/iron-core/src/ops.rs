@@ -20,7 +20,7 @@ use iron_config::visible::{first_invisible, make_visible, one_line, visible};
 use iron_config::Files;
 use iron_domain::source::Table;
 use serde_json::{json, Map, Value as Json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -734,11 +734,10 @@ struct Caused {
 impl Caused {
     fn by_change(before: &Files, mut report: Report) -> Caused {
         let known = crate::validate(before).diagnostics;
-        let same = |a: &Diagnostic, b: &Diagnostic| {
-            (a.code, &a.location.file, &a.location.path, &a.message) == (b.code, &b.location.file, &b.location.path, &b.message)
-        };
+        let what = |d: &Diagnostic| (d.code, d.location.file.clone(), d.location.path.clone(), d.message.clone());
+        let known: HashSet<_> = known.iter().map(what).collect();
         let all = report.diagnostics.len();
-        report.diagnostics.retain(|d| d.severity == Severity::Error || !known.iter().any(|k| same(k, d)));
+        report.diagnostics.retain(|d| d.severity == Severity::Error || !known.contains(&what(d)));
         Caused { earlier_warnings: all - report.diagnostics.len(), report }
     }
 
