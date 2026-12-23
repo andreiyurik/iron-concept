@@ -245,7 +245,8 @@ Users are managed on the host with `iron user`, never over HTTP, so
   success resets the pair. A last failure that lies in the future by the
   whole wait or more, because the clock was set back, delays nothing: the
   next failure is counted on top of the earlier ones and starts its wait by
-  the new clock. A refused login — 429 `login_throttled`, or
+  the new clock. After a smaller step back the wait lasts up to twice as
+  long. A refused login — 429 `login_throttled`, or
   503 `login_busy` (`REQ-SEC-011`) — is no failure: it neither counts nor
   extends the wait. Failures from one address therefore never
   delay a login from another, and an unknown name is throttled as a user
