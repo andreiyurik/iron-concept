@@ -740,20 +740,56 @@ struct Call<'a> {
 struct Caused {
     report: Report,
     earlier_warnings: usize,
+    still_needed: Vec<Diagnostic>,
+    earlier_errors: usize,
+}
+
+type Said = (&'static str, String, String, String);
+
+fn said(d: &Diagnostic) -> Said {
+    (d.code, d.location.file.clone(), d.location.path.clone(), d.message.clone())
+}
+
+fn said_before(files: &Files) -> HashSet<Said> {
+    crate::validate(files).diagnostics.iter().map(said).collect()
 }
 
 impl Caused {
     fn by_change(before: &Files, mut report: Report) -> Caused {
-        let known = crate::validate(before).diagnostics;
-        let what = |d: &Diagnostic| (d.code, d.location.file.clone(), d.location.path.clone(), d.message.clone());
-        let known: HashSet<_> = known.iter().map(what).collect();
+        let known = said_before(before);
         let all = report.diagnostics.len();
-        report.diagnostics.retain(|d| d.severity == Severity::Error || !known.contains(&what(d)));
-        Caused { earlier_warnings: all - report.diagnostics.len(), report }
+        report.diagnostics.retain(|d| d.severity == Severity::Error || !known.contains(&said(d)));
+        Caused { earlier_warnings: all - report.diagnostics.len(), report, still_needed: Vec::new(), earlier_errors: 0 }
+    }
+
+    fn by_edit(before: &Files, after: &Files) -> Caused {
+        let known = said_before(before);
+        let Report { tags, commands, diagnostics } = crate::validate(after);
+        let (earlier, new): (Vec<_>, Vec<_>) = diagnostics.into_iter().partition(|d| known.contains(&said(d)));
+        let (still_needed, warnings) = new.into_iter().partition(|d| d.severity == Severity::Error);
+        let earlier_errors = earlier.iter().filter(|d| d.severity == Severity::Error).count();
+        let report = Report { tags, commands, diagnostics: warnings };
+        Caused { report, earlier_warnings: earlier.len() - earlier_errors, still_needed, earlier_errors }
+    }
+
+    fn verdict(&self) -> String {
+        if self.still_needed.is_empty() && self.earlier_errors == 0 {
+            return self.report.text();
+        }
+        let counts = format!("{}, {}", plural(self.report.tags, "tag"), plural(self.report.commands, "command"));
+        let mut text =
+            format!("{}{counts} — this change is right by itself; `iron validate` fails until this is done:\n", self.report.problems());
+        for d in &self.still_needed {
+            let _ = writeln!(text, "→ {}  [{}]\n   {}", one_line(&d.message), d.code, one_line(&d.hint));
+        }
+        if self.earlier_errors > 0 {
+            let _ = writeln!(text, "→ {} from before this change: iron validate", plural(self.earlier_errors, "error"));
+        }
+        text
     }
 
     fn text(&self) -> String {
-        let mut text = self.report.text();
+        let mut text = self.verdict();
         if self.earlier_warnings > 0 {
             let _ = writeln!(text, "   {} from before this change: iron validate", plural(self.earlier_warnings, "warning"));
         }
@@ -770,6 +806,12 @@ impl Caused {
     fn describe(&self, json: &mut Json) {
         json["diagnostics"] = json!(self.report.diagnostics);
         json["earlier_warnings"] = json!(self.earlier_warnings);
+        if !self.still_needed.is_empty() {
+            json["still_needed"] = json!(self.still_needed);
+        }
+        if self.earlier_errors > 0 {
+            json["earlier_errors"] = json!(self.earlier_errors);
+        }
     }
 }
 
@@ -1042,7 +1084,7 @@ fn generate_entry(call: &Call, request: &generate::Request, dry_run: bool) -> Re
             return Ok(outcome);
         }
     };
-    let caused = Caused::by_change(call.files, generated.report);
+    let caused = Caused::by_edit(call.files, &after(call.files, &generated.changed, &BTreeSet::new()));
     let diff = diff_of(call.files, &generated.changed);
     let mut about = String::new();
     request.notes.iter().for_each(|note| _ = writeln!(about, "⚠️  {}", one_line(note)));
@@ -1125,7 +1167,7 @@ fn edit_config(call: &Call, dry_run: bool) -> Result<Outcome, String> {
     let mut args = call.args.clone();
     args.insert("base".into(), json!(base));
     now.extend(changed.clone());
-    let caused = Caused::by_change(call.files, crate::validate(&now));
+    let caused = Caused::by_edit(call.files, &now);
     let landed = Call { args: &args, ..*call }.land(&changed, &format!("{diff}{}", caused.text()), dry_run)?;
     let mut json = json!({ "base": base, "diff": diff });
     caused.describe(&mut json);

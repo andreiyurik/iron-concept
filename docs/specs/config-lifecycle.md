@@ -181,7 +181,10 @@ A closed set, implemented once in `iron-core`:
   result would not read back as the value it wrote, or would read any
   entry it does not name differently. `REQ-CFG-007 integration`
 - An edit operation MUST validate the resulting project and MUST NOT write a
-  result that fails validation; it returns the diagnostics instead. `REQ-CFG-008 integration`
+  result that fails validation; it returns the diagnostics instead. What a
+  PLC program does not have yet, such as the variable of a new tag, does not
+  hold the edit back: the answer MUST name it as what is still needed
+  (`still_needed`) and MUST NOT call the project valid. `REQ-CFG-008 integration`
 - Edit operations write to a project working tree. They never commit, and
   they MUST NOT run against the configuration of a deployed target: a
   running site changes only by deploy or by adjustment. `REQ-CFG-009 integration pending`
