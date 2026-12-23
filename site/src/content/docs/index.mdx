@@ -5,6 +5,8 @@ template: splash
 hero:
   title: SCADA you can git diff
   tagline: Tags, alarms, screens, PLC logic, and their tests are plain text in one Git repository, run by one program. Let an agent build the plant. Keep the start button.
+  image:
+    html: '<img src="./assets/screenshots/readme-run.png" width="1600" height="900" alt="The operator screen of a simulated pump station, with a tank, a pump, and three valves">'
   actions:
     - text: Run your first station
       link: ./guides/first-project/
@@ -17,7 +19,6 @@ hero:
 import { Card, CardGrid } from '@astrojs/starlight/components';
 import { Image } from 'astro:assets';
 import alarms from '../../../../docs/assets/screenshots/readme-alarms.png';
-import run from '../../../../docs/assets/screenshots/readme-run.png';
 
 <p class="prototype">IRON is a prototype. It has never run on a real PLC or a real site.</p>
 
@@ -57,29 +58,13 @@ You accept the change in your own terminal, where IRON shows it and asks. How fa
 
 ## One pump, described once
 
-<div class="beside">
-
 ```yaml frame="code" title="config/tags/pumps.yaml"
 instances:
-  pump_1:
-    type: pump
-    title: Pump 1
-    plc: ps_plc
-    base: 0x0010
-    rated_current: 20
-  pump_2:
-    type: pump
-    title: Pump 2
-    plc: ps_plc
-    base: 0x0020
-    rated_current: 20
+  pump_1: { type: pump, title: Pump 1, plc: ps_plc, base: 0x0010, rated_current: 20 }
+  pump_2: { type: pump, title: Pump 2, plc: ps_plc, base: 0x0020, rated_current: 20 }
 ```
 
-<Image src={run} alt="The simulated pump station on the operator's screen" />
-
-</div>
-
-Each entry brings its tags, alarms, start command, and screen. `iron test --sim` runs all of it on your laptop, with no PLC.
+Each line brings its tags, alarms, start command, and screen. `iron test --sim` runs all of it on your laptop, with no PLC.
 
 ## Choose your way in
 
@@ -103,4 +88,4 @@ Each entry brings its tags, alarms, start command, and screen. `iron test --sim`
 
 ## Where this is going
 
-We want a pump station to be as easy to start, share, and improve as a web app. That is the aim, not the state: see [what works today](./status/).
+We want a pump station to be as easy to start, share, and improve as a web app. That is the aim, not the state: [why IRON](./vision/why/) says who it helps, who should not use it yet, and what comes first.

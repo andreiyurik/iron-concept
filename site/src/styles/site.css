@@ -36,3 +36,21 @@
     grid-template-columns: 1fr 1fr;
   }
 }
+
+.hero .hero-html {
+  --sl-hero-image-width: 100%;
+  width: 100%;
+  max-width: none;
+}
+
+.hero img {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--sl-color-gray-5);
+}
+
+@media (min-width: 50rem) {
+  .hero {
+    grid-template-columns: 5fr 6fr;
+  }
+}

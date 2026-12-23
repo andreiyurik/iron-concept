@@ -94,8 +94,7 @@ text-first configuration, and ownership without a per-point meter.
 ## United Manufacturing Hub
 
 The closest open-source analog — UMH assembles a Unified Namespace stack
-(Kafka/MQTT, Node-RED, Grafana, and notably the same TimescaleDB) for
-manufacturing data. If your organization has a platform team that speaks
+(Kafka/MQTT, Node-RED, Grafana, TimescaleDB) for manufacturing data. If your organization has a platform team that speaks
 Kubernetes, UMH is a serious, more mature option today.
 
 The difference is the audience and the unit of complexity:
@@ -104,10 +103,9 @@ The difference is the audience and the unit of complexity:
 - IRON: one CLI, one binary, a $150 mini-PC — built for the automation
   engineer and the 5-person integrator who will never run Kubernetes.
 
-UMH validates IRON's architecture thesis (broker-centric UNS + TimescaleDB).
-IRON's differentiation is the Rails move: radical reduction of operational
-complexity, plus the OT-native features UMH lacks (alarm management discipline,
-command path with audit, field verification).
+UMH shows that an open stack can carry a plant's data. IRON's difference is the
+Rails move: radical reduction of operational complexity, plus the OT-native
+features UMH lacks (alarm management discipline and a command path with audit).
 
 ## Node-RED
 
