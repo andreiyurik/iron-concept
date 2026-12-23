@@ -218,8 +218,11 @@ valve opens is found. The vectors are
   package leaves out, the readings of a probe, the rows an import skips) MUST
   come before the question and not again after it. Next to the question MUST
   stand how many changes can move equipment, their names, and the project's
-  directory. Long gaps, runs of blank lines, and long texts MUST be shown
-  shortened, with how much is left out. `REQ-AGT-042 integration`
+  directory. Every command, program, and package that carries one MUST be
+  named there, before tags, connections, and screens, of which the rest may
+  be counted. The change MUST be shown whole, however long a line is; only
+  more than 20 whitespace characters in a row are folded into a mark with
+  their number, such as `[9000 spaces]`. `REQ-AGT-042 integration`
 - An accepted answer MUST write exactly the change that was shown: if a file of the
   project changed while the person read, nothing is written. `REQ-AGT-041 integration`
 
