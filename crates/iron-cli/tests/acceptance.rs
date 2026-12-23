@@ -55,7 +55,7 @@ fn put(path: &Path, text: &str) {
 
 fn damper(site: &Path, limit: u32) {
     let package = site.parent().unwrap().join("damper");
-    let kind = format!("params:\n  plc: {{ type: text }}\ncommands:\n  set_position: {{ target: \"modbus://{{plc}}/holding/9\", type: float32, limits: [0, {limit}] }}\n");
+    let kind = format!("params:\n  plc: {{ type: text }}\ntags:\n  position: {{ source: \"modbus://{{plc}}/input/9\", type: float32, unit: \"%\", range: [0, 100] }}\ncommands:\n  set_position: {{ target: \"modbus://{{plc}}/holding/9\", type: float32, limits: [0, {limit}] }}\n");
     put(&package.join("config/types/damper.yaml"), &kind);
     put(&package.join("config/tags/bench.yaml"), "instances:\n  one: { type: damper, plc: bench }\n");
     put(&package.join("config/connections.yaml"), "bench: { host: 192.0.2.1 }\n");
