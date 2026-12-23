@@ -32,7 +32,7 @@ for pattern in ("**/*.md", "**/*.svg", "**/*.html"):
                 errors.append(f"{f}:{i}: Cyrillic text (docs are English-only)")
 
 for sub in ("specs", "decisions", "vision", "business", "guides"):
-    for f in glob.glob(f"docs/{sub}/*.md"):
+    for f in glob.glob(f"docs/{sub}/**/*.md", recursive=True):
         if os.path.basename(f) == "README.md":
             continue
         head = open(f, encoding="utf-8").read(400)
