@@ -16,7 +16,7 @@
 
 **The open-source framework for industrial automation that an engineer can read
 and an AI agent can write.**<br>
-Tags, alarms, screens, PLC logic, and their tests: plain text, in one Git repository, run by one binary.
+Tags, alarms, screens, PLC logic, and their tests: plain text, in one Git repository, checked and simulated by one binary.
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/status-prototype-orange.svg)](#ironed-and-still-wrinkled)
