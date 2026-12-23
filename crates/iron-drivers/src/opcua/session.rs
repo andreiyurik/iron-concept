@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use iron_config::model::Connection as Declared;
 use iron_config::protocol::opcua::{Fingerprint, Security, Settings};
-use iron_domain::command::Execution;
+use iron_domain::command::{DeviceRefusal, Execution};
 use iron_domain::poll::Outcome;
 use opcua_client::{Client, ClientBuilder, IdentityToken, MonitoredItemMap, OnSubscriptionNotificationCore, Session as Ua};
 use opcua_crypto::{
@@ -41,16 +41,16 @@ const ITEMS_PER_REQUEST: usize = 200;
 const CLOSING: Duration = Duration::from_secs(1);
 const NOTIFICATIONS_WAITING: usize = 1024;
 
-const REFUSED_WITHOUT_EFFECT: [StatusCode; 9] = [
-    StatusCode::BadNodeIdUnknown,
-    StatusCode::BadNodeIdInvalid,
-    StatusCode::BadAttributeIdInvalid,
-    StatusCode::BadNotWritable,
-    StatusCode::BadWriteNotSupported,
-    StatusCode::BadUserAccessDenied,
-    StatusCode::BadTypeMismatch,
-    StatusCode::BadOutOfRange,
-    StatusCode::BadSecurityModeInsufficient,
+const REFUSED_WITHOUT_EFFECT: [(StatusCode, DeviceRefusal); 9] = [
+    (StatusCode::BadNodeIdUnknown, DeviceRefusal::NodeIdUnknown),
+    (StatusCode::BadNodeIdInvalid, DeviceRefusal::NodeIdInvalid),
+    (StatusCode::BadAttributeIdInvalid, DeviceRefusal::AttributeIdInvalid),
+    (StatusCode::BadNotWritable, DeviceRefusal::NotWritable),
+    (StatusCode::BadWriteNotSupported, DeviceRefusal::WriteNotSupported),
+    (StatusCode::BadUserAccessDenied, DeviceRefusal::UserAccessDenied),
+    (StatusCode::BadTypeMismatch, DeviceRefusal::TypeMismatch),
+    (StatusCode::BadOutOfRange, DeviceRefusal::OutOfRange),
+    (StatusCode::BadSecurityModeInsufficient, DeviceRefusal::SecurityModeInsufficient),
 ];
 
 type Refusal = (&'static str, String);
@@ -404,8 +404,8 @@ impl OpcuaSession {
             self.link.notice(WRITE_STATUS, detail).await;
         }
         if status.is_bad() {
-            let certain = written.is_ok() && REFUSED_WITHOUT_EFFECT.contains(&status);
-            return (if certain { Execution::Refused(status.sub_code().name()) } else { Execution::Unknown }, written.is_ok());
+            let refusal = REFUSED_WITHOUT_EFFECT.iter().find(|(refused, _)| written.is_ok() && *refused == status);
+            return (refusal.map_or(Execution::Unknown, |(_, refusal)| Execution::Refused(*refusal)), written.is_ok());
         }
         let read = session.read(&[value_of(&request.node)], TimestampsToReturn::Neither, 0.0).await;
         let usable = read.is_ok();

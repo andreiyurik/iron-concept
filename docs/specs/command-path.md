@@ -280,8 +280,9 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
 - Every reason a command can end with MUST have one plain sentence for the
   person at the screen, naming what happened and, where it helps, what to
   check, with no code, field name, or milliseconds in it; a wait reads in whole
-  seconds. The sentences live in one place, `iron-domain`, and the record
-  carries the sentence beside the code
+  seconds. That includes every status with which a driver reports a refusal.
+  A sentence MUST be true for every case its reason covers. The sentences live
+  in one place, `iron-domain`, and the record carries the sentence beside the code
   ([api.md](api.md#commands)). `REQ-CMD-036 unit`
 - The edge MUST report `CONFIRMED` only when the feedback tag's value is
   `GOOD` and, for a numeric command, within `feedback_tolerance` of the

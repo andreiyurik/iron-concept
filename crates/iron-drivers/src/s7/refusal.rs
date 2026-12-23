@@ -1,6 +1,8 @@
+use iron_domain::command::DeviceRefusal;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Refusal {
-    pub status: &'static str,
+    pub status: DeviceRefusal,
     pub hint: &'static str,
 }
 
@@ -10,15 +12,15 @@ const CHECK_BLOCK: &str = "Compare the address with the offsets of the data bloc
 #[must_use]
 pub fn of_item(code: u8) -> Option<Refusal> {
     match code {
-        0x03 => Some(Refusal { status: "access_denied", hint: PERMIT_ACCESS }),
-        0x05 => Some(Refusal { status: "address_out_of_range", hint: CHECK_BLOCK }),
-        0x06 | 0x07 => Some(Refusal { status: "type_not_supported", hint: CHECK_BLOCK }),
-        0x0A => Some(Refusal { status: "object_does_not_exist", hint: CHECK_BLOCK }),
+        0x03 => Some(Refusal { status: DeviceRefusal::AccessDenied, hint: PERMIT_ACCESS }),
+        0x05 => Some(Refusal { status: DeviceRefusal::AddressOutOfRange, hint: CHECK_BLOCK }),
+        0x06 | 0x07 => Some(Refusal { status: DeviceRefusal::TypeNotSupported, hint: CHECK_BLOCK }),
+        0x0A => Some(Refusal { status: DeviceRefusal::ObjectDoesNotExist, hint: CHECK_BLOCK }),
         _ => None,
     }
 }
 
 #[must_use]
 pub fn of_job(class: u8, code: u8) -> Option<Refusal> {
-    matches!((class, code), (0x81 | 0x83, 0x04)).then_some(Refusal { status: "access_denied", hint: PERMIT_ACCESS })
+    matches!((class, code), (0x81 | 0x83, 0x04)).then_some(Refusal { status: DeviceRefusal::AccessDenied, hint: PERMIT_ACCESS })
 }

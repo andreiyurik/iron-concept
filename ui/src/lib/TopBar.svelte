@@ -7,6 +7,7 @@
 
   interface Props {
     site: string;
+    simulation: boolean;
     now: number;
     connection: Connection;
     loading: boolean;
@@ -17,7 +18,9 @@
     onlogout: () => void;
   }
 
-  let { site, now, connection, loading, dev, identity, role, suspectSamples, onlogout }: Props = $props();
+  let { site, simulation, now, connection, loading, dev, identity, role, suspectSamples, onlogout }: Props = $props();
+
+  const SIMULATION = 'Simulation: the values are invented, and commands reach no equipment.';
 
   const STATUS_TEXT: Record<Connection, string> = {
     connecting: 'connecting…',
@@ -34,6 +37,9 @@
 
 <header class="top">
   <h1><span class="mark">IRON</span><span class="site" data-testid="site">{site}</span></h1>
+  {#if simulation}
+    <p class="simulation" title={SIMULATION} data-testid="simulation"><span aria-hidden="true">SIMULATION</span><span class="visually-hidden">{SIMULATION}</span></p>
+  {/if}
   <p class="clock" data-testid="clock">
     <time datetime={new Date(now).toISOString()}>{date} <b>{time}</b></time>
     {#if suspectSamples > 0}
@@ -59,6 +65,7 @@
 <style>
   .top {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1) var(--space-5);
     min-height: var(--control-lg);
@@ -83,6 +90,15 @@
     color: var(--muted);
     font-size: var(--text-md);
     font-weight: var(--weight-regular);
+  }
+  .simulation {
+    position: relative;
+    padding: var(--space-1) var(--space-2);
+    border: 2px dashed var(--text);
+    border-radius: var(--radius-xs);
+    font: var(--weight-bold) var(--type-body) / 1 var(--font-sans);
+    letter-spacing: 0.08em;
+    white-space: nowrap;
   }
   .clock,
   .connection,

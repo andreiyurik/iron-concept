@@ -21,6 +21,7 @@ function numeric(state: TagState | null): number | null {
 
 export class Live {
   site = $state('');
+  simulation = $state(false);
   tags = $state<TagInfo[]>([]);
   byPath = $derived(new Map(this.tags.map((t) => [t.path, t])));
   dashboards = $state<Dashboard[]>([]);
@@ -73,10 +74,11 @@ export class Live {
           return false;
         }
         if (!answer.ok) throw new Error(`tags: HTTP ${answer.status}`);
-        const body = (await answer.json()) as { site: string; tags: TagInfo[] };
+        const body = (await answer.json()) as { site: string; simulation: boolean; tags: TagInfo[] };
         const dashboards = await this.readDashboards(get);
         if (attempt !== this.attempt) return false;
         this.site = body.site;
+        this.simulation = body.simulation;
         this.tags = body.tags;
         this.dashboards = dashboards;
         this.dashboardsProblem = '';

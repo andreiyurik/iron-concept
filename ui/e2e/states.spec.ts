@@ -90,7 +90,7 @@ test.describe('states the server reports, injected into the live WebSocket', () 
     expect(await style(page.getByTestId('connection'), 'color')).toBe(neutral);
     expect(await style(page.getByTestId(`sparkline-${good}`).locator('path'), 'stroke')).toBe(await resolved(page, '--trend'));
 
-    await expect(page.getByTestId(`quality-${suspect}`)).toHaveText('UNCERTAIN');
+    await expect(page.getByTestId(`quality-${suspect}`)).toHaveText('UNCERTAIN · SIMULATED');
     expect(await style(page.getByTestId(`quality-${suspect}`), 'color')).toBe(fault);
     await expect(page.getByTestId(`value-${suspect}`)).toHaveText('44');
     await expect(page.getByTestId(`suspect-${suspect}`)).toHaveText('CLOCK SUSPECT');
@@ -101,7 +101,7 @@ test.describe('states the server reports, injected into the live WebSocket', () 
     expect(await style(page.getByTestId(`quality-${absent}`), 'color')).toBe(fault);
 
     await page.getByTestId(`tag-${suspect}`).getByRole('button').click();
-    await expect(page.getByTestId('faceplate-quality')).toHaveText('UNCERTAIN');
+    await expect(page.getByTestId('faceplate-quality')).toHaveText('UNCERTAIN · SIMULATED');
     await page.getByTestId(`tag-${good}`).getByRole('button').click();
     await expect(page.getByTestId('faceplate-value')).toHaveText(/\d/);
     await expect(page.getByTestId('faceplate-quality')).toHaveCount(0);

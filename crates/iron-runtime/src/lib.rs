@@ -527,7 +527,7 @@ async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::Tcp
     let screens = api.served_screens();
     let (status, apply) = dev.map(|link| (link.status, link.apply)).unzip();
     let editor = options.edit_files.zip(apply).map(|(edit, apply)| api::Editor::new(&options.project, edit, apply));
-    let api = Arc::new(api.with_dev(status, editor));
+    let api = Arc::new(api.with_dev(status, editor).simulated(options.sim));
     let (stop, stopping) = watch::channel(None);
     let http = Http { listener, api, beside, closer, stopping: stopping.clone() };
     let parts = Parts { server, history: stores.reader, http, edge, data, clock, notifications, service, watch };

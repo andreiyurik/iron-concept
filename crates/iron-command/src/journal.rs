@@ -208,9 +208,7 @@ impl Entry {
 
     #[must_use]
     pub fn explanation(&self) -> Option<String> {
-        let done = self.final_event()?;
-        let refused_by_the_service = done.state == CommandState::Rejected.name();
-        done.detail.clone().filter(|_| refused_by_the_service).or_else(|| done.reason.as_deref().map(explain))
+        self.final_event()?.reason.as_deref().map(explain)
     }
 
     #[must_use]
