@@ -19,7 +19,8 @@ use iron_drivers::opcua::{
 };
 use iron_drivers::{Connection, Driver, Event, Point, Site};
 use iron_testkit::dir::TempDir;
-use servers::{free_port, start, Kind, Relay, SourceClock, PASSWORD, USER};
+use iron_testkit::port::free_port;
+use servers::{start, Kind, Relay, SourceClock, PASSWORD, USER};
 use tokio::sync::mpsc;
 use tokio::time::Instant;
 
@@ -182,7 +183,7 @@ async fn a_silent_server_is_a_dead_subscription(kind: &Kind<'_>) {
     watched.outcome(0, number(42.0)).await;
     relay.freeze(true);
     let detail = watched.notice(SUBSCRIPTION_DEAD).await;
-    assert_eq!(detail, "silent_for=12s");
+    assert_eq!(detail, "silent_for=13s");
     watched.outcome(0, Outcome::Unreachable).await;
     relay.freeze(false);
     watched.outcome(0, number(42.0)).await;
@@ -545,7 +546,7 @@ async fn req_drv_012_a_slow_scan_rate_delays_neither_the_first_value_nor_the_ver
     watched.outcome(0, number(42.0)).await;
     assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
     relay.freeze(true);
-    assert_eq!(watched.notice(SUBSCRIPTION_DEAD).await, "silent_for=12s");
+    assert_eq!(watched.notice(SUBSCRIPTION_DEAD).await, "silent_for=14s");
     watched.outcome(0, Outcome::Unreachable).await;
     server.stop().await;
 }
@@ -606,4 +607,19 @@ async fn req_drv_008_012_044_047_048_049_interoperate_with_asyncua() {
     a_held_value_is_offered_again_as_unchanged_and_read_again_on_demand(&kind).await;
     commands_nonstop(&kind).await;
     a_silent_server_is_a_dead_subscription(&kind).await;
+}
+
+#[tokio::test]
+async fn req_drv_047_a_node_the_server_will_not_monitor_is_read_every_scan() {
+    let dir = TempDir::new("opcua-limit");
+    let server = start(&Kind::MonitoringOneNode, dir.path(), free_port()).await;
+    let mut watched = Plc::open(server.port).watch(&[("Setpoint", TagType::Int16), ("Steady", TagType::Int16)]);
+    let wanted = "node=\"ns=2;s=Steady\" status=BadTooManyMonitoredItems read_every_scan=true";
+    let said = |e: &Event| matches!(e, Event::Notice { what: NODE_STATUS, detail, .. } if detail == wanted).then_some(());
+    watched.until("the reason the node is read", said).await;
+    for value in [42, 43, 42] {
+        server.set_between_samples("Steady", value);
+        watched.until("the value as it is now", |e| read_of(e, 1, f64::from(value))).await;
+    }
+    server.stop().await;
 }

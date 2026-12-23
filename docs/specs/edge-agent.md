@@ -401,7 +401,9 @@ is recognised by its protocol and address as text, without regard to case;
 a host name and an IP address of one device, two paths of one serial port
 (a symlink), or two units one device answers to are taken for two, and their commands are not kept in order. A command
 MUST NOT wait for the write of a command to another device, and neither may the feedback of a command already written: a
-device that does not answer holds back only its own commands. `REQ-EDG-036 integration`
+device that does not answer holds back only its own commands. A newer command
+to the same target supersedes one that still waits: that one is never sent
+and ends `FAILED` with reason `superseded`. `REQ-EDG-036 integration`
 
 A result the edge cannot hand over because its session has ended is kept
 and sent on the next session, up to 1024 of them, so a result buffered

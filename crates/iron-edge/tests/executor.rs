@@ -197,6 +197,33 @@ async fn req_edg_036_a_device_that_does_not_answer_a_command_holds_back_no_comma
     assert_eq!(ended, [("to-other", None), ("to-slow", Some("outcome_unknown"))]);
 }
 
+#[tokio::test(start_paused = true)]
+async fn req_edg_036_a_newer_command_supersedes_the_one_to_the_same_target_that_still_waits() {
+    let plc = device();
+    let commands = "site:\n  slow: { target: \"modbus://slow/holding/9\", type: float32 }\n  start: { target: \"modbus://slow/holding/20\", type: float32 }\n  stop: { target: \"modbus://slow/holding/20\", type: float32 }\n";
+    let tags = "site:\n  slow: { source: \"modbus://slow/holding/1\", type: int16, range: [0, 100] }\n";
+    let connections = "slow: { host: 10.0.0.1, timeout: 5s }\n";
+    let files = [("config/tags/site.yaml", tags), ("config/commands/site.yaml", commands), ("config/connections.yaml", connections)];
+    let Site { mut sender, _edge, .. } = site_of(&project(&files), over(&[("slow", &plc)])).await;
+    polled(&plc, 1).await;
+    plc.lock().unwrap().delay = Duration::from_secs(2);
+    sender.send(command("being-written", "site.slow", START, false)).unwrap();
+    results(&mut sender, "being-written", CommandState::Delivered).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    sender.send(command("start", "site.start", START, false)).unwrap();
+    sender.send(command("stop", "site.stop", START, false)).unwrap();
+    let ended = results(&mut sender, "stop", CommandState::Executed).await;
+    let ended: Vec<(&str, CommandState, Option<&str>)> =
+        ended.iter().filter(|r| r.state != CommandState::Delivered).map(|r| (r.id.as_str(), r.state, r.reason.as_deref())).collect();
+    let wanted = [
+        ("start", CommandState::Failed, Some("superseded")),
+        ("being-written", CommandState::Executed, None),
+        ("stop", CommandState::Executed, None),
+    ];
+    assert_eq!(ended, wanted);
+    assert_eq!(writes(&plc).len(), 2, "the superseded command was never sent");
+}
+
 const RARELY_READ: &str =
     "site:\n  position: { source: \"modbus://plc/holding/0x000E\", type: float32, unit: \"%\", range: [0, 100], scan_rate: 10m }\n";
 const SET: &str = "site:\n  set: { target: \"modbus://plc/holding/0x0010\", type: float32, unit: \"%\", limits: [0, 100], feedback_tag: site.position, feedback_timeout: 300ms }\n";
@@ -418,7 +445,7 @@ const CLOCKS: [SourceClock; 4] =
 
 async fn after_a_start_over_opc_ua(clock: SourceClock, says: impl AsyncFn(&servers::Server)) -> Vec<CommandState> {
     let dir = iron_testkit::dir::TempDir::new("edge-opcua");
-    let server = servers::start(&servers::Kind::InProcess, dir.path(), servers::free_port()).await;
+    let server = servers::start(&servers::Kind::InProcess, dir.path(), iron_testkit::port::free_port()).await;
     server.set("Steady", 0, clock);
     let connections = format!("plc: {{ host: 127.0.0.1, port: {}, path: /iron/test, security: none, timeout: 5s }}\n", server.port);
     let files = [("config/tags/site.yaml", PUMP), ("config/commands/site.yaml", RUN), ("config/connections.yaml", &connections)];

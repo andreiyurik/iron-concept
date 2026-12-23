@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use iron_config::model::Project;
@@ -15,7 +15,7 @@ use iron_domain::{Sample, TagType, Value};
 use iron_drivers::sim::{Actuation, Actuator, Motion};
 use iron_drivers::{ReadAgain, Target, WriteHandle};
 use iron_transport::{Clock, EdgeCommands, ResultError};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{mpsc, watch, Notify};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
@@ -80,7 +80,7 @@ impl fmt::Display for CommandError {
 }
 
 enum Destination {
-    Device { device: String, target: Box<dyn Target> },
+    Device { device: String, address: Address, target: Box<dyn Target> },
     Sim { actuator: Actuator, point: Option<usize>, motion: Motion },
 }
 
@@ -144,7 +144,7 @@ fn prepare(
             };
             let feedback = spec.def.feedback_tag.as_ref().map(|tag| project.addresses_behind(tag.as_str())).unwrap_or_default();
             match writer.target_confirmed_by(target, spec.def.ty, &feedback) {
-                Ok(target) => Destination::Device { device: connection.settings.device(), target },
+                Ok(writes) => Destination::Device { device: connection.settings.device(), address: target.clone(), target: writes },
                 Err(reason) => {
                     errors.push(fail(&reason));
                     continue;
@@ -178,8 +178,44 @@ struct Written {
 
 type Prepareds = Arc<BTreeMap<CommandPath, Prepared>>;
 
-async fn write_in_order(commands: Prepareds, mut jobs: mpsc::UnboundedReceiver<Job>, written: mpsc::UnboundedSender<Written>) {
-    while let Some(Job { command, value, until }) = jobs.recv().await {
+impl Prepared {
+    fn address(&self) -> Option<&Address> {
+        match &self.destination {
+            Destination::Device { address, .. } => Some(address),
+            Destination::Sim { .. } => None,
+        }
+    }
+}
+
+#[derive(Default)]
+struct Lane {
+    waiting: Mutex<VecDeque<Job>>,
+    added: Notify,
+}
+
+impl Lane {
+    fn add(&self, job: Job, same_target: impl Fn(&Job) -> bool) -> Option<Job> {
+        let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+        let superseded = waiting.iter().position(same_target).and_then(|i| waiting.remove(i));
+        waiting.push_back(job);
+        self.added.notify_one();
+        superseded
+    }
+
+    async fn next(&self) -> Job {
+        loop {
+            let next = self.waiting.lock().unwrap_or_else(PoisonError::into_inner).pop_front();
+            match next {
+                Some(job) => return job,
+                None => self.added.notified().await,
+            }
+        }
+    }
+}
+
+async fn write_in_order(commands: Prepareds, lane: Arc<Lane>, written: mpsc::UnboundedSender<Written>) {
+    loop {
+        let Job { command, value, until } = lane.next().await;
         let Some(prepared) = commands.get(&command.command) else { continue };
         let execution = write(prepared, value, until).await;
         let _ = written.send(Written { command, value, execution, at: Instant::now() });
@@ -189,23 +225,28 @@ async fn write_in_order(commands: Prepareds, mut jobs: mpsc::UnboundedReceiver<J
 
 struct Writers {
     commands: Prepareds,
-    lanes: HashMap<Option<String>, mpsc::UnboundedSender<Job>>,
+    lanes: HashMap<Option<String>, Arc<Lane>>,
     tasks: JoinSet<()>,
     done: mpsc::UnboundedSender<Written>,
 }
 
 impl Writers {
     fn write(&mut self, job: Job) {
-        let device = match self.commands.get(&job.command.command).map(|p| &p.destination) {
+        let prepared = |command: &Command| self.commands.get(&command.command);
+        let device = match prepared(&job.command).map(|p| &p.destination) {
             Some(Destination::Device { device, .. }) => Some(device.clone()),
             Some(Destination::Sim { .. }) | None => None,
         };
         let lane = self.lanes.entry(device).or_insert_with(|| {
-            let (lane, jobs) = mpsc::unbounded_channel();
-            self.tasks.spawn(write_in_order(Arc::clone(&self.commands), jobs, self.done.clone()));
+            let lane = Arc::new(Lane::default());
+            self.tasks.spawn(write_in_order(Arc::clone(&self.commands), Arc::clone(&lane), self.done.clone()));
             lane
         });
-        let _ = lane.send(job);
+        let target = prepared(&job.command).and_then(Prepared::address);
+        let same_target = |waiting: &Job| target.is_some() && prepared(&waiting.command).and_then(Prepared::address) == target;
+        if let Some(Job { command, value, .. }) = lane.add(job, same_target) {
+            let _ = self.done.send(Written { command, value, execution: Execution::Superseded, at: Instant::now() });
+        }
     }
 
     async fn a_writer_ended(&mut self) {

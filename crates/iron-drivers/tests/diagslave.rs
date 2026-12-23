@@ -26,7 +26,7 @@ async fn start(binary: &std::ffi::OsStr) -> Simulator {
 }
 
 async fn start_as(binary: &std::ffi::OsStr, mode: &str, unit: &str) -> Simulator {
-    let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+    let port = iron_testkit::port::free_port();
     let process = tokio::process::Command::new(binary)
         .args(["-m", mode, "-a", unit, "-p", &port.to_string()])
         .stdout(std::process::Stdio::null())

@@ -2,7 +2,7 @@ use std::io::ErrorKind;
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ use opcua_crypto::{SecurityPolicy, X509};
 use opcua_server::address_space::{AccessLevel, NodeType, VariableBuilder};
 use opcua_server::diagnostics::NamespaceMetadata;
 use opcua_server::node_manager::memory::{simple_node_manager, SimpleNodeManager};
-use opcua_server::{ServerBuilder, ServerUserToken, ANONYMOUS_USER_TOKEN_ID};
+use opcua_server::{ServerBuilder, ServerUserToken, SubscriptionLimits, ANONYMOUS_USER_TOKEN_ID};
 use opcua_types::{AttributeId, DataTypeId, DataValue, DateTime, MessageSecurityMode, NodeId, ObjectId, StatusCode, Variant};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -22,12 +22,11 @@ pub const USER: &str = "operator";
 pub const PASSWORD: &str = "correct horse";
 const URI: &str = "urn:iron:plant";
 const SPACE: u16 = 2;
-const BELOW_WHAT_THE_SYSTEM_HANDS_OUT: u16 = 20_000;
-const PORTS_PER_PROCESS: u16 = 100;
 
 pub enum Kind<'a> {
     InProcess,
     WithoutSubscriptions,
+    MonitoringOneNode,
     Asyncua(&'a Path),
 }
 
@@ -102,17 +101,11 @@ impl Server {
     }
 }
 
-pub fn free_port() -> u16 {
-    static TAKEN: AtomicU16 = AtomicU16::new(0);
-    let of_this_process = BELOW_WHAT_THE_SYSTEM_HANDS_OUT + PORTS_PER_PROCESS * u16::try_from(std::process::id() % 100).unwrap();
-    let mut ports = (0..PORTS_PER_PROCESS).map(|_| of_this_process + TAKEN.fetch_add(1, Ordering::SeqCst) % PORTS_PER_PROCESS);
-    ports.find(|port| std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, *port)).is_ok()).expect("a free port")
-}
-
 pub async fn start(kind: &Kind<'_>, dir: &Path, port: u16) -> Server {
     match kind {
-        Kind::InProcess => in_process(dir, port, true).await,
-        Kind::WithoutSubscriptions => in_process(dir, port, false).await,
+        Kind::InProcess => in_process(dir, port, |_| ()).await,
+        Kind::WithoutSubscriptions => in_process(dir, port, |limits| limits.max_subscriptions_per_session = 0).await,
+        Kind::MonitoringOneNode => in_process(dir, port, |limits| limits.max_monitored_items_per_sub = 1).await,
         Kind::Asyncua(python) => asyncua(python, dir, port).await,
     }
 }
@@ -146,13 +139,11 @@ fn sample(value: impl Into<Variant>, status: StatusCode) -> DataValue {
     }
 }
 
-async fn in_process(dir: &Path, port: u16, subscriptions: bool) -> Server {
+async fn in_process(dir: &Path, port: u16, limit: impl FnOnce(&mut SubscriptionLimits)) -> Server {
     let tokens = [ANONYMOUS_USER_TOKEN_ID, USER];
     let sealed = MessageSecurityMode::SignAndEncrypt;
     let mut builder = ServerBuilder::new();
-    if !subscriptions {
-        builder.limits_mut().subscriptions.max_subscriptions_per_session = 0;
-    }
+    limit(&mut builder.limits_mut().subscriptions);
     let (server, handle) = builder
         .application_name("IRON test server")
         .application_uri("urn:iron:test-server")

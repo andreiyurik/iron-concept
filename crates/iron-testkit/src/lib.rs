@@ -5,6 +5,7 @@ pub mod json;
 pub mod modbus;
 pub mod modbus_rtu;
 pub mod mqtt;
+pub mod port;
 pub mod repo;
 pub mod s7;
 pub mod store;
