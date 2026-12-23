@@ -60,3 +60,5 @@ throttle:
   - { requirement: REQ-SEC-014, failures: 10, last_failure: 0, now: 900000, expect: allowed }
   - { requirement: REQ-SEC-014, failures: 40, last_failure: 0, now: 900000, expect: allowed }
   - { requirement: REQ-SEC-014, failures: 10, last_failure: 7200000, now: 3600000, expect: allowed }
+  - { requirement: REQ-SEC-014, failures: 10, last_failure: 900000, now: 0, expect: allowed }
+  - { requirement: REQ-SEC-014, failures: 10, last_failure: 100005, now: 100000, expect: { refused: 900 } }
