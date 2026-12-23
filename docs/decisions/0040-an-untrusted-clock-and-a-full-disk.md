@@ -74,7 +74,13 @@ as if right.
   batches can refuse the open gap too. The server then stops with nothing
   acknowledged; the alarm journal could not have recorded the `full` alarm on
   that disk either.
-- An IRON from before the open gap reads it as a gap that never ends.
+- An IRON from before the open gap reads it as a gap that never ends and does
+  not close it: values stored later are listed, but none is carried forward
+  or counted in an average. Start the newer version once with room on the
+  disk before going back to an older one.
+- After a restart the gap ends by the clock of the first write alone. When
+  that clock is behind the start of the gap, the gap is a single point: a
+  query inside the hole then shows nothing, neither a gap nor an old value.
 - The reserve is not configurable; a site that needs another one waits
   for a measured case.
 - Shelve expiry stays a wall-clock time ([alarm-engine.md](../specs/alarm-engine.md#operator-actions)).
