@@ -1,7 +1,6 @@
 import { areaOfTag, formatExact, formatValue, humanize, qualityText, sentence, tagLabel } from './display';
 import type { CommandDefinition, CommandEntry, TagInfo, TagState, Words } from './types';
 
-const UNKNOWN_TEXT = 'outcome unknown — the write may or may not have happened; check the process';
 const UNFOLLOWED_TEXT = 'outcome unknown while the connection is lost — the write may still happen; check the process';
 
 export function shown(value: number | boolean | null | undefined, unit: string | null): string {
@@ -33,8 +32,7 @@ export function feedbackText(
 
 export function describe(entry: CommandEntry, told = ''): string {
   if (entry.outcome_unknown && !entry.final) return UNFOLLOWED_TEXT;
-  const why = entry.explanation && sentence(entry.explanation);
-  const reason = why && why !== told ? `. ${why}` : '';
+  const reason = entry.explanation && !told ? `. ${sentence(entry.explanation)}` : '';
   switch (entry.state) {
     case 'ISSUED':
       return 'sent — waiting for the edge';
@@ -52,7 +50,7 @@ export function describe(entry: CommandEntry, told = ''): string {
     case 'EXPIRED':
       return `expired — nothing was written${reason}`;
     case 'FAILED':
-      return entry.outcome_unknown ? UNKNOWN_TEXT : `failed${reason}`;
+      return `${entry.outcome_unknown ? 'outcome unknown' : 'failed'}${reason}`;
   }
 }
 

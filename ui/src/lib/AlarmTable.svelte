@@ -18,6 +18,8 @@
 
   let { alarms, tags, states, now, onacknowledge, onselect }: Props = $props();
 
+  const KEPT_UNDER_GRID = { table: 'table', rowgroup: 'rowgroup', row: 'row' } as const;
+
   function flags(a: AlarmView): string[] {
     const out: string[] = [];
     if (a.shelved_until !== null) out.push(`shelved until ${dateTime(a.shelved_until, now)}`);
@@ -38,25 +40,25 @@
   }
 </script>
 
-<div class="k-scroll">
-  <table class="k-table alarms">
-    <thead>
-      <tr>
-        <th scope="col">Time</th><th scope="col">Priority</th><th scope="col">Area / tag</th><th scope="col">Description</th>
-        <th scope="col">Value / limit</th><th scope="col">State</th><th scope="col"><span class="visually-hidden">Action</span></th>
+<div class="k-scroll list">
+  <table class="k-table alarms" role={KEPT_UNDER_GRID.table}>
+    <thead role={KEPT_UNDER_GRID.rowgroup}>
+      <tr role={KEPT_UNDER_GRID.row}>
+        <th scope="col" role="columnheader">Time</th><th scope="col" role="columnheader">Priority</th><th scope="col" role="columnheader">Area / tag</th><th scope="col" role="columnheader">Description</th>
+        <th scope="col" role="columnheader">Value / limit</th><th scope="col" role="columnheader">State</th><th scope="col" role="columnheader"><span class="visually-hidden">Action</span></th>
       </tr>
     </thead>
-    <tbody>
+    <tbody role={KEPT_UNDER_GRID.rowgroup}>
       {#each alarms as a (alarmKey(a))}
-        <tr class:unack={a.unacknowledged} data-testid="alarm-{alarmKey(a)}">
-          <td class="num time">{a.since === null ? '' : dateTime(a.since, now)}</td>
-          <td class="priority"><PriorityMark priority={a.priority} unacknowledged={a.unacknowledged} testid="priority-{alarmKey(a)}" /></td>
-          <td class="source">
+        <tr role={KEPT_UNDER_GRID.row} class:unack={a.unacknowledged} data-testid="alarm-{alarmKey(a)}">
+          <td role="cell" class="num time">{a.since === null ? '' : dateTime(a.since, now)}</td>
+          <td role="cell" class="priority"><PriorityMark priority={a.priority} unacknowledged={a.unacknowledged} testid="priority-{alarmKey(a)}" /></td>
+          <td role="cell" class="source">
             <span class="muted">{humanize(areaOfTag(a.tag))} ›</span>
             <button type="button" class="k-link k-focusable" title={a.tag} onclick={() => onselect(a.tag)}>{tagLabel(a.tag)}</button>
             <span class="muted">{a.alarm.replaceAll('_', ' ')}</span>
           </td>
-          <td class="message">{a.message}{#each flags(a) as f}<span class="flag"><Badge>{f}</Badge></span>{/each}
+          <td role="cell" class="message">{a.message}{#each flags(a) as f}<span class="flag"><Badge>{f}</Badge></span>{/each}
             {#if a.operator_action || a.cause || a.consequence}
               <dl class="guidance" data-testid="guidance-{alarmKey(a)}">
                 {#if a.operator_action}<div><dt>What to do</dt><dd>{a.operator_action}</dd></div>{/if}
@@ -65,9 +67,9 @@
               </dl>
             {/if}
           </td>
-          <td class="num reading">{reading(a)} <QualityBadge state={states[a.tag] ?? null} tag={tags.get(a.tag)} />{#if limit(a)} / {limit(a)}{/if}</td>
-          <td class="state" data-testid="alarm-state-{alarmKey(a)}" data-state={a.state}>{STATE_WORDS[a.state]}</td>
-          <td class="action">
+          <td role="cell" class="num reading" data-testid="alarm-reading">{reading(a)} <QualityBadge state={states[a.tag] ?? null} tag={tags.get(a.tag)} />{#if limit(a)}<span class="limit" data-testid="alarm-limit">/ {limit(a)}</span>{/if}</td>
+          <td role="cell" class="state" data-testid="alarm-state-{alarmKey(a)}" data-state={a.state}>{STATE_WORDS[a.state]}</td>
+          <td role="cell" class="action">
             {#if a.unacknowledged}
               <Button size="sm" disabled={link.blind} label="Acknowledge {a.tag} {a.alarm}" onclick={() => void onacknowledge(a)} testid="ack-{alarmKey(a)}">Acknowledge</Button>
             {/if}
@@ -104,15 +106,26 @@
     display: inline;
     margin: 0;
   }
-  @media (max-width: 900px) {
+  .limit {
+    margin-left: var(--space-1);
+  }
+  .list {
+    position: relative;
+    container: alarm-list / inline-size;
+  }
+  @container alarm-list (max-width: 52rem) {
     .alarms,
     .alarms tbody {
       display: block;
     }
     .alarms thead {
-      display: none;
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
     }
-    .alarms tr {
+    .alarms tbody tr {
       display: grid;
       grid-template: 'time priority source action' auto 'message message message message' auto 'reading reading reading state' auto / auto auto 1fr auto;
       align-items: center;

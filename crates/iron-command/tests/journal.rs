@@ -330,13 +330,13 @@ async fn req_cmd_035_a_command_whose_record_cannot_be_read_after_sending_is_unkn
 #[test]
 fn req_cmd_036_every_reason_a_command_can_end_with_has_a_plain_sentence() {
     use iron_domain::auth::Role;
-    use iron_domain::command::{explain, Execution, Refusal};
+    use iron_domain::command::{explain, DeviceRefusal, Execution, Refusal};
     use iron_transport::UndeliveredReason;
     let executions = [
         Execution::ReadBack { observed: Value::Bool(true), matches: false },
         Execution::Exception(0x02),
         Execution::Exception(0x04),
-        Execution::Refused("BadUserAccessDenied"),
+        Execution::Refused(DeviceRefusal::UserAccessDenied),
         Execution::Down,
         Execution::Busy,
         Execution::LineNoisy,
@@ -378,4 +378,50 @@ fn req_cmd_036_every_reason_a_command_can_end_with_has_a_plain_sentence() {
     }
     assert!(refusals[2].to_string().contains("wait 8 s") && refusals[3].to_string().contains("wait 8 s"));
     assert!(explain("made_up").contains("made_up"), "an unknown code is still told");
+}
+
+#[test]
+fn req_cmd_036_every_answer_a_device_can_refuse_with_says_what_to_check() {
+    use iron_domain::command::{explain, DeviceRefusal, Execution};
+    let s7 = ["access_denied", "address_out_of_range", "type_not_supported", "object_does_not_exist"];
+    let opcua = [
+        "BadNodeIdUnknown",
+        "BadNodeIdInvalid",
+        "BadAttributeIdInvalid",
+        "BadNotWritable",
+        "BadWriteNotSupported",
+        "BadUserAccessDenied",
+        "BadTypeMismatch",
+        "BadOutOfRange",
+        "BadSecurityModeInsufficient",
+    ];
+    let statuses: Vec<&str> = s7.into_iter().chain(opcua).collect();
+    assert_eq!(DeviceRefusal::ALL.iter().map(|r| r.name()).collect::<Vec<_>>(), statuses, "the only statuses a driver can return");
+    let modbus = (0..=u8::MAX).filter_map(|code| Execution::Exception(code).reason());
+    let reasons = statuses.iter().map(|status| format!("refused_{status}")).chain(modbus);
+    for reason in reasons {
+        let sentence = explain(&reason);
+        let code = reason.trim_start_matches("exception_").trim_start_matches("refused_");
+        assert!(sentence.contains("check"), "{reason}: {sentence}");
+        let names_the_code = sentence.split(|c: char| !c.is_alphanumeric()).any(|word| word == code);
+        assert!(!sentence.contains("no words for") && !sentence.contains('_') && !names_the_code, "{reason}: {sentence}");
+    }
+    assert!(explain("refused_access_denied").contains("PUT/GET"));
+}
+
+#[test]
+fn req_cmd_036_a_sentence_is_true_for_every_case_its_reason_covers() {
+    use iron_domain::command::{explain, OUTCOME_UNKNOWN};
+    assert!(explain("duplicate").contains("may have been taken"), "it covers a command issued before the edge started");
+    assert!(!explain(OUTCOME_UNKNOWN).contains("no final answer"), "it covers the exceptions a device did answer with");
+}
+
+#[test]
+fn req_cmd_036_an_old_refusal_reads_as_the_sentence_of_its_reason_and_keeps_its_stored_text() {
+    let mut journal = Journal::open_in_memory().unwrap();
+    let old = "this command requires confirmation: send \"confirmed\": true (config/commands/)";
+    let id = journal.refuse(&new_command("r-old"), "confirmation_required", old).unwrap();
+    let record = journal.entry(&id).unwrap().unwrap().to_json();
+    assert_eq!(record["explanation"], iron_domain::command::explain("confirmation_required"));
+    assert_eq!(record["events"][0]["detail"], old);
 }

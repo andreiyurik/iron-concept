@@ -196,3 +196,64 @@ test('REQ-VIS-020: a tag is named from its path with acronyms in capitals', asyn
   await expect(page.getByTestId('tag-zone_1.vpd').getByRole('button', { name: 'VPD' })).toBeVisible();
   await expect(page.getByTestId('tag-zone_1.air_temperature').getByRole('button', { name: 'Air temperature' })).toBeVisible();
 });
+
+const SIMULATION = 'Simulation: the values are invented, and commands reach no equipment.';
+
+for (const [device, width, height] of [['desktop', 1280, 800], ['tablet', 768, 1024]] as const) {
+  test(`REQ-VIS-054: every screen on a ${device} says that the site is simulated, and a real one never does`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('/');
+    const mark = page.getByTestId('simulation');
+    for (const screen of [...screens, 'mimics']) {
+      await page.goto(`/#/${screen.replace('area-', 'area/')}`);
+      await expect(mark, screen).toBeInViewport({ ratio: 1 });
+      await expect(mark).toContainText('SIMULATION');
+    }
+    await expect(mark).toHaveAttribute('title', SIMULATION);
+    await expect(mark.getByText(SIMULATION)).toHaveCount(1);
+    await expect(mark.getByRole('button')).toHaveCount(0);
+    const fits = await page.locator('header.top').evaluate((bar) => bar.scrollWidth <= bar.clientWidth);
+    expect(fits).toBe(true);
+    await page.route('**/api/v1/tags', async (route) => {
+      const response = await route.fetch();
+      await route.fulfill({ response, json: { ...(await response.json()), simulation: false } });
+    });
+    await page.reload();
+    await expect(page.getByTestId('connection')).toContainText('live', { timeout: 20_000 });
+    await expect(mark).toHaveCount(0);
+  });
+}
+
+test('REQ-VIS-048: the alarm list keeps its button inside the panel it stands in, and its headings for a screen reader', async ({ page }) => {
+  const told = { operator_action: 'Open the inlet by hand.', cause: 'The well pump has stopped.', consequence: 'Irrigation runs dry.' };
+  await injectMessages(page, onlyAlarms([{ ...alarmOf(alarmTag, 'told', 1, true), ...told }]));
+  const row = page.getByTestId(`alarm-${alarmTag}/told`);
+  const cdp = await page.context().newCDPSession(page);
+  for (const [width, route] of [[1400, 'dashboard/greenhouse'], [1000, 'dashboard/greenhouse'], [768, 'dashboard/greenhouse'], [768, 'alarms'], [1400, 'alarms']] as const) {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto(`/#/${route}`);
+    const button = row.getByRole('button', { name: /^Acknowledge/ });
+    await expect(button).toBeVisible({ timeout: 20_000 });
+    const room = await button.evaluate((b) => b.closest('.k-scroll')!.getBoundingClientRect().right - b.getBoundingClientRect().right);
+    expect(room, `${route} at ${width}`).toBeGreaterThanOrEqual(0);
+    const { nodes } = (await cdp.send('Accessibility.getFullAXTree')) as { nodes: { ignored: boolean; role?: { value: string }; name?: { value: string } }[] };
+    const read = nodes.filter((n) => !n.ignored).map((n) => `${n.role?.value} ${(n.name?.value ?? '').toUpperCase()}`.trim());
+    for (const heading of ['Time', 'Priority', 'Area / tag', 'Description', 'Value / limit', 'State']) expect(read, `${route} at ${width}`).toContain(`columnheader ${heading.toUpperCase()}`);
+    expect(read.filter((n) => n.startsWith('cell ')).length, `${route} at ${width}`).toBe(7);
+  }
+});
+
+test('REQ-VIS-053: the quality badge keeps its distance from the limit in the alarm list', async ({ page }) => {
+  const limited = 'zone_1.air_temperature';
+  const { tags } = await (await page.request.get('/api/v1/tags')).json();
+  const { name } = tags.find((t: { path: string }) => t.path === limited).alarms.find((a: { limit: number | null }) => a.limit !== null);
+  await injectMessages(page, (message) => {
+    if (message.type === 'snapshot') return { ...message, alarms: [alarmOf(limited, name, 1, true)], tags: { ...message.tags, [limited]: { value: 31, quality: 'UNCERTAIN', ts: Date.now(), clock_suspect: false } } };
+    return message.type === 'alarm' || (message.type === 'tag' && message.tag === limited) ? null : message;
+  });
+  await page.goto('/#/alarms');
+  const cell = page.getByTestId(`alarm-${limited}/${name}`).getByTestId('alarm-reading');
+  const badge = (await cell.locator('.badge-kit').boundingBox())!;
+  const limit = (await cell.getByTestId('alarm-limit').boundingBox())!;
+  expect(limit.x - (badge.x + badge.width)).toBeGreaterThanOrEqual(3);
+});

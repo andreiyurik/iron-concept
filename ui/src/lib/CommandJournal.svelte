@@ -6,6 +6,9 @@
 
   let { journal }: { journal: CommandEntry[] } = $props();
 
+  function detailOf(entry: CommandEntry): string | null {
+    return entry.events.find((e) => e.kind === 'final')?.detail ?? null;
+  }
 </script>
 
 <div class="k-scroll">
@@ -22,7 +25,8 @@
           <td class:fault-text={unsuccessful(c)}>{COMMAND_STATE_WORDS[c.state]}{#if !c.final}<span class="muted">&nbsp;(open)</span>{/if}</td>
           <td class:fault-text={unsuccessful(c)}>
             {#if c.explanation}
-              <details><summary>{sentence(c.explanation)}</summary><code>{c.reason}</code></details>
+              {@const detail = detailOf(c)}
+              <details><summary>{sentence(c.explanation)}</summary><code>{c.reason}</code>{#if detail}<p class="detail">{detail}</p>{/if}</details>
             {:else if c.outcome_unknown}Outcome unknown.{/if}
             {#if c.corrections > 0}<span data-testid="journal-correction"><Badge tone="fault">{c.corrections} correction(s)</Badge></span>{/if}
           </td>
@@ -32,3 +36,10 @@
     </tbody>
   </table>
 </div>
+
+<style>
+  .detail {
+    max-width: 40ch;
+    font-weight: var(--weight-regular);
+  }
+</style>

@@ -102,7 +102,7 @@ A program reads with a [read token](security.md#read-tokens) in
 
 ### Tags
 
-- `GET /api/v1/tags` MUST answer `{"site": …, "tags": [...]}` with one entry
+- `GET /api/v1/tags` MUST answer `{"site": …, "simulation": …, "tags": [...]}` with one entry
   for every tag the project configures, ordered by path:
   `{"path", "area", "type", "unit", "description", "range",
   "decimals", "origin", "simulated", "alarms"}`, where `decimals` is how many to show
@@ -112,7 +112,8 @@ A program reads with a [read token](security.md#read-tokens) in
   has none, and `alarms` lists `{"name", "priority", "message", "limit"}`
   with `limit` the alarm's threshold, `null` for a state alarm. It is
   what a client needs to lay out a screen with zero configuration
-  (`REQ-VIS-001`). `REQ-API-004 integration`
+  (`REQ-VIS-001`). `simulation` is `true` under `--sim` and `iron dev`, where
+  every value is invented and no command reaches a device. `REQ-API-004 integration`
 
 ### Current state
 

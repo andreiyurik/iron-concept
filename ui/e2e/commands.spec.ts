@@ -67,13 +67,29 @@ test('REQ-VIS-049: the journal and the dialog give a reason as a sentence, and t
   await page.goto('/#/commands');
   const data = { command: vent, value: 150, request_id: 'bare-code', confirmed: true };
   expect((await page.request.post('/api/v1/commands', { data })).status()).toBe(422);
-  const said = 'The value is outside the limits 0 to 100 of this command.';
+  const said = 'The value is outside the limits of this command.';
   await expect(page.getByTestId(`command-${vent}`).getByTestId('command-state')).toContainText(said, { timeout: 10_000 });
   const row = page.locator(`[data-testid="journal-row"][data-command="${vent}"][data-state="REJECTED"]`).first();
   await expect(row).toContainText(said);
   await expect(row.getByText('out_of_limits')).toBeHidden();
   await row.getByText(said).click();
   await expect(row.getByText('out_of_limits')).toBeVisible();
+  await expect(row.getByText('the value is outside the limits 0 to 100 of this command')).toBeVisible();
+});
+
+test('REQ-VIS-049: an unknown outcome reads in the dialog as it reads in the journal', async ({ page }) => {
+  const explanation = 'the words of the server for an unknown outcome';
+  await page.request.post('/api/v1/commands', { data: { command: vent, value: 150, request_id: 'one-text', confirmed: true } });
+  await page.route('**/api/v1/commands', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.commands = [{ ...body.commands[0], state: 'FAILED', final: true, outcome_unknown: true, reason: 'outcome_unknown', explanation }];
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/#/commands');
+  const said = 'The words of the server for an unknown outcome.';
+  await expect(page.getByTestId('journal-row')).toContainText(said, { timeout: 20_000 });
+  await expect(page.getByTestId(`command-${vent}`).getByTestId('command-state')).toContainText(`outcome unknown. ${said}`);
 });
 
 test.describe('a browser set to American English', () => {

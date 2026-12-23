@@ -273,3 +273,26 @@ test('an older drawing answered after a newer one never replaces it', async ({ p
   await expect(mimic.locator('svg#fresh')).toBeVisible();
   await expect(mimic.locator('svg#stale')).toHaveCount(0);
 });
+
+test('REQ-VIS-013: a quality is written once per tag: the value names it, and a quality text beside that value stays empty', async ({ page }) => {
+  const texts = `<text id="beside" data-iron-quality="${humidity}" x="70" y="130">NO VALUE</text><text id="alone" data-iron-quality="zone_2.humidity" x="70" y="145">NO VALUE</text>`;
+  await page.route('**/api/v1/mimics/overview', async (route) => {
+    const response = await route.fetch();
+    await route.fulfill({ response, body: (await response.text()).replace('</svg>', `${texts}</svg>`) });
+  });
+  await page.routeWebSocket('**/api/v1/ws', (ws) => {
+    const server = ws.connectToServer();
+    server.onMessage((data) => {
+      const message = JSON.parse(String(data)) as ServerMessage;
+      if (message.type === 'snapshot') for (const state of Object.values(message.tags)) if (state) state.quality = 'UNCERTAIN';
+      if (message.type === 'tag') message.state.quality = 'UNCERTAIN';
+      ws.send(JSON.stringify(message));
+    });
+  });
+  await page.goto('/#/mimics');
+  const mimic = page.getByTestId('mimic');
+  await expect(mimic.locator('#humidity-text')).toHaveText(/^\d+ %RH SIMULATED$/, { timeout: 20_000 });
+  await expect(mimic.locator('#alone')).toHaveText('SIMULATED');
+  await expect(mimic.locator('#beside')).toHaveText('');
+  await expect(mimic.locator('#beside')).toHaveAttribute('data-quality', 'UNCERTAIN');
+});

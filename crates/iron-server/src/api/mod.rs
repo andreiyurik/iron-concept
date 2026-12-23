@@ -58,6 +58,7 @@ pub struct Api {
     pub server: Arc<Server>,
     pub project: Arc<Project>,
     pub site: String,
+    pub simulation: bool,
     pub history: History,
     pub access: Access,
     pub clock: Arc<dyn Clock>,
@@ -117,6 +118,7 @@ impl Api {
             server,
             project: Arc::new(project),
             site: site.to_string(),
+            simulation: false,
             history,
             access,
             clock,
@@ -134,6 +136,11 @@ impl Api {
     #[must_use]
     pub fn with_dev(self, dev: Option<watch::Receiver<DevState>>, editor: Option<Editor>) -> Api {
         Api { dev, editor, ..self }
+    }
+
+    #[must_use]
+    pub fn simulated(self, simulation: bool) -> Api {
+        Api { simulation, ..self }
     }
 
     #[must_use]
@@ -342,7 +349,7 @@ async fn health() -> Json<JsonValue> {
 }
 
 async fn tags(State(api): State<Arc<Api>>) -> Json<JsonValue> {
-    Json(json::tags(&api.site, &api.project))
+    Json(json::tags(&api.site, api.simulation, &api.project))
 }
 
 async fn current(State(api): State<Arc<Api>>, RawQuery(raw): RawQuery) -> Response {
