@@ -145,10 +145,14 @@ apply these rules: `REQ-CMD-009 integration`
   intervals is dead ([transport.md](transport.md)), so three intervals
   bound the round trip that set the edge's clock-offset estimate (whose
   error is at most half of it) and the time a result spends in transit on
-  a live session; the write may first wait for the request slot, at most
-  `(1 + retries) × timeout`; the write itself and its read-back are each
-  sent up to `1 + retries` times, each attempt bounded by `timeout`
-  ([protocol-drivers.md](protocol-drivers.md), Supervision). Reconnect backoff is not covered, because a write to a
+  a live session. Waiting for the request slot is inside the TTL, which
+  holds until the write is sent; the write is then sent once and its
+  read-back up to `1 + retries` times, each bounded by `timeout`
+  ([protocol-drivers.md](protocol-drivers.md), Supervision), so the device
+  takes at most `(2 + retries) × timeout`. The rest is a margin for a shared
+  serial line, where the read-back also waits for other units; if many of
+  them are silent at once it may not be enough, and the late result arrives
+  as a correction. Reconnect backoff is not covered, because a write to a
   connection that is down fails at once ([edge-agent.md](edge-agent.md),
   Command execution).
 - It keeps the first final state per command id; that is the state
@@ -211,8 +215,8 @@ additionally requires that tag to reach the expected state within
 `feedback_timeout`. `REQ-CMD-007 integration`
 
 A write that times out, or whose connection closes before the device
-answers, may have executed — and, being re-sent on timeout, may have
-executed twice ([protocol-drivers.md](protocol-drivers.md), Supervision).
+answers, may have executed; it is never sent again
+([protocol-drivers.md](protocol-drivers.md), Supervision).
 The same holds for the Modbus exceptions that do not say the request was
 refused (Application Protocol V1.1b3, §7): `0x04` (an unrecoverable error
 occurred while the server attempted the action), `0x05` (accepted, still
@@ -281,6 +285,13 @@ confirmed — from its API endpoint ([api.md](api.md#commands)).
   `GOOD` and, for a numeric command, within `feedback_tolerance` of the
   written value, or for a bool equal to it. The cases are pinned in
   [`conformance/commands.yaml`](../../conformance/commands.yaml). `REQ-CMD-016 unit`
+- A value the edge read before the device answered the write MUST NOT confirm
+  the command: a pump that tripped since the last scan still reads as
+  running. A derived feedback tag counts as read when one of its inputs is.
+  An OPC UA value counts as read whenever the driver offers it again on a
+  live subscription, so a change the server has not sent yet can be missed.
+  So `feedback_timeout` has to be longer than the feedback tag's
+  `scan_rate`. `REQ-CMD-033 integration`
 
 ### A stop is never held back
 

@@ -35,7 +35,9 @@ impl Log for Capture {
 static CAPTURE: Capture = Capture { lines: Mutex::new(Vec::new()) };
 
 const TAGS: &str = "site:\n  raw: { source: \"modbus://plc/holding/0x000E\", type: float32, unit: \"%\", range: [0, 100], scan_rate: 100ms }\n  position: { derived: \"site.raw * 1\", type: float32, unit: \"%\", range: [0, 100] }\n";
-const COMMANDS: &str = "site:\n  set: { target: \"modbus://plc/holding/0x0010\", type: float32, unit: \"%\", limits: [0, 100], feedback_tag: site.position, feedback_timeout: 300ms }\n  plain: { target: \"modbus://plc/holding/0x0020\", type: float32, unit: \"%\", limits: [0, 100] }\n";
+const COMMANDS: &str = "site:\n  set: { target: \"modbus://plc/holding/0x0010\", type: float32, unit: \"%\", limits: [0, 100], feedback_tag: site.position, feedback_timeout: 3s }\n  plain: { target: \"modbus://plc/holding/0x0020\", type: float32, unit: \"%\", limits: [0, 100] }\n";
+
+const PATIENT: &str = "plc: { host: 10.0.0.1, timeout: 30s }\n";
 
 fn command(id: &str, path: &str, at: Timestamp, awaits_feedback: bool) -> Command {
     Command {
@@ -53,7 +55,10 @@ fn command(id: &str, path: &str, at: Timestamp, awaits_feedback: bool) -> Comman
 async fn results(sender: &mut CommandSender, id: &str, until: CommandState) -> Vec<CommandResult> {
     let mut seen = Vec::new();
     while !seen.iter().any(|r: &CommandResult| r.id == id && r.state == until) {
-        let next = tokio::time::timeout(Duration::from_secs(5), sender.next_result()).await.expect("a result").expect("open");
+        let next = tokio::time::timeout(Duration::from_secs(30), sender.next_result())
+            .await
+            .unwrap_or_else(|_| panic!("no {until:?} for {id}, only {seen:?}"))
+            .expect("open");
         seen.push(next);
     }
     seen
@@ -68,9 +73,28 @@ struct Site {
 }
 
 async fn site(plc: &Shared) -> Site {
-    let plc = plc.clone();
-    let project = project(&[("config/tags/site.yaml", TAGS), ("config/commands/site.yaml", COMMANDS)]);
-    site_of(&project, move |m| modbus_over(m, InMemory(plc.clone()))).await
+    let project =
+        project(&[("config/tags/site.yaml", TAGS), ("config/commands/site.yaml", COMMANDS), ("config/connections.yaml", PATIENT)]);
+    let site = site_of(&project, over(&[("plc", plc)])).await;
+    polled(plc, 1).await;
+    site
+}
+
+fn over(devices: &[(&str, &Shared)]) -> impl Fn(&ConnectionPlan) -> Box<dyn Driver> + use<> {
+    let devices: Vec<(String, Shared)> = devices.iter().map(|(alias, device)| ((*alias).to_string(), (*device).clone())).collect();
+    move |m| {
+        let (_, device) = devices.iter().find(|(alias, _)| m.alias == alias.as_str()).expect("a device");
+        modbus_over(m, InMemory(device.clone()))
+    }
+}
+
+async fn polled(plc: &Shared, times: usize) {
+    let asked = async {
+        while plc.lock().unwrap().requests.len() < times {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(60), asked).await.expect("the connection opens and polls");
 }
 
 async fn site_of(project: &Project, dial: impl Fn(&ConnectionPlan) -> Box<dyn Driver>) -> Site {
@@ -78,7 +102,12 @@ async fn site_of(project: &Project, dial: impl Fn(&ConnectionPlan) -> Box<dyn Dr
     let mut bus = Config::new("site", "h", vec![Ownership { edge: edge_id(), areas: areas(&["site".to_string()]) }]);
     bus.longest_command_window = Millis::from_secs(1);
     bus.result_retention = Millis::from_secs(1);
-    let Bus { commands: sender, edges, sessions, .. } = in_process(bus, clock.clone()).unwrap();
+    let Bus { commands: sender, edges, sessions, mut data } = in_process(bus, clock.clone()).unwrap();
+    tokio::spawn(async move {
+        while let Some(delivery) = data.recv().await {
+            delivery.ack();
+        }
+    });
     let config = EdgeConfig::new(&edge_id(), areas(&["site".to_string()]), "h");
     let plan = Plan::new(project, &config).unwrap();
     let commands = Commands::from_project(project, &config, false);
@@ -111,12 +140,17 @@ async fn req_cmd_005_req_cmd_010_the_executor_rejects_a_repeated_id_and_logs_a_r
     sender.send(command("c-2", "site.set", START, true)).unwrap();
     results(&mut sender, "c-2", CommandState::Executed).await;
     clock.advance(Millis::from_secs(2));
-    tokio::time::sleep(Duration::from_millis(800)).await;
-    let lines = CAPTURE.lines.lock().unwrap_or_else(PoisonError::into_inner).clone();
-    assert!(
-        lines.iter().any(|l| l.contains("command result refused by the transport") && l.contains("id=c-2") && l.contains("state=FAILED")),
-        "the feedback timeout the transport no longer accepts leaves a trace: {lines:#?}"
-    );
+    let refused = |line: &String| {
+        line.contains("command result refused by the transport") && line.contains("id=c-2") && line.contains("state=FAILED")
+    };
+    let lines = || CAPTURE.lines.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    let logged = async {
+        while !lines().iter().any(refused) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    };
+    let logged = tokio::time::timeout(Duration::from_secs(30), logged).await;
+    assert!(logged.is_ok(), "the feedback timeout the transport no longer accepts leaves a trace: {:#?}", lines());
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -124,17 +158,54 @@ async fn req_cmd_001_a_command_that_waits_for_the_device_past_its_ttl_expires_an
     let plc = device();
     plc.lock().unwrap().delay = Duration::from_millis(400);
     let Site { mut sender, _edge, .. } = site(&plc).await;
-    let device_is_answering_a_poll = async {
-        while plc.lock().unwrap().requests.is_empty() {
-            tokio::time::sleep(Duration::from_millis(5)).await;
-        }
-    };
-    tokio::time::timeout(Duration::from_secs(5), device_is_answering_a_poll).await.expect("the connection opens");
     let brief = Command { ttl: Millis::from_ms(100), ..command("late", "site.plain", START, false) };
     sender.send(brief).unwrap();
     let last = results(&mut sender, "late", CommandState::Expired).await.pop().unwrap();
     assert_eq!(last.reason.as_deref(), Some("ttl"));
     assert!(writes(&plc).is_empty());
+}
+
+const TWO_TAGS: &str =
+    "site:\n  slow: { source: \"modbus://slow/holding/1\", type: int16, range: [0, 100] }\n  other: { source: \"modbus://other/holding/1\", type: int16, range: [0, 100] }\n";
+const TWO_COMMANDS: &str = "site:\n  slow: { target: \"modbus://slow/holding/9\", type: float32 }\n  other: { target: \"modbus://other/holding/9\", type: float32 }\n";
+const TWO_CONNECTIONS: &str = "slow: { host: 10.0.0.1, timeout: 5s }\nother: { host: 10.0.0.2, timeout: 30s }\n";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_edg_036_a_device_that_does_not_answer_a_command_holds_back_no_command_to_another() {
+    let (slow, other) = (device(), device());
+    slow.lock().unwrap().hang_writes = true;
+    let files =
+        [("config/tags/site.yaml", TWO_TAGS), ("config/commands/site.yaml", TWO_COMMANDS), ("config/connections.yaml", TWO_CONNECTIONS)];
+    let Site { mut sender, _edge, .. } = site_of(&project(&files), over(&[("slow", &slow), ("other", &other)])).await;
+    polled(&slow, 1).await;
+    polled(&other, 1).await;
+    sender.send(command("to-slow", "site.slow", START, false)).unwrap();
+    sender.send(command("to-other", "site.other", START, false)).unwrap();
+    let ended = results(&mut sender, "to-slow", CommandState::Failed).await;
+    let ended: Vec<(&str, Option<&str>)> =
+        ended.iter().filter(|r| r.state != CommandState::Delivered).map(|r| (r.id.as_str(), r.reason.as_deref())).collect();
+    assert_eq!(ended, [("to-other", None), ("to-slow", Some("outcome_unknown"))]);
+}
+
+const RARELY_READ: &str =
+    "site:\n  position: { source: \"modbus://plc/holding/0x000E\", type: float32, unit: \"%\", range: [0, 100], scan_rate: 10m }\n";
+const SET: &str = "site:\n  set: { target: \"modbus://plc/holding/0x0010\", type: float32, unit: \"%\", limits: [0, 100], feedback_tag: site.position, feedback_timeout: 300ms }\n";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_033_a_value_read_before_the_command_was_written_does_not_confirm_it() {
+    let plc = device();
+    let forty = iron_testkit::modbus::encode(iron_domain::TagType::Float32, iron_domain::decode::ByteOrder::Abcd, 40.0);
+    plc.lock().unwrap().holding[0x0E..0x10].copy_from_slice(&forty);
+    let files = [("config/tags/site.yaml", RARELY_READ), ("config/commands/site.yaml", SET)];
+    let Site { mut sender, _edge, .. } = site_of(&project(&files), over(&[("plc", &plc)])).await;
+    polled(&plc, 1).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    plc.lock().unwrap().holding[0x0E..0x10].fill(0);
+    sender.send(command("set", "site.set", START, true)).unwrap();
+    let states: Vec<(CommandState, Option<String>)> =
+        results(&mut sender, "set", CommandState::Failed).await.into_iter().map(|r| (r.state, r.reason)).collect();
+    let timed_out = (CommandState::Failed, Some("feedback_timeout".to_string()));
+    assert_eq!(states, [(CommandState::Delivered, None), (CommandState::Executed, None), timed_out]);
 }
 
 const LAMP_TAGS: &str = "site:\n  lamp: { source: \"mqtt://broker/lamp/state?true=ON&false=OFF\", type: bool }\n  shown: { derived: \"site.lamp\", type: bool }\n";
