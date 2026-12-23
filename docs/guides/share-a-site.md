@@ -52,14 +52,39 @@ iron token add agent --data-dir ~/farm-data
 ```
 
 It prints the token once. The agent works on **another** computer, never on the site's:
-there it could do whatever that computer's user can. Save the token there in the file
+there it could do whatever that computer's user can.
+
+The site answers only its own computer until you open it to the network. This shows its
+login page to everyone on that network, so do it on the control network or a VPN, never
+on the internet. Say that the site's computer has the address `192.168.1.10`. A server
+you started by hand gets one more option:
+
+```bash
+iron server --data-dir ~/farm-data --listen 192.168.1.10:4000
+```
+
+For the installed service type `sudo systemctl edit iron`, add these lines, and then
+`sudo systemctl restart iron`:
+
+```ini
+[Service]
+ExecStart=
+ExecStart=/usr/bin/iron server --project /etc/iron/project --listen 192.168.1.10:4000
+```
+
+The connection is encrypted with a certificate that the site makes for this address.
+Copy the file `tls/cert.pem` from its data folder (`/var/lib/iron` for the service, and
+there it needs `sudo`) to the agent's computer as `~/site-cert.pem`.
+
+On the agent's computer save the token in the file
 `~/site-token`, close the file to others, and tell IRON where the site is, before you
 start the agent in the same terminal:
 
 ```bash
 chmod 600 ~/site-token
-export IRON_SITE_URL=https://ADDRESS-OF-THE-SITE:4000
+export IRON_SITE_URL=https://192.168.1.10:4000
 export IRON_SITE_TOKEN_FILE=~/site-token
+export IRON_SITE_CERT=~/site-cert.pem
 iron site values --area tank
 ```
 
@@ -68,8 +93,7 @@ age_s=38  quality=GOOD  tag=tank.pressure  unit=bar  value=2.5299999713897705
 age_s=38  quality=GOOD  tag=tank.temperature  unit=°C  value=21.5
 ```
 
-`IRON_SITE_URL` is the address you open the site with in a browser. If the site made its own certificate, copy
-`tls/cert.pem` from its data folder and name the copy in `IRON_SITE_CERT`.
+Use the address the server listens on: the certificate is good for that one.
 
 With the same `--data-dir`, `iron token list` shows when the token was last used, and
 `iron token revoke agent` ends it. `iron dev` on your own computer needs no token.
