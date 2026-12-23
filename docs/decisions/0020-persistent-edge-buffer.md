@@ -28,9 +28,10 @@ against a pure `Buffer` and must stay one implementation.
    production order), one state row with the covered time, the clean-stop
    flag, and the pending gap. Numbers are stored as IEEE-754 bits; a gap's
    areas are length-prefixed. Opening clears the clean-stop flag in the
-   transaction that reads it. `locking_mode=EXCLUSIVE` lets one agent own
-   the file — a second runs memory-only — and keeps the WAL index in heap
-   memory instead of a `-shm` file ([SQLite](https://www.sqlite.org/wal.html#noshm)).
+   transaction that reads it. The lock of `<path>.lock` lets one agent own
+   the file — a second runs memory-only — while a backup can read it; until
+   [ADR 0070](0070-backup-and-restore.md) SQLite's exclusive locking mode did
+   the first and prevented the second.
 3. **Commits are paced by a sync interval** (default 1 s), at most one in
    flight, on `spawn_blocking`; changes made meanwhile, or by a failed
    commit, go into the next. What waits is the coalesced change set, never

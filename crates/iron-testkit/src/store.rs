@@ -29,3 +29,11 @@ pub fn execute(path: &Path, sql: &str) -> usize {
 pub fn single_i64(path: &Path, sql: &str) -> i64 {
     Connection::open(path).unwrap().query_row(sql, [], |r| r.get(0)).unwrap()
 }
+
+#[must_use]
+pub fn texts(path: &Path, sql: &str) -> Vec<String> {
+    let conn = Connection::open(path).unwrap();
+    let mut stmt = conn.prepare(sql).unwrap();
+    let rows = stmt.query_map([], |r| r.get(0)).unwrap();
+    rows.collect::<Result<_, _>>().unwrap()
+}

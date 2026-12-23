@@ -277,8 +277,8 @@ it holds is always a state the memory buffer was in.
   configured and failed is never mistaken for one that was not
   configured. A store lost during the run is reported the same way. `REQ-EDG-033 integration`
 
-The store is opened with an exclusive lock, so two agents cannot share one
-file. Restore and backup of the store follow
+The agent holds the lock of `<path>.lock` while the store is open, so two
+agents cannot share one file, while `iron backup` can read it. Restore and backup of the store follow
 [operations.md](operations.md#backup-and-restore); write volume and storage
 wear are in [deployment.md](deployment.md#storage-wear).
 

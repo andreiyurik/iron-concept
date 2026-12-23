@@ -29,11 +29,14 @@ pub use iron_server::api::has_ui;
 use iron_server::{AlarmJournal, IntakeError, Server};
 use iron_transport::{in_process, Bus, CheckedClock, Clock, Config, DataReceiver};
 pub use notify::{delivery_alarm_tag, ChannelFactory, NotifyOptions, Secret, DELIVERY_ALARM, NOTIFY_FILE};
+use site_lock::{LastRun, SiteLock};
 use subsystem::{Subsystem, Subsystems};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 mod automation;
+#[cfg(unix)]
+pub mod backup;
 pub mod clock;
 pub mod commands;
 mod connection_watch;
@@ -42,6 +45,7 @@ pub mod disk;
 mod notify;
 pub mod probe;
 pub mod process_log;
+pub mod site_lock;
 pub mod subsystem;
 mod system_alarms;
 #[cfg(unix)]
@@ -475,6 +479,8 @@ async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::Tcp
     let address = listener.local_addr().map_err(|e| Error::Refused(e.to_string()))?;
     let buffer_file = options.buffer_path.clone().unwrap_or_else(|| buffer_path(&dir));
     let warnings: Vec<String> = prepare_data_dir(&dir)?.into_iter().chain(invented(&plan)).collect();
+    let run = LastRun::new(&site, hash, &dir, &buffer_file);
+    let sole_use = site_lock::occupy(&dir, &run)?;
     let stores = open_stores(&dir, &project)?;
     let (access, fingerprint) = access(options, address, &dir, stores.auth.clone())?;
     let summary = counts(&project);
@@ -533,7 +539,7 @@ async fn launch(options: &Options, prepared: Prepared, listener: tokio::net::Tcp
     let parts = Parts { server, history: stores.reader, http, edge, data, clock, notifications, service, watch };
     let subsystems = register_subsystems(parts);
     let alive = subsystems.alive();
-    let task = tokio::spawn(operate(subsystems, stopping));
+    let task = tokio::spawn(operate(subsystems, stopping, sole_use));
     let started = Started { site: &site, hash, address, data_dir: &dir, sim: options.sim, notifying: notifying.as_deref() };
     log_started(&started, &summary);
     log_store_warnings(&warnings, &buffer);
@@ -786,8 +792,10 @@ async fn stopped(mut stop: watch::Receiver<Option<u16>>) {
     log::info!("site stopping reason={}", if code == api::SERVICE_RESTART { "reload" } else { "shutdown" });
 }
 
-async fn operate(subsystems: Subsystems, stopping: watch::Receiver<Option<u16>>) -> Result<(), Error> {
-    subsystems.run_until(stopped(stopping)).await.map_err(|failure| Error::Stopped(failure.to_string()))?;
+async fn operate(subsystems: Subsystems, stopping: watch::Receiver<Option<u16>>, sole_use: Option<SiteLock>) -> Result<(), Error> {
+    let ran = subsystems.run_until(stopped(stopping)).await;
+    drop(sole_use);
+    ran.map_err(|failure| Error::Stopped(failure.to_string()))?;
     log::info!("site stopped");
     Ok(())
 }

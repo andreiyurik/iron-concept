@@ -1,7 +1,9 @@
+use std::collections::BTreeMap;
 use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
+use iron_config::model::SYSTEM_ALARM_PRIORITY;
 use iron_domain::alarm::AlarmKey;
 use iron_domain::path::TagPath;
 use iron_domain::time::Timestamp;
@@ -99,6 +101,35 @@ impl Store {
     pub fn open(path: &Path, busy_timeout: Duration) -> Result<Store, StoreError> {
         let profile = Profile::RECORD.with_busy_timeout(busy_timeout);
         Ok(Store { conn: iron_sqlite::open(path, profile, MIGRATIONS)? })
+    }
+
+    pub fn forget_what_was_waiting(
+        &mut self,
+        last_entry: i64,
+        demanding: &BTreeMap<AlarmKey, bool>,
+        notice: impl Fn(u64) -> Text,
+        now: Timestamp,
+    ) -> Result<u64, StoreError> {
+        let mut forgotten = Vec::new();
+        for lane in self.lanes()? {
+            let waiting = u64::try_from(self.head(&lane, usize::MAX)?.len()).unwrap_or(u64::MAX);
+            forgotten.push((lane, waiting));
+        }
+        let episodes = self.episodes()?;
+        let batch = self.begin()?;
+        batch.tx.execute("DELETE FROM outbox", [])?;
+        for (lane, waiting) in &forgotten {
+            batch.queue(lane, SYSTEM_ALARM_PRIORITY, &notice(*waiting), now, usize::MAX)?;
+        }
+        for (key, episode) in episodes {
+            match demanding.get(&key) {
+                Some(active) => batch.put_episode(&key, &Episode { suspended: !active, ..episode })?,
+                None => batch.close_episode(&key)?,
+            }
+        }
+        batch.set_mark(LAST_SEQ, last_entry)?;
+        batch.commit()?;
+        Ok(forgotten.iter().map(|(_, waiting)| waiting).sum())
     }
 
     pub fn begin(&mut self) -> Result<Batch<'_>, StoreError> {

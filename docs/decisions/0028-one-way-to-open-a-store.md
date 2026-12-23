@@ -37,8 +37,9 @@ binary do with a store it did not write".
    to `REQ-DEP-009` in [deployment.md](../specs/deployment.md).
 2. **Two durability profiles**, keeping the pragmas the stores had:
    `RECORD` (WAL, `synchronous=FULL`: historian, alarm journal,
-   notification queue, command journal) and `BUFFER` (the same plus
-   `locking_mode=EXCLUSIVE`: the edge buffer). `buffer_sync_ms` stays the
+   notification queue, command journal) and `BUFFER` (the same pragmas, for
+   the edge buffer, without exclusive locking since
+   [ADR 0070](0070-backup-and-restore.md)). `buffer_sync_ms` stays the
    edge's commit period, not a SQLite setting.
 3. **The integrity check of `REQ-DEP-009` is a level per open:**
    `EveryPage` (`quick_check`), `HeaderAndSchema` (the historian's first

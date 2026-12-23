@@ -47,23 +47,55 @@ the gates every change passes before it ships.
 ## Backup and restore
 
 A site's state is exactly two things: the Git repository (configuration)
-and the data directory (history, command journal, adjustments, alarm state,
-edge buffer, credentials).
+and the data directory (history, command journal, alarm state, edge buffer,
+notification queue, users, certificates). A backup holds the second and
+never the first. How to use the two commands:
+[guides/backup.md](../guides/backup.md); why they work this way:
+[ADR 0070](../decisions/0070-backup-and-restore.md).
 
-- `iron backup <file>` MUST produce a consistent snapshot of the data
-  directory while the site is running, without pausing polling or command
-  handling. In plant mode it covers the server's local state and records the
-  database's own backup position; the database is backed up with its native
-  tools. `REQ-OPS-007 ci pending`
-- A snapshot MUST record the binary version, the format version, and the
-  config hash it was taken under. `REQ-OPS-008 ci pending`
-- `iron restore <file>` MUST refuse a snapshot from a newer binary and MUST
-  verify the snapshot's integrity before replacing anything. `REQ-OPS-009 ci pending`
+- `iron backup FILE` MUST produce one consistent snapshot of the data
+  directory while the site is running, without pausing polling, storage, or
+  command handling: every sample the historian had committed when the
+  command started is in it, and every sample older than the snapshot's
+  edge buffer covers is in its history or its buffer. A store that is
+  missing or damaged fails the backup. `REQ-OPS-007 integration`
+- A snapshot MUST record the binary version, the configuration format
+  version, and the [config hash](config-lifecycle.md#config-hash) the site
+  last ran under. `REQ-OPS-008 integration`
+- The snapshot MUST be written owner-only under another name, made durable,
+  read back, and checked against its checksums before it is renamed to
+  FILE, so a FILE that exists is whole. An existing FILE MUST NOT be
+  replaced without `--overwrite`. `REQ-OPS-020 integration`
+- `iron restore FILE` MUST refuse a snapshot of a newer binary, snapshot
+  format, configuration format, or store schema, and MUST verify every
+  checksum, the presence of every store, and each store's `quick_check`
+  before it replaces anything. It MUST refuse while a site runs on the data
+  directory (`REQ-DEP-028`). `REQ-OPS-009 integration`
+- The restored data directory MUST take its place in one atomic step: a
+  kill or a full disk at any moment leaves the whole old directory or the
+  whole new one. The replaced directory MUST be kept beside it as
+  `<data directory>.before-restore-<UTC time>`, and the answer names it. `REQ-OPS-021 integration`
 - Restoring MUST NOT rewrite history: the command journal is restored as it
-  was and is appended to afterwards, never truncated or edited. `REQ-OPS-010 ci pending`
-- The restore procedure — install the binary, check out the commit, restore
-  the snapshot, start — is exercised by an integration test on every
-  release.
+  was and is appended to afterwards, never truncated or edited. A command
+  that was in flight ends as `OUTCOME_UNKNOWN` at the next start
+  ([command-path.md](command-path.md)), and no command is sent because of a
+  restore. `REQ-OPS-010 integration`
+- A restored site MUST NOT send a notification that was queued or routed
+  before the backup. Each recipient with messages waiting is told once how
+  many are not sent; an episode goes on only while its alarm is
+  unacknowledged in the restored journal; and the restored edge buffer
+  counts as an unclean stop, so the start annunciates that alarm events
+  since the backup may be lost. `REQ-OPS-022 integration`
+- Restored users, passwords, and read tokens are those of the backup;
+  sessions are not restored, so everyone logs in again. Rules in manual are
+  those of the backup too, and the answer lists them: a rule switched since
+  is not known.
+- The answer of `iron restore` compares the project's config hash with the
+  snapshot's and says when they differ. The restore procedure is: install
+  the binary, check out the commit, restore the snapshot, start.
+- In plant mode, which is not built, a snapshot covers the server's local
+  state and records the database's own backup position; the database is
+  backed up with its native tools.
 - An edge buffer is restored together with the history it feeds, or not at
   all. On start the edge covers everything after its store's covered time
   with a downtime gap marker ([edge-agent.md](edge-agent.md#persistence)):
