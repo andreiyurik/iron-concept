@@ -171,7 +171,7 @@ for 2 seconds. The tag:
 iron generate tag sump.motor_current --source modbus://ps_plc/input/2 --type float32 --unit A --range "[0, 40]" --simulate "calc:if(sump.contactor_closed, 8, 0)"
 ```
 
-Its variable is `sump_motor_current : REAL;`. The test, `test/sim/scenarios/overcurrent.yaml`:
+Its variable is `sump_motor_current : REAL;` in `VAR_INPUT`. The test, `test/sim/scenarios/overcurrent.yaml`:
 
 ```yaml
 name: overcurrent
