@@ -236,6 +236,7 @@ async fn req_drv_087_req_api_004_on_a_real_server_an_invented_value_is_never_goo
         let named = site.warnings.iter().filter(|w| w.contains("1 tag reads no device") && w.contains("a.made_up")).count();
         assert_eq!(named, usize::from(!sim), "{:?}", site.warnings);
         let listed = common::get_as(site.address, &cookie, "/api/v1/tags").await.json();
+        assert_eq!(listed["simulation"], sim, "only a server started with --sim is a simulation");
         let simulated: Vec<_> =
             listed["tags"].as_array().unwrap().iter().filter(|t| t["simulated"] == true).map(|t| t["path"].clone()).collect();
         assert_eq!(simulated, vec!["a.made_up"]);

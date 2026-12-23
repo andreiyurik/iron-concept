@@ -157,10 +157,74 @@ fn whole_seconds(wait: Millis) -> i64 {
     wait.as_ms().saturating_add(999) / 1000
 }
 
+macro_rules! device_refusals {
+    ($($status:ident $name:literal => $sentence:literal,)+) => {
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum DeviceRefusal {
+            $($status,)+
+        }
+
+        impl DeviceRefusal {
+            pub const ALL: &'static [DeviceRefusal] = &[$(DeviceRefusal::$status,)+];
+
+            #[must_use]
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(DeviceRefusal::$status => $name,)+
+                }
+            }
+
+            #[must_use]
+            pub fn sentence(self) -> &'static str {
+                match self {
+                    $(DeviceRefusal::$status => $sentence,)+
+                }
+            }
+        }
+    };
+}
+
+device_refusals! {
+    AccessDenied "access_denied" => "the controller does not permit this write; check that its protection settings allow PUT/GET access",
+    AddressOutOfRange "address_out_of_range" => "the controller has nothing at this address; check the address against the data block in the PLC project",
+    TypeNotSupported "type_not_supported" => "the controller does not accept this type of value at this address; check the type against the data block in the PLC project",
+    ObjectDoesNotExist "object_does_not_exist" => "the controller does not have this data block; check its number, and that the block is downloaded without optimized access",
+    NodeIdUnknown "BadNodeIdUnknown" => "the device does not know this node; check the node's address against the device",
+    NodeIdInvalid "BadNodeIdInvalid" => "the device does not accept the node's address as valid; check how the address is written",
+    AttributeIdInvalid "BadAttributeIdInvalid" => "this node of the device holds no value; check that the address names a variable",
+    NotWritable "BadNotWritable" => "the device allows this value to be read only; check the access level of the node in the device",
+    WriteNotSupported "BadWriteNotSupported" => "the device does not support this way of writing the value; check in its manual how the node is written",
+    UserAccessDenied "BadUserAccessDenied" => "the device does not let the connection's user write this value; check that user's rights in the device",
+    TypeMismatch "BadTypeMismatch" => "the device holds another type of value here; check the type of the command against the node",
+    OutOfRange "BadOutOfRange" => "the device does not accept a value this large or this small; check the range set in the device",
+    SecurityModeInsufficient "BadSecurityModeInsufficient" => "the device accepts this write over a more secure connection only; check the security settings of the connection",
+}
+
+fn refused_with_exception(code: &str) -> &'static str {
+    match code {
+        "01" => "the device does not support this kind of write; check in its manual how this address is written",
+        "02" => "the device has no such address to write to; check the address against the device's manual",
+        "03" => "the device does not accept this value; check the range the device allows",
+        "06" => "the device was busy and did not write; try again in a moment, and check the device if it stays busy",
+        "07" => "the device cannot carry out this write; check the state of the device",
+        "08" => "the device found an error in its own memory; check the device",
+        "0a" => "the gateway has no way to the device; check the settings of the gateway",
+        _ => "the device refused the write without a reason known to IRON; check the answer in the details against the device's manual",
+    }
+}
+
+fn answer_of_the_device(reason: &str) -> Option<&'static str> {
+    if let Some(code) = reason.strip_prefix("exception_") {
+        return Some(refused_with_exception(code));
+    }
+    let status = reason.strip_prefix("refused_")?;
+    DeviceRefusal::ALL.iter().find(|refusal| refusal.name() == status).map(|refusal| refusal.sentence())
+}
+
 #[must_use]
 pub fn explain(reason: &str) -> String {
     let known = match reason {
-        OUTCOME_UNKNOWN => "no final answer came: the write may or may not have happened; check the equipment",
+        OUTCOME_UNKNOWN => "the write may or may not have happened, and nothing that came back says which; check the equipment",
         READBACK_FAILED => "the device took the write, but the value could not be read back; check the equipment",
         EXPIRED_BY_TTL => "the command could not be written in time and was dropped",
         "feedback_timeout" => "the device took the write, but the equipment did not reach the new value in time; check the equipment",
@@ -169,7 +233,7 @@ pub fn explain(reason: &str) -> String {
         "write_queue_full" => "too many commands were waiting for the device",
         "line_noisy" => "the line to the device is disturbed; check the cable and its shielding",
         "unencodable" => "the value cannot be written to this device",
-        "duplicate" => "this command had already been taken once and was not written again",
+        "duplicate" => "this command may have been taken before, so it was not written now; check the equipment before you send a new one",
         "no_clock_estimate" => {
             "the age of the command could not be judged, because the clocks were not compared yet; try again in a moment"
         }
@@ -190,10 +254,10 @@ pub fn explain(reason: &str) -> String {
         _ => "",
     };
     if known.is_empty() {
-        return match reason.strip_prefix("exception_").or_else(|| reason.strip_prefix("refused_")) {
-            Some(answer) => format!("the device refused the write and answered {answer}"),
-            None => format!("the command was not carried out, for a reason this version has no words for: {reason}"),
-        };
+        return answer_of_the_device(reason).map_or_else(
+            || format!("the command was not carried out, for a reason this version has no words for: {reason}"),
+            str::to_string,
+        );
     }
     known.to_string()
 }
@@ -296,7 +360,7 @@ pub fn admit(command: &Command, edge: &EdgeCheck<'_>, seen: bool, def: Option<&C
 pub enum Execution {
     ReadBack { observed: Value, matches: bool },
     Exception(u8),
-    Refused(&'static str),
+    Refused(DeviceRefusal),
     Down,
     Busy,
     LineNoisy,
@@ -329,7 +393,7 @@ impl Execution {
             Execution::ReadBack { matches: false, .. } => "readback_mismatch".to_string(),
             Execution::Exception(code) if EXCEPTIONS_THAT_MAY_HAVE_EXECUTED.contains(code) => OUTCOME_UNKNOWN.to_string(),
             Execution::Exception(code) => format!("exception_{code:02x}"),
-            Execution::Refused(status) => format!("refused_{status}"),
+            Execution::Refused(status) => format!("refused_{}", status.name()),
             Execution::Down => "connection_down".to_string(),
             Execution::Busy => "write_queue_full".to_string(),
             Execution::LineNoisy => "line_noisy".to_string(),

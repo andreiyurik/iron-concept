@@ -76,6 +76,7 @@ function binding(overrides: Partial<Binding>): Binding {
   return {
     tag: 'a.b',
     quality: null,
+    besideValue: false,
     text: false,
     format: null,
     classes: { true: [], false: [] },

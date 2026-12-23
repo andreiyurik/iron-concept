@@ -59,9 +59,9 @@ fn tag(path: &TagPath, tag: &Tag) -> Json {
     })
 }
 
-pub fn tags(site: &str, project: &Project) -> Json {
+pub fn tags(site: &str, simulation: bool, project: &Project) -> Json {
     let tags: Vec<Json> = project.tags.iter().map(|(path, t)| tag(path, t)).collect();
-    json!({ "site": site, "tags": tags })
+    json!({ "site": site, "simulation": simulation, "tags": tags })
 }
 
 pub fn alarm(view: &AlarmView) -> Json {

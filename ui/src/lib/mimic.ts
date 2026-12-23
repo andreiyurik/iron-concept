@@ -18,6 +18,7 @@ export interface Fill {
 export interface Binding {
   tag: string | null;
   quality: string | null;
+  besideValue: boolean;
   text: boolean;
   format: string | null;
   classes: { true: string[]; false: string[] };
@@ -108,6 +109,7 @@ function bind(element: SVGElement): Bound {
   const binding: Binding = {
     tag: attribute(element, 'tag'),
     quality: attribute(element, 'quality'),
+    besideValue: false,
     text: isText(element),
     format: attribute(element, 'format'),
     classes: { true: tokens(attribute(element, 'class-true')), false: tokens(attribute(element, 'class-false')) },
@@ -125,7 +127,11 @@ function bind(element: SVGElement): Bound {
 }
 
 export function collect(root: Element): Bound[] {
-  return [...root.querySelectorAll<SVGElement>('*')].filter((e) => [...e.attributes].some((a) => a.name.startsWith(PREFIX))).map(bind);
+  const bounds = [...root.querySelectorAll<SVGElement>('*')].filter((e) => [...e.attributes].some((a) => a.name.startsWith(PREFIX))).map(bind);
+  const shown = ({ text, visible }: Binding) => text && !visible.true && !visible.false;
+  const written = new Set(bounds.filter((b) => shown(b.binding)).map((b) => b.binding.tag));
+  for (const { binding } of bounds) binding.besideValue = binding.tag === null && binding.quality !== null && written.has(binding.quality);
+  return bounds;
 }
 
 export function byTag(bounds: Bound[]): Map<string, Bound[]> {
@@ -198,7 +204,7 @@ function geometryAt(fill: Fill, value: number, original: Record<string, string>)
 
 function textFor(binding: Binding, state: TagState | null, tag: TagInfo | undefined): string | null {
   if (!binding.text) return null;
-  if (binding.tag === null) return state?.quality === 'GOOD' ? '' : qualityWord(state, tag);
+  if (binding.tag === null) return state?.quality === 'GOOD' || binding.besideValue ? '' : qualityWord(state, tag);
   if (!usable(state)) return qualityWord(state, tag);
   const plain = typeof state.value === 'number' && binding.format === null;
   const body = plain ? formatReading(state.value as number, tag) : formatPrintf(binding.format ?? '%s', state.value);
