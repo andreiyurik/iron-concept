@@ -15,6 +15,7 @@ iron-config = { path = "../iron-config" }
 iron-domain = { path = "../iron-domain" }
 iron-logic = { path = "../iron-logic" }
 roxmltree = { version = "0.21.3", features = ["positions"] }
+rustls = { version = "0.23.48", default-features = false }
 serde = { version = "1", features = ["derive"] }
 calamine = { version = "0.40.0", default-features = false }
 serde_json = "1"

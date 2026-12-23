@@ -160,7 +160,8 @@ The exchanges are pinned in
   `IRON_SITE_TOKEN_FILE`, and `IRON_SITE_CERT`, a PEM file, for a
   self-signed site. The token MUST NOT appear in an answer or an error, MUST
   NOT be sent over plain HTTP to another machine, and MUST NOT follow a
-  redirect. `REQ-AGT-023 integration`
+  redirect. When the certificate is trusted but made for other addresses, the
+  error names them. `REQ-AGT-023 integration`
 
 The credential is a [read token](security.md#read-tokens): the server
 refuses everything but reading, whatever this client does. An agent that can
