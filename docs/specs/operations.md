@@ -163,6 +163,13 @@ a change must pass. These gates are requirements on the repository.
 - An API of a third-party library MUST be verified against that library's
   current documentation for the pinned version. A model's memory of an API
   is not a source. `REQ-OPS-017 review`
+- CI MUST do what the beginner's guides say, with the built program and in the
+  guides' order: `first-project.md`, `alarms-and-commands.md` up to its first
+  command, `plc-logic.md`, and the lessons in `guides/learn/`. The commands, files,
+  and expected answers come from the Markdown. It MUST fail, with the file and the
+  line, on an answer that differs, on a block it has no rule for, and on an exercise
+  whose test does not fail before the solution and pass after it. It MUST print
+  every step it did not run and why, and fail when that list changes unreviewed. `REQ-OPS-027 ci`
 - Release artifacts MUST be reproducible from a tagged commit and published
   with checksums, signatures, and a software bill of materials. `REQ-OPS-018 ci pending`
 

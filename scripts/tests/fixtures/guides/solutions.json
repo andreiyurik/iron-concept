@@ -1,0 +1,69 @@
+{
+  "learn/1-a-blinking-lamp.md": {
+    "after": [
+      [
+        "plc/plc/room.st",
+        "T#1s",
+        "T#3s"
+      ]
+    ]
+  },
+  "learn/2-start-and-stop.md": {
+    "before": [
+      "iron generate tag room.door_stop --source modbus://plc/discrete/4 --type bool",
+      [
+        "plc/plc/room.st",
+        "(?<=  room_stop : BOOL;\\n)",
+        "  room_door_stop : BOOL;\n"
+      ]
+    ],
+    "after": [
+      [
+        "plc/plc/room.st",
+        "NOT room_stop;",
+        "NOT (room_stop OR room_door_stop);"
+      ]
+    ]
+  },
+  "learn/3-a-pit-and-a-pump.md": {
+    "after": [
+      [
+        "test/sim/scenarios/heavy_rain.yaml",
+        "\\Z",
+        "  - { at: 19s, expect: { sump.level.high: normal } }\n  - { at: 21s, expect: { sump.level.high: active } }\n"
+      ]
+    ]
+  },
+  "learn/4-protection.md": {
+    "before": [
+      [
+        "plc/ps_plc/sump.st",
+        "(?<=  sump_reset : BOOL;\\n)",
+        "  sump_motor_current : REAL;\n"
+      ]
+    ],
+    "after": [
+      [
+        "plc/ps_plc/sump.st",
+        "(?<=  dry_run : TON;\\n)",
+        "  overcurrent : TON;\n"
+      ],
+      [
+        "plc/ps_plc/sump.st",
+        "(?=  reset_pressed\\(CLK)",
+        "  overcurrent(IN := sump_motor_current > 12.0, PT := T#2s);\n"
+      ],
+      [
+        "plc/ps_plc/sump.st",
+        "dry_run\\.Q THEN",
+        "dry_run.Q OR overcurrent.Q THEN"
+      ]
+    ]
+  },
+  "learn/5-the-pump-station.md": {
+    "after": [
+      "iron generate tag station.no_pump --derived 'pump_1.fault && pump_2.fault' --type bool",
+      "iron generate alarm station.no_pump.trip --state true --priority 1 --message 'Both pumps failed'"
+    ]
+  }
+}
