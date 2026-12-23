@@ -406,6 +406,21 @@ site:
     }
 
     #[tokio::test(start_paused = true)]
+    async fn req_drv_087_no_rule_acts_on_an_invented_value_nor_steps_from_an_invented_feedback() {
+        let mut site = Site::new(|| Some(TimeZone::UTC));
+        site.reads("site.position", 10.0, Quality::Good).await;
+        site.reads("site.temperature", 35.0, Quality::Uncertain).await;
+        assert_eq!(site.sent().await, vec![], "the condition reads an invented value");
+        site.reads("site.position", 10.0, Quality::Uncertain).await;
+        site.reads("site.temperature", 35.0, Quality::Good).await;
+        let sent = site.sent().await;
+        assert!(
+            !sent.is_empty() && sent.iter().all(|entry| !entry.issued()),
+            "max_step is not measured from an invented feedback: {sent:#?}"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn req_cmd_031_a_rule_that_cannot_read_its_input_raises_blind_until_it_can() {
         let mut site = Site::new(|| Some(TimeZone::UTC));
         site.reads("site.position", 10.0, Quality::Good).await;

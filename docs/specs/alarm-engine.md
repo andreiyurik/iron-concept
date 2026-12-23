@@ -169,9 +169,10 @@ given. Roles are ordered viewer < operator < engineer < admin.
   any referenced tag not `GOOD`, or no value, means it does not hold), and
   add a journal entry each time an alarm enters or leaves suppression. An
   alarm enters suppression as soon as the condition holds. It leaves only
-  when, for the alarm's whole `on_delay`, the condition has not held and
-  the alarm's own tag has had a value that is not `BAD`; either one
-  failing starts the time over. Within one batch, suppression is brought
+  when the condition has not held for the alarm's whole `on_delay`, counting
+  only the time in which the alarm's own tag had a value that is not `BAD`:
+  a `BAD` tag pauses the count, and only the condition holding again
+  starts it over. Within one batch, suppression is brought
   up to date before the batch's alarm events are applied. A restart keeps
   the suppression the journal holds and starts the time over. `REQ-ALM-018 unit`
 - An activation that began and returned to normal while the alarm was
@@ -190,7 +191,9 @@ alarms of the equipment that stood still: its
 without knowing about suppression, so an alarm whose `off_delay` is longer
 than its `on_delay` may still be active, and is announced, when the
 `on_delay` ends: give a suppressed alarm an `off_delay` no longer than its
-`on_delay`.
+`on_delay`. An alarm without `on_delay` can still be announced at a motor
+start, because it leaves suppression at once. The time is the server's wall
+clock, so a clock stepped forward can end the wait early.
 
 ### A lost connection
 
@@ -204,8 +207,10 @@ system tag `_iron.server.connections.<alias>`, held by the journal and
 - The server MUST raise the alarm `offline`, priority 1, when the
   connection's `online` tag
   ([protocol-drivers.md](protocol-drivers.md#system-tags)) has been
-  `false` for 60 s, and return it to normal when it has been `true` for
-  10 s. It is one alarm for the connection, however many tags it carries.
+  `false` for 60 s, and return it to normal when the outage is over: when
+  the tag has been `true` for 30 s without a break. A shorter return
+  neither starts the 60 s over nor clears the alarm, so a link that flaps
+  is one outage. It is one alarm for the connection, however many tags it carries.
   A restart neither clears nor repeats one that stands, and raises one for
   a connection that is still dead 60 s after the start. `REQ-ALM-024 integration`
 - While the connection is online, the server MUST raise the alarm
@@ -215,11 +220,14 @@ system tag `_iron.server.connections.<alias>`, held by the journal and
   that share a topic; for any other protocol it is all tags of the
   connection. It is one alarm for the connection, judged once a minute: a
   device that falls silent later is a new activation. The log names the
-  tags. It returns to normal when no device is silent or the connection
-  itself is lost. The times start over at a restart, so a device still
-  silent after it is announced again. `REQ-ALM-025 unit`
+  tags. It returns to normal when no device is silent. While the
+  connection is offline nothing about its devices is known: the alarm stays
+  as it is, acknowledgment included, and the times stand still. A restart
+  does not clear it, but starts the times over, so a device still silent
+  after it is announced again. `REQ-ALM-025 unit`
 
-With `--sim` no connection is opened, so neither is raised.
+A lost network switch gives one alarm for each connection behind it, not one
+for the switch. With `--sim` no connection is opened, so neither is raised.
 
 ### Annunciation and notification
 

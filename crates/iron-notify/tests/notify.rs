@@ -520,6 +520,31 @@ fn req_his_018_the_historian_full_alarm_is_notified_like_any_priority_1_alarm() 
 }
 
 #[test]
+fn req_alm_024_a_lost_connection_is_told_in_words_a_person_understands_and_escalates() {
+    let tg = FakeTelegram::start();
+    let mut site = Site::new("offline", NOTIFICATIONS, telegram(&tg.base()), Settings::default());
+    let (connection, _) = iron_config::system_alarms::system_alarms(&site.project)
+        .into_iter()
+        .find(|(key, _)| key.alarm == iron_config::system_alarms::OFFLINE_ALARM)
+        .unwrap();
+    let raised =
+        DataMessage::Alarm(AlarmEvent { tag: connection.tag, alarm: connection.alarm, transition: AlarmTransition::Active, ts: at(T0) });
+    let entries = site.journal.apply(&[raised], &[], at(T0)).unwrap();
+    site.tell(&entries, None);
+    site.pump(T0);
+    let first = tg.take();
+    site.pump(T0 + 5 * MINUTE);
+    let second = tg.take();
+    assert_eq!((chats(&first), chats(&second)), (vec!["42".to_string()], vec!["-100777".to_string()]));
+    for (request, what) in [(&first[0], "P1 ACTIVE"), (&second[0], "P1 UNACKNOWLEDGED FOR 5 min")] {
+        let text = visible(&request.text());
+        for part in [what, "No connection to ip_10_0_0_5: its values are unknown, and commands to it do not arrive"] {
+            assert!(text.contains(part), "'{part}' missing from {text}");
+        }
+    }
+}
+
+#[test]
 fn req_ntf_018_the_published_health_tags_are_the_ones_the_manifest_names() {
     let site = Site::new("names", NOTIFICATIONS, telegram(&closed_port()), Settings::default());
     let published: Vec<TagPath> = site.dispatch.system_tags().into_iter().map(|TagValue { tag, .. }| tag).collect();
