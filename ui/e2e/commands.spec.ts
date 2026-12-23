@@ -49,17 +49,51 @@ test('the vent: set to 40 %, confirmed by its feedback, and journaled', async ({
   });
 });
 
-test('a setpoint outside the limits is refused by the Command Service and nothing is sent', async ({ page }) => {
+test('REQ-VIS-050: a setpoint outside the limits is refused at the field with the limits named, before any Confirm', async ({ page }) => {
   await page.goto('/#/commands');
   const control = page.getByTestId(`command-${vent}`);
   await expect(control).toBeVisible({ timeout: 20_000 });
   await control.getByTestId('setpoint-input').fill('150');
   await control.getByTestId('send-button').click();
-  await control.getByTestId('confirm-button').click();
-  await expect(control.getByTestId('command-error')).toContainText('out_of_limits');
-  await expect(control.getByTestId('command-state')).toHaveAttribute('data-state', 'REJECTED');
+  await expect(control.getByTestId('command-error')).toHaveText('Enter a value from 0 % to 100 %.');
+  await expect(control.getByTestId('confirm-step')).toHaveCount(0);
+  await control.getByTestId('setpoint-input').fill('100');
+  await expect(control.getByTestId('command-error')).toHaveCount(0);
+  await control.getByTestId('send-button').click();
+  await expect(control.getByTestId('confirm-step')).toContainText('100 %');
+});
+
+test('REQ-VIS-049: the journal and the dialog give a reason as a sentence, and the code is in the details', async ({ page }) => {
+  await page.goto('/#/commands');
+  const data = { command: vent, value: 150, request_id: 'bare-code', confirmed: true };
+  expect((await page.request.post('/api/v1/commands', { data })).status()).toBe(422);
+  const said = 'The value is outside the limits 0 to 100 of this command.';
+  await expect(page.getByTestId(`command-${vent}`).getByTestId('command-state')).toContainText(said, { timeout: 10_000 });
   const row = page.locator(`[data-testid="journal-row"][data-command="${vent}"][data-state="REJECTED"]`).first();
-  await expect(row).toContainText('out_of_limits');
+  await expect(row).toContainText(said);
+  await expect(row.getByText('out_of_limits')).toBeHidden();
+  await row.getByText(said).click();
+  await expect(row.getByText('out_of_limits')).toBeVisible();
+});
+
+test.describe('a browser set to American English', () => {
+  test.use({ locale: 'en-US' });
+
+  test('REQ-VIS-052: times are on a 24-hour clock, with the date when it is not today', async ({ page }) => {
+    const yesterday = Date.now() - 24 * 3_600_000;
+    await page.request.post('/api/v1/commands', { data: { command: vent, value: 150, request_id: 'clock-1', confirmed: true } });
+    await page.route('**/api/v1/commands', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.commands[1] = { ...body.commands[0], id: 'cmd-yesterday', issued_at: yesterday };
+      await route.fulfill({ response, json: body });
+    });
+    await page.goto('/#/commands');
+    const times = page.locator('[data-testid="journal-row"] td:first-child');
+    await expect(times.nth(0)).toHaveText(/^\d\d:\d\d:\d\d$/);
+    await expect(times.nth(1)).toHaveText(/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/);
+    await expect(page.locator('main')).not.toContainText(/\d [AP]M/);
+  });
 });
 
 test('REQ-CMD-023: resuming automation leaves manual and sends nothing', async ({ page }) => {

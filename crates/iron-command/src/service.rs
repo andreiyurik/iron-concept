@@ -376,7 +376,7 @@ impl Service {
         let mut new = self.new_command(&request, actor, now);
         let found = self.definitions.get_key_value(request.command.as_str()).map(|(path, d)| (path.clone(), d.clone()));
         let Some((path, definition)) = found else {
-            let message = format!("no command '{}' is declared in config/commands/", request.command);
+            let message = format!("the command {} does not exist in the running configuration", request.command);
             let entry = self.refuse(new, "unknown_command", &message).await?;
             return Ok(Submitted::Unknown(entry));
         };

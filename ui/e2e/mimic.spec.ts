@@ -122,6 +122,12 @@ test('REQ-VIS-013: a tag with no value yet is named NO VALUE in a mimic', async 
   await expect(page.getByTestId('mimic').locator('#humidity')).toHaveAttribute('data-quality', 'UNKNOWN');
 });
 
+test('REQ-VIS-051: a mimic button carries the … of a control that asks first', async ({ page }) => {
+  await page.goto('/#/mimics');
+  await expect(page.locator('#vent-label')).toHaveText('VENT 40…', { timeout: 20_000 });
+  await expect(page.locator('#zone-label')).toHaveText('Zone 1');
+});
+
 test('REQ-VIS-014: a mimic button asks for confirmation, and only Confirm sends the command to the Command Service', async ({
   page,
 }) => {

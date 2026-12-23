@@ -1,4 +1,4 @@
-import { areaOfTag, formatExact, formatValue, humanize, tagLabel } from './display';
+import { areaOfTag, formatExact, formatValue, humanize, qualityText, sentence, tagLabel } from './display';
 import type { CommandDefinition, CommandEntry, TagInfo, TagState, Words } from './types';
 
 const UNKNOWN_TEXT = 'outcome unknown — the write may or may not have happened; check the process';
@@ -28,12 +28,13 @@ export function feedbackText(
   if (!state || state.value === null) return 'UNKNOWN';
   const reading = formatValue(state, tags.get(path));
   const text = typeof state.value === 'boolean' ? (words?.get(path)?.[`${state.value}`] ?? shown(state.value, null)) : def.unit ? `${reading} ${def.unit}` : reading;
-  return state.quality === 'GOOD' ? text : `${text} ${state.quality}`;
+  return state.quality === 'GOOD' ? text : `${text} ${qualityText(state, tags.get(path))}`;
 }
 
-export function describe(entry: CommandEntry): string {
+export function describe(entry: CommandEntry, told = ''): string {
   if (entry.outcome_unknown && !entry.final) return UNFOLLOWED_TEXT;
-  const reason = entry.reason ? ` (${entry.reason})` : '';
+  const why = entry.explanation && sentence(entry.explanation);
+  const reason = why && why !== told ? `. ${why}` : '';
   switch (entry.state) {
     case 'ISSUED':
       return 'sent — waiting for the edge';
@@ -47,9 +48,9 @@ export function describe(entry: CommandEntry): string {
     case 'CONFIRMED':
       return 'succeeded — the feedback reached the new value';
     case 'REJECTED':
-      return `rejected${reason} — nothing was written`;
+      return `rejected — nothing was written${reason}`;
     case 'EXPIRED':
-      return `expired${reason} — the edge did not execute it`;
+      return `expired — nothing was written${reason}`;
     case 'FAILED':
       return entry.outcome_unknown ? UNKNOWN_TEXT : `failed${reason}`;
   }

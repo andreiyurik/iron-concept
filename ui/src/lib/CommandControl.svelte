@@ -52,10 +52,16 @@
     return Number.isFinite(n) ? n : null;
   }
 
+  function outside(value: number | boolean): string {
+    if (!def.limits || typeof value === 'boolean') return '';
+    const [low, high] = def.limits;
+    return value < low || value > high ? `Enter a value from ${shown(low, def.unit)} to ${shown(high, def.unit)}.` : '';
+  }
+
   function ask(): void {
     const value = parsed();
-    mistake = value !== null ? '' : def.type === 'bool' ? 'Choose On or Off.' : 'Enter a number.';
-    if (value !== null) flow.ask(def.command, value);
+    mistake = value === null ? (def.type === 'bool' ? 'Choose On or Off.' : 'Enter a number.') : outside(value);
+    if (value !== null && mistake === '') flow.ask(def.command, value);
   }
 
   async function send(): Promise<void> {
@@ -87,7 +93,7 @@
           <Select label="Setpoint" options={BOOL_CHOICES} value={String(draft ?? '')} onchange={(v) => (draft = v)} testid="setpoint-input" disabled={locked} />
         {:else}
           <span class="k-field" data-size="md">
-            <input class="k-input" type="number" step="any" min={def.limits?.[0]} max={def.limits?.[1]} bind:value={draft} data-testid="setpoint-input" disabled={locked} />
+            <input class="k-input" type="number" step="any" min={def.limits?.[0]} max={def.limits?.[1]} bind:value={draft} oninput={() => (mistake = '')} aria-invalid={mistake !== ''} data-testid="setpoint-input" disabled={locked} />
           </span>
         {/if}
         {#if def.unit}<span class="muted">{def.unit}</span>{/if}
@@ -110,7 +116,7 @@
     {#if entry}
       <p class="state" class:fault-text={unsuccessful(entry)} aria-live="polite" data-testid="command-state" data-state={entry.state}>
         <Badge tone={unsuccessful(entry) ? 'fault' : 'neutral'}>{COMMAND_STATE_WORDS[entry.state]}</Badge>
-        {shown(entry.value, def.unit)} · {describe(entry)}{#if entry.corrections > 0}<Badge tone="fault">{entry.corrections} correction(s) arrived later — see the journal</Badge>{/if}
+        {shown(entry.value, def.unit)} · {describe(entry, refusal)}{#if entry.corrections > 0}<Badge tone="fault">{entry.corrections} correction(s) arrived later — see the journal</Badge>{/if}
       </p>
     {/if}
   {/if}
