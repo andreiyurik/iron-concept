@@ -40,6 +40,8 @@ jobs:
         run: |
           set -euo pipefail
           strings target/debug/iron | grep -q 'data-testid' || { echo "::error::ui/dist was not embedded"; exit 1; }
+      - name: The beginner's guides do what they say
+        run: python3 scripts/guides-run.py --iron target/debug/iron
       - name: Install Chromium, and Firefox for the editor's keys, for the pinned Playwright
         working-directory: ui
         run: npx playwright install --with-deps chromium firefox
