@@ -108,7 +108,9 @@ iron probe gh_node_1 --expect zone_1.air_temperature=23.5 --write   # put the or
 ```
 
 The host is `HOST`, `HOST:PORT`, or a connection name from
-`config/connections.yaml`, whose host, port, and unit are then used. A device
+`config/connections.yaml`, whose host, port, and unit are then used. A plain
+word that is neither a connection nor a host the network knows is refused
+with the closest connection's name. A device
 on a serial port or an RTU gateway is probed by its connection name, one unit
 at a time ([protocol-drivers.md](protocol-drivers.md#modbus-rtu)). A scan
 reports, per table and address, the value, a Modbus exception with its

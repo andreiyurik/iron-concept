@@ -19,6 +19,7 @@ use iron_domain::time::Millis;
 use iron_domain::{Quality, TagType, Value as Reading};
 use serde_json::{json, Value as Json};
 use std::fmt::Write;
+use std::net::ToSocketAddrs;
 
 pub type Device = fn(&Target, Job) -> Scan;
 
@@ -127,8 +128,43 @@ fn plan(project: Option<&Project>, args: &Args) -> Result<Plan, String> {
         (None, Some(at)) => (Some(pair_request(at)?), None, None),
         (None, None) => (None, None, None),
     };
+    if connection.is_none() && is_plain_word(&args.host) && (args.host.as_str(), DEFAULT_PORT).to_socket_addrs().is_err() {
+        return Err(no_such_connection(project, &args.host));
+    }
     let ranges = if ranges.is_empty() && at.is_none() { vec![DEFAULT_RANGE] } else { ranges };
     Ok(Plan { target, uri_host, job: Job { ranges, at }, ty, expected, tag })
+}
+
+fn is_plain_word(host: &str) -> bool {
+    !host.contains(['.', ':', '/'])
+}
+
+fn no_such_connection(project: Option<&Project>, name: &str) -> String {
+    let connections = project.iter().flat_map(|p| &p.connections);
+    let modbus = connections.filter(|(_, c)| c.settings.modbus().is_some()).map(|(known, _)| known.as_str());
+    let hint = match closest(modbus, name) {
+        Some(known) => format!("did you mean {known}?"),
+        None => "add the connection, or give the device's address, such as 192.168.1.50".into(),
+    };
+    format!("config/connections.yaml has no connection '{name}', and the network knows no host of that name; {hint}")
+}
+
+fn closest<'a>(known: impl Iterator<Item = &'a str>, wanted: &str) -> Option<&'a str> {
+    let alike = known.map(|name| (letters_apart(name, wanted), name));
+    alike.filter(|(apart, name)| *apart <= name.len().max(wanted.len()) / 3).min().map(|(_, name)| name)
+}
+
+fn letters_apart(a: &str, b: &str) -> usize {
+    let mut row: Vec<usize> = (0..=b.chars().count()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut diagonal = std::mem::replace(&mut row[0], i + 1);
+        for (j, y) in b.chars().enumerate() {
+            let replaced = diagonal + usize::from(x != y);
+            diagonal = row[j + 1];
+            row[j + 1] = replaced.min(diagonal + 1).min(row[j] + 1);
+        }
+    }
+    row[b.chars().count()]
 }
 
 fn modbus<'a>(host: &str, connection: &'a Connection) -> Result<&'a Settings, String> {

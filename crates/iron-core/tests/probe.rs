@@ -69,6 +69,21 @@ fn a_tag_on_another_host_names_the_probe_to_run_and_a_build_without_a_device_say
 }
 
 #[test]
+fn req_fld_003_a_word_that_is_no_connection_and_no_host_names_the_file_and_the_closest_connection() {
+    let dir = project();
+    std::fs::write(dir.join("config/connections.yaml"), "sensor_1: { host: 127.0.0.1 }\nboiler: { host: 127.0.0.1 }\n").unwrap();
+    let context = Context::new(Scope::Project(dir.path()), Some(level_device), ACCEPTED);
+    let run = |host: &str| ops::run(ops::find("probe").unwrap(), &context, json!({ "host": host }).as_object().unwrap());
+    let near = run("sensor_9").unwrap_err();
+    assert!(near.contains("config/connections.yaml has no connection 'sensor_9'") && near.contains("did you mean sensor_1?"), "{near}");
+    let far = run("no_such_device").unwrap_err();
+    assert!(far.contains("no connection 'no_such_device'") && far.contains("192.168.1.50") && !far.contains("did you mean"), "{far}");
+    for host in ["sensor_1", "localhost", "127.0.0.1", "127.0.0.1:1502", "plc.invalid"] {
+        assert!(run(host).is_ok(), "{host}");
+    }
+}
+
+#[test]
 fn req_agt_019_a_byte_order_a_rule_depends_on_is_left_to_a_person() {
     let dir = project();
     std::fs::create_dir_all(dir.join("config/commands")).unwrap();
