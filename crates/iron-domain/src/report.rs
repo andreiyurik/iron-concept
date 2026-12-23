@@ -31,20 +31,24 @@ impl<K: Ord + Clone> Throttle<K> {
     }
 
     pub fn admit(&mut self, key: &K, now: Instant) -> Option<Admitted> {
+        self.admit_with(key, 0, now)
+    }
+
+    pub fn admit_with(&mut self, key: &K, held_back_before: u32, now: Instant) -> Option<Admitted> {
         match self.windows.get_mut(key) {
             Some(window) if now.saturating_duration_since(window.opened) < self.quiet => {
-                window.suppressed = window.suppressed.saturating_add(1);
+                window.suppressed = window.suppressed.saturating_add(held_back_before).saturating_add(1);
                 None
             }
             Some(window) => {
-                let suppressed = window.suppressed;
+                let suppressed = window.suppressed.saturating_add(held_back_before);
                 *window = Window { opened: now, suppressed: 0 };
                 Some(Admitted { suppressed })
             }
             None => {
                 self.make_room(now);
                 self.windows.insert(key.clone(), Window { opened: now, suppressed: 0 });
-                Some(Admitted { suppressed: 0 })
+                Some(Admitted { suppressed: held_back_before })
             }
         }
     }

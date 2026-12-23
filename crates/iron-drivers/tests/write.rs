@@ -5,10 +5,12 @@ use std::time::Duration;
 use common::{
     device, drain, listen, next_reading, soon, writes, InMemory, ILLEGAL_DATA_ADDRESS, WRITE_COIL, WRITE_REGISTER, WRITE_REGISTERS,
 };
+use iron_domain::command::grace;
 use iron_domain::decode::{encode, ByteOrder};
 use iron_domain::path::Alias;
 use iron_domain::poll::Outcome;
 use iron_domain::source::Table;
+use iron_domain::time::Millis;
 use iron_domain::{TagType, Value};
 use iron_drivers::backoff::Backoff;
 use iron_drivers::modbus::pdu::Reply;
@@ -252,4 +254,27 @@ async fn req_drv_033_a_write_that_finds_the_queue_full_is_told_so_not_that_the_c
     let written = outcomes.iter().filter(|o| matches!(o, WriteOutcome::ReadBack(_))).count();
     assert_eq!((busy, written), (4, 16));
     assert!(connection.health().online());
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_cmd_009_the_grace_window_outlasts_the_slowest_write_and_read_back() {
+    for retries in 0..4 {
+        let dev = device();
+        let (writer, writes_inbox) = write_channel();
+        let (tx, mut rx) = mpsc::channel(64);
+        let config = config(retries);
+        let timeout = config.timeout;
+        let _connection =
+            spawn_writable(config, vec![polled(Table::Holding, 0)], InMemory(dev.clone()), tx, quick(), writes_inbox).unwrap();
+        next_reading(&mut rx).await;
+        let _seen = drain(rx);
+        dev.lock().unwrap().answer_delays = [timeout - Duration::from_millis(1)].into();
+        dev.lock().unwrap().hang_read_back = true;
+        let sent = Instant::now();
+        assert_eq!(writer.write(0x10, WriteData::Registers(vec![40]), soon()).await, WriteOutcome::ReadBackFailed);
+        let took = sent.elapsed();
+        let attempts = retries + 2;
+        assert!(took > timeout * attempts - timeout / 2 && took <= timeout * attempts, "{took:?} with {retries} retries");
+        assert!(took <= grace(Millis::ZERO, Millis::from_duration(timeout), retries).to_duration());
+    }
 }

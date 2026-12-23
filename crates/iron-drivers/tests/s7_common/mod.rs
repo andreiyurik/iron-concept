@@ -3,6 +3,8 @@
 use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use iron_config::model::Connection as Declared;
@@ -60,6 +62,26 @@ impl Running {
             }
         }
         seen
+    }
+
+    pub async fn polls_go_on_under_nonstop_commands(&mut self) {
+        let handle = self.driver.write_handle();
+        let written = Arc::new(AtomicUsize::new(0));
+        let mut writers = tokio::task::JoinSet::new();
+        for i in 1..=8 {
+            let target = handle.target(&address(&format!("DB10.DBW{}", 2 * i)), TagType::Int16).unwrap();
+            let written = Arc::clone(&written);
+            writers.spawn(async move {
+                while target.write(Value::Number(1.0), Instant::now() + Duration::from_secs(60)).await != Execution::Down {
+                    written.fetch_add(1, Ordering::SeqCst);
+                }
+            });
+        }
+        let mut polls = 0;
+        while polls < 3 || written.load(Ordering::SeqCst) < 100 {
+            polls += 1;
+            tokio::time::timeout(Duration::from_secs(5), self.latest(1)).await.expect("commands stopped the polling");
+        }
     }
 
     pub async fn notice(&mut self) -> (&'static str, String) {

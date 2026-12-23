@@ -1,5 +1,7 @@
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use iron_config::protocol::mqtt::{self, Security, Settings};
@@ -201,6 +203,39 @@ async fn a_command(port: u16) {
     assert_eq!((&heard.payload[..], heard.retain, heard.dup, heard.qos), (&b"ON"[..], false, false, QoS::AtMostOnce));
     pump.says("plant/pump/state", "ON").await;
     watched.outcome(0, Outcome::Value(ON)).await;
+}
+
+async fn commands_nonstop(port: u16) {
+    let mut pump = Device::connect(port, "pump", None).await;
+    let driver = Plant::on(port).driver(&[(LEVEL, TagType::Float32)]);
+    let mut watched = Watched::with_room_for(4096, &driver);
+    watched.outcome(0, Outcome::Silent).await;
+    let handle = driver.write_handle();
+    let written = Arc::new(AtomicUsize::new(0));
+    let mut writers = tokio::task::JoinSet::new();
+    for _ in 0..8 {
+        let (target, written) = (handle.target(&address(COMMAND), TagType::Bool).unwrap(), Arc::clone(&written));
+        writers.spawn(async move {
+            loop {
+                if target.write(ON, soon()).await == Execution::ReadBackFailed {
+                    written.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+        });
+    }
+    let mut level = 0;
+    while level < 5 || written.load(Ordering::SeqCst) < 50 {
+        level += 1;
+        let said = Instant::now();
+        pump.says("plant/level", &format!(r#"{{"level":{level}}}"#)).await;
+        watched.outcome(0, number(f64::from(level))).await;
+        assert!(said.elapsed() < Duration::from_secs(10), "commands held a value back for {:?}", said.elapsed());
+    }
+}
+
+#[tokio::test]
+async fn req_drv_008_nonstop_commands_hold_no_mqtt_value_back() {
+    commands_nonstop(Broker::start().await.port).await;
 }
 
 #[tokio::test]
@@ -522,7 +557,7 @@ impl Mosquitto {
 }
 
 #[tokio::test]
-async fn req_drv_068_069_070_071_072_074_interoperate_with_mosquitto() {
+async fn req_drv_008_068_069_070_071_072_074_interoperate_with_mosquitto() {
     let Some(program) = std::env::var_os(MOSQUITTO_ENV) else {
         eprintln!("skipped: set {MOSQUITTO_ENV} to the mosquitto program to run this test");
         return;
@@ -531,6 +566,7 @@ async fn req_drv_068_069_070_071_072_074_interoperate_with_mosquitto() {
     let mut mosquitto = Mosquitto::start(&program, port).await;
     a_command(mosquitto.port).await;
     values_and_quality(mosquitto.port).await;
+    commands_nonstop(mosquitto.port).await;
     let mut watched = Plant::on(port).watch(&[(LEVEL, TagType::Float32)]);
     watched.outcome(0, Outcome::Silent).await;
     mosquitto.process.kill().await.unwrap();

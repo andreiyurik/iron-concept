@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use iron_config::protocol::mqtt::Address;
 use iron_domain::poll::Outcome;
-use iron_domain::report::{quoted, Throttle, QUIET};
+use iron_domain::report::{quoted, Admitted, Throttle, QUIET};
 use iron_domain::time::Millis;
 use iron_domain::{TagType, Value};
 use tokio::time::Instant;
@@ -12,11 +12,20 @@ use super::{
     payload, AVAILABILITY_UNREADABLE, AVAILABILITY_UNSAID, DEVICE_OFFLINE, PAYLOAD_UNREADABLE, SUBSCRIPTION_REFUSED, TOPIC_SILENT,
 };
 
-const COMPLAIN_AGAIN: Duration = Duration::from_secs(60);
 const PAYLOAD_SHOWN: usize = 60;
 
 pub(super) type Notice = (&'static str, String);
-type NoticeOfPayload = (Notice, Option<String>);
+
+#[derive(Debug, PartialEq)]
+pub(super) struct Told {
+    pub notice: Notice,
+    pub payload: Option<String>,
+    pub repeats: u32,
+}
+
+fn told(notice: Notice) -> Told {
+    Told { notice, payload: None, repeats: 0 }
+}
 
 #[derive(Clone)]
 pub(super) struct Reader {
@@ -74,25 +83,15 @@ struct Watched {
     heard: Instant,
     silent: bool,
     refused: bool,
-    quiet_until: Option<Instant>,
-}
-
-impl Watched {
-    fn complains(&mut self, now: Instant) -> bool {
-        let due = self.quiet_until.is_none_or(|until| now >= until);
-        if due {
-            self.quiet_until = Some(now + COMPLAIN_AGAIN);
-        }
-        due
-    }
 }
 
 pub(super) struct Watch<'a> {
     topics: &'a Topics,
     points: Vec<Watched>,
     changed: BTreeSet<usize>,
-    notices: Vec<NoticeOfPayload>,
+    notices: Vec<Told>,
     announced: Throttle<(&'static str, String)>,
+    complaints: Throttle<usize>,
 }
 
 fn shown(payload: &[u8]) -> String {
@@ -108,10 +107,16 @@ impl<'a> Watch<'a> {
             heard: now,
             silent: false,
             refused: false,
-            quiet_until: None,
         };
         let points = topics.readers.iter().map(watched).collect::<Vec<_>>();
-        Watch { topics, changed: (0..points.len()).collect(), points, notices: Vec::new(), announced: Throttle::new(QUIET) }
+        Watch {
+            topics,
+            changed: (0..points.len()).collect(),
+            points,
+            notices: Vec::new(),
+            announced: Throttle::new(QUIET),
+            complaints: Throttle::new(QUIET),
+        }
     }
 
     pub fn refused(&mut self, topic: &str) {
@@ -121,7 +126,7 @@ impl<'a> Watch<'a> {
             self.changed.insert(i);
         }
         let hint = "allow IRON's user to read this topic on the broker";
-        self.notices.push(((SUBSCRIPTION_REFUSED, format!("topic={} hint={}", quoted(topic), quoted(hint))), None));
+        self.notices.push(told((SUBSCRIPTION_REFUSED, format!("topic={} hint={}", quoted(topic), quoted(hint)))));
     }
 
     pub fn message(&mut self, topic: &str, payload: &[u8], retained: bool, now: Instant) {
@@ -144,8 +149,8 @@ impl<'a> Watch<'a> {
             None => Some((AVAILABILITY_UNREADABLE, Some(shown(payload)))),
         };
         if let Some((what, payload)) = trouble {
-            if self.announced.admit(&(what, topic.to_string()), now.into_std()).is_some() {
-                self.notices.push(((what, format!("topic={}", quoted(topic))), payload));
+            if let Some(Admitted { suppressed }) = self.announced.admit(&(what, topic.to_string()), now.into_std()) {
+                self.notices.push(Told { notice: (what, format!("topic={}", quoted(topic))), payload, repeats: suppressed });
             }
         }
         for &i in points {
@@ -167,20 +172,24 @@ impl<'a> Watch<'a> {
         point.said = Some(Said { value: read.as_ref().ok().copied(), old: retained });
         self.changed.insert(i);
         let topic = quoted(&reader.address.topic);
-        match (read, &reader.address.availability) {
-            (Err(cause), _) if point.complains(now) => {
+        let trouble = match (read, &reader.address.availability) {
+            (Err(cause), _) => {
                 let field = if reader.address.field.is_empty() {
                     String::new()
                 } else {
                     format!(" field={}", quoted(&reader.address.field.join(".")))
                 };
                 let detail = format!("topic={topic}{field} cause={}", quoted(&cause));
-                self.notices.push(((PAYLOAD_UNREADABLE, detail), Some(shown(payload))));
+                Some(((PAYLOAD_UNREADABLE, detail), Some(shown(payload))))
             }
-            (Ok(_), Some(availability)) if !retained && point.presence == Presence::Unsaid && point.complains(now) => {
-                self.notices.push(((AVAILABILITY_UNSAID, format!("topic={topic} availability={}", quoted(availability))), None));
+            (Ok(_), Some(availability)) if !retained && point.presence == Presence::Unsaid => {
+                Some(((AVAILABILITY_UNSAID, format!("topic={topic} availability={}", quoted(availability))), None))
             }
-            _ => {}
+            _ => None,
+        };
+        let Some((notice, payload)) = trouble else { return };
+        if let Some(Admitted { suppressed }) = self.complaints.admit(&i, now.into_std()) {
+            self.notices.push(Told { notice, payload, repeats: suppressed });
         }
     }
 
@@ -227,7 +236,7 @@ impl<'a> Watch<'a> {
             silent.insert((reader.address.topic.as_str(), reader.limit.unwrap_or(Millis::ZERO).text()));
         }
         self.notices
-            .extend(silent.into_iter().map(|(topic, limit)| ((TOPIC_SILENT, format!("topic={} max_age={limit}", quoted(topic))), None)));
+            .extend(silent.into_iter().map(|(topic, limit)| told((TOPIC_SILENT, format!("topic={} max_age={limit}", quoted(topic))))));
     }
 
     fn outcome(&self, i: usize) -> Outcome {
@@ -242,7 +251,7 @@ impl<'a> Watch<'a> {
         }
     }
 
-    pub fn take_changes(&mut self) -> (Vec<(usize, Outcome)>, Vec<NoticeOfPayload>) {
+    pub fn take_changes(&mut self) -> (Vec<(usize, Outcome)>, Vec<Told>) {
         let changed = std::mem::take(&mut self.changed);
         (changed.into_iter().map(|i| (i, self.outcome(i))).collect(), std::mem::take(&mut self.notices))
     }
@@ -267,7 +276,7 @@ mod tests {
 
     fn after(watch: &mut Watch<'_>) -> (Vec<Outcome>, Vec<&'static str>) {
         let (_, notices) = watch.take_changes();
-        ((0..watch.points.len()).map(|i| watch.outcome(i)).collect(), notices.into_iter().map(|((what, _), _)| what).collect())
+        ((0..watch.points.len()).map(|i| watch.outcome(i)).collect(), notices.into_iter().map(|told| told.notice.0).collect())
     }
 
     fn on(on: bool) -> Value {
@@ -335,13 +344,16 @@ mod tests {
         let (outcomes, notices) = watch.take_changes();
         assert_eq!(outcomes, [(0, Outcome::Undecodable)]);
         let detail = "topic=t field=temp cause=\"not a number\"";
-        assert_eq!(notices, [((PAYLOAD_UNREADABLE, detail.to_string()), Some("{\"temp\":\"broken\"}".to_string()))]);
+        let first =
+            Told { notice: (PAYLOAD_UNREADABLE, detail.to_string()), payload: Some("{\"temp\":\"broken\"}".to_string()), repeats: 0 };
+        assert_eq!(notices, [first]);
         watch.message("t", b"x", false, now + MINUTE / 2);
         assert_eq!(after(&mut watch).1, Vec::<&str>::new());
         watch.message("t", b"x", false, now + MINUTE);
-        assert_eq!(after(&mut watch).1, [PAYLOAD_UNREADABLE]);
+        let again = watch.take_changes().1;
+        assert_eq!((again.len(), again[0].notice.0, again[0].repeats), (1, PAYLOAD_UNREADABLE, 1), "the one held back is counted");
         watch.message("t", &[0xff; 5000], false, now + 2 * MINUTE);
-        assert!(watch.take_changes().1[0].1.as_ref().unwrap().chars().count() < 200, "a long payload is cut");
+        assert!(watch.take_changes().1[0].payload.as_ref().unwrap().chars().count() < 200, "a long payload is cut");
     }
 
     #[test]
@@ -355,7 +367,8 @@ mod tests {
         }
         assert_eq!(after(&mut watch).1, [DEVICE_OFFLINE, AVAILABILITY_UNREADABLE]);
         watch.message("lamp/LWT", b"offline", false, now + MINUTE);
-        assert_eq!(after(&mut watch).1, [DEVICE_OFFLINE]);
+        let again = watch.take_changes().1;
+        assert_eq!((again.len(), again[0].notice.0, again[0].repeats), (1, DEVICE_OFFLINE, 99), "the 99 held back are counted");
     }
 
     #[test]

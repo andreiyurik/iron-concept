@@ -1,10 +1,11 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::net::TcpListener;
 
 pub const INPUTS: (u8, u16) = (0x81, 0);
 pub const OUTPUTS: (u8, u16) = (0x82, 0);
@@ -34,6 +35,8 @@ pub struct Plc {
     pub discard_writes: bool,
     pub ignore_reads: usize,
     pub close_on_write: bool,
+    pub answer_delays: VecDeque<Duration>,
+    pub bytes_per_fragment: usize,
     pub reads: Vec<Vec<Asked>>,
     pub writes: Vec<(Asked, Vec<u8>)>,
     pub longest_answer: usize,
@@ -52,6 +55,8 @@ pub fn plc(memory: impl IntoIterator<Item = ((u8, u16), Vec<u8>)>) -> Shared {
         discard_writes: false,
         ignore_reads: 0,
         close_on_write: false,
+        answer_delays: VecDeque::new(),
+        bytes_per_fragment: usize::MAX,
         reads: Vec::new(),
         writes: Vec::new(),
         longest_answer: 0,
@@ -69,7 +74,7 @@ pub async fn listen(plc: Shared) -> SocketAddr {
     address
 }
 
-async fn telegram(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
+async fn telegram<S: AsyncRead + Unpin>(stream: &mut S) -> io::Result<Vec<u8>> {
     let mut head = [0u8; 4];
     stream.read_exact(&mut head).await?;
     let mut body = vec![0u8; usize::from(u16::from_be_bytes([head[2], head[3]])) - 4];
@@ -77,7 +82,7 @@ async fn telegram(stream: &mut TcpStream) -> io::Result<Vec<u8>> {
     Ok(body)
 }
 
-async fn send(stream: &mut TcpStream, body: &[u8]) -> io::Result<()> {
+async fn send<S: AsyncWrite + Unpin>(stream: &mut S, body: &[u8]) -> io::Result<()> {
     let [high, low] = u16::try_from(body.len() + 4).unwrap().to_be_bytes();
     stream.write_all(&[&[3, 0, high, low], body].concat()).await
 }
@@ -166,7 +171,7 @@ fn answer(plc: &mut Plc, message: &[u8]) -> Option<Vec<u8>> {
     Some(answer)
 }
 
-async fn serve(mut stream: TcpStream, plc: Shared) -> io::Result<()> {
+pub async fn serve<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S, plc: Shared) -> io::Result<()> {
     let request = telegram(&mut stream).await?;
     if request[1] != 0xE0 || request[request.len() - 1] != plc.lock().unwrap().slot {
         return Ok(());
@@ -174,15 +179,22 @@ async fn serve(mut stream: TcpStream, plc: Shared) -> io::Result<()> {
     send(&mut stream, &[6, 0xD0, 0, 1, 0, 1, 0]).await?;
     loop {
         let message = telegram(&mut stream).await?;
-        let answered = {
+        let (answered, delay, fragment) = {
             let mut plc = plc.lock().unwrap();
             if plc.close_on_write && message[13] == 5 {
                 return Ok(());
             }
-            answer(&mut plc, &message[3..])
+            let delay = if message[13] == 0xF0 { None } else { plc.answer_delays.pop_front() };
+            (answer(&mut plc, &message[3..]), delay.unwrap_or_default(), plc.bytes_per_fragment)
         };
         if let Some(answered) = answered {
-            send(&mut stream, &[&[2, 0xF0, 0x80], &answered[..]].concat()).await?;
+            let last = answered.len().div_ceil(fragment) - 1;
+            for (i, part) in answered.chunks(fragment).enumerate() {
+                if i == last {
+                    tokio::time::sleep(delay).await;
+                }
+                send(&mut stream, &[&[2, 0xF0, if i == last { 0x80 } else { 0 }], part].concat()).await?;
+            }
         }
     }
 }

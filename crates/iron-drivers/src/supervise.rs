@@ -33,11 +33,11 @@ impl Link {
     }
 
     pub async fn notice(&self, what: &'static str, detail: String) -> bool {
-        self.notice_payload(what, detail, None).await
+        self.tell(what, detail, None, 0).await
     }
 
-    pub async fn notice_payload(&self, what: &'static str, detail: String, payload: Option<String>) -> bool {
-        self.emit(Event::Notice { connection: Arc::clone(&self.alias), what, detail, payload }).await
+    pub async fn tell(&self, what: &'static str, detail: String, payload: Option<String>, repeats: u32) -> bool {
+        self.emit(Event::Notice { connection: Arc::clone(&self.alias), what, detail, payload, repeats }).await
     }
 }
 
@@ -91,8 +91,9 @@ pub(crate) async fn supervise<S: Session>(session: Arc<S>, writes: Writes<S::Wri
             Err(_) => return,
         }
         let opened = opened.load(Ordering::SeqCst);
-        let refused = !opened && end.is_ok();
-        if (opened && S::HOLDS_VALUES) || (refused && !outage_reported) {
+        let panicked = end.is_err();
+        let refused = !opened && !panicked;
+        if panicked || (opened && S::HOLDS_VALUES) || (refused && !outage_reported) {
             outage_reported = true;
             let outcomes = (0..link.points).map(|i| (i, Outcome::Unreachable)).collect();
             if !link.reading(Instant::now(), outcomes).await {
@@ -211,6 +212,7 @@ mod tests {
             assert_eq!(outages::<true>(&[Attempt::Fails, Attempt::Panics, serving], answers).await, 2, "both outages, answered or not");
         }
         assert_eq!(outages::<false>(&[Attempt::Fails, serving], true).await, 0, "a polled point is reported by the scan that failed");
+        assert_eq!(outages::<false>(&[Attempt::Panics, serving], true).await, 1, "a scan that panicked reported nothing");
     }
 
     #[tokio::test(start_paused = true)]
