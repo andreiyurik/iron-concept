@@ -66,7 +66,9 @@ export function compareNames(a: string, b: string): number {
   const [left, right] = [a.split('.'), b.split('.')];
   const differing = left.findIndex((segment, i) => segment !== right[i]);
   if (differing === -1) return left.length - right.length;
-  return right[differing] === undefined ? 1 : numberedNames.compare(left[differing], right[differing]);
+  const [ours, theirs] = [left[differing], right[differing]];
+  if (theirs === undefined) return 1;
+  return numberedNames.compare(ours, theirs) || (ours < theirs ? -1 : 1);
 }
 
 export function inOrder<T>(list: readonly T[], nameOf: (item: T) => string): T[] {

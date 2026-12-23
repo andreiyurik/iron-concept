@@ -140,7 +140,13 @@ fn is_plain_word(host: &str) -> bool {
 }
 
 fn no_such_connection(project: Option<&Project>, name: &str) -> String {
-    let connections = project.iter().flat_map(|p| &p.connections);
+    let Some(project) = project.filter(|p| !p.connections.is_empty()) else {
+        return format!(
+            "the network knows no host '{name}', and there are no connections here to look for that name in; \
+             run this in the project's directory, or give the device's address, such as 192.168.1.50"
+        );
+    };
+    let connections = project.connections.iter();
     let modbus = connections.filter(|(_, c)| c.settings.modbus().is_some()).map(|(known, _)| known.as_str());
     let hint = match closest(modbus, name) {
         Some(known) => format!("did you mean {known}?"),

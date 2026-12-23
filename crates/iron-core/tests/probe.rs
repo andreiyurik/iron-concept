@@ -78,6 +78,10 @@ fn req_fld_003_a_word_that_is_no_connection_and_no_host_names_the_file_and_the_c
     assert!(near.contains("config/connections.yaml has no connection 'sensor_9'") && near.contains("did you mean sensor_1?"), "{near}");
     let far = run("no_such_device").unwrap_err();
     assert!(far.contains("no connection 'no_such_device'") && far.contains("192.168.1.50") && !far.contains("did you mean"), "{far}");
+    let elsewhere = TempDir::new("core-probe-no-project");
+    let nowhere = Context::new(Scope::Project(elsewhere.path()), Some(level_device), ACCEPTED);
+    let lost = ops::run(ops::find("probe").unwrap(), &nowhere, json!({ "host": "sensor_9" }).as_object().unwrap()).unwrap_err();
+    assert!(lost.contains("no connections here") && !lost.contains("connections.yaml"), "{lost}");
     for host in ["sensor_1", "localhost", "127.0.0.1", "127.0.0.1:1502", "plc.invalid"] {
         assert!(run(host).is_ok(), "{host}");
     }
