@@ -229,7 +229,9 @@ it holds is always a state the memory buffer was in.
   `REQ-HIS-007`). A commit records its **covered time**, up
   to which every reading the agent took is in the store. A reading carries the
   time it was taken and reaches the agent a moment later, so a commit MUST NOT
-  vouch for the second before its batch was cut. A message is durable only once a commit containing it has
+  vouch for the second before its batch was cut. One exception: a source that
+  stamps a value up to one `scan_rate` back, as OPC UA does, can lose such a
+  value before the gap when its `scan_rate` is longer than a second. A message is durable only once a commit containing it has
   returned; the agent never reports more. Acquisition MUST NOT wait for the
   store: a commit runs off the acquisition loop, the changes made meanwhile
   go into the next one, and a failed commit is merged into the next one. `REQ-EDG-030 integration`
