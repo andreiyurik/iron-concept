@@ -28,7 +28,7 @@
   <g font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12" fill="#e6edf3">
     <text x="308" y="176">· role below requires_role</text>
     <text x="308" y="198">· confirmation required, not given</text>
-    <text x="308" y="220">· inside the cooldown</text>
+    <text x="308" y="220">· inside the cooldown (never false)</text>
     <text x="308" y="242">· wrong type, outside limits</text>
     <text x="308" y="264">· beyond max_step from GOOD feedback</text>
     <text x="308" y="286">· in manual mode (a rule's request)</text>

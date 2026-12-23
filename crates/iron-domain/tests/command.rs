@@ -126,7 +126,7 @@ fn req_cmd_013_the_command_service_checks_every_request_before_issuing_it() {
     let doc = vector("commands.yaml");
     let base = &doc["request"]["definition"];
     let cases = doc["request"]["cases"].as_array().unwrap();
-    assert!(cases.len() >= 22);
+    assert!(cases.len() >= 23);
     for case in cases {
         let name = case["name"].as_str().unwrap();
         let def = definition(&merged(base, &case["definition"]));
@@ -140,7 +140,7 @@ fn req_cmd_013_the_command_service_checks_every_request_before_issuing_it() {
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter(|issue| CommandDef::cooldown_covers(value(&issue["value"])))
+                .filter(|issue| def.cooldown_covers(value(&issue["value"])))
                 .map(|issue| seconds(&issue["at"]))
                 .max(),
             now: if r["now"].is_null() { Timestamp::from_epoch_ms(1_000_000) } else { seconds(&r["now"]) },

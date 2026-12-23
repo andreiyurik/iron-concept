@@ -238,6 +238,11 @@ request:
       definition: { type: bool, limits: null, max_step: null, feedback_tag: null, cooldown: 10 }
       request: { value: true, role: operator, issued: [{ value: true, at: 990 }, { value: false, at: 999 }], now: 1000 }
       expect: { accepted: true }
+    - name: a number sent to a bool command is told so, also within the cooldown
+      requirement: REQ-CMD-013
+      definition: { type: bool, limits: null, max_step: null, feedback_tag: null, cooldown: 10 }
+      request: { value: 0, role: operator, issued: [{ value: true, at: 998 }], now: 1000 }
+      expect: { refused: type }
     - name: zero is a number like any other to a numeric command's cooldown
       requirement: REQ-CMD-013
       definition: { cooldown: 10 }
