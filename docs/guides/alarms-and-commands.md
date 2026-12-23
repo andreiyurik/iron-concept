@@ -27,7 +27,7 @@ The simulated pump gives 120 m³/h. Say that more than 100 means a broken pipe:
 iron generate alarm station.flow.high --limit 100 --priority 2 --message "Flow high: a pipe may be broken. Stop the pump, look at the outlet"
 ```
 
-It answers `✅ alarm station.flow.high added`. The name sets the direction: `high`
+It answers `✅ alarm station.flow.high added to config/tags/station.yaml`. The name sets the direction: `high`
 and `high_high` alarm at the limit or above, `low` and `low_low` at the limit or
 below. Priority 1 is the most urgent, 4 the least. The message is all the person
 sees at night: say what happened **and what to do**.
