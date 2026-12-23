@@ -8,6 +8,7 @@ import tempfile
 
 NOT_PROJECT = shutil.ignore_patterns(".git", ".iron")
 SECONDS = 60
+ENDING = re.compile(r"\s+2>(&1|\s*/dev/null)\s*$")
 EDITING = ("edit", "generate", "package", "plc")
 ESCAPES = {"n": "\n", "t": "\t", "r": "\r", "\\": "\\", "'": "'", '"': '"', "a": "\a", "b": "\b", "e": "\x1b", "f": "\f", "v": "\v"}
 QUOTED = re.compile(r"\$'((?:[^'\\]|\\.)*)'|'([^']*)'|\"((?:[^\"\\$`]|\\[\"\\$`])*)\"|\\(.)|([^\s'\"\\$`;&|<>()]+)|(\s+)", re.S)
@@ -72,7 +73,7 @@ class Iron:
     def ask(self, directory, *arguments):
         result = self.run([self.program, *arguments, "--json"], directory)
         try:
-            return json.loads(result.stdout)
+            return {"status": "no answer", **json.loads(result.stdout)}
         except json.JSONDecodeError:
             return {"status": "no answer", "error": (result.stderr or result.stdout)[-600:]}
 
@@ -138,7 +139,7 @@ def trial(iron, tree, scenarios):
 
 
 def write_command(text):
-    argv = words(text)
+    argv = words(ENDING.sub("", text))
     if not argv or argv[0] != "iron" or len(argv) < 2 or argv[1] not in EDITING:
         return None
     return [word for word in argv if word != "--dry-run"]

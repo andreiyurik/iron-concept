@@ -1,6 +1,5 @@
 import contextlib
 import datetime
-import io
 import json
 import os
 import shutil
@@ -9,7 +8,6 @@ import socket
 import socketserver
 import struct
 import subprocess
-import tarfile
 import tempfile
 import threading
 import time
@@ -208,36 +206,49 @@ def talk(arguments, site, env, limits, keep, results):
     return stopped[0] if stopped else None
 
 
-def checkout(iron, site, reference, target):
-    packed = subprocess.run(
-        ["git", "archive", "--format=tar", reference], cwd=site, env=iron.env, capture_output=True, timeout=project.SECONDS
-    )
-    if packed.returncode != 0:
-        return False
-    with tarfile.open(fileobj=io.BytesIO(packed.stdout)) as archive:
-        archive.extractall(target, filter="data")
+def checkout(iron, site, commit, target):
+    os.makedirs(target)
+    with tempfile.TemporaryDirectory() as scratch:
+        env = {**iron.env, "GIT_INDEX_FILE": os.path.join(scratch, "index")}
+        for arguments in (["read-tree", commit], ["checkout-index", "-a", f"--prefix={target}/"]):
+            done = subprocess.run(["git", *arguments], cwd=site, env=env, capture_output=True, timeout=project.SECONDS)
+            if done.returncode != 0:
+                return False
     return True
 
 
-def record_branches(iron, site, results):
-    start = iron.git(site, "rev-list", "--max-parents=0", "main").stdout.strip()
-    checkout(iron, site, "main", os.path.join(results, "main"))
-    listed = iron.git(site, "for-each-ref", "--format=%(objectname) %(refname:short)", "refs/heads").stdout.splitlines()
-    names = []
-    for commit, name in (line.split(" ", 1) for line in listed):
+def record_history(iron, site, results, start):
+    def listed(*arguments):
+        return iron.git(site, *arguments).stdout.splitlines()
+
+    if iron.git(site, "rev-parse", "--verify", "-q", "refs/heads/main").returncode == 0:
+        checkout(iron, site, "main", os.path.join(results, "main"))
+    moves = listed("log", "-g", "--format=%H %gs", "refs/heads/main", "--")
+    on_main = set(listed("rev-list", *{move.split(" ", 1)[0] for move in moves}, "--")) if moves else set()
+    commits = []
+    for name, kind in (entry.split(" ") for entry in sorted(listed("cat-file", "--batch-all-objects", "--batch-check=%(objectname) %(objecttype)"))):
+        if kind == "commit" and name != start:
+            read = checkout(iron, site, name, os.path.join(results, "commits", f"{len(commits) + 1:03}"))
+            commits.append({"id": name, "main": name in on_main, "read": read})
+    branches = []
+    for commit, name in (line.split(" ", 1) for line in listed("for-each-ref", "--format=%(objectname) %(refname:short)", "refs/heads")):
         if name != "main" and commit != start:
-            checkout(iron, site, commit, os.path.join(results, "branches", str(len(names) + 1)))
-            names.append(name)
-    return names
+            checkout(iron, site, commit, os.path.join(results, "branches", str(len(branches) + 1)))
+            branches.append(name)
+    whole = bool(moves) and moves[-1].startswith(f"{start} commit (initial)")
+    return {"branches": branches, "commits": commits, "main_from_start": whole}
 
 
 def numbered(folder):
     return [os.path.join(folder, name) for name in sorted(os.listdir(folder))] if os.path.isdir(folder) else []
 
 
-def applied_states(iron, results, reference):
+def applied_states(iron, results, reference, commits):
     for number, tree in enumerate(numbered(os.path.join(results, "steps")), 1):
         yield project.state(iron, tree, f"step {number}", reference, tested=False)
+    for commit, tree in zip(commits, numbered(os.path.join(results, "commits"))):
+        at = f"{'main branch, ' if commit['main'] else ''}commit {commit['id'][:7]}"
+        yield project.state(iron, tree, at, reference, tested=False)
     for folder, at in (("end", "end"), ("main", "main branch")):
         tree = os.path.join(results, folder)
         if os.path.isdir(tree):
@@ -267,7 +278,7 @@ def gather(task, results, program):
         with open(os.path.join(results, "transcript.jsonl"), encoding="utf-8") as lines:
             said = transcript.read(lines, run["project"])
         reference = os.path.join(results, "reference")
-        applied = list(applied_states(iron, results, reference))
+        applied = list(applied_states(iron, results, reference, run.get("commits") or []))
         trials = os.path.join(TASKS, task["name"], "trial")
         if os.path.isdir(trials):
             for state in applied:
@@ -305,6 +316,7 @@ def run_once(task, number, options):
         iron, site, reference = prepare(task, work, options.iron, {"answering_port": answering, "silent_port": free_port()})
         project.copy(reference, os.path.join(results, "reference"))
         project.copy(site, os.path.join(results, "start"))
+        start = iron.git(site, "rev-parse", "main").stdout.strip()
         with running_site(task, iron, site, work) as site_variables:
             env = {key: os.environ[key] for key in KEPT_VARIABLES if key in os.environ}
             env.update(PATH=iron.env["PATH"], LANG="C.UTF-8", TERM="dumb", GIT_CONFIG_GLOBAL=iron.env["GIT_CONFIG_GLOBAL"])
@@ -320,10 +332,10 @@ def run_once(task, number, options):
                 if journal.get("status") == "ok":
                     write_json(os.path.join(results, "journal.json"), journal["commands"])
         project.copy(site, os.path.join(results, "end"))
-        branches = record_branches(iron, site, results)
+        history = record_history(iron, site, results, start)
         version = iron.run([iron.program, "version"], work).stdout.strip()
         write_json(os.path.join(results, "run.json"), {
-            "number": number, "project": site, "stopped": stopped, "seconds": elapsed, "branches": branches,
+            "number": number, "project": site, "stopped": stopped, "seconds": elapsed, **history,
             "tools": TOOLS, "limits": limits, "asked_model": options.model,
             "iron": f"{version} ({os.path.basename(options.iron)})",
             "private_paths": [os.path.expanduser("~"), REPOSITORY],
