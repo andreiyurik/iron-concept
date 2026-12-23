@@ -647,7 +647,7 @@ cases:
       config/types/v.yaml: |
         params: { host: { default: plc_01 } }
         tags:
-          open: { source: "modbus://{host}/coil/0", type: bool }
+          open: { source: "modbus://plc_{host}/coil/0", type: bool }
       config/types/w.yaml: |
         extends: v
         params:

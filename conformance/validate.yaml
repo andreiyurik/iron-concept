@@ -268,6 +268,66 @@ cases:
       - { severity: error, path: a.x, requirement: REQ-CFG-005 }
       - { severity: error, path: a.y, requirement: REQ-CFG-005 }
 
+  - name: an entry indented deeper than the entry above it, which already has a value
+    files:
+      config/connections.yaml: |
+        plc:
+          host: 10.0.0.1
+            order: DCBA
+    expect:
+      - { severity: error, path: "", requirement: REQ-CFG-005 }
+
+  - name: a host is one name or one address
+    files:
+      config/connections.yaml: |
+        plc: { host: "10.0.0.1:1883" }
+        wrong: { host: 10.0.0.300 }
+        named: { host: plc_7.farm }
+        six: { host: "fe80::1" }
+      config/tags/a.yaml: |
+        a:
+          one: { source: "modbus://plc/holding/0", type: int16, unit: m, range: [0, 1] }
+          two: { source: "modbus://wrong/holding/0", type: int16, unit: m, range: [0, 1] }
+          three: { source: "modbus://named/holding/0", type: int16, unit: m, range: [0, 1] }
+          four: { source: "modbus://six/holding/0", type: int16, unit: m, range: [0, 1] }
+    expect:
+      - { severity: error, path: plc.host, requirement: REQ-DRV-083 }
+      - { severity: error, path: wrong.host, requirement: REQ-DRV-083 }
+
+  - name: a command on a connection that no tag reads
+    files:
+      config/connections.yaml: |
+        plc: { host: 10.0.0.1 }
+        valves: { host: 10.0.0.2 }
+      config/tags/a.yaml: |
+        a:
+          level: { source: "modbus://plc/holding/0", type: int16, unit: m, range: [0, 1] }
+      config/commands/a.yaml: |
+        a:
+          valve: { target: "modbus://valves/coil/0", type: bool }
+          pump: { target: "modbus://plc/coil/0", type: bool }
+    expect:
+      - { severity: error, path: a.valve.target, requirement: REQ-DRV-084 }
+
+  - name: a source whose scheme has no driver
+    files:
+      config/tags/a.yaml: |
+        a:
+          air: { source: "i2c://1/0x44/sht31", type: float32, unit: C, range: [0, 1] }
+    expect:
+      - { severity: error, path: a.air.source, requirement: REQ-DRV-085 }
+
+  - name: what no Modbus request can carry
+    files:
+      config/tags/a.yaml: |
+        a:
+          wide: { source: "modbus://plc/holding/65535", type: float32, unit: m, range: [0, 1] }
+          number: { source: "modbus://plc/coil/0", type: uint16, unit: m, range: [0, 1] }
+          last: { source: "modbus://plc/holding/65535", type: int16, unit: m, range: [0, 1] }
+    expect:
+      - { severity: error, path: a.wide.source, requirement: REQ-TAG-005 }
+      - { severity: error, path: a.number.source, requirement: REQ-TAG-005 }
+
   - name: a numeric alarm must be named for its direction
     files:
       config/tags/a.yaml: |
@@ -1380,7 +1440,8 @@ cases:
     files:
       config/connections.yaml: |
         broker: { host: broker.farm, security: tls, user: iron, client_id: farm }
-        second: { host: Broker.farm, port: 8884, security: tls, user: iron, client_id: farm }
+        second: { host: Broker.farm, security: tls, user: iron, client_id: farm }
+        other_port: { host: broker.farm, port: 8884, security: tls, user: iron, client_id: farm }
         apart: { host: broker.farm, security: tls, user: iron, client_id: barn }
         elsewhere: { host: other.farm, security: tls, user: iron, client_id: farm }
         unnamed: { host: broker.farm, security: tls, user: iron }
@@ -1393,9 +1454,11 @@ cases:
           four: { source: "mqtt://elsewhere/a", type: bool }
           five: { source: "mqtt://unnamed/a", type: bool }
           six: { source: "mqtt://unnamed_too/a", type: bool }
+          seven: { source: "mqtt://other_port/a", type: bool }
     expect:
       - { severity: error, path: second.client_id }
-    warnings: []
+    warnings:
+      - other_port.client_id
 
   - name: MQTT parameters that do not fit the tag or the command
     requirement: REQ-DRV-067

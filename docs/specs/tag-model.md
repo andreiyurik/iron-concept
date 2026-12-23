@@ -69,16 +69,15 @@ reactor_01:
 | `opcua://` | `opcua://plc_02/ns=3;s=Reactor.Temp` | OPC UA client ([addressing](protocol-drivers.md#opc-ua)) |
 | `s7://` | `s7://plc_03/DB10.DBD4` | Siemens S7 ([addressing](protocol-drivers.md#siemens-s7)) |
 | `mqtt://` | `mqtt://broker/sensors/gh1/temp` | MQTT topic on the site's broker ([addressing](protocol-drivers.md#mqtt)) |
-| `i2c://`, `gpio://`, `1wire://`, `spi://` | `i2c://1/0x44/sht31` | Direct Linux I/O (Level 1 hardware) |
+| `i2c://`, `gpio://`, `1wire://`, `spi://` | `i2c://1/0x44/sht31` | Direct Linux I/O (Level 1 hardware): planned, no driver yet |
 | `sim://` | `sim://sine:20:180:60s` | Built-in simulator ([generators](protocol-drivers.md#simulator-addressing)) |
 
 The host part is an alias from `config/connections.yaml` or a literal
 hostname or IP address. Connection parameters, the exact Modbus address
 syntax (tables, zero-based addresses, bit access, byte order), and how polls
 are grouped are specified in [protocol-drivers.md](protocol-drivers.md).
-The table above lists the schemes IRON intends to support; only those with
-an addressing section in that document are specified in enough detail to
-implement; none performs device I/O yet.
+A scheme without an addressing section there has no driver yet, and
+`iron validate` rejects it.
 
 ## Durations
 

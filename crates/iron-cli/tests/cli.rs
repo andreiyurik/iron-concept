@@ -14,6 +14,27 @@ fn greenhouse() -> String {
     repo::path("examples/greenhouse").to_string_lossy().into_owned()
 }
 
+#[cfg(unix)]
+#[test]
+fn req_cli_041_a_reader_that_left_ends_the_output_quietly_and_a_full_disk_does_not() {
+    let into = |stdout: std::process::Stdio, args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_iron")).args(args).stdout(stdout).output().unwrap();
+        (out.status.code(), String::from_utf8(out.stderr).unwrap())
+    };
+    for (args, code) in [(vec!["help"], 0), (vec!["validate", &greenhouse()], 0), (vec!["validate", "/nonexistent"], 2)] {
+        let (reader, writer) = std::io::pipe().unwrap();
+        drop(reader);
+        let (exit, said) = into(writer.into(), &args);
+        assert_eq!(exit, Some(code), "{args:?}: {said}");
+        assert!(!said.contains("panicked"), "{args:?}: {said}");
+    }
+    if let Ok(full) = std::fs::OpenOptions::new().write(true).open("/dev/full") {
+        let (exit, said) = into(full.into(), &["help"]);
+        assert_eq!(exit, Some(2), "{said}");
+        assert!(said.contains("the output is incomplete"), "{said}");
+    }
+}
+
 #[test]
 fn valid_project_exits_zero() {
     let (code, out, _) = iron(&["validate", &greenhouse()]);

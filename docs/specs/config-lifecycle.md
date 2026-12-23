@@ -158,7 +158,11 @@ and in no other way
   aliases, merge keys, explicit tags, block scalars (`|`, `>`), complex keys
   (`? `), directives, multi-document files, multi-line flow collections,
   duplicate keys, and more than 32 levels of nesting are not allowed; `iron validate` MUST
-  reject them with a diagnostic. `REQ-CFG-005 integration`
+  reject them with a diagnostic. Indentation decides what belongs to what, so
+  text that is not well-formed YAML, such as an entry indented deeper than
+  the entries beside it, MUST be an error (`IRON-E001`) at the first line
+  that is wrong, never read as what it might mean.
+  `REQ-CFG-005 integration`
 - Reading a file and writing it back with no edit MUST reproduce it
   byte-for-byte. `REQ-CFG-006 integration`
 

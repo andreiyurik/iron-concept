@@ -1,9 +1,10 @@
-use std::io::{BufRead, IsTerminal, Write};
+use std::io::{BufRead, IsTerminal};
 use std::path::Path;
 
 use iron_auth::{Store, AUTH_FILE};
 use iron_domain::auth::Role;
 
+use crate::process_log::aside;
 use crate::{data_dir, prepare_data_dir, Error};
 
 pub const USAGE: &str =
@@ -46,7 +47,7 @@ fn without_echo<T>(read: impl FnOnce() -> T) -> Result<T, Error> {
     tcsetattr(&stdin, SetArg::TCSANOW, &quiet).map_err(|e| Error::Refused(format!("cannot turn off echo: {e}")))?;
     let read = read();
     let _ = tcsetattr(&stdin, SetArg::TCSANOW, &saved);
-    eprintln!();
+    aside("\n");
     Ok(read)
 }
 
@@ -62,8 +63,7 @@ fn line() -> Result<String, Error> {
 }
 
 fn prompt(question: &str) -> Result<String, Error> {
-    eprint!("{question}");
-    let _ = std::io::stderr().flush();
+    aside(question);
     without_echo(line)?
 }
 
@@ -84,7 +84,7 @@ pub fn read_password(from_stdin: bool) -> Result<String, Error> {
 pub fn open(given: Option<&Path>) -> Result<Store, Error> {
     let dir = data_dir(given);
     if let Some(warning) = prepare_data_dir(&dir)? {
-        eprintln!("⚠️  {warning}");
+        aside(format_args!("⚠️  {warning}\n"));
     }
     let path = dir.join(AUTH_FILE);
     Store::open(&path).map_err(|e| Error::Refused(format!("{}: {e}", path.display())))

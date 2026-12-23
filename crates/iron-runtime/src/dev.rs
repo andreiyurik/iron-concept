@@ -266,9 +266,13 @@ fn link(status: &watch::Sender<DevState>, apply: &ApplyNow) -> DevLink {
     DevLink { status: status.subscribe(), apply: apply.clone() }
 }
 
+fn watching_from(applied: &Files) -> Debounce<Scanned> {
+    Debounce::settled_on(Ok(applied.clone()))
+}
+
 async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> Result<(), Error> {
     let Supervised { mut site, master, options, status, mut good, mut applied, events, launch, apply, mut applying } = supervised;
-    let mut debounce = Debounce::settled_on(Ok(applied.clone()));
+    let mut debounce = watching_from(&applied);
     let mut every = tokio::time::interval(POLL);
     every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
@@ -301,8 +305,8 @@ async fn supervise(supervised: Supervised, stopping: watch::Receiver<bool>) -> R
                 }
                 Written::Not(not) => not,
             };
-            if scanned.as_ref().is_ok_and(|on_disk| *on_disk == applied) {
-                debounce = Debounce::settled_on(scanned);
+            if !matches!(answer, Applied::NotApplied | Applied::Superseded) {
+                debounce = watching_from(&applied);
             }
             let _ = request.answer.send(answer);
             continue;
@@ -399,6 +403,19 @@ mod tests {
 
     fn files(pairs: &[(&str, &str)]) -> Files {
         pairs.iter().map(|(file, text)| ((*file).to_string(), (*text).to_string())).collect()
+    }
+
+    #[test]
+    fn req_api_027_files_put_back_within_one_poll_of_an_editors_write_are_applied_again() {
+        let before = files(&[(TAGS, "running tags"), (MIMIC, "A")]);
+        let applied = files(&[(TAGS, "running tags"), (MIMIC, "B")]);
+        let origin = Instant::now();
+        let read_twice = |mut watcher: Debounce<Scanned>| {
+            let on_disk = Ok(before.clone());
+            watcher.settles(&on_disk, origin, origin) || watcher.settles(&on_disk, origin + POLL, origin + POLL)
+        };
+        assert!(!read_twice(watching_from(&before)), "files that are what the watcher last acted on are not a change");
+        assert!(read_twice(watching_from(&applied)), "the site serves B while the files hold A");
     }
 
     #[test]

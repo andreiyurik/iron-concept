@@ -1,5 +1,5 @@
 use super::Validator;
-use crate::diag::{self, Rule};
+use crate::diag::{self, Rule, Severity};
 use crate::yaml::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -78,6 +78,10 @@ impl<'a> Origins<'a> {
             self.findings.push(Finding { rule, path: path.into(), origin: span.start, message: message.into(), hint: hint.into() });
         }
         true
+    }
+
+    pub fn hold_an_error(&self) -> bool {
+        self.findings.iter().any(|f| f.rule.severity() == Severity::Error)
     }
 
     fn instances_sharing(&self, places: &BTreeSet<Place<'a>>) -> BTreeMap<Place<'a>, usize> {

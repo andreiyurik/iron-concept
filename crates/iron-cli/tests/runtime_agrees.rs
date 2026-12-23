@@ -77,8 +77,8 @@ fn shown_endpoint(c: &Json) -> Option<String> {
     Some(tcp)
 }
 
-fn edge_differs(project: &Project, m: &Manifest) -> Option<Vec<String>> {
-    let plan = Plan::new(project, &EdgeConfig::new(&EdgeId::from(EDGE), project.areas(), "hash")).ok()?;
+fn edge_differs(project: &Project, m: &Manifest) -> Vec<String> {
+    let plan = Plan::new(project, &EdgeConfig::new(&EdgeId::from(EDGE), project.areas(), "hash")).expect("a valid project has a plan");
     let mut found = Vec::new();
     for spec in &plan.tags {
         let shown = config(m, spec.path.as_str());
@@ -120,7 +120,7 @@ fn edge_differs(project: &Project, m: &Manifest) -> Option<Vec<String>> {
             found.push(format!("{path}: scan_rate shown {shown:?}, simulator samples every {:?}", point.scan_rate));
         }
     }
-    Some(found)
+    found
 }
 
 fn server_differs(project: &Project, m: &Manifest) -> Vec<String> {
@@ -212,10 +212,9 @@ fn req_agt_006_007_req_cmd_012_the_runtime_runs_the_values_the_manifest_shows() 
             continue;
         }
         let m = manifest::derive(&checked.project);
-        if let Some(found) = edge_differs(&checked.project, &m) {
-            assert!(found.is_empty(), "{name}:\n{}", found.join("\n"));
-            on_edge += 1;
-        }
+        let found = edge_differs(&checked.project, &m);
+        assert!(found.is_empty(), "{name}:\n{}", found.join("\n"));
+        on_edge += 1;
         let found = server_differs(&checked.project, &m);
         assert!(found.is_empty(), "{name}:\n{}", found.join("\n"));
         on_server += 1;
