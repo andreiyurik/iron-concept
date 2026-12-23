@@ -164,7 +164,9 @@ async fn req_api_032_a_socket_with_nothing_to_say_still_says_it_is_alive() {
     assert_eq!(json_message(&mut ws).await["type"], "snapshot");
     let mut previous = 0;
     for _ in 0..3 {
-        let message = tokio::time::timeout(Duration::from_secs(5), any_message(&mut ws)).await.expect("a quiet socket speaks before a client gives up on it");
+        let message = tokio::time::timeout(Duration::from_secs(5), any_message(&mut ws))
+            .await
+            .expect("a quiet socket speaks before a client gives up on it");
         assert_eq!(message["type"], "alive", "{message}");
         let now = message["now"].as_i64().unwrap();
         assert!(now > previous, "{message}");
