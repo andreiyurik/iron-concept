@@ -326,3 +326,56 @@ async fn req_cmd_035_a_command_whose_record_cannot_be_read_after_sending_is_unkn
     assert_eq!(again, Err(SubmitError::OutcomeUnknown { request_id: "r-1".into(), id: None }));
     assert!(session.commands.try_recv().is_none(), "a repeat never writes twice");
 }
+
+#[test]
+fn req_cmd_036_every_reason_a_command_can_end_with_has_a_plain_sentence() {
+    use iron_domain::auth::Role;
+    use iron_domain::command::{explain, Execution, Refusal};
+    use iron_transport::UndeliveredReason;
+    let executions = [
+        Execution::ReadBack { observed: Value::Bool(true), matches: false },
+        Execution::Exception(0x02),
+        Execution::Exception(0x04),
+        Execution::Refused("BadUserAccessDenied"),
+        Execution::Down,
+        Execution::Busy,
+        Execution::LineNoisy,
+        Execution::Expired,
+        Execution::Unknown,
+        Execution::ReadBackFailed,
+        Execution::Unencodable,
+    ];
+    let undelivered = [
+        UndeliveredReason::NoOwner,
+        UndeliveredReason::EdgeOffline,
+        UndeliveredReason::ExecutorOffline,
+        UndeliveredReason::EdgeBusy,
+        UndeliveredReason::Ttl,
+        UndeliveredReason::ConfigMismatch,
+    ];
+    let ty = TagType::Int16;
+    let refusals = [
+        Refusal::Role { required: Role::Admin, actual: Role::Viewer },
+        Refusal::ConfirmationRequired,
+        Refusal::Cooldown { ty: TagType::Bool, remaining: Millis::from_ms(7_963) },
+        Refusal::Cooldown { ty, remaining: Millis::from_ms(7_963) },
+        Refusal::Kind { ty },
+        Refusal::NotFinite,
+        Refusal::NotWhole { ty },
+        Refusal::OutOfType { ty },
+        Refusal::OutOfLimits { low: 0.0, high: 100.0 },
+        Refusal::FeedbackUnknown { tag: "site.level".into() },
+        Refusal::MaxStep { from: 10.0, max_step: 5.0 },
+    ];
+    let mut reasons: Vec<String> = executions.iter().filter_map(Execution::reason).collect();
+    reasons.extend(undelivered.map(|u| u.code().to_string()));
+    reasons.extend(refusals.iter().map(|r| r.code().to_string()));
+    reasons.extend(["feedback_timeout", "duplicate", "no_clock_estimate", "unknown_command", iron_command::MANUAL].map(String::from));
+    let told = reasons.iter().map(|code| explain(code)).chain(refusals.iter().map(ToString::to_string));
+    for sentence in told {
+        assert!(!sentence.contains("no words for") && !sentence.contains('_') && !sentence.contains("7963"), "{sentence}");
+        assert!(sentence.split(' ').count() >= 4, "{sentence}");
+    }
+    assert!(refusals[2].to_string().contains("wait 8 s") && refusals[3].to_string().contains("wait 8 s"));
+    assert!(explain("made_up").contains("made_up"), "an unknown code is still told");
+}

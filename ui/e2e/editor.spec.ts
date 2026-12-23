@@ -414,8 +414,10 @@ test('Run mode: the page is the operator’s; drags, keys and clicks send no edi
   const traffic = record(page);
   await openEditor(page, site);
   await row(page, PUMP).click();
+  await expect(drawn(page, RUN_BUTTON).locator('text')).toHaveText('RUN');
   await page.getByTestId('mode-run').click();
   await expect(page.getByTestId('editor')).toHaveAttribute('data-mode', 'run');
+  await expect(drawn(page, RUN_BUTTON).locator('text')).toHaveText('RUN…');
   await expect(page.getByTestId('editor-overlay')).toHaveCount(0);
   const from = await centre(drawn(page, PUMP));
   await page.mouse.move(from.x, from.y);

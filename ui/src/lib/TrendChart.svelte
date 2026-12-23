@@ -27,7 +27,7 @@
   import uPlot from 'uplot';
   import 'uplot/dist/uPlot.min.css';
   import { untrack } from 'svelte';
-  import { formatReading } from './display';
+  import { axisTime, formatReading } from './display';
   import type { Columns } from './trend';
 
   const NO_UNIT = 'value';
@@ -48,7 +48,7 @@
   }
 
   function clockLabels(_: uPlot, splits: number[]): string[] {
-    return splits.map((s) => new Date(s * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+    return splits.map((s, i) => axisTime(s * 1000, i === 0 ? null : splits[i - 1] * 1000));
   }
 
   function css(name: string): string {

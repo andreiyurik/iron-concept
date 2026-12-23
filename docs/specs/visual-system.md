@@ -96,6 +96,9 @@ dependency.
   and MUST acknowledge one alarm or every unacknowledged alarm that is
   visible, through the alarm endpoint, which holds the permission.
   `REQ-VIS-016 integration`
+- Beside the button that acknowledges it, an alarm MUST show its
+  `operator_action`, `cause`, and `consequence` when the project gives them,
+  without a further press or a sideways scroll on a 768 px wide screen. `REQ-VIS-048 integration`
 - Each priority MUST have a mark whose shape differs from every other's,
   so no priority depends on color alone. `REQ-VIS-017 integration`
 - The trend screen MUST plot up to six tags over 10 minutes, 1 hour,
@@ -265,6 +268,24 @@ Normative:
   explained on the screen, in an operator's words, until the next attempt at the same command or switch. When
   a command is refused as late twice in a row, the page says that the
   connection is too slow for commands and points to the stop at the equipment. `REQ-VIS-047 integration`
+- The command journal and every command dialog MUST show a reason as its
+  sentence (`REQ-CMD-036`), never as a bare code; the journal keeps the code in
+  the row's details. `REQ-VIS-049 integration`
+- A value outside a command's `limits` MUST be refused at the field, naming the
+  limits, before a confirmation is offered; the Command Service still checks
+  every request (`REQ-CMD-013`). `REQ-VIS-050 integration`
+- The label of a control that asks before it acts ends in `…`, on a dashboard,
+  in the command panel, and on a mimic alike; a control whose press acts at once
+  has none. On a mimic the page MUST add the `…` to the last plain text of a
+  command element that lacks it; the file is not changed, and the editor shows
+  the author's text. `REQ-VIS-051 integration`
+- Every time MUST be shown on a 24-hour clock whatever the browser's language,
+  and with its date when that is not today. `REQ-VIS-052 integration`
+- An `UNCERTAIN` value of a tag the server marks `simulated`
+  ([api.md](api.md#tags)) MUST read `UNCERTAIN · SIMULATED` on cards, tables,
+  faceplates, and dialogs; a mimic, whose author left room for one word, writes
+  `SIMULATED` where it would write `UNCERTAIN`. A value that is only not current
+  reads `UNCERTAIN` alone. `REQ-VIS-053 integration`
 - The alarm list MUST show each alarm's priority as text (`P1`–`P4`) in a
   color of its own, distinct for each of the four priorities and from the
   fault color; an unacknowledged alarm's priority mark MUST be filled and
@@ -396,7 +417,7 @@ Normative:
   (`BAD`, `NO VALUE`) and be drawn as a fault — its fill, class, and
   animation reset, a dashed stroke in the fault colour, its inner detail
   left readable; an `UNCERTAIN` value MUST be shown with its quality named
-  beside it — never a plausible stale number. `REQ-VIS-013 integration`
+  beside it (`SIMULATED` for an invented one, `REQ-VIS-053`) — never a plausible stale number. `REQ-VIS-013 integration`
 - Where the UI draws a mimic, the paint the mimic leaves unset MUST follow
   the theme: the drawing inherits the UI's text colour as its default
   `fill` and as `currentColor`, so an unpainted text or shape, and a

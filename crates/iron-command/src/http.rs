@@ -225,7 +225,7 @@ async fn submit(
             .into_response(),
         Ok(Submitted::Unknown(entry)) => (
             StatusCode::NOT_FOUND,
-            Json(json!({ "error": { "code": "unknown_command", "message": format!("no command '{}' is declared in config/commands/", entry.request.command) }, "command": entry.to_json() })),
+            Json(json!({ "error": { "code": "unknown_command", "message": format!("the command {} does not exist in the running configuration", entry.request.command) }, "command": entry.to_json() })),
         )
             .into_response(),
         Err(SubmitError::RequestReused(entry)) => (

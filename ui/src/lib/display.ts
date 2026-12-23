@@ -80,8 +80,17 @@ export function clockTime(ts: number): string {
   return new Date(ts).toLocaleTimeString('en-GB');
 }
 
-export function dateTime(ts: number, now: number): string {
-  const day = (t: number) => new Date(t).toLocaleDateString('en-CA');
+function day(ts: number): string {
+  return new Date(ts).toLocaleDateString('en-CA');
+}
+
+export function axisTime(ts: number, previous: number | null, now = Date.now()): string {
+  const time = clockTime(ts).slice(0, 5);
+  const newDay = previous === null || day(previous) !== day(ts);
+  return newDay && day(ts) !== day(now) ? `${time}\n${day(ts)}` : time;
+}
+
+export function dateTime(ts: number, now = Date.now()): string {
   return day(ts) === day(now) ? clockTime(ts) : `${day(ts)} ${clockTime(ts)}`;
 }
 
@@ -129,4 +138,18 @@ export function mostUrgent(alarms: AlarmView[]): AlarmView | null {
     (a, b) => Number(b.unacknowledged) - Number(a.unacknowledged) || a.priority - b.priority || (b.since ?? 0) - (a.since ?? 0),
   );
   return first ?? null;
+}
+
+export function sentence(text: string): string {
+  const start = text.charAt(0).toUpperCase() + text.slice(1);
+  return /[.!?]$/.test(start) ? start : `${start}.`;
+}
+
+export function invented(state: TagState, tag: TagInfo | undefined): boolean {
+  return state.quality === 'UNCERTAIN' && tag?.simulated === true && !state.last_known;
+}
+
+export function qualityText(state: TagState | null, tag: TagInfo | undefined): string {
+  if (state === null) return 'UNKNOWN';
+  return invented(state, tag) ? 'UNCERTAIN · SIMULATED' : state.quality;
 }
