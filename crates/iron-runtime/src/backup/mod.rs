@@ -2,6 +2,7 @@ mod archive;
 mod places;
 mod restore;
 mod save;
+mod trust;
 
 use std::fmt;
 use std::fs::{self, File};
@@ -13,7 +14,7 @@ use iron_auth::AUTH_FILE;
 use iron_domain::time::Timestamp;
 use iron_sqlite::Migration;
 
-pub use restore::{restore, Restored};
+pub use restore::{restore, Buffer, Restored};
 pub use save::{save, Saved};
 
 use crate::commands::COMMAND_JOURNAL_FILE;
@@ -45,7 +46,13 @@ const KNOWN: [KnownStore; 6] = [
     KnownStore { file: AUTH_FILE, holds: "users and tokens", migrations: iron_auth::MIGRATIONS, always_there: true },
 ];
 
-const CERTIFICATES: [&str; 4] = ["tls/cert.pem", "tls/key.pem", "opcua/client.der", "opcua/client.key.pem"];
+const CERTIFICATE_FOLDERS: [&str; 2] = ["tls", "opcua"];
+
+fn is_a_certificate(name: &str) -> bool {
+    name.split_once('/').is_some_and(|(folder, file)| {
+        CERTIFICATE_FOLDERS.contains(&folder) && !file.contains(['/', '\n', '\0']) && !matches!(file, "" | "." | "..")
+    })
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Failure(String);
@@ -92,6 +99,7 @@ const DISK_FULL: &str = "the disk is full. Free some space, or use another disk,
 fn reason(e: &io::Error) -> String {
     match e.kind() {
         io::ErrorKind::StorageFull => DISK_FULL.to_string(),
+        io::ErrorKind::PermissionDenied if trust::started_by_root() => "its owner may not do that".to_string(),
         io::ErrorKind::PermissionDenied => "you may not do that as this user; put sudo in front of the command".to_string(),
         io::ErrorKind::FileTooLarge => {
             "this disk cannot hold a file this large (a FAT32 USB stick stops at 4 GB); use a disk formatted as exFAT or ext4".to_string()
@@ -167,10 +175,6 @@ fn rename_to_a_free_name(from: &Path, to: &Path) -> io::Result<()> {
         }
         renamed => renamed,
     }
-}
-
-fn short(hash: &str) -> &str {
-    crate::short_hash(hash)
 }
 
 fn room_for(bytes: u64, at: &Path, beside_a_running_history: bool) -> Result<(), Failure> {

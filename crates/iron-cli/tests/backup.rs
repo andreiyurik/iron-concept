@@ -46,6 +46,19 @@ impl Running {
         Running(child)
     }
 
+    fn dev(project: &Path) -> Running {
+        let child =
+            iron(&["dev", "--listen", "127.0.0.1:0"]).current_dir(project).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+        let until = Instant::now() + Duration::from_secs(60);
+        let served = || std::fs::read_to_string(project.join(".iron/site.lock")).is_ok_and(|text| text.contains("config_hash"));
+        while !(served() && project.join(".iron/buffer.db").exists()) {
+            assert!(Instant::now() < until, "iron dev starts");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+        Running(child)
+    }
+
     fn stop(mut self) {
         assert!(Command::new("kill").args(["-TERM", &self.0.id().to_string()]).status().unwrap().success());
         assert!(self.0.wait().unwrap().success());
@@ -55,6 +68,16 @@ impl Running {
 fn killed_after(args: &[&str], delay: Duration) -> bool {
     let mut child = iron(args).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
     std::thread::sleep(delay);
+    child.kill().unwrap();
+    child.wait().unwrap().success()
+}
+
+fn killed_once_swapped(args: &[&str], data: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let inode = || std::fs::metadata(data).unwrap().ino();
+    let before = inode();
+    let mut child = iron(args).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+    while inode() == before && child.try_wait().unwrap().is_none() {}
     child.kill().unwrap();
     child.wait().unwrap().success()
 }
@@ -125,9 +148,11 @@ fn req_ops_021_a_restore_killed_at_any_moment_leaves_the_old_data_or_the_new_and
     assert_eq!(run(&["restore", text(&file), "--data-dir", text(&trial)]).0, 0);
     let longest = longest_kill(began);
     let (mut kept_old, mut took_new) = (0, 0);
-    for n in 0..KILLS {
-        killed_after(&args, longest * n / KILLS);
+    let mut killed_after_the_swap = 0;
+    for n in 0..KILLS * 2 {
+        let finished = if n < KILLS { killed_after(&args, longest * n / KILLS) } else { killed_once_swapped(&args, &data) };
         let live = samples(&data);
+        killed_after_the_swap += u32::from(live == saved && !finished);
         let leftover = root.join("my data.restoring");
         if live == saved {
             took_new += 1;
@@ -147,6 +172,7 @@ fn req_ops_021_a_restore_killed_at_any_moment_leaves_the_old_data_or_the_new_and
             std::fs::remove_dir_all(finished).unwrap();
         }
     }
+    assert!(killed_after_the_swap > 0, "no kill landed between the swap and the end");
     assert!(kept_old > 0, "{kept_old} kept the old data, {took_new} took the new");
     let (code, out, err) = run(&args);
     assert_eq!(code, 0, "what a killed restore left does not stop the next: {out}{err}");
@@ -161,4 +187,89 @@ fn req_cli_038_backup_and_restore_say_how_they_are_used() {
         assert_eq!(code, 2);
         assert!(err.contains(usage), "{err}");
     }
+}
+
+#[test]
+fn req_ops_009_021_in_a_project_the_data_of_iron_dev_comes_back_for_iron_dev_and_stays_out_of_git() {
+    let root = TempDir::new("cli backup dev");
+    let project = root.join("farm");
+    assert_eq!(run(&["new", text(&project), "--template", "greenhouse"]).0, 0);
+    let git = |args: &[&str]| {
+        let out = Command::new("git").args(args).current_dir(&project).output().unwrap();
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        String::from_utf8(out.stdout).unwrap()
+    };
+    git(&["init", "-q"]);
+    Running::dev(&project).stop();
+    let here = |args: &[&str]| {
+        let out = iron(args).current_dir(&project).output().unwrap();
+        (out.status.code().unwrap(), String::from_utf8(out.stdout).unwrap() + &String::from_utf8(out.stderr).unwrap())
+    };
+    let file = root.join("farm.tar");
+    let (code, shown) = here(&["backup", text(&file)]);
+    assert_eq!(code, 0, "{shown}");
+    for already_there in [true, false] {
+        if !already_there {
+            std::fs::remove_dir_all(project.join(".iron")).unwrap();
+        }
+        let (code, shown) = here(&["restore", text(&file)]);
+        assert_eq!(code, 0, "{shown}");
+        assert!(shown.ends_with("next: iron dev\n") && !shown.contains("sudo"), "{shown}");
+        let listed = git(&["status", "--porcelain", "-uall"]);
+        assert!(!listed.contains(".iron"), "{listed}");
+    }
+    Running::dev(&project).stop();
+}
+
+#[test]
+fn req_ops_021_req_his_015_history_the_start_deletes_is_announced_by_the_restore_and_by_the_start() {
+    let root = TempDir::new("cli backup old");
+    let (project, data) = site(&root);
+    Running::start(&project, &data).stop();
+    let old_bucket = "INSERT INTO rollups SELECT id, 60000, 0, 60000, 1, 1, 1, 1, 1, 0 FROM tags LIMIT 1";
+    iron_testkit::store::execute(&data.join("historian.db"), old_bucket);
+    let file = root.join("old.tar");
+    assert_eq!(run(&["backup", text(&file), "--data-dir", text(&data)]).0, 0);
+    let (code, out, err) = run(&["restore", text(&file), "--data-dir", text(&data), "--project", text(&project)]);
+    assert_eq!(code, 0, "{err}");
+    assert!(
+        out.contains("the start deletes history older than it is kept: aggregates_1m 90d\n") && out.contains("config/historian.yaml"),
+        "{out}"
+    );
+    let log = root.join("log");
+    let child = iron(&["server", "--sim", "--project", text(&project), "--listen", "127.0.0.1:0", "--data-dir", text(&data)])
+        .stdout(Stdio::null())
+        .stderr(std::fs::File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let until = Instant::now() + Duration::from_secs(30);
+    while !std::fs::read_to_string(&log).unwrap().contains("history older than its retention is deleted samples=0 averages=1") {
+        assert!(Instant::now() < until, "{}", std::fs::read_to_string(&log).unwrap());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    Running(child).stop();
+}
+
+#[test]
+fn req_ops_021_a_write_that_fails_half_way_leaves_no_backup_and_the_old_data() {
+    let root = TempDir::new("cli backup full");
+    let (project, data) = site(&root);
+    Running::start(&project, &data).stop();
+    let (file, half) = (root.join("good.tar"), root.join("half.tar"));
+    assert_eq!(run(&["backup", text(&file), "--data-dir", text(&data)]).0, 0);
+    let before = std::fs::read(data.join("historian.db")).unwrap();
+    let limited = |blocks: u32, args: &[&str]| {
+        let script = format!("trap '' XFSZ; ulimit -f {blocks}; exec \"$0\" \"$@\"");
+        let out = Command::new("sh").arg("-c").arg(script).arg(env!("CARGO_BIN_EXE_iron")).args(args).output().unwrap();
+        (out.status.code(), String::from_utf8(out.stderr).unwrap())
+    };
+    for blocks in [2, 40] {
+        let (code, err) = limited(blocks, &["backup", text(&half), "--data-dir", text(&data)]);
+        assert_eq!(code, Some(2), "{blocks}: {err}");
+        assert!(!half.exists());
+        let (code, err) = limited(blocks, &["restore", text(&file), "--data-dir", text(&data)]);
+        assert_eq!(code, Some(2), "{blocks}: {err}");
+        assert_eq!(std::fs::read(data.join("historian.db")).unwrap(), before);
+    }
+    assert!(!root.names().iter().any(|name| name.contains("unfinished") || name.contains("restor")), "{:?}", root.names());
 }

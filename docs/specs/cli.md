@@ -665,7 +665,9 @@ What they promise is in [operations.md](operations.md#backup-and-restore);
 how to use them, in [guides/backup.md](../guides/backup.md). Run them on the
 site's host, with `sudo` for the installed service. The data directory is
 `--data-dir`, else `IRON_DATA_DIR`, else `/var/lib/iron` where the package is
-installed, else `/var/iron`. A file `sudo iron backup` writes belongs to the
+installed, else `.iron` when the current directory is a project, else
+`/var/iron`. Restored data belongs to the service's user, else to the owner
+of the replaced directory, else to the owner of the folder around it. A file `sudo iron backup` writes belongs to the
 person who ran `sudo`. `--project` names the configuration the snapshot is
 compared with: by default `/etc/iron/project` for the service, else the
 current directory. A refusal exits 2 with the reason and changes nothing.

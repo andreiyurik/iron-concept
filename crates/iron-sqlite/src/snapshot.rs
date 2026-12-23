@@ -32,7 +32,9 @@ impl Snapshot {
     }
 
     pub fn copy_checked(&self, to: &Path) -> Result<(), Error> {
-        create_owner_only(to)?;
+        if !create_owner_only(to)? {
+            return Err(Error::Create(format!("{}: it exists already", to.display())));
+        }
         let mut copy = Connection::open(to)?;
         copy.pragma_update_and_check(None, "journal_mode", "OFF", |_| Ok(()))?;
         copy.pragma_update(None, "synchronous", "OFF")?;

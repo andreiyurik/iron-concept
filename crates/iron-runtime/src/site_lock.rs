@@ -1,5 +1,6 @@
 use std::fs::{File, TryLockError};
 use std::io::{ErrorKind, Read, Seek, SeekFrom, Write};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 use serde_json::{json, Value};
@@ -47,7 +48,8 @@ impl LastRun {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Held {
     ByAnother,
-    Unknown(String),
+    Unsupported(String),
+    Failed(String),
 }
 
 pub struct SiteLock {
@@ -56,21 +58,32 @@ pub struct SiteLock {
 
 impl SiteLock {
     pub fn take(dir: &Path) -> Result<SiteLock, Held> {
-        let unknown = |e: &std::io::Error| Held::Unknown(e.to_string());
-        let file = owner_only_file().create(true).truncate(false).read(true).open(dir.join(SITE_LOCK_FILE)).map_err(|e| unknown(&e))?;
+        let failed = |e: std::io::Error| Held::Failed(e.to_string());
+        let mut options = owner_only_file();
+        options.create(true).truncate(false).read(true).custom_flags(nix::libc::O_NOFOLLOW | nix::libc::O_NONBLOCK);
+        let file = options.open(dir.join(SITE_LOCK_FILE)).map_err(failed)?;
+        if !file.metadata().map_err(failed)?.is_file() {
+            return Err(Held::Failed("it is not a plain file".to_string()));
+        }
         match file.try_lock() {
             Ok(()) => Ok(SiteLock { file }),
             Err(TryLockError::WouldBlock) => Err(Held::ByAnother),
-            Err(TryLockError::Error(e)) => Err(unknown(&e)),
+            Err(TryLockError::Error(e)) if no_locks_here(&e) => Err(Held::Unsupported(e.to_string())),
+            Err(TryLockError::Error(e)) => Err(failed(e)),
         }
     }
 
     pub fn record(&mut self, run: &LastRun) -> std::io::Result<()> {
+        let text = run.text();
         self.file.seek(SeekFrom::Start(0))?;
-        self.file.set_len(0)?;
-        self.file.write_all(run.text().as_bytes())?;
+        self.file.write_all(text.as_bytes())?;
+        self.file.set_len(text.len() as u64)?;
         self.file.sync_all()
     }
+}
+
+fn no_locks_here(e: &std::io::Error) -> bool {
+    [nix::libc::EOPNOTSUPP, nix::libc::ENOSYS, nix::libc::ENOLCK].iter().any(|code| e.raw_os_error() == Some(*code))
 }
 
 pub fn occupy(dir: &Path, run: &LastRun) -> Result<Option<SiteLock>, Error> {
@@ -83,7 +96,10 @@ pub fn occupy(dir: &Path, run: &LastRun) -> Result<Option<SiteLock>, Error> {
         Err(Held::ByAnother) => Err(Error::Refused(format!(
             "another IRON is using the data directory {shown}: a running site, or a restore in progress. Stop it first, or give this one its own directory with --data-dir"
         ))),
-        Err(Held::Unknown(why)) => {
+        Err(Held::Failed(why)) => Err(Error::Refused(format!(
+            "cannot lock {shown}/{SITE_LOCK_FILE}, so a second IRON on this data directory would go unnoticed: {why}"
+        ))),
+        Err(Held::Unsupported(why)) => {
             log::warn!("the data directory cannot be locked, so a second IRON on it would go unnoticed error={}", iron_domain::report::quoted(&why));
             Ok(None)
         }

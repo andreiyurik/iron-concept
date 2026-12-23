@@ -20,7 +20,7 @@ use iron_domain::time::Millis;
 use iron_domain::transport::Ownership;
 use iron_domain::TagType;
 use iron_edge::{EdgeConfig, Plan, Stopped};
-use iron_historian::{SqliteHistorian, Storage};
+use iron_historian::{Maintained, SqliteHistorian, Storage};
 use iron_server::api::{self, Access, Api, DevLink, History, ServedScreens};
 
 use connection_watch::ConnectionWatch;
@@ -670,23 +670,39 @@ async fn tick(server: Arc<Server>) -> IntakeError {
     }
 }
 
+fn tell_what_was_deleted(done: &Maintained) -> bool {
+    let Maintained { samples_deleted, buckets_deleted, alarm_events_deleted, .. } = *done;
+    if samples_deleted + buckets_deleted + alarm_events_deleted == 0 {
+        return false;
+    }
+    log::info!(
+        "history older than its retention is deleted samples={samples_deleted} averages={buckets_deleted} alarm_events={alarm_events_deleted}; \
+         the periods are set under `retention:` in config/historian.yaml"
+    );
+    true
+}
+
 async fn maintain(history: History, clock: Arc<dyn Clock>) -> Infallible {
     let mut failures = Throttle::new(QUIET);
     let key = "historian maintenance";
+    let mut told_what_was_deleted = false;
     loop {
         let history = history.clone();
         let now = clock.now();
         let outcome = tokio::task::spawn_blocking(move || {
-            history.lock().unwrap_or_else(PoisonError::into_inner).maintain(now).map(|m| m.rollups_pending).map_err(|e| e.to_string())
+            history.lock().unwrap_or_else(PoisonError::into_inner).maintain(now).map_err(|e| e.to_string())
         })
         .await
         .unwrap_or_else(|e| Err(e.to_string()));
         let pending = match outcome {
-            Ok(pending) => {
+            Ok(done) => {
+                if !told_what_was_deleted {
+                    told_what_was_deleted = tell_what_was_deleted(&done);
+                }
                 if failures.forget(&key).is_some() {
                     log::info!("historian maintenance works again");
                 }
-                pending
+                done.rollups_pending
             }
             Err(error) => {
                 if let Some(admitted) = failures.admit(&key, std::time::Instant::now()) {
