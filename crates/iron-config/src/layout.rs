@@ -1,7 +1,7 @@
 use crate::yaml::{Entry, Kind, Node, Problem, Span};
 
 const ONE_LEVEL: &str = "Entries of one level start in the same column.";
-const BYTE_ORDER_MARK: char = '\u{feff}';
+pub(crate) const BYTE_ORDER_MARK: char = '\u{feff}';
 const NO_SPACE_AFTER_COLON: &str = "YAML syntax error: a colon needs a space after it";
 const DOCUMENT_START: &str = "---";
 const DOCUMENT_END: &str = "...";
@@ -50,10 +50,10 @@ impl Reader<'_> {
             self.at = mark.at + DOCUMENT_START.len();
         }
         self.node(root, Place::Block { deeper_than: None })?;
-        match self.next_mark(self.src.len()) {
-            Some(mark) if self.src[mark.at..].trim_end() != DOCUMENT_END => self.unexpected(&mark),
-            _ => Ok(()),
+        if let Some(mark) = self.next_mark(self.src.len()).filter(|mark| self.src[mark.at..].starts_with(DOCUMENT_END)) {
+            self.at = mark.at + DOCUMENT_END.len();
         }
+        self.nothing_before(self.src.len())
     }
 
     fn column(&self, at: usize) -> usize {
@@ -69,7 +69,7 @@ impl Reader<'_> {
         let mut at = self.at;
         while at < until {
             let character = self.src[at..].chars().next()?;
-            if character == '#' && (at == 0 || self.src[..at].ends_with([' ', '\t', '\n', '\r'])) {
+            if character == '#' && (at == 0 || self.src[..at].ends_with([' ', '\t', '\n', '\r', BYTE_ORDER_MARK])) {
                 at += self.src[at..].find('\n').unwrap_or(self.src.len() - at);
             } else if matches!(character, ' ' | '\t' | '\n' | '\r' | BYTE_ORDER_MARK) {
                 at += character.len_utf8();
