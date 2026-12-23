@@ -168,7 +168,7 @@ it with the legend in mind — and read the **last row first**.
 | Runs on ARM / Raspberry Pi | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ |
 | No Windows required anywhere (incl. engineering) | ⚠️ | ✅ | ❌ | ❌ | ❌ | ❌ | ✅ | ✅ |
 | **Architecture & workflow** | | | | | | | | |
-| Config as reviewable text in Git | 🟢 | ✅ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ |
+| Config as reviewable text in Git | 🟢 | ✅ | ⚠️ | ❌ | ❌ | ❌ | ⚠️ | ⚠️ |
 | CLI-first, no mandatory GUI | 🟢 | ❌ | ❌ | ❌ | ❌ | ❌ | ⚠️ | ❌ |
 | Simulation-first as a core workflow | 🟢 | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ⚠️ | ❌ | ❌ |
 | Edge store-and-forward | ⚠️ | ✅ | ❌ | ✅ | ✅ | ⚠️ | ✅ | ❌ |
@@ -194,6 +194,11 @@ How to read this table honestly:
   loads your PLC may. The buffer survives restarts on one computer; a separate
   edge computer and a broker are not built. Of commissioning, only `iron probe`
   exists.
+- **Siemens and Git.** TIA Portal V21 has
+  [a text format for PLC blocks](https://www.eenewseurope.com/en/siemens-boosts-automation-workflow-with-new-tia-portal-v21)
+  made for Git, and [WinCC Unified Elements](https://www.siemens.com/fi-fi/products/simatic-ax/wincc-unified-elements/)
+  is developed in Git. We found no confirmation that the screens of a TIA Portal
+  project can be kept the same way, hence ⚠️ (checked December 2026).
 - **The last row is ❌ for IRON on purpose.** Every incumbent here is proven,
   supported, and certified. If maturity is your deciding factor, every other
   column wins today.

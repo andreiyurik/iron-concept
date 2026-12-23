@@ -95,3 +95,5 @@ writeFileSync(
   `# IRON\n\n> Open-source SCADA as text in Git. A prototype: it has never run on a real PLC or a real site.\n\n${listed.map(({ title, url, description }) => `- [${title}](${url}): ${description}`).join('\n')}\n`,
 );
 console.log(`${published.length} pages from docs/`);
+const night = `<style>path{fill:${INK}}@media (prefers-color-scheme:dark){path{fill:${PAPER}}}</style>`;
+writeFileSync(join(PUBLIC, 'favicon.svg'), mark.replace('</title>', `</title>${night}`));

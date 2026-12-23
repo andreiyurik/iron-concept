@@ -1,30 +1,31 @@
 ---
-title: SCADA you can git diff
-description: Open-source SCADA as text in Git. Let an agent build the plant. Keep the start button.
+title: Automation you can read, test, and undo
+description: Open-source SCADA as text in Git, with the PLC logic beside it. See who changed what, test before you run, and keep the start button.
 template: splash
 hero:
-  title: SCADA you can git diff
-  tagline: Tags, alarms, screens, PLC logic, and their tests are plain text in one Git repository, checked and simulated by one program. Let an agent build the plant. Keep the start button.
+  title: Automation you can read, test, and undo
+  tagline: IRON is open-source SCADA. Tags, alarms, screens, and PLC logic are plain text in one folder with a history. One program checks them, simulates them, and runs the site.
   image:
     html: '<img src="./assets/screenshots/readme-run.png" width="1600" height="900" alt="The operator screen of a simulated pump station, with a tank, a pump, and three valves">'
   actions:
     - text: Run your first station
       link: ./guides/first-project/
       icon: right-arrow
-    - text: What works today
-      link: ./status/
+    - text: How it compares
+      link: '#how-it-compares'
       variant: minimal
 ---
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 import { Image } from 'astro:assets';
 import alarms from '../../../../docs/assets/screenshots/readme-alarms.png';
+import Architecture from '../../components/Architecture.astro';
 
-<p class="prototype">IRON is a prototype. It has never run on a real PLC or a real site.</p>
+<p class="prototype">IRON is a prototype. It has never run on a real PLC or a real site. [What works today](./status/)</p>
 
 ## 03:14
 
-The tank is empty and the alarm never went off. It worked last month. Somebody changed something. In IRON you ask the plant:
+The tank is empty and the alarm never went off. It worked last month. Somebody changed something. The project is a file on a laptop, and its owner is asleep. In IRON you ask the plant:
 
 <div class="beside">
 
@@ -43,28 +44,79 @@ The tank is empty and the alarm never went off. It worked last month. Somebody c
 
 Who, when, why, and `git revert` to undo it.
 
-## The start button stays yours
+## What you gain
 
-An agent may raise an alarm limit. When it wants the pump to restart after 1 second instead of 10, IRON writes nothing:
+<div class="gains">
 
-```json
-{
-  "status": "needs_person",
-  "next": "Nothing was written: this can move equipment, so only a person can accept it. ..."
-}
-```
+**Try it before the plant does.** `iron test --sim` runs the tags, the alarms, and the PLC logic on your laptop, with no controller. A change that breaks a protection fails a test, not a pump.
 
-You accept the change in your own terminal, where IRON shows it and asks. How far this goes, and where it ends: [working with an agent](./guides/working-with-an-agent/#3-what-it-cannot-do-and-why).
+**Describe a pump once.** One line adds the next pump with its tags, alarms, commands, and screen. Correct the description, and every pump gets the correction.
 
-## One pump, described once
+**Let an agent type, and decide yourself.** An AI agent can write the project. When its change could move equipment, IRON writes nothing and [waits for you](./guides/working-with-an-agent/#3-what-it-cannot-do-and-why).
 
-```yaml frame="code" title="config/tags/pumps.yaml"
-instances:
-  pump_1: { type: pump, title: Pump 1, plc: ps_plc, base: 0x0010, rated_current: 20 }
-  pump_2: { type: pump, title: Pump 2, plc: ps_plc, base: 0x0020, rated_current: 20 }
-```
+**Own it.** Apache 2.0, no fee per tag, screen, or user. The project is files you can open in any editor, with or without IRON.
 
-Each line brings its tags, alarms, start command, and screen. `iron test --sim` runs all of it on your laptop, with no PLC.
+</div>
+
+## Built so that a mistake stays small
+
+<Architecture />
+
+- **Looking can never move anything.** Screens, alarms, and history have no way to write to equipment. [One service sends commands](./specs/read-write-separation/), and every build checks that nothing else can.
+- **A bad value looks bad.** When a sensor goes silent, its last number is marked, not shown as if it were fresh.
+- **Your PLC stays in charge.** IRON supervises. If its computer stops, the PLC keeps running its own logic.
+- **There is little to break.** One program on one Linux computer. No separate database, message broker, or Windows server.
+
+## How it compares
+
+| | IRON | Ignition | WinCC Unified | Node-RED |
+|---|---|---|---|---|
+| Proven on real plants | **No** | Yes | Yes | Yes |
+| Support with a contract | **No** | Yes | Yes | From other companies |
+| Price | Free, open source | Per server, unlimited tags | Grows with the number of tags | Free, open source |
+| Project as text in Git | All of it | Yes | PLC blocks; screens not confirmed | One file of flows |
+| SCADA, PLC logic, and tests in one project | Yes, simulated only | No PLC logic | Logic and screens in TIA Portal | No |
+| Commands to equipment | One checked path, always in a journal | Roles and audit, set up by you | Roles and audit, set up by you | You build it |
+| Engineering without Windows | Yes; your PLC tool may need it | Yes | No | Yes |
+
+**Need a proven system today? Buy Ignition or stay with your vendor.** Choose IRON to learn, to try an idea, or to build a small site with us. More systems, and where each is better: [the honest comparison](./vision/honest-comparison/).
+
+## Where this is going
+
+Rails let two people build in a weekend what used to take a company. Farms, water, and factories are still waiting. **We want a pump station to be as easy to start, share, and improve as a web app.**
+
+<ol class="road">
+<li>
+
+**Today: a station on your laptop**
+
+Screens, alarms, history, commands, and PLC logic, simulated and tested.
+
+</li>
+<li>
+
+**Next: a first real site**
+
+Small and watched closely. It will teach us more than any plan.
+
+</li>
+<li>
+
+**Then: equipment you install**
+
+A proven pump, boiler, or greenhouse zone from another engineer, with its logic, screen, and tests. [Packages](./guides/packages/) already work; the proven ones do not exist yet.
+
+</li>
+<li>
+
+**The aim: one open ecosystem**
+
+From the PLC logic to the operator's screen, owned by the people who run the plant.
+
+</li>
+</ol>
+
+[Why IRON](./vision/why/) says who should not use it yet. The [roadmap](./business/roadmap/) has the steps.
 
 ## Choose your way in
 
@@ -72,20 +124,13 @@ Each line brings its tags, alarms, start command, and screen. `iron test --sim` 
   <Card title="I look after equipment">
     No controller and no Git knowledge needed. [Run a simulated station](./guides/first-project/), then [read a real sensor](./guides/connect-a-device/).
   </Card>
-  <Card title="I want to learn PLC logic">
-    [Five lessons](./guides/learn/) from a blinking lamp to a pump station, on your own computer, with no controller.
-  </Card>
   <Card title="I program PLCs">
-    [Structured Text with tests](./guides/plc-logic/), [the way to CODESYS](./guides/codesys/), and [where other tools are better](./vision/honest-comparison/).
+    [Structured Text with tests](./guides/plc-logic/) and [the way to CODESYS](./guides/codesys/).
   </Card>
-  <Card title="I look after a site">
-    [Service and logins](./guides/quickstart/), [backup](./guides/backup/), [alarms on your phone](./guides/telegram-notifications/).
+  <Card title="I learn or teach">
+    [Five lessons](./guides/learn/) from a blinking lamp to a pump station, with no controller.
   </Card>
   <Card title="I work with an AI agent">
     [Let it write the project](./guides/working-with-an-agent/), and keep what moves equipment.
   </Card>
 </CardGrid>
-
-## Where this is going
-
-We want a pump station to be as easy to start, share, and improve as a web app. That is the aim, not the state: [why IRON](./vision/why/) says who it helps, who should not use it yet, and what comes first.
