@@ -356,17 +356,6 @@ fn restrict(_: &Path, _: u32) -> std::io::Result<()> {
 }
 
 #[cfg(unix)]
-fn own_uid() -> std::io::Result<u32> {
-    use std::os::unix::fs::MetadataExt;
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos());
-    let probe = std::env::temp_dir().join(format!("iron-owner-probe-{}-{nanos}", std::process::id()));
-    std::fs::File::create(&probe)?;
-    let uid = std::fs::metadata(&probe).map(|m| m.uid());
-    let _ = std::fs::remove_file(&probe);
-    uid
-}
-
-#[cfg(unix)]
 fn check_existing(dir: &Path) -> Result<Option<String>, Error> {
     use std::os::unix::fs::MetadataExt;
     let shown = dir.display();
@@ -380,7 +369,7 @@ fn check_existing(dir: &Path) -> Result<Option<String>, Error> {
             "the data directory {shown} is writable by group or others (mode {mode:04o}); IRON does not change an existing directory's permissions — remove their write access with `chmod go-w {shown}`, or pass --data-dir with a directory of your own"
         )));
     }
-    let uid = own_uid().map_err(|e| Error::Refused(format!("cannot tell which user runs iron: {e}")))?;
+    let uid = nix::unistd::geteuid().as_raw();
     if meta.uid() != uid {
         return Err(Error::Refused(format!(
             "the data directory {shown} is not owned by the user running iron (owner uid {}, running as uid {uid}); pass --data-dir with a directory of your own",
