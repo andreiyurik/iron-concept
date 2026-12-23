@@ -21,7 +21,7 @@ use tokio::time::{timeout, Instant};
 
 use super::dial::Dial;
 use super::identity::{load_or_create, Identity, APPLICATION_NAME, APPLICATION_URI};
-use super::subscription::{Absent, Sequence};
+use super::subscription::{Absent, Agreement, Sequence};
 use super::{
     value, Again, Monitored, WriteRequest, CONNECTION_LOST, CONNECTION_REFUSED, NODE_STATUS, NOTIFICATION_LOST, NO_ENDPOINT,
     SERVER_NOT_TRUSTED, SUBSCRIPTION_DEAD, WRITE_STATUS,
@@ -70,6 +70,7 @@ pub(super) struct Subscription {
 struct Live {
     held: Held,
     absent: Absent,
+    agreement: Agreement,
     sequence: Sequence,
     items: Vec<Option<u32>>,
 }
@@ -319,6 +320,11 @@ impl OpcuaSession {
         {
             return false;
         }
+        match sampled {
+            _ if live.items[point].is_none() => live.agreement.unmonitored(point),
+            Some(_) => live.agreement.read(point, outcome, now),
+            None => live.agreement.notified(point, outcome),
+        }
         let at = live.held.pushed(point, outcome, age, now);
         self.link.sampled(at, sampled, vec![(point, outcome)]).await
     }
@@ -360,12 +366,14 @@ impl OpcuaSession {
         let failed = |e: Error| (CONNECTION_LOST, format!("status={}", e.status().sub_code().name()));
         let now = Instant::now();
         let held = Held::new(self.points.iter().map(|p| p.scan_rate), silence, now);
-        let mut live = Live { held, absent: Absent::new(self.ask_again, now), sequence: Sequence::START, items };
+        let agreement = Agreement::new(self.points.iter().map(|p| p.scan_rate));
+        let mut live = Live { held, absent: Absent::new(self.ask_again, now), agreement, sequence: Sequence::START, items };
         if !self.answered(&mut live, first).await {
             return Ok(End::Closed);
         }
         loop {
             let ask_at = live.absent.ask_at();
+            let settle_at = live.agreement.ask_at();
             tokio::select! {
                 biased;
                 notification = notifications.recv() => {
@@ -387,13 +395,6 @@ impl OpcuaSession {
                         }
                     }
                 }
-                points = self.again.next() => {
-                    for (point, value, sent) in self.read(session, &points).await.map_err(failed)? {
-                        if !self.pushed(&mut live, point, &value, (Duration::ZERO, Some(sent))).await {
-                            return Ok(End::Closed);
-                        }
-                    }
-                }
                 () = tokio::time::sleep_until(ask_at.unwrap_or_else(Instant::now)), if ask_at.is_some() => {
                     let absent = live.absent.ask(Instant::now());
                     let seen = self.observe(session, id, &mut live.items, &absent).await.map_err(failed)?;
@@ -408,6 +409,16 @@ impl OpcuaSession {
                     }
                     if !self.link.unchanged(now, live.held.due(now)).await {
                         return Ok(End::Closed);
+                    }
+                }
+                () = tokio::time::sleep_until(settle_at.unwrap_or_else(Instant::now)), if settle_at.is_some() => {
+                    self.again.ask(&live.agreement.ask(Instant::now()));
+                }
+                points = self.again.next() => {
+                    for (point, value, sent) in self.read(session, &points).await.map_err(failed)? {
+                        if !self.pushed(&mut live, point, &value, (Duration::ZERO, Some(sent))).await {
+                            return Ok(End::Closed);
+                        }
                     }
                 }
             }

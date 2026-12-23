@@ -404,6 +404,67 @@ async fn req_cmd_033_a_changed_feedback_node_is_read_as_of_the_request_and_many_
     server.stop().await;
 }
 
+fn read_of(event: &Event, point: usize, wanted: f64) -> Option<Instant> {
+    match event {
+        Event::Reading { sampled, outcomes, .. } if outcomes[..] == [(point, number(wanted))] => *sampled,
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn req_drv_040_a_node_whose_last_read_is_not_its_last_notified_value_is_read_until_they_agree() {
+    let dir = TempDir::new("opcua-agree");
+    let server = start(&Kind::InProcess, dir.path(), free_port()).await;
+    let driver = Plc::open(server.port).driver(&[("Steady", TagType::Int16)]);
+    let read_again = driver.write_handle().read_again(&address("Steady")).unwrap();
+    let mut watched = Watched::over(&driver);
+    let held = |e: &Event| matches!(e, Event::Reading { sampled: None, .. }).then_some(());
+    watched.until("held value", held).await;
+    let asked = Instant::now();
+    read_again();
+    watched.until("the last read before the change", |e| read_of(e, 0, 42.0).filter(|&sent| sent >= asked)).await;
+    server.set_between_samples("Steady", 43);
+    read_again();
+    watched.until("a value the server never samples", |e| read_of(e, 0, 43.0)).await;
+    server.set_between_samples("Steady", 42);
+    watched.until("the value the server saw no change from", |e| read_of(e, 0, 42.0)).await;
+    let quiet = Instant::now() + Duration::from_secs(2);
+    while let Ok(event) = tokio::time::timeout_at(quiet, watched.events.recv()).await {
+        assert!(!matches!(event, Some(Event::Reading { sampled: Some(_), .. })), "nothing is read once both agree: {event:?}");
+    }
+    server.set_between_samples("Steady", 44);
+    read_again();
+    watched.until("a value newer than the notification on its way", |e| read_of(e, 0, 44.0)).await;
+    server.deliver_late("Steady", 41, SourceClock::AheadBySeconds(0));
+    watched.outcome(0, number(41.0)).await;
+    for _ in 0..2 {
+        watched.until("the newer value again and again", |e| read_of(e, 0, 44.0)).await;
+    }
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn req_drv_040_a_feedback_node_that_never_rests_starves_no_other_node_of_a_slow_server() {
+    let dir = TempDir::new("opcua-noisy");
+    let server = start(&Kind::InProcess, dir.path(), free_port()).await;
+    let relay = Relay::answering_after(Duration::from_millis(150), server.port).await;
+    let plc = Plc { scan_rate: Duration::from_millis(100), ..Plc::open(relay.port) };
+    let driver = plc.driver(&[("Level", TagType::Float64), ("Steady", TagType::Int16)]);
+    let _read_again = driver.write_handle().read_again(&address("Level")).unwrap();
+    let mut watched = Watched::over(&driver);
+    watched.outcome(1, number(42.0)).await;
+    let end = Instant::now() + Duration::from_secs(6);
+    let (mut offered, mut reads) = (0, 0);
+    while let Ok(event) = tokio::time::timeout_at(end, watched.events.recv()).await {
+        let Some(Event::Reading { sampled, outcomes, .. }) = event else { continue };
+        offered += usize::from(sampled.is_none() && outcomes.contains(&(1, number(42.0))));
+        reads += usize::from(sampled.is_some() && outcomes[0].0 == 0);
+    }
+    assert!(offered >= 15, "an unchanged neighbour was offered {offered} times in 6 s");
+    assert!(reads >= 5, "the noisy node itself was read {reads} times in 6 s");
+    server.stop().await;
+}
+
 async fn commands_nonstop(kind: &Kind<'_>) {
     let dir = TempDir::new("opcua-nonstop");
     let server = start(kind, dir.path(), free_port()).await;
@@ -444,13 +505,16 @@ async fn req_drv_008_nonstop_commands_stop_no_opc_ua_value() {
 async fn req_drv_047_a_node_that_disappears_while_monitored_is_asked_for_again() {
     let dir = TempDir::new("opcua-gone");
     let server = start(&Kind::InProcess, dir.path(), free_port()).await;
-    let driver = Plc::open(server.port).driver(&[("Steady", TagType::Int16)]).asking_again_every(Duration::from_secs(1));
+    let delay = Duration::from_millis(100);
+    let relay = Relay::answering_after(delay, server.port).await;
+    let driver = Plc::open(relay.port).driver(&[("Steady", TagType::Int16)]).asking_again_every(Duration::from_secs(1));
     let mut watched = Watched::over(&driver);
     watched.outcome(0, number(42.0)).await;
     server.remove("Steady");
     watched.outcome(0, Outcome::Refused).await;
     server.put_back("Steady", 43);
-    watched.outcome(0, number(43.0)).await;
+    let read = watched.until("the node that is back", |e| read_of(e, 0, 43.0)).await;
+    assert!(read.elapsed() >= delay, "the read of a node that is back is as old as its request");
     server.stop().await;
 }
 

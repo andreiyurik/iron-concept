@@ -416,7 +416,7 @@ const RUN: &str = "site:\n  run: { target: \"opcua://plc/ns=2;s=Setpoint\", type
 const CLOCKS: [SourceClock; 4] =
     [SourceClock::AheadBySeconds(0), SourceClock::AheadBySeconds(600), SourceClock::AheadBySeconds(-600), SourceClock::Missing];
 
-async fn after_a_start_over_opc_ua(clock: SourceClock, says: impl Fn(&servers::Server)) -> Vec<CommandState> {
+async fn after_a_start_over_opc_ua(clock: SourceClock, says: impl AsyncFn(&servers::Server)) -> Vec<CommandState> {
     let dir = iron_testkit::dir::TempDir::new("edge-opcua");
     let server = servers::start(&servers::Kind::InProcess, dir.path(), servers::free_port()).await;
     server.set("Steady", 0, clock);
@@ -441,7 +441,7 @@ async fn after_a_start_over_opc_ua(clock: SourceClock, says: impl Fn(&servers::S
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
-    says(&server);
+    says(&server).await;
     states.extend(ended(&mut sender).await);
     server.stop().await;
     states
@@ -450,7 +450,7 @@ async fn after_a_start_over_opc_ua(clock: SourceClock, says: impl Fn(&servers::S
 #[tokio::test(flavor = "multi_thread")]
 async fn req_cmd_033_an_opc_ua_feedback_that_follows_the_write_confirms_whatever_the_clock_of_the_device_says() {
     for clock in CLOCKS {
-        let states = after_a_start_over_opc_ua(clock, |server| server.set("Steady", 40, clock)).await;
+        let states = after_a_start_over_opc_ua(clock, async |server| server.set("Steady", 40, clock)).await;
         assert_eq!(states, [CommandState::Delivered, CommandState::Executed, CommandState::Confirmed], "{clock:?}");
     }
 }
@@ -458,7 +458,17 @@ async fn req_cmd_033_an_opc_ua_feedback_that_follows_the_write_confirms_whatever
 #[tokio::test(flavor = "multi_thread")]
 async fn req_cmd_033_an_opc_ua_change_delivered_late_never_confirms_whatever_the_clock_of_the_device_says() {
     for clock in CLOCKS {
-        let states = after_a_start_over_opc_ua(clock, |server| server.deliver_late("Steady", 40, clock)).await;
+        let states = after_a_start_over_opc_ua(clock, async |server| server.deliver_late("Steady", 40, clock)).await;
         assert_eq!(states, NEVER_CONFIRMED, "{clock:?}");
     }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_033_a_pump_seen_stopped_between_two_samples_of_the_opc_ua_server_still_confirms_when_it_runs() {
+    let states = after_a_start_over_opc_ua(SourceClock::AheadBySeconds(0), async |server| {
+        server.deliver_late("Steady", 40, SourceClock::AheadBySeconds(0));
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        server.set_between_samples("Steady", 40);
+    });
+    assert_eq!(states.await, [CommandState::Delivered, CommandState::Executed, CommandState::Confirmed]);
 }
