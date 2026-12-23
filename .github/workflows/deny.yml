@@ -3,6 +3,11 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    - cron: "17 4 * * 1"
+concurrency:
+  group: deny-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 jobs:
   deny:
     # docs/specs/testing.md#dependency-checks: licenses, advisories, and sources
