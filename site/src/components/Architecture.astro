@@ -1,0 +1,27 @@
+---
+const folder = ['config/ tags, alarms, commands, screens', 'plc/ logic in Structured Text', 'test/ what must happen, second by second'];
+const lanes = [
+  { name: 'Reading', note: 'always open', steps: ['PLC or sensor', 'Tags with quality', 'Screens, alarms, history'] },
+  { name: 'Commanding', note: 'one guarded door', steps: ['A person, or a rule a person accepted', 'Role, limits, confirmation', 'Journal', 'PLC'], gate: 1 },
+];
+---
+
+<figure class="plan">
+  <div class="plan-top">
+    <div class="plan-box">
+      <strong>One folder in Git</strong>
+      <ul>{folder.map((line) => <li><code>{line.split(' ')[0]}</code> {line.split(' ').slice(1).join(' ')}</li>)}</ul>
+    </div>
+    <span class="plan-arrow" aria-hidden="true"></span>
+    <div class="plan-box">
+      <strong>One program</strong>
+      <ul><li>checks every file</li><li>simulates the site</li><li>runs the tests</li><li>runs the site</li></ul>
+    </div>
+  </div>
+  {lanes.map((lane) => (
+    <div class="plan-lane">
+      <p><strong>{lane.name}</strong><span>{lane.note}</span></p>
+      <ol>{lane.steps.map((step, index) => <li class:list={{ gate: index === lane.gate }}>{step}</li>)}</ol>
+    </div>
+  ))}
+</figure>
