@@ -77,6 +77,7 @@ Warn me when the discharge pressure is too low while pump 1 is running, below 2 
 ```text wrap frame="code" title="What the agent said its test proves"
 - There is no warning while the pump is stopped, even with low pressure.
 - After the pump starts, the warning isn't raised within the first 9 seconds.
+- It is still quiet 9 seconds into a later pressure drop, and active at 11 seconds.
 - An 8-second dip raises nothing.
 - It clears when the pressure recovers or the pump stops.
 ```
