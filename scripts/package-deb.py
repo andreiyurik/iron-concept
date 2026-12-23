@@ -10,6 +10,7 @@ import tempfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PACKAGING = os.path.join(ROOT, "packaging", "deb")
+UI_NOTICES = os.path.join(ROOT, "ui", "THIRD-PARTY.md")
 HOMEPAGE = "https://github.com/andreiyurik/iron-concept"
 ARCHITECTURES = ("amd64", "arm64")
 FILES = (
@@ -60,6 +61,7 @@ def control(version, architecture, glibc, installed_kib):
             "Maintainer: IRON contributors",
             f"Installed-Size: {installed_kib}",
             f"Depends: {depends(glibc)}",
+            "Recommends: git",
             "Section: misc",
             "Priority: optional",
             f"Homepage: {HOMEPAGE}",
@@ -86,6 +88,8 @@ def install(source, target, mode):
 def stage(root, binary, version, licences):
     install(binary, os.path.join(root, "usr/bin/iron"), 0o755)
     install(licences, os.path.join(root, COPYRIGHT), 0o644)
+    with open(UI_NOTICES, encoding="utf-8") as notices, open(os.path.join(root, COPYRIGHT), "a", encoding="utf-8") as staged:
+        staged.write("\n" + notices.read())
     for name, target, mode in FILES:
         install(os.path.join(PACKAGING, name), os.path.join(root, target), mode)
     for directory in DIRECTORIES:

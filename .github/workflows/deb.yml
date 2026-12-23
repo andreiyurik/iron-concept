@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
 concurrency:
   group: deb-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
@@ -59,10 +60,13 @@ jobs:
           cd "$GITHUB_WORKSPACE"
           "$RUNNER_TEMP/cargo-about" generate --locked --fail -m crates/iron-cli/Cargo.toml -c packaging/about.toml packaging/about.hbs -o target/licences.txt
       - name: Package
-        run: python3 scripts/package-deb.py --binary target/release/iron --arch ${{ matrix.arch }} --licences target/licences.txt --git-revision --out dist
+        run: python3 scripts/package-deb.py --binary target/release/iron --arch ${{ matrix.arch }} --licences target/licences.txt ${{ startsWith(github.ref, 'refs/tags/') && ' ' || '--git-revision' }} --out dist
       - name: Install, watchdog restart, upgrade, and roll back on this runner
         if: matrix.arch == 'amd64'
         run: sudo python3 scripts/deb-smoke.py dist/iron_*_amd64.deb
+      - name: Install a local copy of the release with one command in clean containers
+        if: matrix.arch == 'amd64'
+        run: python3 scripts/release-assets.py dist/*.deb --out release && python3 scripts/install-smoke.py release
       - uses: actions/upload-artifact@v4
         with:
           name: iron-deb-${{ matrix.arch }}

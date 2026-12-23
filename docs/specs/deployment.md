@@ -226,6 +226,23 @@ record. How to read the log on a site:
   sample's value, a poll's result, a request or response body, a secret,
   or an alarm transition. `REQ-DEP-017 integration`
 
+## The installer
+
+`packaging/install.sh` is the one-command way in. It downloads one file of a
+release and installs the package on Debian and Ubuntu, or one program in
+`~/.local/bin` anywhere else or with `--user`. `scripts/release-assets.py`
+makes the files of a release from the packages, under names without a version.
+
+- The installer MUST install nothing when the file does not match
+  `SHA256SUMS`, when the system is older than the binary needs, or when a
+  download fails, and MUST say which of these it was. CI MUST run it against a
+  local copy of the release in clean containers, both ways in, on every
+  change. `REQ-DEP-025 ci`
+- The files of a release MUST carry the licence texts of the crates and of the
+  browser packages compiled into the binary. `REQ-DEP-026 ci`
+- A tag `vVERSION` MUST produce a draft release only when it equals the
+  version of the workspace. A person publishes the draft. `REQ-DEP-027 ci`
+
 ## The package
 
 The package is built for amd64 and arm64 from the same source and

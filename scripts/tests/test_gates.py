@@ -34,6 +34,8 @@ duplicates = load("duplicates", "scripts/duplicates.py")
 package_deb = load("package_deb", "scripts/package-deb.py")
 deb_smoke = load("deb_smoke", "scripts/deb-smoke.py")
 soak = load("soak", "scripts/soak.py")
+release_assets = load("release_assets", "scripts/release-assets.py")
+install_smoke = load("install_smoke", "scripts/install-smoke.py")
 
 
 def text(path):
@@ -446,6 +448,32 @@ class TestPackageDeb(unittest.TestCase):
     def test_a_cargo_pre_release_sorts_before_its_release(self):
         self.assertEqual(package_deb.debian_upstream_version("0.2.0-rc.1"), "0.2.0~rc.1")
         self.assertEqual(package_deb.debian_upstream_version("0.2.0"), "0.2.0")
+
+    def test_req_dep_025_ci_installs_a_local_release_in_clean_containers_both_ways_and_sees_each_refusal(self):
+        self.assertIn("scripts/release-assets.py dist/*.deb --out release && python3 scripts/install-smoke.py release", text(".github/workflows/deb.yml"))
+        refused = {case.expected for case in install_smoke.CASES if case.fails}
+        self.assertEqual(refused, {"does not match its checksum", "IRON needs Debian 12", "cannot download"})
+        self.assertLessEqual({"debian:12", "ubuntu:24.04", "fedora:42"}, {case.image for case in install_smoke.CASES if not case.fails})
+
+    def test_req_dep_026_the_package_carries_the_notice_of_every_browser_package_in_the_binary(self):
+        with tempfile.TemporaryDirectory(prefix="iron-deb-test-") as root:
+            crates = os.path.join(root, "crates.txt")
+            with open(crates, "w", encoding="utf-8") as licences:
+                licences.write("licences of the crates")
+            tree = os.path.join(root, "tree")
+            package_deb.stage(tree, crates, "1.0", crates)
+            with open(os.path.join(tree, package_deb.COPYRIGHT), encoding="utf-8") as copyright_file:
+                shipped = copyright_file.read()
+        for notice in ("licences of the crates", "Siemens AG", "Svelte Contributors", "Leon Sorokin", "Luke Edwards"):
+            self.assertIn(notice, shipped)
+
+    def test_req_dep_027_a_tag_makes_a_draft_only_when_it_names_the_workspace_version(self):
+        version = toml("Cargo.toml")["workspace"]["package"]["version"]
+        self.assertIsNone(release_assets.tag_problem(f"v{version}"))
+        self.assertIn(version, release_assets.tag_problem(f"v{version}1"))
+        workflow = text(".github/workflows/release.yml")
+        self.assertIn("--check-tag", workflow)
+        self.assertRegex(workflow, r"gh release create .* --draft ")
 
     def test_the_glibc_floor_is_the_newest_symbol_version_the_binary_needs(self):
         objdump = "0 DF *UND* 0 (GLIBC_2.2.5) memcpy\n0 DF *UND* 0 (GLIBC_2.34) pthread_create\n0 DF *UND* 0 GLIBC_2.17 x\n"
