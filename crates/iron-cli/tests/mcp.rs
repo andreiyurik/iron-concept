@@ -553,6 +553,14 @@ fn req_cfg_008_an_edit_that_breaks_a_working_program_is_an_error_in_every_answer
     let answer: Json = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!((out.status.code(), &answer["status"]), (Some(1), &json!("written_with_errors")), "{answer:#}");
     assert!(!answer["written"].as_array().unwrap().is_empty(), "{answer:#}");
+    let ending = "written, and the project has errors; do not repeat the change, fix them: iron validate\n";
+    let retyped = ["edit", "set", "station.fresh.type", "uint16"];
+    let out = Command::new(env!("CARGO_BIN_EXE_iron")).args(retyped).current_dir(dir.path()).output().unwrap();
+    let said = String::from_utf8(out.stdout).unwrap();
+    assert!(out.status.code() == Some(1) && said.ends_with(ending), "{said}");
+    let accepted = person_accepts(&command);
+    let said = String::from_utf8(accepted.stdout).unwrap();
+    assert!(accepted.status.code() == Some(1) && said.contains("written: ") && said.ends_with(ending), "{said}");
     let set = json!({ "op": "set", "ref": "station.fresh.type", "value": "float32" });
     let answer = tool_results(&dir, &[("edit", set)])[0]["structuredContent"].clone();
     assert_eq!((&answer["status"], &answer["diagnostics"][0]["code"]), (&json!("written_with_errors"), &json!("IRON-E153")), "{answer:#}");

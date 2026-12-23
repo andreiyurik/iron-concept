@@ -825,10 +825,11 @@ impl Caused {
         }
     }
 
-    fn outcome(&self, landed: &Landed, mut json: Json, text: String) -> Outcome {
+    fn outcome(&self, landed: &Landed, mut json: Json, mut text: String) -> Outcome {
         let without_errors = self.report.errors() == 0;
         if !without_errors && !landed.written.is_empty() {
             json["status"] = json!(WRITTEN_WITH_ERRORS);
+            text.push_str("❌ written, and the project has errors; do not repeat the change, fix them: iron validate\n");
         }
         Outcome { json, text, ok: without_errors && landed.passed() }
     }

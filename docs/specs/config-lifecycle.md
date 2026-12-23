@@ -188,7 +188,8 @@ A closed set, implemented once in `iron-core`:
   what is still needed (`still_needed`); any other new error, such as a type
   that no longer agrees with the program's, MUST stand in `diagnostics` as an
   error, also in the question a person answers. A change written with such
-  an error has the status `written_with_errors` and exits 1; one that only
+  an error has the status `written_with_errors` and exits 1, and its text
+  ends by saying that it is written and is not to be repeated; one that only
   leaves something in `still_needed` has the status `ok`. `REQ-CFG-008 integration`
 - Edit operations write to a project working tree. They never commit, and
   they MUST NOT run against the configuration of a deployed target: a
