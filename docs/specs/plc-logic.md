@@ -80,9 +80,9 @@ plc/
   refused at its line: about 11 parentheses inside one another. So are types
   that together hold more than 250 000 variables, counting those of the types
   inside them each time, because the compiler copies them. A compiler that has
-  not finished after 60 s is an error, and so is a process whose memory limit
-  leaves less than the source needs
-  ([ADR 0064](../decisions/0064-the-compiler-runs-inside-limits.md)).
+  not finished after 60 s is an error; until it ends, no other check starts and
+  each is refused at once. A process whose memory limit leaves less than the
+  source needs is an error too ([ADR 0064](../decisions/0064-the-compiler-runs-inside-limits.md)).
   `REQ-PLC-027 unit`
 - A program that IronPLC translates wrongly because of its size MUST be
   refused, never simulated: an `IF`, `CASE`, or loop that compiles to more than
