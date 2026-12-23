@@ -17,6 +17,7 @@ export class CommandFlow {
   about = $state<string | null>(null);
   private received = $state<CommandEntry | null>(null);
   entry = $derived(this.received && knownOutcome(this.received));
+  private refused = $state.raw<{ id: string; refusal: string } | null>(null);
   private lateInARow = 0;
   private closed = false;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -29,6 +30,10 @@ export class CommandFlow {
   stop(): void {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
+  }
+
+  tells(entry: CommandEntry): boolean {
+    return this.refused?.id === entry.id && this.refused.refusal === this.refusals[entry.command];
   }
 
   blocks(command: string, value: number | boolean): boolean {
@@ -123,6 +128,7 @@ export class CommandFlow {
         if (!current) return;
         this.pending = null;
         this.received = outcome.entry;
+        this.refused = outcome.refusal ? { id: outcome.entry.id, refusal: outcome.refusal } : null;
         void this.follow(outcome.entry.id);
     }
   }

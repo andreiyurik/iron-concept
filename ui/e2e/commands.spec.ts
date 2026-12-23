@@ -89,7 +89,31 @@ test('REQ-VIS-049: an unknown outcome reads in the dialog as it reads in the jou
   await page.goto('/#/commands');
   const said = 'The words of the server for an unknown outcome.';
   await expect(page.getByTestId('journal-row')).toContainText(said, { timeout: 20_000 });
-  await expect(page.getByTestId(`command-${vent}`).getByTestId('command-state')).toContainText(`outcome unknown. ${said}`);
+  const control = page.getByTestId(`command-${vent}`);
+  await expect(control.getByTestId('command-state')).toContainText(`outcome unknown. ${said}`);
+  await control.getByTestId('setpoint-input').fill('150');
+  await control.getByTestId('send-button').click();
+  await expect(control.getByTestId('command-error')).toContainText('Enter a value from');
+  await expect(control.getByTestId('command-state')).toContainText(`outcome unknown. ${said}`);
+});
+
+test('REQ-VIS-049: a refusal is told once, and its sentence returns when the banner speaks of something else', async ({ page }) => {
+  await page.route('**/api/v1/commands', async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    return route.continue({ postData: JSON.stringify({ ...route.request().postDataJSON(), value: 150 }) });
+  });
+  await page.goto('/#/commands');
+  const control = page.getByTestId(`command-${vent}`);
+  await control.getByTestId('setpoint-input').fill('40');
+  await control.getByTestId('send-button').click();
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-error')).toContainText('outside the limits 0 to 100');
+  await expect(control.getByTestId('command-state')).toHaveAttribute('data-state', 'REJECTED');
+  await expect(control.getByTestId('command-state')).not.toContainText('limits');
+  await control.getByTestId('setpoint-input').fill('150');
+  await control.getByTestId('send-button').click();
+  await expect(control.getByTestId('command-error')).toContainText('Enter a value from');
+  await expect(control.getByTestId('command-state')).toContainText('The value is outside the limits of this command.');
 });
 
 test.describe('a browser set to American English', () => {

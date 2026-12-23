@@ -5,13 +5,13 @@ export type Width = 'raw' | '1m';
 
 export function itemPoints(items: HistoryItem[]): Point[] {
   return items.map((item) => {
-    if (item.kind === 'value') return { ts: item.ts, value: item.quality === 'BAD' ? null : item.value };
+    if (item.kind === 'value') return { ts: item.ts, value: item.quality === 'BAD' ? null : item.value, quality: item.quality };
     return { ts: item.kind === 'gap' ? item.from : item.ts, value: null };
   });
 }
 
 export function bucketPoints(buckets: Bucket[]): Point[] {
-  return buckets.map((b) => ({ ts: b.start, value: b.quality === 'BAD' ? null : b.avg }));
+  return buckets.map((b) => ({ ts: b.start, value: b.quality === 'BAD' ? null : b.avg, quality: b.quality }));
 }
 
 export async function fetchPoints(tag: string, from: number, to: number, width: Width): Promise<Point[] | null> {

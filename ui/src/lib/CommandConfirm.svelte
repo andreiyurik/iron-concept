@@ -34,7 +34,7 @@
 {#if flow.entry}
   <p class="state" class:fault-text={unsuccessful(flow.entry)} aria-live="polite" data-testid="mimic-command-state" data-state={flow.entry.state}>
     <Badge tone={unsuccessful(flow.entry) ? 'fault' : 'neutral'}>{COMMAND_STATE_WORDS[flow.entry.state]}</Badge>
-    {@render target(flow.entry.command)}: {@render sent(flow.entry.command, flow.entry.value)} · {describe(flow.entry, flow.refusals[flow.entry.command])}
+    {@render target(flow.entry.command)}: {@render sent(flow.entry.command, flow.entry.value)} · {describe(flow.entry, flow.tells(flow.entry))}
   </p>
 {/if}
 
