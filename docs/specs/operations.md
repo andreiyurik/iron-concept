@@ -118,8 +118,8 @@ never the first. How to use the two commands:
 - An edge buffer is restored together with the history it feeds, or not at
   all. On start the edge covers everything after its store's covered time
   with a downtime gap marker ([edge-agent.md](edge-agent.md#persistence)):
-  restored with the historian from the same snapshot, that gap is exactly
-  the history the restore lost; restored alone onto a newer historian, it
+  restored with the historian from the same snapshot, that gap
+  holds all the history the restore lost, and starts one second before it; restored alone onto a newer historian, it
   would mark as lost a stretch the historian holds. Without its buffer
   file an edge starts empty and sends no downtime marker.
 

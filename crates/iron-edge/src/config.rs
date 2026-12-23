@@ -11,7 +11,9 @@ pub use iron_domain::publish::DEFAULT_PUBLISH_HEARTBEAT;
 pub const SYSTEM_PERIOD: Millis = Millis::from_secs(1);
 pub const DEFAULT_BUFFER_CAPACITY: usize = 100_000;
 pub const DEFAULT_BUFFER_SYNC: Millis = Millis::from_secs(1);
-pub const SYNC_PERIODS_UNTIL_BEHIND: i64 = 4;
+pub const SYNC_PERIODS_UNTIL_BEHIND: i64 = 3;
+pub const LONGEST_ARRIVAL: Millis = Millis::from_secs(1);
+pub const ARRIVAL_AFTER_STOP: std::time::Duration = std::time::Duration::from_millis(100);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EdgeConfig {

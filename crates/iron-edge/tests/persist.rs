@@ -7,12 +7,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use common::{areas, at, edge_id, ms, project, run_for, site, start_edge, Options, PausedClock, Server, Site, TempDir, EDGE, T0};
+use iron_domain::poll::Outcome;
 use iron_domain::time::Timestamp;
-use iron_domain::transport::{DataMessage, GapMarker, SampleMessage};
+use iron_domain::transport::{DataMessage, GapMarker, Hello, SampleMessage};
 use iron_domain::Value;
-use iron_edge::store::Store;
-use iron_edge::{BufferStore, ConnectionPlan, EdgeConfig, Plan, Stopped};
-use iron_transport::{Clock, Lane};
+use iron_drivers::health::Health;
+use iron_drivers::{Connection, Driver, Event, WriteHandle};
+use iron_edge::store::{Recovered, Store};
+use iron_edge::{BufferStore, ConnectionPlan, EdgeConfig, Plan, Running, Stopped, Uplink};
+use iron_transport::{Clock, EdgeSession, Lane, SessionError};
+use tokio::sync::mpsc;
+use tokio::time::Instant;
 
 const ZONE: &str = r#"
 zone:
@@ -107,7 +112,7 @@ async fn req_edg_021_031_032_a_restart_replays_messages_in_flight_with_their_ide
     assert_eq!(unacknowledged.iter().map(|s| s.ts.epoch_ms() - T0).collect::<Vec<_>>(), [3_000, 4_000]);
     run_for(3_000).await;
     server.set_acking(true);
-    let restarted_at = T0 + 7_500;
+    let restarted_at = clock.now().epoch_ms();
     let edge = start_edge(&project, config(&path, 1_000), &switch, clock.clone());
     run_for(2_500).await;
     let replayed: Vec<SampleMessage> = samples_of(&server, "zone.level", None)
@@ -134,7 +139,7 @@ async fn req_edg_021_031_032_a_restart_replays_messages_in_flight_with_their_ide
 }
 
 #[tokio::test(start_paused = true)]
-async fn req_edg_030_a_commit_vouches_only_for_the_time_before_the_one_before_it() {
+async fn req_edg_030_a_commit_does_not_vouch_for_the_second_before_it() {
     let dir = TempDir::new("vouches");
     let path = dir.join("buffer.db");
     let site = persistent_site(&path, 1_000);
@@ -144,8 +149,83 @@ async fn req_edg_030_a_commit_vouches_only_for_the_time_before_the_one_before_it
     assert_eq!((recovered.covered_until, recovered.clean), (Some(at(T0 + 2_000)), false), "the last batch was cut at 3000");
 }
 
+struct OneReading {
+    taken: u64,
+    arrives: u64,
+}
+
+impl Driver for OneReading {
+    fn start(&self, events: mpsc::Sender<Event>) -> Result<Connection, String> {
+        let origin = Instant::now();
+        let (at, arrives) = (origin + Duration::from_millis(self.taken), origin + Duration::from_millis(self.arrives));
+        let task = tokio::spawn(async move {
+            tokio::time::sleep_until(arrives).await;
+            let outcomes = vec![(0, Outcome::Value(Value::Number(7.0)))];
+            let _ = events.send(Event::Reading { connection: Arc::from("plc_01"), at, sampled: None, outcomes }).await;
+            std::future::pending::<()>().await;
+        });
+        Ok(Connection::new(Arc::new(Health::default()), task))
+    }
+
+    fn write_handle(&self) -> Box<dyn WriteHandle> {
+        unreachable!("nothing is commanded")
+    }
+}
+
+fn edge_reading_once(path: &Path, taken: u64, arrives: u64) -> Running {
+    let files = [
+        (
+            "config/tags/zone.yaml",
+            "zone:\n  level:\n    source: modbus://plc_01/holding/0\n    type: uint16\n    unit: \"m\"\n    range: [0, 100]\n",
+        ),
+        ("config/connections.yaml", "plc_01:\n  host: 127.0.0.1\n"),
+    ];
+    let config = config(path, 1_000);
+    let plan = Plan::new(&project(&files), &config).unwrap();
+    let dial = move |_: &ConnectionPlan| -> Box<dyn Driver> { Box::new(OneReading { taken, arrives }) };
+    iron_edge::start(plan, config, PausedClock::new(), dial, NoServer, None).unwrap()
+}
+
+struct NoServer;
+
+impl Uplink for NoServer {
+    fn connect(&self, hello: Hello) -> Result<EdgeSession, SessionError> {
+        Err(SessionError::Ended { edge: hello.edge })
+    }
+}
+
+fn stored_level(recovered: &Recovered) -> Option<i64> {
+    recovered.image.entries.iter().find_map(|(_, message)| match message {
+        DataMessage::Sample(s) if s.tag.as_str() == "zone.level" => Some(s.ts.epoch_ms() - T0),
+        _ => None,
+    })
+}
+
 #[tokio::test(start_paused = true)]
-async fn req_edg_030_032_a_power_cut_loses_at_most_one_sync_interval_and_its_gap_starts_one_commit_earlier() {
+async fn req_edg_030_a_reading_that_arrives_after_the_batch_it_was_taken_before_is_inside_the_gap() {
+    let dir = TempDir::new("late");
+    let path = dir.join("buffer.db");
+    let edge = edge_reading_once(&path, 2_900, 3_050);
+    run_for(3_400).await;
+    edge.kill().await;
+    let recovered = Store::open(&path, at(T0 + 10_000)).unwrap().recovered;
+    assert_eq!(stored_level(&recovered), None, "it arrived after the last batch");
+    assert!(recovered.covered_until.unwrap() < at(T0 + 2_900), "{:?} vouches for a reading that is lost", recovered.covered_until);
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_edg_032_a_clean_stop_takes_in_the_reading_that_was_on_its_way() {
+    let dir = TempDir::new("stop-late");
+    let path = dir.join("buffer.db");
+    let edge = edge_reading_once(&path, 2_480, 2_530);
+    run_for(2_500).await;
+    edge.shutdown().await;
+    let recovered = Store::open(&path, at(T0 + 10_000)).unwrap().recovered;
+    assert_eq!((stored_level(&recovered), recovered.covered_until, recovered.clean), (Some(2_480), Some(at(T0 + 2_500)), true));
+}
+
+#[tokio::test(start_paused = true)]
+async fn req_edg_030_032_a_power_cut_loses_at_most_one_sync_interval_and_its_gap_starts_one_second_earlier() {
     let dir = TempDir::new("power-cut");
     let path = dir.join("buffer.db");
     let project = project(&[("config/tags/zone.yaml", ZONE)]);
