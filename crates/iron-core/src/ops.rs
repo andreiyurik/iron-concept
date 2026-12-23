@@ -11,6 +11,7 @@ use crate::plc;
 use crate::plcopen;
 use crate::probe::{self, Device};
 use crate::project;
+use crate::question::question;
 use crate::sim;
 use crate::site::{self, Site};
 use crate::starters;
@@ -132,7 +133,6 @@ pub type Person = fn(shown: &str) -> Answer;
 
 #[derive(Debug, Clone, Copy)]
 pub enum EquipmentChanges {
-    Written,
     LeftToAPerson,
     AcceptedBy(Person),
 }
@@ -793,9 +793,11 @@ impl Call<'_> {
         }
         let answer = match self.context.equipment {
             _ if equipment.is_empty() => None,
-            EquipmentChanges::Written => None,
             EquipmentChanges::LeftToAPerson => Some(Answer::NobodyToAsk),
-            EquipmentChanges::AcceptedBy(person) => Some(person(&visible(&format!("{shown}{}", equipment::text(&equipment))))),
+            EquipmentChanges::AcceptedBy(person) => {
+                let whole = self.op.params.iter().any(|param| param.name == "dry_run").then_some("--dry-run");
+                Some(person(&question(shown, &equipment, self.context.scope.root(), whole)))
+            }
         };
         match answer {
             None => {}
@@ -839,11 +841,12 @@ impl Landed {
         self.status != NEEDS_PERSON
     }
 
-    fn change_or(&self, diff: String, done: Option<String>) -> String {
+    fn text(&self, diff: &str, about: &str, done: Option<String>) -> String {
         match done {
-            Some(done) if !self.written.is_empty() => done,
+            Some(done) if self.already_shown => done,
             None if self.already_shown => format!("✅ written: {}\n", one_line(&self.written.join(", "))),
-            _ => diff,
+            Some(done) if !self.written.is_empty() => done + about,
+            _ => format!("{diff}{about}"),
         }
     }
 
@@ -967,10 +970,14 @@ fn answer(op: &Operation, context: &Context, args: &Map<String, Json>) -> Result
             let mut done = probe::run(loaded.clone(), &probe, device)?;
             if let (false, Ok(loaded)) = (done.changed.is_empty(), &loaded) {
                 let diff = diff_of(loaded, &done.changed);
-                let landed = Call { op, context, args, files: loaded }.land(&done.changed, &diff, false)?;
-                if landed.apply.is_some() {
-                    done.outcome.text = diff;
+                let shown = format!("{}{diff}", done.outcome.text);
+                let landed = Call { op, context, args, files: loaded }.land(&done.changed, &shown, false)?;
+                match (landed.already_shown, landed.passed()) {
+                    (true, _) => done.outcome.text = done.said,
+                    (false, true) => done.outcome.text.push_str(&done.said),
+                    (false, false) => done.outcome.text = shown,
                 }
+                done.outcome.json["diff"] = json!(diff);
                 done.outcome.ok &= landed.passed();
                 landed.describe(&mut done.outcome.json, &mut done.outcome.text);
             }
@@ -1056,8 +1063,7 @@ fn generate_entry(call: &Call, request: &generate::Request, dry_run: bool) -> Re
     if let Some(checks) = &generated.checks {
         json["checks"] = json!(checks);
     }
-    let mut text = landed.change_or(diff, Some(format!("✅ {what} {name} added to {}\n", generated.file)));
-    text.push_str(&about);
+    let mut text = landed.text(&diff, &about, Some(format!("✅ {what} {name} added to {}\n", generated.file)));
     landed.describe(&mut json, &mut text);
     Ok(Outcome { json, text, ok: landed.passed() })
 }
@@ -1123,7 +1129,7 @@ fn edit_config(call: &Call, dry_run: bool) -> Result<Outcome, String> {
     let landed = Call { args: &args, ..*call }.land(&changed, &format!("{diff}{}", caused.text()), dry_run)?;
     let mut json = json!({ "base": base, "diff": diff });
     caused.describe(&mut json);
-    let mut text = landed.change_or(diff, None) + &caused.text();
+    let mut text = landed.text(&diff, &caused.text(), None);
     landed.describe(&mut json, &mut text);
     Ok(Outcome { json, text, ok: landed.passed() })
 }
@@ -1202,7 +1208,7 @@ fn import_program(call: &Call, connection: &str, file: &str, dry_run: bool) -> R
         .for_each(|d| _ = writeln!(about, "⚠️  {}:{} {}", one_line(&d.location.file), d.location.line, one_line(&d.message)));
     let landed = call.land(&imported.files, &format!("{diff}{about}"), dry_run)?;
     let mut json = json!({ "file": file, "connection": connection, "diff": diff, "program": imported });
-    let mut text = landed.change_or(diff, None) + &about;
+    let mut text = landed.text(&diff, &about, None);
     report.diagnostics.extend(imported.diagnostics);
     json["diagnostics"] = json!(report.diagnostics);
     landed.describe(&mut json, &mut text);
@@ -1247,12 +1253,13 @@ fn packages(call: &Call) -> Result<Outcome, String> {
         Plan::Refused(report) => return Ok(not_written(&report)),
         Plan::Unchanged(mut same) => {
             let nothing = Landed { status: "ok", written: Vec::new(), equipment: Vec::new(), apply: None, already_shown: false };
+            same.text.push_str(&same.about);
             nothing.describe(&mut same.json, &mut same.text);
             return Ok(Outcome { json: same.json, text: same.text, ok: true });
         }
         Plan::Change(planned) => planned,
     };
-    let package::Planned { changed, removed, hash, mut json, text: done } = planned;
+    let package::Planned { changed, removed, hash, mut json, text: done, about } = planned;
     let report = crate::validate(&after(files, &changed, &removed));
     let of_the_package = |d: &Diagnostic| changed.contains_key(&d.location.file) && d.severity == Severity::Error;
     let breaks = || crate::validate(files).is_valid() || report.diagnostics.iter().any(of_the_package);
@@ -1267,12 +1274,12 @@ fn packages(call: &Call) -> Result<Outcome, String> {
     args.extend(hash.map(|hash| ("hash".to_string(), json!(hash))));
     let valid = report.is_valid();
     let caused = Caused::by_change(files, report);
-    let shown = format!("{diff}{}", caused.text());
+    let about = about + &caused.text();
+    let shown = format!("{diff}{about}");
     let landed = Call { args: &args, ..*call }.land_replacing(&changed, &removed, &shown, flag("dry_run"))?;
     json["diff"] = json!(diff);
     caused.describe(&mut json);
-    let mut text = landed.change_or(diff, Some(done));
-    text.push_str(&caused.text());
+    let mut text = landed.text(&diff, &about, Some(done));
     let next = json["next"].as_str().map(str::to_string);
     landed.describe(&mut json, &mut text);
     if !landed.written.is_empty() {
@@ -1423,8 +1430,20 @@ fn import_io_list(
     let mut written = done.changed.clone();
     written.insert("import-report.md".into(), done.report(&document, &sheet.name));
     let diff = diff_of(files, &done.changed);
-    let landed = call.land(&written, &diff, dry_run)?;
-    let listed = if landed.written.is_empty() { "listed with --json" } else { "listed in import-report.md" };
+    let tags = plural(done.tags.len(), "tag");
+    let remarks = |listed: &str| {
+        let mut text = String::new();
+        if !done.skipped.is_empty() {
+            let _ = writeln!(text, "⚠️  {} skipped ({listed})", plural(done.skipped.len(), "row"));
+        }
+        if !done.assumptions.is_empty() {
+            let _ = writeln!(text, "⚠️  {} assumed — check them ({listed})", plural(done.assumptions.len(), "type"));
+        }
+        text
+    };
+    let proposed = |listed: &str| format!("✅ {tags} would be generated\n{}", remarks(listed));
+    let shown = format!("{}{}", diff_of(files, &written), proposed("listed above in import-report.md"));
+    let landed = call.land(&written, &shown, dry_run)?;
     let mut json = json!({
         "diff": diff,
         "tags": done.tags,
@@ -1432,15 +1451,8 @@ fn import_io_list(
         "conversions": done.conversions.iter().map(|(row, address, source)| json!({ "row": row, "address": address, "source": source })).collect::<Vec<_>>(),
         "assumptions": done.assumptions.iter().map(|(row, tag, assumed)| json!({ "row": row, "tag": tag, "assumed": assumed })).collect::<Vec<_>>(),
     });
-    let mut text = landed.change_or(diff, Some(String::new()));
-    let generated = if landed.written.is_empty() { "would be generated" } else { "generated" };
-    let _ = writeln!(text, "✅ {} {generated}", plural(done.tags.len(), "tag"));
-    if !done.skipped.is_empty() {
-        let _ = writeln!(text, "⚠️  {} skipped ({listed})", plural(done.skipped.len(), "row"));
-    }
-    if !done.assumptions.is_empty() {
-        let _ = writeln!(text, "⚠️  {} assumed — check them ({listed})", plural(done.assumptions.len(), "type"));
-    }
+    let about = if landed.written.is_empty() { proposed("listed with --json") } else { remarks("listed in import-report.md") };
+    let mut text = landed.text(&diff, &about, Some(format!("✅ {tags} generated\n")));
     landed.describe(&mut json, &mut text);
     Ok(Outcome { json, text, ok: landed.passed() })
 }

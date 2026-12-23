@@ -38,7 +38,6 @@ const CACHE_TTL_MS: u64 = 3_600_000;
 pub struct Server {
     root: PathBuf,
     device: Option<Device>,
-    equipment: EquipmentChanges,
     handshake: Option<String>,
 }
 
@@ -73,8 +72,8 @@ fn reply(id: Json, outcome: Result<Json, Failure>) -> String {
 
 impl Server {
     #[must_use]
-    pub fn new(root: &Path, device: Option<Device>, equipment: EquipmentChanges) -> Server {
-        Server { root: root.to_path_buf(), device, equipment, handshake: None }
+    pub fn new(root: &Path, device: Option<Device>) -> Server {
+        Server { root: root.to_path_buf(), device, handshake: None }
     }
 
     pub fn serve(&mut self, mut input: impl BufRead, mut output: impl Write) -> io::Result<()> {
@@ -207,7 +206,7 @@ impl Server {
             Some(Json::Object(a)) => Ok(a),
             Some(_) => Err("arguments must be an object".to_string()),
         };
-        let context = ops::Context::new(ops::Scope::Project(&self.root), self.device, self.equipment);
+        let context = ops::Context::new(ops::Scope::Project(&self.root), self.device, EquipmentChanges::LeftToAPerson);
         let run = args.and_then(|a| {
             std::panic::catch_unwind(AssertUnwindSafe(|| ops::run(op, &context, a)))
                 .unwrap_or_else(|_| Err(format!("{name} failed unexpectedly")))

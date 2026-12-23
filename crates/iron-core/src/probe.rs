@@ -36,6 +36,7 @@ pub struct Args {
 pub struct Done {
     pub outcome: Outcome,
     pub changed: Files,
+    pub said: String,
 }
 
 struct Configured {
@@ -80,7 +81,7 @@ pub fn run(project: Result<Files, String>, args: &Args, device: Device) -> Resul
     }
     let scan = device(&plan.target, plan.job.clone());
     let pair = pair(&plan, &scan);
-    let mut done = Done { outcome: answer(&plan, &scan, pair.as_ref()), changed: Files::new() };
+    let mut done = Done { outcome: answer(&plan, &scan, pair.as_ref()), changed: Files::new(), said: String::new() };
     if args.write && scan.stopped.is_none() {
         let files = project.map_err(|e| format!("--write: {e}"))?;
         write(&plan, pair.as_ref(), &files, &mut done);
@@ -272,7 +273,7 @@ fn write(plan: &Plan, pair: Option<&Pair>, files: &Files, done: &mut Done) {
     match edit::apply(files, &[change]) {
         Ok(changed) => {
             done.outcome.json["written"] = json!(changed.keys().collect::<Vec<_>>());
-            let _ = writeln!(done.outcome.text, "✅ {}: source is now {uri} ({})", tag.path, tag.file);
+            done.said = format!("✅ {}: source is now {uri} ({})\n", tag.path, tag.file);
             done.changed = changed;
         }
         Err(report) => {
