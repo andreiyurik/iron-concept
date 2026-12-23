@@ -1,13 +1,12 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
   import { describe, feedbackText, shown, unsuccessful } from './command';
+  import type { CommandFlow } from './commandflow.svelte';
   import CommandRule from './CommandRule.svelte';
   import ConfirmStep from './ConfirmStep.svelte';
   import { COMMAND_STATE_WORDS } from './display';
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
   import Select from './kit/Select.svelte';
-  import { submitCommand } from './submit';
   import { unsettled } from './unsettled.svelte';
   import type { CommandDefinition, CommandEntry, TagInfo, TagState, Words } from './types';
 
@@ -25,22 +24,21 @@
     tags: Map<string, TagInfo>;
     words?: Map<string, Words>;
     name?: string;
-    confirming: string | null;
+    flow: CommandFlow;
     onswitch: (scope: string, manual: boolean) => void;
     onrefresh: () => Promise<boolean>;
   }
 
-  let { def, commands, manualAllowed, states, tags, words, name, confirming = $bindable(), onswitch, onrefresh }: Props = $props();
+  let { def, commands, manualAllowed, states, tags, words, name, flow, onswitch, onrefresh }: Props = $props();
 
   let draft = $state<string | number | null>(null);
-  let refusal = $state('');
-  let latest = $state('');
-  let sending = $state(false);
-  let requestId = '';
-  let closed = false;
-  onDestroy(() => (closed = true));
-
-  let entry = $derived((latest ? commands.find((c) => c.id === latest) : undefined) ?? commands.find((c) => c.command === def.command) ?? null);
+  let mistake = $state('');
+  let mine = $derived(flow.about === def.command);
+  let asked = $derived(flow.pending?.command === def.command ? flow.pending : null);
+  let refusal = $derived(mistake || (mine ? flow.refusal : ''));
+  let followed = $derived(mine ? flow.entry : null);
+  let latest = $derived(unsettled.covers(def.command) ? null : (commands.find((c) => c.command === def.command) ?? null));
+  let entry = $derived(followed ? (commands.find((c) => c.id === followed.id) ?? followed) : latest);
 
   let current = $derived(feedbackText(def, states, tags, words));
 
@@ -53,46 +51,14 @@
   }
 
   function ask(): void {
-    refusal = '';
-    if (parsed() === null) {
-      refusal = def.type === 'bool' ? 'Choose On or Off.' : 'Enter a number.';
-      return;
-    }
-    requestId = crypto.randomUUID();
-    confirming = def.command;
-  }
-
-  function learn(sent: string, found: CommandEntry): boolean {
-    if (closed || confirming !== def.command || requestId !== sent) return false;
-    latest = found.id;
-    refusal = '';
-    confirming = null;
-    return true;
-  }
-
-  function cancel(): void {
-    confirming = null;
-    refusal = '';
+    const value = parsed();
+    mistake = value !== null ? '' : def.type === 'bool' ? 'Choose On or Off.' : 'Enter a number.';
+    if (value !== null) flow.ask(def.command, value);
   }
 
   async function send(): Promise<void> {
-    const value = parsed();
-    if (value === null) return;
-    sending = true;
-    const sent = { command: def.command, value, requestId };
-    const result = await submitCommand(sent.command, value, sent.requestId);
-    if (result.entry) latest = result.entry.id;
-    refusal = result.refusal;
-    if (result.transportFailed) {
-      if (result.outcomeUnknown) unsettled.add(sent, (found) => learn(sent.requestId, found));
-    } else {
-      unsettled.drop(sent.requestId);
-      confirming = null;
-    }
-    if (!(await onrefresh()) && result.entry) {
-      refusal = 'Sent; refreshing the journal failed — it retries, and the record will appear below.';
-    }
-    sending = false;
+    await flow.confirm();
+    await onrefresh();
   }
 </script>
 
@@ -116,30 +82,30 @@
       <label>
         Setpoint
         {#if def.type === 'bool'}
-          <Select label="Setpoint" options={BOOL_CHOICES} value={String(draft ?? '')} onchange={(v) => (draft = v)} testid="setpoint-input" disabled={confirming !== null} />
+          <Select label="Setpoint" options={BOOL_CHOICES} value={String(draft ?? '')} onchange={(v) => (draft = v)} testid="setpoint-input" disabled={asked !== null || flow.sending} />
         {:else}
           <span class="k-field" data-size="md">
-            <input class="k-input" type="number" step="any" min={def.limits?.[0]} max={def.limits?.[1]} bind:value={draft} data-testid="setpoint-input" disabled={confirming !== null} />
+            <input class="k-input" type="number" step="any" min={def.limits?.[0]} max={def.limits?.[1]} bind:value={draft} data-testid="setpoint-input" disabled={asked !== null || flow.sending} />
           </span>
         {/if}
         {#if def.unit}<span class="muted">{def.unit}</span>{/if}
       </label>
       {#if def.limits}<span class="muted">limits {def.limits[0]}–{def.limits[1]}</span>{/if}
       {#if def.max_step !== null}<span class="muted">max step {def.max_step}</span>{/if}
-      {#if confirming !== def.command}
-        <Button onclick={() => ask()} disabled={confirming !== null} testid="send-button">Send…</Button>
+      {#if !asked}
+        <Button onclick={() => ask()} disabled={flow.sending} testid="send-button">Send…</Button>
       {/if}
     </div>
-    {#if confirming === def.command}
-      <ConfirmStep label="Confirm {name ?? def.command}" testid="confirm-step" confirmTestid="confirm-button" cancelTestid="cancel-button" busy={sending} onconfirm={() => void send()} oncancel={cancel}>
+    {#if asked}
+      <ConfirmStep label="Confirm {name ?? def.command}" testid="confirm-step" confirmTestid="confirm-button" cancelTestid="cancel-button" busy={flow.sending} onconfirm={() => void send()} oncancel={() => flow.cancel()}>
         Set {#if name === undefined}<code>{def.command}</code>{:else}{name}{/if} from <strong>{current}</strong> to
-        <strong>{shown(parsed(), def.unit)}</strong>{#if def.max_step !== null}; max step {def.max_step}{/if}. This writes to the device.
+        <strong>{shown(asked.value, def.unit)}</strong>{#if def.max_step !== null}; max step {def.max_step}{/if}. This writes to the device.
       </ConfirmStep>
     {/if}
     {#if refusal}
       <p class="banner fault-text" role="alert" data-testid="command-error">{refusal}</p>
     {/if}
-    {#if entry && !unsettled.covers(def.command)}
+    {#if entry}
       <p class="state" class:fault-text={unsuccessful(entry)} aria-live="polite" data-testid="command-state" data-state={entry.state}>
         <Badge tone={unsuccessful(entry) ? 'fault' : 'neutral'}>{COMMAND_STATE_WORDS[entry.state]}</Badge>
         {shown(entry.value, def.unit)} · {describe(entry)}{#if entry.corrections > 0}<Badge tone="fault">{entry.corrections} correction(s) arrived later — see the journal</Badge>{/if}

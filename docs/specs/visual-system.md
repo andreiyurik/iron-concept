@@ -251,13 +251,20 @@ Normative:
   acknowledgement, and its controls for them are off. A command on its way
   when the link was lost MUST read as outcome unknown, and the page never
   sends it again by itself: only a person's press of Confirm repeats it, under
-  the same `request_id` (`REQ-CMD-015`), and a new command cannot be asked for
-  in that dialog until it is closed. The unknown command stays named on every
-  screen, through Cancel, a next command, and a change of screen, with the
-  note that Cancel does not recall it, until the journal knows that
-  `request_id` or a person dismisses it; then the journal's result is the only
-  one shown. The strip sends a person who must stop something now to the stop
+  the same `request_id` (`REQ-CMD-015`). Asking for another command opens its
+  dialog in place of the one that waits, so a Stop is never held back by an
+  unknown Start; only a request on its way at that moment blocks, for at most
+  10 s, and the buttons show it. The unknown command stays named on every
+  screen with the time it was sent, through Cancel, a next command, a change of
+  screen, and a reload of the tab, with the note that Cancel does not recall
+  it, until the journal knows that `request_id` or a person dismisses it; then
+  the journal's result is the only one shown. Only the journal's record, or a
+  refusal that says nothing was sent, ends the unknown. The strip sends a person who must stop something now to the stop
   at the equipment. `REQ-VIS-046 integration`
+- A command or a switch of automatic control that the server refused MUST stay
+  explained on the screen, in an operator's words, until the next attempt. When
+  a command is refused as late twice in a row, the page says that the
+  connection is too slow for commands and points to the stop at the equipment. `REQ-VIS-047 integration`
 - The alarm list MUST show each alarm's priority as text (`P1`–`P4`) in a
   color of its own, distinct for each of the four priorities and from the
   fault color; an unacknowledged alarm's priority mark MUST be filled and

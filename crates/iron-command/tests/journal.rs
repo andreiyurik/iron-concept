@@ -31,9 +31,17 @@ fn new_command(request_id: &str) -> NewCommand {
     }
 }
 
-fn vent_service(rules: Vec<NamedRule>, journal: &std::path::Path, commands: CommandSender) -> Running {
+fn vent() -> CommandDef {
     let mut def = CommandDef::new(TagType::Float32);
     def.limits = Some((0.0, 100.0));
+    def
+}
+
+fn vent_service(rules: Vec<NamedRule>, journal: &std::path::Path, commands: CommandSender) -> Running {
+    service_of(vent(), rules, journal, commands)
+}
+
+fn service_of(def: CommandDef, rules: Vec<NamedRule>, journal: &std::path::Path, commands: CommandSender) -> Running {
     let definition = iron_command::Definition { rules, ..iron_command::Definition::new(def, Millis::from_secs(9)) };
     let definitions = [(CommandPath::parse("site.vent_setpoint").unwrap(), definition)].into_iter().collect();
     let settings = Settings { config_hash: "h".into(), retention: Millis::from_mins(10) };
@@ -43,11 +51,15 @@ fn vent_service(rules: Vec<NamedRule>, journal: &std::path::Path, commands: Comm
 }
 
 fn vent_site(journal: &std::path::Path) -> (Running, EdgeSession) {
+    site_with(vent(), Vec::new(), journal)
+}
+
+fn site_with(def: CommandDef, rules: Vec<NamedRule>, journal: &std::path::Path) -> (Running, EdgeSession) {
     let edge = EdgeId::parse("edge_01").unwrap();
     let ownership = vec![Ownership { edge: edge.clone(), areas: vec![AreaName::parse("site").unwrap()] }];
     let Bus { commands, edges, .. } = in_process(Config::new("site", "h", ownership), Arc::new(SystemClock)).unwrap();
     let session = edges.connect(Hello { edge, protocol_version: PROTOCOL_VERSION, config_hash: "h".into() }).unwrap();
-    (vent_service(Vec::new(), journal, commands), session)
+    (service_of(def, rules, journal, commands), session)
 }
 
 fn to_vent(value: f64, request_id: &str, mark: Option<String>) -> SubmitRequest {
@@ -134,11 +146,22 @@ async fn req_cmd_023_the_command_service_refuses_a_rule_in_manual_and_the_journa
     let running = vent_service(vec![NamedRule { name: "hot".into(), def: rule }], &path, commands);
     let command = CommandPath::parse("site.vent_setpoint").unwrap();
     let rule = RulePath::new(&command, "hot");
+    let breaker = rusqlite::Connection::open(&path).unwrap();
+    breaker
+        .execute_batch(
+            "CREATE TRIGGER unreadable AFTER INSERT ON manual
+             BEGIN INSERT INTO manual (scope, manual, identity, role, ts) VALUES ('other', 1, x'00', '', 0); END",
+        )
+        .unwrap();
     let manual = |scope: &str, manual: bool| ManualRequest { scope: scope.into(), manual, reason: Some("maintenance".into()), mark: None };
     let commander = &running.commander;
     let unknown = commander.change_manual(manual("site.other", true), &Actor::local()).await;
     assert_eq!(unknown, Err(ManualError::UnknownScope));
-    let now = commander.change_manual(manual("site.vent_setpoint", true), &Actor::local()).await.unwrap();
+    let now = commander.change_manual(manual("site.vent_setpoint", true), &Actor::local()).await;
+    let now = now.expect("a change that is journaled is never reported as nothing changed, even when the list cannot be read back");
+    breaker
+        .execute_batch("DROP TRIGGER unreadable; DROP TRIGGER manual_append_only_delete; DELETE FROM manual WHERE scope = 'other'")
+        .unwrap();
     assert_eq!(now.iter().map(|c| c.scope.as_str()).collect::<Vec<_>>(), ["site.vent_setpoint"]);
     let request = |id: &str| SubmitRequest {
         command: command.to_string(),
@@ -244,6 +267,39 @@ async fn req_cmd_034_a_late_request_sends_nothing_leaves_no_record_and_its_id_ca
     assert!(matches!(again, Ok(Submitted::Issued(_))), "{again:?}");
     let repeated = commander.submit(to_vent(100.0, "start", heard_ago(Millis::from_secs(11))), Actor::local()).await;
     assert!(matches!(repeated, Ok(Submitted::Duplicate(_))), "a request already carried out is answered with its record: {repeated:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_034_a_request_confirmed_before_the_last_issue_of_its_command_sends_nothing() {
+    let dir = TempDir::new("command-journal-superseded");
+    let (running, mut session) = vent_site(&dir.join("commands.db"));
+    let commander = &running.commander;
+    let (first_screen, second_screen) = (heard_ago(Millis::ZERO), heard_ago(Millis::ZERO));
+    let stop = commander.submit(to_vent(0.0, "stop", first_screen), Actor::local()).await;
+    assert!(matches!(stop, Ok(Submitted::Issued(_))), "{stop:?}");
+    assert!(session.commands.try_recv().is_some());
+    let start = commander.submit(to_vent(100.0, "start", second_screen), Actor::local()).await;
+    assert_eq!(start, Err(SubmitError::Superseded));
+    assert!(session.commands.try_recv().is_none(), "an old start never runs after a newer stop");
+    assert_eq!(commander.recent(10).await.unwrap().len(), 1, "it leaves no record");
+    let again = commander.submit(to_vent(100.0, "start", Some(commander.mark())), Actor::local()).await;
+    assert!(matches!(again, Ok(Submitted::Issued(_))), "{again:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cmd_034_false_of_a_bool_command_is_never_held_back_by_a_newer_issue() {
+    let dir = TempDir::new("command-journal-stop");
+    let (running, mut session) = site_with(CommandDef::new(TagType::Bool), Vec::new(), &dir.join("commands.db"));
+    let request = |on: bool, id: &str, mark: Option<String>| SubmitRequest { value: Value::Bool(on), ..to_vent(0.0, id, mark) };
+    let commander = &running.commander;
+    let (old, older) = (heard_ago(Millis::ZERO), heard_ago(Millis::ZERO));
+    let start = commander.submit(request(true, "start", Some(commander.mark())), Actor::local()).await;
+    assert!(matches!(start, Ok(Submitted::Issued(_))), "{start:?}");
+    let stop = commander.submit(request(false, "stop", old), Actor::local()).await;
+    assert!(matches!(stop, Ok(Submitted::Issued(_))), "{stop:?}");
+    assert_eq!(commander.submit(request(true, "late start", older), Actor::local()).await, Err(SubmitError::Superseded));
+    let sent = [session.commands.try_recv(), session.commands.try_recv(), session.commands.try_recv()];
+    assert_eq!(sent.map(|c| c.map(|c| c.value)), [Some(Value::Bool(true)), Some(Value::Bool(false)), None]);
 }
 
 #[tokio::test(flavor = "multi_thread")]

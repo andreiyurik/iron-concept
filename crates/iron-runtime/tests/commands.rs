@@ -201,13 +201,14 @@ fn with_mark(request: &str, mark: &str) -> String {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn req_api_033_034_a_late_request_is_answered_as_unsent_and_an_unreadable_record_as_unknown() {
+async fn req_api_033_034_035_a_late_request_is_answered_as_unsent_and_an_unreadable_record_as_unknown() {
     let f = site("commands-late");
     let site = iron_runtime::start(options(&f)).await.unwrap();
     let address = site.address;
     eventually("vent_position", || async { Some(common::current(address, "site.vent_position").await).filter(|s| !s.is_null()) }).await;
     let old = Mark::now(&ManualClock::new(Timestamp::from_epoch_ms(common::now_ms() - 11_000))).to_string();
     let fresh = || Mark::now(&SystemClock).to_string();
+    let before = fresh();
     let refused = post(address, "/api/v1/commands", &with_mark(&body("40", "late-1"), &old)).await;
     assert_eq!((refused.status, refused.json()["error"]["code"].clone()), (409, Value::from("late")));
     assert!(refused.body.contains("nothing was sent"), "{}", refused.body);
@@ -217,6 +218,15 @@ async fn req_api_033_034_a_late_request_is_answered_as_unsent_and_an_unreadable_
     assert_eq!(get(address, "/api/v1/commands").await.json()["commands"], Value::Array(Vec::new()));
     let again = post(address, "/api/v1/commands", &with_mark(&body("40", "late-1"), &fresh())).await;
     assert_eq!(again.status, 202, "{}", again.body);
+    let next = post(address, "/api/v1/commands", &with_mark(&body("45", "next-1"), again.json()["mark"].as_str().unwrap())).await;
+    assert_ne!(next.json()["error"]["code"], "superseded", "the answer's mark is newer than the issue: {}", next.body);
+    let superseded = post(address, "/api/v1/commands", &with_mark(&body("50", "older-1"), &before)).await;
+    assert_eq!((superseded.status, superseded.json()["error"]["code"].clone()), (409, Value::from("superseded")));
+    assert!(superseded.json()["mark"].is_string());
+    let asked = get(address, "/api/v1/requests/late-1").await;
+    assert_eq!((asked.status, asked.json()["command"]["id"].clone()), (200, again.json()["command"]["id"].clone()));
+    let never = get(address, "/api/v1/requests/older-1").await;
+    assert_eq!((never.status, never.json()["error"]["code"].clone()), (404, Value::from("unknown_request_id")));
 
     let journal = iron_command::Journal::open(&f.data.join(iron_runtime::commands::COMMAND_JOURNAL_FILE)).unwrap();
     let unreadable = "CREATE TRIGGER unreadable AFTER INSERT ON commands

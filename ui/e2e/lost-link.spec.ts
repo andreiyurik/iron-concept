@@ -1,7 +1,7 @@
 import { connect } from 'node:net';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { expect, type Locator, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, type Route, test } from '@playwright/test';
 import { copyExample, type DevSite, runDev } from './devsite';
 
 const NOTICED_WITHIN_MS = 10_000;
@@ -13,6 +13,7 @@ const tankAlarm = `${tank}/low`;
 const quiet = ['site.outdoor_temperature=step:10:10:1s', `${tank}=step:70:70:1s`, 'zone_1.air_temperature=step:22:22:1s'];
 const tankLow = ['site.outdoor_temperature=step:10:10:1s', `${tank}=step:12:12:1s`, 'zone_1.air_temperature=step:22:22:1s'];
 const SPINS = 'data-iron-tag="site.irrigation_pump_running" data-iron-animate-true="spin"';
+const CLOSES = `<g id="vent-close" data-iron-command="${vent}" data-iron-command-value="0"><rect x="300" y="14" width="90" height="36" rx="6" fill="#f3f4f6" stroke="currentColor"/><text x="345" y="37" text-anchor="middle">VENT 0</text></g>`;
 const shots = process.env.IRON_BLIND_SHOTS;
 
 let site: DevSite;
@@ -25,7 +26,7 @@ async function start(generators: string[]): Promise<void> {
   const project = copyExample('greenhouse');
   mkdirSync(join(project, 'config/mimics'), { recursive: true });
   const mimic = readFileSync(resolve('e2e/fixtures/overview.svg'), 'utf8');
-  const spinning = mimic.replace('</svg>', `<circle id="blind-pump" ${SPINS} cx="60" cy="380" r="12"/></svg>`);
+  const spinning = mimic.replace('</svg>', `<circle id="blind-pump" ${SPINS} cx="60" cy="380" r="12"/>${CLOSES}</svg>`);
   writeFileSync(join(project, 'config/mimics/overview.svg'), spinning);
   site = await runDev(project, set(generators));
 }
@@ -227,7 +228,8 @@ test('REQ-VIS-046: pressing a mimic button again while its command has no answer
   await button.click();
   await page.getByTestId('mimic-confirm-button').click();
   await expect.poll(() => ids.length).toBe(1);
-  await button.click();
+  await expect(button).toHaveClass(/iron-command-refused/);
+  await button.dispatchEvent('click');
   site.signal('SIGSTOP');
   await expect(page.getByTestId('mimic-command-error')).toContainText('outcome is unknown', { timeout: NOTICED_WITHIN_MS });
   site.signal('SIGCONT');
@@ -343,6 +345,106 @@ test('REQ-VIS-045: after a return no trend line crosses the time without data, e
   const lineEnds = Number(beforeTheLoss.match(/H([\d.]+)\s*$/)![1]);
   const lineResumes = Math.min(rightEdge, ...sinceTheReturn.map((segment) => Number.parseFloat(segment)));
   expect(lineResumes - lineEnds).toBeGreaterThanOrEqual(outage);
+});
+
+async function answerPosts(page: Page, answers: ((route: Route) => Promise<void>)[], url = '**/api/v1/commands'): Promise<void> {
+  await page.route(url, async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    return (answers.shift() ?? ((r: Route) => r.continue()))(route);
+  });
+}
+
+const cutOff = (route: Route) => route.abort();
+const late = (route: Route) => route.continue({ postData: { ...route.request().postDataJSON(), mark: '0.0.0' } });
+const refusedWith = (status: number, code: string) => (route: Route) => route.fulfill({ status, json: { error: { code, message: 'injected' } } });
+
+test('REQ-VIS-046: a retry refused as late ends the unknown, and one the server could not take does not', async ({ page }) => {
+  await start(quiet);
+  await answerPosts(page, [cutOff, refusedWith(503, 'stopped'), late, refusedWith(409, 'superseded')]);
+  await open(page, 'commands');
+  const control = await askForVent(page, '40');
+  const error = control.getByTestId('command-error');
+  const warning = page.getByTestId('unsettled');
+  await control.getByTestId('confirm-button').click();
+  await expect(error).toContainText('may still be carried out');
+  await control.getByTestId('confirm-button').click();
+  await expect(error).toContainText('stopped');
+  await expect(error).toContainText('still unknown');
+  await expect(warning).toContainText('outcome unknown');
+  await control.getByTestId('confirm-button').click();
+  await expect(error).toContainText('Nothing was sent');
+  await expect(warning).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('may still be carried out');
+  await control.getByTestId('confirm-button').click();
+  await expect(error).toContainText('Look at the value and confirm again');
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-state')).toContainText('40 %', { timeout: 10_000 });
+});
+
+test('REQ-VIS-047: a command refused as late twice in a row says the connection is too slow and names the stop at the equipment', async ({ page }) => {
+  await start(quiet);
+  await answerPosts(page, [late, late]);
+  await open(page, 'commands');
+  const control = await askForVent(page, '40');
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-error')).toContainText('confirm again');
+  await control.getByTestId('confirm-button').click();
+  await expect(control.getByTestId('command-error')).toContainText('too slow');
+  await expect(control.getByTestId('command-error')).toContainText('stop at the equipment');
+});
+
+test('REQ-VIS-046: another button opens its own dialog while a command waits for an unknown answer', async ({ page }) => {
+  await start(quiet);
+  await answerPosts(page, [cutOff]);
+  await open(page, 'mimics');
+  const start40 = page.locator('#vent-open');
+  await expect(start40).toHaveClass(/iron-command(\s|$)/, { timeout: 20_000 });
+  await start40.click();
+  await page.getByTestId('mimic-confirm-button').click();
+  await expect(page.getByTestId('mimic-command-error')).toContainText('outcome is unknown');
+  await page.locator('#vent-close').click();
+  await expect(page.getByTestId('mimic-confirm')).toContainText('0 %');
+  await expect(page.getByTestId('mimic-command-error')).toHaveCount(0);
+  await expect(page.getByTestId('unsettled')).toContainText('outcome unknown');
+  await shot(page, 'unsettled-strip');
+  await page.getByTestId('mimic-confirm-button').click();
+  await expect(page.getByTestId('mimic-command-state')).toContainText('0 %', { timeout: 10_000 });
+});
+
+test('REQ-VIS-046: an unknown command is still named with its time after a reload, and the journal is asked for it by its request_id', async ({ page }) => {
+  await start(quiet);
+  let requestId = '';
+  await answerPosts(page, [
+    (route) => {
+      requestId = route.request().postDataJSON().request_id;
+      return route.abort();
+    },
+  ]);
+  await open(page, 'commands');
+  const control = await askForVent(page, '40');
+  await control.getByTestId('confirm-button').click();
+  const warning = page.getByTestId('unsettled');
+  await expect(warning).toContainText(/sent at \d\d:\d\d:\d\d/);
+  await page.reload();
+  await expect(warning).toContainText(/40.*sent at \d\d:\d\d:\d\d, outcome unknown/);
+  const headers = { 'Content-Type': 'application/json' };
+  await fetch(`${site.base}/api/v1/commands`, { method: 'POST', headers, body: command(40, requestId, await markHeard()) });
+  await expect(warning).toContainText('succeeded', { timeout: 40_000 });
+});
+
+test('REQ-VIS-047: a refused switch to manual stays explained in plain words', async ({ page }) => {
+  await start(quiet);
+  await answerPosts(page, [late], '**/api/v1/manual');
+  await open(page, 'commands');
+  await page.getByTestId(`command-${vent}`).getByTestId('manual-button').click();
+  const refused = page.getByTestId('manual-error');
+  await expect(refused).toContainText('Not switched: the request reached the server too late');
+  await page.waitForTimeout(4_000);
+  await expect(refused).toBeVisible();
+  await expect(page.getByTestId('manual-scope')).toHaveCount(0);
+  await page.getByTestId(`command-${vent}`).getByTestId('manual-button').click();
+  await expect(page.getByTestId('manual-scope')).toHaveCount(1);
+  await expect(refused).toHaveCount(0);
 });
 
 async function markHeard(): Promise<string> {
