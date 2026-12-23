@@ -184,6 +184,11 @@ impl Validator<'_> {
                     format!("Write commands to {} targets.", Protocol::schemes())
                 };
                 self.report(diag::COMMAND_TARGET, file, path, node.span, &message, &hint);
+            } else {
+                let message = format!("no driver reads {scheme}:// sources yet, so the site would not start");
+                let hint =
+                    format!("Connect the sensor to a device IRON reads ({}), or write a sim:// source until then.", Protocol::schemes());
+                self.report(diag::NO_DRIVER, file, path, node.span, &message, &hint);
             }
             return None;
         };

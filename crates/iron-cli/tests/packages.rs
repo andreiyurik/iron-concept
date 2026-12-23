@@ -39,7 +39,11 @@ impl World {
             "test/sim/scenarios/fast.yaml",
             "timeline:\n  - { t: 0s, set: { one.speed: 95 } }\nassertions:\n  - { at: 1s, expect: { one.speed.high: active } }\n",
         );
-        put(&site, "config/tags/a.yaml", "a: { x: { source: \"sim://step:false:true:5s\", type: bool } }\n");
+        put(
+            &site,
+            "config/tags/a.yaml",
+            "a: { x: { source: \"modbus://plc_01/discrete/0\", simulate: \"step:false:true:5s\", type: bool } }\n",
+        );
         put(&site, "config/connections.yaml", "plc_01: { host: 192.0.2.2 }\n");
         World { dir, fan, site }
     }

@@ -1,3 +1,4 @@
+mod host;
 mod section;
 
 pub use section::Section;
@@ -185,7 +186,10 @@ impl Protocol {
     fn only_a_name_as_host(self, uri: &str) -> Result<(), Problem> {
         let host = uri.split_once("://").map_or(uri, |(_, rest)| rest).split('/').next().unwrap_or_default();
         if !host.contains([':', '@']) {
-            return Ok(());
+            return match host::problem(host) {
+                Some(problem) if !host.is_empty() => Err(problem),
+                _ => Ok(()),
+            };
         }
         let login = self.password_prefix().map(|prefix| format!(", a user in `user:`, its password in {prefix}<NAME>")).unwrap_or_default();
         let hint = format!(

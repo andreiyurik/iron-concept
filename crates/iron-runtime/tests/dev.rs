@@ -178,6 +178,17 @@ async fn req_cli_011_every_tag_of_every_site_template_is_live_under_dev() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn req_cli_008_req_cfg_001_a_valid_save_is_applied_in_process_once_per_burst_and_history_is_kept() {
+    for _ in 0..BURST_ATTEMPTS {
+        if a_burst_is_one_reload().await {
+            return;
+        }
+    }
+    panic!("this machine never wrote three small files within {:?}", dev::POLL);
+}
+
+const BURST_ATTEMPTS: usize = 20;
+
+async fn a_burst_is_one_reload() -> bool {
     let f = fixture("dev-apply", &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))]);
     let (dev, seen) = start(&f).await;
     let a = dev.address;
@@ -195,8 +206,13 @@ async fn req_cli_008_req_cfg_001_a_valid_save_is_applied_in_process_once_per_bur
     let first = message(&mut ws).await;
     assert_eq!((first["type"].clone(), first["generation"].clone(), first["status"].clone()), (json!("dev"), json!(1), json!("ok")));
 
+    let burst = Instant::now();
     for step in ["Draft one", "Draft two", "Edited live"] {
         write(&f, &described(TAGS, step));
+    }
+    if burst.elapsed() >= dev::POLL {
+        dev.shutdown().await.unwrap();
+        return false;
     }
     assert_eq!(close_code(&mut ws).await, 1012, "a reload closes the live feed with 1012");
     let now = status_until(a, "generation 2", |s| s["generation"] == 2).await;
@@ -214,6 +230,27 @@ async fn req_cli_008_req_cfg_001_a_valid_save_is_applied_in_process_once_per_bur
     let mut ws = connect(a).await;
     assert_eq!(message(&mut ws).await["type"], "hello");
     assert_eq!(message(&mut ws).await["generation"], 2, "a new client sees the running generation");
+    dev.shutdown().await.unwrap();
+    true
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_cli_008_drafts_saved_at_any_pace_end_with_the_files_being_served() {
+    let f = fixture("dev-drafts", &[("config/tags/plant.yaml", TAGS), ("config/connections.yaml", &connections(9))]);
+    let (dev, _) = start(&f).await;
+    for round in 0..4 {
+        for (draft, pause) in [0, 130, 270, 260, 20].into_iter().enumerate() {
+            write(&f, &described(TAGS, &format!("Draft {round}.{draft}")));
+            tokio::time::sleep(Duration::from_millis(pause)).await;
+        }
+        let last = format!("Saved {round}");
+        write(&f, &described(TAGS, &last));
+        let described = |tags: Value| tags["tags"].as_array().is_some_and(|tags| tags.iter().any(|t| t["description"] == last.as_str()));
+        eventually("the last save is served", || async {
+            described(get(dev.address, "/api/v1/tags").await.json_or_dropped()).then_some(())
+        })
+        .await;
+    }
     dev.shutdown().await.unwrap();
 }
 

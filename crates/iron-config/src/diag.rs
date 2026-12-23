@@ -56,7 +56,7 @@ macro_rules! rules {
 }
 
 rules! {
-    YAML_SYNTAX      = "IRON-E001", None, "specs/config-lifecycle.md";
+    YAML_SYNTAX      = "IRON-E001", Some("REQ-CFG-005"), "specs/config-lifecycle.md";
     YAML_SUBSET      = "IRON-E002", Some("REQ-CFG-005"), "specs/config-lifecycle.md";
     UNKNOWN_FIELD    = "IRON-E003", None, "specs/tag-model.md";
     BAD_VALUE        = "IRON-E004", None, "specs/tag-model.md";
@@ -145,6 +145,9 @@ rules! {
     LINE_SETTINGS    = "IRON-E131", Some("REQ-DRV-075"), "specs/protocol-drivers.md";
     DUPLICATE_UNIT   = "IRON-E132", Some("REQ-DRV-075"), "specs/protocol-drivers.md";
     TRANSPORT_FIELD  = "IRON-E133", Some("REQ-DRV-075"), "specs/protocol-drivers.md";
+    HOST             = "IRON-E134", Some("REQ-DRV-083"), "specs/protocol-drivers.md";
+    COMMAND_ALONE    = "IRON-E135", Some("REQ-DRV-084"), "specs/protocol-drivers.md";
+    NO_DRIVER        = "IRON-E136", Some("REQ-DRV-085"), "specs/protocol-drivers.md";
     PLC_SOURCE       = "IRON-E150", Some("REQ-PLC-003"), "specs/plc-logic.md";
     PLC_DIRECTORY    = "IRON-E151", Some("REQ-PLC-001"), "specs/plc-logic.md";
     PLC_VARIABLE     = "IRON-E152", Some("REQ-PLC-005"), "specs/plc-logic.md";
@@ -178,6 +181,7 @@ rules! {
     SAME_DEVICE      = "IRON-W101", Some("REQ-TYP-028"), "specs/device-types.md";
     OPEN_CONNECTION  = "IRON-W120", Some("REQ-DRV-045"), "specs/protocol-drivers.md";
     UNPINNED_CERTIFICATE = "IRON-W121", Some("REQ-DRV-044"), "specs/protocol-drivers.md";
+    SHARED_CLIENT_ID = "IRON-W122", Some("REQ-DRV-074"), "specs/protocol-drivers.md";
     PLC_UNBOUND      = "IRON-W150", Some("REQ-PLC-006"), "specs/plc-logic.md";
     PLC_UNREAD       = "IRON-W151", Some("REQ-PLC-006"), "specs/plc-logic.md";
     PLC_NOT_CARRIED  = "IRON-W152", Some("REQ-PLC-020"), "specs/plc-logic.md";

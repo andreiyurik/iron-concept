@@ -98,6 +98,16 @@ plc_01:
   addresses of two protocols (`IRON-E120`), and a field that does not apply
   to the connection's protocol (`IRON-E121`). A connection nothing uses is
   checked as the first protocol its fields fit. `REQ-DRV-041 unit`
+- A `host`, in `connections.yaml` or in an address, MUST be one name or one IP
+  address: letters, digits, `-`, `_`, and dots, or an IPv6 address without
+  brackets in `host:`. `iron validate` MUST reject anything else, such as
+  `10.0.0.1:1883` or `10.0.0.300` (`IRON-E134`), and say where a port goes.
+  `REQ-DRV-083 unit`
+- IRON opens the connections its tags read. `iron validate` MUST reject a
+  command on a connection that no tag reads (`IRON-E135`), because the edge
+  could not send it. `REQ-DRV-084 unit`
+- `iron validate` MUST reject a `source` whose scheme has no driver yet
+  (`IRON-E136`), because the site would not start. `REQ-DRV-085 unit`
 - An alias MUST be one path segment — a lowercase ASCII letter followed by
   lowercase letters, digits, or `_` (`plc_01`) — because it names the
   connection in system tag paths, which expressions reference by name;
@@ -280,8 +290,9 @@ broker:
   close a connection on which the broker answered nothing for 10 s plus
   `timeout`. When the broker ends a session within 30 s of its start, as it
   does when another client uses the same `client_id`, each next attempt MUST
-  wait longer, up to a minute; two connections to one `host` with the same
-  `client_id` are an error (`IRON-E060`). A topic the broker refuses is `BAD` and
+  wait longer, up to a minute; two connections to one `host` and `port` with the
+  same `client_id` are an error (`IRON-E060`), and to one `host` on two ports a
+  warning (`IRON-W122`), because one broker often listens on both. A topic the broker refuses is `BAD` and
   logged. A flood MUST take bounded memory: of messages that arrive
   together, a tag gets the newest, and trouble with one topic is logged once
   a minute, whatever the payloads. A packet over 1 MiB ends the connection.
@@ -330,6 +341,9 @@ Normative rules:
   order, `BADC` swaps the bytes inside each word, `DCBA` does both. A wrong `order` is the most common cause of a
   plausible-looking wrong number; [field verification](field-verification.md)
   is what catches it. `REQ-DRV-010 integration`
+- `iron validate` MUST reject what no Modbus request can carry: a type other
+  than `bool` on `coil` or `discrete`, and a value that runs past address
+  65535 (`IRON-E012`). `REQ-DRV-086 unit`
 - A multi-register value MUST be read in a single request. It is never
   assembled from two requests. `REQ-DRV-002 integration`
 - `iron validate` MUST reject a tag whose value is wider than its

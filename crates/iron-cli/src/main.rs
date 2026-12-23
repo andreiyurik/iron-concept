@@ -1,5 +1,9 @@
+#![warn(clippy::print_stdout, clippy::print_stderr)]
+
+mod console;
 mod help;
 
+use console::{complain, say, show};
 use iron_config::diag::plural;
 use iron_config::visible::{one_line, visible};
 use iron_core::git::{self, NewRepository};
@@ -7,16 +11,27 @@ use iron_core::ops::{self, Cli, EquipmentChanges, Kind, Operation};
 use iron_core::{io_list, scaffold};
 use iron_runtime::process_log;
 use serde_json::{Map, Value as Json};
-use std::io::{IsTerminal, Write};
+use std::io::IsTerminal;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
+    let finished = command();
+    match console::cut_short() {
+        Some(reason) => {
+            complain(format_args!("iron: the output is incomplete: {reason}"));
+            ExitCode::from(2)
+        }
+        None => finished,
+    }
+}
+
+fn command() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let exit = |result: Result<bool, String>| match result {
         Ok(passed) => ExitCode::from(u8::from(!passed)),
         Err(message) => {
-            eprintln!("iron: {}", visible(&message));
+            complain(format_args!("iron: {}", visible(&message)));
             ExitCode::from(2)
         }
     };
@@ -25,7 +40,7 @@ fn main() -> ExitCode {
     };
     let asks_help = args.iter().skip(1).any(|a| a == "--help" || a == "-h");
     if let Some(text) = args.first().filter(|_| asks_help).and_then(|name| help::of(name)) {
-        print!("{text}");
+        show(text);
         return ExitCode::SUCCESS;
     }
     match args.first().map(String::as_str) {
@@ -50,23 +65,23 @@ fn main() -> ExitCode {
             }
         }
         Some("version" | "--version" | "-V") => {
-            println!("iron {}", env!("CARGO_PKG_VERSION"));
+            say!("iron {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS
         }
         Some("help" | "--help" | "-h") => match args.get(1).map(|name| (name, help::of(name))) {
             None => {
-                print!("{}", help::overview());
+                show(help::overview());
                 ExitCode::SUCCESS
             }
             Some((_, Some(text))) => {
-                print!("{text}");
+                show(text);
                 ExitCode::SUCCESS
             }
             Some((name, None)) => exit(Err(unknown(name))),
         },
         Some(name) => exit(Err(unknown(name))),
         None => {
-            eprint!("iron: no command given\n\n{}", help::overview());
+            complain(format_args!("iron: no command given\n\n{}", help::overview().trim_end()));
             ExitCode::from(2)
         }
     }
@@ -119,7 +134,7 @@ fn operation(op: &Operation, argv: &[String]) -> Result<bool, String> {
         outcome = ops::run(op, &context, &args)?;
     }
     let out = if json { format!("{:#}\n", outcome.json) } else { outcome.text };
-    let _ = std::io::stdout().write_all(out.as_bytes());
+    show(out);
     Ok(outcome.ok)
 }
 
@@ -166,27 +181,27 @@ fn new(args: &Args) -> Result<bool, String> {
     let files = match scaffold::scaffold(template) {
         Ok(files) => files,
         Err(report) => {
-            print!("{}", visible(&report.text()));
+            show(visible(&report.text()));
             return Err(format!("the '{}' template does not validate; nothing written", template.name()));
         }
     };
     iron_core::project::create(Path::new(name), &files).map_err(|e| e.to_string())?;
-    println!("✅ {name}: {} from the '{}' template", plural(files.len(), "file"), template.name());
+    say!("✅ {name}: {} from the '{}' template", plural(files.len(), "file"), template.name());
     match git::start(Path::new(name)) {
-        NewRepository::Started => println!("✅ a Git repository was started in it; nothing is committed yet"),
-        NewRepository::AlreadyInside => println!("   it is inside an existing Git repository"),
+        NewRepository::Started => say!("✅ a Git repository was started in it; nothing is committed yet"),
+        NewRepository::AlreadyInside => say!("   it is inside an existing Git repository"),
         NewRepository::NotStarted(why) => {
-            println!("⚠️  no Git repository: {why}. `iron review` and the history of changes need one: run git init in {name}");
+            say!("⚠️  no Git repository: {why}. `iron review` and the history of changes need one: run git init in {name}");
         }
     }
-    println!("next: cd \"{name}\" && iron dev");
+    say!("next: cd \"{name}\" && iron dev");
     Ok(true)
 }
 
 fn agent(args: &Args) -> Result<bool, String> {
     match args.positional.as_slice() {
         [what] if what == "skill" => {
-            print!("{}", scaffold::AGENTS_MD);
+            show(scaffold::AGENTS_MD);
             Ok(true)
         }
         [what, rest @ ..] if what == "mcp" && rest.len() <= 1 => {
@@ -208,7 +223,7 @@ fn user(args: &Args) -> Result<bool, String> {
     let mut store = iron_runtime::users::open(data_dir.as_deref()).map_err(|e| e.to_string())?;
     let stdin = args.has("--password-stdin");
     let done = iron_runtime::users::apply(&mut store, &change, || iron_runtime::users::read_password(stdin)).map_err(|e| e.to_string())?;
-    println!("{done}");
+    say!("{done}");
     Ok(true)
 }
 
@@ -217,9 +232,9 @@ fn token(args: &Args) -> Result<bool, String> {
     let data_dir = args.option("--data-dir").map(PathBuf::from);
     let mut store = iron_runtime::users::open(data_dir.as_deref()).map_err(|e| e.to_string())?;
     let done = iron_runtime::tokens::apply(&mut store, &change).map_err(|e| e.to_string())?;
-    println!("{}", done.answer);
+    say!("{}", done.answer);
     if let Some(note) = done.note {
-        eprintln!("{note}");
+        complain(note);
     }
     Ok(true)
 }
@@ -307,26 +322,26 @@ struct Started<'a> {
 fn started(s: &Started<'_>) {
     let Started { site, address, data_dir, warnings, buffer, notifying, fingerprint } = *s;
     let scheme = if fingerprint.is_some() { "https" } else { "http" };
-    println!("✅ {site} serving {scheme}://{address} — data in {}", data_dir.display());
+    say!("✅ {site} serving {scheme}://{address} — data in {}", data_dir.display());
     if let Some(fingerprint) = fingerprint {
-        println!("🔒 certificate SHA-256 {fingerprint}; compare it with the browser's warning the first time");
+        say!("🔒 certificate SHA-256 {fingerprint}; compare it with the browser's warning the first time");
     }
     if !iron_runtime::has_ui() {
-        println!("⚠️  built without the dashboard (ui/dist was missing at compile time); the API is served");
+        say!("⚠️  built without the dashboard (ui/dist was missing at compile time); the API is served");
     }
     if let Some(notifying) = notifying {
-        println!("📨 {notifying}; the queue is {}", data_dir.join(iron_runtime::NOTIFY_FILE).display());
+        say!("📨 {notifying}; the queue is {}", data_dir.join(iron_runtime::NOTIFY_FILE).display());
     }
     for warning in warnings {
-        println!("⚠️  {warning}");
+        say!("⚠️  {warning}");
     }
     match buffer {
         iron_runtime::BufferStore::Opened => {}
-        iron_runtime::BufferStore::Memory => println!("⚠️  the edge buffer is in memory only"),
+        iron_runtime::BufferStore::Memory => say!("⚠️  the edge buffer is in memory only"),
         iron_runtime::BufferStore::Quarantined(path) => {
-            println!("⚠️  the edge buffer store was unreadable and moved to {}; a new one was started", path.display());
+            say!("⚠️  the edge buffer store was unreadable and moved to {}; a new one was started", path.display());
         }
-        iron_runtime::BufferStore::Unavailable(why) => println!("⚠️  the edge buffer is in memory only: {why}"),
+        iron_runtime::BufferStore::Unavailable(why) => say!("⚠️  the edge buffer is in memory only: {why}"),
     }
 }
 
@@ -361,23 +376,23 @@ fn dev(args: &Args) -> ExitCode {
             notifying: dev.notifying.as_deref(),
             fingerprint: dev.fingerprint.as_deref(),
         });
-        println!("watching config/ — save a file to apply it; stop with Ctrl-C");
+        say!("watching config/ — save a file to apply it; stop with Ctrl-C");
     };
     let events: iron_runtime::dev::Events = std::sync::Arc::new(|event: &iron_runtime::dev::Event| match event {
         iron_runtime::dev::Event::Applied { generation, took } => {
-            println!("↻ applied configuration {generation} in {} ms", took.as_millis());
+            say!("↻ applied configuration {generation} in {} ms", took.as_millis());
         }
         iron_runtime::dev::Event::Swapped { generation } => {
-            println!("↻ applied configuration {generation} in place: only mimics or dashboards changed, nothing restarted");
+            say!("↻ applied configuration {generation} in place: only mimics or dashboards changed, nothing restarted");
         }
-        iron_runtime::dev::Event::Restored => println!("✅ the files match the running configuration again"),
-        iron_runtime::dev::Event::Unchanged => println!("= saved, but the configuration is unchanged; nothing reloaded"),
+        iron_runtime::dev::Event::Restored => say!("✅ the files match the running configuration again"),
+        iron_runtime::dev::Event::Unchanged => say!("= saved, but the configuration is unchanged; nothing reloaded"),
         iron_runtime::dev::Event::Rejected(iron_runtime::Rejected::Invalid(report)) => {
-            print!("{}", visible(&report.text()));
-            println!("❌ not applied — the site keeps running the last valid configuration");
+            show(visible(&report.text()));
+            say!("❌ not applied — the site keeps running the last valid configuration");
         }
         iron_runtime::dev::Event::Rejected(iron_runtime::Rejected::Refused(message)) => {
-            println!("❌ not applied: {}", visible(message));
+            say!("❌ not applied: {}", visible(message));
         }
     });
     stopped(iron_runtime::dev::run(options, ready, events))
@@ -387,7 +402,7 @@ fn stopped(result: Result<(), iron_runtime::Error>) -> ExitCode {
     match result {
         Ok(()) => {
             process_log::flush();
-            println!("stopped cleanly");
+            say!("stopped cleanly");
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -400,13 +415,12 @@ fn stopped(result: Result<(), iron_runtime::Error>) -> ExitCode {
 fn confirm(headers: &[String]) -> Result<io_list::Mapping, String> {
     let mut mapping = io_list::Mapping::new();
     let ask = |question: &str| -> Result<String, String> {
-        print!("{question}");
-        std::io::stdout().flush().map_err(|e| e.to_string())?;
+        show(question);
         let mut answer = String::new();
         std::io::stdin().read_line(&mut answer).map_err(|e| e.to_string())?;
         Ok(answer.trim().to_string())
     };
-    println!("Targets: {}", io_list::Field::targets());
+    say!("Targets: {}", io_list::Field::targets());
     for (i, header) in headers.iter().enumerate().filter(|(_, h)| !h.is_empty()) {
         let guess = io_list::guess(header).filter(|f| !mapping.values().any(|m| m == f));
         loop {
@@ -420,11 +434,11 @@ fn confirm(headers: &[String]) -> Result<io_list::Mapping, String> {
                 (other, _) => match io_list::Field::parse(other) {
                     Some(f) if !mapping.values().any(|m| *m == f) => Some(f),
                     Some(_) => {
-                        println!("  already mapped");
+                        say!("  already mapped");
                         continue;
                     }
                     None => {
-                        println!("  unknown target; targets: {}", io_list::Field::targets());
+                        say!("  unknown target; targets: {}", io_list::Field::targets());
                         continue;
                     }
                 },
@@ -435,6 +449,6 @@ fn confirm(headers: &[String]) -> Result<io_list::Mapping, String> {
             break;
         }
     }
-    println!("as a flag: --map \"{}\"", io_list::map_arg(&mapping, headers));
+    say!("as a flag: --map \"{}\"", io_list::map_arg(&mapping, headers));
     Ok(mapping)
 }

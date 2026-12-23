@@ -196,9 +196,13 @@ pub fn unfit(_: &Address, _: TagType, _: &Settings) -> Option<Problem> {
 pub fn clash(settings: &Settings, other: &Settings, other_name: &str) -> Option<Clash> {
     let id = settings.client_id.as_ref().filter(|id| other.client_id.as_ref() == Some(id))?;
     settings.host.eq_ignore_ascii_case(&other.host).then(|| {
-        let message = format!("`{other_name}` connects to the same broker with the same client_id `{id}`: the broker would drop one for the other, without end");
         let hint = "Remove `client_id`, and IRON makes a unique one; or give each connection its own.";
-        Clash { field: "client_id", problem: Problem::new(diag::CONNECTION, &message, hint) }
+        let (rule, message) = if settings.port == other.port {
+            (diag::CONNECTION, format!("`{other_name}` connects to the same broker with the same client_id `{id}`: the broker would drop one for the other, without end"))
+        } else {
+            (diag::SHARED_CLIENT_ID, format!("`{other_name}` has the same client_id `{id}` on port {} of this host: if both ports are of one broker, it would drop one connection for the other, without end", other.port))
+        };
+        Clash { field: "client_id", problem: Problem::new(rule, &message, hint) }
     })
 }
 

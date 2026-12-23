@@ -40,6 +40,7 @@ pub const DEFAULT_STOP_BITS: u8 = 1;
 const BAUD_RANGE: (u32, u32) = (300, 4_000_000);
 const MAX_CONCURRENCY: u16 = 64;
 const BROADCAST_UNIT: u8 = 0;
+const REGISTERS_IN_A_TABLE: usize = 1 << 16;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Settings {
@@ -72,6 +73,9 @@ pub fn misuse(address: &Address, ty: Option<TagType>, access: Access) -> Vec<Pro
         let hint = "Remove `?bit=` or make the tag `type: bool`.";
         problems.push(Problem::new(diag::BAD_ADDRESS, "`bit` applies to bool tags only", hint));
     }
+    if let Some(ty) = ty {
+        problems.extend(outside_the_table(address, ty));
+    }
     if access == Access::Read {
         return problems;
     }
@@ -84,6 +88,20 @@ pub fn misuse(address: &Address, ty: Option<TagType>, access: Access) -> Vec<Pro
         problems.push(Problem::new(diag::COMMAND_TARGET, "a command cannot write one bit of a register", hint));
     }
     problems
+}
+
+fn outside_the_table(address: &Address, ty: TagType) -> Option<Problem> {
+    let Address { table, address: first, .. } = address;
+    if !table.is_register() {
+        let hint = "A coil and a discrete input hold one bit: make the type bool, or read a number from `holding` or `input`.";
+        let message = format!("`{}` holds true or false, not a {}", table.name(), ty.name());
+        return (ty != TagType::Bool).then(|| Problem::new(diag::BAD_ADDRESS, &message, hint));
+    }
+    let width = ty.register_count();
+    (usize::from(*first) + width > REGISTERS_IN_A_TABLE).then(|| {
+        let message = format!("a {} takes {width} registers, and only {} are left from address {first}", ty.name(), REGISTERS_IN_A_TABLE - usize::from(*first));
+        Problem::new(diag::BAD_ADDRESS, &message, "The last register is 65535. Correct the address, or the type.")
+    })
 }
 
 #[must_use]

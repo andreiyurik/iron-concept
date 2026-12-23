@@ -316,7 +316,7 @@ cases:
           t: { source: "sim://sine:0:10:60s", type: float32, unit: m, range: [0, 10] }
           u: { source: "sim://sine:0:10:60s", type: float32, unit: m, range: [0, 10] }
         b:
-          v: { source: "sim://sine:0:10:60s", type: float32, unit: m, range: [0, 10] }
+          v: { source: "modbus://plc/holding/0", type: float32, unit: m, range: [0, 10] }
       config/commands/a.yaml: |
         a:
           go: { target: "modbus://plc/coil/0", type: bool }
