@@ -117,6 +117,12 @@ class TestSite(unittest.TestCase):
         self.assertIn("run: node scripts/links.mjs", workflow)
         with open(os.path.join(site, "package.json"), encoding="utf-8") as file:
             self.assertEqual(json.load(file)["scripts"]["build"], "npm run pages && astro build")
+        with open(os.path.join(site, "astro.config.mjs"), encoding="utf-8") as file:
+            menu = file.read()
+        guides = os.path.join(ROOT, "docs", "guides")
+        for path in glob.glob(os.path.join(guides, "**", "*.md"), recursive=True):
+            name = os.path.relpath(path, guides).removesuffix(".md").removesuffix("/README")
+            self.assertRegex(menu, rf"'(guides/)?{re.escape(name)}'", f"{name} is missing from the menu of the site")
 
 
 class TestUnsafe(unittest.TestCase):
