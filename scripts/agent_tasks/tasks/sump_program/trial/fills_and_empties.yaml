@@ -1,0 +1,16 @@
+name: fills_and_empties
+timeline:
+  - { t: 0s, set: { sump.low_float: false, sump.high_float: false } }
+  - { t: 1s, command: { sump.automatic: true } }
+  - { t: 10s, set: { sump.low_float: true } }
+  - { t: 20s, set: { sump.high_float: true } }
+  - { t: 30s, set: { sump.high_float: false } }
+  - { t: 40s, set: { sump.low_float: false } }
+  - { t: 50s, set: { sump.low_float: true } }
+assertions:
+  - { at: 5s, expect: { sump.pump: false } }
+  - { at: 15s, expect: { sump.pump: false } }
+  - { at: 25s, expect: { sump.pump: true } }
+  - { at: 35s, expect: { sump.pump: true } }
+  - { at: 45s, expect: { sump.pump: false } }
+  - { at: 55s, expect: { sump.pump: false } }

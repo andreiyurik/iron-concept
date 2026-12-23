@@ -1,0 +1,6 @@
+Value,Function code,Address (from 0),Registers,Format,Unit of one count,Lowest reading,Highest reading
+Voltage L1-N,04 read input registers,0x0000,1,UINT16,0.1 V,0 V,300 V
+Current L1,04 read input registers,0x0006,1,UINT16,0.01 A,0 A,100 A
+Active power total,04 read input registers,0x000C,2,INT32 high word first,1 W,-69000 W,69000 W
+Frequency,04 read input registers,0x0046,1,UINT16,0.01 Hz,45 Hz,65 Hz
+Energy imported,04 read input registers,0x0048,2,UINT32 high word first,0.1 kWh,0 kWh,99999999.9 kWh

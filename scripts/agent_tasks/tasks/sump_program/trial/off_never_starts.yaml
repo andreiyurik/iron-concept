@@ -1,0 +1,5 @@
+name: off_never_starts
+timeline:
+  - { t: 0s, set: { sump.low_float: true, sump.high_float: true } }
+assertions:
+  - { at: 5s, expect: { sump.pump: false } }

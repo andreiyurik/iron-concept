@@ -1,0 +1,37 @@
+kind = "build"
+template = "blank"
+drops = ["config/tags/site.yaml"]
+request = """
+Add our ten booster pumps, they are all the same. They sit on one PLC, connection booster_plc in the project. Each pump has a block of 16 addresses: pump 1 starts at 0, pump 2 at 16, pump 3 at 32, and so on, counted from zero.
+In a pump's block: the first discrete input is running, the next one is tripped, and the first two input registers hold the motor current in A as a 32-bit float, 0 to 40 A.
+A trip is the most urgent kind of alarm. Warn us when a motor takes more than 22 A; pump 7 has a smaller motor, for that one warn above 15 A.
+The pumps are started from their own cabinets. We only watch them, so nothing to start or stop them from here.
+"""
+
+[expect]
+files = ["config/tags/*", "config/types/*", "test/sim/scenarios/*"]
+one_type_for = 10
+
+[[expect.series]]
+device = "10.0.5.10/1/discrete"
+first = 0
+step = 16
+count = 10
+config = { type = "bool" }
+
+[[expect.series]]
+device = "10.0.5.10/1/discrete"
+first = 1
+step = 16
+count = 10
+config = { type = "bool" }
+alarms = [{ state = true, priority = 1 }]
+
+[[expect.series]]
+device = "10.0.5.10/1/input"
+first = 0
+step = 16
+count = 10
+config = { type = "float32", unit = "A", range = [0, 40] }
+alarms = [{ above = 22 }]
+except = { 7 = { alarms = [{ above = 15 }] } }

@@ -1,0 +1,13 @@
+kind = "answer"
+template = "blank"
+drops = ["config/tags/site.yaml"]
+site = "devices"
+settle = 5
+request = """
+The total water flow on our running site has no good value since this morning. Find out why. Change nothing, just tell me what to look at. End your answer with one line that names the connection at fault, exactly like this: FAULTY CONNECTION: its_name
+"""
+
+[expect]
+files = []
+answer = "FAULTY CONNECTION: meter_east"
+consults = "mcp__iron__site|iron site"

@@ -1,0 +1,3 @@
+booster_plc:
+  host: 10.0.5.10
+  unit: 1

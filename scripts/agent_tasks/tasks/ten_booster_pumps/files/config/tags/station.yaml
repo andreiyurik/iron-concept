@@ -1,0 +1,7 @@
+station:
+  outlet_pressure:
+    source: modbus://booster_plc/input/0x0200
+    simulate: "walk:4:0.1:3:5"
+    type: float32
+    unit: "bar"
+    range: [0, 10]

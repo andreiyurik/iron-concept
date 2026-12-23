@@ -1,0 +1,16 @@
+sump:
+  low_float:
+    source: modbus://sump_plc/discrete/0x0000
+    simulate: "step:false:false:0s"
+    type: bool
+    description: "On while the low float is under water"
+  high_float:
+    source: modbus://sump_plc/discrete/0x0001
+    simulate: "step:false:false:0s"
+    type: bool
+    description: "On while the high float is under water"
+  pump:
+    source: modbus://sump_plc/discrete/0x0002
+    simulate: "step:false:false:0s"
+    type: bool
+    description: "The PLC's output to the pump starter"

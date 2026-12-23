@@ -1,0 +1,6 @@
+sump:
+  automatic:
+    target: modbus://sump_plc/coil/0x0000
+    type: bool
+    description: "Let the PLC run the pump by the floats"
+    requires_role: operator

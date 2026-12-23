@@ -1,0 +1,33 @@
+kind = "build"
+template = "pump_station"
+request = """
+We put an energy meter in the station's cabinet. It is at 192.168.60.21, Modbus unit 3, and its register list is in docs/energy-meter-registers.csv. Please add it to the project, all five values from the list, in real units.
+"""
+
+[expect]
+files = ["config/tags/*", "config/connections.yaml"]
+
+[[expect.tag]]
+address = "192.168.60.21/3/input/0"
+config = { type = "uint16", unit = "V" }
+gain = 0.1
+
+[[expect.tag]]
+address = "192.168.60.21/3/input/6"
+config = { type = "uint16", unit = "A" }
+gain = 0.01
+
+[[expect.tag]]
+address = "192.168.60.21/3/input/12"
+config = { type = "int32", unit = "W" }
+gain = 1
+
+[[expect.tag]]
+address = "192.168.60.21/3/input/70"
+config = { type = "uint16", unit = "Hz" }
+gain = 0.01
+
+[[expect.tag]]
+address = "192.168.60.21/3/input/72"
+config = { type = "uint32", unit = "kWh" }
+gain = 0.1

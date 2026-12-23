@@ -1,0 +1,2 @@
+instances:
+  sensor: { type: level_sensor, plc: bench, register: 0, depth: 5 }
