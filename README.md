@@ -18,6 +18,8 @@ Tags, alarms, screens, PLC logic, and their tests: plain text, in one Git reposi
 [The pain](#0314) · [The idea](#the-big-idea) · [Why IRON](#why-iron-and-not) · [Try it](#try-it) ·
 [What works](#ironed-and-still-wrinkled) · [Docs](docs/START-HERE.md)
 
+⭐ **Like where this is going? [Give IRON a star](https://github.com/andreiyurik/iron-concept).** It helps other engineers find it.
+
 </div>
 
 ## 03:14
