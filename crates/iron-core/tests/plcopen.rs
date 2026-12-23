@@ -71,7 +71,8 @@ fn req_plc_013_the_same_program_gives_the_same_bytes_and_lists_every_address() {
     let files = with_everything();
     assert_eq!(exported(&files), exported(&files));
     let golden = std::fs::read_to_string(repo::path("crates/iron-core/tests/fixtures/pump_logic.xml")).unwrap();
-    assert_eq!(exported(&example()), golden);
+    let of_this_version = replaced(&golden, r#"productVersion="0.0.0""#, concat!(r#"productVersion=""#, env!("CARGO_PKG_VERSION"), '"'));
+    assert_eq!(exported(&example()), of_this_version);
     let export = plcopen::export(&files, PLC).unwrap();
     assert_eq!(export.points.len(), 13);
     let current = export.points.iter().find(|p| p.variable == "pump_1_motor_current").unwrap();
