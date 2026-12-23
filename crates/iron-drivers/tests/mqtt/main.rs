@@ -562,7 +562,7 @@ async fn req_drv_008_068_069_070_071_072_074_interoperate_with_mosquitto() {
         eprintln!("skipped: set {MOSQUITTO_ENV} to the mosquitto program to run this test");
         return;
     };
-    let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+    let port = iron_testkit::port::free_port();
     let mut mosquitto = Mosquitto::start(&program, port).await;
     a_command(mosquitto.port).await;
     values_and_quality(mosquitto.port).await;

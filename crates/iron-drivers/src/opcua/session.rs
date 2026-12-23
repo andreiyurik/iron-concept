@@ -21,7 +21,7 @@ use tokio::time::{timeout, Instant};
 
 use super::dial::Dial;
 use super::identity::{load_or_create, Identity, APPLICATION_NAME, APPLICATION_URI};
-use super::subscription::{Absent, Agreement, Sequence};
+use super::subscription::{longest_promised_silence, Absent, Agreement, Sequence};
 use super::{
     value, Again, Monitored, WriteRequest, CONNECTION_LOST, CONNECTION_REFUSED, NODE_STATUS, NOTIFICATION_LOST, NO_ENDPOINT,
     SERVER_NOT_TRUSTED, SUBSCRIPTION_DEAD, WRITE_STATUS,
@@ -33,8 +33,8 @@ use crate::tcp::Tcp;
 use crate::writes::Inbox;
 
 const KEEP_ALIVE: Duration = Duration::from_secs(5);
-const LONGEST_KEEP_ALIVE: Duration = Duration::from_secs(3600);
 const FASTEST_PUBLISHING: Duration = Duration::from_millis(100);
+const SLOWEST_PUBLISHING: Duration = Duration::from_secs(1);
 const KEEP_ALIVES_UNTIL_DEAD: u32 = 2;
 const LIFETIME_IN_KEEP_ALIVES: u32 = 10;
 const ORPHANED_SESSION_MS: u32 = 60_000;
@@ -248,14 +248,14 @@ impl OpcuaSession {
 
     async fn subscribe(&self, session: &Ua, waiting: mpsc::Sender<NotificationMessage>) -> Result<(u32, Duration), Error> {
         let fastest = self.points.iter().map(|p| p.scan_rate).min().unwrap_or(KEEP_ALIVE);
-        let interval = fastest.clamp(FASTEST_PUBLISHING, KEEP_ALIVE);
+        let interval = fastest.clamp(FASTEST_PUBLISHING, SLOWEST_PUBLISHING);
         let keep_alives = u32::try_from(KEEP_ALIVE.as_millis().div_ceil(interval.as_millis())).unwrap_or(1).max(1);
         let id = session
             .create_subscription(interval, keep_alives * LIFETIME_IN_KEEP_ALIVES, keep_alives, 0, 0, true, Forward(Some(waiting)))
             .await?;
-        let revised = session.subscription_state().lock().get(id).map(|s| s.publishing_interval().saturating_mul(s.max_keep_alive_count()));
-        let silence = revised.unwrap_or(KEEP_ALIVE).clamp(interval, LONGEST_KEEP_ALIVE) * KEEP_ALIVES_UNTIL_DEAD + self.timeout;
-        Ok((id, silence))
+        let revised = session.subscription_state().lock().get(id).map(|s| (s.publishing_interval(), s.max_keep_alive_count()));
+        let (interval, keep_alives) = revised.unwrap_or((interval, keep_alives));
+        Ok((id, longest_promised_silence(interval, keep_alives) * KEEP_ALIVES_UNTIL_DEAD + self.timeout))
     }
 
     async fn read(&self, session: &Ua, points: &[usize]) -> Result<Seen, Error> {
@@ -289,18 +289,23 @@ impl OpcuaSession {
                     MonitoredItemCreateRequest::new(value_of(&self.points[i].node), MonitoringMode::Reporting, parameters)
                 })
                 .collect();
-            let sent = Instant::now();
-            let created = session.create_monitored_items(subscription, TimestampsToReturn::Source, wanted).await?;
-            for (&i, created) in chunk.iter().zip(&created) {
-                let status = created.result.status_code;
-                if status.is_bad() {
-                    seen.push((i, DataValue { status: Some(status), ..Default::default() }, sent));
-                } else {
-                    items[i] = Some(created.result.monitored_item_id);
+            let statuses: Vec<(StatusCode, u32)> =
+                match session.create_monitored_items(subscription, TimestampsToReturn::Source, wanted).await {
+                    Ok(created) => created.iter().map(|c| (c.result.status_code, c.result.monitored_item_id)).collect(),
+                    Err(e) if e.status() == StatusCode::BadTooManyMonitoredItems => vec![(e.status(), 0); chunk.len()],
+                    Err(e) => return Err(e),
+                };
+            for (&i, &(status, item)) in chunk.iter().zip(&statuses) {
+                items[i] = (!status.is_bad()).then_some(item);
+            }
+            let read = self.read(session, chunk).await?;
+            for ((point, value, _), (refused, _)) in read.iter().zip(&statuses).filter(|(_, (status, _))| status.is_bad()) {
+                if !value.status.is_some_and(|s| s.is_bad()) {
+                    let node = self.points[*point].node.to_string();
+                    self.link.notice(NODE_STATUS, format!("node={node:?} status={} read_every_scan=true", refused.sub_code().name())).await;
                 }
             }
-            let monitored: Vec<usize> = chunk.iter().copied().filter(|&i| items[i].is_some()).collect();
-            seen.extend(self.read(session, &monitored).await?);
+            seen.extend(read);
         }
         Ok(seen)
     }
@@ -320,10 +325,11 @@ impl OpcuaSession {
         {
             return false;
         }
+        let monitored = live.items[point].is_some();
         match sampled {
-            _ if live.items[point].is_none() => live.agreement.unmonitored(point),
-            Some(_) => live.agreement.read(point, outcome, now),
-            None => live.agreement.notified(point, outcome),
+            Some(_) => live.agreement.read(point, outcome, monitored, now),
+            None if monitored => live.agreement.notified(point, outcome),
+            None => {}
         }
         let at = live.held.pushed(point, outcome, age, now);
         self.link.sampled(at, sampled, vec![(point, outcome)]).await

@@ -47,7 +47,9 @@ derived tags, deadband, alarms. For a subscribed point:
   one. Without device times the age is zero. `REQ-DRV-042 unit`
 - The driver MUST detect a dead subscription through the protocol's own
   keep-alive and report it; silence alone is not evidence that a value is
-  unchanged. The connection is then closed and reopened, and its points
+  unchanged. An OPC UA server may stay silent for one publishing interval
+  more than the keep-alive count it granted; twice that, plus `timeout`, is a
+  dead subscription. The connection is then closed and reopened, and its points
   are unreachable at once, however the session ended. `REQ-DRV-012 integration`
 - The polling rules below do not apply; the supervision rules do.
 
@@ -182,8 +184,9 @@ plc_02:
   number or as the nearest float; anything else, an array or text included,
   is undecodable. A status other than good is logged with its name. A node
   the server does not know, from the start or while it is monitored, is
-  asked for again every 60 s.
-  `REQ-DRV-047 integration`
+  asked for again every 60 s. A node the server lets the driver read but not
+  monitor, as when its limit of monitored items is reached, is read every
+  `scan_rate`, and the log says so. `REQ-DRV-047 integration`
 - A command MUST be sent once, in its declared `type`, and then read back.
   A status that proves the server refused it is a failure naming that
   status; any other bad status, or no answer, is an unknown outcome.

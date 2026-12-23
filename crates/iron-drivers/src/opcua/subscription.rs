@@ -37,6 +37,12 @@ impl Absent {
     }
 }
 
+const LONGEST_KEEP_ALIVE: Duration = Duration::from_secs(3600);
+
+pub fn longest_promised_silence(publishing: Duration, keep_alives: u32) -> Duration {
+    publishing.saturating_mul(keep_alives.saturating_add(1)).min(LONGEST_KEEP_ALIVE)
+}
+
 struct Compared {
     period: Duration,
     notified: Option<Outcome>,
@@ -50,18 +56,16 @@ impl Agreement {
         Agreement(periods.into_iter().map(|period| Compared { period, notified: None, ask_at: None }).collect())
     }
 
-    pub fn read(&mut self, point: usize, outcome: Outcome, now: Instant) {
+    pub fn read(&mut self, point: usize, outcome: Outcome, monitored: bool, now: Instant) {
         let compared = &mut self.0[point];
-        let differ = compared.notified.is_some_and(|notified| notified != outcome);
-        compared.ask_at = differ.then(|| compared.ask_at.unwrap_or(now + compared.period));
+        compared.notified = compared.notified.filter(|_| monitored);
+        let nobody_else_tells =
+            if monitored { compared.notified.is_some_and(|notified| notified != outcome) } else { outcome != Outcome::Refused };
+        compared.ask_at = nobody_else_tells.then(|| compared.ask_at.unwrap_or(now + compared.period));
     }
 
     pub fn notified(&mut self, point: usize, outcome: Outcome) {
         self.0[point] = Compared { notified: Some(outcome), ask_at: None, ..self.0[point] };
-    }
-
-    pub fn unmonitored(&mut self, point: usize) {
-        self.0[point] = Compared { notified: None, ask_at: None, ..self.0[point] };
     }
 
     pub fn ask_at(&self) -> Option<Instant> {
@@ -124,21 +128,24 @@ mod tests {
         let (start, scan) = (Instant::now(), Duration::from_secs(5));
         let value = |n: f64| Outcome::Value(Value::Number(n));
         let mut agreement = Agreement::new([scan, scan]);
-        agreement.read(0, value(1.0), start);
+        agreement.read(0, value(1.0), true, start);
         assert_eq!(agreement.ask_at(), None, "the first notification is still on its way");
         agreement.notified(0, value(0.0));
         assert_eq!(agreement.ask_at(), None, "the server reports whatever differs from its last notification");
-        agreement.read(0, value(1.0), start);
-        agreement.read(0, value(2.0), start + scan / 2);
+        agreement.read(0, value(1.0), true, start);
+        agreement.read(0, value(2.0), true, start + scan / 2);
         assert_eq!(agreement.ask_at(), Some(start + scan), "another read does not put the next one off");
         assert_eq!(agreement.ask(start + scan), [0]);
         assert_eq!(agreement.ask_at(), Some(start + 2 * scan));
-        agreement.read(0, value(0.0), start + scan);
+        agreement.read(0, value(0.0), true, start + scan);
         assert_eq!(agreement.ask_at(), None);
-        agreement.read(0, Outcome::Refused, start + scan);
+        agreement.read(0, Outcome::Refused, true, start + scan);
         assert_eq!(agreement.ask_at(), Some(start + 2 * scan), "a different status is a difference");
-        agreement.unmonitored(0);
-        assert_eq!(agreement.ask_at(), None);
+        agreement.read(0, Outcome::Refused, false, start + scan);
+        assert_eq!(agreement.ask_at(), None, "a node the server does not know is asked for again every minute");
+        agreement.read(0, value(0.0), false, start + scan);
+        agreement.read(0, value(0.0), false, start + scan);
+        assert_eq!(agreement.ask_at(), Some(start + 2 * scan), "a node nobody monitors is read every scan");
     }
 
     #[test]
@@ -162,5 +169,12 @@ mod tests {
         ] {
             assert_eq!(sequence.skipped(&message(number, data)), skipped, "message {number}");
         }
+    }
+
+    #[test]
+    fn req_drv_012_a_server_may_take_one_publishing_interval_more_than_its_keep_alive_count() {
+        assert_eq!(longest_promised_silence(Duration::from_secs(5), 1), Duration::from_secs(10));
+        assert_eq!(longest_promised_silence(Duration::from_millis(100), 50), Duration::from_millis(5100));
+        assert_eq!(longest_promised_silence(Duration::MAX, u32::MAX), LONGEST_KEEP_ALIVE);
     }
 }

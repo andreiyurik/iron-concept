@@ -14,7 +14,7 @@ use tokio::net::TcpStream;
 const PYTHON_ENV: &str = "IRON_SNAP7_PYTHON";
 
 async fn snap7(python: &std::ffi::OsStr) -> (SocketAddr, tokio::process::Child) {
-    let port = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+    let port = iron_testkit::port::free_port();
     let process = tokio::process::Command::new(python)
         .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/snap7_server.py"))
         .arg(port.to_string())
