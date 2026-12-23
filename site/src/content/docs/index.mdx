@@ -48,7 +48,7 @@ Who, when, why, and `git revert` to undo it.
 
 <div class="gains">
 
-**Try it before the plant does.** `iron test --sim` runs the tags, the alarms, and the PLC logic on your laptop, with no controller. A change that breaks a protection fails a test, not a pump.
+**Try it before the plant does.** `iron test --sim` runs the tags, the alarms, and the PLC logic on your laptop, with no controller. Write a test for a protection once, and a change that breaks it fails the test, not the pump.
 
 **Describe a pump once.** One line adds the next pump with its tags, alarms, commands, and screen. Correct the description, and every pump gets the correction.
 
@@ -62,10 +62,10 @@ Who, when, why, and `git revert` to undo it.
 
 <Architecture />
 
-- **Looking can never move anything.** Screens, alarms, and history have no way to write to equipment. [One service sends commands](./specs/read-write-separation/), and every build checks that nothing else can.
-- **A bad value looks bad.** When a sensor goes silent, its last number is marked, not shown as if it were fresh.
+- **Looking can never move anything.** What shows, records, and warns has no way to write to equipment. A button on a screen only asks [the one service that sends commands](./specs/read-write-separation/), and CI checks on every change that nothing else can.
+- **A bad value looks bad.** When a sensor goes silent, its last number is blanked or marked, never shown as if it were fresh.
 - **Your PLC stays in charge.** IRON supervises. If its computer stops, the PLC keeps running its own logic.
-- **There is little to break.** One program on one Linux computer. No separate database, message broker, or Windows server.
+- **There is little to break.** One program on one Linux computer. IRON needs no separate database, message broker, or Windows server.
 
 ## How it compares
 
@@ -75,9 +75,9 @@ Who, when, why, and `git revert` to undo it.
 | Support with a contract | **No** | Yes | Yes | From other companies |
 | Price | Free, open source | Per server, unlimited tags | Grows with the number of tags | Free, open source |
 | Project as text in Git | All of it | Yes | PLC blocks; screens not confirmed | One file of flows |
-| SCADA, PLC logic, and tests in one project | Yes, simulated only | No PLC logic | Logic and screens in TIA Portal | No |
+| SCADA, PLC logic, and tests in one project | Yes, simulated only | No PLC logic | Logic and screens in TIA Portal; tests not compared | No |
 | Commands to equipment | One checked path, always in a journal | Roles and audit, set up by you | Roles and audit, set up by you | You build it |
-| Engineering without Windows | Yes; your PLC tool may need it | Yes | No | Yes |
+| Engineering without Windows | Yes; your PLC tool may need it | Yes | Not with TIA Portal | Yes |
 
 **Need a proven system today? Buy Ignition or stay with your vendor.** Choose IRON to learn, to try an idea, or to build a small site with us. More systems, and where each is better: [the honest comparison](./vision/honest-comparison/).
 

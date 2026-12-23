@@ -197,7 +197,7 @@ How to read this table honestly:
 - **Siemens and Git.** TIA Portal V21 has
   [a text format for PLC blocks](https://www.eenewseurope.com/en/siemens-boosts-automation-workflow-with-new-tia-portal-v21)
   made for Git, and [WinCC Unified Elements](https://www.siemens.com/fi-fi/products/simatic-ax/wincc-unified-elements/)
-  is developed in Git. We found no confirmation that the screens of a TIA Portal
+  works with Git outside TIA Portal. We found no confirmation that the screens of a TIA Portal
   project can be kept the same way, hence ⚠️ (checked December 2026).
 - **The last row is ❌ for IRON on purpose.** Every incumbent here is proven,
   supported, and certified. If maturity is your deciding factor, every other
