@@ -322,10 +322,11 @@ its own certificate authority or domain gives `--tls-cert`.
 - An alarm action or a command request MUST act as the session's user
   name and role at the time of the request, which is when it has arrived
   whole: a session, a user, or a role that ended or changed while the body
-  was on its way no longer counts, on any route. The body is read only for a
-  requester who is admitted by the headers, or who logs in. The alarm journal
-  (`REQ-ALM-016`) and the command journal MUST record exactly those;
-  nothing in a request names an identity. `REQ-SEC-018 integration`
+  was on its way no longer counts, on any route; where a request without a
+  session acts as `local` (`REQ-SEC-019`), it goes on as `local`. A body is
+  read only from a requester whom the headers identify, or for a login. The
+  alarm journal (`REQ-ALM-016`) and the command journal MUST record exactly
+  those; nothing in a request names an identity. `REQ-SEC-018 integration`
 - Where simulation and a loopback listener hold together — `iron dev`,
   `iron server --sim` on loopback — a request without a session MUST act
   as `local` with role `admin`, and the `Host` rule of `REQ-API-002`

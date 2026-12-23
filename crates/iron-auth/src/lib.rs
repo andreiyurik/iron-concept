@@ -300,10 +300,7 @@ impl Store {
             .optional()?;
         let Some(role) = role.as_deref().and_then(Role::parse) else { return Ok(None) };
         tx.execute("DELETE FROM login_failures WHERE name = ?1 AND source = ?2", params![attempt.user, attempt.source])?;
-        tx.execute(
-            "DELETE FROM sessions WHERE login_at <= ?1 OR login_at > ?2",
-            [now.saturating_sub(LIFETIME).epoch_ms(), now.epoch_ms()],
-        )?;
+        tx.execute("DELETE FROM sessions WHERE login_at <= ?1", [now.saturating_sub(LIFETIME).epoch_ms()])?;
         tx.execute(
             "INSERT INTO sessions (token_hash, user, login_at, activity_at) VALUES (?1, ?2, ?3, ?3)",
             params![token.digest(), attempt.user, now.epoch_ms()],
@@ -441,6 +438,22 @@ mod tests {
         assert_eq!(login_overtaken_by(another_anna), Ok(None));
         let demoted = login_overtaken_by(|s| s.set_role("anna", Role::Viewer).unwrap()).unwrap().unwrap();
         assert_eq!(demoted.actor.role, Role::Viewer);
+    }
+
+    #[test]
+    fn req_sec_011_of_two_overlapping_logins_the_later_to_finish_ends_no_session_of_the_other() {
+        let mut store = Store::open_in_memory().unwrap();
+        store.add("anna", Role::Operator, OLD).unwrap();
+        store.add("bo", Role::Operator, OLD).unwrap();
+        let auth = Auth::new(store);
+        let attempt = |user: &str| Attempt { user: user.into(), password: OLD.into(), source: "192.0.2.7".into() };
+        let later = NOW.saturating_add(Millis::from_ms(1));
+        let verified_hash = auth.verified_hash(&attempt("anna"), NOW).unwrap();
+        let bo = auth.login(&attempt("bo"), later).unwrap();
+        let anna = auth.with(|s| s.start_session(&attempt("anna"), &verified_hash, NOW)).unwrap().unwrap();
+        for login in [anna, bo] {
+            assert_eq!(auth.session(&login.token, later).unwrap(), Some(login.actor));
+        }
     }
 
     #[test]
