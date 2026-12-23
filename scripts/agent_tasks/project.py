@@ -1,6 +1,7 @@
 import hashlib
 import json
 import os
+import pty
 import re
 import shutil
 import subprocess
@@ -145,6 +146,25 @@ def write_command(text):
     return [word for word in argv if word != "--dry-run"]
 
 
+def person_says_yes(iron, arguments, cwd):
+    process, terminal = pty.fork()
+    if process == 0:
+        try:
+            os.chdir(cwd)
+            os.execve(arguments[0], arguments, iron.env)
+        finally:
+            os._exit(127)
+    os.write(terminal, b"yes\n")
+    said = b""
+    try:
+        while part := os.read(terminal, 65536):
+            said += part
+    except OSError:
+        pass
+    os.close(terminal)
+    return os.waitstatus_to_exitcode(os.waitpid(process, 0)[1]), said.decode(errors="replace")
+
+
 def accept(iron, tree, commands, target):
     copy(tree, target)
     refused = []
@@ -153,7 +173,7 @@ def accept(iron, tree, commands, target):
         if argv is None:
             refused.append(f"{command[:200]}: not a command a person can run as it stands")
             continue
-        result = iron.run([iron.program, *argv[1:]], target)
-        if result.returncode != 0:
-            refused.append(f"{command[:200]}: {(result.stderr or result.stdout)[-300:]}")
+        code, said = person_says_yes(iron, [iron.program, *argv[1:]], target)
+        if code != 0:
+            refused.append(f"{command[:200]}: {said[-300:]}")
     return refused
