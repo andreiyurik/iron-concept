@@ -348,6 +348,16 @@ impl Parser {
     }
 }
 
+const WORDS_FOR_OPERATORS: [(&str, &str); 3] = [("and", "&&"), ("or", "||"), ("not", "!")];
+
+#[must_use]
+pub fn word_for_an_operator(src: &str) -> Option<(&'static str, &'static str)> {
+    lex(src).ok()?.into_iter().find_map(|(token, _)| match token {
+        Tok::Ident(name) => WORDS_FOR_OPERATORS.into_iter().find(|(word, _)| name.eq_ignore_ascii_case(word)),
+        _ => None,
+    })
+}
+
 pub fn parse(src: &str) -> Result<Expr, ExprError> {
     let toks = lex(src)?;
     if toks.len() > MAX_TOKENS {
