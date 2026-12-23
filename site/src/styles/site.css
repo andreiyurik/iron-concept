@@ -12,6 +12,7 @@
 }
 
 .beside {
+  margin-block: 1.25rem;
   display: grid;
   gap: 1.5rem;
   align-items: stretch;
@@ -324,7 +325,7 @@ h1,
 
 @media (min-width: 50rem) {
   .stage {
-    padding-bottom: 11.5rem;
+    padding-bottom: 13rem;
   }
 
   .stage-text {
