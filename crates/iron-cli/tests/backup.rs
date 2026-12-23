@@ -208,12 +208,18 @@ fn req_ops_009_021_in_a_project_the_data_of_iron_dev_comes_back_for_iron_dev_and
     let file = root.join("farm.tar");
     let (code, shown) = here(&["backup", text(&file)]);
     assert_eq!(code, 0, "{shown}");
+    let names_the_folder = |shown: &str| {
+        let first: String = shown.lines().take(3).collect();
+        first.contains(text(&project.join(".iron"))) && first.contains("simulated by iron dev")
+    };
+    assert!(names_the_folder(&shown), "{shown}");
     for already_there in [true, false] {
         if !already_there {
             std::fs::remove_dir_all(project.join(".iron")).unwrap();
         }
         let (code, shown) = here(&["restore", text(&file)]);
         assert_eq!(code, 0, "{shown}");
+        assert!(names_the_folder(&shown), "{shown}");
         assert!(shown.ends_with("next: iron dev\n") && !shown.contains("sudo"), "{shown}");
         let listed = git(&["status", "--porcelain", "-uall"]);
         assert!(!listed.contains(".iron"), "{listed}");

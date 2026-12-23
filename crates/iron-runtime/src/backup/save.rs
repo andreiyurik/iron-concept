@@ -5,13 +5,14 @@ use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
+use iron_config::visible::one_line;
 use iron_domain::time::Timestamp;
 use iron_notify::text::utc;
 use iron_sqlite::{owner_only_file, Snapshot};
 
 use super::archive::{self, Manifest, Writer};
 use super::places::{content, parent_of, Content, Place};
-use super::trust::{open_regular, refuse_a_folder_others_can_change, ActingAs, Owner};
+use super::trust::{am_root, as_the_folders_owner, open_regular, refuse_a_folder_others_can_change, ActingAs, Owner};
 use super::{
     is_a_certificate, make_private_directory, now, plain, reason, rename_to_a_free_name, room_for, size, sync_directory, Failure,
     KnownStore, While, CERTIFICATE_FOLDERS, KNOWN,
@@ -30,6 +31,7 @@ pub struct Saved {
     pub file: PathBuf,
     pub bytes: u64,
     pub taken_at: Timestamp,
+    from: String,
     pub site: Option<String>,
     pub config_hash: Option<String>,
     pub holds: Vec<&'static str>,
@@ -42,19 +44,24 @@ pub struct Saved {
 
 impl fmt::Display for Saved {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let site = self.site.as_deref().unwrap_or("this site");
+        let site = self.site.as_deref().map_or("this site".to_string(), one_line);
         writeln!(f, "✅ {site} is saved in {}", plain(&self.file))?;
+        writeln!(f, "   it is the data in {}", self.from)?;
         writeln!(f, "   {}, as it was at {}; read back and checked", size(self.bytes), utc(self.taken_at))?;
         writeln!(f, "   it holds {}", self.holds.join(", "))?;
         writeln!(f, "   it does not hold the configuration: config/ is text you keep in Git")?;
         if let Some(hash) = &self.config_hash {
-            writeln!(f, "   the site last ran configuration {}", short_hash(hash))?;
+            writeln!(f, "   the site last ran configuration {}", one_line(short_hash(hash)))?;
         }
         if self.without_buffer {
             writeln!(f, "⚠️  buffer.db was not found, so values not yet in the history are missing from the backup")?;
         }
         if !self.left_out.is_empty() {
-            writeln!(f, "⚠️  left out, because IRON does not know them or they are not plain files: {}", self.left_out.join(", "))?;
+            writeln!(
+                f,
+                "⚠️  left out, because IRON does not know them or they are not plain files: {}",
+                one_line(&self.left_out.join(", "))
+            )?;
         }
         if self.readable_by_others {
             writeln!(f, "⚠️  this disk cannot hide the file from others, and it holds password hashes: keep the disk in a safe place")?;
@@ -197,7 +204,7 @@ fn identity(dir: &Path) -> io::Result<(u64, u64)> {
     fs::metadata(dir).map(|found| (found.dev(), found.ino()))
 }
 
-fn pin_every_store(dir: &Path, buffer: &Path, mut between_pins: impl FnMut()) -> Result<Vec<Pinned>, Failure> {
+fn pin_every_store(dir: &Path, buffer: &Path, owner: Option<Owner>, mut between_pins: impl FnMut()) -> Result<Vec<Pinned>, Failure> {
     let mut pinned = Vec::new();
     for store in &KNOWN {
         let path = if store.file == BUFFER_FILE { buffer.to_path_buf() } else { dir.join(store.file) };
@@ -216,7 +223,7 @@ fn pin_every_store(dir: &Path, buffer: &Path, mut between_pins: impl FnMut()) ->
         }
         open_regular(&path).while_(|| format!("cannot read {}", plain(&path)))?;
         let doing = || format!("cannot read {}", plain(&path));
-        let snapshot = OwnersSnapshot { open: Some(Snapshot::pin(&path).while_(doing)?), owner: Owner::of(dir) };
+        let snapshot = OwnersSnapshot { open: Some(Snapshot::pin(&path).while_(doing)?), owner };
         let bytes = snapshot.bytes().while_(doing)?;
         pinned.push(Pinned { store, snapshot, bytes });
         between_pins();
@@ -224,9 +231,9 @@ fn pin_every_store(dir: &Path, buffer: &Path, mut between_pins: impl FnMut()) ->
     Ok(pinned)
 }
 
-fn unknown_entries(dir: &Path) -> Vec<String> {
+fn unknown_entries(dir: &Path, buffer: &Path) -> Vec<String> {
     let expected = |name: &str| {
-        let known = |base: &str| base == SITE_LOCK_FILE || KNOWN.iter().any(|store| store.file == base);
+        let known = |base: &str| base == SITE_LOCK_FILE || dir.join(base) == buffer || KNOWN.iter().any(|store| store.file == base);
         let folder = |name: &str| CERTIFICATE_FOLDERS.contains(&name);
         let side_file = ["-wal", "-shm", ".lock"].iter().any(|suffix| name.strip_suffix(suffix).is_some_and(known));
         known(name) || side_file || folder(name) || name == ".gitignore"
@@ -283,19 +290,22 @@ fn save_to(file: &Path, place: &Place, overwrite: bool, tell: &mut dyn FnMut(&st
     }
     let target = check_target(file, place, overwrite)?;
     refuse_a_folder_others_can_change(parent_of(&target))?;
-    let as_owner = ActingAs::owner_of(dir)?;
+    let owner = Owner::of(dir);
+    let as_the_folders_owner = if am_root() { as_the_folders_owner(dir, owner)? } else { None };
+    let as_owner = ActingAs::owner(owner)?;
     let before = identity(dir).while_(reading)?;
     let last_run = LastRun::read(dir);
     let buffer = last_run.as_ref().map_or_else(|| dir.join(BUFFER_FILE), |run| dir.join(&run.buffer));
-    let stores = pin_every_store(dir, &buffer, || {})?;
+    let stores = pin_every_store(dir, &buffer, owner, || {})?;
     let taken_at = now();
     if identity(dir).while_(reading)? != before {
         return Err(Failure::new("the data directory was replaced while it was read, by a restore; run the backup again".into()));
     }
     let certificates = certificates(dir)?;
-    let mut left_out = unknown_entries(dir);
+    let mut left_out = unknown_entries(dir, &buffer);
     left_out.extend(certificates.left_out);
     drop(as_owner);
+    drop(as_the_folders_owner);
 
     let mut files: BTreeMap<String, u64> = stores.iter().map(|pinned| (pinned.store.file.to_string(), pinned.bytes)).collect();
     files.extend(certificates.files.iter().map(|(name, bytes)| (name.clone(), bytes.len() as u64)));
@@ -306,7 +316,7 @@ fn save_to(file: &Path, place: &Place, overwrite: bool, tell: &mut dyn FnMut(&st
         config_hash: last_run.as_ref().map(|run| run.config_hash.clone()),
         site: last_run.map(|run| run.site),
         taken_at: taken_at.epoch_ms(),
-        buffer_was_at: (buffer.parent() != Some(dir.as_path())).then(|| buffer.to_string_lossy().into_owned()),
+        buffer_was_at: (buffer != dir.join(BUFFER_FILE)).then(|| buffer.to_string_lossy().into_owned()),
         files,
     };
     let largest = stores.iter().map(|pinned| pinned.bytes).max().unwrap_or(0);
@@ -341,6 +351,7 @@ fn save_to(file: &Path, place: &Place, overwrite: bool, tell: &mut dyn FnMut(&st
         file: target,
         bytes: written.len(),
         taken_at,
+        from: place.what_it_is(),
         site: manifest.site,
         config_hash: manifest.config_hash,
         holds,
@@ -383,7 +394,7 @@ mod tests {
             write("buffer.db", format!("INSERT INTO messages (id, kind, ts) VALUES ({n}, 0, {n})"));
         }
         let mut n = 0;
-        let pinned = pin_every_store(&dir, &dir.join(BUFFER_FILE), || {
+        let pinned = pin_every_store(&dir, &dir.join(BUFFER_FILE), None, || {
             n += 1;
             write("historian.db", format!("INSERT INTO samples VALUES (1, {n}, 0, 0, 0)"));
             write("buffer.db", format!("DELETE FROM messages WHERE id = {n}"));
