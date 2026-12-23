@@ -76,7 +76,9 @@ NOT_RUN = [
     (r"(?s).*cargo install", "builds IRON; the program under test is given"),
     (r"git clone", "needs the network; this checkout stands in for the clone"),
 ]
-TEST = "iron test --sim"
+TEST, LIMIT = "iron test --sim", 60
+BLOCKS = re.compile(r"^```(\w+)\n(.*?)^```$", re.S | re.M)
+NOTHING_WRONG = "`iron validate` finds nothing wrong"
 WHOLE_FILE = re.compile(r"(name|title): |PROGRAM .*END_PROGRAM\n\Z|CONFIGURATION .*END_CONFIGURATION\n\Z", re.S)
 FILE_NAME = re.compile(r"(plc|test|config)/\S+\.(st|yaml)")
 PASSED = re.compile(r"\d+ passed(, \d+ failed)?\Z")
@@ -89,13 +91,17 @@ class Stale(Exception):
 
 
 def steps(guide, text, edits, until=None):
+    edges = {edge for block in BLOCKS.finditer(text) for edge in (block.start(), block.end() - 3)}
+    for mark in re.finditer(r"^.*(```|~~~).*$", text, re.M):
+        if mark.start() not in edges:
+            raise Stale(f"{guide}:{text.count(chr(10), 0, mark.start()) + 1}: this fence opens no block of the form the script reads: {mark[0]}")
     text, rest = (text[: text.index("\n" + until) + 1], text[text.index("\n" + until) + 1 :]) if until else (text, "")
     found, position = [], 0
     pending = {anchor: change for anchor, *change in edits}
     named = mentioned = None
     exercise = ran = False
     previous = None
-    fences = [*re.finditer(r"^```(\w+)\n(.*?)^```$", text, re.S | re.M), None]
+    fences = [*BLOCKS.finditer(text), None]
     for fence in fences:
         prose = " ".join(text[position : fence.start() if fence else len(text)].split())
         line = text.count("\n", 0, fence.start()) + 1 if fence else text.count("\n")
@@ -113,7 +119,8 @@ def steps(guide, text, edits, until=None):
         spans = [(m.start(), "span", m[1]) for m in re.finditer(r"`([^`]+)`", prose)]
         placed = False
         heading = [(m.start(), "exercise", "") for m in re.finditer("## Exercise", prose)]
-        for _, kind, value in sorted(anchors + spans + heading):
+        late = [(m.start(), "fails at", f"at {m[1]}s: ") for m in re.finditer(r"fails at (\d+) s\b", prose)]
+        for at, kind, value in sorted(anchors + spans + heading + late):
             if kind == "exercise":
                 exercise = True
             elif kind == "edit":
@@ -121,6 +128,12 @@ def steps(guide, text, edits, until=None):
                 if new == BLOCK:
                     new, placed = body, True
                 add("edit", path, old, new)
+            elif kind == "fails at":
+                add(kind, value)
+            elif prose.startswith(NOTHING_WRONG, at):
+                forget()
+                add("run", value, False)
+                mentioned, ran = value, True
             elif FILE_NAME.fullmatch(value):
                 named = value
             elif value.startswith("applied configuration"):
@@ -176,7 +189,7 @@ def steps(guide, text, edits, until=None):
     if pending and not until:
         raise Stale(f"{guide}: EDITS in scripts/guides-run.py looks for text that is gone: {', '.join(pending)}")
     if guide in LEFT_OUT:
-        found += [("not run", 0, body, LEFT_OUT[guide]) for body in re.findall(r"^```\w+\n(.*?)^```$", rest, re.S | re.M)]
+        found += [("not run", 0, body, LEFT_OUT[guide]) for _, body in BLOCKS.findall(rest)]
     return found
 
 
@@ -208,14 +221,19 @@ class Reader:
     def shell(self, commands):
         place = os.path.join(self.home, ".cwd")
         script = f"set -e\ntrap 'pwd > {place}' EXIT\n{commands}"
-        done = subprocess.run(
-            ["bash", "-c", script], cwd=self.cwd, env=self.env, timeout=60, text=True, start_new_session=True,
+        process = subprocess.Popen(
+            ["bash", "-c", script], cwd=self.cwd, env=self.env, text=True, start_new_session=True,
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
         )
+        try:
+            self.last, _ = process.communicate(timeout=LIMIT)
+        except BaseException:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+            raise
         with open(place) as kept:
             self.cwd = kept.read().strip()
-        self.last = done.stdout
-        return done.returncode
+        return process.returncode
 
     def change(self, path, old, new):
         path = os.path.join(self.cwd, path)
@@ -252,13 +270,14 @@ class Reader:
 
     def stop_dev(self):
         if self.dev:
-            process, self.dev = self.dev, None
+            process = self.dev
             process.send_signal(signal.SIGINT)
             try:
                 status = process.wait(20)
             except subprocess.TimeoutExpired:
                 process.kill()
                 status = process.wait()
+            self.dev = None
             self.log.close()
             if status:
                 raise Stale(f"`iron dev` ended with status {status} after Ctrl-C")
@@ -293,15 +312,16 @@ class Reader:
             self.must(TEST, fails=True)
             if "scenarios not run" in self.last:
                 raise Stale(f"the exercise's test does not run before the solution:\n{self.last}")
+        elif kind == "fails at":
+            if values[0] not in self.last:
+                raise Stale(f"expected a failure {values[0]}got:\n{self.last}")
         elif kind == "after each lesson":
             self.lesson_end = values[0]
         elif kind in ("expect", "answer"):
             command, expected = values
             if command:
                 self.shell(command)
-            got = self.last.splitlines()
-            said = expected in got if PASSED.match(expected) else any(line.startswith(expected) for line in got)
-            if not (answers(expected, self.last) if kind == "expect" else said):
+            if not (answers(expected, self.last) if kind == "expect" else expected in self.last.splitlines()):
                 raise Stale(f"expected:\n{expected.rstrip()}\ngot:\n{self.last.rstrip()}")
 
     def read(self, guide, found):
@@ -321,6 +341,9 @@ def read_path(iron, guides, path, edits, solutions, checkout=ROOT):
             return source.read()
 
     parsed = [(guide, steps(guide, text(guide), edits.get(guide, []), until)) for guide, until in path]
+    for guide, found in parsed:
+        if guide in solutions and not {("test fails",), ("solve", "after")} <= {(kind, *rest) for kind, _, *rest in found}:
+            raise Stale(f"{guide}: the exercise has no test that fails before and a sentence with `N passed` after")
     with tempfile.TemporaryDirectory(prefix="iron-guides-") as home:
         reader = Reader(iron, guides, home, solutions)
         if path[0][0] == INDEX:
@@ -351,7 +374,7 @@ def main():
             skipped += read_path(args.iron, GUIDES, path, EDITS, solutions)
     except Stale as problem:
         sys.exit(f"❌ {problem}")
-    for line in dict.fromkeys(skipped):
+    for line in skipped:
         print(f"not run: {line}")
     print("✅ the guides do what they say")
 
