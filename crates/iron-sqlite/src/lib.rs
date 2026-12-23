@@ -1,17 +1,15 @@
+mod snapshot;
+
 use std::fmt;
 use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{Connection, ErrorCode, TransactionBehavior};
 
+pub use snapshot::Snapshot;
+
 pub const DEFAULT_BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 pub const OWNER_ONLY_FILE: u32 = 0o600;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Locking {
-    Shared,
-    Exclusive,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Integrity {
@@ -23,16 +21,13 @@ pub enum Integrity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Profile {
     pub name: &'static str,
-    pub locking: Locking,
     pub busy_timeout: Duration,
     pub integrity: Integrity,
 }
 
 impl Profile {
-    pub const RECORD: Profile =
-        Profile { name: "record", locking: Locking::Shared, busy_timeout: DEFAULT_BUSY_TIMEOUT, integrity: Integrity::EveryPage };
-    pub const BUFFER: Profile =
-        Profile { name: "buffer", locking: Locking::Exclusive, busy_timeout: DEFAULT_BUSY_TIMEOUT, integrity: Integrity::EveryPage };
+    pub const RECORD: Profile = Profile { name: "record", busy_timeout: DEFAULT_BUSY_TIMEOUT, integrity: Integrity::EveryPage };
+    pub const BUFFER: Profile = Profile { name: "buffer", busy_timeout: DEFAULT_BUSY_TIMEOUT, integrity: Integrity::EveryPage };
 
     #[must_use]
     pub const fn with_busy_timeout(self, busy_timeout: Duration) -> Profile {
@@ -65,6 +60,7 @@ pub enum Error {
     Create(String),
     Busy(String),
     Damaged(String),
+    Full(String),
     NotDurable { setting: &'static str, found: String },
     Newer { found: i64, known: i64 },
     Migration { version: i64, error: String },
@@ -88,6 +84,7 @@ impl fmt::Display for Error {
                 f,
                 "the database is damaged ({e}); hint: stop IRON, move the file aside, and restore the copy taken by the last backup or deploy"
             ),
+            Error::Full(e) => write!(f, "the disk is full: {e}"),
             Error::NotDurable { setting, found } => write!(f, "SQLite {setting} is {found}, not durable"),
             Error::Newer { found, known } => write!(
                 f,
@@ -111,6 +108,7 @@ impl From<rusqlite::Error> for Error {
         match e.sqlite_error_code() {
             Some(ErrorCode::DatabaseCorrupt | ErrorCode::NotADatabase) => Error::Damaged(e.to_string()),
             Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => Error::Busy(e.to_string()),
+            Some(ErrorCode::DiskFull) => Error::Full(e.to_string()),
             _ => Error::Database(e.to_string()),
         }
     }
@@ -121,12 +119,6 @@ pub fn open(path: &Path, profile: Profile, migrations: &[Migration]) -> Result<C
     let created = create_owner_only(path)?;
     let mut conn = Connection::open(path)?;
     conn.busy_timeout(profile.busy_timeout)?;
-    if profile.locking == Locking::Exclusive {
-        let locking: String = conn.pragma_update_and_check(None, "locking_mode", "EXCLUSIVE", |r| r.get(0))?;
-        if !locking.eq_ignore_ascii_case("exclusive") {
-            return Err(Error::NotDurable { setting: "locking_mode", found: locking });
-        }
-    }
     refuse_newer(&conn, migrations)?;
     let mode: String = conn.pragma_update_and_check(None, "journal_mode", "WAL", |r| r.get(0))?;
     if !mode.eq_ignore_ascii_case("wal") {
@@ -222,15 +214,20 @@ fn migrate(conn: &mut Connection, migrations: &[Migration]) -> Result<i64, Error
     Ok(found)
 }
 
-fn create_owner_only(path: &Path) -> Result<bool, Error> {
+#[must_use]
+pub fn owner_only_file() -> std::fs::OpenOptions {
     let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
+    options.write(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(OWNER_ONLY_FILE);
     }
-    match options.open(path) {
+    options
+}
+
+fn create_owner_only(path: &Path) -> Result<bool, Error> {
+    match owner_only_file().create_new(true).open(path) {
         Ok(file) => restrict(&file).map(|()| true).map_err(|e| Error::Create(format!("{}: {e}", path.display()))),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
         Err(e) => Err(Error::Create(format!("{}: {e}", path.display()))),

@@ -174,6 +174,18 @@ pub fn alive(now: Timestamp, next_by: Timestamp) -> Text {
 }
 
 #[must_use]
+pub fn restored(taken: Timestamp, waiting: u64) -> Text {
+    let mut text = Text::default();
+    let (noun, verb) = if waiting == 1 { ("notification", "was") } else { ("notifications", "were") };
+    text.bold("IRON was restored from a backup").line();
+    text.plain(&format!(
+        "The backup is from {}. {waiting} {noun} to you {verb} still waiting then and will not be sent. Look at the alarm list.",
+        utc(taken)
+    ));
+    text
+}
+
+#[must_use]
 pub fn dropped_notice(count: u64) -> Text {
     let mut text = Text::default();
     let (noun, verb) = if count == 1 { ("notification", "was") } else { ("notifications", "were") };

@@ -18,7 +18,7 @@ const GROUPS: [(Group, &str); 7] = [
     (Group::Itself, "About iron itself"),
 ];
 
-const COMMANDS: [Command; 8] = [
+const COMMANDS: [Command; 10] = [
     Command {
         name: "new",
         group: Group::Start,
@@ -98,6 +98,44 @@ once, when it is made.
 
 `iron site` and `iron agent mcp` take the token from $IRON_SITE_TOKEN or the file $IRON_SITE_TOKEN_FILE
 names, the address from $IRON_SITE_URL, and a self-signed certificate from $IRON_SITE_CERT.",
+    },
+    Command {
+        name: "backup",
+        group: Group::Run,
+        summary: "save the site's data in one file while it runs",
+        detail: "Usage:
+  iron backup FILE [--data-dir DIR] [--overwrite]
+
+Saves the history, alarms, command journal, users, and certificates of a site in FILE. The site keeps
+running. The file is read back and checked before it gets its name, so a FILE that exists is whole.
+
+  the installed service     sudo iron backup /media/usb/farm.tar
+  a site you start by hand  iron backup farm.tar --data-dir DIR
+
+The configuration is not in it: config/ is text you keep in Git. FILE holds password hashes; only you can
+read it. It is a plain tar file. An existing FILE is replaced only with --overwrite.
+
+The data directory is --data-dir, else $IRON_DATA_DIR, else /var/lib/iron where the package is installed,
+else /var/iron.",
+    },
+    Command {
+        name: "restore",
+        group: Group::Run,
+        summary: "bring a site's data back from a file made by iron backup",
+        detail: "Usage:
+  iron restore FILE [--data-dir DIR] [--project DIR]
+
+Checks FILE, then puts its data in place in one step. Stop the site first:
+
+  the installed service     sudo systemctl stop iron
+                            sudo iron restore /media/usb/farm.tar
+                            sudo systemctl start iron
+  a site you start by hand  iron restore farm.tar --data-dir DIR
+
+A damaged FILE, or one from a newer iron, is refused and nothing changes. The data that was there is kept
+beside it as DIR.before-restore-TIME; delete it when you no longer need it. No command and no phone message
+from before the backup is sent again. The configuration is compared with the one in --project (default: the
+service's project, else the current directory), and never changed.",
     },
     Command {
         name: "agent",

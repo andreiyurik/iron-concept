@@ -335,6 +335,11 @@ impl Store {
         Ok(Some(actor))
     }
 
+    pub fn end_every_session(&mut self) -> Result<(), Error> {
+        self.conn.execute("DELETE FROM sessions", [])?;
+        Ok(())
+    }
+
     pub fn logout(&mut self, token: &Token) -> Result<(), Error> {
         self.conn.execute("DELETE FROM sessions WHERE token_hash = ?1", [token.digest()])?;
         Ok(())

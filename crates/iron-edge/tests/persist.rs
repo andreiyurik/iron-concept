@@ -214,7 +214,7 @@ async fn req_edg_022_029_the_store_holds_no_more_than_the_capacity_and_keeps_the
     site.switch.cut();
     run_for(6_000).await;
     site.edge.shutdown().await;
-    assert!(!dir.names().iter().any(|n| n.ends_with("-shm")), "an exclusive store keeps no shared-memory file: {:?}", dir.names());
+    assert_eq!(dir.names(), ["buffer.db", "buffer.db.lock"], "a closed store leaves no side file of SQLite");
     let opened = Store::open(&path, at(T0 + 10_000)).unwrap();
     assert!(opened.quarantined.is_none());
     let recovered = opened.recovered;

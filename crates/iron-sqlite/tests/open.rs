@@ -48,12 +48,12 @@ fn req_dep_004_006_a_created_store_is_owner_only_and_an_existing_one_keeps_its_m
 #[test]
 fn req_dep_006_each_profile_is_in_effect_after_open() {
     let dir = TempDir::new("sqlite-profile");
-    for (profile, locking) in [(Profile::RECORD, "normal"), (Profile::BUFFER, "exclusive")] {
+    for profile in [Profile::RECORD, Profile::BUFFER] {
         let conn = open(&dir.join(&format!("{}.db", profile.name)), profile, &[V1]).unwrap();
         let journal: String = conn.pragma_query_value(None, "journal_mode", |r| r.get(0)).unwrap();
         let synchronous: i64 = conn.pragma_query_value(None, "synchronous", |r| r.get(0)).unwrap();
         let found: String = conn.pragma_query_value(None, "locking_mode", |r| r.get(0)).unwrap();
-        assert_eq!((journal.as_str(), synchronous, found.as_str()), ("wal", 2, locking), "{}", profile.name);
+        assert_eq!((journal.as_str(), synchronous, found.as_str()), ("wal", 2, "normal"), "{}", profile.name);
     }
 }
 

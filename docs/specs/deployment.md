@@ -47,6 +47,11 @@ defaults that let it run with no configuration beyond `config/tags/`:
   are plant data. An existing directory's permissions are never changed:
   the process refuses to start when group or others can write to it or
   when another user owns it, and warns when group or others can read it. `REQ-DEP-004 integration`
+- The process MUST hold the lock of `site.lock` in the data directory while
+  it runs, and MUST refuse to start when another process holds it: a second
+  site there, or a restore. The file also names the site, the config hash,
+  and the buffer's path of the last run, which `iron backup` reads. On a
+  file system without locks the process starts with a warning. `REQ-DEP-028 integration`
 - The site id is the name of the project directory.
 - The server's clock work runs on a schedule: the alarm journal and the
   lapse of current values (`REQ-ALM-017`, `REQ-ENG-013`) are brought up to
@@ -130,8 +135,7 @@ opened the same way ([ADR 0028](../decisions/0028-one-way-to-open-a-store.md)):
   only when the file is missing, and MUST NOT change the permissions of a
   file that exists (`REQ-DEP-004`). It MUST then apply the store's
   durability profile and refuse to open when SQLite does not confirm it:
-  write-ahead logging with `synchronous=FULL` for every store, and an
-  exclusive lock for the edge buffer, which one agent owns. `REQ-DEP-006 integration`
+  write-ahead logging with `synchronous=FULL` for every store. `REQ-DEP-006 integration`
 - A store's schema MUST change only through numbered migrations, 1, 2,
   3, … in order, that the binary applies at open: every migration the store
   lacks, in order, inside one transaction that also records the new
@@ -260,7 +264,7 @@ file, so an air-gapped site copies it like any other.
 | `/usr/lib/sysusers.d/iron.conf` | the `iron` system user, a member of `dialout` for serial ports | package |
 | `/etc/iron/project` | the project: a link to (or the) directory holding `config/` | operator |
 | `/var/lib/iron` | the data directory: every store, `auth.db`, `tls/` | `iron`, `0700` |
-| `/var/backups/iron` | the copy taken before the last upgrade | root, `0700` |
+| `/var/backups/iron` | the copy taken before the last upgrade; a file made by `iron backup` here is kept | root, `0700` |
 
 - CI MUST build the package for amd64 and arm64 on every change, and
   install it on amd64 to run [the smoke test](../../scripts/deb-smoke.py):

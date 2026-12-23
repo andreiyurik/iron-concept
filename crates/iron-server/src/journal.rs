@@ -133,6 +133,24 @@ pub struct Suppression {
     pub suppressed: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Standing {
+    pub last_entry: i64,
+    pub demanding: BTreeMap<AlarmKey, bool>,
+}
+
+pub fn standing(path: &Path) -> Result<Standing, JournalError> {
+    let conn = iron_sqlite::open(path, Profile::RECORD, MIGRATIONS)?;
+    let last_entry = conn.query_row("SELECT coalesce(max(seq), 0) FROM journal", [], |r| r.get(0))?;
+    let mut stmt = conn.prepare(
+        "SELECT tag, alarm, active FROM alarms WHERE unacknowledged = 1 AND shelved_until IS NULL AND out_of_service = 0 AND suppressed = 0",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok((AlarmKey { tag: parsed(0, TagPath::parse(&r.get::<_, String>(0)?))?, alarm: r.get(1)? }, r.get::<_, bool>(2)?))
+    })?;
+    Ok(Standing { last_entry, demanding: rows.collect::<Result<_, _>>()? })
+}
+
 #[derive(Debug, Clone)]
 struct Slot {
     info: AlarmInfo,

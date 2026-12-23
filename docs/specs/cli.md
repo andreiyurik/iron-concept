@@ -44,8 +44,8 @@ And five for maintaining an installation, specified in
 [security.md](security.md#users):
 
 ```
-iron backup     snapshot a running site's data directory
-iron restore    restore a snapshot onto a fresh install
+iron backup     save a running site's data in one file
+iron restore    bring that data back, here or on a fresh computer
 iron upgrade    migrate project files to a newer configuration format
 iron token      make, list, and revoke read tokens for programs (host only, never MCP)
 iron user       add, list, change, and remove the site's users (host only, never MCP)
@@ -651,6 +651,22 @@ LEVEL` sets the process log on stderr
   when it is given without `--sim`, names a tag that has no `source`, or
   gives a generator `iron validate` would reject for that tag
   (`REQ-DRV-013`, `REQ-DRV-014`). The project's files are not changed. `REQ-CLI-006 integration`
+
+## iron backup, iron restore
+
+```bash
+iron backup FILE [--data-dir DIR] [--overwrite]
+iron restore FILE [--data-dir DIR] [--project DIR]
+```
+
+What they promise is in [operations.md](operations.md#backup-and-restore);
+how to use them, in [guides/backup.md](../guides/backup.md). Run them on the
+site's host, with `sudo` for the installed service. The data directory is
+`--data-dir`, else `IRON_DATA_DIR`, else `/var/lib/iron` where the package is
+installed, else `/var/iron`. A file `sudo iron backup` writes belongs to the
+person who ran `sudo`. `--project` names the configuration the snapshot is
+compared with: by default `/etc/iron/project` for the service, else the
+current directory. A refusal exits 2 with the reason and changes nothing.
 
 ## iron user
 
