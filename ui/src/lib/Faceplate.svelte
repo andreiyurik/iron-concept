@@ -6,6 +6,7 @@
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
   import Panel from './kit/Panel.svelte';
+  import { link } from './link.svelte';
   import PriorityMark from './PriorityMark.svelte';
   import QualityBadge from './QualityBadge.svelte';
   import Sparkline from './Sparkline.svelte';
@@ -31,7 +32,8 @@
 
   function lifecycle(name: string): string {
     const live = alarms.find((a) => a.alarm === name);
-    return live ? STATE_WORDS[live.state] : 'Normal';
+    if (live && live.state !== 'NORMAL') return STATE_WORDS[live.state];
+    return link.blind ? 'Not known' : STATE_WORDS.NORMAL;
   }
 
   function unacknowledged(name: string): boolean {

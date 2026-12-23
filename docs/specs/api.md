@@ -296,6 +296,7 @@ server → client   {"type": "tag", "tag": "…", "state": {…}, "coalesced": 0
 server → client   {"type": "unknown", "tag": "…", "coalesced": 0}
 server → client   {"type": "alarm", "alarm": { …alarm view… }, "coalesced": 2}
 server → client   {"type": "flood", "area": "zone_1", "in_flood": true, "coalesced": 0}
+server → client   {"type": "alive", "now": 1700000000000}
 server → client   {"type": "error", "code": "unknown_tag", "message": "…", "tags": ["…"]}
 server → client   {"type": "dev", "generation": 2, "config": "…", "status": "invalid",
                    "diagnostics": [ …diagnostics… ], "message": null}     (iron dev only)
@@ -336,6 +337,12 @@ server → client   {"type": "dev", "generation": 2, "config": "…", "status": 
   WebSocket message or frame larger
   than 1 MiB closes the connection with code 1009. These are fixed
   limits, sized for one site's operators, not tuning knobs. `REQ-API-013 integration`
+- A connection MUST carry an `alive` message at least every 2 s, whatever else
+  it carries, so that silence means a lost link and not a quiet plant: a
+  frozen server or a dropped network closes nothing, and a page cannot see a
+  WebSocket ping. `alive` says that the server is running and the
+  link works; whether a value is fresh is still its quality's to say
+  (`REQ-ENG-013`). What the page does with silence is `REQ-VIS-045`. `REQ-API-032 integration`
 - When the server shuts down it closes every WebSocket with code 1001;
   when `iron dev` applies a new configuration by restarting the site
   (any change but one of mimics and dashboards alone, [cli.md](cli.md#iron-dev)), with

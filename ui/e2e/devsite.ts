@@ -11,6 +11,8 @@ export interface DevSite {
   read: (file: string) => string;
   write: (file: string, text: string) => void;
   running: () => boolean;
+  signal: (name: NodeJS.Signals) => void;
+  restart: (args: string[]) => Promise<DevSite>;
   stop: () => Promise<void>;
 }
 
@@ -29,17 +31,19 @@ async function healthy(base: string, child: ChildProcess, log: () => string): Pr
 
 const PORT_ATTEMPTS = 5;
 
-export async function runDev(project: string, args: string[] = [], attempt = 1): Promise<DevSite> {
-  const port = 49000 + Math.floor(Math.random() * 1000);
+export async function runDev(project: string, args: string[] = [], attempt = 1, samePort?: number): Promise<DevSite> {
+  const port = samePort ?? 49000 + Math.floor(Math.random() * 1000);
   const base = `http://127.0.0.1:${port}`;
   const child = spawn(binary, ['dev', '--project', project, '--port', String(port), ...args], { stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '';
   child.stdout?.on('data', (chunk) => (output += String(chunk)));
   child.stderr?.on('data', (chunk) => (output += String(chunk)));
-  const stop = async () => {
-    child.kill('SIGINT');
-    await new Promise((r) => (child.exitCode !== null ? r(null) : child.once('exit', r)));
+  const running = () => child.exitCode === null && child.signalCode === null;
+  const end = async (signal: NodeJS.Signals) => {
+    child.kill(signal);
+    await new Promise((r) => (running() ? child.once('exit', r) : r(null)));
   };
+  const stop = () => end('SIGINT');
   try {
     await healthy(base, child, () => output);
   } catch (e) {
@@ -52,7 +56,12 @@ export async function runDev(project: string, args: string[] = [], attempt = 1):
     project,
     read: (file) => readFileSync(join(project, file), 'utf8'),
     write: (file, text) => writeFileSync(join(project, file), text),
-    running: () => child.exitCode === null,
+    running,
+    signal: (name) => void child.kill(name),
+    restart: async (next) => {
+      await end('SIGKILL');
+      return runDev(project, next, PORT_ATTEMPTS, port);
+    },
     stop,
   };
 }

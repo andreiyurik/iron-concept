@@ -10,6 +10,7 @@ use axum::{Extension, Json};
 use iron_auth::Token;
 use serde_json::{json, Map, Value as JsonValue};
 use tokio::sync::watch;
+use tokio::time::MissedTickBehavior;
 
 use iron_domain::path::TagPath;
 
@@ -24,6 +25,7 @@ pub const TOO_BIG: u16 = 1009;
 pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 pub const MAX_SOCKETS: usize = 32;
 pub const LISTED_UNKNOWN: usize = 20;
+pub const ALIVE_EVERY: Duration = Duration::from_secs(2);
 const CLOSE_WAIT: Duration = Duration::from_secs(1);
 
 pub async fn upgrade(State(api): State<Arc<Api>>, token: Option<Extension<Token>>, upgrade: WebSocketUpgrade) -> Response {
@@ -149,6 +151,9 @@ async fn session(mut socket: WebSocket, api: Arc<Api>, token: Option<Token>) {
     let mut subscription: Option<Subscription> = None;
     let ended = ended(&api, token);
     tokio::pin!(ended);
+    let mut alive = tokio::time::interval(ALIVE_EVERY);
+    alive.set_missed_tick_behavior(MissedTickBehavior::Delay);
+    alive.reset();
     loop {
         tokio::select! {
             biased;
@@ -202,6 +207,11 @@ async fn session(mut socket: WebSocket, api: Arc<Api>, token: Option<Token>) {
                     }
                 }
             },
+            _ = alive.tick() => {
+                if !send(&mut socket, &mut closing, &json!({ "type": "alive", "now": api.clock.now().epoch_ms() })).await {
+                    return;
+                }
+            }
             delivered = next(subscription.as_ref()) => {
                 if !send(&mut socket, &mut closing, &body::update(&delivered)).await {
                     return;

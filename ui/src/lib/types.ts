@@ -196,6 +196,7 @@ export interface Dashboard {
 
 export type ServerMessage =
   | { type: 'hello'; protocol: number; now: number }
+  | { type: 'alive'; now: number }
   | ({ type: 'dev' } & DevStatus)
   | {
       type: 'snapshot';

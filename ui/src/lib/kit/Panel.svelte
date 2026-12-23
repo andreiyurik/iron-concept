@@ -1,16 +1,20 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import { dateTime } from '../display';
+  import { link } from '../link.svelte';
+  import Badge from './Badge.svelte';
   import Icon from './Icon.svelte';
 
   interface Props {
     title: string;
     collapsible?: boolean;
     open?: boolean;
+    plantData?: boolean;
     actions?: Snippet;
     children: Snippet;
   }
 
-  let { title, collapsible = false, open = $bindable(true), actions, children }: Props = $props();
+  let { title, collapsible = false, open = $bindable(true), plantData = true, actions, children }: Props = $props();
 
   const bodyId = $props.id();
 </script>
@@ -25,6 +29,7 @@
     {:else}
       <h3 class="title">{title}</h3>
     {/if}
+    {#if plantData && link.blind && link.lastKnown !== null}<span class="since"><Badge tone="fault" testid="not-current">NOT CURRENT · {dateTime(link.lastKnown, Date.now())}</Badge></span>{/if}
     {#if actions}<span class="actions">{@render actions()}</span>{/if}
   </header>
   {#if open}
@@ -69,6 +74,10 @@
   }
   button.title:hover {
     background: var(--hover);
+  }
+  .since {
+    display: inline-flex;
+    margin-right: auto;
   }
   .actions {
     display: inline-flex;

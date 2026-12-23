@@ -7,6 +7,7 @@
   import Button from './kit/Button.svelte';
   import Panel from './kit/Panel.svelte';
   import { humanize, tagLabel } from './display';
+  import { link } from './link.svelte';
   import { href } from './route.svelte';
   import type { CommandDefinition, TagInfo, TagState, Words } from './types';
 
@@ -50,6 +51,7 @@
 <div data-testid="command-panel">
   <Panel {title}>
     {#snippet actions()}{#if operator}<a class="k-link" href={href('commands')}>Commands ›</a>{/if}{/snippet}
+    <fieldset disabled={link.blind}>
     {#if !operator}<p class="muted write-path">WRITE path · every write is confirmed and journaled</p>{/if}
     {#if board.problem}
       <p class="banner fault-text" role="alert">{board.problem}</p>
@@ -80,11 +82,20 @@
           <CommandJournal {journal} />
         {/if}
       {/if}
+    {:else if link.blind}
+      <p class="muted">No live data: the commands cannot be read.</p>
     {/if}
+    </fieldset>
   </Panel>
 </div>
 
 <style>
+  fieldset {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
   .write-path {
     margin-bottom: var(--space-3);
   }

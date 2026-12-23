@@ -5,6 +5,7 @@
   import { href } from './route.svelte';
   import Badge from './kit/Badge.svelte';
   import Panel from './kit/Panel.svelte';
+  import { link } from './link.svelte';
   import PriorityMark from './PriorityMark.svelte';
 
   let { areas, states, alarms }: { areas: Area[]; states: Record<string, TagState | null>; alarms: AlarmView[] } = $props();
@@ -44,7 +45,7 @@
               {#each row.alarms as a (a.priority)}
                 <span class="mark"><PriorityMark priority={a.priority} unacknowledged={a.unacknowledged} /> {a.total}</span>
               {:else}
-                <span class="muted">none</span>
+                <span class="muted">{link.blind ? 'not known' : 'none'}</span>
               {/each}
             </div></td>
             <td>

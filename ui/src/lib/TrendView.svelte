@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import type { Point, TagInfo } from './types';
   import { tagLabel } from './display';
   import { fetchPoints } from './history';
+  import { link } from './link.svelte';
   import { align, type Columns, type TrendRange } from './trend';
   import TrendChart from './TrendChart.svelte';
 
@@ -20,22 +22,34 @@
   let lastPoints = new Map<string, Point[]>();
   let unavailable = $state(0);
   let generation = 0;
+  let waiting = false;
+  let seenEpoch = link.epoch;
 
   let key = $derived(paths.join(','));
   let pens = $derived(key.split(',').map((path) => ({ path, label: (labelOf ?? tagLabel)(path), detail: labelOf ? null : path, unit: byPath.get(path)?.unit ?? null, tag: byPath.get(path) })));
 
   async function refresh(wanted: string, chosen: TrendRange): Promise<void> {
     const mine = ++generation;
+    waiting = true;
     const names = wanted.split(',');
     const to = Date.now();
     const from = to - chosen.ms;
     const results = await Promise.all(names.map((path) => fetchPoints(path, from, to, chosen.width)));
-    if (mine !== generation) return;
+    if (mine !== generation || link.blind) return;
+    waiting = false;
     unavailable = results.filter((r) => r === null).length;
     const kept = results.map((points, index) => points ?? lastPoints.get(names[index]) ?? []);
     lastPoints = new Map(names.map((path, index) => [path, kept[index]]));
     loaded = { key: wanted, from, to, data: align(kept, from, to) };
   }
+
+  $effect(() => {
+    if (link.epoch === seenEpoch) return;
+    seenEpoch = link.epoch;
+    untrack(() => {
+      if (follow || waiting) void refresh(key, range);
+    });
+  });
 
   $effect(() => {
     const wanted = key;
@@ -55,5 +69,5 @@
 {#if loaded.key === key}
   <TrendChart {pens} data={loaded.data} from={loaded.from} to={loaded.to} {height} />
 {:else}
-  <p class="muted">Loading history…</p>
+  <p class="muted">{link.blind ? 'No live data: history cannot be read.' : 'Loading history…'}</p>
 {/if}

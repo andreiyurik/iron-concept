@@ -234,6 +234,23 @@ Normative:
   lost connection, and a command that failed, was refused, expired, or has
   an unknown outcome. Each of these states MUST also be named in text, so
   none depends on color alone (ISA-101 practice). `REQ-VIS-006 integration`
+- A screen that has lost its server MUST NOT pass for a live plant. The page
+  is **blind** when its WebSocket closes, when the browser reports itself
+  offline, when the machine has slept, or when nothing has arrived for 6 s
+  (the server speaks at least every 2 s, `REQ-API-032`), checked every second;
+  a restart the server announced (code 1012) gets the same 6 s to come back
+  before it counts. While blind, on every screen: a strip says there is no
+  live data and gives the time of the last known state; every value that was
+  `GOOD` reads `UNCERTAIN`, on cards, tables, faceplates, and mimics alike;
+  every panel says `NOT CURRENT` with that time; a trend ends where the data
+  ended; a mimic's animation stops; and the absence of alarms is never
+  claimed. The page keeps reconnecting by itself, and on return everything
+  shown comes from a new snapshot, new history, and a new command list. `REQ-VIS-045 integration`
+- While blind the page MUST send no command, manual switch, or
+  acknowledgement, and its controls for them are off. A command on its way
+  when the link was lost MUST read as outcome unknown, and the page never
+  sends it again by itself: only a person's press of Confirm repeats it, under
+  the same `request_id` (`REQ-CMD-015`). `REQ-VIS-046 integration`
 - The alarm list MUST show each alarm's priority as text (`P1`–`P4`) in a
   color of its own, distinct for each of the four priorities and from the
   fault color; an unacknowledged alarm's priority mark MUST be filled and
