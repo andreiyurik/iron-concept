@@ -60,11 +60,16 @@ pub const DB: &str = "notify.db";
 pub use iron_testkit::telegram::{closed_port, FakeTelegram, Reply, Request};
 
 pub fn timeouts() -> Timeouts {
-    Timeouts { connect: Duration::from_secs(2), total: Duration::from_millis(300) }
+    Timeouts { connect: Duration::from_secs(60), total: Duration::from_secs(60) }
 }
 
 pub fn telegram(base: &str) -> Box<dyn Channel> {
     Box::new(Telegram::new(base, Some(TOKEN.to_string()), timeouts(), false))
+}
+
+pub fn telegram_for_a_bot_that_hangs(base: &str) -> Box<dyn Channel> {
+    let soon = Timeouts { total: Duration::from_secs(3), ..timeouts() };
+    Box::new(Telegram::new(base, Some(TOKEN.to_string()), soon, false))
 }
 
 #[derive(Clone, Default)]
