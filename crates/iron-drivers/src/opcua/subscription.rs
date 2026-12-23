@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
+use iron_domain::poll::Outcome;
 use opcua_types::{NotificationMessage, StatusCode};
 use tokio::time::Instant;
 
@@ -36,6 +37,47 @@ impl Absent {
     }
 }
 
+struct Compared {
+    period: Duration,
+    notified: Option<Outcome>,
+    ask_at: Option<Instant>,
+}
+
+pub struct Agreement(Vec<Compared>);
+
+impl Agreement {
+    pub fn new(periods: impl IntoIterator<Item = Duration>) -> Agreement {
+        Agreement(periods.into_iter().map(|period| Compared { period, notified: None, ask_at: None }).collect())
+    }
+
+    pub fn read(&mut self, point: usize, outcome: Outcome, now: Instant) {
+        let compared = &mut self.0[point];
+        let differ = compared.notified.is_some_and(|notified| notified != outcome);
+        compared.ask_at = differ.then(|| compared.ask_at.unwrap_or(now + compared.period));
+    }
+
+    pub fn notified(&mut self, point: usize, outcome: Outcome) {
+        self.0[point] = Compared { notified: Some(outcome), ask_at: None, ..self.0[point] };
+    }
+
+    pub fn unmonitored(&mut self, point: usize) {
+        self.0[point] = Compared { notified: None, ask_at: None, ..self.0[point] };
+    }
+
+    pub fn ask_at(&self) -> Option<Instant> {
+        self.0.iter().filter_map(|p| p.ask_at).min()
+    }
+
+    pub fn ask(&mut self, now: Instant) -> Vec<usize> {
+        let mut points = Vec::new();
+        for (i, p) in self.0.iter_mut().enumerate().filter(|(_, p)| p.ask_at.is_some_and(|at| at <= now)) {
+            p.ask_at = Some(now + p.period);
+            points.push(i);
+        }
+        points
+    }
+}
+
 pub struct Sequence {
     next: u32,
 }
@@ -54,6 +96,7 @@ impl Sequence {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use iron_domain::Value;
     use opcua_types::ExtensionObject;
 
     const MINUTE: Duration = Duration::from_secs(60);
@@ -74,6 +117,28 @@ mod tests {
         absent.noted(0, true, Some(StatusCode::Good), start + 2 * MINUTE);
         absent.noted(2, true, None, start + 2 * MINUTE);
         assert_eq!(absent.ask_at(), None);
+    }
+
+    #[test]
+    fn req_drv_040_a_point_is_asked_for_every_scan_while_what_was_read_differs_from_what_was_last_notified() {
+        let (start, scan) = (Instant::now(), Duration::from_secs(5));
+        let value = |n: f64| Outcome::Value(Value::Number(n));
+        let mut agreement = Agreement::new([scan, scan]);
+        agreement.read(0, value(1.0), start);
+        assert_eq!(agreement.ask_at(), None, "the first notification is still on its way");
+        agreement.notified(0, value(0.0));
+        assert_eq!(agreement.ask_at(), None, "the server reports whatever differs from its last notification");
+        agreement.read(0, value(1.0), start);
+        agreement.read(0, value(2.0), start + scan / 2);
+        assert_eq!(agreement.ask_at(), Some(start + scan), "another read does not put the next one off");
+        assert_eq!(agreement.ask(start + scan), [0]);
+        assert_eq!(agreement.ask_at(), Some(start + 2 * scan));
+        agreement.read(0, value(0.0), start + scan);
+        assert_eq!(agreement.ask_at(), None);
+        agreement.read(0, Outcome::Refused, start + scan);
+        assert_eq!(agreement.ask_at(), Some(start + 2 * scan), "a different status is a difference");
+        agreement.unmonitored(0);
+        assert_eq!(agreement.ask_at(), None);
     }
 
     #[test]
