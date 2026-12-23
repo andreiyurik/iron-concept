@@ -75,7 +75,7 @@
   <div class="shell" class:blind={link.blind}>
     <TopBar
       site={live.site}
-      simulation={live.simulation}
+      simulation={link.simulation}
       now={live.now}
       connection={live.connection}
       loading={live.loading}

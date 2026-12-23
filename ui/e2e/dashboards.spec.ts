@@ -61,6 +61,31 @@ test('REQ-VIS-037 REQ-TYP-025: an instance shows its type\'s screen, and every t
   await expect(page.getByTestId('area-station')).toBeVisible();
 });
 
+test('REQ-VIS-056: a question before a command says simulator in a simulation, and device on a site or when the server does not say', async ({ page }) => {
+  let told: Record<string, unknown> = { simulation: true };
+  await page.route('**/api/v1/tags', async (route) => {
+    const response = await route.fetch();
+    const { simulation: _, ...answer } = (await response.json()) as Record<string, unknown>;
+    await route.fulfill({ response, json: { ...answer, ...told } });
+  });
+  for (const [answer, sentence] of [
+    [{ simulation: true }, 'This writes to the simulator.'],
+    [{ simulation: false }, 'This writes to the device.'],
+    [{}, 'This writes to the device.'],
+  ] as const) {
+    told = answer;
+    await open(page, 'dashboard/pump_station');
+    await page.reload();
+    await page.getByTestId('widget-faceplate').getByTestId('button-pump_1.run').getByTestId('ask-true').click();
+    await expect(page.getByRole('alertdialog')).toContainText(sentence);
+    await open(page, 'commands');
+    const control = page.getByTestId('command-pump_1.run');
+    await control.getByTestId('setpoint-input').selectOption('true');
+    await control.getByTestId('send-button').click();
+    await expect(control.getByTestId('confirm-step')).toContainText(sentence);
+  }
+});
+
 test('REQ-VIS-038 REQ-VIS-039: a button on a faceplate asks, sends nothing until confirmed, and shows the outcome', async ({ page }) => {
   const sent: string[] = [];
   page.on('request', (request) => {
@@ -69,7 +94,7 @@ test('REQ-VIS-038 REQ-VIS-039: a button on a faceplate asks, sends nothing until
   await open(page, 'dashboard/pump_station');
   const start = page.getByTestId('widget-faceplate').getByTestId('button-pump_1.run');
   await start.getByTestId('ask-true').click();
-  await expect(start.getByRole('alertdialog')).toContainText(/: Start, writes On\. This writes to the device/);
+  await expect(start.getByRole('alertdialog')).toContainText(/: Start, writes On\. This writes to the simulator/);
   await start.getByRole('button', { name: 'Cancel' }).click();
   await expect(start.getByRole('alertdialog')).toHaveCount(0);
   expect(sent).toEqual([]);

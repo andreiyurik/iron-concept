@@ -4,6 +4,7 @@
   import CommandRule from './CommandRule.svelte';
   import ConfirmStep from './ConfirmStep.svelte';
   import { COMMAND_STATE_WORDS } from './display';
+  import { writesTo } from './link.svelte';
   import Badge from './kit/Badge.svelte';
   import Button from './kit/Button.svelte';
   import Select from './kit/Select.svelte';
@@ -107,7 +108,7 @@
     {#if asked}
       <ConfirmStep label="Confirm {name ?? def.command}" testid="confirm-step" confirmTestid="confirm-button" cancelTestid="cancel-button" busy={flow.sending} onconfirm={() => void send()} oncancel={() => flow.cancel()}>
         Set {#if name === undefined}<code>{def.command}</code>{:else}{name}{/if} from <strong>{current}</strong> to
-        <strong>{shown(asked.value, def.unit)}</strong>{#if def.max_step !== null}; max step {def.max_step}{/if}. This writes to the device.
+        <strong>{shown(asked.value, def.unit)}</strong>{#if def.max_step !== null}; max step {def.max_step}{/if}. {writesTo()}
       </ConfirmStep>
     {/if}
     {#if refusal}

@@ -597,3 +597,244 @@ fn req_plc_025_a_list_is_a_name_in_front_of_its_variables() {
     wrong.insert(STATION.into(), program.replace("GVL.count :=", "GVL.cuont :="));
     assert_eq!(first(&wrong).0, line_of(&wrong[STATION], "GVL.cuont"));
 }
+
+const QUALIFIED: &str = "{attribute 'qualified_only'}\n";
+
+fn with_a_list(list: &str, line: &str) -> Files {
+    let mut files = example();
+    let program = files[STATION].replacen("station_running := ", &format!("{line}\n  station_running := "), 1);
+    files.insert(STATION.into(), program);
+    files.insert("plc/ps_plc/site.st".into(), list.into());
+    files
+}
+
+fn hints(files: &Files) -> Vec<(String, usize, String)> {
+    plc::validate(files).diagnostics.into_iter().map(|d| (d.location.file, d.location.line, d.hint)).collect()
+}
+
+#[test]
+fn req_plc_029_a_bare_name_of_a_qualified_only_list_is_refused_with_the_name_to_write() {
+    let list = |attribute: &str| format!("{attribute}VAR_GLOBAL\n  count : INT;\nEND_VAR\n");
+    let bare = |attribute: &str| with_a_list(&list(attribute), "count := site.count + Count;");
+    let in_each_spelling =
+        [QUALIFIED, "{ATTRIBUTE 'Qualified_Only'}\n", "(* counters *)\n{attribute 'hide'} {attribute 'qualified_only' := ''}\n"];
+    for attribute in in_each_spelling {
+        let files = bare(attribute);
+        let line = line_of(&files[STATION], "count := site.count");
+        let found = hints(&files);
+        assert_eq!(found.len(), 2, "{attribute}: {found:#?}");
+        for (file, at, hint) in found {
+            assert_eq!((file.as_str(), at), (STATION, line));
+            assert!(hint.starts_with("Write site.count: "), "{hint}");
+        }
+        assert_eq!(hints(&with_a_list(&list(attribute), "site.count := site.count + SITE.Count;")), []);
+        assert!(iron_core::plcopen::export(&files, "ps_plc").is_err());
+    }
+    for without in ["", "(* {attribute 'qualified_only'} *)\n", "// {attribute 'qualified_only'}\n"] {
+        assert_eq!(hints(&bare(without)), [], "{without}");
+    }
+}
+
+#[test]
+fn req_plc_029_a_name_that_means_something_else_is_no_bare_use() {
+    let list =
+        format!("{QUALIFIED}VAR_GLOBAL CONSTANT\n  a : INT := 1;\n  limit : INT := 2;\n  size : INT := limit;\n  b : INT := 3;\nEND_VAR\n");
+    let block = "TYPE T : STRUCT\n  size : INT;\n  b : INT;\nEND_STRUCT\nEND_TYPE\nFUNCTION_BLOCK FB_Own\nVAR_INPUT\n  a, limit : INT;\nEND_VAR\nVAR_OUTPUT\n  b : INT;\nEND_VAR\nVAR\n  t : T := (size := 4, b := 5);\nEND_VAR\n  b := LIMIT(a, limit, t.size);\nEND_FUNCTION_BLOCK\n";
+    let mut files = with_a_list(&list, "own(a := site.a, limit := LIMIT(1, 2, 3), b => taken);");
+    let program = files[STATION].replacen("  started : R_TRIG;", "  started : R_TRIG;\n  own : FB_Own;\n  taken : INT;", 1);
+    files.insert(STATION.into(), program.clone());
+    files.insert("plc/ps_plc/own.st".into(), block.into());
+    assert_eq!(hints(&files), []);
+    files.insert(STATION.into(), program.replace("limit := LIMIT(1, 2, 3)", "limit := limit"));
+    assert!(hints(&files)[0].2.starts_with("Write site.limit: "), "{:?}", hints(&files));
+    files.insert(STATION.into(), program.replace("  taken : INT;", "  taken : INT;\n  many : ARRAY[1..size] OF INT;"));
+    assert!(hints(&files)[0].2.starts_with("Write site.size: "), "{:?}", hints(&files));
+}
+
+#[test]
+fn req_plc_029_a_value_of_a_qualified_only_enumeration_needs_its_type() {
+    let with = |attribute: &str, line: &str| {
+        let mut files = with_a_list(&format!("{attribute}TYPE E_Mode : (off, automatic);\nEND_TYPE\n"), line);
+        let program = files[STATION].replacen("  started : R_TRIG;", "  started : R_TRIG;\n  mode : E_Mode;", 1);
+        files.insert(STATION.into(), program);
+        files
+    };
+    let bare = "mode := automatic;";
+    assert_eq!(hints(&with("", bare)), []);
+    assert_eq!(hints(&with(QUALIFIED, "mode := E_Mode.automatic;")), []);
+    let mut files = with(QUALIFIED, bare);
+    let found = hints(&files);
+    assert_eq!((found.len(), found[0].1), (1, line_of(&files[STATION], bare)), "{found:#?}");
+    assert!(found[0].2.starts_with("Write E_Mode.automatic: the enumeration has"), "{found:#?}");
+    files.insert("plc/ps_plc/other.st".into(), "TYPE E_Other : (automatic, by_hand);\nEND_TYPE\n".into());
+    assert!(hints(&files).iter().all(|(_, _, hint)| !hint.starts_with("Write E_Mode")), "the bare name is that of E_Other");
+}
+
+#[test]
+fn req_plc_030_an_undeclared_name_with_a_member_is_answered_with_both_causes() {
+    let list = "VAR_GLOBAL\n  count : INT;\nEND_VAR\n";
+    let hint = |line: &str| hints(&with_a_list(list, line)).remove(0).2;
+    for (line, name) in [("GVL.other := 1;", "GVL"), ("motor.speed := 1;", "motor"), ("station_running := tmr1.Q;", "tmr1")] {
+        let both = format!("Declare {name} here. If it is a list of global variables, put its VAR_GLOBAL block in {name}.st: a list is named after its file. IronPLC");
+        assert!(hint(line).starts_with(&both), "{}", hint(line));
+    }
+    let held = hint("GVL.count := 1;");
+    assert!(held.contains("named after its file. The list in plc/ps_plc/site.st declares count: write site.count. IronPLC"), "{held}");
+    let missing = hint("site.cuont := 1;");
+    assert!(missing.starts_with("The list site in plc/ps_plc/site.st has no variable cuont. IronPLC"), "{missing}");
+    for line in ["cuont := 1;", "station_running := pmp_1.fault;", "station_running := status.3;"] {
+        assert!(hint(line).starts_with("IronPLC"), "{line}: {}", hint(line));
+    }
+}
+
+#[test]
+fn req_plc_030_a_call_through_an_index_is_answered_with_what_to_write() {
+    let mut files = changed(STATION, "  started : R_TRIG;", "  started : R_TRIG;\n  edges : ARRAY[1..2] OF R_TRIG;");
+    let program = files[STATION].replacen("station_running := ", "edges[1](CLK := station_run);\n  station_running := ", 1);
+    files.insert(STATION.into(), program.clone());
+    let (_, line, hint) = hints(&files).remove(0);
+    assert_eq!(line, line_of(&program, "edges[1]("));
+    assert!(hint.starts_with("Declare each instance under a name of its own, such as edges_1 and edges_2"), "{hint}");
+    let block = "FUNCTION_BLOCK FB_Edges\nVAR_INPUT\n  e : ARRAY[1..2] OF R_TRIG;\nEND_VAR\nEND_FUNCTION_BLOCK\n";
+    let mut nested = files.clone();
+    nested.insert("plc/ps_plc/edges.st".into(), block.into());
+    let inner =
+        program.replace("edges : ARRAY[1..2] OF R_TRIG;", "w : FB_Edges;\n  k : ARRAY[1..2] OF INT;").replace("edges[1](", "w.e[k[1]](");
+    nested.insert(STATION.into(), inner);
+    let (_, _, inner) = hints(&nested).remove(0);
+    assert!(inner.contains("such as e_1 and e_2, and call each by its name: w.e_1(...);"), "{inner}");
+    let program = program.replace("edges : ARRAY[1..2] OF R_TRIG;", "edges_1 : R_TRIG;").replace("edges[1](", "edges_1(");
+    files.insert(STATION.into(), program);
+    assert_eq!(hints(&files), []);
+}
+
+const IN_LITERALS: [&str; 15] = ["t", "s", "ms", "m", "h", "d", "e", "us", "ns", "ff", "b", "f", "lt", "e5", "s500ms"];
+
+fn a_list_named_like_literals() -> String {
+    let variables: String = IN_LITERALS.iter().map(|name| format!("  {name} : INT;\n")).collect();
+    format!("{QUALIFIED}VAR_GLOBAL\n{variables}END_VAR\n")
+}
+
+#[test]
+fn req_plc_029_a_letter_inside_a_literal_is_no_variable() {
+    let literals = [
+        ("TIME", "T#2s"),
+        ("TIME", "t#100ms"),
+        ("TIME", "T#1h30m15s20ms"),
+        ("TIME", "TIME#1d_2h"),
+        ("TIME", "T#1.5s"),
+        ("LTIME", "LTIME#1s500ms"),
+        ("DATE", "D#2026-12-23"),
+        ("TOD", "TOD#12:30:15"),
+        ("DT", "DT#2026-12-23-12:30:15"),
+        ("INT", "INT#5"),
+        ("INT", "16#FF"),
+        ("INT", "2#1010"),
+        ("WORD", "WORD#16#FF"),
+        ("REAL", "1.0e5"),
+        ("REAL", "1.5E-3"),
+        ("E_Mode", "E_Mode#off"),
+        ("E_Mode", "E_Mode#ms"),
+        ("STRING", "'t s ms'"),
+    ];
+    for (ty, literal) in literals {
+        for value in [format!(" := {literal}"), String::new()] {
+            let statement = if value.is_empty() { format!("made := {literal};") } else { String::new() };
+            let mut files = with_a_list(&a_list_named_like_literals(), &statement);
+            let program = files[STATION].replacen("  started : R_TRIG;", &format!("  started : R_TRIG;\n  made : {ty}{value};"), 1);
+            files.insert(STATION.into(), program);
+            files.insert("plc/ps_plc/mode.st".into(), "TYPE E_Mode : (off, ms);\nEND_TYPE\n".into());
+            assert_eq!(hints(&files), [], "{ty} {literal}");
+        }
+    }
+}
+
+#[test]
+fn req_plc_029_a_call_of_a_bare_instance_is_refused_and_a_call_of_a_function_is_not() {
+    let list = format!("{QUALIFIED}VAR_GLOBAL\n  tmr : TON;\n  limit : INT;\n  twice : INT;\nEND_VAR\n");
+    let files = with_a_list(&list, "tmr(IN := TRUE, PT := T#1s);");
+    let found = hints(&files);
+    assert_eq!((found.len(), found[0].1), (1, line_of(&files[STATION], "tmr(IN")), "{found:#?}");
+    assert!(found[0].2.starts_with("Write site.tmr: "), "{found:#?}");
+    assert_eq!(hints(&with_a_list(&list, "site.tmr(IN := TRUE, PT := T#1s);")), []);
+    let mut calls = with_a_list(&list, "site.limit := LIMIT(1, Twice(n := 2), 3);");
+    calls.insert(
+        "plc/ps_plc/twice.st".into(),
+        "FUNCTION Twice : INT\nVAR_INPUT\n  n : INT;\nEND_VAR\n  Twice := n * 2;\nEND_FUNCTION\n".into(),
+    );
+    assert_eq!(hints(&calls), []);
+}
+
+#[test]
+fn req_plc_029_every_place_that_reads_a_bare_name_is_found() {
+    let list = format!("{QUALIFIED}VAR_GLOBAL CONSTANT\n  size : INT := 3;\nEND_VAR\nVAR_GLOBAL\n  n : INT;\n  tmr : TON;\nEND_VAR\n");
+    let refused = |declared: &str, statement: &str| {
+        let mut files = with_a_list(&list, statement);
+        let program = files[STATION].replacen(
+            "  started : R_TRIG;",
+            &format!("  started : R_TRIG;\n  i : INT;\n  many : ARRAY[1..3] OF INT;\n{declared}"),
+            1,
+        );
+        files.insert(STATION.into(), program);
+        hints(&files).iter().filter(|(_, _, hint)| hint.starts_with("Write site.")).count()
+    };
+    for (declared, statement) in [
+        ("", "i := n;"),
+        ("", "n := 1;"),
+        ("", "i := many[n];"),
+        ("", "many[n] := 1;"),
+        ("", "i := MAX(n, 1);"),
+        ("", "i := -n + 1;"),
+        ("", "FOR n := 1 TO 3 DO i := 1; END_FOR;"),
+        ("", "FOR i := 1 TO n DO i := i; END_FOR;"),
+        ("", "WHILE n > 1 DO i := 1; END_WHILE;"),
+        ("", "CASE n OF 1: i := 1; END_CASE;"),
+        ("", "started(CLK := tmr.Q);"),
+        ("", "site.tmr(IN := TRUE, ET => tmr);"),
+        ("  other : ARRAY[1..size] OF INT;\n", ""),
+        ("  other : INT := size;\n", ""),
+        ("  other : STRING(size);\n", ""),
+    ] {
+        assert_eq!(refused(declared, statement), 1, "{declared}{statement}");
+    }
+}
+
+fn structured_text_in(dir: &std::path::Path, found: &mut Vec<(String, String)>) {
+    let hidden = |name: &str| name.starts_with('.') || ["target", "node_modules", "dist"].contains(&name);
+    for entry in std::fs::read_dir(dir).unwrap().map(Result::unwrap) {
+        let (path, name) = (entry.path(), entry.file_name().into_string().unwrap());
+        if entry.file_type().unwrap().is_dir() {
+            if !hidden(&name) {
+                structured_text_in(&path, found);
+            }
+        } else if name.ends_with(".st") {
+            found.push((path.display().to_string(), std::fs::read_to_string(&path).unwrap()));
+        } else if name.ends_with(".md") {
+            let text = std::fs::read_to_string(&path).unwrap();
+            let fenced = text.split("```iecst\n").skip(1).filter_map(|rest| rest.split("```").next());
+            found.extend(fenced.map(|code| (path.display().to_string(), code.to_string())));
+        }
+    }
+}
+
+#[test]
+fn req_plc_029_a_list_named_like_literals_changes_no_program_in_this_repository() {
+    let with_the_list = |mut files: Files| {
+        files.insert("plc/literals.st".into(), a_list_named_like_literals());
+        files
+    };
+    for example in ["pump_logic", "protected_pump", "booster_station", "booster_station/packages/protected_pump"] {
+        let files = iron_core::project::load(&repo::path("examples").join(example)).unwrap();
+        assert_eq!(found(&with_the_list(files.clone())), found(&files), "{example}");
+        assert_eq!(plc::validate(&files).errors(), 0, "{example}");
+    }
+    let mut texts = Vec::new();
+    ["examples", "docs", "crates", "conformance"].iter().for_each(|dir| structured_text_in(&repo::path(dir), &mut texts));
+    assert!(texts.len() > 10, "{}", texts.len());
+    for (place, text) in texts {
+        let alone: Files = [("config/connections.yaml", "p: { host: 192.168.60.20 }\n"), ("plc/p/alone.st", text.as_str())]
+            .map(|(file, text)| (file.to_string(), text.to_string()))
+            .into();
+        assert_eq!(found(&with_the_list(alone.clone())), found(&alone), "{place}:\n{text}");
+    }
+}

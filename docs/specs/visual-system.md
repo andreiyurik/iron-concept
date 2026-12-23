@@ -193,6 +193,9 @@ Every widget but `heading` takes `width`, and every one but `heading` and
   list of commands cannot be read. The buttons of a mimic follow the same
   rule. An open question MUST close when its screen is left.
   `REQ-VIS-039 integration`
+- The confirm step MUST say that the command writes to the device, and in a
+  simulation, that it writes to the simulator. A page that the server has not
+  told which it is says device. `REQ-VIS-056 integration`
 - Under `iron dev` a saved dashboard MUST show without a page reload and
   without a site restart; one that does not validate MUST leave the last
   valid one shown. A reload that fails is retried, and its message goes when

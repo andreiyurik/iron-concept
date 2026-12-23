@@ -22,7 +22,6 @@ function numeric(state: TagState | null): number | null {
 
 export class Live {
   site = $state('');
-  simulation = $state(false);
   tags = $state<TagInfo[]>([]);
   byPath = $derived(new Map(this.tags.map((t) => [t.path, t])));
   dashboards = $state<Dashboard[]>([]);
@@ -79,7 +78,7 @@ export class Live {
         const dashboards = await this.readDashboards(get);
         if (attempt !== this.attempt) return false;
         this.site = body.site;
-        this.simulation = body.simulation;
+        link.simulation = body.simulation === true;
         this.tags = inOrder(body.tags, (tag) => tag.path);
         this.dashboards = dashboards;
         titles.read(dashboards);

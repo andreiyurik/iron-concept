@@ -26,7 +26,7 @@ pub fn located(outlines: &[File]) -> BTreeMap<String, String> {
     variables.filter_map(|v| Some((v.name.to_ascii_lowercase(), v.address.clone()?.to_ascii_uppercase()))).collect()
 }
 
-fn sections(content: &Content) -> &[Section] {
+pub(crate) fn sections(content: &Content) -> &[Section] {
     match content {
         Content::Unit { sections, .. } => sections,
         Content::Configuration(configuration) => &configuration.globals,

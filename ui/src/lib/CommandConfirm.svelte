@@ -3,6 +3,7 @@
   import { describe, shown, unsuccessful } from './command';
   import type { CommandFlow } from './commandflow.svelte';
   import { COMMAND_STATE_WORDS } from './display';
+  import { writesTo } from './link.svelte';
   import ConfirmStep from './ConfirmStep.svelte';
   import Badge from './kit/Badge.svelte';
 
@@ -24,7 +25,7 @@
 {#if flow.pending}
   <div class="step">
     <ConfirmStep label="Confirm {name?.(flow.pending.command) ?? flow.pending.command}" testid="mimic-confirm" confirmTestid="mimic-confirm-button" busy={flow.sending} onconfirm={() => void flow.confirm()} oncancel={() => flow.cancel()}>
-      {@render target(flow.pending.command)}: {@render sent(flow.pending.command, flow.pending.value)}. This writes to the device.
+      {@render target(flow.pending.command)}: {@render sent(flow.pending.command, flow.pending.value)}. {writesTo()}
     </ConfirmStep>
   </div>
 {/if}

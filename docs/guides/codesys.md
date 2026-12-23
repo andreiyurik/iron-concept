@@ -62,6 +62,9 @@ filler.valve_open: xValveQ
 filler.start: xRemoteStart
 ```
 
+A list of global variables is named after its file: `GVL` is `plc/filler/GVL.st`.
+With `{attribute 'qualified_only'}` above it, write `GVL.count`, never `count`.
+
 If the export has no task, write `plc/filler/task.st` first, as in
 [the example](../../examples/pump_logic/plc/ps_plc/task.st).
 

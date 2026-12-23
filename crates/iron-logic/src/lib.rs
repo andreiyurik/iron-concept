@@ -1,4 +1,5 @@
 mod addresses;
+mod hints;
 mod limits;
 mod lists;
 pub mod outline;
@@ -314,12 +315,16 @@ impl Program {
         let unqualified = lists::unqualified(&outlines).map_err(|problem| Refused::Source(vec![problem]))?;
         let declares = |name: &str| outlines.iter().flat_map(|(_, _, o)| &o.objects).any(|o| o.name.eq_ignore_ascii_case(name));
         let added = FUNCTIONS_THE_COMPILER_LACKS.iter().filter(|(file, _)| !declares(outline::list_name(file)));
-        let sources = sources.iter().map(|(file, text)| (*file, unqualified.get(*file).map_or(*text, String::as_str)));
+        let sources = sources.iter().map(|(file, text)| (*file, unqualified.texts.get(*file).map_or(*text, String::as_str)));
         let sources: Vec<(&str, &str)> = sources.chain(added.copied()).collect();
         let parsed: Vec<_> = sources.iter().filter_map(|(file, text)| parse_program(text, &id(file), &options).ok()).collect();
         let declared = limits::declared(&parsed);
         if !declared.refused.is_empty() {
             return Err(Refused::Source(declared.refused));
+        }
+        let bare = lists::bare(&outlines, &parsed, &unqualified.written_with_a_list);
+        if !bare.is_empty() {
+            return Err(Refused::Source(bare));
         }
         if !limits::memory_to_expand(declared.members) {
             return Err(Refused::NoMemory);
@@ -333,7 +338,8 @@ impl Program {
             if let Some(problem) = limits::broken_by_its_length(&compiled.diagnostics, &outlines) {
                 return Err(Refused::Source(vec![problem]));
             }
-            return Err(Refused::Source(compiled.diagnostics.iter().map(Problem::of_the_compiler).collect()));
+            let problems = compiled.diagnostics.iter().map(Problem::of_the_compiler);
+            return Err(Refused::Source(problems.map(|problem| hints::with_a_hint(problem, &outlines)).collect()));
         };
         if limits::jumps_may_be_wrong(&container) {
             return Err(Refused::Source(vec![limits::too_much_code(&outlines, None)]));
