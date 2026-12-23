@@ -28,6 +28,17 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Learn without a controller',
+          items: [
+            { label: 'About the course', slug: 'guides/learn' },
+            guide('1. A blinking lamp', 'learn/1-a-blinking-lamp'),
+            guide('2. Start and stop', 'learn/2-start-and-stop'),
+            guide('3. A pit and a pump', 'learn/3-a-pit-and-a-pump'),
+            guide('4. Protection', 'learn/4-protection'),
+            guide('5. The pump station', 'learn/5-the-pump-station'),
+          ],
+        },
+        {
           label: 'Run a site',
           items: [
             guide('Run it as a service', 'quickstart'),
