@@ -264,7 +264,7 @@ one of `issued`, `transition`, `final`, `correction`, `ignored`.
 
 A client that stops waiting does not take its request back: the bytes may sit
 in a frozen server's socket and be read minutes later, after a newer command.
-Every `hello` and `alive` message of the [WebSocket](#websocket) carries a
+Every `hello` and `alive` message of the [WebSocket](#the-websocket) carries a
 `mark`, an opaque text for the server's time when it was sent; it is good for
 10 s. The answers to `POST /api/v1/commands` (202, and 409 `late` and
 `superseded`) carry one too. A client copies the latest `mark` it heard into the request at

@@ -1,0 +1,99 @@
+---
+title: SCADA you can git diff
+description: Open-source SCADA as text in Git. Let an agent build the plant. Keep the start button.
+template: splash
+hero:
+  title: SCADA you can git diff
+  tagline: Tags, alarms, screens, PLC logic, and their tests are plain text in one Git repository, run by one program. Let an agent build the plant. Keep the start button.
+  actions:
+    - text: Run your first station
+      link: ./guides/first-project/
+      icon: right-arrow
+    - text: What works today
+      link: ./status/
+      variant: minimal
+---
+
+import { Card, CardGrid } from '@astrojs/starlight/components';
+import { Image } from 'astro:assets';
+import alarms from '../../../../docs/assets/screenshots/readme-alarms.png';
+import run from '../../../../docs/assets/screenshots/readme-run.png';
+
+<p class="prototype">IRON is a prototype. It has never run on a real PLC or a real site.</p>
+
+## 03:14
+
+The tank is empty and the alarm never went off. It worked last month. Somebody changed something. In IRON you ask the plant:
+
+<div class="beside">
+
+```diff frame="code" title="git log -p config/tags/station.yaml"
+    Fewer night calls
+
+       low:
+-        limit: 20
++        limit: 5
+         message: "Tank level low"
+```
+
+<Image src={alarms} alt="The alarm summary of a simulated pump station, with unacknowledged alarms of three priorities" />
+
+</div>
+
+Who, when, why, and `git revert` to undo it.
+
+## The start button stays yours
+
+An agent may raise an alarm limit. When it wants the pump to restart after 1 second instead of 10, IRON writes nothing:
+
+```json
+{
+  "status": "needs_person",
+  "next": "Nothing was written: this can move equipment, so only a person can accept it. ..."
+}
+```
+
+You accept the change in your own terminal, where IRON shows it and asks. How far this goes, and where it ends: [working with an agent](./guides/working-with-an-agent/#3-what-it-cannot-do-and-why).
+
+## One pump, described once
+
+<div class="beside">
+
+```yaml frame="code" title="config/tags/pumps.yaml"
+instances:
+  pump_1:
+    type: pump
+    plc: ps_plc
+    base: 0x0010
+  pump_2:
+    type: pump
+    plc: ps_plc
+    base: 0x0020
+```
+
+<Image src={run} alt="The simulated pump station on the operator's screen" />
+
+</div>
+
+Each entry brings its tags, alarms, start command, and screen. `iron test --sim` runs all of it on your laptop, with no PLC.
+
+## Choose your way in
+
+<CardGrid>
+  <Card title="I look after equipment">
+    No controller and no Git knowledge needed. [Run a simulated station](./guides/first-project/), then [read a real sensor](./guides/connect-a-device/).
+  </Card>
+  <Card title="I program PLCs">
+    [Structured Text with tests](./guides/plc-logic/), [the way to CODESYS](./guides/codesys/), and [where other tools are better](./vision/honest-comparison/).
+  </Card>
+  <Card title="I look after a running site">
+    [Service and logins](./guides/quickstart/), [backup](./guides/backup/), [alarms on your phone](./guides/telegram-notifications/).
+  </Card>
+  <Card title="I work with an AI agent">
+    [Let it write the project](./guides/working-with-an-agent/), and keep what moves equipment.
+  </Card>
+</CardGrid>
+
+## Where this is going
+
+We want a pump station to be as easy to start, share, and improve as a web app. That is the aim, not the state: see [what works today](./status/).
