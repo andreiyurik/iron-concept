@@ -13,4 +13,4 @@ mod supervise;
 pub mod tcp;
 pub mod writes;
 
-pub use driver::{open, Connection, Driver, Event, Point, Seen, Site, Target, WriteHandle};
+pub use driver::{open, Connection, Driver, Event, Executing, Point, ReadAgain, Seen, Site, Target, WriteHandle};

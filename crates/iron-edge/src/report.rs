@@ -119,7 +119,7 @@ impl Report {
                 self.notice(connection, what, (detail, payload.as_deref()), *repeats, now);
             }
             Event::Undecodable { connection, .. } => self.undecodable(connection, tag, now),
-            Event::Reading { .. } | Event::Checkpoint(_) => {}
+            Event::Reading { .. } | Event::Unchanged { .. } | Event::Checkpoint(_) => {}
         }
     }
 

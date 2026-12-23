@@ -85,3 +85,28 @@ fn req_vis_043_decimals_come_from_the_deadband_then_the_range_and_an_integer_has
         assert_eq!(decimals(fields), expected, "{fields}");
     }
 }
+
+#[test]
+fn req_edg_036_two_names_for_one_device_are_the_same_device() {
+    let device = |source: &str, fields: &str| {
+        let tag = format!("a:\n  t: {{ source: \"{source}\", type: int16, range: [0, 100] }}\n");
+        let connection = format!("plc: {{ {fields} }}\n");
+        let files: Files = [("config/tags/a.yaml".to_string(), tag), ("config/connections.yaml".to_string(), connection)].into();
+        let checked = iron_config::check(&files);
+        assert!(checked.report.is_valid(), "{fields}: {}", checked.report.text());
+        checked.project.connections["plc"].settings.device()
+    };
+    let modbus = "modbus://plc/holding/1";
+    let same = [
+        (modbus, "host: PLC-1.plant", "host: plc-1.plant., port: 502, unit: 1, retries: 0"),
+        ("s7://plc/DB1.DBW0", "host: 10.0.0.1, rack: 0, slot: 1", "host: 10.0.0.1, port: 1102, timeout: 5s"),
+        ("mqtt://plc/level", "host: Broker", "host: broker, port: 1883, client_id: other"),
+        ("opcua://plc/ns=2;s=Level", "host: ua", "host: UA, path: /b"),
+    ];
+    for (source, a, b) in same {
+        assert_eq!(device(source, a), device(source, b));
+    }
+    for (a, b) in [("host: a", "host: b"), ("host: a, unit: 1", "host: a, unit: 2"), ("host: a, port: 502", "host: a, port: 503")] {
+        assert_ne!(device(modbus, a), device(modbus, b));
+    }
+}

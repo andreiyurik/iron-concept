@@ -395,9 +395,12 @@ command it MUST: `REQ-EDG-011 unit`
    in [command-path.md](command-path.md) (`REQ-CMD-007`, `REQ-CMD-008`,
    `REQ-CMD-016`)
 
-Commands to one connection are written one at a time, in the order they
-came. A command MUST NOT wait for the write of a command to another
-connection, and neither may the feedback of a command already written: a
+Commands to one device are written one at a time, in the order they came,
+also when `config/connections.yaml` gives the device two names. The device
+is recognised by its protocol and address as text, without regard to case;
+a host name and an IP address of one device, or two units one device answers
+to, are taken for two, and their commands are not kept in order. A command
+MUST NOT wait for the write of a command to another device, and neither may the feedback of a command already written: a
 device that does not answer holds back only its own commands. `REQ-EDG-036 integration`
 
 A result the edge cannot hand over because its session has ended is kept

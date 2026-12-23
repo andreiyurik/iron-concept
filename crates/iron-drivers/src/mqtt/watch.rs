@@ -357,6 +357,19 @@ mod tests {
     }
 
     #[test]
+    fn req_drv_068_more_unreadable_topics_than_the_log_has_room_for_are_not_a_flood() {
+        let addresses: Vec<String> = (0..1500).map(|n| format!("mqtt://b/t{n}")).collect();
+        let points: Vec<(&str, TagType)> = addresses.iter().map(|a| (a.as_str(), TagType::Int16)).collect();
+        let topics = topics(&points, None);
+        let now = Instant::now();
+        let mut watch = Watch::new(&topics, now);
+        for n in 0..4500 {
+            watch.message(&format!("t{}", n % 1500), b"x", false, now);
+        }
+        assert_eq!(watch.take_changes().1.len(), iron_domain::report::MOST_KEYS);
+    }
+
+    #[test]
     fn req_drv_074_an_availability_topic_that_repeats_itself_or_flaps_is_named_once_a_minute() {
         let topics = topics(&[(LAMP, TagType::Bool)], None);
         let now = Instant::now();

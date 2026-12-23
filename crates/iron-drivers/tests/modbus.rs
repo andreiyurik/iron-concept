@@ -278,6 +278,16 @@ async fn req_drv_018_an_answer_that_comes_after_the_timeout_is_never_the_answer_
     assert_eq!(dev.lock().unwrap().connects.len(), 1);
 }
 
+#[tokio::test(start_paused = true)]
+async fn req_drv_011_a_modbus_value_is_as_old_as_its_request_not_as_its_answer() {
+    let dev = device();
+    dev.lock().unwrap().delay = Duration::from_millis(300);
+    let (tx, mut rx) = mpsc::channel(64);
+    let _connection = spawn(config(), vec![point(Table::Holding, 0, TagType::Uint16)], InMemory(dev.clone()), tx, quick()).unwrap();
+    let (at, _) = next_reading(&mut rx).await;
+    assert_eq!(at, dev.lock().unwrap().requests[0].at);
+}
+
 #[tokio::test]
 async fn req_drv_018_a_malformed_response_is_a_failed_read_and_reconnects() {
     let dev = device();

@@ -109,7 +109,10 @@ impl Watched {
     }
 
     async fn outcome(&mut self, point: usize, wanted: Outcome) {
-        let is = |e: &Event| matches!(e, Event::Reading { outcomes, .. } if outcomes.contains(&(point, wanted))).then_some(());
+        let is = |e: &Event| {
+            matches!(e, Event::Reading { outcomes, .. } | Event::Unchanged { outcomes, .. } if outcomes.contains(&(point, wanted)))
+                .then_some(())
+        };
         self.until(&format!("{wanted:?} for point {point}"), is).await;
     }
 
@@ -326,6 +329,37 @@ async fn req_drv_081_an_opc_ua_connection_that_is_given_up_is_reset_so_no_comman
     server.stop().await;
 }
 
+async fn a_held_value_is_offered_again_as_unchanged_and_read_again_on_demand(kind: &Kind<'_>) {
+    let dir = TempDir::new("opcua-again");
+    let server = start(kind, dir.path(), free_port()).await;
+    let plc = Plc::sealed(server.port, Security::Basic256Sha256, server.certificate, Some(USER));
+    let driver = plc.driver(&[("Setpoint", TagType::Int16)]);
+    let mut watched = Watched::over(&driver);
+    watched.outcome(0, number(1.0)).await;
+    let offered = |e: &Event| match e {
+        Event::Unchanged { outcomes, .. } => Some(outcomes.clone()),
+        _ => None,
+    };
+    for _ in 0..3 {
+        assert_eq!(watched.until("held value", offered).await, [(0, number(1.0))]);
+    }
+    let read_again = driver.write_handle().read_again(&address("Setpoint")).expect("a subscribed value can be read again");
+    let asked = Instant::now();
+    read_again();
+    let read = |e: &Event| match e {
+        Event::Reading { at, outcomes, .. } if *at >= asked => Some(outcomes.clone()),
+        _ => None,
+    };
+    let outcomes = watched.until("value read after it was asked for", read).await;
+    assert_eq!(outcomes, [(0, number(1.0))]);
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn req_cmd_033_an_opc_ua_value_is_offered_again_as_unchanged_and_read_again_on_demand() {
+    a_held_value_is_offered_again_as_unchanged_and_read_again_on_demand(&Kind::InProcess).await;
+}
+
 async fn commands_nonstop(kind: &Kind<'_>) {
     let dir = TempDir::new("opcua-nonstop");
     let server = start(kind, dir.path(), free_port()).await;
@@ -461,6 +495,7 @@ async fn req_drv_008_012_044_047_048_049_interoperate_with_asyncua() {
     a_restarted_server_is_subscribed_again(&kind).await;
     security(&kind).await;
     commands(&kind).await;
+    a_held_value_is_offered_again_as_unchanged_and_read_again_on_demand(&kind).await;
     commands_nonstop(&kind).await;
     a_silent_server_is_a_dead_subscription(&kind).await;
 }

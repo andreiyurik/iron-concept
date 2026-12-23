@@ -112,6 +112,7 @@ impl S7Session {
                     }
                 }
                 let ranges: Vec<Range> = request.iter().map(|b| b.range).collect();
+                let at = Instant::now();
                 let Ok(reply) = client.read(&ranges).await else {
                     return self.cut_off(&mut read, queue.iter().flatten().chain(&request)).await;
                 };
@@ -121,7 +122,7 @@ impl S7Session {
                 for (point, _) in &settled {
                     read[*point] = true;
                 }
-                if !self.publish(Instant::now(), &request, &reply, settled).await {
+                if !self.publish(at, &request, &reply, settled).await {
                     return End::Closed;
                 }
                 for request in requests(again, client.pdu()).into_iter().rev() {

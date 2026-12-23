@@ -34,6 +34,12 @@ pub struct Clash {
     pub problem: Problem,
 }
 
+fn same_host(host: &str) -> String {
+    let name = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let bare = name.strip_prefix('[').and_then(|n| n.strip_suffix(']')).unwrap_or(&name);
+    bare.parse::<std::net::IpAddr>().map_or_else(|_| name.clone(), |ip| ip.to_canonical().to_string())
+}
+
 macro_rules! protocols {
     ($($name:ident => $module:ident;)+) => {
         $(pub mod $module;)+
@@ -134,6 +140,13 @@ macro_rules! protocols {
         }
 
         impl Settings {
+            #[must_use]
+            pub fn device(&self) -> String {
+                match self {
+                    $(Settings::$name(settings) => $module::device(settings),)+
+                }
+            }
+
             #[must_use]
             pub fn endpoint(&self) -> String {
                 match self {

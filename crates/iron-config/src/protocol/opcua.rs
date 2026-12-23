@@ -1,4 +1,4 @@
-use super::{Access, Clash, Problem, Section};
+use super::{same_host, Access, Clash, Problem, Section};
 use crate::diag;
 use crate::model::{Connection, MAX_PORT};
 use crate::schema::Shape::{Number, Text};
@@ -141,6 +141,11 @@ pub fn misuse(_: &Address, _: Option<TagType>, _: Access) -> Vec<Problem> {
 #[must_use]
 pub fn unfit(_: &Address, _: TagType, _: &Settings) -> Option<Problem> {
     None
+}
+
+#[must_use]
+pub fn device(settings: &Settings) -> String {
+    format!("opcua {}:{}", same_host(&settings.host), settings.port)
 }
 
 #[must_use]
