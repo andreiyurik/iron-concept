@@ -21,6 +21,7 @@ test('REQ-VIS-055: names are listed in counting order, and a title that repeats 
   const names = ['pump_10', 'pump_2.x', 'pump_1.t10', 'station', 'pump_1.t2', 'pump', 'pump_11'];
   expect(inOrder(names, (name) => name)).toEqual(['pump', 'pump_1.t2', 'pump_1.t10', 'pump_2.x', 'pump_10', 'pump_11', 'station']);
   expect(compareNames('pump_1', 'pump_1.t2')).toBeLessThan(0);
+  expect(inOrder(['pump_1.b', 'pump_01.c', 'pump_1.a', 'pump_01.d'], (name) => name)).toEqual(['pump_01.c', 'pump_01.d', 'pump_1.a', 'pump_1.b']);
   expect(titled('pump_1', 'pump_1')).toBe('Pump 1');
   expect(titled('pump_1', null)).toBe('Pump 1');
   expect(titled('pump_1', 'North pump')).toBe('North pump');
