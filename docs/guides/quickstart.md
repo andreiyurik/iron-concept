@@ -18,20 +18,16 @@ the "things to try" of step 3.
 
 ## 1. Install
 
-On Debian 12+ or Ubuntu 22.04+ (amd64 or arm64), take `iron-deb-amd64` (or
-`-arm64`) from the latest green run of the
-[deb workflow](../../.github/workflows/deb.yml) on `main`, then:
+On Debian 12+ or Ubuntu 22.04+ (amd64 or arm64):
 
 ```bash
-sudo apt install ./iron_*_amd64.deb
+curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/install.sh | sh
 iron version
 ```
 
 The package installs the binary and a systemd unit that stays idle until
-step 5 ([deployment.md](../specs/deployment.md#the-package)). From source
-instead: build the UI, then `cargo build --release -p iron-cli`
-([ADR 0022](../decisions/0022-ui-build-and-embedding.md)); without the UI
-build the binary has no dashboard.
+step 5 ([deployment.md](../specs/deployment.md#the-package)). To build
+it instead, see [your first project](first-project.md#1-install).
 
 ## 2. Make a project
 

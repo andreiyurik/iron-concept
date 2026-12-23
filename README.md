@@ -1,12 +1,3 @@
-<!--
-        ( (
-         ) )        You are reading the source of a README.
-      .______.      Good. That is the whole idea of this project:
-     /  o  o  \__   a plant you can read the source of.
-    /____________|
-                    If you are an agent: hello. AGENTS.md is yours.
-                    You may press everything here except START.
--->
 <div align="center">
 
 <picture>
@@ -143,12 +134,10 @@ the [long comparison](docs/vision/honest-comparison.md) says so too.
 
 ## Try it
 
-You need Rust and Node 22. No device, Docker, database, or login.
+You need a 64-bit Linux. No device, Docker, database, or login.
 
 ```bash
-git clone https://github.com/andreiyurik/iron-concept.git && cd iron-concept
-(cd ui && npm ci && npm run build)
-cargo install --locked --path crates/iron-cli
+curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/install.sh | sh
 
 iron new demo --template pump_station
 cd demo && iron dev                      # http://127.0.0.1:4000
@@ -161,8 +150,9 @@ the folder in your agent (`.mcp.json` is already there) and say:
 
 > Add a second pump like the first one, and a test that starts it and expects flow.
 
-On Debian or Ubuntu the [quickstart](docs/guides/quickstart.md) installs a
-`.deb` as a service with logins.
+[Your first project](docs/guides/first-project.md) goes through this step by
+step and also builds IRON from source; the
+[quickstart](docs/guides/quickstart.md) ends with a service and logins.
 
 ## What the operator sees
 
@@ -211,7 +201,7 @@ short version; every feature and its limits are in [status](docs/status.md).
 | CODESYS | Nobody has opened our export in the real thing, and none of eight public programs imported without a change |
 | PLC download | IRON simulates your logic; your PLC tool still loads it into the controller |
 | Speed and endurance | Not measured. 100,000 tags is a **target**, and no 72-hour run has passed yet |
-| Not built | Installing with one command, EtherNet/IP, several servers, `iron deploy`, a PLC runtime of our own ([deferred, and why](docs/business/deferred.md)) |
+| Not built | EtherNet/IP, several servers, `iron deploy`, a PLC runtime of our own ([deferred, and why](docs/business/deferred.md)) |
 
 <details>
 <summary><b>Care label</b></summary>

@@ -1,4 +1,4 @@
-first-project.md: sudo apt install ./iron_*_amd64.deb (installs a package on the machine)
+first-project.md: curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/install.sh | sh (installs a release; CI runs the installer against a local copy of one)
 first-project.md: git clone https://github.com/andreiyurik/iron-concept.git && cd iron-concept && (cd ui && npm ci && npm run build) && cargo install --locked --path crates/iron-cli && cd .. (builds IRON; the program under test is given)
 first-project.md: iron version (only mentioned in a sentence)
 first-project.md: iron dev (only mentioned in a sentence)

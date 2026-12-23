@@ -16,19 +16,21 @@ lines left out.
 
 ## 1. Install
 
-IRON is one program, `iron`. There are two ways to get it.
-
-**Debian 12 or later, Ubuntu 22.04 or later.** Sign in to GitHub, open the
-latest green run of the
-[deb workflow](https://github.com/andreiyurik/iron-concept/actions/workflows/deb.yml),
-download `iron-deb-amd64` (or `iron-deb-arm64`), unpack it, and install the
-package:
+IRON is one program, `iron`. This installs it on Debian 12, Ubuntu 22.04, or
+a newer 64-bit Linux:
 
 ```bash
-sudo apt install ./iron_*_amd64.deb
+curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/install.sh | sh
 ```
 
-**Any Linux, from source.** You need Git, [Rust](https://rustup.rs),
+On Debian and Ubuntu it installs a system package and asks for your password.
+Elsewhere it puts one program into `~/.local/bin`; end the line with
+`| sh -s -- --user` to get the same on Debian and Ubuntu. If it cannot download
+the file, check that a version is on the
+[releases page](https://github.com/andreiyurik/iron-concept/releases); until then,
+build it.
+
+**From source.** You need Git, [Rust](https://rustup.rs),
 [Node.js 22](https://nodejs.org), and a C compiler. The build takes several
 minutes:
 
