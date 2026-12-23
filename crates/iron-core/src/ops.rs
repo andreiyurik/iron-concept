@@ -793,7 +793,10 @@ impl Call<'_> {
         let answer = match self.context.equipment {
             _ if equipment.is_empty() => None,
             EquipmentChanges::LeftToAPerson => Some(Answer::NobodyToAsk),
-            EquipmentChanges::AcceptedBy(person) => Some(person(&question(shown, &equipment, self.context.scope.root()))),
+            EquipmentChanges::AcceptedBy(person) => {
+                let has_dry_run = self.op.params.iter().any(|param| param.name == "dry_run");
+                Some(person(&question(shown, &equipment, self.context.scope.root(), has_dry_run)))
+            }
         };
         match answer {
             None => {}
