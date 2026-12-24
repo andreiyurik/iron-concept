@@ -87,7 +87,8 @@ Open <http://127.0.0.1:4000>, choose **Both pumps**, press **Start…**, then **
 The card says *Confirmed* and pump 1 is *Running*. 30 seconds after you started `iron dev`
 the alarm *Pump 1 tripped: no contactor feedback or motor overcurrent* appears.
 
-**Reset…** clears a fault, and **Release…** lets the button go again; without it the next
+In a real station **Reset…** clears a fault. Here the alarm stays, because `--set` holds
+the fault. **Release…** lets the button go again; without it the next
 reset does nothing, because the program waits for a change. In a real station a reset
 while *Start* is still on can start a pump from far away: look first who is there.
 
@@ -141,7 +142,8 @@ assertions:
 
 You need a tag that is computed from two others and an alarm on it. The tag has
 `--derived "pump_1.fault && pump_2.fault"` in place of `--source`; the alarm has
-`--state true` in place of `--limit`. The PLC program does not change. You are done when
+`--state true` in place of `--limit`, and as always a `--priority` and a `--message`. The
+PLC program does not change. You are done when
 the answer is `7 passed`.
 
 ## Next

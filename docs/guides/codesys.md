@@ -26,7 +26,10 @@ iron plc export
    The export prints all three.
 3. Map each variable to its register in the device's I/O mapping, or for OPC UA
    tick it in a symbol configuration. The export prints the list; the addresses
-   must be the ones IRON reads.
+   must be the ones IRON reads. A `REAL` fills two registers, and the list says which
+   word comes first. A PLC may lay them out the other way round, and then the number on
+   the screen is nonsense: send a known value, such as 12.5, and look. If it is wrong, add
+   `?order=CDAB` to that tag's `source`.
 4. Build, download, and test on site as usual. IRON never does this for you.
 
 ## Back
