@@ -71,7 +71,7 @@
 @media (min-width: 60rem) {
   .hero {
     grid-template-columns: 1fr 25rem;
-    padding-top: 1rem;
+    padding-top: 0;
   }
 
   .hero .tagline {
@@ -83,6 +83,7 @@
 
   .hero .hs {
     grid-column: 1 / -1;
+    margin-top: 0.25rem;
   }
 }
 
