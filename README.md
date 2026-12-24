@@ -204,7 +204,7 @@ short version; every feature and its limits are in [status](docs/status.md).
 | Real hardware | No PLC, no RS-485 bus, no Raspberry Pi has been tried. **Got one? You are the most useful person on this page** |
 | CODESYS | Nobody has opened our export in the real thing, and none of eight public programs imported without a change |
 | PLC download | IRON simulates your logic; your PLC tool still loads it into the controller |
-| Speed and endurance | [Measured](docs/status.md#measured) on one laptop: 2,000 changing values per second without a loss, and a 24-hour run. 100,000 tags is a **target** |
+| Speed and endurance | [Measured](docs/status.md#measured) on one laptop: 2,000 changing values per second for 41 minutes without a loss, and 24 hours of a small example. 100,000 tags is a **target** |
 | Not built | EtherNet/IP, several servers, `iron deploy`, a PLC runtime of our own ([deferred, and why](docs/business/deferred.md)) |
 
 <details>
