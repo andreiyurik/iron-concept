@@ -5,6 +5,7 @@ const LOW = 6.7;
 const ALARM = 7.7;
 const TRIP = 8.7;
 const STILL = 9.9;
+const REACH = 10.3;
 const ACK = 11.3;
 const ASK = 12.6;
 const START = 14.4;
@@ -16,7 +17,7 @@ const lerp = (points, t) => {
   const [[t0, v0], [t1, v1]] = [points[next - 1], points[next]];
   return v0 + ((v1 - v0) * (t - t0)) / (t1 - t0);
 };
-const LEVEL = [[0, 55], [TRIP, 9], [TRIP + 0.6, 9.4], [START, 84], [START + 0.6, 84.6], [LOOP, 55]];
+const LEVEL = [[0, 58.5], [TRIP, 28], [TRIP + 0.6, 28.4], [START, 78], [START + 0.6, 78.4], [LOOP, 58.5]];
 const PRESSURE = [[0, 4.8], [1.5, 4.7], [3, 4.8], [4.5, 4.7], [SAG, 4.6], [LOW, 2], [7.1, 1.4], [TRIP, 1.2], [9.4, 0.2], [START, 0.2], [14.95, 2], [FULL, 4.8], [17, 4.9], [18.5, 4.8], [LOOP, 4.8]];
 const FLOW = [[0, 118], [2, 117], [4, 118], [SAG, 116], [7.1, 46], [TRIP, 40], [9.5, 0], [START, 0], [FULL, 118], [18, 119], [LOOP, 118]];
 
@@ -83,8 +84,8 @@ lit('running', [[0, TRIP], [START + 0.2, LOOP]], SWAP);
 lit('tripped', [[TRIP, START + 0.2]], SWAP);
 lit('quiet', [[0, ALARM], [ACK, LOOP]]);
 lit('alarm', [[ALARM, ACK]]);
-lit('active', [[0, TRIP + 0.1]], SWAP);
-lit('returned', [[TRIP + 0.1, LOOP]], SWAP);
+lit('active', [[0, TRIP + 0.1], [ACK + 1, LOOP]], SWAP);
+lit('returned', [[TRIP + 0.1, ACK + 1]], SWAP);
 lit('low', [[LOW, TRIP]]);
 lit('again', [[START + 0.2, 14.95]]);
 lit('false', [[TRIP, TRIP + 1.8]]);
@@ -101,22 +102,30 @@ const press = (name, t) => animate(name, [[0, 'transform:none'], [t - 0.2, 'tran
 press('ack', ACK);
 press('start', ASK);
 press('yes', START);
+animate('reach', [
+  [0, 'opacity:0;transform:translate(40px,90px)'],
+  [REACH, 'opacity:0;transform:translate(40px,90px);animation-timing-function:ease-out'],
+  [ACK - 0.25, 'opacity:1;transform:translate(-34px,8px)'],
+  [ACK + 0.3, 'opacity:1;transform:translate(-34px,8px);animation-timing-function:ease-in'],
+  [ACK + 0.8, 'opacity:0;transform:translate(-80px,90px)'],
+  [LOOP, 'opacity:0;transform:translate(40px,90px)'],
+]);
 animate('hand', [
-  [0, 'opacity:0;transform:translate(150px,90px)'],
-  [ASK - 0.9, 'opacity:0;transform:translate(150px,90px);animation-timing-function:ease-out'],
+  [0, 'opacity:0;transform:translate(150px,-40px)'],
+  [ASK - 0.9, 'opacity:0;transform:translate(150px,-40px);animation-timing-function:ease-out'],
   [ASK - 0.25, 'opacity:1;transform:translate(62px,54px)'],
   [ASK + 0.5, 'opacity:1;transform:translate(62px,54px);animation-timing-function:ease-in-out'],
   [START - 0.35, 'opacity:1;transform:translate(58px,78px)'],
   [START + 0.4, 'opacity:1;transform:translate(58px,78px);animation-timing-function:ease-in'],
   [START + 0.9, 'opacity:0;transform:translate(110px,110px)'],
-  [LOOP, 'opacity:0;transform:translate(150px,90px)'],
+  [LOOP, 'opacity:0;transform:translate(150px,-40px)'],
 ]);
 
 const steps = [
-  { text: 'The pump runs, the tank empties', from: FULL, to: LOOP + SAG },
+  { text: 'The pump runs, the level falls', from: FULL, to: LOOP + SAG },
   { text: 'Pressure falls, your alarm appears', from: SAG, to: TRIP },
-  { text: 'The PLC program stops the pump', from: TRIP, to: ACK },
-  { text: 'A person starts it again', from: ACK, to: FULL },
+  { text: 'The PLC program stops the pump', from: TRIP, to: REACH },
+  { text: 'A person starts it again', from: REACH, to: FULL },
 ];
 steps.forEach(({ from, to }, i) => {
   const wraps = to > LOOP;
@@ -131,11 +140,11 @@ const blade = 'M0 -7C9 -11 15 -18 12 -28C4 -25 -3 -17 -4 -7Z';
 const blades = [0, 60, 120, 180, 240, 300];
 const modules = [{ x: 194, name: 'DI' }, { x: 242, name: 'AI' }, { x: 290, name: 'DQ' }];
 const pipes = ['M-10 34H92Q106 34 106 48V60', 'M206 282H276', 'M348 246V166Q348 150 364 150H574'];
-const label = 'An animated illustration of a simulated pump station. The pump runs and the tank empties; the discharge pressure falls below 2 bar and an alarm appears; the PLC program stops the pump; a person presses Start and Confirm, and the pump runs again. Below it: the sentence asked of an AI agent, and the alarm it wrote as text.';
+const label = 'An animated illustration of a simulated pump station. The pump runs and the tank level falls; the discharge pressure falls below 2 bar and an alarm appears; the PLC program stops the pump; a person presses Start and Confirm, and the pump runs again. Below it: the sentence asked of an AI agent, and the alarm it wrote as text.';
 ---
 
 <div class="hs">
-  <input type="checkbox" id="hs-pause" aria-label="Pause the animation" />
+<input type="checkbox" role="switch" id="hs-motion" checked />
   <div class="hs-stage" role="img" aria-label={label} data-pagefind-ignore>
     <div aria-hidden="true">
       <div class="hs-window">
@@ -148,6 +157,7 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
             <span class="hs-word"><span class="hs-active">Active, unacknowledged</span><span class="hs-returned">Returned to normal, unacknowledged</span></span>
             <span class="hs-btn hs-ack">Acknowledge</span>
           </span>
+          <svg class="hand hs-reach" viewBox="0 0 18 22" width="18" height="22"><path d="M2 2V17L6 13.4 8.7 19.6 11.6 18.3 9 12.4H14.4Z" /></svg>
         </div>
         <div class="hs-main">
           <div class="hs-plant">
@@ -164,10 +174,10 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
               </defs>
               <ellipse cx="131" cy="334" rx="120" ry="13" fill="url(#hs-floor)" />
               <ellipse cx="324" cy="334" rx="86" ry="10" fill="url(#hs-floor)" />
-              <path class="ground" d="M0 334H760" />
+              <path class="ground" d="M0 334H1100" />
 
-              <g class="wires side"><path d="M440 50V32Q440 24 448 24H760" /><path d="M352 300H372Q380 300 380 292V244Q380 236 388 236H760" /><path class="hs-live hot" d="M352 300H372Q380 300 380 292V244Q380 236 388 236H760" /><path class="hs-sense pulse" pathLength="100" d="M440 50V32Q440 24 448 24H680" /><path class="hs-order pulse" pathLength="100" d="M680 236H388Q380 236 380 244V292Q380 300 372 300H352" /></g>
-              <g class="wires down"><path d="M408 86H400Q392 86 392 94V412" /><path d="M352 300H364Q372 300 372 308V412" /><path class="hs-live hot" d="M352 300H364Q372 300 372 308V412" /><path class="hs-sense pulse" pathLength="100" d="M408 86H400Q392 86 392 94V412" /><path class="hs-order pulse" pathLength="100" d="M372 412V308Q372 300 364 300H352" /></g>
+              <g class="wires side"><path d="M440 50V32Q440 24 448 24H1100" /><path d="M352 300H372Q380 300 380 292V244Q380 236 388 236H1100" /><path class="hs-live hot" d="M352 300H372Q380 300 380 292V244Q380 236 388 236H1100" /><path class="hs-sense pulse" pathLength="100" d="M440 50V32Q440 24 448 24H680" /><path class="hs-order pulse" pathLength="100" d="M680 236H388Q380 236 380 244V292Q380 300 372 300H352" /></g>
+              <g class="wires down"><path class="lane" d="M392 412V700M372 412V700" /><path class="hs-live hot lane" d="M372 412V700" /><path d="M408 86H400Q392 86 392 94V412" /><path d="M352 300H364Q372 300 372 308V412" /><path class="hs-live hot" d="M352 300H364Q372 300 372 308V412" /><path class="hs-sense pulse" pathLength="100" d="M408 86H400Q392 86 392 94V412" /><path class="hs-order pulse" pathLength="100" d="M372 412V308Q372 300 364 300H352" /></g>
 
               {pipes.map((d, i) => <><path class="pipe" d={d} /><path class="bore" d={d} /><path class="slotted" d={d} /><g class={i ? 'hs-moving' : undefined}><path class={i ? 'hs-flow run' : 'inflow run'} d={d} /></g><path class="shine" d={d} /></>)}
 
@@ -232,8 +242,9 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
           </div>
           <div class="hs-code">
             <span>PLC program, simulated</span>
-            <pre><s class="hs-low trip" /><s class="hs-again" />low_pressure(IN := running AND pressure &lt; 2.0,
-             PT := T#2s);<s class="hs-timer" /></pre>
+            <pre><s class="hs-low trip" /><s class="hs-again" />low_pressure(<i>
+  </i>IN := running AND pressure &lt; 2.0,
+<i>  </i><i class="wide">             </i>PT := T#2s);<s class="hs-timer" /></pre>
             <pre><s class="hs-false trip" />IF low_pressure.Q THEN
   contactor := FALSE;</pre>
             <pre><s class="hs-true" />ELSIF start_pressed.Q THEN
@@ -244,7 +255,7 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
             <b>Pump 1</b><p>Now: <span><b class="hs-running">Running</b><b class="hs-tripped">Stopped</b></span></p>
             <div><span class="hs-btn hs-start">Start…</span><span class="hs-btn">Stop…</span></div>
             <div class="hs-ask hs-confirm"><p>Pump 1: <b>Start</b>. This writes to the simulator.</p><span class="hs-btn hs-yes">Confirm</span><span class="hs-btn">Cancel</span></div>
-            <svg class="hs-hand" viewBox="0 0 18 22" width="18" height="22"><path d="M2 2V17L6 13.4 8.7 19.6 11.6 18.3 9 12.4H14.4Z" /></svg>
+            <svg class="hand hs-hand" viewBox="0 0 18 22" width="18" height="22"><path d="M2 2V17L6 13.4 8.7 19.6 11.6 18.3 9 12.4H14.4Z" /></svg>
           </div>
         </div>
         <div class="hs-ai">
@@ -258,28 +269,30 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
       </i>state: true<i class="wide">, </i><i>
       </i>on_delay: 1s<i class="wide">, </i><i>
       </i>priority: 2<i class="wide">, </i><i>
-      </i>message: <u>Discharge pressure below 2 bar<s class="hs-alarm trip" /></u><i class="wide"> &#125;</i></pre></div>
+      </i>message:<i class="narrow">
+       </i> <u>Discharge pressure below 2 bar<s class="hs-alarm trip" /></u><i class="wide"> &#125;</i></pre></div>
         </div>
       </div>
       <div class="hs-steps">{steps.map(({ text }, i) => <span><s><s class={`hs-bar${i}`} /></s><span>{text}</span><b class={`hs-step${i}`}>{text}</b></span>)}</div>
     </div>
   </div>
-  <label for="hs-pause"><svg viewBox="0 0 12 12" width="12" height="12"><path class="to-pause" d="M2 1H5V11H2ZM7 1H10V11H7Z" /><path class="to-play" d="M2.5 1 11 6 2.5 11Z" /></svg><span class="to-pause">Pause</span><span class="to-play">Play</span></label>
+  <label for="hs-motion">Motion<s></s></label>
 </div>
 
 <style is:inline>
-.hs{--bg:#1b1f24;--bg2:#15181c;--bar:#1d2126;--strip:#232930;--line:#343b44;--edge:#ffffff14;--ink:#e4e7eb;--mute:#98a2ae;--warn:#ef7d00;--s1:#3a424b;--s2:#8f99a5;--s3:#565f6a;--s4:#262b31;--w1:#7e93a6;--w2:#35424f;--well:#101317;--dial:#14171b;--code:#121519;--shade:.42;--cast:.11;--drop:#0009;--tick:#ffffff80;--wire:#5b6570;--led:#0d0f12;--b1:#3b434d;--b2:#262c33;--fall:#8ea2b566;--lamp:#5fd08a;--flow:#9fb6ca;container-type:inline-size;position:relative;width:100%;color:var(--ink);font-size:13px;line-height:1.4;text-align:start;user-select:none}
-:root[data-theme='light'] .hs{--bg:#eef0f3;--bg2:#dfe3e8;--bar:#e4e7ea;--strip:#d9dde2;--line:#b9c0c8;--edge:#ffffffcc;--ink:#1a1e23;--mute:#4b5561;--s1:#a3acb6;--s2:#fbfcfd;--s3:#c3cad2;--s4:#8b95a1;--w1:#8ba0b3;--w2:#566878;--well:#cfd5dc;--dial:#fbfcfd;--code:#f8f9fa;--shade:.2;--cast:.06;--drop:#1a1e2347;--tick:#4b556199;--wire:#8a95a1;--led:#9aa4af;--b1:#5a6470;--b2:#434c57;--fall:#6b829766;--lamp:#5fe093;--flow:#5f7a90}
+.hs{--bg:#1b1f24;--bg2:#15181c;--bar:#1d2126;--strip:#232930;--line:#343b44;--edge:#ffffff14;--ink:#e4e7eb;--mute:#98a2ae;--warn:#ef7d00;--s1:#3a424b;--s2:#8f99a5;--s3:#565f6a;--s4:#262b31;--w1:#7e93a6;--w2:#35424f;--well:#101317;--dial:#14171b;--code:#121519;--shade:.42;--cast:.11;--drop:#0009;--tick:#ffffff80;--wire:#5b6570;--led:#0d0f12;--b1:#3b434d;--b2:#262c33;--fall:#8ea2b566;--lamp:#5fd08a;--key:#a6c8ff;--mark:#b4bdc7;--flow:#9fb6ca;container-type:inline-size;position:relative;width:100%;color:var(--ink);font-size:13px;line-height:1.4;text-align:start;user-select:none}
+:root[data-theme='light'] .hs{--bg:#eef0f3;--bg2:#dfe3e8;--bar:#e4e7ea;--strip:#d9dde2;--line:#b9c0c8;--edge:#ffffffcc;--ink:#1a1e23;--mute:#4b5561;--s1:#a3acb6;--s2:#fbfcfd;--s3:#c3cad2;--s4:#8b95a1;--w1:#8ba0b3;--w2:#566878;--well:#cfd5dc;--dial:#fbfcfd;--code:#f8f9fa;--shade:.2;--cast:.06;--drop:#1a1e2347;--tick:#4b556199;--wire:#8a95a1;--led:#9aa4af;--b1:#5a6470;--b2:#434c57;--fall:#6b829766;--lamp:#5fe093;--key:#0043ce;--mark:#f4f6f8;--flow:#5f7a90}
 .hs *{box-sizing:border-box;margin:0}
 .hs b{font-weight:600}
 .hs svg{display:block;max-width:none}
 .hs text{font-family:var(--__sl-font);fill:var(--ink)}
+.hs-stage{margin-inline:-16px;padding-inline:16px;content-visibility:auto;contain-intrinsic-size:auto 670px;overflow-clip-margin:48px}
 .hs-window{overflow:hidden;border:1px solid var(--line);border-radius:12px;background:var(--bg);box-shadow:inset 0 1px var(--edge),0 30px 60px -24px var(--drop),0 8px 20px -12px var(--drop)}
 .hs-top{display:flex;align-items:center;gap:12px;height:42px;padding:0 16px;background:var(--bar)}
 .hs-top b{letter-spacing:.14em;font-weight:700}
 .hs-top span{color:var(--mute)}
 .hs-top i{margin-left:auto;padding:2px 9px;border:1.5px dashed;border-radius:3px;font:600 11px/1.4 var(--__sl-font);letter-spacing:.08em}
-.hs-strip{display:grid;align-items:center;min-height:38px;padding:0 16px;border-block:1px solid var(--line);background:var(--strip);color:var(--mute)}
+.hs-strip{position:relative;z-index:1;display:grid;align-items:center;min-height:38px;padding:0 16px;border-block:1px solid var(--line);background:var(--strip);color:var(--mute)}
 .hs-strip>*{grid-area:1/1}
 .hs-strip>.hs-alarm{display:flex;align-items:center;gap:10px}
 .hs-strip b{color:var(--ink)}
@@ -291,6 +304,7 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
 .hs-ack{padding:2px 10px;font-size:12px}
 .hs-main{position:relative;display:grid;grid-template-columns:1fr 400px;grid-template-rows:244px 168px;background:radial-gradient(60% 90% at 22% 0,var(--edge),transparent),linear-gradient(var(--bg),var(--bg2))}
 .hs-plant{grid-row:1/3;overflow:hidden}
+.hs-plant svg{overflow:visible}
 .hs-plc{overflow:hidden}
 .hs .s1{stop-color:var(--s1)}.hs .s2{stop-color:var(--s2)}.hs .s3{stop-color:var(--s3)}.hs .s4{stop-color:var(--s4)}
 .hs .w1{stop-color:var(--w1)}.hs .w2{stop-color:var(--w2)}.hs .b1{stop-color:var(--b1)}.hs .b2{stop-color:var(--b2)}
@@ -321,7 +335,7 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
 .hs .wave{fill:url(#hs-sea);animation:hs-wave 4s linear infinite}
 .hs .back{fill:var(--w1);opacity:.45;animation-duration:2.5s;animation-direction:reverse}
 @keyframes hs-wave{to{transform:translateX(80px)}}
-.hs-water{transform:translateY(91.8px)}
+.hs-water{transform:translateY(84.7px)}
 .hs .ticks{stroke:var(--tick)}
 .hs .flange{fill:var(--s2);stroke:var(--s4)}
 .hs .lamp-ring{fill:var(--w2);opacity:.6}
@@ -348,8 +362,9 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
 .hs-ask p{margin-bottom:10px;font-size:13px}
 .hs-ask .hs-btn{margin-right:8px}
 .hs-yes{background:var(--ink);color:var(--bar)}
-.hs-hand{position:absolute;left:0;top:0;opacity:0;filter:drop-shadow(0 2px 3px #0008)}
-.hs .hs-hand path{fill:#fff;stroke:#14171b;stroke-width:1.3}
+.hs .hand{position:absolute;left:0;top:0;opacity:0;filter:drop-shadow(0 2px 3px #0008)}
+.hs .hs-reach{left:auto;right:16px}
+.hs .hand path{fill:#fff;stroke:#14171b;stroke-width:1.3}
 .hs .lip,.hs .vent{stroke:#0006;stroke-width:1.5}
 .hs .slot{stroke:var(--bg2);stroke-width:7;stroke-linecap:round}
 .hs .cast{fill:#000;fill-opacity:var(--cast)}
@@ -357,7 +372,7 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
 .hs .face{fill:#14181c}
 .hs .term{stroke:#0e1114;stroke-width:6;stroke-dasharray:6 1.6}
 .hs .port{fill:#0c0e11;stroke:#0009}
-.hs .mark{fill:#b4bdc7;font-size:11px;font-weight:600;text-anchor:middle}
+.hs .mark{fill:var(--mark);font-size:11px;font-weight:600;text-anchor:middle}
 .hs .l{text-anchor:start}
 .hs .plc{fill:#e4e7eb;font-size:20px;font-weight:700;letter-spacing:.08em;text-anchor:middle}
 .hs .led{fill:#39424c}
@@ -373,12 +388,12 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
 .hs u s{inset:-1px -3px}
 .hs-code .hs-timer{position:absolute;left:-8px;right:-8px;bottom:-1px;height:2px;background:var(--ink);transform:scaleX(0);transform-origin:0 0}
 .hs u{position:relative;text-decoration:none}
-.hs-ai pre i{display:none;font-style:normal}
-.hs-ai pre .wide{display:inline}
-.hs-ai pre b{color:var(--sl-color-text-accent)}
+.hs pre i{display:none;font-style:normal}
+.hs pre .wide{display:inline}
+.hs-ai pre b{color:var(--key)}
 .hs-ai{display:grid;grid-template-columns:1fr 686px;gap:24px;padding:14px 16px;border-top:1px solid var(--line);background:var(--bar)}
 .hs-ai p{margin-top:4px;font-size:15px;line-height:1.45}
-.hs-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:14px 96px 0 0}
+.hs-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:14px 108px 0 0}
 .hs-steps>span{display:grid;gap:7px;align-content:start}
 .hs-steps>span>s{height:2px;background:var(--line)}
 .hs-steps s s{display:block;height:2px;background:var(--ink);transform-origin:0 0}
@@ -386,11 +401,12 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
 .hs-steps b{color:var(--ink)}
 .hs input{position:absolute;opacity:0;right:20px;bottom:4px}
 .hs label{position:absolute;right:0;bottom:0;display:flex;align-items:center;gap:6px;padding:5px 11px;border:1px solid var(--line);border-radius:99px;font-size:12px;cursor:pointer}
-.hs label svg path{fill:currentColor}
 .hs input:focus-visible~label{outline:2px solid var(--sl-color-text-accent);outline-offset:2px}
-.hs .to-play,.hs input:checked~label .to-pause{display:none}
-.hs input:checked~label .to-play{display:block}
-@container (max-width:67rem){
+.hs label s{width:24px;height:14px;padding:2px;border-radius:9px;background:var(--mute)}
+.hs label s::after{content:'';display:block;width:10px;height:10px;border-radius:5px;background:var(--bar)}
+.hs input:checked~label s{background:var(--ink)}
+.hs input:checked~label s::after{transform:translateX(10px)}
+@container (max-width:1072px){
 .hs-main{grid-template-columns:1fr 360px}
 .hs-panel{right:376px;width:224px}
 .hs-ai{grid-template-columns:1fr 630px}
@@ -399,31 +415,34 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
 .r-rate{display:none}
 .hs .off{transform:translateX(-60px)}
 }
-@container (max-width:61rem){
+@container (max-width:976px){
 .r-rate{display:inline}
 .hs .off{transform:none}
 .hs-main{grid-template-columns:396px 1fr;grid-template-rows:412px 244px}
 .hs-plant{grid-area:1/1/2/3}
-.hs-code{margin:16px 16px 0 0;height:156px}
+.hs-code{margin:16px 16px 0 0;padding:6px 9px;height:156px}
 .hs-panel{right:16px;width:240px}
 .hs .side{display:none}.hs .down{display:inline}
 .hs-ai{grid-template-columns:1fr;gap:14px}
 .hs-ai pre{font-size:12px}
+.hs-stage{contain-intrinsic-size:auto 1024px}
 }
-@container (max-width:40rem){
+@container (max-width:719px){
+.hs-stage{contain-intrinsic-size:auto calc(136cqw + 735px)}
 .hs-main{display:block}
 .hs-plant svg{width:calc(760 * 100cqw / 483);height:auto}
 .hs-plc svg{width:calc(400 * 100cqw / 483);height:auto}
-.hs-plant,.hs-plc{padding:0;margin-left:-5cqw}
+.hs-plant svg,.hs-plc svg{margin-left:-5cqw}
 .hs .name,.hs .unit,.hs .tag,.hs .state{font-size:16px}
 .hs .value{font-size:25px}
 .hs .off,.hs .mark{display:none}
 .r-pressure{transform:translate(-82px,120px)}.r-rate{transform:translate(-180px,186px)}
 .hs-code{margin:0 12px 12px;height:auto}
 .hs-code pre,.hs-ai pre{font-size:11px}
-.hs-panel{position:relative;inset:auto;width:auto;height:104px;margin:0 12px 12px}
+.hs-plant{padding-bottom:122px}
+.hs-panel{right:auto;left:12px;top:calc(412 * 100cqw / 483 + 4px);width:calc(348 * 100cqw / 483 - 26px)}
 .hs-ai{padding:14px 12px}
-.hs-ai pre i{display:inline}.hs-ai pre .wide{display:none}
+.hs-ai pre i:not(.narrow){display:inline}.hs-ai pre .wide:not(.narrow){display:none}
 .hs .state.hs-tripped{transform:translateX(-14px)}
 .hs-top{padding:0 12px}.hs-top .project{display:none}
 .hs-strip{min-height:52px;padding:0 12px;font-size:12px}
@@ -432,9 +451,28 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
 .hs-strip em{grid-row:1/3}.hs-strip .hs-ack{grid-area:1/3/3/4}
 .hs-word{font-size:11px;grid-column:2}
 }
-@container (max-width:61rem){.hs-steps{padding-right:0;padding-bottom:44px}}
-@container (max-width:40rem){.hs-stage>div{display:grid}.hs-steps{order:-1;gap:6px;position:relative;padding:0 0 46px}.hs-steps>span>span{display:none}.hs-steps>span>b{position:absolute;left:0;bottom:14px;font-size:14px}.hs label{top:10px;bottom:auto}.hs input{top:10px;bottom:auto}}
-.hs input:checked~.hs-stage *{animation-play-state:paused}
-@media (prefers-reduced-motion:reduce){.hs *{animation:none!important}.hs .hs-steps b{opacity:1}.hs label,.hs input{display:none}}
+@container (max-width:976px){.hs-steps{padding-right:0;padding-bottom:44px}}
+@container (max-width:719px){.hs-stage>div{display:grid}.hs-steps{order:-1;gap:6px;position:relative;padding:0 0 46px}.hs-steps>span>span{display:none}.hs-steps>span>b{position:absolute;left:0;bottom:14px;font-size:14px}.hs label{top:10px;bottom:auto}.hs input{top:10px;bottom:auto}}
+.hs input:not(:checked)~.hs-stage *{animation-play-state:paused}
+@container (min-width:600px) and (max-width:719px){
+.hs-stage{contain-intrinsic-size:auto 1250px}
+.hs-plant{padding-bottom:0}
+.hs-plant svg{width:760px;margin-left:-24px}.hs-plc svg{width:400px;margin-left:-24px}
+.hs .name,.hs .unit,.hs .tag,.hs .state{font-size:13px}.hs .value{font-size:22px}
+.hs .off,.hs .mark{display:inline}.hs .off{transform:translateX(-60px)}
+.r-pressure{transform:none}.r-rate{transform:translate(-98px,116px)}
+.hs .state.hs-tripped{transform:none}
+.hs-panel{left:auto;right:12px;top:270px;width:196px}
+}
+@container (min-width:720px){.hs .lane{display:none}}
+@container (max-width:345px){
+.hs-stage{contain-intrinsic-size:auto calc(136cqw + 820px)}
+.hs-code pre i{display:inline}.hs-code pre .wide{display:none}
+.hs-ai pre .narrow{display:inline}
+.hs-plant{padding-bottom:140px}.hs-panel{height:132px}
+.hs-ask .hs-btn{margin-right:4px;padding-inline:9px}
+}
+@container (min-width:1296px){.hs-stage{zoom:1.2}}
+@media (prefers-reduced-motion:reduce){@container (max-width:719px){.hs .hs-steps{grid-template-columns:1fr;gap:4px;padding-bottom:16px}.hs .hs-steps>span>b{position:static}.hs-steps>span>s{display:none}}.hs *{animation:none!important}.hs .hs-steps b{opacity:1}.hs label,.hs input{display:none}}
 </style>
 <style is:inline set:html={css.join('')}></style>
