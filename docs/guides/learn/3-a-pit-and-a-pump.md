@@ -10,8 +10,9 @@ and empties by itself, and the program and the pit answer each other.
 
 ## 1. Make the pump work
 
-Do steps 1 to 4 of [PLC logic](../plc-logic.md#1-describe-the-signals), stop there, and
-come back; if you have the project `sump_site`, you did them already. The pump starts
+Open [PLC logic](../plc-logic.md#1-describe-the-signals) and do its steps 1 to 4. Come back
+here when you reach *5. Take it to CODESYS*. If you have the project `sump_site`, you did
+them already. The pump starts
 above 80 % and stops below 30 %. The gap between the two numbers is called *hysteresis*. Step 4 there shows what
 happens without it.
 

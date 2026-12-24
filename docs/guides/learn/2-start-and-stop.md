@@ -18,8 +18,9 @@ iron generate tag room.stop --source modbus://plc/discrete/2 --type bool
 iron generate tag room.light --source modbus://plc/discrete/3 --type bool
 ```
 
-A button is true only while a finger is on it. Now give the program these names, in
-`plc/plc/room.st`. Above `VAR_OUTPUT` add what it reads:
+The answers say *`iron validate` fails until this is done*. You did nothing wrong: the
+program does not know the new names yet. A button is true only while a finger is on it.
+Give the program the names, in `plc/plc/room.st`. Above `VAR_OUTPUT` add what it reads:
 
 ```iecst
 VAR_INPUT

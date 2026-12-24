@@ -28,7 +28,7 @@ iron generate tag sump.fault --source modbus://ps_plc/discrete/4 --type bool
 `calc` computes a simulated value from others: the healthy contactor follows the pump.
 `sump.reset` is a button on the cabinet beside the pump.
 
-Give the program the new names. In `plc/ps_plc/sump.st` replace everything above the first
+As in lesson 2, the answers name what the program still lacks. Give it the new names. In `plc/ps_plc/sump.st` replace everything above the first
 `IF` with:
 
 ```iecst

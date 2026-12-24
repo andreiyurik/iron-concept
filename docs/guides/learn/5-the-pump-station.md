@@ -17,9 +17,7 @@ the `cp` line.
 ```bash
 cd ~/iron-projects
 git clone https://github.com/andreiyurik/iron-concept.git
-cp -r iron-concept/examples/pump_logic two_pumps
-cd two_pumps
-git init --quiet
+cp -r iron-concept/examples/pump_logic two_pumps && cd two_pumps && git init --quiet
 iron test --sim
 ```
 
