@@ -15,6 +15,7 @@ export default defineConfig({
       logo: { light: './src/assets/wordmark-light.svg', dark: './src/assets/wordmark-dark.svg', alt: 'IRON', replacesTitle: true },
       expressiveCode: { defaultProps: { frame: 'none' } },
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/andreiyurik/iron-concept' }],
+      components: { Hero: './src/components/Hero.astro' },
       customCss: ['@fontsource-variable/hubot-sans/standard.css', './src/styles/site.css'],
       sidebar: [
         {

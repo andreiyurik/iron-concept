@@ -10,8 +10,6 @@ head:
 hero:
   title: Build a pump station like a web app
   tagline: IRON is the AI-first framework for industrial automation. Inspired by Ruby on Rails, open source, and made for the happiness of the people who build with it.
-  image:
-    html: '<div class="stage"><img class="when-light" src="./assets/screenshots/site-mimic.webp" width="1120" height="940" alt="The operator screen of a simulated pump station: a half-full tank, a running pump, pressure and flow"><img class="when-dark" src="./assets/screenshots/site-mimic-dark.webp" width="1120" height="940" alt="The operator screen of a simulated pump station: a half-full tank, a running pump, pressure and flow"><div class="stage-text"><span>You ask your AI agent</span><p>Warn me when the discharge pressure is too low while pump 1 is running, below 2 bar for 10 seconds.</p><span>It writes</span><pre><code><b>pump_1_low_pressure:</b>&#10;  derived: pump_1.running &amp;&amp;&#10;    station.discharge_pressure &lt; 2&#10;  alarms:&#10;    active: { on_delay: 10s, … }</code></pre></div></div>'
   actions:
     - text: Build your first station
       link: ./guides/first-project/
