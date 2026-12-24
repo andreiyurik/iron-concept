@@ -3,6 +3,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -25,3 +26,24 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: node scripts/links.mjs
+      - if: github.ref == 'refs/heads/main' && github.event.repository.has_pages
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf
+        with:
+          path: site/dist
+  publish:
+    needs: site
+    if: github.ref == 'refs/heads/main' && github.event.repository.has_pages
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346

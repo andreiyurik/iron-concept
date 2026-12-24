@@ -115,6 +115,9 @@ class TestSite(unittest.TestCase):
             workflow = file.read()
         self.assertIn("run: npm run build", workflow)
         self.assertIn("run: node scripts/links.mjs", workflow)
+        publish = workflow[workflow.index("\n  publish:"):]
+        self.assertIn("needs: site", publish)
+        self.assertIn("if: github.ref == 'refs/heads/main' && github.event.repository.has_pages", publish)
         with open(os.path.join(site, "package.json"), encoding="utf-8") as file:
             self.assertEqual(json.load(file)["scripts"]["build"], "npm run pages && astro build")
         with open(os.path.join(site, "astro.config.mjs"), encoding="utf-8") as file:
