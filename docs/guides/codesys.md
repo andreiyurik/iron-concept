@@ -28,8 +28,9 @@ iron plc export
    tick it in a symbol configuration. The export prints the list; the addresses
    must be the ones IRON reads. A `REAL` fills two registers, and the list says which
    word comes first. A PLC may lay them out the other way round, and then the number on
-   the screen is nonsense: send a known value, such as 12.5, and look. If it is wrong, add
-   `?order=CDAB` to that tag's `source`.
+   the screen is wrong. To check, let the PLC hold 12.5 in that register and run
+   `iron probe ps_plc --at input/0x0010 --expect 12.5` with your connection and address.
+   It only reads, and it names the order to write as `?order=` in the tag's `source`.
 4. Build, download, and test on site as usual. IRON never does this for you.
 
 ## Back
