@@ -112,7 +112,8 @@ Properties of the contract that shape everything else:
 
 ## Scaling design
 
-> **Status: design targets.** Nothing described here is measured. The numbers below
+> **Status: design targets.** What was measured so far, far below these numbers, is
+> in [status](../status.md#measured). The numbers below
 > describe how the architecture is intended to behave, derived from published
 > benchmarks of the underlying technologies — not from measurements of IRON
 > itself. Converting them into measured facts (100k simulated tags, 50

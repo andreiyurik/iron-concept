@@ -24,8 +24,8 @@ servers; none of it has run on a real PLC or a real site.
 | Editor: device-type instances, pipes that route themselves, the tag table, a changes view against Git HEAD | Not built ([editor.md § progress](vision/editor.md#phase-1--progress)) |
 | Editor: any test by an automation engineer, measurements on a tablet | Not done; the frame-time and release-to-ready numbers are targets ([editor.md](vision/editor.md#phase-1--progress)) |
 | A real PLC or a real site | Not yet: no run against real hardware |
-| Long unattended run | A soak harness runs the `.deb` in an x86_64 VM ([testing.md](specs/testing.md#soak)); no 72 h run has passed yet |
-| Performance and scale | Not measured; the design target is 100,000 tags ([architecture.md § scaling design](specs/architecture.md#scaling-design)), and every number in the specs is a **target** |
+| Long unattended run | 24 hours passed in an x86_64 VM ([measured](#measured)); no 72 h run has passed yet |
+| Performance and scale | 2,000 tags that all change every second, on a laptop ([measured](#measured)). The design **target** is 100,000 tags ([architecture.md § scaling design](specs/architecture.md#scaling-design)), and every number in the specs is a **target** |
 | Siemens S7 driver: DB, M, I, Q addresses, commands with read-back | Built; tested against a Snap7 server, not yet against a PLC ([spec](specs/protocol-drivers.md#siemens-s7)) |
 | OPC UA client: subscriptions, commands, encryption with a pinned certificate | Built; tested against two software servers, not yet against a PLC ([spec](specs/protocol-drivers.md#opc-ua)) |
 | MQTT client: sensors and gateways through the site's broker, silent devices found out, commands confirmed by feedback | Built; tested against Mosquitto, not yet with a real device ([spec](specs/protocol-drivers.md#mqtt)) |
@@ -35,5 +35,37 @@ servers; none of it has run on a real PLC or a real site.
 | Plant tier (remote edges, NATS JetStream, TimescaleDB) and cloud instance | Not built — [deferred](business/deferred.md) with the trigger that brings each back |
 | PLC logic in Structured Text | Checked with the tags and executed in `iron test --sim`; never run on a real PLC — [plc-logic.md](specs/plc-logic.md) |
 | PLC runtime | Exploration only, not committed scope — [plc-runtime.md](specs/plc-runtime.md) |
+
+## Measured
+
+Measured on 24 and 25 December 2026 with release builds of `main`: the 24 hours at
+`24299550`, the rest at `1a5ec2b2`. Data handling did not change between the two
+or after them. These numbers describe this one computer: an Intel Core i7-1185G7 laptop with an SSD. Nothing
+was measured on a Raspberry Pi or an SD card, where writing to disk is slower.
+
+**24 hours.** The `.deb` ran the greenhouse template on the simulator, in a Debian
+13 VM with 2 processors and 2 GB of memory: 289 checks of 289 passed, no restart,
+no error in the log, no gap in the history, 290 commands of the rule confirmed.
+The data the program keeps in memory stayed between 7.7 and 8.2 MB for the last 8 hours.
+
+**How many tags.** Our own Modbus TCP devices, 1,000 tags each, every value
+different every second and all of them stored. The history of about 200 tags was
+then compared with what the devices had sent.
+
+| Values stored per second | Time | Missing or wrong in the history | Processor, of one core | Memory | Latest value on the screen is late by, at worst |
+|---|---|---|---|---|---|
+| 500 | 1 hour | none | 1 % | 41 MB | 1.5 s |
+| **2,000** | 41 minutes | **none** | 6 % | 72 MB | 5.7 s |
+| 5,000 | 40 minutes | 0.13 % missing, each marked as a gap | 17 % | 122 MB | 24 s |
+
+**Stay at or below 2,000 changing values per second.** A tag that does not change
+is read but not stored again each time, so a site can have more tags than that. The limit is not
+the processor: once a minute the server computes averages, and new values wait
+until it is done. Above the limit they wait too long, and some are dropped. An
+alarm is also shown late by that wait.
+
+**Sudden stops.** The server was killed 20 times while it stored 500 values per
+second. No checked value was lost or wrong, and every database was intact. A real power
+cut has not been tried.
 
 What comes next, and why in that order: [roadmap](business/roadmap.md).

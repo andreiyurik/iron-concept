@@ -19,9 +19,7 @@ the "things to try" of step 3.
 
 ## 1. Install
 
-On Debian 12+ or Ubuntu 22.04+ (amd64 or arm64), with curl and Git installed.
-Error 404 means that no [release](https://github.com/andreiyurik/iron-concept/releases)
-is published yet:
+On Debian 12+ or Ubuntu 22.04+ (amd64 or arm64), with curl and Git installed:
 
 ```bash
 curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/install.sh | sh

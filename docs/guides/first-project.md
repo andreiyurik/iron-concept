@@ -41,10 +41,7 @@ curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/
 ```
 
 If the terminal does not find `iron` by its short name afterwards, the
-installer prints one more line to run. If the download fails with error 404, no
-version is published yet: see the
-[releases page](https://github.com/andreiyurik/iron-concept/releases), and build
-IRON from source until then.
+installer prints one more line to run.
 
 **From source.** You need Git, [Rust](https://rustup.rs),
 [Node.js 22](https://nodejs.org), and a C compiler. The build takes several

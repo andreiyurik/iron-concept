@@ -12,8 +12,9 @@ these are the rules everything else follows.
    docs, diagrams, comments. Discussions and issues may be bilingual; files
    may not.
 2. **Honest by policy.** Every performance number is either a cited external
-   benchmark or explicitly labeled a **target**. IRON has no measurements of
-   itself. Committed scope is supervisory SCADA and PLC logic in Structured
+   benchmark, a measurement of IRON with its conditions
+   ([docs/status.md](docs/status.md#measured)), or explicitly labeled a
+   **target**. Committed scope is supervisory SCADA and PLC logic in Structured
    Text, checked and simulated off the hardware
    ([docs/specs/plc-logic.md](docs/specs/plc-logic.md); owner's decision,
    2026-12-22) and never run on a real PLC so far. A PLC runtime of our own is
