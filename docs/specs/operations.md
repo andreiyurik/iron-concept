@@ -174,7 +174,8 @@ a change must pass. These gates are requirements on the repository.
   with checksums, signatures, and a software bill of materials. `REQ-OPS-018 ci pending`
 - The project's site MUST be derived from `docs/`: the only page written for it
   alone is its first one, and a link that leads to no page or no section fails
-  CI. `REQ-OPS-026 ci`
+  CI. It is published from `main` only, after these checks, and only while GitHub
+  Pages is on for the repository. `REQ-OPS-026 ci`
 
 What no gate provides: evidence from real hardware. A driver is
 unproven until it has run against a physical device, and a release is not "production" until a
