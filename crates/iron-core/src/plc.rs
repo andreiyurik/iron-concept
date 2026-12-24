@@ -61,6 +61,7 @@ pub fn decode(bytes: &[u8]) -> String {
 pub enum Flow {
     FieldToPlc,
     PlcToScada,
+    CommandToPlc,
 }
 
 impl Flow {
@@ -69,6 +70,7 @@ impl Flow {
         match self {
             Flow::FieldToPlc => "the program reads it",
             Flow::PlcToScada => "the program computes it",
+            Flow::CommandToPlc => "a command writes it, the program reads it",
         }
     }
 }
@@ -422,7 +424,11 @@ impl<'a> Binding<'a> {
             if field_input && !self.can_be_driven(&side, &variable) {
                 continue;
             }
-            let flow = if field_input { Flow::FieldToPlc } else { Flow::PlcToScada };
+            let flow = match (field_input, driven) {
+                (true, _) => Flow::FieldToPlc,
+                (false, true) => Flow::CommandToPlc,
+                (false, false) => Flow::PlcToScada,
+            };
             bound.push(BoundTag { path: path.clone(), variable, flow });
         }
         bound

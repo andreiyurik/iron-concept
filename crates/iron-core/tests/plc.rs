@@ -838,3 +838,17 @@ fn req_plc_029_a_list_named_like_literals_changes_no_program_in_this_repository(
         assert_eq!(found(&with_the_list(alone.clone())), found(&alone), "{place}:\n{text}");
     }
 }
+
+#[test]
+fn req_plc_008_a_tag_beside_a_command_shows_what_the_command_wrote_and_is_not_set() {
+    let mut files = example();
+    let station = files.get_mut("config/tags/station.yaml").unwrap();
+    station.push_str("  run:\n    source: modbus://ps_plc/coil/0x0000\n    type: bool\n");
+    let shown =
+        "name: s\ntimeline:\n  - { t: 1s, command: { station.run: true } }\nassertions:\n  - { at: 2s, expect: { station.run: true } }\n";
+    let outcome = scenario(&mut files, shown);
+    assert!(outcome.passed, "{:?}", outcome.failures);
+    let outcome = scenario(&mut files, "name: s\ntimeline:\n  - { t: 1s, set: { station.run: true } }\n");
+    let expected = "at 1s: 'station.run' shows what a command writes and cannot be set; send the command in the timeline";
+    assert!(outcome.failures.contains(&expected.to_string()), "{:?}", outcome.failures);
+}
