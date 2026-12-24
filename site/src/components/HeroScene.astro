@@ -77,6 +77,7 @@ const level = readings('level', LEVEL, 0, 28);
 const pressure = readings('pressure', PRESSURE, 1, 28);
 const flow = readings('rate', FLOW, 0, 28);
 
+animate('moving', [[0, 'opacity:1'], [TRIP, 'opacity:1'], [9.5, 'opacity:.2'], [START + 0.1, 'opacity:.2'], [START + 0.6, 'opacity:1'], [LOOP, 'opacity:1']]);
 lit('live', [[0, TRIP], [START + 0.1, LOOP]]);
 lit('running', [[0, TRIP], [START + 0.2, LOOP]], SWAP);
 lit('tripped', [[TRIP, START + 0.2]], SWAP);
@@ -168,7 +169,7 @@ const label = 'An animated illustration of a simulated pump station. The pump ru
               <g class="wires side"><path d="M440 50V32Q440 24 448 24H760" /><path d="M352 300H372Q380 300 380 292V244Q380 236 388 236H760" /><path class="hs-live hot" d="M352 300H372Q380 300 380 292V244Q380 236 388 236H760" /><path class="hs-sense pulse" pathLength="100" d="M440 50V32Q440 24 448 24H680" /><path class="hs-order pulse" pathLength="100" d="M680 236H388Q380 236 380 244V292Q380 300 372 300H352" /></g>
               <g class="wires down"><path d="M408 86H400Q392 86 392 94V412" /><path d="M352 300H364Q372 300 372 308V412" /><path class="hs-live hot" d="M352 300H364Q372 300 372 308V412" /><path class="hs-sense pulse" pathLength="100" d="M408 86H400Q392 86 392 94V412" /><path class="hs-order pulse" pathLength="100" d="M372 412V308Q372 300 364 300H352" /></g>
 
-              {pipes.map((d, i) => <><path class="pipe" d={d} /><path class="bore" d={d} /><path class="slotted" d={d} /><path class={i ? 'hs-flow run' : 'inflow run'} d={d} /><path class="shine" d={d} /></>)}
+              {pipes.map((d, i) => <><path class="pipe" d={d} /><path class="bore" d={d} /><path class="slotted" d={d} /><g class={i ? 'hs-moving' : undefined}><path class={i ? 'hs-flow run' : 'inflow run'} d={d} /></g><path class="shine" d={d} /></>)}
 
               <path class="leg" d="M74 300V332M188 300V332M66 333H84M178 333H196" />
               <path class="shell" d="M56 80C56 50 206 50 206 80V296C206 318 56 318 56 296Z" fill="url(#hs-steel)" />
