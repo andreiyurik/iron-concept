@@ -115,11 +115,12 @@ trait.
   is not exercised.
 - `synchronous=FULL` costs an `fsync` per batch. On SD cards this is the
   limiting factor for write throughput; batching is the mitigation. IRON
-  has no measurement of this on any hardware yet.
+  has [measured](../status.md#measured) one laptop with an SSD, and no SD card.
 - Rollup maintenance reads raw data again for every width; for long
   outages the recomputation after replay is proportional to the replayed
   span. Acceptable at the default deployment's target scale
-  (~2,000 tags, a **target**, unmeasured).
+  (~2,000 tags, [measured](../status.md#measured) on a laptop, a
+  **target** on a Raspberry Pi).
 - Rollup, retention, and time-weighted logic now exist in IRON's code; the
   TimescaleDB engine will need its own, kept equal by the shared vectors.
 - One connection serves writes and queries; concurrent readers (an HTTP
