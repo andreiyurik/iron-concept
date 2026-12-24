@@ -1,0 +1,439 @@
+---
+const LOOP = 20;
+const SAG = 6;
+const LOW = 6.7;
+const ALARM = 7.7;
+const TRIP = 8.7;
+const STILL = 9.9;
+const ACK = 11.3;
+const ASK = 12.6;
+const START = 14.4;
+const FULL = 15.6;
+
+const lerp = (points, t) => {
+  const next = points.findIndex(([at]) => at >= t);
+  if (next <= 0) return points[0][1];
+  const [[t0, v0], [t1, v1]] = [points[next - 1], points[next]];
+  return v0 + ((v1 - v0) * (t - t0)) / (t1 - t0);
+};
+const LEVEL = [[0, 55], [TRIP, 9], [TRIP + 0.6, 9.4], [START, 84], [START + 0.6, 84.6], [LOOP, 55]];
+const PRESSURE = [[0, 4.8], [1.5, 4.7], [3, 4.8], [4.5, 4.7], [SAG, 4.6], [LOW, 2], [7.1, 1.4], [TRIP, 1.2], [9.4, 0.2], [START, 0.2], [14.95, 2], [FULL, 4.8], [17, 4.9], [18.5, 4.8], [LOOP, 4.8]];
+const FLOW = [[0, 118], [2, 117], [4, 118], [SAG, 116], [7.1, 46], [TRIP, 40], [9.5, 0], [START, 0], [FULL, 118], [18, 119], [LOOP, 118]];
+
+const SWAP = 0.02;
+const TANK = 204;
+const DASH = 26;
+const percent = (t) => `${+((t / LOOP) * 100).toFixed(2)}%`;
+const css = [];
+const animate = (name, frames, timing = 'linear') => {
+  css.push(`.hs-${name}{animation:hs-${name} ${LOOP}s ${timing} infinite}@keyframes hs-${name}{${frames.map(([t, rule]) => `${percent(t)}{${rule}}`).join('')}}`);
+};
+const lit = (name, spans, fade = 0.15) => {
+  const inside = (t) => spans.some(([from, to]) => t >= from && t < to);
+  const edges = spans.flat().filter((t) => t > 0 && t < LOOP).sort((a, b) => a - b);
+  const frames = edges.flatMap((t) => [[t, `opacity:${inside(t - 0.01) ? 1 : 0}`], [t + fade, `opacity:${inside(t) ? 1 : 0}`]]);
+  const start = `opacity:${inside(0) ? 1 : 0}`;
+  css.push(`.hs-${name}{${start}}`);
+  animate(name, [[0, start], ...frames, [LOOP, start]]);
+};
+const readings = (name, points, digits, line) => {
+  const values = [];
+  const frames = [];
+  for (let t = 0; t < LOOP; t += 0.5) {
+    const value = lerp(points, t).toFixed(digits);
+    if (value === values.at(-1)) continue;
+    frames.push([t, `transform:translateY(${-values.length * line}px)`]);
+    values.push(value);
+  }
+  animate(name, [...frames, [LOOP, frames.at(-1)[1]]], 'step-end');
+  return values;
+};
+
+animate('water', LEVEL.map(([t, level]) => [t, `transform:translateY(${((TANK * (100 - level)) / 100).toFixed(1)}px)`]));
+animate('needle', PRESSURE.map(([t, bar]) => [t, `transform:rotate(${(-120 + bar * 24).toFixed(1)}deg)`]));
+
+const running = TRIP + (STILL - TRIP) / 2 + (LOOP - FULL) + (FULL - START) / 2;
+const degrees = Math.round((running * 290) / 60) * 60;
+const turned = (seconds) => `transform:rotate(${((degrees * seconds) / running).toFixed(1)}deg)`;
+animate('spin', [
+  [0, turned(0)],
+  [TRIP, `${turned(TRIP)};animation-timing-function:cubic-bezier(.33,.67,.67,1)`],
+  [STILL, turned(TRIP + (STILL - TRIP) / 2)],
+  [START, `${turned(TRIP + (STILL - TRIP) / 2)};animation-timing-function:cubic-bezier(.33,0,.67,.33)`],
+  [FULL, turned(running - (LOOP - FULL))],
+  [LOOP, turned(running)],
+]);
+
+const STEP = 0.05;
+const moved = [0];
+for (let i = 1; i <= LOOP / STEP; i += 1) moved.push(moved[i - 1] + lerp(FLOW, (i - 0.5) * STEP) * STEP);
+const travel = (Math.round((moved.at(-1) * 0.62) / DASH) * DASH) / moved.at(-1);
+animate(
+  'flow',
+  [0, 2, 4, SAG, 6.3, 6.6, 6.9, 7.1, TRIP, 8.9, 9.1, 9.3, 9.5, START, 14.6, 14.8, 15, 15.2, 15.4, FULL, 18, LOOP].map((t) => [t, `stroke-dashoffset:${(-moved[Math.round(t / STEP)] * travel).toFixed(1)}`]),
+);
+
+const level = readings('level', LEVEL, 0, 28);
+const pressure = readings('pressure', PRESSURE, 1, 28);
+const flow = readings('rate', FLOW, 0, 28);
+
+lit('live', [[0, TRIP], [START + 0.1, LOOP]]);
+lit('running', [[0, TRIP], [START + 0.2, LOOP]], SWAP);
+lit('tripped', [[TRIP, START + 0.2]], SWAP);
+lit('quiet', [[0, ALARM], [ACK, LOOP]]);
+lit('alarm', [[ALARM, ACK]]);
+lit('active', [[0, TRIP + 0.1]], SWAP);
+lit('returned', [[TRIP + 0.1, LOOP]], SWAP);
+lit('low', [[LOW, TRIP]]);
+lit('again', [[START + 0.2, 14.95]]);
+lit('false', [[TRIP, TRIP + 1.8]]);
+lit('true', [[START, START + 1.8]]);
+lit('confirm', [[ASK, START]]);
+lit('started', [[START, START + 0.7]]);
+animate('timer', [[0, 'transform:scaleX(0)'], [LOW, 'transform:scaleX(0)'], [TRIP, 'transform:scaleX(1)'], [TRIP + 0.3, 'transform:scaleX(0)'], [START + 0.2, 'transform:scaleX(0)'], [14.95, 'transform:scaleX(.17)'], [15, 'transform:scaleX(0)'], [LOOP, 'transform:scaleX(0)']]);
+const pulse = (name, times, lasts = 0.35) => animate(name, [[0, 'stroke-dashoffset:12'], ...times.flatMap((t) => [[t - 0.01, 'stroke-dashoffset:12'], [t + lasts, 'stroke-dashoffset:-100'], [t + lasts + 0.01, 'stroke-dashoffset:12']]), [LOOP, 'stroke-dashoffset:12']]);
+pulse('sense', [LOW - 0.7]);
+pulse('sensed', [LOW - 0.35]);
+pulse('ordered', [TRIP - 0.35, START - 0.1]);
+pulse('order', [TRIP, START + 0.25]);
+const press = (name, t) => animate(name, [[0, 'transform:none'], [t - 0.2, 'transform:none'], [t - 0.08, 'transform:scale(.93)'], [t + 0.1, 'transform:none'], [LOOP, 'transform:none']]);
+press('ack', ACK);
+press('start', ASK);
+press('yes', START);
+animate('hand', [
+  [0, 'opacity:0;transform:translate(150px,90px)'],
+  [ASK - 0.9, 'opacity:0;transform:translate(150px,90px);animation-timing-function:ease-out'],
+  [ASK - 0.25, 'opacity:1;transform:translate(62px,54px)'],
+  [ASK + 0.5, 'opacity:1;transform:translate(62px,54px);animation-timing-function:ease-in-out'],
+  [START - 0.35, 'opacity:1;transform:translate(58px,78px)'],
+  [START + 0.4, 'opacity:1;transform:translate(58px,78px);animation-timing-function:ease-in'],
+  [START + 0.9, 'opacity:0;transform:translate(110px,110px)'],
+  [LOOP, 'opacity:0;transform:translate(150px,90px)'],
+]);
+
+const steps = [
+  { text: 'The pump runs, the tank empties', from: FULL, to: LOOP + SAG },
+  { text: 'Pressure falls, your alarm appears', from: SAG, to: TRIP },
+  { text: 'The PLC program stops the pump', from: TRIP, to: ACK },
+  { text: 'A person starts it again', from: ACK, to: FULL },
+];
+steps.forEach(({ from, to }, i) => {
+  const wraps = to > LOOP;
+  lit(`step${i}`, wraps ? [[0, to - LOOP], [from, LOOP]] : [[from, to]], 0.3);
+  const seam = `transform:scaleX(${wraps ? ((LOOP - from) / (to - from)).toFixed(3) : 0})`;
+  const end = wraps ? to - LOOP : to;
+  animate(`bar${i}`, [[0, seam], ...(wraps ? [] : [[from, 'transform:scaleX(0)']]), [end, 'transform:scaleX(1)'], [end + 0.35, 'transform:scaleX(1)'], [end + 0.36, 'transform:scaleX(0)'], ...(wraps ? [[from, 'transform:scaleX(0)']] : []), [LOOP, seam]]);
+});
+
+const wave = (y) => `M-80 ${y}${'q20 -5 40 0t40 0'.repeat(4)}V${TANK + 20}H-80Z`;
+const blade = 'M0 -7C9 -11 15 -18 12 -28C4 -25 -3 -17 -4 -7Z';
+const blades = [0, 60, 120, 180, 240, 300];
+const modules = [{ x: 194, name: 'DI' }, { x: 242, name: 'AI' }, { x: 290, name: 'DQ' }];
+const pipes = ['M-10 34H92Q106 34 106 48V60', 'M206 282H276', 'M348 246V166Q348 150 364 150H574'];
+const label = 'An animated illustration of a simulated pump station. The pump runs and the tank empties; the discharge pressure falls below 2 bar and an alarm appears; the PLC program stops the pump; a person presses Start and Confirm, and the pump runs again. Below it: the sentence asked of an AI agent, and the alarm it wrote as text.';
+---
+
+<div class="hs">
+  <input type="checkbox" id="hs-pause" aria-label="Pause the animation" />
+  <div class="hs-stage" role="img" aria-label={label} data-pagefind-ignore>
+    <div aria-hidden="true">
+      <div class="hs-window">
+        <div class="hs-top"><b>IRON</b><span class="project">pump_station</span><span>Illustration</span><i>SIMULATION</i></div>
+        <div class="hs-strip">
+          <span class="hs-quiet">No outstanding alarms</span>
+          <span class="hs-alarm">
+            <em><svg viewBox="0 0 10 10"><rect x="1.7" y="1.7" width="6.6" height="6.6" transform="rotate(45 5 5)" /></svg>P2</em>
+            <b>Discharge pressure below 2 bar</b>
+            <span class="hs-word"><span class="hs-active">Active, unacknowledged</span><span class="hs-returned">Returned to normal, unacknowledged</span></span>
+            <span class="hs-btn hs-ack">Acknowledge</span>
+          </span>
+        </div>
+        <div class="hs-main">
+          <div class="hs-plant">
+            <svg viewBox="0 0 760 412" width="760" height="412">
+              <defs>
+                <linearGradient id="hs-steel"><stop offset="0" class="s1" /><stop offset=".22" class="s2" /><stop offset=".55" class="s3" /><stop offset="1" class="s4" /></linearGradient>
+                <linearGradient id="hs-steel-v" x2="0" y2="1"><stop offset="0" class="s1" /><stop offset=".3" class="s2" /><stop offset=".6" class="s3" /><stop offset="1" class="s4" /></linearGradient>
+                <linearGradient id="hs-sea" x2="0" y2="1"><stop offset="0" class="w1" /><stop offset="1" class="w2" /></linearGradient>
+                <linearGradient id="hs-glass"><stop offset="0" stop-color="#fff" stop-opacity=".16" /><stop offset=".3" stop-color="#fff" stop-opacity="0" /><stop offset=".85" stop-color="#000" stop-opacity="0" /><stop offset="1" stop-color="#000" stop-opacity=".25" /></linearGradient>
+                <radialGradient id="hs-floor"><stop offset="0" class="f1" /><stop offset="1" class="f2" /></radialGradient>
+                <radialGradient id="hs-case" cx=".35" cy=".3" r=".8"><stop offset="0" class="s2" /><stop offset=".6" class="s3" /><stop offset="1" class="s4" /></radialGradient>
+                <clipPath id="hs-in"><rect x="70" y="88" width="122" height={TANK} rx="7" /></clipPath>
+                <clipPath id="hs-row"><rect x="-90" y="-21" width="180" height="27" /></clipPath>
+              </defs>
+              <ellipse cx="131" cy="334" rx="120" ry="13" fill="url(#hs-floor)" />
+              <ellipse cx="324" cy="334" rx="86" ry="10" fill="url(#hs-floor)" />
+              <path class="ground" d="M0 334H760" />
+
+              <g class="wires side"><path d="M440 50V32Q440 24 448 24H760" /><path d="M352 300H372Q380 300 380 292V244Q380 236 388 236H760" /><path class="hs-live hot" d="M352 300H372Q380 300 380 292V244Q380 236 388 236H760" /><path class="hs-sense pulse" pathLength="100" d="M440 50V32Q440 24 448 24H680" /><path class="hs-order pulse" pathLength="100" d="M680 236H388Q380 236 380 244V292Q380 300 372 300H352" /></g>
+              <g class="wires down"><path d="M408 86H400Q392 86 392 94V412" /><path d="M352 300H364Q372 300 372 308V412" /><path class="hs-live hot" d="M352 300H364Q372 300 372 308V412" /><path class="hs-sense pulse" pathLength="100" d="M408 86H400Q392 86 392 94V412" /><path class="hs-order pulse" pathLength="100" d="M372 412V308Q372 300 364 300H352" /></g>
+
+              {pipes.map((d, i) => <><path class="pipe" d={d} /><path class="bore" d={d} /><path class="slotted" d={d} /><path class={i ? 'hs-flow run' : 'inflow run'} d={d} /><path class="shine" d={d} /></>)}
+
+              <path class="leg" d="M74 300V332M188 300V332M66 333H84M178 333H196" />
+              <path class="shell" d="M56 80C56 50 206 50 206 80V296C206 318 56 318 56 296Z" fill="url(#hs-steel)" />
+              <path class="seam" d="M56 80C70 90 192 90 206 80M56 298C70 308 192 308 206 298" />
+              <rect class="well" x="70" y="88" width="122" height={TANK} rx="7" />
+              <g clip-path="url(#hs-in)">
+                <path class="fall" d="M106 88V300" /><path class="inflow gleam" d="M106 88V300" />
+                <g transform="translate(70 88)"><g class="hs-water"><path class="wave back" d={wave(-2)} /><path class="wave" d={wave(0)} fill="url(#hs-sea)" /></g></g>
+                <rect x="70" y="88" width="122" height={TANK} fill="url(#hs-glass)" />
+              </g>
+              <path class="ticks" d="M192 129H182M192 170H176M192 210H182M192 251H182" />
+              <rect class="rim" x="70" y="88" width="122" height={TANK} rx="7" />
+              <rect class="flange" x="205" y="270" width="7" height="24" rx="1.5" /><rect class="flange" x="94" y="56" width="24" height="7" rx="1.5" />
+
+              <path class="leg" d="M296 312 286 332M340 312 350 332M278 333H358" />
+              <path class="shell" d="M360 246V282A42 42 0 1 1 334 243V246Z" fill="url(#hs-case)" />
+              <rect class="flange" x="270" y="270" width="7" height="24" rx="1.5" /><rect class="flange" x="335" y="241" width="26" height="7" rx="1.5" />
+              <circle class="well" cx="318" cy="284" r="31" />
+              <circle class="hs-live lamp-ring" cx="318" cy="284" r="31" />
+              <g transform="translate(318 284)"><g class="hs-spin">{blades.map((angle) => <path class="blade" d={blade} transform={`rotate(${angle})`} />)}</g><circle class="hub" r="7.5" /></g>
+              <circle class="rim" cx="318" cy="284" r="31" />
+
+              <path class="leg" d="M440 142V120" /><rect class="flange" x="431" y="137" width="18" height="6" rx="1.5" />
+              <circle class="shell" cx="440" cy="86" r="36" fill="url(#hs-case)" /><circle class="dial" cx="440" cy="86" r="29.5" />
+              <g transform="translate(440 86)">
+                <path class="arc" d="M-20.8 12A24 24 0 1 1 20.8 12" pathLength="100" /><path class="arc zone" d="M-20.8 12A24 24 0 1 1 20.8 12" pathLength="100" /><path class="hs-alarm arc zone bad" d="M-20.8 12A24 24 0 1 1 20.8 12" pathLength="100" />
+                <g class="hs-needle"><path class="needle" d="M-1.6 6 0 -22 1.6 6Z" /></g><circle class="hub" r="3.5" />
+              </g>
+
+              {[{ at: '222 118', cls: 'level', name: 'Tank level', unit: '%', dx: 34, list: level }, { at: '492 74', cls: 'pressure', name: 'Pressure', unit: 'bar', dx: 38, list: pressure }, { at: '590 74', cls: 'rate', name: 'Flow', unit: 'm³/h', dx: 46, list: flow }].map(({ at, cls, name, unit, dx, list }) => (
+                <g transform={`translate(${at})`}><g class={`read r-${cls}`}>
+                  {cls === 'pressure' && <rect class="hs-alarm warn" x="-10" y="-17" width="88" height="55" rx="4" />}
+                  <text class="name">{name}</text>
+                  <g transform="translate(0 27)"><g clip-path="url(#hs-row)"><text class={`value hs-${cls}`}>{list.map((v, i) => <tspan x="0" y={i * 28}>{v}</tspan>)}</text></g><text class="unit" x={dx}>{unit}</text></g>
+                </g></g>
+              ))}
+              <g class="off"><path d="M572 137H662L676 150 662 163H572Z" /><text x="582" y="154.5">To network</text></g>
+              <text class="tag" x="131" y="361">Tank</text>
+              <text class="tag" x="318" y="361">Pump 1</text>
+              <text class="state hs-running" x="318" y="378">Running</text><text class="state hs-tripped" x="318" y="378">Stopped by PLC</text>
+            </svg>
+          </div>
+
+          <div class="hs-plc">
+            <svg viewBox="0 0 400 244" width="400" height="244">
+              <defs>
+                <linearGradient id="hs-body" x2="0" y2="1"><stop offset="0" class="b1" /><stop offset="1" class="b2" /></linearGradient>
+                <linearGradient id="hs-rail" x2="0" y2="1"><stop offset="0" class="s2" /><stop offset=".5" class="s3" /><stop offset="1" class="s4" /></linearGradient>
+              <radialGradient id="hs-glow"><stop offset="0" class="g1" /><stop offset="1" class="g2" /></radialGradient>
+              </defs>
+              <rect class="rail" x="14" y="106" width="372" height="36" rx="1.5" fill="url(#hs-rail)" /><path class="lip" d="M14 113H386M14 135H386" /><path class="slot" d="M20 124H36M340 124H352M364 124H380" />
+              <g class="wires side"><path d="M0 24H256Q264 24 264 32V54" /><path d="M0 236H304Q312 236 312 228V196" /><path class="hs-live hot" d="M0 236H304Q312 236 312 228V196" /><path class="hs-sensed pulse" pathLength="100" d="M0 24H256Q264 24 264 32V54" /><path class="hs-ordered pulse" pathLength="100" d="M312 196V228Q312 236 304 236H0" /></g>
+              <g class="wires down"><path d="M392 0V16Q392 24 384 24H272Q264 24 264 32V54" /><path d="M372 0V208Q372 216 364 216H320Q312 216 312 208V196" /><path class="hs-live hot" d="M372 0V208Q372 216 364 216H320Q312 216 312 208V196" /><path class="hs-sensed pulse" pathLength="100" d="M392 0V16Q392 24 384 24H272Q264 24 264 32V54" /><path class="hs-ordered pulse" pathLength="100" d="M312 196V208Q312 216 320 216H364Q372 216 372 208V0" /></g>
+              {[2, 5, 8, 11].map((d) => <rect class="cast" x={41 - d / 2} y="60" width={294 + d} height={138 + d} rx={4 + d / 2} />)}
+              <rect class="mod" x="40" y="52" width="52" height="146" rx="4" fill="url(#hs-body)" /><path class="vent" d="M50 64H82M50 70H82M50 76H82M50 82H82" /><text class="mark" x="66" y="126">24 V</text><rect class="led on" x="62" y="136" width="8" height="5" rx="1" />
+              <rect class="mod" x="95" y="52" width="96" height="146" rx="4" fill="url(#hs-body)" /><rect class="face" x="103" y="62" width="80" height="62" rx="3" /><text class="plc" x="143" y="100">PLC</text><rect class="led on" x="108" y="136" width="8" height="5" rx="1" /><text class="mark l" x="121" y="142">RUN</text><rect class="led" x="108" y="150" width="8" height="5" rx="1" /><text class="mark l" x="121" y="156">ERR</text><rect class="port" x="156" y="134" width="22" height="20" rx="2" /><path class="vent" d="M107 170H179M107 176H179M107 182H179M107 188H179" />
+              {modules.map(({ x, name }) => <g transform={`translate(${x} 52)`}><rect class="mod" width="45" height="146" rx="4" fill="url(#hs-body)" /><path class="term" d="M8 10H37M8 20H37M8 126H37M8 136H37" /><rect class="face" x="6" y="30" width="33" height="86" rx="2" /><text class="mark" x="22.5" y="43">{name}</text><path class="lamps" d="M16 50V108" /></g>)}
+              <g class="led on"><rect class="hs-live" x="206" y="109.6" width="8" height="4.6" rx="1" /><rect class="hs-started" x="206" y="102" width="8" height="4.6" rx="1" /><rect x="254" y="102" width="8" height="4.6" rx="1" /><g class="hs-live"><circle class="glow" cx="306" cy="104.3" r="16" /><rect x="302" y="102" width="8" height="4.6" rx="1" /></g></g>
+            </svg>
+          </div>
+          <div class="hs-code">
+            <span>PLC program, simulated</span>
+            <pre><s class="hs-low trip" /><s class="hs-again" />low_pressure(IN := running AND pressure &lt; 2.0,
+             PT := T#2s);<s class="hs-timer" /></pre>
+            <pre><s class="hs-false trip" />IF low_pressure.Q THEN
+  contactor := FALSE;</pre>
+            <pre><s class="hs-true" />ELSIF start_pressed.Q THEN
+  contactor := TRUE;</pre>
+            <pre>END_IF;</pre>
+          </div>
+          <div class="hs-panel">
+            <b>Pump 1</b><p>Now: <span><b class="hs-running">Running</b><b class="hs-tripped">Stopped</b></span></p>
+            <div><span class="hs-btn hs-start">Start…</span><span class="hs-btn">Stop…</span></div>
+            <div class="hs-ask hs-confirm"><p>Pump 1: <b>Start</b>. This writes to the simulator.</p><span class="hs-btn hs-yes">Confirm</span><span class="hs-btn">Cancel</span></div>
+            <svg class="hs-hand" viewBox="0 0 18 22" width="18" height="22"><path d="M2 2V17L6 13.4 8.7 19.6 11.6 18.3 9 12.4H14.4Z" /></svg>
+          </div>
+        </div>
+        <div class="hs-ai">
+          <div><span>You asked your AI agent</span><p>Warn me when the discharge pressure is below 2 bar for a second while pump 1 is running.</p></div>
+          <div><span>It wrote</span><pre><b>pump_1_low_pressure:</b>
+  derived: pump_1.running &amp;&amp;<i>
+   </i> station.discharge_pressure &lt; 2
+  type: bool
+  alarms:
+    active:<i class="wide"> &#123; </i><i>
+      </i>state: true<i class="wide">, </i><i>
+      </i>on_delay: 1s<i class="wide">, </i><i>
+      </i>priority: 2<i class="wide">, </i><i>
+      </i>message: <u>Discharge pressure below 2 bar<s class="hs-alarm trip" /></u><i class="wide"> &#125;</i></pre></div>
+        </div>
+      </div>
+      <div class="hs-steps">{steps.map(({ text }, i) => <span><s><s class={`hs-bar${i}`} /></s><span>{text}</span><b class={`hs-step${i}`}>{text}</b></span>)}</div>
+    </div>
+  </div>
+  <label for="hs-pause"><svg viewBox="0 0 12 12" width="12" height="12"><path class="to-pause" d="M2 1H5V11H2ZM7 1H10V11H7Z" /><path class="to-play" d="M2.5 1 11 6 2.5 11Z" /></svg><span class="to-pause">Pause</span><span class="to-play">Play</span></label>
+</div>
+
+<style is:inline>
+.hs{--bg:#1b1f24;--bg2:#15181c;--bar:#1d2126;--strip:#232930;--line:#343b44;--edge:#ffffff14;--ink:#e4e7eb;--mute:#98a2ae;--warn:#ef7d00;--s1:#3a424b;--s2:#8f99a5;--s3:#565f6a;--s4:#262b31;--w1:#7e93a6;--w2:#35424f;--well:#101317;--dial:#14171b;--code:#121519;--shade:.42;--cast:.11;--drop:#0009;--tick:#ffffff80;--wire:#5b6570;--led:#0d0f12;--b1:#3b434d;--b2:#262c33;--fall:#8ea2b566;--lamp:#5fd08a;--flow:#9fb6ca;container-type:inline-size;position:relative;width:100%;color:var(--ink);font-size:13px;line-height:1.4;text-align:start;user-select:none}
+:root[data-theme='light'] .hs{--bg:#eef0f3;--bg2:#dfe3e8;--bar:#e4e7ea;--strip:#d9dde2;--line:#b9c0c8;--edge:#ffffffcc;--ink:#1a1e23;--mute:#4b5561;--s1:#a3acb6;--s2:#fbfcfd;--s3:#c3cad2;--s4:#8b95a1;--w1:#8ba0b3;--w2:#566878;--well:#cfd5dc;--dial:#fbfcfd;--code:#f8f9fa;--shade:.2;--cast:.06;--drop:#1a1e2347;--tick:#4b556199;--wire:#8a95a1;--led:#9aa4af;--b1:#5a6470;--b2:#434c57;--fall:#6b829766;--lamp:#5fe093;--flow:#5f7a90}
+.hs *{box-sizing:border-box;margin:0}
+.hs b{font-weight:600}
+.hs svg{display:block;max-width:none}
+.hs text{font-family:var(--__sl-font);fill:var(--ink)}
+.hs-window{overflow:hidden;border:1px solid var(--line);border-radius:12px;background:var(--bg);box-shadow:inset 0 1px var(--edge),0 30px 60px -24px var(--drop),0 8px 20px -12px var(--drop)}
+.hs-top{display:flex;align-items:center;gap:12px;height:42px;padding:0 16px;background:var(--bar)}
+.hs-top b{letter-spacing:.14em;font-weight:700}
+.hs-top span{color:var(--mute)}
+.hs-top i{margin-left:auto;padding:2px 9px;border:1.5px dashed;border-radius:3px;font:600 11px/1.4 var(--__sl-font);letter-spacing:.08em}
+.hs-strip{display:grid;align-items:center;min-height:38px;padding:0 16px;border-block:1px solid var(--line);background:var(--strip);color:var(--mute)}
+.hs-strip>*{grid-area:1/1}
+.hs-strip>.hs-alarm{display:flex;align-items:center;gap:10px}
+.hs-strip b{color:var(--ink)}
+.hs em{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:2px;background:var(--warn);color:#1c2127;font:800 11px/1.5 var(--__sl-font)}
+.hs em svg{width:10px;height:10px;fill:#1c2127}
+.hs-word{display:grid;flex:1}
+.hs-word>*{grid-area:1/1}
+.hs-btn{display:inline-block;padding:5px 14px;border:1px solid var(--wire);border-radius:4px;background:linear-gradient(var(--edge),transparent),var(--bar);color:var(--ink);font-weight:600;line-height:1.4}
+.hs-ack{padding:2px 10px;font-size:12px}
+.hs-main{position:relative;display:grid;grid-template-columns:1fr 400px;grid-template-rows:244px 168px;background:radial-gradient(60% 90% at 22% 0,var(--edge),transparent),linear-gradient(var(--bg),var(--bg2))}
+.hs-plant{grid-row:1/3;overflow:hidden}
+.hs-plc{overflow:hidden}
+.hs .s1{stop-color:var(--s1)}.hs .s2{stop-color:var(--s2)}.hs .s3{stop-color:var(--s3)}.hs .s4{stop-color:var(--s4)}
+.hs .w1{stop-color:var(--w1)}.hs .w2{stop-color:var(--w2)}.hs .b1{stop-color:var(--b1)}.hs .b2{stop-color:var(--b2)}
+.hs .g1{stop-color:var(--lamp);stop-opacity:.5}.hs .g2{stop-color:var(--lamp);stop-opacity:0}
+.hs .f1{stop-color:#000;stop-opacity:var(--shade)}.hs .f2{stop-color:#000;stop-opacity:0}
+.hs path{fill:none}
+.hs .ground{stroke:var(--line)}
+.hs .wires path{stroke:var(--wire);stroke-width:1.5}
+.hs .wires .hot{stroke:var(--ink)}
+.hs .wires .pulse{stroke:var(--ink);stroke-width:4;stroke-linecap:round;stroke-dasharray:10 200;stroke-dashoffset:12}
+.hs .down{display:none}
+.hs .pipe{stroke:var(--s4);stroke-width:16}
+.hs .bore{stroke:var(--s3);stroke-width:13}
+.hs .slotted{stroke:var(--well);stroke-width:6}
+.hs .run{stroke:var(--flow);stroke-width:3;stroke-linecap:round;stroke-dasharray:15 11}
+.hs .shine{stroke:#fff;stroke-opacity:.2;stroke-width:1.5;transform:translate(-1px,-5px)}
+.hs .inflow{animation:hs-inflow 1s linear infinite}
+.hs .fall{stroke:var(--fall);stroke-width:8}.hs .gleam{stroke:var(--fall);stroke-width:3;stroke-dasharray:18 8}
+.hs .off path{fill:var(--bar);stroke:var(--wire);stroke-width:1.5}.hs .off text{font-size:13px;font-weight:600}
+@keyframes hs-inflow{to{stroke-dashoffset:-78}}
+.hs .leg{stroke:var(--wire);stroke-width:5;stroke-linecap:round}
+.hs .shell{stroke:var(--s4);stroke-width:1}
+.hs path.shell[fill='url(#hs-steel)']{fill:url(#hs-steel)}
+.hs path.shell[fill='url(#hs-case)']{fill:url(#hs-case)}
+.hs .seam{stroke:var(--s4);stroke-opacity:.7}
+.hs .well{fill:var(--well)}
+.hs .rim{fill:none;stroke:var(--s4);stroke-width:2}
+.hs .wave{fill:url(#hs-sea);animation:hs-wave 4s linear infinite}
+.hs .back{fill:var(--w1);opacity:.45;animation-duration:2.5s;animation-direction:reverse}
+@keyframes hs-wave{to{transform:translateX(80px)}}
+.hs-water{transform:translateY(91.8px)}
+.hs .ticks{stroke:var(--tick)}
+.hs .flange{fill:var(--s2);stroke:var(--s4)}
+.hs .lamp-ring{fill:var(--w2);opacity:.6}
+.hs .blade{fill:var(--s2)}
+.hs .hub{fill:var(--s3);stroke:var(--s4)}
+.hs .dial{fill:var(--dial)}
+.hs .arc{stroke:var(--mute);stroke-width:2.5}
+.hs .zone{stroke-width:5;stroke-dasharray:20 100}
+.hs .bad{stroke:var(--warn)}
+.hs .needle{fill:var(--ink)}
+.hs-needle{transform:rotate(-4.8deg)}
+.hs .name,.hs .unit{fill:var(--mute);font-size:13px}
+.hs .value{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.hs .warn{fill:none;stroke:var(--warn);stroke-width:2}
+.hs .tag,.hs .state{font-size:13px;text-anchor:middle}
+.hs .tag{font-weight:600}
+.hs .state{fill:var(--mute)}
+.hs-panel{position:absolute;right:416px;top:270px;width:246px;height:114px;padding:12px;border:1px solid var(--line);border-radius:6px;background:var(--bar);box-shadow:inset 0 1px var(--edge),0 8px 18px -10px #0008}
+.hs-panel>div:not(.hs-ask){display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px;text-align:center}
+.hs-panel>p{color:var(--mute)}
+.hs-panel p span{display:inline-grid}
+.hs-panel p span b{grid-area:1/1;color:var(--ink)}
+.hs .hs-ask{position:absolute;inset:-1px;padding:11px;border:2px solid var(--ink);border-radius:6px;background:var(--bar)}
+.hs-ask p{margin-bottom:10px;font-size:13px}
+.hs-ask .hs-btn{margin-right:8px}
+.hs-yes{background:var(--ink);color:var(--bar)}
+.hs-hand{position:absolute;left:0;top:0;opacity:0;filter:drop-shadow(0 2px 3px #0008)}
+.hs .hs-hand path{fill:#fff;stroke:#14171b;stroke-width:1.3}
+.hs .lip,.hs .vent{stroke:#0006;stroke-width:1.5}
+.hs .slot{stroke:var(--bg2);stroke-width:7;stroke-linecap:round}
+.hs .cast{fill:#000;fill-opacity:var(--cast)}
+.hs .mod{stroke:#0008;stroke-width:1}
+.hs .face{fill:#14181c}
+.hs .term{stroke:#0e1114;stroke-width:6;stroke-dasharray:6 1.6}
+.hs .port{fill:#0c0e11;stroke:#0009}
+.hs .mark{fill:#b4bdc7;font-size:11px;font-weight:600;text-anchor:middle}
+.hs .l{text-anchor:start}
+.hs .plc{fill:#e4e7eb;font-size:20px;font-weight:700;letter-spacing:.08em;text-anchor:middle}
+.hs .led{fill:#39424c}
+.hs .lamps{stroke:#39424c;stroke-width:8;stroke-dasharray:4.6 3}
+.hs .on,.hs .on rect{fill:var(--lamp)}
+.hs .on .glow{fill:url(#hs-glow)}
+.hs-code{margin:0 16px 16px 0;padding:6px 12px;border:1px solid var(--line);border-radius:6px;background:var(--code);overflow:hidden}
+.hs-code>span,.hs-ai span{display:block;margin-bottom:4px;color:var(--mute);font-size:12px}
+.hs pre{position:relative;font:12px/17px var(--__sl-font-mono);color:var(--ink);background:none;border:0;padding:0;overflow:visible;isolation:isolate}
+.hs s{text-decoration:none}
+.hs-code pre>s:not(.hs-timer),.hs u s{position:absolute;z-index:-1;inset:-1px -8px;border-radius:3px;background:#8fa6bd55;opacity:0}
+.hs-code pre>.trip:first-child,.hs u .trip{background:#ef7d0050}
+.hs u s{inset:-1px -3px}
+.hs-code .hs-timer{position:absolute;left:-8px;right:-8px;bottom:-1px;height:2px;background:var(--ink);transform:scaleX(0);transform-origin:0 0}
+.hs u{position:relative;text-decoration:none}
+.hs-ai pre i{display:none;font-style:normal}
+.hs-ai pre .wide{display:inline}
+.hs-ai pre b{color:var(--sl-color-text-accent)}
+.hs-ai{display:grid;grid-template-columns:1fr 686px;gap:24px;padding:14px 16px;border-top:1px solid var(--line);background:var(--bar)}
+.hs-ai p{margin-top:4px;font-size:15px;line-height:1.45}
+.hs-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;padding:14px 96px 0 0}
+.hs-steps>span{display:grid;gap:7px;align-content:start}
+.hs-steps>span>s{height:2px;background:var(--line)}
+.hs-steps s s{display:block;height:2px;background:var(--ink);transform-origin:0 0}
+.hs-steps span>span,.hs-steps b{grid-area:2/1;font-weight:400;color:var(--mute)}
+.hs-steps b{color:var(--ink)}
+.hs input{position:absolute;opacity:0;right:20px;bottom:4px}
+.hs label{position:absolute;right:0;bottom:0;display:flex;align-items:center;gap:6px;padding:5px 11px;border:1px solid var(--line);border-radius:99px;font-size:12px;cursor:pointer}
+.hs label svg path{fill:currentColor}
+.hs input:focus-visible~label{outline:2px solid var(--sl-color-text-accent);outline-offset:2px}
+.hs .to-play,.hs input:checked~label .to-pause{display:none}
+.hs input:checked~label .to-play{display:block}
+@container (max-width:67rem){
+.hs-main{grid-template-columns:1fr 360px}
+.hs-panel{right:376px;width:224px}
+.hs-ai{grid-template-columns:1fr 630px}
+.hs-ai pre{font-size:11px}
+.hs-code pre{font-size:11px}
+.r-rate{display:none}
+.hs .off{transform:translateX(-60px)}
+}
+@container (max-width:61rem){
+.r-rate{display:inline}
+.hs .off{transform:none}
+.hs-main{grid-template-columns:396px 1fr;grid-template-rows:412px 244px}
+.hs-plant{grid-area:1/1/2/3}
+.hs-code{margin:16px 16px 0 0;height:156px}
+.hs-panel{right:16px;width:240px}
+.hs .side{display:none}.hs .down{display:inline}
+.hs-ai{grid-template-columns:1fr;gap:14px}
+.hs-ai pre{font-size:12px}
+}
+@container (max-width:40rem){
+.hs-main{display:block}
+.hs-plant svg{width:calc(760 * 100cqw / 483);height:auto}
+.hs-plc svg{width:calc(400 * 100cqw / 483);height:auto}
+.hs-plant,.hs-plc{padding:0;margin-left:-5cqw}
+.hs .name,.hs .unit,.hs .tag,.hs .state{font-size:16px}
+.hs .value{font-size:25px}
+.hs .off,.hs .mark{display:none}
+.r-pressure{transform:translate(-82px,120px)}.r-rate{transform:translate(-180px,186px)}
+.hs-code{margin:0 12px 12px;height:auto}
+.hs-code pre,.hs-ai pre{font-size:11px}
+.hs-panel{position:relative;inset:auto;width:auto;height:104px;margin:0 12px 12px}
+.hs-ai{padding:14px 12px}
+.hs-ai pre i{display:inline}.hs-ai pre .wide{display:none}
+.hs .state.hs-tripped{transform:translateX(-14px)}
+.hs-top{padding:0 12px}.hs-top .project{display:none}
+.hs-strip{min-height:52px;padding:0 12px;font-size:12px}
+.hs-btn.hs-ack{padding:3px 8px;font-size:11px}
+.hs-strip>.hs-alarm{display:grid;grid-template-columns:auto 1fr auto;gap:2px 8px}
+.hs-strip em{grid-row:1/3}.hs-strip .hs-ack{grid-area:1/3/3/4}
+.hs-word{font-size:11px;grid-column:2}
+}
+@container (max-width:61rem){.hs-steps{padding-right:0;padding-bottom:44px}}
+@container (max-width:40rem){.hs-stage>div{display:grid}.hs-steps{order:-1;gap:6px;position:relative;padding:0 0 46px}.hs-steps>span>span{display:none}.hs-steps>span>b{position:absolute;left:0;bottom:14px;font-size:14px}.hs label{top:10px;bottom:auto}.hs input{top:10px;bottom:auto}}
+.hs input:checked~.hs-stage *{animation-play-state:paused}
+@media (prefers-reduced-motion:reduce){.hs *{animation:none!important}.hs .hs-steps b{opacity:1}.hs label,.hs input{display:none}}
+</style>
+<style is:inline set:html={css.join('')}></style>
