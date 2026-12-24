@@ -5,11 +5,12 @@
   <img alt="IRON" src="docs/assets/iron-wordmark.svg" width="300">
 </picture>
 
-### Build a pump station like a web app
+### Build a pump station, fast and free
 
 **The AI-first, open-source framework for industrial automation. Inspired by Ruby on Rails:
 an AI agent can write it, an engineer can read it, test it, and undo it.**<br>
 Tags, alarms, screens, PLC logic, and their tests: plain text, in one Git repository, checked and simulated by one binary.
+Rust in the engine, Svelte on the screen.
 
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Status](https://img.shields.io/badge/status-prototype-orange.svg)](#ironed-and-still-wrinkled)
@@ -51,7 +52,8 @@ Rails let two people build in a weekend what used to take a company. Then came
 libraries, then agents. Farms, water, and factories are still waiting: months of
 work, closed files, a fee for every tag.
 
-**We want a pump station to be as easy to start, share, and improve as a web app.**
+**We want a pump station that anyone can start in an evening, share with a link,
+and improve for free.**
 
 - **Describe** the equipment once, in text anyone can read.
 - **Install** a proven pump like a library: its screen, alarms, logic, and tests.
