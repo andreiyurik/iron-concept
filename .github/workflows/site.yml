@@ -7,7 +7,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: site-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: site-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   site:
