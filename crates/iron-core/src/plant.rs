@@ -61,7 +61,7 @@ impl<'a> Plant<'a> {
         let generated: Vec<_> = project
             .tags
             .iter()
-            .filter(|(path, _)| !self.computes(path.as_str()))
+            .filter(|(path, _)| self.why_not_set(path.as_str()).is_none())
             .filter_map(|(path, tag)| Some((path.as_str(), tag.simulation()?)))
             .collect();
         let position = |name: &str| generated.iter().position(|(path, _)| *path == name);
@@ -78,8 +78,13 @@ impl<'a> Plant<'a> {
         Ok(process.into_iter().map(|(_, moving)| moving).collect())
     }
 
-    pub(crate) fn computes(&self, path: &str) -> bool {
-        self.units.iter().flat_map(|u| &u.logic.tags).any(|t| t.flow == Flow::PlcToScada && t.path.as_str() == path)
+    pub(crate) fn why_not_set(&self, path: &str) -> Option<&'static str> {
+        let bound = self.units.iter().flat_map(|u| &u.logic.tags).find(|t| t.path.as_str() == path)?;
+        match bound.flow {
+            Flow::FieldToPlc => None,
+            Flow::PlcToScada => Some("is computed by the PLC program and cannot be set; set what the program reads, or send a command"),
+            Flow::CommandToPlc => Some("shows what a command writes and cannot be set; send the command in the timeline"),
+        }
     }
 
     pub(crate) fn hold(&mut self, path: &str) {
@@ -136,7 +141,7 @@ impl<'a> Plant<'a> {
 
     fn publish(&self, project: &Project, engine: &mut Engine) {
         for unit in &self.units {
-            for bound in unit.logic.tags.iter().filter(|t| t.flow == Flow::PlcToScada) {
+            for bound in unit.logic.tags.iter().filter(|t| t.flow != Flow::FieldToPlc) {
                 let Some((raw, tag)) = unit.plc.read(&bound.variable).zip(project.tags.get(&bound.path)) else { continue };
                 engine.samples.insert(bound.path.to_string(), to_engineering(tag, raw));
             }

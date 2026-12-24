@@ -336,6 +336,34 @@ fn req_plc_013_what_xml_or_codesys_cannot_hold_is_refused_at_its_line() {
     assert_eq!(plcopen::export(&without_program(&example()), PLC).err().unwrap()[0].code, "IRON-E158");
 }
 
+#[test]
+fn req_plc_013_every_elementary_type_is_written_as_itself_and_none_as_a_name() {
+    const TYPES: [&str; 23] = [
+        "BOOL", "BYTE", "WORD", "DWORD", "LWORD", "SINT", "INT", "DINT", "LINT", "USINT", "UINT", "UDINT", "ULINT", "REAL", "LREAL",
+        "TIME", "DATE", "TOD", "DT", "LTIME", "LDATE", "LTOD", "LDT",
+    ];
+    let members: String = TYPES.iter().map(|ty| format!("    of_{ty} : {ty};\n")).collect();
+    let members = members + "    with_a_value : TIME := T#5s;\n    in_small_letters : time := T#5s;\n";
+    let mut files = example();
+    files.insert("plc/ps_plc/ST_All.st".into(), format!("TYPE ST_All :\nSTRUCT\n{members}END_STRUCT\nEND_TYPE\n"));
+    let xml = exported(&files);
+    for ty in TYPES {
+        assert!(!xml.contains(&format!("<derived name=\"{ty}\"")), "{ty} is written as a name");
+        assert!(xml.contains(&format!("<{ty} />")), "{ty} is missing");
+    }
+    assert_eq!(imported(&files, &xml).files, Files::new());
+}
+
+#[test]
+fn req_plc_013_a_tag_on_a_commands_variable_is_not_said_to_be_computed() {
+    let mut files = example();
+    let station = files.get_mut("config/tags/station.yaml").unwrap();
+    station.push_str("  run:\n    source: modbus://ps_plc/coil/0x0000\n    type: bool\n");
+    let export = plcopen::export(&files, PLC).unwrap();
+    let flows: Vec<_> = export.points.iter().filter(|p| p.variable == "station_run").map(|p| (p.kind, p.flow)).collect();
+    assert_eq!(flows, [("command", "the program reads it"), ("tag", "a command writes it, the program reads it")]);
+}
+
 fn documented_limit(xml: &str) -> String {
     replaced(
         xml,

@@ -658,11 +658,10 @@ impl Reader<'_> {
             };
             return Ok(Type::Text { wide, length });
         }
-        if self.take(&TokenType::Identifier) {
-            return Ok(Type::Named(self.slice(from)));
-        }
         let word = self.tokens.get(self.at).map(|t| t.text.clone()).unwrap_or_default();
-        let Some(of) = elementary(&word) else { return self.refuse("a type") };
+        let Some(of) = elementary(&word) else {
+            return if self.take(&TokenType::Identifier) { Ok(Type::Named(self.slice(from))) } else { self.refuse("a type") };
+        };
         self.at += 1;
         if !self.take(&TokenType::LeftParen) {
             return Ok(of);

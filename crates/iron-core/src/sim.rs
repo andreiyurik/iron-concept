@@ -255,11 +255,10 @@ impl Engine {
             let value = match project.tags.get(e.key.as_str()) {
                 None => Err(format!("unknown tag '{}'", e.key)),
                 Some(tag) if tag.derived.is_some() => Err(format!("'{}' is derived and cannot be set", e.key)),
-                Some(_) if plant.computes(&e.key) => Err(format!(
-                    "'{}' is computed by the PLC program and cannot be set; set what the program reads, or send a command",
-                    e.key
-                )),
-                Some(tag) => literal(&e.value, tag.ty).ok_or_else(|| format!("wrong value type for '{}'", e.key)),
+                Some(tag) => match plant.why_not_set(&e.key) {
+                    Some(reason) => Err(format!("'{}' {reason}", e.key)),
+                    None => literal(&e.value, tag.ty).ok_or_else(|| format!("wrong value type for '{}'", e.key)),
+                },
             };
             match value {
                 Ok(value) => {

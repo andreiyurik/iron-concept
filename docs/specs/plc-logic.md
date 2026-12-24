@@ -135,6 +135,7 @@ written as an underscore:
 | command `station.run` | `VAR_INPUT station_run : BOOL;` | the Command Service asks |
 | tag `pump_1.motor_current` | `VAR_INPUT pump_1_motor_current : REAL;` | the field drives it, the PLC reads it and publishes it |
 | tag `pump_1.fault` | `VAR_OUTPUT pump_1_fault : BOOL;` | the program computes it |
+| tag `station.run`, beside the command | the command's `VAR_INPUT` | shows what the command wrote |
 
 - Every tag and command on the connection MUST have its variable in the
   program's `VAR_INPUT` or `VAR_OUTPUT`, with the matching type, and a
@@ -193,7 +194,7 @@ runs the program one cycle at a time in simulated time:
   project and scenario MUST give the same result. `REQ-PLC-007 unit`
 - `set` drives a tag the program reads, and holds it from then on in place of
   its generator. `command` writes a command's value after checking its type
-  and `limits`. Setting a tag the program computes MUST fail the scenario, as
+  and `limits`. Setting a tag the program computes or a command writes MUST fail the scenario, as
   MUST a command no program receives. `REQ-PLC-008 unit`
 - `expect` MUST accept a tag path with a value beside an alarm with a state,
   and a failure MUST name both the expected and the actual value. Numbers
