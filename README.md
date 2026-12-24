@@ -139,8 +139,6 @@ the [long comparison](docs/vision/honest-comparison.md) says so too.
 ## Try it
 
 You need a 64-bit Linux with curl and Git. No device, Docker, database, or login.
-Error 404 means that the first release is not published yet:
-[build IRON from source](docs/guides/first-project.md#1-install) until then.
 
 ```bash
 curl -fsSL https://github.com/andreiyurik/iron-concept/releases/latest/download/install.sh | sh
@@ -206,7 +204,7 @@ short version; every feature and its limits are in [status](docs/status.md).
 | Real hardware | No PLC, no RS-485 bus, no Raspberry Pi has been tried. **Got one? You are the most useful person on this page** |
 | CODESYS | Nobody has opened our export in the real thing, and none of eight public programs imported without a change |
 | PLC download | IRON simulates your logic; your PLC tool still loads it into the controller |
-| Speed and endurance | Not measured. 100,000 tags is a **target**, and no 72-hour run has passed yet |
+| Speed and endurance | [Measured](docs/status.md#measured) on one laptop: 2,000 changing values per second without a loss, and a 24-hour run. 100,000 tags is a **target** |
 | Not built | EtherNet/IP, several servers, `iron deploy`, a PLC runtime of our own ([deferred, and why](docs/business/deferred.md)) |
 
 <details>
@@ -237,7 +235,8 @@ short version; every feature and its limits are in [status](docs/status.md).
 [Roadmap](docs/business/roadmap.md) · [Hardware](docs/guides/hardware.md) ·
 [Working with an agent](docs/guides/working-with-an-agent.md)
 
-Every performance number here is a cited benchmark or labeled a **target**. If
+Every performance number here is a cited benchmark, a measurement with its
+conditions, or labeled a **target**. If
 you find marketing where engineering should be, it is a bug: report it.
 
 <div align="center"><br>

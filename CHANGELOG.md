@@ -2,12 +2,14 @@
 
 What changed for people who use IRON, and what to do about it.
 
-## 0.1.0 (not released yet)
+## 0.1.0 (2026-12-25)
 
 The first release. What works and what does not is in
 [docs/status.md](https://github.com/andreiyurik/iron-concept/blob/main/docs/status.md).
 IRON has never run on a real PLC or a real site.
 
+- Measured on one laptop: 2,000 changing values per second without a loss, and a
+  24-hour run ([conditions](https://github.com/andreiyurik/iron-concept/blob/main/docs/status.md#measured)).
 - One command installs or upgrades IRON on a 64-bit Linux, Intel, AMD, or ARM
   ([guide](https://github.com/andreiyurik/iron-concept/blob/main/docs/guides/first-project.md#1-install)).
 - `iron backup FILE` saves a running site's data in one file, and
