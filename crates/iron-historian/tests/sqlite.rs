@@ -517,3 +517,59 @@ fn req_his_012_020_an_open_gap_corrects_stored_buckets_and_the_closed_one_replac
     assert_eq!(h.open_gaps().unwrap(), []);
     assert_eq!(covered(&h), [(0, MINUTE), (4 * MINUTE, MINUTE)]);
 }
+
+fn commits_in_the_log(dir: &TempDir) -> usize {
+    let log = std::fs::read(dir.join(&format!("{DB}-wal"))).unwrap();
+    let page = u32::from_be_bytes(log[8..12].try_into().unwrap()) as usize;
+    let salt = &log[16..24];
+    log[32..].chunks_exact(24 + page).filter(|frame| &frame[8..16] == salt && frame[4..8] != [0; 4]).count()
+}
+
+fn many_tags(dir: &TempDir, retention: Retention) -> (SqliteHistorian, rusqlite::Connection) {
+    let mut h = open(dir, retention);
+    h.write(&[sample(TAG, 0, 1.0)]).unwrap();
+    let reader = rusqlite::Connection::open(dir.join(DB)).unwrap();
+    reader.execute_batch("BEGIN; SELECT count(*) FROM tags;").unwrap();
+    let batch: Vec<DataMessage> = (0..MANY).flat_map(|i| [0, MINUTE].map(|ts| sample(&format!("a.t{i}"), ts, 1.0))).collect();
+    h.write(&batch).unwrap();
+    (h, reader)
+}
+
+const MANY: usize = 600;
+
+#[test]
+fn req_his_021_averages_of_many_tags_share_their_transactions() {
+    let dir = TempDir::new("shared-averages");
+    let (mut h, _reader) = many_tags(&dir, forever());
+    let before = commits_in_the_log(&dir);
+    assert!(h.maintain_at(2 * MINUTE).unwrap().buckets_computed >= 2 * MANY);
+    let commits = commits_in_the_log(&dir) - before;
+    assert!((1..=MANY / 4).contains(&commits), "{commits} commits for {MANY} tags");
+}
+
+#[test]
+fn req_his_021_deletions_of_many_tags_share_their_transactions() {
+    let dir = TempDir::new("shared-deletions");
+    let (mut h, _reader) = many_tags(&dir, retention(DAY_MS));
+    h.maintain_at(2 * MINUTE).unwrap();
+    let before = commits_in_the_log(&dir);
+    assert_eq!(h.maintain_at(3 * DAY_MS).unwrap().samples_deleted, 2 * MANY + 1);
+    let commits = commits_in_the_log(&dir) - before;
+    assert!((1..=MANY / 2).contains(&commits), "{commits} commits for {MANY} tags");
+}
+
+#[test]
+fn req_his_021_a_writer_gets_in_while_maintenance_is_under_way() {
+    let dir = TempDir::new("writer-gets-in");
+    let (mut h, reader) = many_tags(&dir, forever());
+    drop(reader);
+    let mut writer = open(&dir, forever());
+    let maintaining = std::thread::spawn(move || h.maintain_at(2 * DAY_MS).unwrap());
+    let mut written = 0;
+    while !maintaining.is_finished() {
+        writer.write(&[sample(TAG, 2 * DAY_MS + written, 1.0)]).unwrap();
+        written += 1;
+    }
+    maintaining.join().unwrap();
+    assert!(written >= 2, "{written} writes got in");
+}

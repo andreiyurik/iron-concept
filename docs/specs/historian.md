@@ -305,6 +305,10 @@ hour contained BAD data.
   stores it. A duplicate changes nothing and invalidates nothing. `REQ-HIS-012 integration`
 - In SQLite, `iron-server` maintains rollups by recomputing stale and newly
   closed buckets; in TimescaleDB, continuous aggregates do it.
+- One commit waits for the disk, and new samples wait for the write lock. SQLite
+  maintenance MUST therefore put the work of many tags, averages and deletions
+  alike, into shared transactions, begin no further tag in a transaction that
+  has run for 50 ms, and leave the lock free for 25 ms before the next one. `REQ-HIS-021 integration`
 
 ## Compression and retention
 
@@ -361,8 +365,8 @@ been brought up to date, with the **raw horizon** `now − raw`:
 - Keeping the sample in force at the horizon is what lets a query that
   starts at the horizon still return the value in force there; a sample
   that has lapsed by the horizon is not in force and is deleted too.
-- Deletions run in batches, each its own transaction, so retention never
-  holds the write lock long enough to stall ingest.
+- Deletions run in bounded batches in short transactions (`REQ-HIS-021`), so
+  retention never holds the write lock long enough to stall ingest.
 - A sample older than the raw horizon of the last retention run, a gap
   marker that ended before it, and an alarm event older than the last
   alarm horizon MUST be accepted and discarded rather than stored, and a bucket that starts
