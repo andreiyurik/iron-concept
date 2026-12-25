@@ -41,10 +41,12 @@ pub async fn upgrade(State(api): State<Arc<Api>>, token: Option<Extension<Token>
 }
 
 async fn send(socket: &mut WebSocket, closing: &mut watch::Receiver<Option<u16>>, message: &JsonValue) -> bool {
-    tokio::select! {
-        sent = socket.send(Message::text(message.to_string())) => sent.is_ok(),
-        _ = closed(closing) => false,
-    }
+    let code = tokio::select! {
+        sent = socket.send(Message::text(message.to_string())) => return sent.is_ok(),
+        code = closed(closing) => code,
+    };
+    close(socket, code, reason(code)).await;
+    false
 }
 
 async fn close(socket: &mut WebSocket, code: u16, reason: &'static str) {

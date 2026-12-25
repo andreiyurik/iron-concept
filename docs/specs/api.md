@@ -389,7 +389,9 @@ server → client   {"type": "dev", "generation": 2, "config": "…", "status": 
   when `iron dev` applies a new configuration by restarting the site
   (any change but one of mimics and dashboards alone, [cli.md](cli.md#iron-dev)), with
   code 1012; when its
-  session ends, with code 4001 (`REQ-SEC-013`). A client
+  session ends, with code 4001 (`REQ-SEC-013`). A shutdown or a restart in the middle of a
+  message MUST still send its code after that message, unless the client does not
+  read for 1 s. `REQ-API-036 integration` A client
   reconnects, reads `/api/v1/tags` again, and subscribes again; the new
   snapshot replaces whatever it showed.
 

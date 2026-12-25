@@ -5,7 +5,7 @@
 > inline. This page exists so a requirement can be found by identifier
 > and so a test can name what it proves.
 
-644 requirements: 590 implemented, 32 pending, 7 untested, 7 review-only, 8 retired.
+645 requirements: 591 implemented, 32 pending, 7 untested, 7 review-only, 8 retired.
 Test levels are defined in [specs/testing.md](specs/testing.md); `ci` is a
 static check, `review` is not automatically testable. A requirement is
 implemented when a test names it; `pending` (not built yet) and
@@ -106,6 +106,7 @@ stays here and is never assigned again.
 | `REQ-API-033` | integration | implemented | [api](specs/api.md) | A command or a change of manual mode whose `mark` the server no longer accepts (command-path.md) MUST be answered 409 `late` with a message that no… | `lost-link.spec.ts: REQ-API-033`, `req_api_033_034_035_a_late_request_is_answered_as_unsent_and_an_unreadable_record_as_unknown` |
 | `REQ-API-034` | integration | implemented | [api](specs/api.md) | When the server cannot tell whether a command was sent, it MUST answer 503 `outcome_unknown` with `{"error", "request_id", "id"}`, `id` null when i… | `req_api_033_034_035_a_late_request_is_answered_as_unsent_and_an_unreadable_record_as_unknown` |
 | `REQ-API-035` | integration | implemented | [api](specs/api.md) | `GET /api/v1/requests/{request_id}` MUST answer `{"command": record}` for the command journaled under that `request_id`, however old, or 404 `unkno… | `req_api_033_034_035_a_late_request_is_answered_as_unsent_and_an_unreadable_record_as_unknown` |
+| `REQ-API-036` | integration | implemented | [api](specs/api.md) | When the server shuts down it closes every WebSocket with code 1001; when `iron dev` applies a new configuration by restarting the site (any change… | `req_api_036_a_shutdown_in_the_middle_of_a_message_still_says_why_it_closes` |
 | `REQ-CFG-001` | integration | implemented | [config-lifecycle](specs/config-lifecycle.md) | An apply MUST NOT lose buffered samples or alarm events. | `req_cli_008_req_cfg_001_a_valid_save_is_applied_in_process_once_per_burst_and_history_is_kept` |
 | `REQ-CFG-002` | integration | pending | [config-lifecycle](specs/config-lifecycle.md) | **`iron deploy` MUST refuse** to deploy onto a target holding adjustments that the commit being deployed does not contain, and MUST name them. The… |  |
 | `REQ-CFG-003` | integration | implemented | [config-lifecycle](specs/config-lifecycle.md) | **Alarm state survives an apply.** An alarm whose definition did not change MUST keep its state (active, acknowledged, shelved). A deploy must not… | `req_cfg_003_req_cfg_011_an_acknowledged_active_alarm_is_never_annunciated_again_across_reloads`, `req_cfg_003_req_cfg_011_req_edg_034_alarm_state_survives_a_reload_and_follows_the_new_definition`, `req_cli_018_req_cfg_003_a_mimic_only_save_is_swapped_in_place_and_the_site_keeps_running_with_its_state` |
