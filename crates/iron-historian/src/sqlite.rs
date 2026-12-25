@@ -8,9 +8,12 @@ use iron_sqlite::{Integrity, Migration, Profile};
 use rusqlite::{params, Connection, ErrorCode, OptionalExtension, Transaction, TransactionBehavior};
 use std::collections::HashMap;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 pub const MIGRATIONS: &[Migration] = &[Migration { version: 1, sql: V1 }];
 pub const SCHEMA_VERSION: i64 = iron_sqlite::latest(MIGRATIONS);
+pub const LONGEST_HOLD: Duration = Duration::from_millis(50);
+pub const LET_WRITERS_IN: Duration = Duration::from_millis(25);
 
 const V1: &str = "
 CREATE TABLE tags (id INTEGER PRIMARY KEY, path TEXT NOT NULL UNIQUE, area TEXT NOT NULL);
@@ -231,6 +234,110 @@ fn gap_marker(row: &rusqlite::Row<'_>) -> rusqlite::Result<GapMarker> {
     })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Step {
+    Next,
+    Again,
+    Stop,
+}
+
+fn in_short_transactions<T>(
+    conn: &mut Connection,
+    items: &[T],
+    mut step: impl FnMut(&Transaction<'_>, &T) -> Result<Step, Error>,
+) -> Result<(), Error> {
+    let mut at = 0;
+    while at < items.len() {
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let began = Instant::now();
+        let mut stopped = false;
+        while at < items.len() && !stopped && began.elapsed() < LONGEST_HOLD {
+            match step(&tx, &items[at])? {
+                Step::Next => at += 1,
+                Step::Again => break,
+                Step::Stop => stopped = true,
+            }
+        }
+        tx.commit()?;
+        if stopped {
+            return Ok(());
+        }
+        if at < items.len() {
+            std::thread::sleep(LET_WRITERS_IN);
+        }
+    }
+    Ok(())
+}
+
+fn refresh_tag(tx: &Transaction<'_>, tag: &TagRow, limit: Millis, window: i64, now: Timestamp, budget: &mut usize) -> Result<usize, Error> {
+    let raw_horizon = horizons(tx)?.raw;
+    let since = stale_since(tx, tag.id)?;
+    let Some(first) = first_sample(tx, tag.id)? else {
+        tx.execute("DELETE FROM stale WHERE tag_id = ?1", params![tag.id])?;
+        return Ok(0);
+    };
+    let mut computed = 0;
+    for width in Width::ALL {
+        let w = width.span();
+        let closed = width.floor(now);
+        let done = progress(tx, tag.id, width)?;
+        let start = match (done, since) {
+            (Some(d), Some(s)) => d.min(width.floor(s)),
+            (Some(d), None) => d,
+            (None, Some(s)) => width.floor(s),
+            (None, None) => width.floor(first),
+        };
+        let mut t = start.max(recompute_from(width, raw_horizon)).max(width.floor(first));
+        while t < closed && *budget > 0 {
+            let end = closed.min(t.saturating_add(w.saturating_mul(window)));
+            let fetched = fetch(tx, tag.id, &tag.area, t, end)?;
+            let history = fetched.history(limit);
+            let rows = history.buckets(t, end, width);
+            replace_buckets(tx, tag.id, width, t, end, &rows)?;
+            computed += rows.len();
+            *budget = budget.saturating_sub(rows.len().max(1));
+            let carried = history.in_force(end.saturating_sub(Millis::ONE)).is_some();
+            t = end;
+            if t < closed && !carried {
+                let next = next_sample(tx, tag.id, t)?;
+                let skip_to = next.map_or(closed, |n| width.floor(n).min(closed));
+                if skip_to > t {
+                    tx.execute(
+                        "DELETE FROM rollups WHERE tag_id = ?1 AND width = ?2 AND start >= ?3 AND start < ?4",
+                        params![tag.id, w.as_ms(), t.epoch_ms(), skip_to.epoch_ms()],
+                    )?;
+                    t = skip_to;
+                }
+            }
+        }
+        tx.execute(
+            "INSERT INTO rollup_progress (tag_id, width, done_until) VALUES (?1, ?2, ?3) \
+             ON CONFLICT (tag_id, width) DO UPDATE SET done_until = excluded.done_until",
+            params![tag.id, w.as_ms(), t.min(closed).epoch_ms()],
+        )?;
+    }
+    tx.execute("DELETE FROM stale WHERE tag_id = ?1", params![tag.id])?;
+    Ok(computed)
+}
+
+fn delete_outlived_samples(tx: &Transaction<'_>, tag: &TagRow, in_force: &InForce, h: Timestamp, batch: usize) -> Result<usize, Error> {
+    let keep: Option<Timestamp> =
+        tx.query_row("SELECT max(ts) FROM samples WHERE tag_id = ?1 AND ts <= ?2", params![tag.id, h.epoch_ms()], |r| at_most(r, 0))?;
+    let Some(keep) = keep else { return Ok(0) };
+    let hidden: bool = tx.query_row(
+        "SELECT EXISTS (SELECT 1 FROM area_gaps WHERE area = ?1 AND from_ts <= ?2 AND to_ts > ?3)",
+        params![tag.area, h.epoch_ms(), keep.epoch_ms()],
+        |r| r.get(0),
+    )?;
+    let lapsed = in_force.lapsed(&tag.path, keep, h);
+    let kept = if hidden || lapsed || keep == h { Timestamp::MAX } else { keep };
+    Ok(tx.execute(
+        "DELETE FROM samples WHERE (tag_id, ts) IN \
+         (SELECT tag_id, ts FROM samples WHERE tag_id = ?1 AND ts < ?2 AND ts <> ?3 LIMIT ?4)",
+        params![tag.id, h.epoch_ms(), kept.epoch_ms(), i64::try_from(batch).unwrap_or(i64::MAX)],
+    )?)
+}
+
 fn all_tags(conn: &Connection) -> Result<Vec<TagRow>, Error> {
     let mut stmt = conn.prepare("SELECT id, path, area FROM tags ORDER BY id")?;
     let tags =
@@ -355,74 +462,18 @@ impl SqliteHistorian {
         Ok(conn.query_row("SELECT id, area FROM tags WHERE path = ?1", params![tag.as_str()], |r| Ok((r.get(0)?, r.get(1)?))).optional()?)
     }
 
-    fn refresh_tag(&mut self, tag: &TagRow, now: Timestamp, budget: &mut usize) -> Result<usize, Error> {
-        let limit = self.in_force.for_tag(&tag.path);
-        let window = self.limits.window_buckets;
-        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let raw_horizon = horizons(&tx)?.raw;
-        let since = stale_since(&tx, tag.id)?;
-        let Some(first) = first_sample(&tx, tag.id)? else {
-            tx.execute("DELETE FROM stale WHERE tag_id = ?1", params![tag.id])?;
-            tx.commit()?;
-            return Ok(0);
-        };
-        let mut computed = 0;
-        for width in Width::ALL {
-            let w = width.span();
-            let closed = width.floor(now);
-            let done = progress(&tx, tag.id, width)?;
-            let start = match (done, since) {
-                (Some(d), Some(s)) => d.min(width.floor(s)),
-                (Some(d), None) => d,
-                (None, Some(s)) => width.floor(s),
-                (None, None) => width.floor(first),
-            };
-            let mut t = start.max(recompute_from(width, raw_horizon)).max(width.floor(first));
-            while t < closed && *budget > 0 {
-                let end = closed.min(t.saturating_add(w.saturating_mul(window)));
-                let fetched = fetch(&tx, tag.id, &tag.area, t, end)?;
-                let history = fetched.history(limit);
-                let rows = history.buckets(t, end, width);
-                replace_buckets(&tx, tag.id, width, t, end, &rows)?;
-                computed += rows.len();
-                *budget = budget.saturating_sub(rows.len().max(1));
-                let carried = history.in_force(end.saturating_sub(Millis::ONE)).is_some();
-                t = end;
-                if t < closed && !carried {
-                    let next = next_sample(&tx, tag.id, t)?;
-                    let skip_to = next.map_or(closed, |n| width.floor(n).min(closed));
-                    if skip_to > t {
-                        tx.execute(
-                            "DELETE FROM rollups WHERE tag_id = ?1 AND width = ?2 AND start >= ?3 AND start < ?4",
-                            params![tag.id, w.as_ms(), t.epoch_ms(), skip_to.epoch_ms()],
-                        )?;
-                        t = skip_to;
-                    }
-                }
-            }
-            tx.execute(
-                "INSERT INTO rollup_progress (tag_id, width, done_until) VALUES (?1, ?2, ?3) \
-                 ON CONFLICT (tag_id, width) DO UPDATE SET done_until = excluded.done_until",
-                params![tag.id, w.as_ms(), t.min(closed).epoch_ms()],
-            )?;
-        }
-        tx.execute("DELETE FROM stale WHERE tag_id = ?1", params![tag.id])?;
-        tx.commit()?;
-        Ok(computed)
-    }
-
     fn refresh(&mut self, now: Timestamp, done: &mut Maintained) -> Result<(), Error> {
         let mut budget = self.limits.buckets_per_run;
-        for tag in all_tags(&self.conn)? {
+        let (in_force, window) = (&self.in_force, self.limits.window_buckets);
+        let tags = all_tags(&self.conn)?;
+        in_short_transactions(&mut self.conn, &tags, |tx, tag| {
             if budget == 0 {
-                done.rollups_pending = true;
-                break;
+                return Ok(Step::Stop);
             }
-            done.buckets_computed += self.refresh_tag(&tag, now, &mut budget)?;
-        }
-        if budget == 0 {
-            done.rollups_pending = true;
-        }
+            done.buckets_computed += refresh_tag(tx, tag, in_force.for_tag(&tag.path), window, now, &mut budget)?;
+            Ok(Step::Next)
+        })?;
+        done.rollups_pending = budget == 0;
         Ok(())
     }
 
@@ -456,26 +507,14 @@ impl SqliteHistorian {
         let retention = self.retention;
         if let Some(h) = retention.raw.horizon(now) {
             self.set_horizon("raw", h)?;
-            for tag in all_tags(&self.conn)? {
-                let keep: Option<Timestamp> = self.conn.query_row(
-                    "SELECT max(ts) FROM samples WHERE tag_id = ?1 AND ts <= ?2",
-                    params![tag.id, h.epoch_ms()],
-                    |r| at_most(r, 0),
-                )?;
-                let Some(keep) = keep else { continue };
-                let hidden: bool = self.conn.query_row(
-                    "SELECT EXISTS (SELECT 1 FROM area_gaps WHERE area = ?1 AND from_ts <= ?2 AND to_ts > ?3)",
-                    params![tag.area, h.epoch_ms(), keep.epoch_ms()],
-                    |r| r.get(0),
-                )?;
-                let lapsed = self.in_force.lapsed(&tag.path, keep, h);
-                let kept = if hidden || lapsed || keep == h { Timestamp::MAX } else { keep };
-                done.samples_deleted += self.delete_batched(
-                    "DELETE FROM samples WHERE (tag_id, ts) IN \
-                     (SELECT tag_id, ts FROM samples WHERE tag_id = ?1 AND ts < ?2 AND ts <> ?3 LIMIT ?4)",
-                    &[tag.id, h.epoch_ms(), kept.epoch_ms()],
-                )?;
-            }
+            let in_force = &self.in_force;
+            let batch = self.limits.delete_batch;
+            let tags = all_tags(&self.conn)?;
+            in_short_transactions(&mut self.conn, &tags, |tx, tag| {
+                let deleted = delete_outlived_samples(tx, tag, in_force, h, batch)?;
+                done.samples_deleted += deleted;
+                Ok(if deleted < batch { Step::Next } else { Step::Again })
+            })?;
             done.gaps_deleted += self.delete_batched(
                 "DELETE FROM gaps WHERE (edge, areas, from_ts, to_ts) IN \
                  (SELECT edge, areas, from_ts, to_ts FROM gaps WHERE to_ts < ?1 LIMIT ?2)",
