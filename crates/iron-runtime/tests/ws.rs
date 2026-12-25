@@ -242,3 +242,22 @@ async fn req_api_012_a_slow_client_gets_the_latest_state_coalesced() {
     assert!(coalesced > 0, "a client that did not read while 6000 updates were produced missed updates, counted in coalesced");
     site.shutdown().await.unwrap();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn req_api_036_a_shutdown_in_the_middle_of_a_message_still_says_why_it_closes() {
+    let long = "x".repeat(4_000_000);
+    let tags = format!(
+        "plant:\n  level:\n    source: \"sim://sine:40:60:60s\"\n    type: float64\n    unit: m\n    range: [0, 100]\n    alarms:\n      high: {{ limit: 10, priority: 2, message: \"{long}\", cause: \"{long}\" }}\n"
+    );
+    let f = fixture("ws-close-mid-message", &[("config/tags/plant.yaml", &tags)]);
+    let site = start(&f).await;
+    let mut ws = connect(site.address, Some(4096)).await;
+    assert_eq!(json_message(&mut ws).await["type"], "hello");
+    subscribe(&mut ws, &[], true).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let stopping = tokio::spawn(site.shutdown());
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(closed_with(&mut ws).await, 1001);
+    stopping.await.unwrap().unwrap();
+}
