@@ -241,6 +241,15 @@ enum Step {
     Stop,
 }
 
+fn commit_and_let_writers_in(tx: Transaction<'_>, changes_before: u64) -> Result<(), Error> {
+    let wrote = tx.total_changes() > changes_before;
+    tx.commit()?;
+    if wrote {
+        std::thread::sleep(LET_WRITERS_IN);
+    }
+    Ok(())
+}
+
 fn in_short_transactions<T>(
     conn: &mut Connection,
     items: &[T],
@@ -249,6 +258,7 @@ fn in_short_transactions<T>(
     let mut at = 0;
     while at < items.len() {
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changes_before = tx.total_changes();
         let began = Instant::now();
         let mut stopped = false;
         while at < items.len() && !stopped && began.elapsed() < LONGEST_HOLD {
@@ -258,12 +268,9 @@ fn in_short_transactions<T>(
                 Step::Stop => stopped = true,
             }
         }
-        tx.commit()?;
+        commit_and_let_writers_in(tx, changes_before)?;
         if stopped {
             return Ok(());
-        }
-        if at < items.len() {
-            std::thread::sleep(LET_WRITERS_IN);
         }
     }
     Ok(())
@@ -478,29 +485,26 @@ impl SqliteHistorian {
     }
 
     fn delete_batched(&mut self, sql: &str, args: &[i64]) -> Result<usize, Error> {
-        let batch = i64::try_from(self.limits.delete_batch).unwrap_or(i64::MAX);
+        let batch = self.limits.delete_batch;
+        let limit = i64::try_from(batch).unwrap_or(i64::MAX);
         let mut total = 0;
-        loop {
-            let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-            let mut values: Vec<&dyn rusqlite::ToSql> = args.iter().map(|a| a as &dyn rusqlite::ToSql).collect();
-            values.push(&batch);
-            let n = tx.execute(sql, values.as_slice())?;
-            tx.commit()?;
-            total += n;
-            if i64::try_from(n).unwrap_or(i64::MAX) < batch {
-                return Ok(total);
-            }
-        }
+        in_short_transactions(&mut self.conn, &[()], |tx, ()| {
+            let values = args.iter().chain([&limit]);
+            let deleted = tx.execute(sql, rusqlite::params_from_iter(values))?;
+            total += deleted;
+            Ok(if deleted < batch { Step::Next } else { Step::Again })
+        })?;
+        Ok(total)
     }
 
     fn set_horizon(&mut self, column: &str, value: Timestamp) -> Result<(), Error> {
         let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let changes_before = tx.total_changes();
         tx.execute(
             &format!("INSERT INTO horizons (id, {column}) VALUES (1, ?1) ON CONFLICT (id) DO UPDATE SET {column} = max(coalesce({column}, ?1), ?1)"),
             params![value.epoch_ms()],
         )?;
-        tx.commit()?;
-        Ok(())
+        commit_and_let_writers_in(tx, changes_before)
     }
 
     fn retain(&mut self, now: Timestamp, done: &mut Maintained) -> Result<(), Error> {
