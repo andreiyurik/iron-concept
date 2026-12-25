@@ -308,7 +308,7 @@ hour contained BAD data.
 - One commit waits for the disk, and new samples wait for the write lock. SQLite
   maintenance MUST therefore put the work of many tags, averages and deletions
   alike, into shared transactions, begin no further tag in a transaction that
-  has run for 50 ms, and leave the lock free for 25 ms before the next one. `REQ-HIS-021 integration`
+  has run for 50 ms, and leave the lock free for 25 ms after each that wrote something. `REQ-HIS-021 integration`
 
 ## Compression and retention
 

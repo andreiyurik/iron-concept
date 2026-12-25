@@ -4,7 +4,7 @@ use common::{alarm, at, forever, gap, in_force, ms, open, open_with, sample, sam
 use iron_domain::history::{Bucket, Item, Keep, Lost, Retention, Stored, Width};
 use iron_domain::transport::{AlarmTransition, DataMessage};
 use iron_domain::{Quality, Value};
-use iron_historian::{Error, Limits, SqliteHistorian, Storage, SCHEMA_VERSION};
+use iron_historian::{Error, Limits, Maintained, SqliteHistorian, Storage, SCHEMA_VERSION};
 use iron_testkit::repo::vector;
 use serde_json::Value as J;
 
@@ -537,6 +537,21 @@ fn many_tags(dir: &TempDir, retention: Retention) -> (SqliteHistorian, rusqlite:
 
 const MANY: usize = 600;
 
+fn writes_during_maintenance(dir: &TempDir, mut h: SqliteHistorian, now: i64) -> (Maintained, usize) {
+    let mut writer = open(dir, forever());
+    let maintaining = std::thread::spawn(move || h.maintain_at(now).unwrap());
+    let mut written = 0;
+    for n in 0.. {
+        writer.write(&[sample(TAG, now + n, 1.0)]).unwrap();
+        if maintaining.is_finished() {
+            break;
+        }
+        written += 1;
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    (maintaining.join().unwrap(), written)
+}
+
 #[test]
 fn req_his_021_averages_of_many_tags_share_their_transactions() {
     let dir = TempDir::new("shared-averages");
@@ -561,15 +576,20 @@ fn req_his_021_deletions_of_many_tags_share_their_transactions() {
 #[test]
 fn req_his_021_a_writer_gets_in_while_maintenance_is_under_way() {
     let dir = TempDir::new("writer-gets-in");
-    let (mut h, reader) = many_tags(&dir, forever());
+    let (h, reader) = many_tags(&dir, forever());
     drop(reader);
-    let mut writer = open(&dir, forever());
-    let maintaining = std::thread::spawn(move || h.maintain_at(2 * DAY_MS).unwrap());
-    let mut written = 0;
-    while !maintaining.is_finished() {
-        writer.write(&[sample(TAG, 2 * DAY_MS + written, 1.0)]).unwrap();
-        written += 1;
-    }
-    maintaining.join().unwrap();
-    assert!(written >= 2, "{written} writes got in");
+    let (_, written_meanwhile) = writes_during_maintenance(&dir, h, 2 * DAY_MS);
+    assert!(written_meanwhile >= 5, "{written_meanwhile} writes got in");
+}
+
+#[test]
+fn req_his_021_a_large_deletion_leaves_the_lock_free_between_its_batches() {
+    let dir = TempDir::new("large-deletion");
+    let mut h = open(&dir, Retention { alarms: Keep::For(ms(DAY_MS)), ..forever() });
+    h.set_limits(Limits { delete_batch: 1, ..Limits::default() });
+    let events: Vec<DataMessage> = (0..20).map(|ts| alarm(TAG, ts, AlarmTransition::Active)).collect();
+    h.write(&events).unwrap();
+    let (done, written_meanwhile) = writes_during_maintenance(&dir, h, 3 * DAY_MS);
+    assert_eq!(done.alarm_events_deleted, 20);
+    assert!(written_meanwhile >= 10, "{written_meanwhile} writes got in");
 }
