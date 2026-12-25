@@ -2,6 +2,13 @@
 
 What changed for people who use IRON, and what to do about it.
 
+## 0.1.1 (not released yet)
+
+- New values no longer wait while the server computes averages once a minute or
+  deletes old history. In 0.1.0 a site with thousands of changing values could
+  show them, and their alarms, many seconds late. Nothing to do: install the new
+  version, the files of the history stay as they are.
+
 ## 0.1.0 (2026-12-25)
 
 The first release. What works and what does not is in
