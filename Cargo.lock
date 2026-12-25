@@ -1432,7 +1432,7 @@ dependencies = [
 
 [[package]]
 name = "iron-auth"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "argon2",
  "getrandom 0.3.4",
@@ -1446,7 +1446,7 @@ dependencies = [
 
 [[package]]
 name = "iron-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iron-config",
  "iron-core",
@@ -1462,7 +1462,7 @@ dependencies = [
 
 [[package]]
 name = "iron-command"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "iron-config",
@@ -1480,7 +1480,7 @@ dependencies = [
 
 [[package]]
 name = "iron-config"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iron-domain",
  "iron-testkit",
@@ -1492,7 +1492,7 @@ dependencies = [
 
 [[package]]
 name = "iron-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "calamine",
  "iron-config",
@@ -1509,7 +1509,7 @@ dependencies = [
 
 [[package]]
 name = "iron-domain"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iron-testkit",
  "serde_json",
@@ -1517,7 +1517,7 @@ dependencies = [
 
 [[package]]
 name = "iron-drivers"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-opcua-client",
  "async-opcua-core",
@@ -1541,7 +1541,7 @@ dependencies = [
 
 [[package]]
 name = "iron-edge"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-opcua-crypto",
  "async-opcua-server",
@@ -1560,7 +1560,7 @@ dependencies = [
 
 [[package]]
 name = "iron-historian"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iron-domain",
  "iron-sqlite",
@@ -1573,7 +1573,7 @@ dependencies = [
 
 [[package]]
 name = "iron-logic"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iron-domain",
  "ironplc-codegen",
@@ -1587,7 +1587,7 @@ dependencies = [
 
 [[package]]
 name = "iron-notify"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iron-config",
  "iron-domain",
@@ -1602,7 +1602,7 @@ dependencies = [
 
 [[package]]
 name = "iron-runtime"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "futures-util",
@@ -1632,7 +1632,7 @@ dependencies = [
 
 [[package]]
 name = "iron-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "axum",
  "form_urlencoded",
@@ -1654,7 +1654,7 @@ dependencies = [
 
 [[package]]
 name = "iron-sqlite"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iron-domain",
  "iron-testkit",
@@ -1664,7 +1664,7 @@ dependencies = [
 
 [[package]]
 name = "iron-testkit"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bytes",
  "iron-domain",
@@ -1682,7 +1682,7 @@ dependencies = [
 
 [[package]]
 name = "iron-transport"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "iron-domain",
  "tokio",
